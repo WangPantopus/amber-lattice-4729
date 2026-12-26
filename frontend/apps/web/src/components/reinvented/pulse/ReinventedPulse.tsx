@@ -75,6 +75,7 @@ import './pulse.css';
 const PulseMap = dynamic(() => import('./PulseMap'), { ssr: false, loading: () => <div className="rp-map" /> });
 const MomentViewer = dynamic(() => import('@/components/moments/MomentViewer'), { ssr: false });
 // One camera for everything (phase 1 piece 11): + opens the Studio, where a Moment or, with "+ Ask / Kind", a post is made.
+const LeftOutPanel = dynamic(() => import('@/components/feed/FeedPreferencesPanel'), { ssr: false });
 const Composer = dynamic(() => import('../MomentComposerEntry'), { ssr: false });
 const Studio = dynamic(() => import('../studio/Studio'), { ssr: false });
 const RetakeView = dynamic(() => import('../retake/RetakeView'), { ssr: false });
@@ -199,7 +200,7 @@ const SEEK_PAGES = 3;
 /** How long the old area's rows may stay for that when the map moved. */
 const SEEK_MS = 2000;
 
-const REACH_NAMES: Record<Reach, string> = { close: 'Close circle', around: 'Around me', explore: 'The world' };
+const REACH_NAMES: Record<Reach, string> = { close: 'Connections', around: 'Around me', explore: 'The world' };
 
 const rowKey = (it: ListItem) => `${it.type}:${it.id}`;
 /** The row these rows show `key` in: its own, or the tile a person's Moments are stacked under. */
@@ -209,13 +210,13 @@ function rowShowing(rows: { items: ListItem[]; bursts: Map<string, string[]> }, 
   return it ? rowKey(it) : null;
 }
 
-const POSTED_CLOSE = 'Posted to your connections. It’s here in Close circle.';
+const POSTED_CLOSE = 'Posted to your connections. It’s here under Connections.';
 const POSTED_AROUND = 'Posted for people near you. It’s here in Around me.';
 /** Which list the person's own live Moment is in, and what is said of it: `movedLine` when that list had to be opened. */
 function momentLines(msg: string, m: { no_location?: boolean | null }): { to: Mine['reach']; line: string; movedLine: string } {
   const to = m.no_location ? 'close' : 'around';
   // Only the first sentence gives way: a sound that couldn't be added is still said.
-  return { to, line: msg, movedLine: msg.replace(/^[^.]*\./, `Your Moment is live. It’s here in ${REACH_NAMES[to]}.`) };
+  return { to, line: msg, movedLine: msg.replace(/^[^.]*\./, `Your Moment is live. It’s here ${to === 'close' ? 'under' : 'in'} ${REACH_NAMES[to]}.`) };
 }
 
 type ListData = InfiniteData<ListPage, string | null>;
@@ -376,6 +377,8 @@ export default function ReinventedPulse() {
   );
   const [filtersOpen, setFiltersOpen] = useState(false);
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
+  /** "What Pulse leaves out", from Filters, which goes as it comes. */
+  const [leftOutOpen, setLeftOutOpen] = useState(false);
   const filtered = filterCount(filters, time) > 0;
   const listFilters = useMemo(() => filterParams(filters, time, since, 'list'), [filters, time, since]);
   const mapFilters = useMemo(() => filterParams(filters, time, since, 'map'), [filters, time, since]);
@@ -623,6 +626,15 @@ export default function ReinventedPulse() {
     studioMaking.current = null;
     setCreating(true);
   }, []);
+  // "My old Moments" in a search (`?atlas=1`): My Atlas opens with the page, once.
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    if (query.get('atlas') !== '1') return;
+    query.delete('atlas');
+    const rest = query.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`);
+    setView('atlas');
+  }, []);
   // The assistant's "Create Post", and "Ask on Pulse" (`?compose=1`): the Post opens with the words they left for it
   // (PostComposer reads `ai_post_draft`), and the word leaves the address. In two steps, so that it is asked for once the
   // window that shows it is listening, also when the page was opened at this address.
@@ -790,7 +802,12 @@ export default function ReinventedPulse() {
   // The list follows the map at peek and half, and beside the wide panel (PHASE-6 B); `following` once the map has its box.
   // At full it is the reach's whole list as before, unless a place was searched, the map was left away from the person's own
   // place, or the whole list has nothing: then it keeps listing that part of the map.
-  const followsMap = view === 'pulse' && reach === 'around' && (mapOpen || !!searched || away || (partKept === question && !!keptBox));
+  // Nobody's own area yet (no home, no place shared or kept): Pulse holds what is new in other towns, by town only (founder,
+  // 2026-12-25). It stays that list until the person moves the map or says where: the map that opens is the whole country,
+  // and a list of all of it would say "Near you" over posts that aren't. `townsOnly`: the question that was so for.
+  const [townsOnly, setTownsOnly] = useState<string | null>(null);
+  const inOtherTowns = townsOnly === question && !searched && moved.current === 0;
+  const followsMap = view === 'pulse' && reach === 'around' && !inOtherTowns && (mapOpen || !!searched || away || (partKept === question && !!keptBox));
   const followedBox = mapOpen ? openBox : keptBox ?? openBox;
   const following = followsMap && !!followedBox;
   const listBox = following ? followedBox : null;
@@ -885,6 +902,8 @@ export default function ReinventedPulse() {
     gcTime: 30 * 60_000,
     retry: retryOnce,
   });
+  const ofOtherTowns = !following && reach === 'around' && !list.isPlaceholderData && !!list.data?.pages[0]?.needs_place && list.data.pages[0].items.length > 0;
+  if (ofOtherTowns && townsOnly !== question) setTownsOnly(question);
   // The small list opens in place (Pulse step 1, A5). What the map shows and everything within reach are two lists, so the
   // small one stays drawn, as it is, until the row in view is found in the whole one; then they change places once, that row
   // where it was, with no finger down and the list at rest (`swapNow` below). `opening`: the small list's key meanwhile.
@@ -2360,6 +2379,8 @@ export default function ReinventedPulse() {
   // the odd one of a run with a row to itself (tileLooks.ts). A band's label ends a run.
   const bandLines = shown.map((item, at) => {
     if (reach !== 'around' || !item.band || item.band === (at > 0 ? shown[at - 1].band : null)) return null;
+    // With no place the list is that one band, and the sheet's own line says it.
+    if (at === 0 && first?.needs_place) return null;
     return bandLabels.get(item.band) || (item.band === 'no_place' ? 'Without a place' : null);
   });
   // Rows that stay while the new area is read on end as they did (`hasNextPage` is that area's).
@@ -2416,7 +2437,7 @@ export default function ReinventedPulse() {
           : !pages && failed
             ? 'Pulse couldn’t load'
             : first?.needs_place
-              ? 'No place yet'
+              ? bandLabels.get(ELSEWHERE_BAND) ?? 'No place yet'
               : (
                   // The count is dimmed while a read is out, so an old number never reads as new (PHASE-6 H).
                   <span className="rp-count" data-dim={(!openingData && (waiting || failed || staying)) || undefined}>
@@ -3006,7 +3027,7 @@ export default function ReinventedPulse() {
                 </div>
               )}
               {placePill('rp-place-pill rp-place-row')}
-              {localCount === 0 && (
+              {localCount === 0 && !(first?.needs_place && items.length > 0) && (
                 <div className="rp-empty">
                   <p>
                     {following && plansHere > 0
@@ -3167,7 +3188,7 @@ export default function ReinventedPulse() {
               <div ref={setSentinel} className="rp-sentinel" />
               {isFetchingNextPage && !staying && <p className="rp-muted rp-center">Loading more…</p>}
               {/* After the last placed item: the reader's people's posts and Moments without a place, opened in place. */}
-              {localCount > 0 && !moreBelow && noPlaceRow}
+              {(localCount > 0 || (first?.needs_place && items.length > 0)) && !moreBelow && noPlaceRow}
               {/* The end of the list, the reach's ("… Keep exploring?", CONTRACT 6a) or the map's ("That's everything on the map
                   here."), offers the way to Explore (round 7, g7). Hidden when the list is empty so it never repeats the empty state. */}
               {items.length > 0 && !moreBelow && last?.end && (
@@ -3305,10 +3326,17 @@ export default function ReinventedPulse() {
           onFilters={setFilters}
           onTime={setTime}
           onClose={closeFilters}
+          onLeftOut={() => {
+            closeFilters();
+            setLeftOutOpen(true);
+          }}
           used={kindsUsed}
           onKindOn={countKind}
           floating={floating}
         />
+      )}
+      {leftOutOpen && (
+        <LeftOutPanel onClose={() => setLeftOutOpen(false)} onChanged={() => void client.invalidateQueries({ queryKey: ['reinvented'] })} />
       )}
       <CreateChooser open={choosing} onClose={closeChooser} onChoose={chooseCreate} />
       {creating && account && (

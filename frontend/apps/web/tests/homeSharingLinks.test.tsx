@@ -11,7 +11,8 @@ import SharePage from '../src/app/(site)/(app)/app/homes/[id]/share/page';
 jest.mock('@pantopus/api', () => ({ homeIam: {
   createGuestPass: jest.fn(), createScopedGrant: jest.fn(),
   getGuestPasses: jest.fn(), revokeGuestPass: jest.fn(),
-}, homeGuest: { viewGuestPass: jest.fn(), viewSharedResource: jest.fn() }, getAuthToken: () => '__session__' }));
+}, homeProfile: { getHomeSettings: jest.fn(async () => { throw new Error('unread'); }), getHomeAccessSecrets: jest.fn(async () => { throw new Error('unread'); }),
+  getHomeEmergencies: jest.fn(async () => { throw new Error('unread'); }) }, homeGuest: { viewGuestPass: jest.fn(), viewSharedResource: jest.fn() }, getAuthToken: () => '__session__' }));
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), prefetch: jest.fn() };
 jest.mock('next/navigation', () => ({
   useParams: () => ({ token: 'ab'.repeat(32), id: 'home' }),

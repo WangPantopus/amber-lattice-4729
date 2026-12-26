@@ -54,7 +54,7 @@ const appealPacket = require('../services/appealPacket');
 const floorPlans = require('../services/propertyRecords/floorPlans');
 const addressReviewService = require('../services/addressValidation/addressReviewService');
 const { encodeGeohash } = require('../utils/geohash');
-const { onlyHousehold } = require('../utils/homeMailAccess');
+const { inHousehold, onlyHousehold } = require('../utils/homeMailAccess');
 const { HOME_ISSUE_LIST, HOME_BILL_LIST, HOME_PACKAGE_LIST } = require('../utils/columns');
 const { excludeHiddenHomeActivity } = require('../utils/featureFlags');
 const {
@@ -1840,9 +1840,15 @@ router.get('/discover', verifyToken, async (req, res) => {
         )
         .order('created_at', { ascending: false })
         .range(0, candidateLimit - 1),
-      onlyHousehold(supabaseAdmin.from('HomeOccupancy').select('home_id').eq('user_id', userId)),
+      supabaseAdmin.from('HomeOccupancy')
+        .select('home_id, verification_status, verification_source, home:home_id(created_by_user_id)')
+        .eq('user_id', userId).eq('is_active', true),
     ]);
-    const livedIds = (livedRes.data || []).map((o) => o.home_id);
+    // Whoever added the home finds it too while they still have to prove that they own it. Somebody who only asked to
+    // join doesn't.
+    const addedIds = new Set((livedRes.data || [])
+      .filter((o) => String(o.home?.created_by_user_id || '') === String(userId)).map((o) => o.home_id));
+    const livedIds = (livedRes.data || []).filter((o) => inHousehold(o) || addedIds.has(o.home_id)).map((o) => o.home_id);
     const ownRes = livedIds.length > 0
       ? await supabaseAdmin.from('Home').select(fields).eq('home_status', 'active').in('id', livedIds)
       : { data: [] };
@@ -1895,9 +1901,11 @@ router.get('/discover', verifyToken, async (req, res) => {
           ? owner.name || [owner.first_name, owner.last_name].filter(Boolean).join(' ') || owner.username
           : null;
         const member = memberSet.has(h.id) || h.owner_id === userId;
+        // The home they added themselves: its name and address are theirs, its proven owner may be somebody else.
+        const theirs = member || addedIds.has(h.id);
 
         const searchable = [
-          member ? h.name : null,
+          theirs ? h.name : null,
           h.address,
           h.city,
           h.state,
@@ -1933,11 +1941,11 @@ router.get('/discover', verifyToken, async (req, res) => {
         // Privacy promise: outsiders see the street, never the house number
         // or unit — unless they typed that number themselves (the join /
         // claim flow), or already belong to the home. A claim alone is not access.
-        const reveal = member || queryKnowsNumber(tokens, h.address);
+        const reveal = theirs || queryKnowsNumber(tokens, h.address);
 
         return {
           id: h.id,
-          name: member ? h.name || null : null,
+          name: theirs ? h.name || null : null,
           address: reveal ? h.address : redactStreet(h.address),
           address_redacted: !reveal,
           city: h.city,
@@ -1947,7 +1955,7 @@ router.get('/discover', verifyToken, async (req, res) => {
           visibility: h.visibility,
           // Knowing an address is not permission to link its resident's account.
           owner: serializeOwnerForViewer(chatPersonRow(owner, ownerPeople), { reveal: member }),
-          is_member: memberSet.has(h.id),
+          is_member: memberSet.has(h.id) || addedIds.has(h.id),
           claim_status: claimMap.get(h.id) || null,
           _score: score,
           _knowsEveryWord: knowsEveryWord,
@@ -3869,7 +3877,8 @@ router.get('/:id/documents', verifyToken, async (req, res) => {
     // `actor_name` does; a deleted account leaves it null.
     const people = await loadChatPeople((data || []).map(document => document.uploader?.id));
     res.json({
-      permissions: (access.permissions || []).filter(permission => ['docs.view', 'docs.upload', 'docs.manage'].includes(permission)),
+      permissions: (access.permissions || []).filter(permission => ['docs.view', 'docs.upload', 'docs.manage',
+        'home.edit' /* may share one by link */].includes(permission)),
       documents: (data || []).map(({ uploader, ...document }) => ({
         ...serializeHomeDocument(document),
         uploaded_by_name: uploader ? people.get(String(uploader.id))?.displayName || displayNameFromUser(uploader) : null,

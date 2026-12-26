@@ -611,6 +611,12 @@ export default function PageManager() {
           {/* Links */}
           <Card pillar={pillar}>
             <LinkRowOut
+              icon={Link2}
+              label="One-off link"
+              value="For one person"
+              href="/app/scheduling/booking-page/one-off"
+            />
+            <LinkRowOut
               icon={ListChecks}
               label="Intake questions"
               value="Per service"

@@ -669,6 +669,19 @@ const blockSchema = Joi.object({
   timezone: Joi.string().max(64).allow('', null),
 });
 
+// The person's own blocked time that still counts: what hasn't ended, and what repeats. Nobody else ever reads it.
+router.get('/availability/blocks', asyncHandler(async (req, res) => {
+  const { data, error } = await supabaseAdmin
+    .from('AvailabilityBlock')
+    .select('*')
+    .eq('user_id', req.user.id)
+    .or(`end_at.gte.${new Date().toISOString()},recurrence_rule.not.is.null`)
+    .order('start_at', { ascending: true })
+    .limit(200);
+  if (error) throw error;
+  res.json({ blocks: data || [] });
+}));
+
 router.post('/availability/blocks', validate(blockSchema), asyncHandler(async (req, res) => {
   // Persist the zone the block was authored in so a RECURRING block expands at the intended
   // wall-clock time across DST (migration 167 §5). Default: the creator's default schedule's
@@ -822,7 +835,7 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
   }) : null;
   const changing = booking.owner_type === 'business' ? canManageOwner('business', booking.owner_id, req.user.id, 'edit') : Promise.resolve(false);
   const seen = changing.then((canChange) => forTeam([booking], req.user.id, canChange));
-  const readType = async () => (await supabaseAdmin.from('EventType').select(business ? 'id, name, location_mode, assignment_mode' : 'id, name, location_mode')
+  const readType = async () => (await supabaseAdmin.from('EventType').select(business ? 'id, name, location_mode, assignment_mode, seat_cap' : 'id, name, location_mode, seat_cap')
     .eq('id', booking.event_type_id).maybeSingle()).data;
   const type = readType();
   const [{ data: attendees }, et, money, canChange, cancelling, canBill, [shown], described, waiting, candidates] = await Promise.all([

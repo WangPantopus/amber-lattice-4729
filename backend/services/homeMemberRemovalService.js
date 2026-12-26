@@ -106,13 +106,17 @@ async function resolve({actorId,requestId,intent,cancel=false}) {
     && Array.isArray(raw._notify_user_ids) && raw._notify_user_ids.every(uuid)) {
     // Notification transport is intentionally best effort. A saved command is
     // never replaced by a notice error, and recovery never repeats notices.
+    const { personName } = require('./homeInvitationService');
+    const [name, { data: home }] = await Promise.all([personName(args.p_actor_id, 'A household member').catch(() => 'A household member'),
+      Promise.resolve(db.from('Home').select('name, address').eq('id', result.home_id).maybeSingle()).catch(() => ({ data: null }))]);
+    const place = home?.name || home?.address;
     for (const userId of new Set(raw._notify_user_ids)) {
       if (userId===args.p_actor_id) continue;
       try {
         const {getActiveOccupancy}=require('../utils/homePermissions');
         if (!await getActiveOccupancy(result.home_id,userId)) continue;
         await require('./notificationService').createBulkNotifications([{
-          userId,type:'member_moved_out',title:'Household member left',body:'A household member left.',
+          userId,type:'member_moved_out',title:`${name} left ${place || 'your home'}`,body:'Open tasks they had are back with the household.',
           link:`/homes/${result.home_id}/members`,metadata:{home_id:result.home_id,moved_out_user_id:args.p_actor_id},
         }]);
       } catch { /* Retain committed proof; no outbox or delivery guarantee. */ }

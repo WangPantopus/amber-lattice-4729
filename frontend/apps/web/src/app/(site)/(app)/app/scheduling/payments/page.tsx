@@ -12,12 +12,13 @@
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Lock, WalletCards } from "lucide-react";
+import { CalendarX2, ChevronRight, Lock, WalletCards } from "lucide-react";
 import clsx from "clsx";
 import { PaymentsTab } from "@/components/business/tabs";
 import { businessAccessQuery } from "@/components/business/useBusinessData";
 import { businessTabHref } from "@/components/business/workspaceTabs";
 import BusinessOwnerBoundary from "@/components/scheduling/business/BusinessOwnerBoundary";
+import OwnerLink from "@/components/scheduling/OwnerLink";
 import { useSchedulingOwner } from "@/components/scheduling/SchedulingOwnerProvider";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import { webFeatureFlags } from "@/lib/featureFlags";
@@ -67,6 +68,17 @@ function BusinessPayments({ businessId }: { businessId: string }) {
         </p>
       ) : (
         <PaymentsTab businessId={businessId} />
+      )}
+      {(!access || access.isOwner || access.permissions.includes("bookings.manage")) && (
+        <OwnerLink
+          href="/app/scheduling/payments/policy"
+          data-testid="payments-policy"
+          className="flex min-h-[44px] items-center gap-3 rounded-xl border border-app-border bg-app-surface px-4 py-3 transition hover:bg-app-hover"
+        >
+          <CalendarX2 className="h-5 w-5 shrink-0 text-app-business" strokeWidth={1.8} aria-hidden />
+          <span className="flex-1 text-sm font-semibold text-app-text">Cancellation &amp; refund policy</span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-app-text-muted" aria-hidden />
+        </OwnerLink>
       )}
       {seesMoney && (
         <Link

@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { chatFromHere } from '@/lib/chatReturn';
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, BadgeCheck, Building2, ChevronDown, ChevronUp, Heart, ImagePlus, Link2, MessageSquare, Smile, X } from 'lucide-react';
@@ -495,7 +496,7 @@ export default function CommentThread({
                             post?.title ? `Quote inquiry: ${post.title}` : 'Quote inquiry from Pulse',
                             'pulse_reply',
                           );
-                          router.push(`/app/chat/${encodeURIComponent(started.roomId)}`);
+                          router.push(chatFromHere(`/app/chat/${encodeURIComponent(started.roomId)}`));
                         } catch {
                           toast.error("Couldn't open chat with this business");
                         } finally {

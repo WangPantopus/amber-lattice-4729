@@ -24,9 +24,11 @@ import {
   BadgeCheck,
   Activity,
   Compass,
+  Wrench,
 } from 'lucide-react';
 import { PlaceHomeContext, placeHomeQuery } from '@/components/archetypes/place';
 import { ShimmerBlock } from '@/components/ui/Shimmer';
+import { usePrimaryHome } from '@/lib/primaryHome';
 
 export interface PlaceNavRailProps {
   /** 'overview' | a detail slug ('today', 'risk', …) | 'pulse'. */
@@ -51,6 +53,9 @@ const NAV_ITEMS: Array<{ key: string; href: string; label: string; icon: LucideI
 export default function PlaceNavRail({ active, hidden = [], unsure = [] }: PlaceNavRailProps) {
   const switchedHome = useContext(PlaceHomeContext);
   const homeQuery = placeHomeQuery(switchedHome);
+  // "Home tools": the page of the home shown here (tasks, members, documents, codes), which only Switch led to before.
+  const primary = usePrimaryHome({ enabled: !switchedHome });
+  const toolsHome = switchedHome ?? primary.data?.home?.id ?? null;
   return (
     <nav aria-label="Place sections" className="sticky top-[72px] self-start">
       <div className="text-[11px] font-bold tracking-[0.08em] uppercase text-app-text-muted px-3 mb-2">
@@ -81,6 +86,17 @@ export default function PlaceNavRail({ active, hidden = [], unsure = [] }: Place
             </li>
           );
         })}
+        {toolsHome && !hidden.includes('tools') && (
+          <li>
+            <Link
+              href={`/app/homes/${toolsHome}/dashboard`}
+              className="flex items-center gap-2.5 rounded-[10px] px-3 py-2 text-[13.5px] font-semibold -tracking-[0.005em] text-app-text-secondary transition-colors hover:bg-app-hover hover:text-app-text"
+            >
+              <Wrench size={17} strokeWidth={2} className="text-app-text-muted" />
+              <span className="truncate">Home tools</span>
+            </Link>
+          </li>
+        )}
       </ul>
       <div className="mt-3 pt-3 border-t border-app-border-subtle">
         <Link
@@ -105,7 +121,7 @@ export default function PlaceNavRail({ active, hidden = [], unsure = [] }: Place
           }`}
         >
           <Activity size={17} strokeWidth={2} className={active === 'pulse' ? 'text-app-home' : 'text-app-text-muted'} />
-          Today&apos;s Pulse
+          Your address today
         </Link>}
       </div>
     </nav>

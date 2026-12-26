@@ -2686,6 +2686,30 @@
   margin-top: 6px;
   color: var(--rp-muted);
 }
+.rp-filter-left-out {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rp-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+.rp-filter-left-out small {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+}
+.rp-filter-left-out svg {
+  flex: none;
+  color: var(--rp-muted);
+}
 .rp-filter-close {
   display: grid;
   place-items: center;
