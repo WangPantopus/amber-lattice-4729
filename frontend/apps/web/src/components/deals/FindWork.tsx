@@ -26,7 +26,7 @@ import RepeatFields from './learn/RepeatFields';
 import { NO_REPEAT, repeatDraft, repeatTerms, repeatWrong, type RepeatDraft } from './learn/repeat';
 import SuggestionCard from './learn/SuggestionCard';
 import UsedHere from './learn/Uses';
-import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OpenRow, SheetButtons, Stepper, centsOf } from './parts';
+import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OpenRow, SheetButtons, Stepper, centsOf, toProblem } from './parts';
 import { dealPath } from './paths';
 import Permission, { Levels, samePermission, useReadBack } from './Permission';
 import { takeAsked } from './asked';
@@ -150,14 +150,14 @@ function SearchForm({ start, said: filled, uses, suggestion, repeat: firstRepeat
   const covered = options.flatMap((group) => group.items).filter((item) => search.covers.includes(item.key)).map((item) => item.label);
   const live = (field: string, filled: boolean) => (tried || filled ? back.read?.problems.find((problem) => problem.field === field)?.line : undefined) ?? said(field);
   // The first offer comes from the typical price, or they say it: then it stands among the rules.
-  const first = useFirstOffer(search.aim, level === 'negotiate' && back.read && back.settled ? back.read.suggested?.target_cents_per_hour ?? null : undefined, (aim) => change({ aim }));
+  const first = useFirstOffer(search.aim, level === 'negotiate' && back.read && back.settled ? back.read.suggested?.target_cents_per_hour ?? null : undefined, level === 'handle', (aim) => change({ aim }));
   const asking = level === 'negotiate' && first.asked;
   const last = fromField(`${search.until}T21:00`);
   const others = problems.filter((problem) => !['categories', 'radius_miles', 'windows', 'until', 'min_net_cents_per_hour', 'trip_minutes', 'cents_per_mile', 'buffer_minutes', ...(negotiating ? ['target_cents_per_hour', 'last_cents_per_hour', 'other_minutes', 'covers'] : []), ...(handling ? ['auto'] : [])].includes(problem.field ?? ''));
   const find = async () => {
     if (working || !readable) return;
     setTried(true);
-    if (!search.categories.length) { setGoal(true); setProblems([{ field: 'categories', line: 'Choose at least one kind of job.' }]); return; }
+    if (!search.categories.length) { setGoal(true); setProblems([{ field: 'categories', line: 'Choose at least one kind of job.' }]); toProblem('findWork'); return; }
     setWorking(true); setProblems([]); setFailure(null);
     try {
       const shown = back.settled ? back.read : null;
@@ -166,7 +166,7 @@ function SearchForm({ start, said: filled, uses, suggestion, repeat: firstRepeat
       if (!preview.card_id) {
         setProblems(preview.problems);
         if (preview.problems.some((problem) => ['categories', 'radius_miles', 'windows', 'until'].includes(problem.field ?? ''))) setGoal(true);
-        requestAnimationFrame(() => document.querySelector('[data-testid="findWork"] :is([data-problem], [role="alert"], [id$="-hint"], [data-testid="findWork.autoProblem"])')?.scrollIntoView({ block: 'center' }));
+        toProblem('findWork');
         return;
       }
       const rule = await deals.startDeal(preview.card_id);

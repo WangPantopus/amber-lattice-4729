@@ -149,9 +149,9 @@ function OfferDetail({ listingId, offer, kept, others, onChanged, onPropose }: {
       if (codeOf(error) === 'BUYER_CONFIRMS') toast.info(reasonOf(error)); else setProblem(isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED);
     } finally { await onChanged(); setBusy(null); }
   };
-  /** With nothing paid here it takes their word that they were paid. The hold on a card is let go, and nobody is charged. */
+  /** With nothing paid here it takes their word that they were paid. The hold on a card is released, and nobody is charged. */
   const finish = async (another: boolean) => {
-    const sure = await askFirst(another ? { title: 'Were you paid another way?', description: `${payment?.state === 'authorized' ? 'The hold on their card is let go, and nobody is charged.' : 'Nothing was paid in Pantopus.'} Mark it done only if ${name} has it and you have your ${price}.`, confirmLabel: 'Yes, mark it done', cancelLabel: 'Not yet' }
+    const sure = await askFirst(another ? { title: 'Were you paid another way?', description: `${payment?.state === 'authorized' ? 'The hold on their card is released, and nobody is charged.' : 'Nothing was paid in Pantopus.'} Mark it done only if ${name} has it and you have your ${price}.`, confirmLabel: 'Yes, mark it done', cancelLabel: 'Not yet' }
       : { title: `Did ${name} get it?`, description: 'This ends the sale.', confirmLabel: 'Mark it done', cancelLabel: 'Not yet' });
     if (sure) await act('finish', () => listings.completeTransaction(listingId, offer.id, { paidAnotherWay: another }), 'Done. It’s sold.', (now) => now?.status === 'completed');
   };
@@ -180,7 +180,7 @@ function OfferDetail({ listingId, offer, kept, others, onChanged, onPropose }: {
         </div>
       </div>
       <Badge badge={offer.badge} />
-      {said && !(offer.badge && unclear) ? <InfoCard tone={offer.status === 'countered' || unclear ? 'plain' : 'good'} title={said} testId="inbox.standing" /> : null}
+      {said && !(offer.badge && unclear) ? <InfoCard tone="plain" title={said} testId="inbox.standing" /> : null}
       {handover && kept ? <HandoverCard listingId={listingId} offer={kept} seller /> : reserved?.title ? <InfoCard tone="warn" title={reserved.title} line={reserved.line} testId="inbox.reserved" /> : payment ? <InfoCard tone={cardHeld ? 'info' : payment.confirmed ? 'good' : 'warn'} title={payment.line} status testId="inbox.payment" /> : null}
       {offer.lead || offer.line ? <InfoCard tone={offer.lead?.startsWith('Buyer') ? 'good' : 'plain'} title={offer.lead ?? String(offer.line)} line={offer.lead ? offer.line : undefined} testId="inbox.lead" /> : null}
       {offer.outdated ? (

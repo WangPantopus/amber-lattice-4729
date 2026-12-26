@@ -160,7 +160,7 @@ export default function ListingDetailPage() {
           Back to Marketplace
         </button>
 
-        {item && handover ? <HandoverCard listingId={listingId} offer={handover} seller={isOwner} className="mb-6" /> : null}
+        {item && handover ? <HandoverCard listingId={listingId} offer={handover} seller={isOwner} marked className="mb-6" /> : null}
         {existingOffer && !isOwner && !existingOffer.view?.outdated && !handover ? <HaveIt listingId={listingId} offer={existingOffer} onChanged={refreshOffer} /> : null}
         {item && existingOffer && (existingOffer.view?.outdated || !handover) ? <LookAgainCard offer={existingOffer} onPress={() => setShowOfferModal(true)} /> : null}
         {item && !isOwner && !existingOffer && !handover && lastOffer ? <EndedOffer offer={lastOffer} forSale={item.can_offer} sellerId={listing.user_id || listing.creator?.id || null} /> : null}

@@ -89,6 +89,8 @@ interface FormProps {
   paused?: boolean;
   /** The terms as the server reads them now: the levels, the permission, and what fills the sheet. `settled`: of exactly what is on the screen. */
   back: { read: deals.PosterPreview | null; settled: boolean; error: unknown; again: () => void };
+  /** What is saved now, after it changed elsewhere. */
+  onReload?: () => void;
   /** Only the first level: its switch is off, or the price is set. */
   only?: boolean;
   /** In the closed row: what goes first at the same price. And under it: a suggestion, and "Repeat this". */
@@ -103,7 +105,7 @@ function Dollars({ id, value, onChange, wrong = false, placeholder = 'None', tes
   );
 }
 
-function Form({ id, from, value, onChange, asked, until, goal, latest, start, yes, no, working, onYes, onNo, problems, failure, offline = false, paused = false, back, only = false, prefer = null, preferLine = null, more: beneath = null }: FormProps) {
+function Form({ id, from, value, onChange, asked, until, goal, latest, start, yes, no, working, onYes, onNo, problems, failure, offline = false, paused = false, back, only = false, prefer = null, preferLine = null, more: beneath = null, onReload }: FormProps) {
   const { read } = back;
   const negotiating = value.level !== 'assist';
   // What is missing is said once they tried to go on; what doesn't fit together, at once.
@@ -120,7 +122,7 @@ function Form({ id, from, value, onChange, asked, until, goal, latest, start, ye
   const general = all.filter((problem, i) => !fields.includes(problem.field ?? '') && problem.code !== 'ADULT_CONFIRM_NEEDED' && all.findIndex((one) => one.line === problem.line) === i);
   const set = (part: Partial<DraftTerms>) => { from?.changed(part); onChange({ ...value, ...part }); };
   // The first offer comes from the typical price, or they say it: then it stands among the rules.
-  const first = useFirstOffer(value.target, value.level === 'negotiate' && read && back.settled ? read.suggested?.target_cents ?? null : undefined, (target) => set({ target }));
+  const first = useFirstOffer(value.target, value.level === 'negotiate' && read && back.settled ? read.suggested?.target_cents ?? null : undefined, value.level === 'handle', (target) => set({ target }));
   const asking = value.level === 'negotiate' && first.asked;
   const firstOffer = negotiating ? (
     <FieldRow id={`${id}-aim`} label="First offer" tag={first.from?.label} note={first.from?.line ?? (value.level === 'handle' ? 'It can stay empty: then I don’t negotiate.' : 'What I’d offer first, with fees.')} hint={ownSaid('target_cents') ?? said('target_cents')}>
@@ -193,7 +195,7 @@ function Form({ id, from, value, onChange, asked, until, goal, latest, start, ye
           <WhatYouGet lines={read.get} />
           <Permission words={read} ends={`${start} ${read.ends_line}`} />
         </div>
-      ) : back.error ? <InfoCard tone="warn" title={refused ? reasonOf(back.error) : NOT_LOADED} status testId="instructions.unread"><span className="flex flex-wrap gap-x-3"><button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button>{full ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : null}</span></InfoCard>
+      ) : back.error ? <InfoCard tone="warn" title={refused ? reasonOf(back.error) : NOT_LOADED} status testId="instructions.unread"><span className="flex flex-wrap gap-x-3">{codeOf(back.error) === 'DEAL_CHANGED' && onReload ? <button type="button" onClick={onReload} className={TEXT_BUTTON} data-testid="instructions.reload">Show what’s saved</button> : <button type="button" onClick={back.again} className={TEXT_BUTTON}>Try again</button>}{full ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : null}</span></InfoCard>
         : <p role="status" className="px-1 text-[15px] text-app-text-secondary">Reading them back…</p>}
       {general.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />)}
       {/* The permission is read before it is given: its button comes after it, never pinned over it. */}
@@ -304,6 +306,8 @@ export function TaskInstructions({ gigId, when = null, category = null, asked: r
       {read.rule ? null : <InfoCard tone="plain" title="Repeat this" line="Use these for each new task you post. You still pick and pay each time." testId="instructions.repeat" onPress={() => { keepRepeat('poster', { limit_cents: draft.limit.trim() ? centsOf(draft.limit) : null, priority: draft.priority }, { categories: category ? [category] : [] }); onClose(); router.push(REPEAT_TASKS_PATH); }} />}
     </>
   );
+  /** Changed on another device: its terms are the ones to look at, and the page behind says so too. */
+  const showSaved = () => { void client.invalidateQueries({ queryKey: COMPARE_KEY }); void client.invalidateQueries({ queryKey: DEAL_KEY }); setRound((n) => n + 1); };
   const save = async () => {
     if (!read || !terms || working) return;
     setWorking(true); setFailure(null); setProblems([]);
@@ -323,7 +327,7 @@ export function TaskInstructions({ gigId, when = null, category = null, asked: r
       setFailure(reasonOf(error)); setPaused(codeOf(error) === 'PAUSED_ALL');
       if (hasRunOut(error)) back.again();
       // Changed on another device: its terms are the ones to look at.
-      if (codeOf(error) === 'DEAL_CHANGED') setRound((n) => n + 1);
+      if (codeOf(error) === 'DEAL_CHANGED') showSaved();
     } finally {
       setWorking(false);
     }
@@ -333,7 +337,7 @@ export function TaskInstructions({ gigId, when = null, category = null, asked: r
       kind: 'other', name: read ? 'instructions' : 'loading', body: (id) => (read
         ? <Form id={id} from={from} value={draft} onChange={setValue} asked={asked} until={read.until} goal={{ title: read.title, line: when }} latest={null} start={read.rule ? 'I’ll use the new instructions from now on.' : 'I’ll start now.'} yes="Use these instructions" no={read.rule ? 'Leave it as it is' : 'Keep it manual'}
             working={working} onYes={() => { void save(); }} onNo={onClose} problems={problems} failure={failure} paused={paused} offline={offline}
-            back={back} only={!negotiation} prefer={prefer} preferLine={draft.preferTime ? TIMES[draft.preferTime] : 'Nothing goes first at the same price'} more={beneath} />
+            back={back} onReload={showSaved} only={!negotiation} prefer={prefer} preferLine={draft.preferTime ? TIMES[draft.preferTime] : 'Nothing goes first at the same price'} more={beneath} />
         : (
           <div className="space-y-4 py-2">
             <h2 id={id} tabIndex={-1} className="pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">Let Pantopus handle it</h2>

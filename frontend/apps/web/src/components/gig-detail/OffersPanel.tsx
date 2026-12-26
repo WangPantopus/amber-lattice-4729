@@ -7,6 +7,7 @@ import { Star, Medal, AlertTriangle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
+import Badge from '@/components/deals/Badge';
 import { By } from '@/components/deals/OfferCard';
 import { bidPath } from '@/components/deals/paths';
 import { confirmStore } from '@/components/ui/confirm-store';
@@ -239,9 +240,9 @@ function ScopedOffersPanel({
                         </span>
                       )}
                     </div>
-                    <span className={`text-xs px-2 py-1 rounded-full ${statusColor[o.status] || statusColor.pending}`}>
+                    {o.badge ? <Badge badge={o.badge} /> : <span className={`text-xs px-2 py-1 rounded-full ${statusColor[o.status] || statusColor.pending}`}>
                       {o.status === 'pending_payment' ? 'AUTHORIZING' : String(o.status || 'pending').toUpperCase()}
-                    </span>
+                    </span>}
                   </div>
                   <div className="flex items-center gap-2 mt-1">
                     {bidderUsername ? (
@@ -306,7 +307,8 @@ function ScopedOffersPanel({
                   {/* Actions for pending bids (no prior counter or counter was declined) */}
                   {gigStatus === 'open' && (o.status === 'pending' || !o.status) && o.counter_status !== 'accepted' && (
                     <div className="flex gap-2 mt-3">
-                      <button
+                      {/* Reserved by Pantopus: paying and releasing are on Compare bids. */}
+                      {o.badge?.key === 'reserved' ? null : <><button
                         onClick={() => handleRejectBid(o.id)}
                         disabled={sendingCounter}
                         className="flex-1 bg-app-surface border border-app-border text-app-text py-2 rounded-lg hover:bg-app-hover font-medium text-sm"
@@ -324,7 +326,7 @@ function ScopedOffersPanel({
                         className="flex-1 bg-purple-600 text-white py-2 rounded-lg hover:bg-purple-700 font-medium text-sm"
                       >
                         Counter
-                      </button>
+                      </button></>}
                       <button
                         onClick={() => handleAcceptBid(o.id)}
                         disabled={sendingCounter}

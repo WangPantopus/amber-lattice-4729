@@ -4,7 +4,7 @@
 // ============================================================
 
 import type { LearningBlock, Touched } from './dealLearning';
-import type { Progress } from './deals';
+import type { Badge, Progress } from './deals';
 import { get, post, patch, del, getApiBaseUrl, fetchAuthHeaders, refreshAuthSession } from '../client';
 import type {
   AIDraftGigRequest,
@@ -615,6 +615,8 @@ export interface TakenCareRow {
   level?: string;
   /** On a deal's row that is on: what was really done so far. */
   progress?: Progress | null;
+  /** Where the deal stands, on a row that needs something from them. */
+  badge?: Badge | null;
   link?: string | null;
   /** On a buyer's search that others at home can see: "Shared with your home". */
   home_line?: string;

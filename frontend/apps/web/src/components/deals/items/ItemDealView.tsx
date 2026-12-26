@@ -122,7 +122,7 @@ function BuyerPart({ deal, onChanged }: { deal: dealItems.BuyerDeal; onChanged: 
       {deal.offers.length ? (
         <section aria-label="Your offers" className="space-y-2.5" data-testid="deal.offers">
           <Caption>Your offers</Caption>
-          <RowList>{deal.offers.map((offer) => <Row key={offer.id} title={offer.title} line={`${offer.audience_line ? `${offer.audience_line} · ` : ''}${offer.line}. ${{ pending: `Waiting for the ${offer.listing_id ? 'seller' : 'owner'}.`, countered: 'They asked for another price.', accepted: 'They said yes.', completed: 'Yours.' }[offer.status] ?? ''}${offer.note ? ` ${offer.note}` : ''}`} href={offer.listing_id ? listingPath(offer.listing_id) : offer.ref ? privatePath(offer.ref.id) : undefined} />)}</RowList>
+          <RowList>{deal.offers.map((offer) => <Row key={offer.id} title={offer.title} line={<>{`${offer.audience_line ? `${offer.audience_line} · ` : ''}${offer.line}.${offer.badge ? '' : ` ${{ pending: `Waiting for the ${offer.listing_id ? 'seller' : 'owner'}.`, countered: 'They asked for another price.', accepted: 'They said yes.', completed: 'Yours.' }[offer.status] ?? ''}`}${offer.note ? ` ${offer.note}` : ''}`}<Badge badge={offer.badge} className="mt-1 !flex" /></>} href={offer.listing_id ? listingPath(offer.listing_id) : offer.ref ? privatePath(offer.ref.id) : undefined} />)}</RowList>
         </section>
       ) : null}
       {others.length ? (
