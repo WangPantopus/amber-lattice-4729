@@ -73,6 +73,20 @@ extension View {
         modifier(OpensInsights(path: path, own: own))
     }
 
+    /// A listing's, for its seller: the page's buttons open its form and its offers, as the listing's own screen does.
+    @MainActor
+    func opensListingInsights(
+        _ path: Binding<InsightsPath?>,
+        of listing: @escaping @MainActor () -> ListingDTO?,
+        onEdit: (@MainActor (ListingDTO) -> Void)?,
+        onOffers: (@MainActor (ListingDTO) -> Void)?
+    ) -> some View {
+        var own: InsightDoers = [:]
+        if let onEdit { own["edit_listing"] = { _ in if let listing = listing() { onEdit(listing) } } }
+        if let onOffers { own["see_offers"] = { _ in if let listing = listing() { onOffers(listing) } } }
+        return opensInsights(path, own: own)
+    }
+
     /// The page in a sheet of its own, over a Moment playing or kept, which has no stack.
     @MainActor
     func insightsSheet(_ path: Binding<InsightsPath?>) -> some View {

@@ -89,7 +89,7 @@ public struct ListingDetailView: View {
         .buttonDialogs(glass: photoDialogs)
         .leadsWith { offerCards }
         .sendsInChat($sendingInChat)
-        .opensInsights($insights, own: insightDoers)
+        .opensListingInsights($insights, of: { viewModel.rawListing }, onEdit: onEditListing, onOffers: onViewOffers)
         .hearsSaved { viewModel.heard($0) }
         .task { await viewModel.load() }
         .sheet(isPresented: $offerSheetVisible) {
@@ -145,13 +145,6 @@ public struct ListingDetailView: View {
 
     private var listingIsFree: Bool {
         viewModel.rawListing?.isFree == true
-    }
-
-    private var insightDoers: InsightDoers {
-        var doers: InsightDoers = [:]
-        if let onEditListing { doers["edit_listing"] = { _ in if let listing = viewModel.rawListing { onEditListing(listing) } } }
-        if let onViewOffers { doers["see_offers"] = { _ in if let listing = viewModel.rawListing { onViewOffers(listing) } } }
-        return doers
     }
 
     /// Drive the dock's primary action. When the listing is owned by
