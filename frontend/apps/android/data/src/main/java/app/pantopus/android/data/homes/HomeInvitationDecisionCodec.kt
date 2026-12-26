@@ -56,6 +56,7 @@ class HomeInvitationDecisionCodec(moshi: Moshi) {
             checkNotNull(homeId), checkNotNull(invitationId), fields["decision_token"] as String,
             home["name"] as String, home["city"] as String, inviter["name"] as String, invite["proposed_role"] as String,
             invite["access_start_at"] as? String, invite["access_end_at"] as? String, invite["expires_at"] as? String,
+            (invite["message"] as? String)?.takeIf(String::isNotBlank),
         ).also { check(it.isFresh()) }
     }
 

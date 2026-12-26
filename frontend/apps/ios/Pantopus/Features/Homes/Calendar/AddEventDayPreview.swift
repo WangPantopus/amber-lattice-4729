@@ -116,7 +116,7 @@ struct AddEventDayPreview: View {
                         Text("Try again")
                             .pantopusTextStyle(.small)
                             .fontWeight(.semibold)
-                            .foregroundStyle(Theme.Color.homeDark)
+                            .foregroundStyle(Theme.Color.home)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                             .pointerHighlightsWords()

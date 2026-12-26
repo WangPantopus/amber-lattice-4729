@@ -114,7 +114,8 @@ extension DeepLinkRouter.Destination {
         case .todayStory: .today
         case let .gig(id): id == "new" ? nil : .place
         case .listing, .businessProfile, .businessPage, .user, .beaconProfile, .supportTrain, .order, .myOrders, .businessOrders,
-             .crewDayInvitation, .crewDayVisit, .crewDays, .crewDayAsk, .bookingDetail, .myBookings, .homeDetail, .homeDashboard: .place
+             .crewDayInvitation, .crewDayVisit, .crewDays, .crewDayAsk, .bookingDetail, .myBookings, .myPackages, .homeDetail,
+             .homeDashboard: .place
         default: nil
         }
     }

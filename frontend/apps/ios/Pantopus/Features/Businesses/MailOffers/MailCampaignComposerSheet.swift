@@ -256,6 +256,11 @@ struct MailCampaignComposerSheet: View {
     }
 
     @ViewBuilder private var stepBody: some View {
+        // A draft a results page made says what is different, on the step it opened on.
+        if let made = viewModel.madeFrom, made.step == viewModel.step {
+            MailOffersNoteLine(icon: .lightbulb, text: made.said, color: Theme.Color.business)
+                .accessibilityIdentifier("mailOffers.composer.madeFrom")
+        }
         switch viewModel.step {
         case .format:
             MailComposerFormatStep(

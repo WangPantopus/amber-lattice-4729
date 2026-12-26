@@ -1089,7 +1089,7 @@ private struct JustOpenedNote: View {
                 Text("Just opened on Pantopus")
                     .font(.system(size: 12.5, weight: .bold))
                     .tracking(-0.1)
-                    .foregroundStyle(Theme.Color.businessDark)
+                    .foregroundStyle(Theme.Color.businessInk)
                 Text((isVerified ? "Address and business identity are verified." : "Verification pending.")
                     + " Reviews and photos build up after the first few jobs — early customers set the tone.")
                     .font(.system(size: 11.5))

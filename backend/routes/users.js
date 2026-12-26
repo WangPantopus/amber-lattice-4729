@@ -6650,6 +6650,14 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     }
 
+    // And their email address on the household invitations they used, or that are over: the row stays in the home's
+    // record without it. One still waiting stays as the person who sent it wrote it.
+    for (const theirs of ['accepted_by_user_id', 'invitee_user_id']) {
+      const { error } = await supabaseAdmin.from('HomeInvite').update({ invitee_email: null })
+        .eq(theirs, userId).neq('status', 'pending').not('invitee_email', 'is', null);
+      if (error) return stopDeletion('invitations', 'HomeInvite', error);
+    }
+
     // ── 2. Nullify bare FK columns (NO ON DELETE clause) ─────────
     // These columns reference User(id) without an ON DELETE rule,
     // meaning PostgreSQL defaults to NO ACTION which blocks deletion.

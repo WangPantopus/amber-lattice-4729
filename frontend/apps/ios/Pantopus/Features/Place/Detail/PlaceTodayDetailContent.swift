@@ -234,17 +234,6 @@ struct PlaceTodayDetailContent: View {
         return Spacing.s6
     }
 
-    /// The household tasks "Coming up at home" shows (its week, or its "Next" row after an
-    /// empty week), which Needs you leaves out.
-    var agendaTaskIds: Set<String> {
-        let inputs = agendaInputs(calendarCardData(vm.section(.addressCalendar, in: intel)))
-        var rows = TodayAgenda.items(inputs)
-        if rows.isEmpty, let next = TodayAgenda.next(inputs) { rows = [next] }
-        return Set(rows.compactMap { item in
-            item.id.hasPrefix("task:") ? String(item.id.dropFirst(5)).lowercased() : nil
-        })
-    }
-
     /// The agenda reloads its tasks and plans whenever the place's copy does, and when "Needs you" has saved one as done.
     private var agendaKey: String {
         "\(taskHomeId ?? "")|\(tab != nil)|\(vm.loadedAt?.timeIntervalSince1970 ?? 0)|\(tab?.now?.model.savedCount ?? 0)"
@@ -565,7 +554,7 @@ extension PlaceTodayDetailContent {
     /// What is true now for the picture, and what each thing opens.
     var skyHouse: SkyHouseButtons? {
         guard houseOn else { return nil }
-        let first = tab?.needsYou?.shown(hidingTaskIds: agendaTaskIds).first
+        let first = tab?.needsYou?.items.first
         // The simpler Today's note is the thing that leads, whatever it is.
         let lead = tab?.now?.model.lead
         let hasNote = tab?.now == nil ? first != nil : lead != nil
@@ -628,11 +617,10 @@ extension PlaceTodayDetailContent {
     @ViewBuilder
     func needsYouCard(_ needsYou: TodayNeedsYouModel, proxy: ScrollViewProxy) -> some View {
         if !houseOn {
-            TodayNeedsYouCard(model: needsYou, hiddenTaskIds: agendaTaskIds, onOpenTask: tab?.onOpenTask)
+            TodayNeedsYouCard(model: needsYou, onOpenTask: tab?.onOpenTask)
         } else {
             TodayNeedsYouCard(
                 model: needsYou,
-                hiddenTaskIds: agendaTaskIds,
                 onOpenTask: tab?.onOpenTask,
                 house: TodayNeedsYouHouse(
                     unopenedMail: unopenedMail,
@@ -726,13 +714,18 @@ extension PlaceTodayDetailContent {
             ballot: electionData?.ballotCard,
             election: electionData?.ballotCard == nil ? nil : electionData,
             canOpenBallot: onOpenBallot != nil,
-            // The simpler Today shows a task once: the ones "Needs you" has are left out here.
-            tasks: taskHomeId == nil ? [] : agenda.tasks.filter { tab?.now?.model.hasTask($0.id) != true },
+            // A task shows once: the ones "Needs you" has are left out here.
+            tasks: taskHomeId == nil ? [] : agenda.tasks.filter { !needsYouHasTask($0.id) },
             homeId: taskHomeId,
             hosting: tab == nil ? [] : agenda.hosting,
             going: tab == nil ? [] : agenda.going,
             calendar: skyCalendar
         )
+    }
+
+    private func needsYouHasTask(_ id: String) -> Bool {
+        if let now = tab?.now { return now.model.hasTask(id) }
+        return tab?.needsYou?.hasTask(id) == true
     }
 
     /// The next seven days as one list, the two-week calendar one tap away.

@@ -766,11 +766,11 @@ extension RootTabView {
              .homeOwnersTransfer,
              .verifyLandlord, .postcardVerification, .homeRecord, .homeClaimOwnership, .homeVerifyResidency,
              .notifications, .createBusiness, .businessProfile, .businessListing, .businessPage,
-             .editBusinessPage,
-             .wallet, .paymentsSettings, .securityDevices, .notificationSettings, .assistantMemory, .assistantRules,
+             .editBusinessPage, .wallet, .paymentsSettings, .securityDevices, .notificationSettings, .assistantMemory, .assistantRules,
              .businessOwner, .businessOwnerSection, .businessConversation, .viewAs, .waitingRoom, .homeOwnerNotice, .neighborMessage,
-             .bookingDetail, .myBookings, .order, .myOrders, .activityHub, .businessOrders, .crewDays, .crewDayAsk, .businessCrewDay,
-             .invoiceDetail, .dispatch, .businessDispatch, .table, .businessTables, .cards, .crewDayInvitation, .crewDayVisit:
+             .bookingDetail, .myBookings, .myPackages, .order, .myOrders, .activityHub, .businessOrders, .crewDays, .crewDayAsk,
+             .businessCrewDay, .invoiceDetail, .dispatch, .businessDispatch, .table, .businessTables, .cards, .crewDayInvitation,
+             .crewDayVisit:
             model.selected = .place
         // Morning/Evening Briefing push — the Today tab consumes it.
         case .hubToday, .todayTab, .yourWeek, .homeAway, .todayStory:

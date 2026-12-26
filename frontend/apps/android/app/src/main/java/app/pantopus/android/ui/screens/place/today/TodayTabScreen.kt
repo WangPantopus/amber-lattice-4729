@@ -99,6 +99,7 @@ import app.pantopus.android.ui.screens.place.detail.SkySharePantopus
 import app.pantopus.android.ui.screens.place.detail.TodayAlertsCheck
 import app.pantopus.android.ui.screens.place.detail.TodayHouse
 import app.pantopus.android.ui.screens.place.detail.TodayTabParts
+import app.pantopus.android.ui.screens.place.detail.needsYouTaskIds
 import app.pantopus.android.ui.screens.place.detail.placeDetailAddress
 import app.pantopus.android.ui.screens.place.detail.rememberMinuteClock
 import app.pantopus.android.ui.screens.place.today.magazine.TodayLocalBriefsCard
@@ -593,11 +594,10 @@ fun TodayTabScreen(
                                                     quickStrip?.invoke(Modifier.padding(top = 8.dp, bottom = 14.dp))
                                                 }
                                             },
-                                        needsYouTaskIds = simplerToday?.taskIds.orEmpty(),
+                                        needsYouTaskIds = simplerToday?.taskIds ?: needsYouTaskIds(needsYouItems),
                                         pickupDaysAsked = simplerToday?.pickupDaysAsked == true,
                                         onPickupDaysShown = { simplerToday?.pickupDaysShown() },
                                         needsYou = needsYou@{
-                                                agendaTaskIds ->
                                             if (simplerToday != null) {
                                                 if (!largestText) simplerToday.Card(Modifier.padding(top = 14.dp))
                                                 return@needsYou
@@ -605,7 +605,6 @@ fun TodayTabScreen(
                                             NeedsYouCard(
                                                 needsYouItems,
                                                 onOpenLink,
-                                                agendaTaskIds = agendaTaskIds,
                                                 topGap = 16.dp,
                                                 live = liveRows,
                                             )
