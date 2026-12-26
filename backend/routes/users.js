@@ -4726,14 +4726,18 @@ const RESEND_VERIFICATION_REPLY = {
 /** A confirmation link as its account's record keeps it once used: enough to know it again, never the link itself. */
 const usedLinkMark = (tokenHash) => crypto.createHash('sha256').update(`email-link:${tokenHash}`).digest('hex').slice(0, 32);
 
-/** True when this very link already confirmed this address: pressed twice, or opened by a mail program first. */
+/**
+ * True when this very link already confirmed an address: pressed twice, or opened by a mail program first. Known by the
+ * link alone, since the phones send nothing else; whoever has it is the one it was sent to.
+ */
 async function linkAlreadyConfirmed(email, tokenHash) {
-  if (!email || !tokenHash) return false;
-  const { data: account } = await supabaseAdmin.from('User').select('id').eq('email', email).eq('verified', true).maybeSingle();
-  if (!account) return false;
-  const { data } = await supabaseAdmin.from('AuthSecurityEvent').select('id')
-    .eq('user_id', account.id).eq('type', 'email_link_used').eq('meta->>link', usedLinkMark(tokenHash)).limit(1);
-  return Boolean(data?.length);
+  if (!tokenHash) return false;
+  const { data: used } = await supabaseAdmin.from('AuthSecurityEvent').select('user_id')
+    .eq('type', 'email_link_used').eq('meta->>link', usedLinkMark(tokenHash))
+    .gte('created_at', new Date(Date.now() - 30 * 86400000).toISOString()).limit(1);
+  if (!used?.[0]?.user_id) return false;
+  const { data: account } = await supabaseAdmin.from('User').select('email').eq('id', used[0].user_id).eq('verified', true).maybeSingle();
+  return Boolean(account) && (!email || String(account.email).toLowerCase() === String(email).trim().toLowerCase());
 }
 
 /**
