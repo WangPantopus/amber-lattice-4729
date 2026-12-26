@@ -21,6 +21,7 @@ struct GigViewerBidPanel: View {
     let onToast: @MainActor (String, Bool) -> Void
 
     @State private var showWithdrawConfirm = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showDeclineConfirm = false
 
     var body: some View {
@@ -137,12 +138,17 @@ struct GigViewerBidPanel: View {
     }
 
     private var headerRow: some View {
-        HStack(spacing: Spacing.s2) {
+        // At the largest sizes the status takes the whole width, under the amount.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s1))
+            : AnyLayout(HStackLayout(spacing: Spacing.s2))
+        return layout {
             Text(amountLabel)
-                .font(.system(size: 18, weight: .heavy).monospacedDigit())
+                .scaledFont(18, weight: .heavy)
+                .monospacedDigit()
                 .foregroundStyle(Theme.Color.primaryInk)
                 .accessibilityIdentifier("gigDetail.yourBid.amount")
-            Spacer(minLength: Spacing.s2)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: Spacing.s2) }
             // The server's one word, on every page the same; today's own where it sends none.
             if let badge = viewModel.viewerBid?.badge { DealBadgeLabel(badge: badge) } else { statusPill }
         }
