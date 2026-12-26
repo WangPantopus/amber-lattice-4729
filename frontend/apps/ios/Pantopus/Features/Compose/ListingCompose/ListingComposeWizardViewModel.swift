@@ -99,6 +99,12 @@ final class ListingComposeWizardViewModel: WizardModel {
     /// the capture and review steps.
     private var hasRequestedAnalysis = false
 
+    /// Where the seller's home is, for "Use my saved address" (`ListingComposePlace.swift`).
+    var homePlace = ListingHomePlace.unasked
+    @ObservationIgnored var homeReading: Task<Void, Never>?
+    /// The place was chosen here: editing leaves it alone otherwise.
+    var hasChangedPlace = false
+
     // MARK: - Init
 
     init(
@@ -459,11 +465,23 @@ final class ListingComposeWizardViewModel: WizardModel {
     }
 
     func setLocationKind(_ kind: ListingComposeLocationKind) {
+        if kind != form.locationKind { hasChangedPlace = true }
         form.locationKind = kind
     }
 
     func setLocationLabel(_ value: String) {
+        guard value != form.locationLabel else { return }
         form.locationLabel = value
+        // Other words aren't the place that was picked.
+        form.meetPoint = nil
+        hasChangedPlace = true
+    }
+
+    /// One from the list, with its place.
+    func pickMeetPoint(_ name: String, at point: ListingComposePoint?) {
+        form.locationLabel = name
+        form.meetPoint = point
+        hasChangedPlace = true
     }
 
     func setAudience(_ audience: ListingAudience) {
@@ -550,6 +568,7 @@ final class ListingComposeWizardViewModel: WizardModel {
         isSubmitting = true
         defer { isSubmitting = false }
         guard await isNowherePrivately() else { return }
+        await finishHomePoint()
 
         let isFree = priceKind == .free || category == .free
         let listingType = category.listingType
@@ -562,7 +581,6 @@ final class ListingComposeWizardViewModel: WizardModel {
         let backendCategory = submittedCategory(for: category)
         let ingredients = needsFoodDetails && !ingredientList.isEmpty ? ingredientList : nil
         let bestByDate = needsFoodDetails ? form.bestByDay : nil
-        let locationName: String? = form.locationLabel.isEmpty ? nil : form.locationLabel
         let deliveryAvailable = asksItem ? item.draft.delivers : form.deliveryEnabled || form.fulfillment == .delivery
 
         switch mode {
@@ -577,10 +595,11 @@ final class ListingComposeWizardViewModel: WizardModel {
                 mediaUrls: mediaUrls,
                 layer: category.layer,
                 listingType: listingType,
-                latitude: nil,
-                longitude: nil,
-                locationName: locationName,
+                latitude: sentPoint?.latitude,
+                longitude: sentPoint?.longitude,
+                locationName: sentLocationName,
                 locationAddress: nil,
+                locationPrecision: sentPrecision,
                 meetupPreference: form.fulfillment.meetupPreference,
                 deliveryAvailable: deliveryAvailable,
                 isWanted: category.isWanted,
@@ -617,7 +636,10 @@ final class ListingComposeWizardViewModel: WizardModel {
                 mediaUrls: mediaUrls,
                 layer: category.layer,
                 listingType: listingType,
-                locationName: locationName,
+                latitude: sentPoint?.latitude,
+                longitude: sentPoint?.longitude,
+                locationName: sentLocationName,
+                locationPrecision: sentPrecision,
                 meetupPreference: form.fulfillment.meetupPreference,
                 deliveryAvailable: deliveryAvailable,
                 isWanted: category.isWanted,
