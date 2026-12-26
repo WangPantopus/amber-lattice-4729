@@ -800,7 +800,7 @@ async function authorizeChatUpload(req, res, next) {
     // The message would be refused across a block; say so before the file is sent, not after.
     if (room.type === 'direct') {
       for (const other of others || []) if (await blockService.isBlocked(req.user.id, other.user_id)) {
-        return res.status(403).json({ error: 'Unable to message this user' });
+        return res.status(403).json({ error: "You can't message this person." });
       }
     }
     next();
