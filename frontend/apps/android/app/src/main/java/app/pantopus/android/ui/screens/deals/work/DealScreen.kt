@@ -53,6 +53,8 @@ import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealTrail
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.bid.otherClockName
+import app.pantopus.android.ui.screens.deals.learning.StartedByRepeat
+import app.pantopus.android.ui.screens.deals.learning.WeekendSchedule
 import app.pantopus.android.ui.screens.deals.talk.TalkWriterSheets
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
@@ -71,6 +73,8 @@ class DealRoutes(
     /** A discussion about a task, by the task and its own id. */
     val onTalk: (gigId: String, talkId: String) -> Unit,
     val onPayouts: () -> Unit,
+    /** "Plan my weekend", with what is saved. */
+    val onEditPlan: (dealId: String) -> Unit,
 )
 
 /** A deal's own page: the jobs that fit a search (15), a search with none yet (16), or a comparison of bids. */
@@ -88,10 +92,10 @@ fun DealScreen(
     LaunchedEffect(ui.closed) { if (ui.closed) routes.onBack() }
     val edit: () -> Unit = {
         if (page != null) {
-            if (page.isHelper) {
-                routes.onEditSearch(page.id)
-            } else {
-                page.terms.gigId?.let(routes.onEditInstructions)
+            when {
+                page.terms.plan != null -> routes.onEditPlan(page.id)
+                page.isHelper -> routes.onEditSearch(page.id)
+                else -> page.terms.gigId?.let(routes.onEditInstructions)
             }
         }
     }
@@ -145,7 +149,8 @@ fun DealScreen(
     ui.review?.let { ReviewAgainSheet(it, online, onStart = viewModel::startAgain, onEdit = edit, onClose = viewModel::closeReview) }
 }
 
-private val DealPageResponse.nothingYet: Boolean get() = none != null && matches.isEmpty()
+/** A weekend plan says it in its own line, beside what is booked. */
+private val DealPageResponse.nothingYet: Boolean get() = none != null && matches.isEmpty() && schedule == null
 
 /** What stands in the bar: with jobs, "Pause this search"; with none yet, "Change search" and "Stop" (15, 16). */
 @Composable
@@ -173,6 +178,8 @@ private fun DealPageResponse.barControls(): Pair<AICareControlDto?, AICareContro
     val by = offered.associateBy { it.kind }
     return when {
         state == DealPageResponse.OVER -> null to by[DealControls.DELETE]
+        // The one filled button of a weekend is the job to look at; pausing stands with the others at the end.
+        schedule != null -> null to by[DealControls.EDIT]
         !isKnown -> null to null
         by[DealControls.RESUME] != null -> by[DealControls.RESUME] to by[DealControls.EDIT]
         nothingYet -> by[DealControls.EDIT] to by[DealControls.END]
@@ -195,11 +202,13 @@ private fun DealBody(
 ) {
     val (fits, ask) = page.matches.partition { it.fit != "ask" }
     val none = page.none
+    page.repeat?.let { StartedByRepeat(it, routes.onOpenLink) }
     if (page.isHelper && page.state == DealPageResponse.ON) {
         DealProgressCard(page.progress, Modifier.testTag("deal.progress"))
         SaidYes(page.yeses, routes.onOpenLink)
         DealTalks(page, routes.onOpenLink)
     }
+    page.schedule?.let { WeekendSchedule(it, page.statusLine, routes.onOpenLink) }
     when {
         page.state != DealPageResponse.ON || !page.isHelper -> Standing(page, ui, routes, onLook)
         page.nothingYet && none != null -> {
@@ -216,7 +225,7 @@ private fun DealBody(
         else -> {
             if (fits.isNotEmpty()) {
                 DealGroup(Modifier.testTag("deal.matches")) {
-                    DealHeading(page.matchesLine.orEmpty())
+                    DealHeading(if (page.schedule != null) "Everything that fits" else page.matchesLine.orEmpty())
                     fits.forEach { MatchCard(it, routes.onOpenLink) }
                 }
             }
@@ -302,7 +311,7 @@ private fun SaidYes(
 @Composable
 private fun YourSearch(page: DealPageResponse) =
     DealGroup {
-        DealLabel("Your search")
+        DealLabel(if (page.schedule != null) "Your plan" else "Your search")
         DealRows(page.summary, Modifier.testTag("deal.summary"))
         DealNote(NEVER_WIDER)
     }

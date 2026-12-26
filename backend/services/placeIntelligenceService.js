@@ -1082,18 +1082,18 @@ async function composeDensity(home) {
 // entries are never labeled as county records. Profiles cached before
 // `county_record` existed keep the default label.
 function yourHomeProvenance(profile) {
-  if (profile.source === 'fallback') return { source: 'Details you entered', coverage: 'partial' };
+  if (profile.source === 'fallback') return { source: 'Details your household entered', coverage: 'partial' };
   // A record that names its source is never labeled as ATTOM's.
   if (profile.provenance) return { source: profile.provenance.publisher };
   const ownFacts = Array.isArray(profile.household_fields) && profile.household_fields.length > 0;
   if (profile.county_record === false) {
     // ATTOM answered with a value model or the ZIP trend only.
     return {
-      source: ownFacts ? 'Details you entered · value estimate from ATTOM' : 'Value estimate · ATTOM',
+      source: ownFacts ? 'Details your household entered · value estimate from ATTOM' : 'Value estimate · ATTOM',
       coverage: 'partial',
     };
   }
-  if (ownFacts) return { source: 'County records · ATTOM, with details you entered', coverage: 'partial' };
+  if (ownFacts) return { source: 'County records · ATTOM, with details your household entered', coverage: 'partial' };
   return {};
 }
 

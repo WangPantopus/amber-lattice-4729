@@ -2266,8 +2266,9 @@ export default function ReinventedPulse() {
     e.preventDefault();
   };
 
+  // A map moved by somebody whose own place isn't known shows what is on it, not what is near them.
   const placeName =
-    reach === 'explore' ? 'Explore' : reach === 'close' ? circle?.name || 'Your circle' : first?.place?.label || (first?.needs_place ? 'No place yet' : 'Near you');
+    reach === 'explore' ? 'Explore' : reach === 'close' ? circle?.name || 'Your circle' : first?.place?.label || (first?.needs_place ? 'No place yet' : townsOnly === question ? 'On the map' : 'Near you');
   // The map fits what is listed once: when the page first has something to show for this reach (and the place the person
   // shared), never because the list was read again for another area (LEAD-7's look, 05:26: a fit on each read undid every
   // pan, zoom and fly). Around me follows the map, so its filters don't move the map; Close circle fits again on new filters.

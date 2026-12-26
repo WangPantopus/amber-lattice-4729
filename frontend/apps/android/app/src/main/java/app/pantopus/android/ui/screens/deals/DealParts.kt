@@ -180,7 +180,7 @@ fun DealNoteAction(
             text?.let { append("$it ") }
             withStyle(
                 SpanStyle(color = PantopusColors.primary600, fontWeight = FontWeight.SemiBold),
-            ) { append(if (arrow) "$action ›" else action) }
+            ) { append(if (arrow) "$action\u00A0›" else action) }
         }
     val said = saidAs ?: listOfNotNull(text, action).joinToString(" ")
     Text(

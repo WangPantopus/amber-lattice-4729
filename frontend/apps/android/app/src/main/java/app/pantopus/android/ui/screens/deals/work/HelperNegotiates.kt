@@ -252,6 +252,8 @@ internal fun HelperPermission(
     ui: FindWorkUi,
     onAgain: () -> Unit,
     onTakenCareOf: () -> Unit,
+    /** What is saved now, after it was changed elsewhere. */
+    onReload: () -> Unit,
 ) {
     val read = ui.reading.read
     when {
@@ -260,7 +262,7 @@ internal fun HelperPermission(
             DealSaid(
                 ui.reading.failed,
                 Modifier.testTag("findWork.unread"),
-                ui.reading.way(onAgain, onTakenCareOf),
+                ui.reading.way(onAgain, onTakenCareOf, onReload),
             )
         else -> DealNote("One moment…")
     }
