@@ -6,6 +6,13 @@
 
 ## Changes
 
+- **December 25, 2026, private reasons for canceling** ([the founder's review](./17-founder-review.md), 2.4). Beside `cancel.reasons` stands `cancel.private_reasons`, `null` when no reason is asked:
+  `{ line: "Only Pantopus sees this.", choices: [{ key, label, safety }] }`. Show `line` above these choices, before anything is chosen. A choice goes into the same `reason` of `POST …/let-go`.
+  - `safety` is `null`, or for "Safety concern" `{ line: "In danger? Call 911.", block: "Block Maya", report: "Report Maya" }`: the two pages for blocking and reporting that exist already.
+  - Without a reason, with a private one and after a block, the other side reads the same to the letter, on the page, in the notice and in the offer's fields: "This was canceled." Never write "Maya canceled" yourself.
+  - An emergency or a safety concern never counts as late. Who looks at a problem at Pantopus reads the private reason; no answer, notice or log has it.
+  - **Tasks:** `GET /api/gigs/{id}/stop-preview` has `reasons` and `private_reasons` in the same form. There "I’d rather not say" has `key: null`: send no reason, because an installed app refuses one it doesn't know. `cancellation_reason` is only for the two people of the task, and `null` when it was private. **The late fee of a task stays what its policy says, whatever the reason.**
+  - **Private matches** ask for no reason at all.
 - **December 25, 2026, an accepted offer without money** ([the founder's review](./17-founder-review.md), 1.5, drawing 83A). It keeps the item for a week or until a day after the agreed time, whichever is first (`until`). For the buyer `reservation.pay` is the one step that is missing, or `null` when a card is held or there is nothing to pay: `{ title: "Reserved · Payment needed", line: "Hold it on your card before tomorrow at 1 PM.", button: "Hold $230 on my card", note, other: { label: "Other ways to pay", line } }`. `other` is a quiet row that opens its line. `cancel.label` is "Release reservation" while nothing is held.
   - The seller reads "Not paid yet. Don’t set off before this page says Card held.", and "Don’t get it ready before …" when the buyer comes to them.
   - With a card held, `now` has `you_receive_cents` for the seller, and `line` says "You receive $216 when they confirm that they have it."
