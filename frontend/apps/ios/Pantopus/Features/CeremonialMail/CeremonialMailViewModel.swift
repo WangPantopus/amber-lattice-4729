@@ -3,9 +3,8 @@
 //  Pantopus
 //
 //  T3.7 Ceremonial Mail Compose VM — conforms to WizardModel so it
-//  plugs into the shared WizardShell. Owns the four-step state
-//  machine + recipient search + address verification + voice
-//  postscript upload + final send.
+//  plugs into the shared WizardShell. Owns the three-step state
+//  machine + recipient search + voice postscript upload + final send.
 //
 
 import Foundation
@@ -27,21 +26,18 @@ public final class CeremonialMailViewModel: WizardModel {
     private(set) var noRecipientFound = false
     public private(set) var isSearchingRecipients: Bool = false
     public private(set) var selectedRecipient: MailRecipientDTO?
+    /// The send refuses somebody without a verified home: said on the first page, before a letter is written.
+    private(set) var needsHome = false
     public var intent: CeremonialMailIntent = .sayHello
 
-    // Step 2: verify
-    public private(set) var homeContext: MailHomeContextResponse?
-    public var addressConfirmed: Bool = false
-    public var returnAddressShared: Bool = false
-
-    // Step 3: compose
+    // Step 2: compose
     public var stationery: CeremonialMailStationery = .classicCream
     public var ink: CeremonialMailInk = .walnut
     public var seal: CeremonialMailSeal = .waxRed
     public var bodyText: String = ""
     public private(set) var voiceStatus: VoicePostscriptStatus = .empty
 
-    /// Step 4: commit
+    /// Step 3: commit
     public var sendTiming: CeremonialMailSendTiming = .now
 
     /// Submission
@@ -55,7 +51,7 @@ public final class CeremonialMailViewModel: WizardModel {
     private var isSubmitting: Bool = false
 
     /// `draft` ("Open in Mail" in the Pantopus AI thread): who it is to (a row of the recipient search, as picking them
-    /// by hand gives), the kind of letter and the letter. The address step, paper, ink, seal and "Seal and send" stay
+    /// by hand gives), the kind of letter and the letter. Paper, ink, seal and "Seal and send" stay
     /// the writer's.
     init(
         api: APIClient = .shared,
@@ -73,6 +69,12 @@ public final class CeremonialMailViewModel: WizardModel {
 
     // MARK: - Step 1: decide
 
+    /// Not known (no connection, an older server): the send says it, as before.
+    func readSender() async {
+        let answer: MailComposeSenderResponse? = try? await api.request(MailComposeEndpoints.sender())
+        needsHome = answer?.canSend == false
+    }
+
     public func updateRecipientQuery(_ value: String) {
         // The field writes its text back when typing ends: not a new search.
         guard value != recipientQuery else { return }
@@ -83,7 +85,6 @@ public final class CeremonialMailViewModel: WizardModel {
             // The user is editing the field after picking — clear the
             // selection so they can pick a different recipient.
             selectedRecipient = nil
-            homeContext = nil
         }
         lastSearchTask?.cancel()
         let trimmed = value.trimmingCharacters(in: .whitespaces)
@@ -117,38 +118,13 @@ public final class CeremonialMailViewModel: WizardModel {
         noRecipientFound = false
         selectedRecipient = recipient
         recipientQuery = displayName(recipient)
-        homeContext = nil
-        addressConfirmed = false
     }
 
     public func selectIntent(_ value: CeremonialMailIntent) {
         intent = value
     }
 
-    // MARK: - Step 2: verify
-
-    public func loadHomeContext() async {
-        guard let homeId = selectedRecipient?.homeId else { return }
-        do {
-            let response: MailHomeContextResponse =
-                try await api.request(MailComposeEndpoints.homeContext(homeId: homeId))
-            homeContext = response
-        } catch {
-            // Surfaced inline on the verify step; the user can still
-            // proceed (the recipient already has a known address).
-            homeContext = nil
-        }
-    }
-
-    public func toggleAddressConfirmed(_ value: Bool) {
-        addressConfirmed = value
-    }
-
-    public func toggleReturnAddressShared(_ value: Bool) {
-        returnAddressShared = value
-    }
-
-    // MARK: - Step 3: compose
+    // MARK: - Step 2: compose
 
     public func selectStationery(_ value: CeremonialMailStationery) {
         stationery = value
@@ -204,7 +180,7 @@ public final class CeremonialMailViewModel: WizardModel {
         voiceStatus = .captured(localUri: localUri)
     }
 
-    // MARK: - Step 4: commit
+    // MARK: - Step 3: commit
 
     public func selectSendTiming(_ value: CeremonialMailSendTiming) {
         sendTiming = value
@@ -232,8 +208,7 @@ public final class CeremonialMailViewModel: WizardModel {
             return
         }
         switch step {
-        case .verify: step = .decide
-        case .compose: step = .verify
+        case .compose: step = .decide
         case .commit: step = .compose
         case .success: pendingEvent = .dismiss
         case .decide: break
@@ -248,10 +223,6 @@ public final class CeremonialMailViewModel: WizardModel {
         switch step {
         case .decide:
             guard selectedRecipient != nil else { return }
-            step = .verify
-            Task { await loadHomeContext() }
-        case .verify:
-            guard addressConfirmed else { return }
             step = .compose
         case .compose:
             guard !bodyText.trimmingCharacters(in: .whitespaces).isEmpty else { return }
@@ -274,7 +245,6 @@ public final class CeremonialMailViewModel: WizardModel {
         // What the menu calls it, then what each step does. The internal names stay, for tests and analytics.
         switch step {
         case .decide: "Write a letter"
-        case .verify: "Who it goes to"
         case .compose: "Your letter"
         case .commit: "Seal and send"
         case .success: "Letter on its way"
@@ -284,7 +254,6 @@ public final class CeremonialMailViewModel: WizardModel {
     private var primaryCtaLabel: String {
         switch step {
         case .decide: "Continue"
-        case .verify: "Continue to letter"
         case .compose: "Continue"
         case .commit: "Seal and send"
         case .success: "Done"
@@ -293,8 +262,7 @@ public final class CeremonialMailViewModel: WizardModel {
 
     private var primaryCtaEnabled: Bool {
         switch step {
-        case .decide: selectedRecipient != nil
-        case .verify: addressConfirmed
+        case .decide: selectedRecipient != nil && !needsHome
         case .compose: !bodyText.trimmingCharacters(in: .whitespaces).isEmpty
         case .commit: !isSubmitting
         case .success: true
@@ -310,7 +278,7 @@ public final class CeremonialMailViewModel: WizardModel {
             } else {
                 selectedRecipient != nil || !recipientQuery.isEmpty
             }
-        case .verify, .compose, .commit: true
+        case .compose, .commit: true
         case .success: false
         }
     }
@@ -357,7 +325,7 @@ public final class CeremonialMailViewModel: WizardModel {
                     inkSelection: ink.rawValue,
                     sealChoice: seal.rawValue,
                     intent: intent.rawValue,
-                    returnAddressShared: returnAddressShared,
+                    returnAddressShared: false,
                     voicePostscriptUri: voiceRemote
                 )
             ),
@@ -395,9 +363,9 @@ public final class CeremonialMailViewModel: WizardModel {
 // MARK: - Big screens
 
 extension CeremonialMailViewModel: WizardStepNaming {
-    /// The four steps by name, listed down the left of the wizard on a big screen (`WizardShell`).
+    /// The three steps by name, listed down the left of the wizard on a big screen (`WizardShell`).
     public var stepNames: [String] {
-        ["Porch call", "Address it", "Write it", "Seal and send"]
+        ["Who and why", "Your letter", "Seal and send"]
     }
 
     /// The letter as written so far, as its reader will get it: for the preview beside the step on a big screen.
