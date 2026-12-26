@@ -131,6 +131,8 @@ function forPrivate(state, { owner, status = null, free = false }) {
   if (state === 'waiting') return badge(owner ? 'approval' : 'sent');
   if (state === 'promised') return badge(free ? 'booked' : 'reserved');
   if (state !== 'taken') return badge('ended');
+  // Only who collects it can ask for another time, and then the owner's answer is what is missing.
+  if (owner && status === 'changed') return badge('approval');
   return badge(DISPATCH[status] || 'booked');
 }
 

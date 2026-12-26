@@ -37,6 +37,8 @@ export default function PrivateOffer({ headingId, item, offer, onChanged, onClos
   const [price, rest] = offer.card?.price ? [offer.card.price, offer.card.price_note ?? ''] : priceOf(offer.title);
   // With the card, what it says large isn't repeated in small under it.
   const rows = offer.card ? offer.rows.filter((row) => !['Payment total', 'Pickup', 'Offer expires'].includes(row.label)) : offer.rows;
+  /** Its pickup is booked: nothing is answered here any more, and the rest is on the thing's own page. */
+  const booked = offer.status !== 'pending' && !offer.controls.length;
   const others = item.offers.some((one) => one.id !== offer.id && one.status === 'pending');
   const act = async (control: privateItems.SellingControl) => {
     if (busy || held || !(await askFirst(question(control.kind, offer, others)))) return;
@@ -62,20 +64,22 @@ export default function PrivateOffer({ headingId, item, offer, onChanged, onClos
       <div>
         <PrivateLabel>{item.audience_line}</PrivateLabel>
         <h2 id={headingId} tabIndex={-1} className="pr-10 text-[34px] font-bold leading-10 tracking-tight text-app-text outline-none [overflow-wrap:anywhere]">{price}{rest ? <span className="text-[16px] font-semibold tracking-normal text-app-text-secondary"> {rest}</span> : null}</h2>
+        <Badge badge={offer.badge} className="mb-1 mt-1" />
         {offer.card?.when ? <p className="break-words text-[16px] font-semibold leading-6 text-app-text">{offer.card.when}</p> : null}
         <p className="break-words text-[15px] leading-6 text-app-text-secondary">{[item.title, offer.who_line].filter(Boolean).join(' · ')}</p>
-        <Badge badge={offer.badge} className="mt-1.5" />
       </div>
       {offer.money ? <section aria-label="Only you see this" className="space-y-2"><Caption>Only you see this</Caption><Lines rows={offer.money.rows} testId="privateOffer.money" /></section> : null}
       {rows.length ? <Lines rows={rows} testId="privateOffer.rows" /> : null}
       {offer.why ? <WhyThisOne testId="privateOffer.why"><p>{offer.why}</p></WhyThisOne> : null}
       {offer.note_line ? <p className="px-1 text-[15px] font-semibold leading-6 text-app-warning">{offer.note_line}</p> : null}
-      {offer.line && !offer.card?.when ? <Note>{offer.line}</Note> : null}
+      {/* Once it is booked this is how it stands ("They asked for another pickup time."). Before that it only repeats the hour. */}
+      {offer.line && (booked || !offer.card?.when) ? <p className="px-1 text-[16px] font-semibold leading-6 text-app-text" data-testid="privateOffer.line">{offer.line}</p> : null}
       {offer.note ? <p className={`px-1 leading-6 ${offer.status === 'accepted' ? 'text-[16px] text-app-text' : 'text-[15px] text-app-text-secondary'}`} data-testid="privateOffer.note">{offer.note}</p> : null}
-      <Note>A note for the pickup is added on its own page. <Link href={privatePath(item.ref.id)} className={TEXT_BUTTON} data-testid="privateOffer.page">Open it</Link></Note>
+      {booked ? null : <Note>A note for the pickup is added on its own page. <Link href={privatePath(item.ref.id)} className={TEXT_BUTTON} data-testid="privateOffer.page">Open it</Link></Note>}
       <SheetButtons>
         {problem ? <InfoCard tone="warn" title={problem} status testId="privateOffer.problem" /> : null}
         {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
+        {booked ? <Link href={privatePath(item.ref.id)} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="privateOffer.pickup">See the pickup</Link> : null}
         {offer.controls.map((control) => (
           <div key={control.kind}>
             <button type="button" onClick={() => { void act(control); }} disabled={!control.enabled || busy !== null || offline || held} aria-describedby={control.why ? `${headingId}-${control.kind}` : undefined} data-testid={`privateOffer.${control.kind}`}

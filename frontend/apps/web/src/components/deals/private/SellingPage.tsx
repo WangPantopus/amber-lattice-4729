@@ -15,7 +15,7 @@ import { CouldNotLoad, FILLED_BUTTON, FOCUS, PageFrame, RowsWaiting } from '@/co
 import { useDealPrivate } from '@/lib/takenCareOf';
 import { useDealPage } from '../guard';
 import { listingPath, offerPath, offersPath } from '../items/paths';
-import { InfoCard } from '../parts';
+import { InfoCard, dollarsOf } from '../parts';
 import Badge from '../Badge';
 import { Picture, WhyThisOne, priceOf } from '../ResultCard';
 import { NOT_LOADED, codeOf } from '../words';
@@ -32,14 +32,21 @@ function OfferLine({ item, offer, onOpen }: { item: privateItems.SellingItem; of
   /** Only one that can be answered with a yes now is there to review. */
   const answers = offer.status === 'pending' && offer.controls.some((control) => control.kind === 'offer_accept' && control.enabled);
   const [price, rest] = offer.card?.price ? [offer.card.price, offer.card.price_note ?? ''] : priceOf(offer.title);
-  const look = `flex w-full items-start justify-between gap-x-3 rounded-xl border-2 p-3 text-left transition hover:bg-app-hover ${pick ? 'border-primary-600' : 'border-app-border'} ${FOCUS}`;
+  /** Without an hour the server says so in its own line. */
+  const when = offer.card ? offer.card.when ?? offer.line : null;
+  const look = `flex w-full flex-wrap items-start justify-between gap-x-3 gap-y-1 rounded-xl border-2 p-3 text-left transition hover:bg-app-hover ${pick ? 'border-primary-600' : 'border-app-border'} ${FOCUS}`;
   const inside = (
     <>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[22px] font-bold leading-7 text-app-text [overflow-wrap:anywhere]">{price}{rest ? <span className="text-[15px] font-semibold text-app-text-secondary"> {rest}</span> : null}</span>
-        {offer.card?.when ? <span className="block break-words text-[15px] leading-6 text-app-text">{offer.card.when}</span> : null}
+      <span className="min-w-0 flex-1 basis-40">
+        <span className="block break-words text-[22px] font-bold leading-7 text-app-text">{price}{rest ? <span className="text-[15px] font-semibold text-app-text-secondary"> {rest}</span> : null}</span>
+        {offer.card?.difference ? <span className="block text-[14px] font-semibold leading-5 text-app-success">{offer.card.difference}</span> : null}
+        {/* The price above is theirs; what was asked back stands beside where that is. */}
+        {offer.status === 'countered' && offer.counter_cents ? <span className="block text-[15px] font-semibold leading-6 text-app-text">You asked for {dollarsOf(offer.counter_cents)}.</span> : null}
+        <Badge badge={offer.badge} className="mt-1" />
+        {when ? <span className="mt-1 block break-words text-[15px] leading-6 text-app-text">{when}</span> : null}
+        {offer.card?.complete_line ? <span className="block break-words text-[14px] leading-5 text-app-text-secondary">{offer.card.complete_line}</span> : null}
         {offer.who_line ? <span className="block text-[14px] leading-5 text-app-text-secondary [overflow-wrap:anywhere]">{offer.who_line}</span> : null}
-        <Badge badge={offer.badge} className="mt-1.5" />
+        {offer.outdated ? <span className="mt-1 block text-[14px] font-semibold leading-5 text-app-warning">They have to look at what you corrected first.</span> : null}
         {offer.note_line ? <span className="mt-1 block text-[14px] font-semibold leading-5 text-app-warning">{offer.note_line}</span> : null}
         {offer.status === 'accepted' && (offer.note || offer.held_line) ? <span className="mt-1 block text-[14px] leading-5 text-app-text-secondary">{offer.note || offer.held_line}</span> : null}
       </span>
@@ -50,7 +57,7 @@ function OfferLine({ item, offer, onOpen }: { item: privateItems.SellingItem; of
     <>
       {isPrivate(item) ? <button type="button" onClick={onOpen} className={look} data-testid="selling.offer" data-kind="private">{inside}</button>
         : <Link href={offerPath(item.ref.id, offer.id)} className={look} data-testid="selling.offer" data-kind="public">{inside}</Link>}
-      {pick && item.recommendation?.line ? <div className="px-1"><WhyThisOne testId="selling.why"><p>{item.recommendation.line}</p></WhyThisOne></div> : null}
+      {pick && item.recommendation?.line ? <div className="px-1"><WhyThisOne testId="selling.why" about={item.title}><p>{item.recommendation.line}</p></WhyThisOne></div> : null}
     </>
   );
 }

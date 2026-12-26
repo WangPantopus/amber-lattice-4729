@@ -113,8 +113,10 @@ const UP = 'Up. Pantopus tells you when someone wants it.';
 const statusLine = (row, list, text) => (!WAITING.includes(row.status) || row.scope_packet.deal ? text : list.some((one) => one.view.status === 'pending') ? 'Only people it fits can see it.' : UP);
 /** The offers in the order of this owner's instruction, while it runs, and why it would take one. */
 async function inOrder(user, row, list, now) {
+  // While one was said yes to no other can be accepted, so none is recommended.
+  const promised = list.some((one) => one.view.status !== 'pending');
   const deal = await require('../board').dealForPrivate(user, row.id);
-  return { deal: deal && { id: deal.id, state: deal.state, revision: deal.revision }, ...require('./goal').ranked(row, list, deal?.state === 'on' ? deal.terms : null, now) };
+  return { deal: deal && { id: deal.id, state: deal.state, revision: deal.revision }, ...require('./goal').ranked(row, list, deal?.state === 'on' && !promised ? deal.terms : null, now) };
 }
 const countLine = (count) => (count ? `${words.numberWord(count)} ${words.plural(count, 'offer')}` : null);
 
