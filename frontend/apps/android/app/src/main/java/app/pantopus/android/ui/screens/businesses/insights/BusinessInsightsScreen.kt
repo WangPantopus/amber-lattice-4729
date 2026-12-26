@@ -792,7 +792,7 @@ private fun ZeroDataCard(
     ) {
         PantopusIconImage(icon = PantopusIcon.Sparkles, contentDescription = null, size = 22.dp, tint = palette.accent)
         Text(
-            text = "Your Insights will fill in as neighbors find your page",
+            text = "Your Insights will fill in as people find your page",
             color = palette.text,
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
