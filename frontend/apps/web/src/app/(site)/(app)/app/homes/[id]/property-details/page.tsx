@@ -339,7 +339,7 @@ export default function HomePropertyDetailsPage() {
 
             {ownFactsOnly ? (
               <p className="mx-auto max-w-lg text-center text-sm leading-6 text-app-text-secondary">
-                Details you entered. {emptyDescription}
+                Details your household entered. {emptyDescription}
               </p>
             ) : null}
 

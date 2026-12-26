@@ -14,7 +14,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import DocumentInReviewNote from '@/components/homes/DocumentInReviewNote';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import type { PlaceSwitcherHome } from '@/components/archetypes/place';
 import { HIT_AREA, PlaceHomeContext, placeHomeQuery } from '@/components/archetypes/place';
@@ -25,11 +25,12 @@ import PlaceDashboardView from './PlaceDashboardView';
 import VerifiedNeighborsGroup from './VerifiedNeighborsGroup';
 import PlaceDashboardSkeleton from './PlaceDashboardSkeleton';
 import PlaceShell from './PlaceShell';
+import { queryKeys } from '@/lib/query-keys';
 import SetupBanner from '@/components/hub/SetupBanner';
 import GuidanceScreen from '@/components/guidance/GuidanceScreen';
 import { useVerifyOptions } from './fastVerify/useVerifyOptions';
 import AskPlaceRow from './AskPlaceRow';
-import { usePlace } from './usePlace';
+import { keepPlace, usePlace } from './usePlace';
 import { warmPlacePages } from './detail/sectionViews';
 
 // Only an account without a home shows its saved addresses here, and they bring the address
@@ -55,6 +56,7 @@ export default function PlaceDashboard({ openVerify = false }: {
   openVerify?: boolean;
 } = {}) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   // The place the dashboard is showing — null until the resident picks
   // one in the switcher, then it overrides the primary home. The pick is
   // kept in the URL as ?home= so the section pages, Pulse and the rail
@@ -213,8 +215,16 @@ export default function PlaceDashboard({ openVerify = false }: {
         switchHomes={switchHomes}
         activeHomeId={shownHomeId}
         moveInDate={intelligence.move_in_date ?? null}
+        defaultHomeId={primaryId}
+        onMakeDefaultHome={async (id) => {
+          await api.homes.setDefaultHome(id);
+          keepPlace(null);
+          await Promise.all([queryKeys.placeMyHomes(), queryKeys.placePrimaryHome()].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+          router.replace('/app/place');
+        }}
         onSwitchHome={(id) => {
           setPickedHomeId(id);
+          keepPlace(id === primaryId ? null : id);
           router.replace(`/app/place${placeHomeQuery(id === primaryId ? null : id)}`);
         }}
         onAddPlace={() => router.push('/app/homes/new')}

@@ -87,6 +87,11 @@ function applyLocationPrivacy(listing, viewerUserId, opts = {}) {
     return out;
   }
 
+  // Which home a listing belongs to, and how the server rates it, are its owner's and the server's. An address can be
+  // tried against a home's id, so the id gives the place away even where no place is shown.
+  if ('home_id' in out) out.home_id = null;
+  delete out.risk_score;
+
   // Check address grants
   const grantedUserIds = opts.grantedUserIds || null;
   const isGrantee = grantedUserIds != null &&
