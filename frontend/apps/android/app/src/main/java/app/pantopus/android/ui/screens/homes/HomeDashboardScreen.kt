@@ -91,6 +91,8 @@ fun HomeDashboardScreen(
     onOpenEmergency: ((String) -> Unit)? = null,
     onOpenPackages: ((String) -> Unit)? = null,
     onOpenAccessCodes: ((homeId: String, homeName: String?) -> Unit)? = null,
+    /** `☰` beside the settings, while this home is chosen in the side menu: its menu is open to its own pages only. */
+    onOpenMenu: (() -> Unit)? = null,
     /** The "Guest passes" tile. */
     onOpenGuestPasses: ((String) -> Unit)? = null,
     onOpenTasks: ((String) -> Unit)? = null,
@@ -428,6 +430,7 @@ fun HomeDashboardScreen(
                             },
                         onSecurityAction = ::handleSecurityAction,
                         onOpenRecord = openRecord,
+                        onOpenMenu = onOpenMenu,
                         saleQuestion = saleSlot,
                         canPerform = viewModel::canPerform,
                         can = viewModel::can,
@@ -449,6 +452,7 @@ fun HomeDashboardScreen(
                             },
                         onSecurityAction = ::handleSecurityAction,
                         onOpenRecord = openRecord,
+                        onOpenMenu = onOpenMenu,
                         saleQuestion = saleSlot,
                         canPerform = viewModel::canPerform,
                         can = viewModel::can,
@@ -472,6 +476,7 @@ fun HomeDashboardScreen(
                             },
                         onSecurityAction = ::handleSecurityAction,
                         onOpenRecord = openRecord,
+                        onOpenMenu = onOpenMenu,
                         saleQuestion = saleSlot,
                         canPerform = viewModel::canPerform,
                         can = viewModel::can,
@@ -486,6 +491,7 @@ fun HomeDashboardScreen(
                         onTasks = { viewModel.currentHomeId()?.let { onOpenTasks?.invoke(it) } },
                         onOwnership = { viewModel.currentHomeId()?.let { onClaimOwnership?.invoke(it) } },
                         onOpenRecord = openRecord,
+                        onOpenMenu = onOpenMenu,
                         onResidencyStatus =
                             onOpenResidencyStatus?.let { handler ->
                                 { viewModel.currentHomeId()?.let { homeId -> handler(homeId) } }
@@ -544,6 +550,10 @@ fun HomeDashboardScreenContent(
     }
 }
 
+/** A home's menu opens from its own page: past the home's pages the menu is the person's own again (December 26). */
+private fun homeMenuAction(open: () -> Unit) =
+    ContentDetailTopBarAction(icon = PantopusIcon.Menu, contentDescription = "Menu", testTag = "homeDashboard_menu", onClick = open)
+
 @Composable
 private fun DashboardLayout(
     content: HomeDashboardContent,
@@ -558,6 +568,8 @@ private fun DashboardLayout(
     onSecurityAction: (HomeSecurityBannerAction) -> Unit = {},
     /** "Your home's record" card; none in preview/snapshot hosts. */
     onOpenRecord: (() -> Unit)? = null,
+    /** `☰`, while this home is the one chosen in the side menu. */
+    onOpenMenu: (() -> Unit)? = null,
     /** H1 — Home Intelligence stack slot (health ring, seasonal checklist,
      *  property value, bill trends). Empty in preview/snapshot hosts. */
     intelligence: @Composable () -> Unit = {},
@@ -588,6 +600,7 @@ private fun DashboardLayout(
                     onClick = it,
                 )
             },
+        topBarSecondaryAction = onOpenMenu?.let(::homeMenuAction),
         // The + button floats over the page, which runs to the bottom of the screen (founder request 2026-11-07, as on
         // iPhone); a band behind it took a fifth of the screen.
         cta = { if (actions.isNotEmpty()) FabCreateCTA(actions = actions, onSelect = onFabAction) },
@@ -1238,9 +1251,10 @@ private fun LimitedLayout(
     onTasks: () -> Unit,
     onOwnership: () -> Unit,
     onOpenRecord: (() -> Unit)? = null,
+    onOpenMenu: (() -> Unit)? = null,
     onResidencyStatus: (() -> Unit)? = null,
 ) {
-    ContentDetailShell(title = "Home", onBack = onBack, header = {}, body = {
+    ContentDetailShell(title = "Home", onBack = onBack, topBarAction = onOpenMenu?.let(::homeMenuAction), header = {}, body = {
         Column(
             Modifier.fillMaxWidth().padding(Spacing.s4).testTag("homeDashboard_limited"),
             verticalArrangement = Arrangement.spacedBy(Spacing.s4),

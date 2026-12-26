@@ -5884,9 +5884,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(
                     route = ChildRoutes.HOME_DASHBOARD,
                     arguments = listOf(navArgument(HOME_DASHBOARD_HOME_ID_KEY) { type = NavType.StringType }),
-                ) {
+                ) { entry ->
+                    val homeId = entry.arguments?.getString(HOME_DASHBOARD_HOME_ID_KEY)
+                    val inMenu = homeId != null && (drawerContext as? NavigationDrawerContext.Home)?.id == homeId
                     HomeDashboardScreen(
                         onBack = { navController.popBackStack() },
+                        onOpenMenu = openMenu.takeIf { inMenu },
                         onInviteOwner = { homeId ->
                             navController.navigate(ChildRoutes.inviteOwner(homeId, ""))
                         },
