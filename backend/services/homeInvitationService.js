@@ -103,6 +103,7 @@ async function act({ actorId = null, invitationId = null, token = null, action }
   if (action==='accept' && (result.kind==='claim_merge' ? !result.invitation?.id
     : (!result.occupancy?.id || !result.homeId || typeof result.replayed!=='boolean'))) throw failure();
   if (action==='decline' && typeof result.replayed!=='boolean') throw failure();
+  if (action==='decline' && !result.replayed) await notifyDeclined(invitationId || await invitationOf(token), actorId);
   require('../utils/homeAccessPolicy').withoutVerifyChecks(result.occupancy);
   return namePreview(result);
 }
@@ -218,5 +219,36 @@ async function notifyAccepted(result,actorId) {
       accepterName: await personName(actorId, 'Someone'), homeName: result.home_label, homeId: result.homeId });
   } catch (err) { logger.error('Home invite acceptance notification failed after commit', { errorCode: err.code }); }
 }
+/** The invitation a link belongs to: its own first link, or one made for it later (a resend, an emailed one). */
+async function invitationOf(token) {
+  const hash = crypto.createHash('sha256').update(String(token || ''), 'utf8').digest('hex');
+  try {
+    const { data: own } = await db.from('HomeInvite').select('id').eq('token_hash', hash).maybeSingle();
+    if (own) return own.id;
+    const { data: later } = await db.from('HomeInvitationCapability').select('invitation_id').eq('token_hash', hash).maybeSingle();
+    return later?.invitation_id || null;
+  } catch (_) { return null; }
+}
+// Whoever invited somebody hears that they said no: until now the invitation just went from the list. Best effort, once
+// per invitation; never across a block. Only when the person it was for said so: a manager who takes one back ends it the
+// same way, and an invitation that was only a link named nobody.
+async function notifyDeclined(invitationId, actorId) {
+  if (!invitationId) return;
+  try {
+    const { data: invite, error } = await db.from('HomeInvite').select('id, home_id, invited_by, invitee_user_id, invitee_email, status').eq('id', invitationId).maybeSingle();
+    if (error || !invite?.invited_by || invite.status === 'pending' || invite.invited_by === actorId) return;
+    if (invite.invitee_user_id !== actorId) {
+      const { data: actor } = await db.from('User').select('email').eq('id', actorId).maybeSingle();
+      if (!invite.invitee_email || actor?.email?.toLowerCase() !== invite.invitee_email.toLowerCase()) return;
+    }
+    if (await blockedInvitee(invite.invited_by, actorId)) return;
+    const { data: home } = await db.from('Home').select('name, address').eq('id', invite.home_id).maybeSingle();
+    const name = await personName(actorId, 'Someone');
+    await require('./notificationService').createNotification({ userId: invite.invited_by, type: 'home_invite_declined',
+      title: `${name} said no to your invitation`, body: `They won't join ${home?.name || home?.address || 'your home'}.`, icon: '🏠',
+      link: `/app/homes/${invite.home_id}/members`, metadata: { home_id: invite.home_id },
+      idempotencyKey: `home-invite-declined:${invite.id}` });
+  } catch (err) { logger.warn('Home invitation decline notice not sent', { invitationId, errorCode: err.code }); }
+}
 module.exports = { write, act, list, listRequests, deliverEmailInvitations, notifyCreated, notifySenderDelivery,
-  notifyAccepted, blockedAround, failure, personName, namePreview };
+  notifyAccepted, notifyDeclined, blockedAround, failure, personName, namePreview };

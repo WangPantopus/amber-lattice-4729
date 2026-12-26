@@ -28,7 +28,7 @@ const bookingService = require('../services/scheduling/bookingService');
 const { resolveNotificationTimezone } = require('../services/context/locationResolver');
 const { validTimezone } = require('../utils/timezone');
 const { homeTimezone } = require('../services/supportTrainZone');
-const { householdHomeIdsOrThrow } = require('../utils/homeMailAccess');
+const { householdHomeIdsOrThrow, onlyHousehold } = require('../utils/homeMailAccess');
 const { isBookedOnline } = require('../services/scheduling/serviceBooking');
 const { businessNameOf, hostBookingLink } = require('../services/scheduling/bookingNotifyService');
 const bookingMetrics = require('../services/scheduling/bookingMetricsService');
@@ -473,7 +473,7 @@ async function invalidAssignees(et, subjectIds) {
     return ids.filter((id) => id !== et.owner_id); // personal event types: only the owner
   }
   if (et.owner_type === 'home') {
-    const { data } = await supabaseAdmin.from('HomeOccupancy').select('user_id').eq('home_id', et.owner_id).eq('is_active', true).in('user_id', ids);
+    const { data } = await onlyHousehold(supabaseAdmin.from('HomeOccupancy').select('user_id').eq('home_id', et.owner_id)).in('user_id', ids);
     const ok = new Set((data || []).map((r) => r.user_id));
     return ids.filter((id) => !ok.has(id));
   }
@@ -1140,11 +1140,10 @@ router.post('/find-a-time', withOwner('view'), validate(findATimeSchema), asyncH
   const { ownerType, ownerId } = req.scheduling;
   // Identity firewall: only compose the availability of ACTIVE members of this home. Without this,
   // a home member could probe any user's personal free/busy by passing arbitrary UUIDs.
-  const { data: occ } = await supabaseAdmin
+  const { data: occ } = await onlyHousehold(supabaseAdmin
     .from('HomeOccupancy')
     .select('user_id')
-    .eq('home_id', ownerId)
-    .eq('is_active', true)
+    .eq('home_id', ownerId))
     .in('user_id', req.body.member_ids);
   const memberSet = new Set((occ || []).map((r) => r.user_id));
   const invalidMembers = req.body.member_ids.filter((id) => !memberSet.has(id));
@@ -1184,11 +1183,10 @@ router.get('/whos-free', withOwner('view'), asyncHandler(async (req, res) => {
   const to = req.query.to;
   if (!from || !to) return res.status(400).json({ error: 'MISSING_RANGE', message: 'from and to are required.' });
   // Active home members.
-  const { data: members } = await supabaseAdmin
+  const { data: members } = await onlyHousehold(supabaseAdmin
     .from('HomeOccupancy')
     .select('user_id')
-    .eq('home_id', ownerId)
-    .eq('is_active', true);
+    .eq('home_id', ownerId));
   const memberIds = [...new Set((members || []).map((m) => m.user_id))];
   const grid = {};
   for (const id of memberIds) {
