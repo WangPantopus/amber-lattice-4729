@@ -212,11 +212,19 @@ class ItemViewModel
                             "Too soon after another one",
                             listOfNotNull(line, error.retryAt?.let { "From $it." }).joinToString(" "),
                         )
+                    NOT_AN_HOUR -> OfferProblem("That time isn’t offered any more", line)
                     else -> return false
                 }
             read()
+            if (error.serverCode != TOO_SOON) freshSlots()
             _ui.update { it.copy(offerProblem = problem) }
             return true
+        }
+
+        /** The owner's hours as they are now; one that was chosen and is gone has to be chosen again. */
+        private suspend fun freshSlots() {
+            val slots = (goods.slots(itemId) as? NetworkResult.Success)?.data ?: return
+            _ui.update { it.copy(slots = slots, slot = it.slot?.takeIf(slots::contains)) }
         }
 
         private suspend fun readMatches() {
@@ -518,6 +526,7 @@ class ItemViewModel
             private const val PHOTO_NEEDED = "Add at least one photo of how it looks."
             private const val TERMS_CHANGED = "TERMS_CHANGED"
             private const val TOO_SOON = "OFFER_TOO_SOON"
+            private const val NOT_AN_HOUR = "WINDOW_NOT_OFFERED"
             private const val MAX_QUESTION = 300
             private const val MAX_NOTE = 500
             private const val MAX_MONEY = 8
