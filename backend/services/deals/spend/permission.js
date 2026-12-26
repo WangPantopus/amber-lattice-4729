@@ -312,7 +312,7 @@ async function takeBack(user, id) {
   const row = await dealStore.find(user.id, id);
   if (!row || row.config.role !== 'buyer') throw new DealError(404, 'DEAL_NOT_FOUND', 'This isn’t here any more.');
   const { error } = await supabaseAdmin.rpc('end_item_permission', { p_user_id: user.id, p_rule_id: row.id, p_own: true });
-  if (error) { logger.warn('deals.permission_not_taken_back', { ruleId: row.id, error: error.message }); throw new DealError(503, 'TRY_AGAIN', 'Nothing was taken back. Try again in a moment.'); }
+  if (error) { logger.warn('deals.permission_not_taken_back', { ruleId: row.id, error: error.message }); throw new DealError(409, 'TRY_AGAIN', 'Nothing was taken back. Try again in a moment.'); }
   require('./hold').tellSellers().catch((err) => logger.warn('deals.sellers_not_told', { error: err.message }));
   return { permission: await forPage(user, row) };
 }
@@ -363,7 +363,7 @@ async function receipt(user, offerId) {
 async function endFor(row) {
   if (row.config.role !== 'buyer') return;
   const { error } = await supabaseAdmin.rpc('end_item_permission', { p_user_id: row.user_id, p_rule_id: row.id, p_own: true });
-  if (error) { logger.warn('deals.permission_not_ended', { ruleId: row.id, error: error.message }); throw new DealError(503, 'TRY_AGAIN', 'Nothing was stopped. Try again in a moment.'); }
+  if (error) { logger.warn('deals.permission_not_ended', { ruleId: row.id, error: error.message }); throw new DealError(409, 'TRY_AGAIN', 'Nothing was stopped. Try again in a moment.'); }
   require('./hold').tellSellers().catch((err) => logger.warn('deals.sellers_not_told', { error: err.message }));
 }
 

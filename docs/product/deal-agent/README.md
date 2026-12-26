@@ -200,6 +200,7 @@ Where the design left something open, or the app already does it another way.
 | 165 | No card for something on the Marketplace is charged without the buyer's own yes, asked where the charge is made. One whose charge had begun before that was written down is only finished | Whoever calls the charge, now or later, can't leave it out |
 | 166 | What Pantopus said of an offer it sent is noted on the offer, not only as a notice | Notices can be deleted, and the next round would say it again |
 | 167 | A permission can't be given to a search that a repeating one started | It would be one yes for many purchases |
+| 168 | Nobody is told first after a seller's yes what could be known before: the sheet says when the month is used up, and that nothing is held for thirty days after two late cancellations | A seller would keep a thing for a buyer who doesn't know yet that they have to act |
 
 ## Kept for later phases
 

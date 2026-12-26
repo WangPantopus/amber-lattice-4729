@@ -12,6 +12,12 @@
   - **An ended permission takes its offer back, in the same step** (10.1). A pause never cancels what a seller has said yes to; stopping and "Take this back" do, while no card is held for it. Each tap says so before: draw `confirm` of the control, also of **`deal_pause`, which has one now** while something is allowed or waits (else `null`), and `permission.line`.
   - **"Take this back" stays after the seller's yes,** as long as no card is held: `permission` is on the page then too, beside `status_line` "AGREED FOR YOU".
   - "What happened" has "Took back the $230 offer".
+  - **Why nothing is held stands on the page.** `reservation.before_hold` says when Pantopus holds the card ("I can reserve it from 8 AM, in your hours. Nothing is held yet. You can also reserve it yourself.") or why it doesn't ("Your card was declined. So I don’t hold your card for it. …"), and `pay.line` fits to it. The buyer's alone.
+  - **Said before they allow a hold:** `hold.used.line` when less of the month is left than one purchase may cost, and `hold.blocked` `{ code: "RESTING", line }` after two late cancellations. `hold.no_card` has that line too, so an app that draws only that one shows it. "Reserve one match for me" alone stays possible. The preview has `line`, the month's sentence for the numbers they chose.
+  - **`receipt.month` is `null`** when nothing is held or was charged for it: draw no row then.
+  - **What is held keeps its page:** `view`, `badge`, `reservation` and `receipt` of such an offer are there for both sides, and its buttons work, also after items were switched off.
+  - **`409 TRY_AGAIN`** for a stop, a pause or "Take this back" that couldn't be done: "Nothing was stopped. Try again in a moment." Show the sentence; the search runs on.
+  - While the Marketplace is closed a notice about somebody's own money comes as type `payment` and leads to `/app/wallet`.
   - **Problems at their fields.** A buyer's `level: "handle"` without a first offer, a kind or a limit has ordinary problems in the preview, at `target_cents`, `kind` and `limit_cents`.
   - **The words of the permission are version 3**, in paragraphs with an empty line between them. Send the `text_version` that the sheet gave you. Older ones are refused (`TEXT_CHANGED`).
   - `given.text` in `GET …/hold-permission`: what they allowed, to be read again.
@@ -308,14 +314,15 @@ The rules are in [13](./13-spending-rules.md); this is what the apps read and se
 | `chosen` | Always `ask`. **Nothing is chosen for them, each time it opens** |
 | `reserve` | 07A: `title`, `rows` of `{ label, value }`, `option` and `note` of `{ title, line }`, `footer`, `next` and `ask` for the two buttons |
 | `hold.cards` | `{ id, label, can, why, line }`. One with `can: false` is shown, can't be chosen, and says `why`. `line` belongs under the chosen card: from when it can reserve |
-| `hold.no_card` | A line when there is no credit card, else null |
+| `hold.blocked` | `{ code, line }` when no hold can be allowed now, else null: `RESTING` until a day that the line names. The buttons for the hold are off then, and reserving without one is not |
+| `hold.no_card` | A line when there is no credit card, or the line of `hold.blocked`, else null |
 | `hold.per_purchase`, `hold.month` | `{ cents, most_cents, text }`: they can choose less, never more |
-| `hold.used` | What they paid or have held by card this month, by hand too |
+| `hold.used` | What they paid or have held by card this month, by hand too. `line`: a sentence when less is left than one purchase may cost, else null. Draw it above the buttons |
 | `hold.hours` | `week` and `weekend` of `{ from, to, text }`, `widest`, and the texts of the hours' sheet. In steps of a quarter of an hour, an hour at least |
 | `given` | The permission that stands, as on the page, with `text`: the words they allowed. Else null |
 | `hold.option`, `notes`, `allow`, `ask`, `text_version` | 07B's words |
 
-**The exact words come before the proof:** `POST …/hold-permission/preview` with the body below answers `{ text, text_key, text_version, button }`. Show `text` in full, then ask who they are, and send `text_key` back with the yes: what is kept is what they read.
+**The exact words come before the proof:** `POST …/hold-permission/preview` with the body below answers `{ text, text_key, text_version, button, line }` (`line`: what is left of the month they chose, or null). Show `text` in full, then ask who they are, and send `text_key` back with the yes: what is kept is what they read.
 
 ### 10.3 Allowing it
 
@@ -330,7 +337,7 @@ The rules are in [13](./13-spending-rules.md); this is what the apps read and se
 - `hold: null` is "Ask me before any hold": it may agree on one, and holds nothing.
 - `verified_by`: `face`, `fingerprint`, `biometric`, `passcode` or null. **Say what it really was.** `biometric` is "by one of the first two, and the phone doesn't say which"; it counts only with the phone's own key (`device_key`), and the receipt says "By your face or fingerprint". Anything less answers `403 STEP_UP_REQUIRED` with `methods: ["password"]`: they sign in again. `methods` is empty for somebody without a password: show the line.
 - A proof that was given for something else (`generic`) doesn't count here.
-- `201 { permission }`. Refused in words: `SEARCH_CHANGED`, `HOLD_OPEN`, `PAUSED`, `TRIAL_OVER`, `CARD_NOT_CREDIT`, `CARD_NOT_FOUND`, `HOURS_INVALID`, `OVER_SEARCH`, `MONTH_INVALID`, `MANDATE_OFF`, `TEXT_CHANGED` (read the words again). A new try needs a new proof.
+- `201 { permission }`. Refused in words: `SEARCH_CHANGED`, `HOLD_OPEN`, `PAUSED`, `TRIAL_OVER`, `CARD_NOT_CREDIT`, `CARD_NOT_FOUND`, `HOURS_INVALID`, `OVER_SEARCH`, `MONTH_INVALID`, `MANDATE_OFF`, `RESTING`, `REPEATS`, `TEXT_CHANGED` (read the words again). A new try needs a new proof.
 - `DELETE` takes it back at once, also while the switch is off, also while the bank is being asked. What it sent goes with it (10.1).
 
 ### 10.4 What happens then
@@ -341,7 +348,8 @@ The rules are in [13](./13-spending-rules.md); this is what the apps read and se
 4. Outside the hours: "I can reserve it from 9 AM, in your hours. Nothing is held yet. You can also reserve it yourself."
 5. An offer that the buyer made or changed by hand never leads to an automatic hold, also when the search would have sent the same one: they reserve it themselves, as always.
 6. Anything else that isn't certain ends the permission and asks, once: "Your card was declined. So $230 isn’t held on your card. Maya keeps it for you until Tuesday at 6 PM: reserve it yourself, or release it if you don’t want it." The offer stands, and paying by hand is as always. Nothing is said while they pay it by hand, or have.
-7. When the bank hasn't answered after ten minutes: "I’ve asked your bank to hold $230, and it hasn’t answered yet. You haven’t been charged. I’ll tell you as soon as I know."
+7. Something they paid by hand reaches us just after the hold: for an hour the month is asked again, and the hold is let go: "I let go of the hold: Standing desk" · "With what you paid by hand it would pass your monthly cap. So $230 isn’t held on your card any more. …" The seller reads "The card hold has ended: …".
+8. When the bank hasn't answered after ten minutes: "I’ve asked your bank to hold $230, and it hasn’t answered yet. You haven’t been charged. I’ll tell you as soon as I know."
 
 While the bank is being asked, `POST /api/payments/intent` for the same item answers `409`: "Your card is being held for this right now. Look again in a moment."
 

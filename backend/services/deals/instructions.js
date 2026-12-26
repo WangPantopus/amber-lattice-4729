@@ -442,7 +442,7 @@ async function change(row, body) {
   const saved = await (row.kind === repeats().KIND ? repeats().pause(row) : store.change(row, { enabled: false, paused_reason: null })).catch((err) => {
     if (err instanceof DealError) throw err;
     logger.warn('deals.not_paused', { ruleId: row.id, error: err.message });
-    throw new DealError(503, 'TRY_AGAIN', 'Nothing was paused. Try again in a moment.');
+    throw new DealError(409, 'TRY_AGAIN', 'Nothing was paused. Try again in a moment.');
   });
   if (!saved) throw changed();
   return { rule: ruleView(saved) };
@@ -459,7 +459,7 @@ async function end(user, id) {
   if (isItem(row.config.role)) await require('./spend/permission').endFor(row);
   const saved = await store.finish(row, 'ended').catch((err) => {
     logger.warn('deals.not_stopped', { ruleId: row.id, error: err.message });
-    throw new DealError(503, 'TRY_AGAIN', 'The search still runs. Try again in a moment.');
+    throw new DealError(409, 'TRY_AGAIN', 'The search still runs. Try again in a moment.');
   });
   if (!saved) throw changed();
   return { rule: ruleView(saved) };

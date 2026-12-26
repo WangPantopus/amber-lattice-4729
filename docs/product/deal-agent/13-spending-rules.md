@@ -31,7 +31,7 @@ Where this page and the design differ, this page is newer. What the lead added t
 - **Money counts as free again only when Stripe has confirmed that it went back.** Not because time passed, and not on anybody's word.
 - **Whose clock:** the time zone of the buyer's home, written into the permission. Travelling changes nothing.
 - **As built, not counted:** stamps, appeal packets and memberships, which are paid at Stripe without a payment of ours. The buyer's words say so. (lead to confirm)
-- **Buying by hand** counts toward the $500 but is never stopped by it. The two are added up apart from the first day (`automatic`, `all`), because later they become two settings: what Pantopus may spend by itself, and an overall budget of one's own.
+- **Buying by hand** counts toward the $500 but is never stopped by it. What reaches us only after an automatic hold was written lets that hold go, for an hour and before the handover begins; that is no mistake. (lead) The two are added up apart from the first day (`automatic`, `all`), because later they become two settings: what Pantopus may spend by itself, and an overall budget of one's own.
 - The person, the trial and the item are counted **in one step under one lock**. Two searches or two phones can't slip under a limit together.
 
 ## 3. When it may buy
@@ -109,7 +109,7 @@ What was said of an offer is kept on the offer itself, so somebody who deletes a
 - **Reasons**, chosen from a list. The buyer: "I changed my mind", "I found another one", "I can't make the time". The seller: "I sold it another way", "I can't make the time", "It's broken or changed". The other one reads which it was.
 - **Not a late cancellation:** the other side changed the price, a fact or the time; it isn't as described; Pantopus made a mistake.
 - **Who sees that it was late:** only the person who canceled, before they tap: "This is a late cancellation. After two in 30 days I stop buying for you by myself for 30 days." The other side reads the reason, never the word "late" or a count. It isn't on a profile, in a rating or in the order of anything.
-- **What late ones do (lead):** after two in 30 days, Pantopus stops buying by itself for that buyer, or from that seller, for 30 days, and tells them. Nothing else. Buying and selling by hand goes on. Whoever it is hears it once, when it begins. A cancellation of something reserved by hand is kept with its reason and counts for nothing.
+- **What late ones do (lead):** after two in 30 days, Pantopus stops buying by itself for that buyer, or from that seller, for 30 days, and tells them. Nothing else. Buying and selling by hand goes on. Whoever it is hears it once, when it begins, and a buyer can't allow a hold in that time: the sheet says until when. One without a hold they can. A cancellation of something reserved by hand is kept with its reason and counts for nothing.
 - **The seller corrects the price or a fact after the hold:** the hold is let go and the buyer is asked. Never a hold for something else than they allowed. As built: at once for anything that has to be looked at again (a new price on the listing alone changes nothing that was agreed), and never once the handover has begun: from then on the two ask each other, and the buyer's page says what changed.
 - **Pause all** stops new holds. One that is there stays until they cancel it, with its button right beside it.
 
@@ -198,11 +198,14 @@ The buyer cancels while the seller types the code. The seller cancels while the 
 - The five minutes count from the moment a hold had to go. Something paid by hand that we heard of less than ten minutes before the hold is no mistake either.
 - The email about a stop is sent again every hour until it has gone out, and a hold that Stripe wouldn't let go of is tried again every two minutes.
 - A mistake of ours that a person looks at stays open when the buyer confirms meanwhile.
+- A sale that is marked done without a card while the bank is asked lets the hold go at the bank's answer. Only a yes to this very card counts as confirmed.
+- Within a minute of a change of the trial's numbers the higher one counts, since the clocks of our machines are two.
+- It also sees an offer that its seller never accepted, and a payment that lost its hold's number.
 - What it lets go is decided under the sale's own lock at that moment, and for two minutes nobody can confirm it: as everywhere else a hold goes.
 - One that may not stay goes also after the handover has begun, when neither side was ever told of a hold, as after a long stop of the server.
 - A hold at Stripe that we have no record of is let go, its buyer is told, and the email about it is sent again until it is out.
 - It judges by what was so when the hold was sent: a block, shopping turned off, a pause (which ends the permission, so it is seen after it has ended) and the trial's numbers as they were then (`limits.was`).
-- **What it doesn't see:** a block that was lifted since, a mandate that was changed twice, a payment that lost its hold's number, and whether the bank's card really is a credit card (that is asked right after the bank's answer, by what places it).
+- **What it doesn't see:** a block that was lifted since, a mandate that was changed twice, and whether the bank's card really is a credit card (that is asked right after the bank's answer, by what places it).
 
 ## 11. What is kept about each purchase
 
@@ -245,7 +248,7 @@ Read in `20261225191842_autopilot_v2_foundation_restore.sql` on December 25, 202
 2. `AgentWatch.permission` (jsonb): section 11's first point. Never changes once written.
 3. `AgentAttempt.events` (jsonb): only longer, never different. And its terms stay frozen after the money is settled too.
 4. `FeatureFlag.limits` (jsonb): when the trial opened (written once), everybody who was ever let in (only longer), who looks at problems, and lower numbers if wanted. The highest ones are in the function.
-5. `reserve_item_hold(...)`: locks the switch's row, the person's row with the pause (`UserNotificationPreferences`, which Autopilot's own functions lock too, so nothing slips past it from there), the search, the mandate, the watch, the attempt, then the listing and the offer in the order our other steps use. Refuses unless all of sections 2 to 6 hold at that moment, with a code for each, and claims the sending in the same step. **A retry after a stop repeats every check.** The switch is read there, so "off" works at once and not a minute later. `enabled_globally` and `enabled_for_internal_team` are refused. The other five switches are read there as well. Somebody without a settings row gets one first, as it reads without one, so that a pause in that moment has something to wait for. An open payment page counts for the month, however old, unless Stripe says at that moment that nobody approved anything there.
+5. `reserve_item_hold(...)`: locks the switch's row, the person's row with the pause (`UserNotificationPreferences`, which Autopilot's own functions lock too, so nothing slips past it from there), the search, the mandate, the watch, the attempt, then the listing and the offer in the order our other steps use. Refuses unless all of sections 2 to 6 hold at that moment, with a code for each, and claims the sending in the same step. **A retry after a stop repeats every check.** The switch is read there, so "off" works at once and not a minute later. `enabled_globally` and `enabled_for_internal_team` are refused. The other five switches are read there as well. Somebody without a settings row gets one first, as it reads without one, so that a pause in that moment has something to wait for. An open payment page counts for the month, also one from last month and one whose first card was declined, unless Stripe says at that moment that nobody approved anything there.
 6. `end_item_offer(…)`: section 7's one row. **The row is the accepted offer** (`ListingOffer`), because a card held by hand has no attempt; `AgentAttempt` points to it. It answers who won.
 7. `stop_item_holds(why)`: turns the switch off. It can't turn it on.
 
@@ -257,7 +260,7 @@ Read in `20261225191842_autopilot_v2_foundation_restore.sql` on December 25, 202
 
 `deal_auto_hold`, off. It needs `deal_reserve`, `deal_items`, `deal_agent` and the Marketplace. Only the people on its list have it, 20 at most, never everybody.
 
-**Off means:** no new hold, no new permission. What is reserved goes on to its end with every button working: cancelling, confirming, the code, "Something is wrong". A permission that wasn't used is over, and has to be given again. **Any other switch it needs** counts as off too, asked again right before the bank is: a yes that waited overnight isn't held in the morning when one of them went off.
+**Off means:** no new hold, no new permission. What is held keeps its page, its buttons, its receipt and its notices for both, also with items off or the Marketplace closed. What is reserved goes on to its end with every button working: cancelling, confirming, the code, "Something is wrong". A permission that wasn't used is over, and has to be given again. **Any other switch it needs** counts as off too, asked again right before the bank is: a yes that waited overnight isn't held in the morning when one of them went off.
 
 ## 15. In what order
 
