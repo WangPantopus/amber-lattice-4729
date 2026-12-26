@@ -46,6 +46,8 @@ import app.pantopus.android.data.api.models.businesses.InsightsCellDto
 import app.pantopus.android.data.api.models.businesses.InsightsPageTrendDto
 import app.pantopus.android.data.api.models.businesses.InsightsRowDto
 import app.pantopus.android.data.api.models.businesses.InsightsTileDto
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
@@ -145,13 +147,18 @@ private fun InsightsTile(
                 .testTag("businessInsights.kpi.${tile.key}"),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(
-            text = tile.label,
-            color = palette.textSecondary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.clearAndSetSemantics { },
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clearAndSetSemantics { }) {
+            Text(
+                text = tile.label,
+                color = palette.textSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+            )
+            if (onOpen != null) {
+                PantopusIconImage(icon = PantopusIcon.ChevronRight, contentDescription = null, size = 14.dp, tint = palette.textSecondary)
+            }
+        }
         Text(
             text = tile.value,
             color = palette.text,

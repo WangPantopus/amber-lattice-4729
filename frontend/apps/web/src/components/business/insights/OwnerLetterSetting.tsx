@@ -7,7 +7,7 @@ import { toast } from '@/components/ui/toast-store';
 type Choice = Awaited<ReturnType<typeof api.businesses.getOwnerLetter>>['owner_letter'];
 const CHOICES: Array<{ key: Choice; label: string; line: string }> = [
   { key: 'weekly', label: 'Weekly', line: 'On Mondays, about the week before' },
-  { key: 'monthly', label: 'Monthly', line: 'On the first, about the month before' },
+  { key: 'monthly', label: 'Monthly', line: 'On the 1st, about last month' },
   { key: 'off', label: 'Off', line: 'No letter. Insights is always there' },
 ];
 

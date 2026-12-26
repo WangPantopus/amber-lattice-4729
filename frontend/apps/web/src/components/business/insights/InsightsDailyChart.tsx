@@ -29,7 +29,7 @@ export default function InsightsDailyChart({ days, periodLabel, timezone }: {
     : `No days to show for the ${periodLabel}.`;
   return (
     <div>
-      <InsightsBars tone="primary" top={count(top)} summary={summary} hint="Hover or tap a day for its exact count"
+      <InsightsBars tone="primary" top={count(top)} summary={summary} hint="Tap a day for its exact count"
         bars={days.map((d) => ({ key: d.date, label: dayWords(d.date, 'long'), text: plural(d.count, 'view', 'views'), fraction: Math.max(0, Number(d.count) || 0) / top }))}
         from={days[0] ? dayWords(days[0].date) : ''} middle={days.length > 6 ? dayWords(days[Math.floor((days.length - 1) / 2)].date) : null}
         to={days.length ? dayWords(days[days.length - 1].date) : ''} />

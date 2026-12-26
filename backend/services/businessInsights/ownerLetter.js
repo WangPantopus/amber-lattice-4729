@@ -12,7 +12,7 @@
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const { one, count, plural, DAY_NAMES, LEAST } = require('./page');
+const { one, count, listed, plural, DAY_NAMES, LEAST } = require('./page');
 const { hourBands, levelsOf, quietest } = require('./busyHours');
 
 const CHOICES = ['weekly', 'monthly', 'off'];
@@ -30,6 +30,12 @@ function windowOf(kind, zone, now = new Date()) {
   for (let d = from; d < today; d = d.plus({ days: 1 })) dates.push(d.toISODate());
   const utc = (d) => d.toUTC().toISO();
   return { days: dates.length, timezone: zone, from: utc(from), to: utc(today), prevFrom: utc(before), prevTo: utc(from), dates, named: from.toFormat('LLLL') };
+}
+
+/** "December 21 to 27", "December 28 to January 3". */
+function datesText(dates) {
+  const [from, to] = [dates[0], dates[dates.length - 1]].map((d) => DateTime.fromISO(d));
+  return `${from.toFormat('LLLL d')} to ${to.toFormat(from.month === to.month ? 'd' : 'LLLL d')}`;
 }
 
 const tab = (businessId, key, more = '') => `/app/businesses/${businessId}/dashboard?tab=${key}${more}`;
@@ -73,7 +79,8 @@ function suggestion(businessId, value, { mailOn, monthly }) {
   const grid = mailOn && monthly && busy ? levelsOf(busy, hourBands(busy), busy.dates) : null;
   const slow = grid && !busy.away.length ? quietest(grid) : null;
   if (slow) {
-    return { text: `Your quietest time is ${slow.band.words} on ${slow.days.map((d) => `${DAY_NAMES[d]}s`).join(' and ')}. An offer for those hours may help.`,
+    const days = slow.days.length > 3 ? 'most days' : listed(slow.days.map((d) => `${DAY_NAMES[d]}s`));
+    return { text: `Your quietest time is ${slow.band.words} on ${days}. An offer for those hours may help.`,
       action: { label: 'Start an offer', href: tab(businessId, 'mail', '&view=new') } };
   }
   return null;
@@ -111,7 +118,7 @@ function letterOf({ businessId, name, value, mail, monthly, mailOn }) {
     subject: title,
     summary: first,
     key_facts: facts,
-    content: [first, '', ...facts.map((f) => `${f.label}: ${f.value}`),
+    content: [...(monthly ? [] : [datesText(value.window.dates), '']), first, '', ...facts.map((f) => `${f.label}: ${f.value}`),
       ...(mail?.running ? [`“${mail.running}” is running.`] : []),
       ...(thing ? ['', monthly ? 'One thing for this month' : 'One thing for this week', thing.text] : []),
       '', monthly ? 'This letter comes on the first of each month. Make it weekly, or turn it off, in business settings.'

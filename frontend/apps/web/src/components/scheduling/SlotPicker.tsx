@@ -617,10 +617,10 @@ export default function SlotPicker({
                   !available &&
                     !isSelected &&
                     clsx(
-                      asks ? "hover:bg-app-hover" : "cursor-default",
-                      isPast
+                      asks ? "text-app-text-secondary hover:bg-app-hover" : "cursor-default",
+                      !asks && (isPast
                         ? "text-app-text-muted/40"
-                        : "text-app-text-muted/60",
+                        : "text-app-text-muted/60"),
                     ),
                   !isSelected && isToday && clsx("ring-1 ring-inset", tk.ring),
                 )}
@@ -839,7 +839,7 @@ export default function SlotPicker({
         ) : daySlots.length === 0 ? (
           <div className="rounded-xl border border-app-border bg-app-surface px-4 py-8 text-center">
             <p className="text-sm font-medium text-app-text">
-              No times left this day
+              No open times this day
             </p>
             <button
               type="button"

@@ -53,7 +53,7 @@ enum class OwnerLetterChoice(
     val line: String,
 ) {
     Weekly("weekly", "Weekly", "On Mondays, about the week before"),
-    Monthly("monthly", "Monthly", "On the first, about the month before"),
+    Monthly("monthly", "Monthly", "On the 1st, about last month"),
     Off("off", "Off", "No letter. Insights is always there"),
     ;
 

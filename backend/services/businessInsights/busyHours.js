@@ -77,7 +77,16 @@ function levelsOf(busy, bands, dates) {
   return { bands, rates, max, days: order.filter(isOpen).map((dow) => ({ dow, levels: rates[dow].map(level) })), closed: order.filter((dow) => !isOpen(dow)) };
 }
 
-/** The quietest part of the day and the weekdays it is as quiet on (up to three), or null where no part stands out. */
+/** The one busiest part of one weekday, or null when another is as busy. */
+function busiest(grid) {
+  const top = grid.days.flatMap(({ dow }) => grid.rates[dow].map((rate, i) => ({ dow, i, rate }))).filter((c) => c.rate === grid.max);
+  return top.length === 1 ? { dow: top[0].dow, band: grid.bands[top[0].i] } : null;
+}
+
+/**
+ * The quietest part of the day and the weekdays it is as quiet on, or null where no part stands out. `alone`: no other part
+ * of any day is as quiet.
+ */
 function quietest(grid) {
   const cells = [];
   for (const { dow, levels } of grid.days) levels.forEach((n, i) => { if (n !== null) cells.push({ dow, i, n, rate: grid.rates[dow][i] }); });
@@ -87,9 +96,9 @@ function quietest(grid) {
   // Most of the week is as quiet: there is nothing to single out.
   if (lowest > 1 || quiet.length > cells.length / 2) return null;
   const band = quiet[0].i;
-  const days = quiet.filter((c) => c.i === band).slice(0, 3).map((c) => c.dow);
+  const days = quiet.filter((c) => c.i === band).map((c) => c.dow);
   const order = grid.days.map((d) => d.dow);
-  return { band: grid.bands[band], days: days.sort((a, b) => order.indexOf(a) - order.indexOf(b)) };
+  return { band: grid.bands[band], days: days.sort((a, b) => order.indexOf(a) - order.indexOf(b)), alone: quiet.length === days.length };
 }
 
-module.exports = { fits, hourBands, levelsOf, quietest };
+module.exports = { busiest, fits, hourBands, levelsOf, quietest };

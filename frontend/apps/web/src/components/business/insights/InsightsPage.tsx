@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
+import { ChevronRight } from 'lucide-react';
 import type { InsightsAction, InsightsBlock, InsightsCard, InsightsPage as Page, InsightsRow, InsightsTile } from '@pantopus/api';
 import InsightsBars from './InsightsBars';
 import { SectionUnavailable } from './InsightsParts';
@@ -67,7 +68,7 @@ function Trend({ trend }: { trend: InsightsTile['trend'] }) {
 function Tile({ tile, onOpen }: { tile: InsightsTile; onOpen: (() => void) | null }) {
   const body = (
     <>
-      <span className="block text-[13px] font-medium text-app-text-secondary">{tile.label}</span>
+      <span className="flex items-center justify-between gap-2 text-[13px] font-medium text-app-text-secondary">{tile.label}{onOpen ? <ChevronRight className="h-4 w-4 shrink-0 text-app-text-muted" aria-hidden /> : null}</span>
       <span className="mt-0.5 block text-[22px] font-extrabold leading-tight tabular-nums text-app-text">{tile.value}</span>
       <span className="mt-0.5 block min-h-[1.25rem] text-[13px] leading-5 text-app-text-secondary"><Trend trend={tile.trend} />{tile.trend && tile.sub ? ' · ' : ''}{tile.sub}</span>
     </>
@@ -108,7 +109,7 @@ function Block({ block, title, act, can, views, homes }: {
       </div>
     );
     case 'bars': return (
-      <InsightsBars tone={block.tone === 'primary' ? 'primary' : 'business'} top={block.top} from={block.from} to={block.to} hint="Hover or tap a bar for its exact amount"
+      <InsightsBars tone={block.tone === 'primary' ? 'primary' : 'business'} top={block.top} from={block.from} to={block.to} hint="Tap a bar for its exact amount"
         summary={`${title}, ${block.from} to ${block.to}: ${block.points.map((p) => `${p.label}, ${p.text}`).join('; ')}.`}
         bars={block.points.map((p) => ({ key: p.label, ...p }))} />
     );
@@ -172,7 +173,7 @@ function Table({ block, title }: { block: Extract<InsightsBlock, { kind: 'table'
           <tr key={row.label}>
             <th scope="row" className="py-1.5 text-left align-baseline font-medium leading-5 text-app-text">{row.label}</th>
             {row.values.map((v, i) => (
-              <td key={block.columns[i]} className={`py-1.5 pl-2 text-right align-baseline ${v.private ? 'text-[12px] leading-4 text-app-text-secondary' : 'font-bold tabular-nums text-app-text'}`}>{v.private ? <span className="inline-block w-10 align-top">{v.text}</span> : v.text}</td>
+              <td key={block.columns[i]} className={`py-1.5 pl-2 text-right align-baseline ${v.private ? 'text-[12px] leading-4 text-app-text-secondary' : 'font-bold tabular-nums text-app-text'}`}>{v.private ? <span className={`inline-block align-top ${i === row.values.length - 1 && row.values.length > 3 ? 'whitespace-nowrap' : 'max-[1023px]:w-10 min-[1440px]:w-10'}`}>{v.text}</span> : v.text}</td>
             ))}
           </tr>
         ))}

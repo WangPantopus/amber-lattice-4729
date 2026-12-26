@@ -40,11 +40,16 @@ struct BizInsightsBarChart: View {
                 .foregroundStyle(picked == nil ? Theme.Color.appTextSecondary : Theme.Color.appText)
                 .monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: Spacing.s2) {
-                Text(top).scaledFont(11).monospacedDigit().foregroundStyle(Theme.Color.appTextSecondary)
+            // The line is where a bar as high as the number ends.
+            VStack(spacing: 0) {
+                Text(top)
+                    .scaledFont(11)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+                drawing.frame(height: height)
             }
-            drawing.frame(height: height)
             HStack {
                 Text(from)
                 Spacer(minLength: Spacing.s2)

@@ -50,11 +50,12 @@ export default function InsightsBars({ bars, top, tone, from, middle, to, summar
         {shown ? <><span className="font-semibold tabular-nums text-app-text">{shown.text}</span><span className="truncate text-app-text-secondary">{shown.label}</span></>
           : <span className="text-app-text-secondary">{hint}</span>}
       </div>
-      <div className="flex items-center gap-2" aria-hidden="true"><span className="text-[11px] tabular-nums text-app-text-secondary">{top}</span><span className="h-px flex-1 bg-app-border" /></div>
+      {/* The line is where a bar as high as the number ends. */}
+      <div className="flex items-end gap-2" aria-hidden="true"><span className="-mb-1.5 text-[11px] leading-3 tabular-nums text-app-text-secondary">{top}</span><span className="h-px flex-1 bg-app-border" /></div>
       <div ref={plot} role="img" aria-label={summary} aria-describedby={tip} tabIndex={0} onKeyDown={onKeyDown}
         onPointerMove={(e) => pickAt(e.clientX)} onPointerDown={(e) => pickAt(e.clientX)} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPicked(null); }}
         onBlur={() => setPicked(null)}
-        className={`mt-1 flex h-28 touch-pan-y items-end rounded-md outline-none focus-visible:ring-2 focus-visible:ring-violet-500 ${bars.length > 45 ? 'gap-px' : 'gap-[3px]'}`}>
+        className={`flex h-28 touch-pan-y items-end rounded-md outline-none focus-visible:ring-2 focus-visible:ring-violet-500 ${bars.length > 45 ? 'gap-px' : 'gap-[3px]'}`}>
         {bars.map((bar, i) => (
           <div key={bar.key} aria-hidden="true" className={`flex h-full min-w-0 flex-1 items-end ${picked === i ? 'bg-app-surface-sunken' : ''}`}>
             <div className={`w-full rounded-t-[3px] ${picked === i ? color.on : color.bar}`} style={{ height: bar.fraction > 0 ? `${Math.max(2, bar.fraction * 100)}%` : 0 }} />

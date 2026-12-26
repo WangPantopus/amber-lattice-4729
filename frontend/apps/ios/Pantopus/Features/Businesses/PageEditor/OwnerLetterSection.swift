@@ -38,7 +38,7 @@ enum OwnerLetterChoice: String, CaseIterable, Identifiable {
     var line: String {
         switch self {
         case .weekly: "On Mondays, about the week before"
-        case .monthly: "On the first, about the month before"
+        case .monthly: "On the 1st, about last month"
         case .off: "No letter. Insights is always there"
         }
     }

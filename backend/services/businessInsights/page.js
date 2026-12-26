@@ -13,7 +13,7 @@
  * rest is small says "Kept private" like one that is small itself.
  */
 
-const { fits, hourBands, levelsOf, quietest } = require('./busyHours');
+const { busiest, fits, hourBands, levelsOf, quietest } = require('./busyHours');
 
 const KEPT = 'Kept private';
 const LEAST = 10;
@@ -129,9 +129,11 @@ function bringsCard(value, finance, place) {
     words = others ? `${best.label} brought the most new customers: ${count(best.fresh)}.` : `${best.label} brought ${plural(best.fresh, 'new customer', 'new customers')}.`;
   }
   const foot = [
-    anySales ? 'Sales are everything bought by people who found you that way, new or not.' : null,
-    straight > 0 ? `The other ${plural(straight, 'view', 'views')} came straight to your page.` : null,
+    anySales ? 'Sales are everything bought by people who first found you that way.' : null,
+    anySales ? `Your other sales${straight > 0 ? `, and ${plural(straight, 'other view', 'other views')},` : ''} came straight to you, from guests, or from a place kept private.`
+      : straight > 0 ? `The other ${plural(straight, 'view', 'views')} came straight to your page.` : null,
   ].filter(Boolean).join(' ');
+  const cellsKept = (anyNew && all.some((p) => !newest.has(p.key))) || (anySales && all.some((p) => !buyers.has(p.key)));
   const hidden = [
     !anyNew && all.some((p) => p.fresh > 0) ? 'new customers' : null,
     finance && !anySales && all.some((p) => p.buyers > 0) ? 'sales' : null,
@@ -143,7 +145,8 @@ function bringsCard(value, finance, place) {
         anySales ? cell(buyers.has(p.key), money(p.cents)) : null].filter(Boolean) })) },
     words ? say(words) : null,
     foot ? note(foot) : null,
-    hidden.length ? note(`${hidden.join(' and ').replace(/^./, (c) => c.toUpperCase())} from each place show once ten or more people came that way.`) : null,
+    cellsKept ? note('Kept private: too few people to show without pointing at someone.') : null,
+    hidden.length ? note(`${hidden.join(' and ').replace(/^./, (c) => c.toUpperCase())} show for a place once it has brought at least ten customers.`) : null,
   ]);
 }
 
@@ -161,7 +164,7 @@ function reachCard(value, caps, place) {
       f.profile_views === null ? null : row('Page views', count(f.profile_views)),
       row('Button taps', count(f.action_taps.total))),
     chips.length ? { kind: 'chips', title: 'Buttons tapped', chips } : note('Nobody has tapped Call, Directions, Website, Message, Quote or Book in this time yet.'),
-    note('Each is counted on its own. People can open your page without the map, so these aren’t steps of one path.'),
+    note('These are separate counts. People can open your page without the map.'),
   ]);
 }
 
@@ -201,23 +204,24 @@ function revenueCard(value, w, place) {
   const part = (key, label, sub, cents) => (shown.has(key) ? row(label, money(cents), { sub }) : kept(label, sub));
   const split = !shown.has('fresh') && !shown.has('known')
     ? [row('New and returning customers', KEPT, { private: true, sub: 'Shows once each has ten people or more' })]
-    : [part('fresh', few ? 'New customers and guests' : 'New customers', few ? 'Bought for the first time, or without an account' : 'Bought from you for the first time', fresh.cents), part('known', 'Returning customers', null, story.known.cents)];
+    : [part('fresh', few ? 'First-time buyers and guests' : 'First-time buyers', few ? 'Guests bought without an account' : null, fresh.cents), part('known', 'Returning customers', null, story.known.cents)];
   return card('revenue', title, place, [
     { kind: 'bars', tone: 'business', top: `$${count(Math.round(top / 100))}`, from: dateText(w.dates[0]), to: dateText(w.dates[w.dates.length - 1]),
       points: bars.map((b) => ({ label: b.from === b.to ? dateText(b.from) : `${dateText(b.from)} to ${dateText(b.to)}`, text: one(b.cents), fraction: top > 0 ? Math.max(0, b.cents / top) : 0 })) },
     rows(split,
-      groups.guests > 0 ? part('guests', 'Guests', 'Bought without an account', story.guests.cents) : null,
-      row('Yours after refunds and fees', money(r.net_cents), { sub: 'What was paid by card, as your Monthly Statement counts it' }),
-      r.pickup_orders > 0 ? row('Paid to you at pickup', money(r.pickup_cents), { sub: `${plural(r.pickup_orders, 'order', 'orders')}. You took this money yourself, so it isn’t in your payouts` }) : null),
+      groups.guests > 0 ? part('guests', 'Guests', 'Bought without an account', story.guests.cents) : null),
     weekly ? note('By day when you choose 7 or 30 days.') : null,
     { kind: 'rule' },
     rows(row('Paid by card', money(r.gross_cents), { sub: `${plural(r.paid_transactions, 'payment', 'payments')}${r.tips_cents > 0 ? `, ${one(r.tips_cents)} of it tips` : ''}` }),
       r.refunded_cents > 0 ? row('Refunded', money(r.refunded_cents)) : null,
       r.fees_cents > 0 ? row('Fees', money(r.fees_cents), { sub: 'Pantopus and card fees' }) : null,
-      r.covered_orders > 0 ? row('Orders a gift card or reward paid for', count(r.covered_orders), { sub: 'A gift card’s money counts on the day it was sold' }) : null,
+      row('Yours after refunds and fees', money(r.net_cents), { sub: 'What was paid by card, as your Monthly Statement counts it' }),
+      r.pickup_orders > 0 ? row('Paid to you at pickup', money(r.pickup_cents), { sub: `${plural(r.pickup_orders, 'order', 'orders')}. You took this money yourself, so it isn’t in your payouts` }) : null),
+    { kind: 'rule' },
+    rows(r.covered_orders > 0 ? row('Orders a gift card or reward paid for', count(r.covered_orders), { sub: 'A gift card’s money counts on the day it was sold' }) : null,
       r.avg_order_cents !== null ? row('Average payment', money(r.avg_order_cents)) : null,
-      row('From customers Pantopus brought', money(r.by_basis.pantopus_cents), { sub: 'By card' }),
-      row('From your own customers', money(r.by_basis.own_cents), { sub: 'By card' })),
+      row('First payments from customers Pantopus brought', money(r.by_basis.pantopus_cents), { sub: 'By card' }),
+      row('Every other card payment', money(r.by_basis.own_cents), { sub: 'From your own customers, and from anyone who had paid you before' })),
     link('Monthly Statement', 'statement', 'finance.view'),
   ]);
 }
@@ -236,7 +240,7 @@ function sellersCard(value, finance, place) {
       rows: top.map((x) => ({ label: x.name, values: [{ text: count(x.sold), private: false },
         finance ? { text: x.kind === 'service' && x.cents === 0 ? '—' : money(x.cents), private: false } : null].filter(Boolean) })) },
     s.regulars_buy?.name && s.regulars_buy.people >= LEAST ? note(`Regulars buy ${s.regulars_buy.name} most.`) : null,
-    unpaid ? note('A dash means nothing was paid for it on Pantopus.') : null,
+    note(`${finance ? 'Most sales first.' : 'Most sold first.'}${unpaid ? ' A dash means nothing was paid for it on Pantopus.' : ''}`),
   ]);
 }
 
@@ -277,27 +281,36 @@ function busyCard(value, place) {
     const some = b.came.reduce((sum, x) => sum + x[2], 0);
     return some > 0 ? card('busy', 'Busy hours', place, [note('Your busy hours show once there are enough orders and visits to tell them apart.')]) : null;
   }
-  const slow = quietest(grid);
-  const turned = slow && b.away.some(([dow, hour]) => slow.days.includes(dow) && fits(slow.band, hour));
-  const words = slow ? `${listed(slow.days.map((d) => DAY_NAMES[d]))}, ${slow.band.words}, ${slow.days.length === 1 ? 'is your quietest time' : 'are your quietest hours'}.` : null;
+  const quiet = quietest(grid);
+  // An offer is never suggested for hours when orders were turned away: those days are left out, or it is.
+  const free = quiet ? quiet.days.filter((d) => !b.away.some(([dow, hour]) => dow === d && fits(quiet.band, hour))) : [];
+  const slow = quiet && { ...quiet, ...(free.length && free.length < quiet.days.length ? { days: free, alone: false } : {}) };
+  const turned = quiet && !free.length;
+  const top = busiest(grid);
+  const peak = top ? `${DAY_NAMES[top.dow]}, ${top.band.words}, is your busiest time.` : null;
+  let words = null;
+  if (slow?.days.length > 3) words = `${slow.band.words.replace(/^./, (c) => c.toUpperCase())} is your quietest time on most days.`;
+  else if (slow) words = `${listed(slow.days.map((d) => DAY_NAMES[d]))}, ${slow.band.words}, ${slow.alone ? (slow.days.length === 1 ? 'is your quietest time' : 'are your quietest hours') : `${slow.days.length === 1 ? 'is' : 'are'} among your quietest hours`}.`;
   return card('busy', 'Busy hours', place, [
     { kind: 'grid', columns: grid.bands.map((x) => x.label), legend: ['Quiet', 'Busy'],
       rows: grid.days.map((d) => ({ label: DAY_NAMES[d.dow].slice(0, 3), levels: d.levels,
         spoken: `${DAY_NAMES[d.dow]}: ${d.levels.map((n, i) => `${grid.bands[i].words}, ${n === null ? 'closed' : ['very quiet', 'quiet', 'steady', 'busy', 'very busy'][n]}`).join('; ')}` })) },
     grid.closed.length ? note(`Closed ${listed([...grid.closed].sort().map((d) => DAY_NAMES[d]))}.`) : null,
+    peak ? say(peak) : null,
     words ? say(words) : null,
-    slow && !turned ? button('Start an offer for those hours', 'offer', 'ads.manage', { mail: true }) : null,
+    slow && !turned ? button('Start an offer', 'offer', 'ads.manage', { mail: true }) : null,
+    slow && !turned ? { ...note('To fill those hours, write them in the offer itself.'), needs: 'ads.manage', mail: true } : null,
   ]);
 }
 
 function customersCard(value, place) {
   const c = value.customers;
   const l = value.loyal;
-  if (!c) return card('customers', 'Customers and retention', place, [], { failed: true });
+  if (!c) return card('customers', 'Your customers', place, [], { failed: true });
   const blocks = [rows(
-    row('Customers', count(c.total), { sub: 'All time' }),
-    row('New customers', count(c.new_in_period), { trend: trendOf(c.trend) }),
-    c.paid_customers > 0 ? row('Came back', `${count(c.repeat_customers)} of ${count(c.paid_customers)}`, { sub: `Bought more than once, all time · ${c.repeat_rate}%` })
+    row('Customers', count(c.total), { sub: c.paid_customers > 0 ? `All time. ${count(c.paid_customers)} of them have bought` : 'All time' }),
+    row('New customers', count(c.new_in_period), { sub: 'A first order, booking or quote', trend: trendOf(c.trend) }),
+    c.paid_customers > 0 ? row('Came back', `${c.repeat_rate}%`, { sub: `${count(c.repeat_customers)} of the ${count(c.paid_customers)} who have bought, all time` })
       : row('Came back', '—', { sub: 'Nobody has bought from you yet' }),
     l && l.cohort > 0 ? (safe(l.back) && safe(l.cohort - l.back)
       ? row('New customers back in 30 days', `${Math.round((l.back / l.cohort) * 100)}%`, { sub: `${count(l.back)} of the ${count(l.cohort)} who first bought 30 to 90 days ago` })
@@ -314,11 +327,11 @@ function customersCard(value, place) {
           : l.quiet === 0 ? say('Every regular has been back in the last 45 days.')
             : say(`${plural(l.quiet, 'regular hasn’t', 'regulars haven’t')} been back in 45 days.`),
         note('A regular has bought from you three times or more.'),
-        l.quiet > 0 ? button('Write them a free note', 'note', 'ads.manage', { mail: true }) : null,
-        l.quiet > 0 ? { ...note('It goes to all your customers and followers.'), needs: 'ads.manage', mail: true } : null);
+        l.quiet > 0 ? { ...note(`A free note goes to all your customers and followers, not only ${away ? `these ${count(l.quiet)}` : 'them'}.`), needs: 'ads.manage', mail: true } : null,
+        l.quiet > 0 ? button('Write a free note', 'note', 'ads.manage', { mail: true }) : null);
     }
   }
-  return card('customers', 'Customers and retention', place, blocks);
+  return card('customers', 'Your customers', place, blocks);
 }
 
 function presenceCard(value, caps, place) {
@@ -330,11 +343,11 @@ function presenceCard(value, caps, place) {
   const top = m.top_moment;
   return card('presence', 'Pulse & Moments', place, [
     caps.business_moments_on ? rows(row('Moments posted', count(m.posted_count), { sub: m.live_now_count > 0 ? `${count(m.live_now_count)} live now` : null }),
-      row('Views', count(m.total_views)), row('Action chip taps', count(m.action_taps))) : null,
+      row('Views of those Moments', count(m.total_views)), row('Taps on their buttons', count(m.action_taps))) : null,
     caps.business_moments_on && top?.caption ? { kind: 'quote', title: 'Top Moment', text: top.caption,
       sub: [plural(top.views, 'view', 'views'), `${plural(top.action_taps, 'tap', 'taps')}${top.action_label ? ` on ${top.action_label}` : ''}`].join(' · ') } : null,
     caps.business_pulse_replies_on ? rows(row('Pulse replies sent', count(r.replies_sent), { sub: r.helpful_count > 0 ? `${count(r.helpful_count)} marked helpful` : null }),
-      r.unsolicited_quota ? row('Unprompted replies left this week', `${count(r.unsolicited_quota.remaining)} of ${count(r.unsolicited_quota.limit)}`) : null) : null,
+      r.unsolicited_quota ? row('Replies left this week', `${count(r.unsolicited_quota.remaining)} of ${count(r.unsolicited_quota.limit)}`, { sub: 'To people who didn’t ask you by name' }) : null) : null,
     caps.business_moments_on ? link('Share a Moment', 'share_moment', 'moments.post') : null,
     caps.business_pulse_replies_on && r.matched_asks_open > 0 ? link(`See ${plural(r.matched_asks_open, 'ask', 'asks')} near you`, 'asks', 'inbox.reply') : null,
   ]);
@@ -350,7 +363,7 @@ function servicesCard(value, caps, place) {
   return card('services', ['Quotes', bookings ? 'bookings' : null, orders ? 'orders' : null].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1'), place, [
     rows(row('Quote requests', count(s.quote_requests)), row('Quotes sent', count(s.quotes_sent)),
       s.quotes_sent > 0 ? row('Quotes accepted', `${s.quote_acceptance_rate}%`, { sub: `${count(s.quotes_accepted)} of ${count(s.quotes_sent)} sent` }) : row('Quotes accepted', '—', { sub: 'None sent' }),
-      orders ? [row('Orders picked up', count(s.orders_completed)), s.order_acceptance_rate !== null ? row('Orders accepted', `${s.order_acceptance_rate}%`, { sub: 'Of those you answered, or that ran out of time' }) : null] : null,
+      orders ? [row('Orders picked up', count(s.orders_completed)), s.order_acceptance_rate !== null ? row('Orders accepted', `${s.order_acceptance_rate}%`, { sub: 'Of the orders you answered or let expire' }) : null] : null,
       bookings ? [row('Bookings finished', count(s.bookings_completed)), row('Bookings cancelled', count(s.bookings_cancelled))] : null,
       quote ? row('Typical first reply', quote, { sub: 'To a quote request' }) : null,
       chat ? row(quote ? 'Average first reply' : 'Typical first reply', chat, { sub: 'To a new message' }) : null),
@@ -411,7 +424,7 @@ function pageOf({ value, period, capabilities: caps, held, finance }) {
       ...card('empty', 'Your Insights will fill in as people find your page', at(1, 'leading'), []),
       blocks: offered([note('Views, taps, quotes and customers show here as they happen.'), button('Share your page link', 'share_page', null),
         ...(caps.business_moments_on ? [button('Share a Business Moment', 'share_moment', 'moments.post')] : []),
-        ...(caps.business_pulse_replies_on ? [button('Check nearby Pulse asks', 'asks', 'inbox.reply')] : [])]),
+        ...(caps.business_pulse_replies_on ? [button('See what people nearby are asking for', 'asks', 'inbox.reply')] : [])]),
     }, homes] };
   }
   const cards = [
@@ -430,7 +443,7 @@ function pageOf({ value, period, capabilities: caps, held, finance }) {
   ].filter(Boolean);
   return {
     version: 1,
-    intro: `Last ${days} days. Trends compare with the ${days} days before.`,
+    intro: `Last ${days} days, with today so far. Trends compare with the ${days} days before that.`,
     tiles: tilesOf(value, finance).map(({ needs, ...t }) => ({ ...t, opens: t.opens && held.has(needs) ? t.opens : null })),
     cards: cards.map((c) => ({ ...c, blocks: offered(c.blocks) })),
     foot: finance ? null : 'Money shows only to people the owner lets see it.',

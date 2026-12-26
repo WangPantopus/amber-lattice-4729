@@ -156,7 +156,7 @@ struct BizInsightsTiles: View {
         LazyVGrid(columns: Self.columns(count, width: width, hinge: wide ? hinge : nil), alignment: .leading, spacing: Spacing.s3) {
             ForEach(tiles) { tile in
                 if let open = tile.opens.flatMap(run) {
-                    Button { open() } label: { face(tile).pointerCardHover() }
+                    Button { open() } label: { face(tile, opens: true).pointerCardHover() }
                         .buttonStyle(.plain)
                         .accessibilityLabel(spoken(tile))
                         .accessibilityIdentifier("insights.tile.\(tile.key)")
@@ -179,11 +179,17 @@ struct BizInsightsTiles: View {
         [tile.label, tile.value, tile.trend?.text, tile.sub].compactMap { $0 }.joined(separator: ", ")
     }
 
-    private func face(_ tile: BusinessInsightsPageDTO.Tile) -> some View {
+    private func face(_ tile: BusinessInsightsPageDTO.Tile, opens: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
-            Text(tile.label)
-                .scaledFont(13, weight: .medium)
-                .foregroundStyle(Theme.Color.appTextSecondary)
+            HStack(spacing: Spacing.s1) {
+                Text(tile.label)
+                    .scaledFont(13, weight: .medium)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                if opens {
+                    Spacer(minLength: 0)
+                    Icon(.chevronRight, size: 14, color: Theme.Color.appTextMuted)
+                }
+            }
             Text(tile.value)
                 .scaledFont(22, weight: .bold)
                 .tracking(-0.4)
