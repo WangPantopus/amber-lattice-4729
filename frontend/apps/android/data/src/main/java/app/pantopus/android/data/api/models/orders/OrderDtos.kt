@@ -351,6 +351,10 @@ data class CommerceSettingsDto(
     @Json(name = "ordering_enabled") val orderingEnabled: Boolean = false,
     @Json(name = "prepaid_enabled") val prepaidEnabled: Boolean? = null,
     @Json(name = "pay_at_pickup_enabled") val payAtPickupEnabled: Boolean? = null,
+    /** What somebody must have confirmed to pay at pickup: `home` or `phone_or_home`. Null from an older server. */
+    @Json(name = "pay_at_pickup_needs") val payAtPickupNeeds: String? = null,
+    /** Customers don't see the street (a business that works from a home). Null from an older server. */
+    @Json(name = "address_private") val addressPrivate: Boolean? = null,
     @Json(name = "pay_at_pickup_cap_cents") val payAtPickupCapCents: Int? = null,
     @Json(name = "pay_at_pickup_cap_text") val payAtPickupCapText: String? = null,
     @Json(name = "default_prep_minutes") val defaultPrepMinutes: Int? = null,

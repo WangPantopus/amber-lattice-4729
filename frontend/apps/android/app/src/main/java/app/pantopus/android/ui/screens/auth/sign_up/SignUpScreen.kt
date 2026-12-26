@@ -61,6 +61,7 @@ import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.screens.auth.AuthLegalSentence
 import app.pantopus.android.ui.screens.auth.AuthOAuthTermsLine
+import app.pantopus.android.ui.screens.auth.AuthValidation
 import app.pantopus.android.ui.screens.auth.OAuthButtonGroup
 import app.pantopus.android.ui.screens.auth.openOAuthUrl
 import app.pantopus.android.ui.screens.settings.legal.LegalDocument
@@ -91,7 +92,6 @@ object SignUpScreenTags {
     const val ZIPCODE = "signUpZipField"
     const val INVITE_CODE = "signUpInviteCodeField"
     const val INVITED_BANNER = "signUpInvitedBanner"
-    const val ACCOUNT_TYPE = "signUpAccountTypePicker"
     const val TERMS = "signUpTermsCheckbox"
     const val STRENGTH = "signUpPasswordStrengthMeter"
     const val GOOGLE_BUTTON = "signUpGoogleButton"
@@ -284,13 +284,6 @@ fun SignUpScreen(
                 )
             }
 
-            FormFieldGroup("Account type") {
-                AccountTypePicker(
-                    selection = state.accountType,
-                    onSelect = viewModel::onAccountTypeChange,
-                )
-            }
-
             FormFieldGroup("Optional") {
                 FieldWithLiveError(state, SignUpField.PhoneNumber) {
                     PantopusTextField(
@@ -398,51 +391,6 @@ private fun FieldWithLiveError(
     content()
 }
 
-/**
- * Token-styled segmented control for Personal / Business. Local to SignUp
- * for now; promote to `ui/components/` when a second screen needs it.
- */
-@Composable
-private fun AccountTypePicker(
-    selection: SignUpAccountTypeChoice,
-    onSelect: (SignUpAccountTypeChoice) -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .background(
-                    color = PantopusColors.appSurfaceSunken,
-                    shape = RoundedCornerShape(Radii.md),
-                ).padding(Spacing.s1)
-                .testTag(SignUpScreenTags.ACCOUNT_TYPE),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s0),
-    ) {
-        SignUpAccountTypeChoice.values().forEach { choice ->
-            val isSelected = choice == selection
-            Box(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(Radii.md))
-                        .background(
-                            if (isSelected) PantopusColors.primary600 else PantopusColors.appSurface,
-                        ).clickable { onSelect(choice) }
-                        .semantics { contentDescription = choice.label },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = choice.label,
-                    style = PantopusTextStyle.small,
-                    color =
-                        if (isSelected) PantopusColors.appTextInverse else PantopusColors.appText,
-                )
-            }
-        }
-    }
-}
-
 @Composable
 private fun PasswordStrengthMeter(state: SignUpViewModel.UiState) {
     val color =
@@ -480,7 +428,7 @@ private fun PasswordStrengthMeter(state: SignUpViewModel.UiState) {
             )
         }
         Text(
-            text = "Min 12 chars · letters + numbers. Symbols make it stronger.",
+            text = AuthValidation.passwordHint(state.password),
             style = PantopusTextStyle.caption,
             color = PantopusColors.appTextSecondary,
         )

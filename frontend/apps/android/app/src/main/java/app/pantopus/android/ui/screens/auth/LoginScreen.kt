@@ -907,7 +907,7 @@ fun AuthTrustFooter() {
             tint = PantopusColors.appTextSecondary,
         )
         Text(
-            text = "Verified by address",
+            text = "Encrypted connection",
             style = PantopusTextStyle.caption,
             color = PantopusColors.appTextSecondary,
         )
