@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { chatFromHere } from '@/lib/chatReturn';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Check, MapPin, MessageCircle, RotateCcw, Store } from 'lucide-react';
 import { businesses, getAuthToken, storefrontOrders } from '@pantopus/api';
@@ -170,7 +171,7 @@ export default function OrderTracker({ id }: { id: string }) {
     setBusy('message');
     try {
       const room = await businesses.startBusinessInquiry(shop.id, `Order ${order.order_number}`, null);
-      router.push(`/app/chat/${room.roomId}`);
+      router.push(chatFromHere(`/app/chat/${room.roomId}`));
     } catch (error) {
       toast.error(orderProblem(error).text);
       setBusy(null);
@@ -279,6 +280,9 @@ export default function OrderTracker({ id }: { id: string }) {
       <section className="rounded-2xl border border-app-border bg-app-surface p-5">
         {shop.pickup_instructions && !CLOSED.has(order.status) && (
           <p className="mb-4 rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text"><span className="font-semibold">Pickup:</span> {shop.pickup_instructions}</p>
+        )}
+        {shop.pickup_instructions && !shop.location_address && !CLOSED.has(order.status) && !pending && (
+          <p className="-mt-2 mb-4 text-sm text-app-text-secondary">{shop.name} keeps its street private. {getAuthToken() !== null ? 'If you need it, send a message to ask.' : 'If you need it, its page says how to reach it.'}</p>
         )}
         {/* A business that works from a home keeps its address to itself. */}
         {!shop.pickup_instructions && !shop.location_address && !CLOSED.has(order.status) && !pending && (

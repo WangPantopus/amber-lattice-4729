@@ -182,6 +182,7 @@ struct StorefrontSettingsSheet: View {
                 .lineLimit(2...4)
                 .onChange(of: instructions) { _, new in if new.count > 300 { instructions = String(new.prefix(300)) } }
                 .accessibilityIdentifier("storefrontSettings.instructions")
+            privateStreet
         }
         .disabled(!settings.canEdit)
     }
@@ -256,7 +257,7 @@ struct StorefrontSettingsSheet: View {
         } header: {
             Text("How people pay")
         } footer: {
-            Text("A card is held when someone orders and charged when you accept. The most for an order paid at pickup is $10 to $200.")
+            Text(payFooter)
         }
     }
 
@@ -345,6 +346,31 @@ struct StorefrontSettingsSheet: View {
 }
 
 extension StorefrontSettingsSheet {
+    /// A business that works from a home keeps its street to itself, so the pickup words have to say where to come.
+    @ViewBuilder private var privateStreet: some View {
+        if settings.addressPrivate == true {
+            Text(
+                "Your street is private, so customers don't see it. Say here where to come, or send it in the chat "
+                    + "once you accept an order. Anybody filling a bag can read this."
+            )
+            .pantopusTextStyle(.caption)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .accessibilityIdentifier("storefrontSettings.addressPrivate")
+        }
+    }
+
+    /// Who can order, in the words the customer meets: without cards, only somebody who may pay at pickup.
+    private var payFooter: String {
+        let cards = "A card is held when someone orders and charged when you accept."
+        let who = settings.payAtPickupNeeds == "phone_or_home" ? "phone number or home" : "home"
+        guard settings.payAtPickupNeeds != nil, takesPickupPay else {
+            return "\(cards) The most for an order paid at pickup is $10 to $200."
+        }
+        let pickup = "Paying at pickup is for people who confirmed their \(who) on Pantopus, $10 to $200 an order at most."
+        return takesCards && settings.payoutReady ? "\(cards) \(pickup)"
+            : "\(pickup) Until card payments are set up, only they can order."
+    }
+
     static func percentText(_ bps: Int) -> String {
         let value = Decimal(bps) / 100
         return "\(value)"

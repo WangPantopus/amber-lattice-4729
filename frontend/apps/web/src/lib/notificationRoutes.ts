@@ -17,6 +17,8 @@ const TAKEN_CARE_OF_TYPES = new Set(['assistant_memory_review', 'assistant_rule'
 const TABLE_TYPES = new Set(['table_request', 'table_answer', 'table_let_go']);
 // About a refund (contract 14): the order, for whoever asked and for the shop's team.
 const REFUND_TYPES = new Set(['order_refund_answer', 'order_refund_asked']);
+// About a reservation (docs/product/deal-agent/09-commitment-contract.md, section 7): the bids for the poster, the task for the helper.
+const RESERVED_TYPES = new Set(['bid_reserved']);
 
 /** True when the web leaves a notification out: one only the apps open, or one of a feature hidden for the launch. */
 export function isHiddenOnWeb(notification: NotificationTarget & { link?: string | null; context?: string | null }): boolean {
@@ -81,7 +83,7 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
   if (notification?.type && TAKEN_CARE_OF_TYPES.has(notification.type)) return webPathForAppLink(trimmed);
 
   // These come with either address: the app's own, or the website's, which goes on below.
-  if (notification?.type && (REFUND_TYPES.has(notification.type) || TABLE_TYPES.has(notification.type)) && webPathForAppLink(trimmed)) return webPathForAppLink(trimmed);
+  if (notification?.type && (REFUND_TYPES.has(notification.type) || TABLE_TYPES.has(notification.type) || RESERVED_TYPES.has(notification.type)) && webPathForAppLink(trimmed)) return webPathForAppLink(trimmed);
 
   const path = extractPath(trimmed);
   if (!path || !safeInternalPath(path)) return null;
@@ -142,7 +144,9 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
   // Plain plan notices open the member view. Invitation tokens and payment links
   // keep their existing public handlers. The host's request list is in the plan.
   const plan = path.match(/^\/plans\/([^/?#]+)(\/requests)?\/?$/i);
-  if (plan && uuid.test(plan[1])) return `/app/plans/${plan[1]}${plan[2] ? '#requests' : ''}`;
+  // Somebody who asks through the shared link waits there too (the phones open Who's coming by the same link).
+  const asks = plan?.[2] || notification?.type === 'plan_guest_waiting';
+  if (plan && uuid.test(plan[1])) return `/app/plans/${plan[1]}${asks ? '#requests' : ''}`;
 
   // Older Home notices linked to pages the web never had: /homes/:id/ownership
   // (the Owners page) and /homes/:id/occupants (the Members page).

@@ -25,10 +25,13 @@ jobs:
     # on black (founder, 2026-11-01). GitHub carries Xcode 27 on its `xcode-27`
     # image, still labeled preview (actions/runner-images#14404).
     runs-on: xcode-27
-    # The Release archive compiles file by file (project.yml): about 24 minutes
-    # on this 7 GB runner. As one whole module it needs a 6.5–9 GB compiler
-    # process and never finished here (ios-v2.0.0 runs 38988562672, 38993086079).
-    timeout-minutes: 90
+    # The Release archive compiles file by file (project.yml). As one whole
+    # module it needs a 6.5–9 GB compiler process and never finished on this
+    # 7 GB runner (ios-v2.0.0 runs 38988562672, 38993086079). It grows with the
+    # app: the whole job took 55 minutes for 2.2.0, 62 for 2.2.2 and 77 for
+    # 2.3.0, of which Apple's upload and processing are 16. A cut that runs out
+    # of time has uploaded nothing and starts again from the beginning.
+    timeout-minutes: 180
     environment: ios-release
 
     steps:

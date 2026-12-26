@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.deals.CompareBidsResponse
 import app.pantopus.android.data.api.models.deals.ComparedBidDto
+import app.pantopus.android.data.api.models.deals.ReservationDto
+import app.pantopus.android.data.api.models.deals.ReservationReceiptDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealSwitches
@@ -53,6 +55,10 @@ data class CompareUi(
     val hired: Boolean = false,
     /** The discussion that was just begun: its page opens. */
     val openTalk: String? = null,
+    /** Reserved a moment ago, while this page was open, and not any more: what became of it stands in its place (56A). */
+    val gone: ReservationDto? = null,
+    /** What became of each reservation this page knows of, by bid. */
+    val receipts: Map<String, ReservationReceiptDto> = emptyMap(),
 ) {
     val recommended: ComparedBidDto? get() = page?.recommendation?.let { pick -> page.bids.firstOrNull { it.id == pick.bidId } }
 
@@ -99,6 +105,7 @@ class CompareBidsViewModel
         private var accepted = false
         private var resumed = false
         private var clockRead = false
+        private val askedOnce = mutableSetOf<String>()
 
         val checkout =
             GigBidCheckoutCoordinator(
@@ -174,7 +181,11 @@ class CompareBidsViewModel
             when (val result = deals.compare(gigId)) {
                 is NetworkResult.Success -> {
                     val page = result.data
-                    _ui.update { it.copy(page = page, loading = false, failed = false) }
+                    _ui.update {
+                        val gone = (it.page?.reservation ?: it.gone).takeIf { page.reservation == null }
+                        it.copy(page = page, loading = false, failed = false, gone = gone)
+                    }
+                    readReceipts(page)
                     keepReview(page)
                     writeOn(page)
                     followTimes(page)
@@ -187,6 +198,19 @@ class CompareBidsViewModel
                     // Not theirs, off, or a task where the first to accept has it: the task's own page says what is so.
                     if (gone) switches.refresh()
                     _ui.update { it.copy(loading = false, failed = !gone, leave = gone) }
+                }
+            }
+        }
+
+        /** What became of what was reserved: of the one that is, that was a moment ago, or that this page is about. */
+        private fun readReceipts(page: CompareBidsResponse) {
+            val known = setOfNotNull(page.reservation?.bidId, _ui.value.gone?.bidId)
+            // The page doesn't say of these whether they were ever reserved: asked once.
+            val maybe = setOfNotNull(page.booked?.bidId, bidId).filter { askedOnce.add(it) }
+            (known + maybe).forEach { id ->
+                viewModelScope.launch {
+                    val receipt = deals.reservationReceipt(gigId, id) ?: return@launch
+                    _ui.update { it.copy(receipts = it.receipts + (id to receipt)) }
                 }
             }
         }
@@ -207,12 +231,15 @@ class CompareBidsViewModel
             checkout.restore(gigId, bids)
         }
 
-        /** "Review by Friday at 4 PM" has passed: the page says something else now. */
+        /** "Review by Friday at 4 PM" has passed, or a reservation is over: the page says something else now. */
         private fun followTimes(page: CompareBidsResponse) {
             timer?.cancel()
-            val at = page.reviewBy?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() } ?: return
-            val wait = at.toEpochMilli() - Instant.now().toEpochMilli()
-            if (wait !in 1..LONGEST_WAIT) return
+            val wait =
+                listOf(page.reviewBy, page.reservation?.until)
+                    .mapNotNull { at -> at?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() } }
+                    .map { it.toEpochMilli() - Instant.now().toEpochMilli() }
+                    .filter { it in 1..LONGEST_WAIT }
+                    .minOrNull() ?: return
             timer =
                 viewModelScope.launch {
                     delay(wait + A_MOMENT)
@@ -268,11 +295,11 @@ class CompareBidsViewModel
             if (_ui.value.takingBack != null) return
             _ui.update { it.copy(takingBack = bidId) }
             viewModelScope.launch {
-                when (val result = deals.release(gigId, bidId)) {
-                    is NetworkResult.Success -> say("Released. Nothing was charged.", ToastKind.Success)
-                    is NetworkResult.Failure -> say(wordsFor(result.error), ToastKind.Error)
-                }
+                val failed = (deals.release(gigId, bidId) as? NetworkResult.Failure)?.error
                 read()
+                // Only the answer may have got lost: the page as it is now says whether it went.
+                val went = failed == null || (failed.code == null && _ui.value.let { !it.failed && it.page?.reservation == null })
+                if (went) say("Released. Nothing was charged.", ToastKind.Success) else failed?.let { say(wordsFor(it), ToastKind.Error) }
                 _ui.update { it.copy(takingBack = null) }
             }
         }

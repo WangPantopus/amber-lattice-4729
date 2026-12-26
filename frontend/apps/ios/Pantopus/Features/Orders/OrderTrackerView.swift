@@ -424,7 +424,13 @@ private extension OrderTrackerView {
         case .placed:
             return card ? OrderMoneyWords.held(order) : "You pay at the counter when you pick up."
         case .accepted, .preparing, .ready:
-            return [order.business.pickupInstructions, card ? nil : "Pay \(order.totalText) at the counter."]
+            // A business that works from a home keeps its street to itself.
+            let noStreet = (order.business.address ?? "").isEmpty
+            let note = order.business.pickupInstructions ?? ""
+            let street: String? = !noStreet ? nil
+                : note.isEmpty ? "\(order.business.name) hasn't said where to pick this up. Send a message to ask."
+                : "\(order.business.name) keeps its street private. If you need it, send a message to ask."
+            return [order.business.pickupInstructions, street, card ? nil : "Pay \(order.totalText) at the counter."]
                 .compactMap { $0.flatMap { $0.isEmpty ? nil : $0 } }
                 .joined(separator: "\n")
                 .nilIfBlank

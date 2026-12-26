@@ -28,12 +28,15 @@ data class GigMyBidResponse(
  * gates. Mirrors iOS `ViewerBidStatus`.
  */
 object ViewerBidStatus {
+    /** The poster picked it and is on the payment step: nothing about it can change meanwhile, and nobody is booked yet. */
+    const val PAYING = "pending_payment"
+
     /**
      * Statuses in which the bid is still live on the gig. Anything else
      * (`withdrawn`, `rejected`, `expired`) leaves the detail screen on its
      * normal "Place bid" path so the viewer can bid again.
      */
-    val ACTIVE = setOf("pending", "countered", "accepted")
+    val ACTIVE = setOf("pending", "countered", PAYING, "accepted")
 
     /**
      * Statuses the backend still lets the bidder edit or withdraw

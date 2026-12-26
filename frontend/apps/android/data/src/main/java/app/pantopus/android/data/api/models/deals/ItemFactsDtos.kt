@@ -61,15 +61,18 @@ data class FactChoiceDto(
 /** The `item` of a listing, only from a server with `deal_items` on: without it the listing looks as it did. */
 @JsonClass(generateAdapter = true)
 data class ItemBlockDto(
-    /** Goes back with whatever is said about the item: another one now means it changed meanwhile. */
-    @Json(name = "facts_version") val factsVersion: Int,
+    /** Goes back with whatever is said about the item: another one now means it changed meanwhile. A private match has none. */
+    @Json(name = "facts_version") val factsVersion: Int = 0,
     val kind: String? = null,
+    @Json(name = "kind_label") val kindLabel: String? = null,
     val facts: List<ItemFactDto> = emptyList(),
     /** "Confirmed by the seller." */
     @Json(name = "facts_note") val factsNote: String? = null,
     val missing: List<MissingFactDto> = emptyList(),
     @Json(name = "can_ask") val canAsk: Boolean = false,
     @Json(name = "can_offer") val canOffer: Boolean = false,
+    /** For the owner of a private match with offers on it: what a correction ends. It is read before saving one. */
+    @Json(name = "ends_line") val endsLine: String? = null,
     /** Null: the seller hasn't said. */
     val handoff: ItemHandoffDto? = null,
 )

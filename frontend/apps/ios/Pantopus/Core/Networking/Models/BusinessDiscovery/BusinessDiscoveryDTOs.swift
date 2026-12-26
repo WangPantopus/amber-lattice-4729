@@ -63,10 +63,12 @@ public struct BusinessDiscoverySearchResponse: Decodable, Sendable, Hashable {
         public let foundingBadge: Bool?
         /// What of its catalog matched the search, at most three (Wave D); nil from an older server.
         public internal(set) var matchedItems: [MatchedCatalogItemDTO]?
-        /// A few featured items of its catalog, for what they are (`menu_item`, `service`, …).
-        public internal(set) var catalogPreview: [CatalogPreview]?
-        /// Takes tasks, so it can be asked for a quote.
-        public internal(set) var acceptsGigs: Bool?
+        /// People can order something from it now. Nil from an older server, which is no promise.
+        public internal(set) var takesOrders: Bool?
+        /// Its live booking page with something to book on it.
+        public internal(set) var bookingSlug: String?
+        /// Its page has "Ask for a quote".
+        public internal(set) var canAskQuote: Bool?
 
         public var id: String {
             businessUserId
@@ -91,13 +93,9 @@ public struct BusinessDiscoverySearchResponse: Decodable, Sendable, Hashable {
             case verificationBadge = "verification_badge"
             case foundingBadge = "founding_badge"
             case matchedItems = "matched_items"
-            case catalogPreview = "catalog_preview"
-            case acceptsGigs = "accepts_gigs"
+            case takesOrders = "takes_orders"
+            case bookingSlug = "booking_slug"
+            case canAskQuote = "can_ask_quote"
         }
-    }
-
-    /// One featured catalog item of a result; only its kind is read.
-    public struct CatalogPreview: Decodable, Sendable, Hashable {
-        public let kind: String?
     }
 }

@@ -52,12 +52,15 @@ function checkFundable(campaign) {
 async function checkFloor(campaign) {
   const point = campaign.audience_mode === 'radius' ? parsePostGISPoint(campaign.target_location) : null;
   // eslint-disable-next-line global-require
-  const below = await require('../mailCampaigns/reach').belowFloor({
+  const limits = await require('../mailCampaigns/reach').limitsFor({
     audience_mode: campaign.audience_mode, lat: point?.latitude, lng: point?.longitude, radius_meters: campaign.target_radius_meters,
     zipcodes: campaign.target_zipcodes || [], audience_segment: campaign.audience_segment, business_user_id: campaign.business_user_id,
   });
-  if (below) {
+  if (limits.below_floor) {
     throw fail(409, 'CAMPAIGN_BELOW_FLOOR', 'Your area has too few verified homes right now. Try a wider area, or send a free note to your own customers.');
+  }
+  if (Number(campaign.budget_total_cents) < limits.min_budget_cents) {
+    throw fail(400, 'CAMPAIGN_BUDGET_INVALID', `A budget for this area starts at ${money(limits.min_budget_cents)}.`);
   }
 }
 

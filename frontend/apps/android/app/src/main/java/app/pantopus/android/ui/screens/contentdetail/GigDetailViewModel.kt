@@ -1086,14 +1086,19 @@ class GigDetailViewModel
             _state.value = ContentDetailUiState.Loaded(holdStart(viewerDock(content, gig)))
         }
 
-        /** On a set price the dock answers for this helper: say yes, or which offer of theirs is waiting. */
+        /** On a set price the dock answers for this helper: say yes, or which offer of theirs is waiting. Elsewhere it waits while they are reserved or paid for. */
         private fun viewerDock(
             content: ContentDetailContent,
             gig: GigDto,
         ): ContentDetailContent {
             val answers = LaunchFeatures.openGigs && !viewerIsOwner && gig.status?.lowercase() == "open"
-            if (!answers || gig.priceStyle != GigPriceStyle.SET_PRICE) return content
-            return content.copy(dock = setPriceDock(gig, _viewerBid.value, priceSuggested))
+            val bid = _viewerBid.value
+            return when {
+                !answers -> content
+                gig.priceStyle == GigPriceStyle.SET_PRICE -> content.copy(dock = setPriceDock(gig, bid, priceSuggested))
+                bid?.reservation != null || bid?.status?.lowercase() == ViewerBidStatus.PAYING -> content.copy(dock = payingDock())
+                else -> content
+            }
         }
 
         /** Start waits while the helper's new price has no answer. */
@@ -1239,7 +1244,7 @@ class GigDetailViewModel
 
         /**
          * True when the viewer has a bid still live on this gig (`pending`,
-         * `countered`, `accepted`). Withdrawn / rejected / expired bids
+         * `countered`, being paid for, `accepted`). Withdrawn / rejected / expired bids
          * leave the screen on its normal "Place bid" path.
          */
         fun viewerHasActiveBid(): Boolean {

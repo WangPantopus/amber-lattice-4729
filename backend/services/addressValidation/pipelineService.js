@@ -15,6 +15,7 @@ const { compareParcelIntelligence } = require('./parcelShadowComparison');
 const decisionEngine = require('./addressDecisionEngine');
 const canonicalAddressService = require('./canonicalAddressService');
 const addressVerificationObservability = require('./addressVerificationObservability');
+const { onlyResidents } = require('../../utils/homeMailAccess');
 const {
   usesGooglePostal,
   postalShadowEnabled,
@@ -395,11 +396,10 @@ async function lookupExistingHouseholdByHash(addressHash) {
   if (homeIds.size === 0) return null;
 
   const ids = Array.from(homeIds);
-  const { data: occupancies } = await supabaseAdmin
+  const { data: occupancies } = await onlyResidents(supabaseAdmin
     .from('HomeOccupancy')
     .select('home_id, role_base')
-    .in('home_id', ids)
-    .eq('is_active', true);
+    .in('home_id', ids));
 
   if (!occupancies || occupancies.length === 0) return null;
 

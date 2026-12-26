@@ -122,6 +122,8 @@ async function preview(user, form, at = new Date()) {
   // Dispatch's own readings of the same fields: what it would refuse is said here, in its words.
   const specs = goodsScope.cleanItemSpecs({ title, description, category, condition }, { photoIds: photos.length ? photos : [PHOTO_ID] });
   if (!specs.ok) say(specs.field.replace('item_specs.', ''), specs.message);
+  // It would keep the beginning of a longer text and say nothing. A public listing takes more, so a form can well have more.
+  for (const { field, length, most } of goodsScope.overLong({ title, description })) say(field, `The ${field} is ${(length - most).toLocaleString('en-US')} ${words.plural(length - most, 'character', 'characters')} too long. A private match takes up to ${most.toLocaleString('en-US')}.`);
   const said = goodsScope.cleanTerms({ ask_cents: price, pickup_windows: weekly, allow_runner: runner, ...(access ? { access_kind: access } : {}) }, { mode: free ? 'item_free' : 'item_sale' });
   if (!said.ok) say({ 'terms.ask_cents': 'price_cents', 'terms.pickup_windows': 'pickup_windows' }[said.field] || said.field, said.message);
   if (!cleanWindows(weekly)) say('pickup_windows', 'Add at least one time people can come by.');

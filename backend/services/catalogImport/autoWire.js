@@ -24,7 +24,7 @@ const serviceBooking = require('../scheduling/serviceBooking');
 const { schedulingOn } = require('../scheduling/schedulingShared');
 const { existingItems, matcher } = require('./duplicates');
 const { startRehost, imageUrlHash } = require('./imageRehost');
-const { canOrder, canBook, modeOf, nameKey } = require('./normalize');
+const { canOrder, canBook, missesChoices, modeOf, nameKey } = require('./normalize');
 
 const IMAGE_WAIT_MS = 20_000;
 const AT_ONCE = 4;
@@ -75,7 +75,7 @@ function rowOf(line, existing, { id, businessId, categoryId, sortOrder, image, o
   const stock = line.ref && !existing?.track_inventory ? line.in_stock : existing?.in_stock ?? line.in_stock;
   // A photo taken out of the review goes from the item when it is that photo; one the business put there stays.
   const dropped = line.cleared.has('source_image_url') && existing?.details?.external_image_hash === imageUrlHash(line.image_read);
-  const { external_image_hash: hash, ...details } = existing?.details || {};
+  const { external_image_hash: hash, choices_left_out: leftOut, ...details } = existing?.details || {};
   const photo = image || (dropped ? { url: null } : { url: existing?.image_url ?? null, hash, file: existing?.image_file_id });
   const row = {
     id,
@@ -104,7 +104,11 @@ function rowOf(line, existing, { id, businessId, categoryId, sortOrder, image, o
   // While the business already takes orders, an item its owner keeps off ordering stays off: an import never
   // switches it back on. Before that, nothing has been chosen yet, and what can be ordered is.
   const keptOff = orderingOn && Boolean(existing) && existing.is_orderable !== true;
-  row.is_orderable = canOrder({ ...row, choices_left_out: line.choices_left_out }) && line.is_orderable && !keptOff;
+  // Kept on the item until it has choices, whichever import comes next: nothing later offers to let people order it
+  // without its sizes (businessCommerce/orderableItems.js).
+  const asked = { ...row, choices_left_out: line.choices_left_out === true || leftOut === true };
+  if (missesChoices(asked)) row.details.choices_left_out = true;
+  row.is_orderable = canOrder(asked) && line.is_orderable && !keptOff;
   return row;
 }
 

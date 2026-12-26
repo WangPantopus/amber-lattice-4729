@@ -210,11 +210,12 @@ fun BusinessCatalogScreen(
                 BusinessCatalogItemEditor(
                     initialDraft =
                         when (target) {
-                            CatalogEditorTarget.Create ->
-                                BusinessCatalogItemDraft(orderable = true.takeIf { commerce != null })
+                            CatalogEditorTarget.Create -> BusinessCatalogItemDraft(isNew = true)
                             is CatalogEditorTarget.Copy -> BusinessCatalogItemDraft.copyOf(target.row)
                             is CatalogEditorTarget.Edit -> BusinessCatalogItemDraft.from(target.row)
                         },
+                    // A new item can be ordered from the start only where the business takes orders (as on the web).
+                    orderableAtFirst = commerce?.orderingEnabled.takeIf { target == CatalogEditorTarget.Create },
                     isCopy = target is CatalogEditorTarget.Copy,
                     isUploadingPhoto = isUploadingPhoto,
                     onPickPhoto = viewModel::uploadPhoto,

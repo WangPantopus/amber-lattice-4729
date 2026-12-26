@@ -134,6 +134,11 @@ extension HubTabRoot {
         case "new_post": tabs.createAsked = .post
         case "new_moment": tabs.createAsked = .moment
         case "new_plan": tabs.createAsked = .plan
+        case "pickup_days":
+            // Today at that home, on its pickup editor: the days are set and read there.
+            guard let homeId = place.homeId, let route = route(forGoTo: place) else { return }
+            tabs.pickupEditorHomeId = homeId
+            push(route)
         default:
             if let route = route(forGoTo: place) {
                 push(route)

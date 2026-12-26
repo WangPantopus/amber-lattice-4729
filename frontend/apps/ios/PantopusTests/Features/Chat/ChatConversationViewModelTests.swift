@@ -111,12 +111,12 @@ final class ChatConversationViewModelTests: XCTestCase {
         return decoder
     }
 
-    /// `GET /api/chat/rooms/:id`: a room of `type` whose members are u_me and u_other, both active.
-    private static func roomDetailJSON(type: String) -> String {
+    /// `GET /api/chat/rooms/:id`: a room of `type` whose members are u_me and `other`, both active.
+    private static func roomDetailJSON(type: String, other: String = "u_other") -> String {
         """
         {"room":{"type":"\(type)","name":null,"is_active":true,"participants":[
         {"user_id":"u_me","is_active":true,"left_at":null},
-        {"user_id":"u_other","is_active":true,"left_at":null}]}}
+        {"user_id":"\(other)","is_active":true,"left_at":null}]}}
         """
     }
 
@@ -873,19 +873,21 @@ final class ChatConversationViewModelTests: XCTestCase {
     /// A reply goes to its message's own room once that room is confirmed
     /// to be the direct conversation between the two people (same audience).
     func testReplySendIncludesReplyToId() async throws {
+        // Someone only this test talks to, and no reply to `/api/chat/direct`: a thread looks its direct room up in the
+        // background, and a known room isn't checked again. That lookup, here or left running by the test before, sometimes
+        // came back before the send.
         URLProtocolStub.stub(
-            path: "/api/chat/conversations/u_other/messages",
-            response: .json(Self.messagesJSON(Self.messageJSON(id: "m1", userId: "u_other", text: "hi")))
+            path: "/api/chat/conversations/u_replied/messages",
+            response: .json(Self.messagesJSON(Self.messageJSON(id: "m1", userId: "u_replied", text: "hi")))
         )
-        URLProtocolStub.stub(path: "/api/chat/conversations/u_other/read", response: .json("{}"))
-        URLProtocolStub.stub(path: "/api/chat/rooms/r1", response: .json(Self.roomDetailJSON(type: "direct")))
-        URLProtocolStub.stub(path: "/api/chat/direct", response: .json("{\"roomId\":\"r1\"}"))
+        URLProtocolStub.stub(path: "/api/chat/conversations/u_replied/read", response: .json("{}"))
+        URLProtocolStub.stub(path: "/api/chat/rooms/r1", response: .json(Self.roomDetailJSON(type: "direct", other: "u_replied")))
         URLProtocolStub.stub(
             path: "/api/chat/messages",
             response: .json("{\"message\":\(Self.messageJSON(id: "m2", userId: "u_me", text: "reply", replyToId: "m1"))}")
         )
         let vm = ChatConversationViewModel(
-            mode: .person(otherUserId: "u_other"),
+            mode: .person(otherUserId: "u_replied"),
             counterparty: Self.counterpartyPerson,
             currentUserId: "u_me",
             api: makeAPI(),

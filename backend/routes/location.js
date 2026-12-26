@@ -11,6 +11,7 @@ const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
+const { homeNameFor } = require('../utils/homeMailAccess');
 const { ensureRegionCoverage } = require('../services/seederProvisioningService');
 const { clearHubTodayCache } = require('../services/context/providerOrchestrator');
 
@@ -92,16 +93,20 @@ router.get('/', verifyToken, async (req, res) => {
         .order('used_at', { ascending: false }).order('id', { ascending: false }).limit(5),
       supabaseAdmin.rpc('get_user_home_locations', { p_user_id: userId }),
       supabaseAdmin.rpc('get_user_business_locations', { p_user_id: userId }),
+      supabaseAdmin.from('HomeOccupancy').select('home_id, verification_status, verification_source, home:home_id(name, created_by_user_id)')
+        .eq('user_id', userId).eq('is_active', true),
     ]);
     for (const result of results) if (result.error) throw result.error;
-    const [{ data: vlRow }, { data: recentRows }, { data: homeRows }, { data: bizLocRows }] = results;
+    const [{ data: vlRow }, { data: recentRows }, { data: homeRows }, { data: bizLocRows }, { data: occupancies }] = results;
+    // A home whose household hasn't let them in goes by the address they gave, not by its own name.
+    const homeNames = new Map((occupancies || []).map((row) => [String(row.home_id), homeNameFor(userId, row.home, row)]));
 
     res.json({
       viewingLocation: formatVL(vlRow),
       recentLocations: (recentRows || []).map(formatRecent),
       homes: (homeRows || []).map((h) => ({
         id: h.home_id,
-        name: h.home_name || h.address,
+        name: homeNames.get(String(h.home_id)) || h.address,
         city: h.city,
         state: h.state,
         latitude: h.latitude,

@@ -17,6 +17,7 @@
  *   POST  /:businessId/orders/:orderId/refund-ask/decline  { note? }: "We can't refund this" (finance.manage)
  *   GET   /:businessId/commerce-settings              the ordering settings (orders.manage or catalog.edit)
  *   PATCH /:businessId/commerce-settings              change them (catalog.manage; see services/businessCommerce/settings.js)
+ *   POST  /:businessId/catalog/items/orderable        let people order these items: { item_ids } (catalog.edit)
  *   PATCH /:businessId/catalog/items/:itemId/stock    { in_stock, stock_quantity? } (orders.manage or catalog.edit)
  *
  * buyerRouter, mounted at /api/orders:
@@ -46,10 +47,12 @@ const { actingForBusiness, audit } = require('../services/businessActing');
 const guestCheckout = require('../services/guestCheckout');
 const orders = require('../services/businessCommerce/orders');
 const settingsOf = require('../services/businessCommerce/settings');
+const orderableItems = require('../services/businessCommerce/orderableItems');
 const pickupSlots = require('../services/businessCommerce/pickupSlots');
 const giftCards = require('../services/businessCommerce/giftCards');
 const { dueOf } = require('../services/businessCommerce/orderTender');
 const orderHelp = require('../services/businessCommerce/orderHelp');
+const catalogItems = require('../services/businessCatalogItems');
 
 const businessRouter = express.Router();
 const buyerRouter = express.Router();
@@ -319,7 +322,8 @@ businessRouter.get('/:businessId/commerce-settings', privateAnswer, verifyToken,
   try {
     if (!(await actingFor(req, res, ['orders.manage', 'catalog.edit']))) return;
     const [read, perms] = await Promise.all([settingsOf.read(req.params.businessId), permsOf(req)]);
-    res.json({ commerce_settings: settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings }) });
+    res.json({ commerce_settings: await orderableItems.withCounts(req.params.businessId,
+      settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings })) });
   } catch (err) {
     sendError(res, err, 'Commerce settings read error');
   }
@@ -337,9 +341,30 @@ businessRouter.patch('/:businessId/commerce-settings', privateAnswer, verifyToke
       await audit({ businessUserId: req.params.businessId, actorUserId: req.user.id, action: 'commerce.settings_update', targetType: 'BusinessProfile',
         targetId: req.params.businessId, metadata: { changed: saved.changed } }).catch(() => null);
     }
-    res.json({ commerce_settings: settingsOf.teamView(saved.settings, { payoutReady: saved.payoutReady, perms: perms.settings }) });
+    res.json({ commerce_settings: await orderableItems.withCounts(req.params.businessId,
+      settingsOf.teamView(saved.settings, { payoutReady: saved.payoutReady, perms: perms.settings })) });
   } catch (err) {
     sendError(res, err, 'Commerce settings update error');
+  }
+});
+
+// "6 items can't be ordered yet": the team saw which, and tapped. Answers how many were turned on, and the settings after.
+businessRouter.post('/:businessId/catalog/items/orderable', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'catalog.edit'))) return;
+    const { businessId } = req.params;
+    const { error, value } = catalogItems.itemIds.required().validate(req.body?.item_ids);
+    if (error) return res.status(400).json({ error: 'Choose the items people can order.', code: 'VALIDATION', field: 'item_ids' });
+    const updated = await orderableItems.turnOn(businessId, value);
+    if (updated) {
+      await audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'bulk_update_catalog', targetType: 'BusinessCatalogItem',
+        targetId: null, metadata: { count: updated, changes: { is_orderable: true } } }).catch(() => null);
+    }
+    const [read, perms] = await Promise.all([settingsOf.read(businessId), permsOf(req)]);
+    res.json({ updated, commerce_settings: await orderableItems.withCounts(businessId,
+      settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings })) });
+  } catch (err) {
+    sendError(res, err, 'Orderable items error');
   }
 });
 

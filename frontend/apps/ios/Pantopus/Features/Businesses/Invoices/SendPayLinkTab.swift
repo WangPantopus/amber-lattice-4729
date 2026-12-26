@@ -29,7 +29,7 @@ struct SendPayLinkTab: View {
 
     private var form: some View {
         SendColumns {
-            Text("Whoever opens the link can pay it once, signed in to Pantopus. Share it or email it.")
+            Text("Anyone with the link can pay it once, by card. Share it or email it.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)

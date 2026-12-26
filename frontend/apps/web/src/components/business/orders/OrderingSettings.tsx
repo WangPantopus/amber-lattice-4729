@@ -125,7 +125,7 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
           {!settings.payout_ready && payoutsHref && <a href={payoutsHref} className="mb-3 inline-block text-sm font-semibold text-violet-700 hover:underline">Set up card payments</a>}
         </div>
         <div>
-          <Switch label="Pay at pickup" detail="For people signed in to Pantopus. They pay you at the counter; Pantopus takes nothing." checked={draft.pay_at_pickup_enabled} disabled={!edit} onChange={(on) => set({ pay_at_pickup_enabled: on })} />
+          <Switch label="Pay at pickup" detail={`For people who confirmed their ${settings.pay_at_pickup_needs === 'phone_or_home' ? 'phone number or home' : 'home'} on Pantopus. They pay you at the counter; Pantopus takes nothing.`} checked={draft.pay_at_pickup_enabled} disabled={!edit} onChange={(on) => set({ pay_at_pickup_enabled: on })} />
           {draft.pay_at_pickup_enabled && (
             <div className="pb-3">
               <label htmlFor={`${id}-cap`} className="mb-1 block text-xs font-medium text-app-text-secondary">Largest order to pay at pickup ($10 to $200)</label>
@@ -188,6 +188,7 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
           <label htmlFor={`${id}-pickup`} className="mb-1 block text-sm font-semibold text-app-text">Where to come</label>
           <textarea id={`${id}-pickup`} rows={3} maxLength={300} value={draft.pickup} disabled={!edit} onChange={(e) => set({ pickup: e.target.value })} placeholder="Walk to the left counter marked Pickup."
             className="w-full resize-none rounded-xl border border-app-border bg-app-surface px-3 py-2 text-base text-app-text disabled:opacity-60 sm:text-sm" />
+          {settings.address_private && <p className="mt-1 text-xs text-app-text-secondary">Your street is private, so customers don’t see it. Say here where to come, or send it in the chat once you accept an order. Anybody filling a bag can read this.</p>}
           {wrong('pickup_instructions')}
         </div>
         {settings.sms_alert_available && settings.sms_alert_phone_e164 !== undefined && (

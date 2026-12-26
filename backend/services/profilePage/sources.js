@@ -51,7 +51,26 @@ async function readRows(ids, viewerId = null, { oldestFirst = false, reviewers =
     p_reviewers: reviewers,
   });
   if (error) throw error;
-  return new Map(Object.entries(data || {}));
+  const byId = new Map(Object.entries(data || {}));
+  await onlyHouseholds(byId, viewerId);
+  return byId;
+}
+
+/**
+ * Living together, for this viewer, is the household's own rule (visibilityPolicy.shareHome): for the people in these
+ * rows (`shares_home`), and for the owners of the pieces they signed (`signed_ties[].viewer_side.household`). The rows
+ * only say whom to ask about; each person is asked about once, a read that fails means no, and nobody named reads
+ * nothing.
+ */
+async function onlyHouseholds(byId, viewerId) {
+  const people = [...byId].filter(([, rows]) => rows?.shares_home === true);
+  const sides = [...byId.values()].flatMap((rows) => rows?.signed_ties || []).filter((tie) => tie.viewer_side?.household === true);
+  const ids = [...new Set([...people.map(([id]) => id), ...sides.map((tie) => tie.owner_id)].map(String))];
+  if (!ids.length) return;
+  const { shareHome } = require('../../utils/visibilityPolicy');
+  const together = new Map(await Promise.all(ids.map(async (id) => [id, (await shareHome(viewerId, id)) === true])));
+  for (const [id, rows] of people) rows.shares_home = together.get(String(id));
+  for (const tie of sides) tie.viewer_side.household = together.get(String(tie.owner_id));
 }
 
 // Verified homes, as the page counts them (homePermissions.isVerified: the mail level or a standing fast check; or a
@@ -72,6 +91,16 @@ async function homesFrom(rows) {
       verified_at: row.verified_at || row.fast_check_at || owned.get(row.home_id)?.updated_at || row.created_at,
     }))
     .filter((home) => home.verified);
+}
+
+// How each home on somebody's own page was proven (homeFastCheckService.provenBy), beside the check above so it costs
+// no time of its own. A home whose way isn't known says "By Pantopus" rather than a card that was never mailed.
+const PROVEN_SOURCE = { mail: 'mail', document: 'fast_document', landlord: 'landlord', id: 'id' };
+async function provenHomesFrom(userId, rows) {
+  const { provenBy } = require('../homeFastCheckService');
+  const [homes, how] = await Promise.all([homesFrom(rows),
+    provenBy(userId, (rows.occupancies || []).map((row) => row.home_id)).catch(() => new Map())]);
+  return homes.map((home) => (home.source === 'mail' ? { ...home, source: PROVEN_SOURCE[how.get(home.home_id)?.by] || 'proven' } : home));
 }
 
 /**
@@ -222,7 +251,7 @@ async function sourcesFrom(userId, rows, { pinned = true, owner = false, viewerI
   if (!rows) return {};
   // Hidden and draft pieces are the owner's alone (SPEC phase 2A): nobody else's rows ever carry them.
   return {
-    homes: await homesFrom(rows),
+    homes: await provenHomesFrom(userId, rows),
     paidJobs: rows.paid_jobs || [],
     reviews: reviewsFrom(userId, rows),
     certifications: rows.certifications || [],

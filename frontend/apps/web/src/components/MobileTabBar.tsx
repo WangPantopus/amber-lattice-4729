@@ -141,6 +141,7 @@ export default function MobileTabBar({ unreadMail = 0, accountId }: { unreadMail
           return (
             <li key={tab.key} className="min-w-0">
               <button
+                data-leaves
                 type="button"
                 onClick={() => router.push(tab.href)}
                 aria-current={isActive ? 'page' : undefined}

@@ -103,7 +103,7 @@ async function act({ offerId, adminId, what, note = null, startsAt = null, endsA
     const listing = (await supabaseAdmin.from('Listing').select(LISTING).eq('id', offer.listing_id).maybeSingle()).data;
     const zone = handoff.zoneOf(listing || {});
     const when = `${words.longDay(words.at(startsAt, zone), words.at(Date.now(), zone))}, ${words.range(words.at(startsAt, zone), words.at(endsAt, zone))}`;
-    await tellBoth(offer, `time:${offer.handover.problem.log.length}`, { icon: '🗓️', buyer: [`New time for ${item}`, `${when}. Your card stays held until then, and you’re charged when you confirm that you have it.`], seller: [`New time for ${item}`, `${when}. The buyer’s card stays held until then. Don’t hand it over until you see Confirmed.`] });
+    await tellBoth(offer, `time:${offer.handover.problem.log.length}`, { icon: '🗓️', buyer: [`New time for ${item}`, `${when}. Your card stays held until then, and you’re charged when you confirm that you have it.`], seller: [`New time for ${item}`, `${when}. The buyer’s card stays held until then. Don’t hand it over until its page says Paid.`] });
   } else if (what === 'let_go') {
     // Who and why, before it happens.
     const { offer } = await look(offerId, adminId, 'let_go', note);
@@ -122,7 +122,7 @@ async function act({ offerId, adminId, what, note = null, startsAt = null, endsA
   } else if (what === 'settle') {
     const { offer, title: item } = await look(offerId, adminId, 'settle', note, { for: 'seller' });
     if (offer.ending === 'charged') await tellBoth(offer, 'seller', { icon: '✅', buyer: [`We looked at it: ${item}`, 'The sale stands. If you see it differently, contact support.'], seller: [`We looked at it: ${item}`, 'The sale stands, and your money goes on its way.'] });
-    else await tellBoth(offer, `settled:${offer.handover.problem.log.length}`, { buyer: [`We looked at it: ${item}`, 'It goes on as before. Your card is still held, and you’re charged when you confirm that you have it.'], seller: [`We looked at it: ${item}`, 'It goes on as before. The buyer’s card is still held. Don’t hand it over until you see Confirmed.'] });
+    else await tellBoth(offer, `settled:${offer.handover.problem.log.length}`, { buyer: [`We looked at it: ${item}`, 'It goes on as before. Your card is still held, and you’re charged when you confirm that you have it.'], seller: [`We looked at it: ${item}`, 'It goes on as before. The buyer’s card is still held. Don’t hand it over until its page says Paid.'] });
   } else throw new DealError(400, 'INVALID_REQUEST', 'That isn’t something you can do here.');
   return (await list({ id: offerId }))[0];
 }

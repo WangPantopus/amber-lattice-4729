@@ -107,6 +107,11 @@ struct PlaceDashboardView: View {
         viewModel.onOpenDetail(.today)
     }
 
+    /// The just-moved card's steps: its one step on Today is "Set your pickup day".
+    private func openMovedStep(_ group: PlaceDetailGroup) {
+        if group == .today { openPickupEditor() } else { viewModel.onOpenDetail(group) }
+    }
+
     private var verifyAddress: String {
         if case let .loaded(intel) = viewModel.state { return intel.place.label }
         return ""
@@ -609,7 +614,7 @@ struct PlaceDashboardView: View {
                 homeId: viewModel.homeId,
                 moveInDate: viewModel.moveInDate,
                 needsPickupDay: intel.groups.flatMap(\.sections).compactMap(\.addressCalendar).first?.needsPickupDay,
-                onOpenDetail: viewModel.onOpenDetail,
+                onOpenDetail: openMovedStep,
                 onOpenMailDay: viewModel.onOpenMailDay
             ) { movedCardDismissed.insert(viewModel.homeId) }
                 .id(viewModel.homeId)
@@ -872,7 +877,14 @@ struct PlaceDashboardView: View {
             if index > 0 { PlaceRowDivider() }
             PlaceSectionView(
                 env: section,
-                onOpen: { viewModel.onOpenDetail(page) },
+                onOpen: {
+                    // The row that says "Set your pickup day" opens the place to set it, not the top of Today.
+                    if let calendar = section.addressCalendar, calendar.needsPickupDay, calendar.next == nil {
+                        openPickupEditor()
+                    } else {
+                        viewModel.onOpenDetail(page)
+                    }
+                },
                 onVerify: canVerify ? { showVerify = true } : nil,
                 onClaim: canVerify ? { showVerify = true } : nil,
                 onRetry: { Task { await viewModel.refresh() } },

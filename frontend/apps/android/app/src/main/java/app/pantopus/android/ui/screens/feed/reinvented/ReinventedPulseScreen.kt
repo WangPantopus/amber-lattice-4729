@@ -362,10 +362,11 @@ private fun ReinventedPostSheets(
     val listed by viewModel.cards.cards.collectAsStateWithLifecycle()
     val followed by followModel.cards.cards.collectAsStateWithLifecycle()
     val toast by followModel.toast.collectAsStateWithLifecycle()
+    val action by followModel.toastAction.collectAsStateWithLifecycle()
     ReinventedCardSheets(viewModel.cards, listed, onQuotePost)
     ReinventedCardSheets(followModel.cards, followed, onQuotePost)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        ReinventedToast(toast, onDismiss = followModel::dismissToast)
+        ReinventedToast(toast, onDismiss = followModel::dismissToast, action = action.undoButton(toast, followModel.cards))
     }
 }
 
@@ -925,10 +926,11 @@ private fun ReinventedPulseLayout(
             )
         // The note goes under the filters' pill while one shows.
         val noteTop = if (reinventedFilterLine(tools.applied, tools.filters, tools.rail.time) != null) LOOK_UNDER_PILL else 0.dp
+        val leftList by followModel.cards.leftList.collectAsStateWithLifecycle()
         // Before the first answer for this area the line names only the time: never "Nothing here yet" before a read.
         val line =
             if (followOn) {
-                reinventedFollowLine(followState, mapState.time, reinventedPlansIn(pulseMap.items, followState.box))
+                reinventedFollowLine(followState, mapState.time, reinventedPlansIn(pulseMap.items, followState.box), leftList)
                     ?: reinventedWhenWords(mapState.time)
             } else if (mapState.answered == null && !atlas.on) {
                 // Opened with its list open (the size kept): the map behind it is still to answer.

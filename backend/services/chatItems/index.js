@@ -95,9 +95,11 @@ async function askCard(message, ask, identityUserId, people) {
   const byThem = !settled && same(ask.answered_by, identityUserId);
   const ended = () => kind.outcome(byThem ? 'You' : other, state, { mine, other });
   const note = state === 'cancelled' ? 'Taken back' : !open ? ended()
-    : !turn ? `Waiting for ${other}` : ask.turn ? `${other} suggested this time` : 'Needs your answer';
+    : !turn ? `Waiting for ${other}` : ask.turn && !kind.changed ? `${other} suggested this time` : 'Needs your answer';
+  const label = state === 'accepted' && kind.agreed ? kind.agreed
+    : ask.turn && kind.changed ? kind.changed(turn ? other : 'You') : mine ? kind.mine : kind.heading(other);
   return {
-    kind: 'ask', id: message.id, available: true, label: mine ? kind.mine : kind.heading(other), icon: kind.icon,
+    kind: 'ask', id: message.id, available: true, label, icon: kind.icon,
     title: kind.title(ask).replace(/^./, (first) => first.toUpperCase()), detail: (open && kind.detail?.(ask)) || null, note, tone: state === 'accepted' ? 'good' : open && turn ? 'warn' : 'neutral',
     image_url: null, starts_at: ask.starts_at || null, href: null, action_label: null,
     actions: open && turn ? kind.actions(ask) : open && mine ? [{ id: 'cancel', label: 'Take it back', style: 'plain' }]

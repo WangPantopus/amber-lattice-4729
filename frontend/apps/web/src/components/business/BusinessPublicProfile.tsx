@@ -19,6 +19,7 @@ import { detailPath, planTime } from '@/components/plans/PlansWorkspace';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import AskForTable from '@/components/tableRequests/AskForTable';
 import { usePathname, useRouter } from 'next/navigation';
+import { chatFromHere } from '@/lib/chatReturn';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import type { BusinessUser, BusinessProfile, BusinessLocation, BusinessHours, BusinessPage, CatalogItem, PageBlock } from '@pantopus/types';
@@ -362,7 +363,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     try {
       const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`, inquirySource()) as Record<string, any>;
       if (!resp?.roomId) throw new Error('Chat room was not created');
-      router.push(`/app/chat/${resp.roomId}`);
+      router.push(chatFromHere(`/app/chat/${resp.roomId}`));
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : 'Failed to open chat');
     } finally {
@@ -377,7 +378,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`, inquirySource()) as Record<string, any>;
       if (!resp?.roomId) throw new Error('Chat room was not created');
       await api.chat.sendMessage({ roomId: resp.roomId, messageText: text, messageType: 'text' });
-      router.push(`/app/chat/${resp.roomId}`);
+      router.push(chatFromHere(`/app/chat/${resp.roomId}`));
       return true;
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : 'Failed to send message');
@@ -395,6 +396,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   if (catalog.length > 0) {
     tabs.push({ key: 'catalog', label: catalogLabel(catalog) });
   }
+  const catalogTab = tabs.find((tab) => tab.key === 'catalog');
   // Add custom published pages (non-default)
   for (const page of pages) {
     if (!page.is_default && page.show_in_nav) {
@@ -665,7 +667,9 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
             {(!defaultPage?.blocks || defaultPage.blocks.length === 0) && !profile.description && (
               <div className="rounded-xl border border-app-border bg-app-surface p-8 text-center text-app-text-muted">
                 <div className="text-3xl mb-2">🏢</div>
-                <p className="text-sm">This business hasn&apos;t added content yet.</p>
+                {catalogTab ? (
+                  <button type="button" onClick={() => setActiveTab('catalog')} className="text-sm font-semibold text-violet-700 hover:underline">See the {catalogTab.label.toLowerCase()}</button>
+                ) : <p className="text-sm">This business hasn&apos;t added content yet.</p>}
               </div>
             )}
 
