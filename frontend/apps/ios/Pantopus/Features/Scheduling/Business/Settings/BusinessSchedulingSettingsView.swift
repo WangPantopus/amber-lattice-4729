@@ -190,10 +190,13 @@ struct BusinessSchedulingSettingsView: View {
                 label: "Notify the owner",
                 sub: nil,
                 trailing: {
-                    Toggle("", isOn: Binding(get: { model.notifyOwner }, set: { v in Task { await model.setNotifyOwner(v) } }))
-                        .labelsHidden()
-                        .tint(model.accent)
-                        .disabled(model.isGated)
+                    Toggle(
+                        "Notify the owner",
+                        isOn: Binding(get: { model.notifyOwner }, set: { v in Task { await model.setNotifyOwner(v) } })
+                    )
+                    .labelsHidden()
+                    .tint(model.accent)
+                    .disabled(model.isGated)
                 },
                 onTap: nil
             )
@@ -203,10 +206,13 @@ struct BusinessSchedulingSettingsView: View {
                 label: "Notify the assigned member",
                 sub: nil,
                 trailing: {
-                    Toggle("", isOn: Binding(get: { model.notifyAssigned }, set: { v in Task { await model.setNotifyAssigned(v) } }))
-                        .labelsHidden()
-                        .tint(model.accent)
-                        .disabled(model.isGated)
+                    Toggle(
+                        "Notify the assigned member",
+                        isOn: Binding(get: { model.notifyAssigned }, set: { v in Task { await model.setNotifyAssigned(v) } })
+                    )
+                    .labelsHidden()
+                    .tint(model.accent)
+                    .disabled(model.isGated)
                 },
                 onTap: nil
             )

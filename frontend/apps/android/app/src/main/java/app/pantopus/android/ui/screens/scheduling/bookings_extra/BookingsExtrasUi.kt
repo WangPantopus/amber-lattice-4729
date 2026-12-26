@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStatusPill
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -292,6 +293,7 @@ internal fun ExtrasChannelRow(
                     uncheckedTrackColor = PantopusColors.appSurfaceSunken,
                     uncheckedBorderColor = PantopusColors.appBorderStrong,
                 ),
+            modifier = Modifier.switchName(label),
         )
     }
 }

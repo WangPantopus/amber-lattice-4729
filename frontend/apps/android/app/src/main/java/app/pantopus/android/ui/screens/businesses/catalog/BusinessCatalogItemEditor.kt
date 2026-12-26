@@ -31,6 +31,7 @@ import app.pantopus.android.ui.components.ChipPickerOption
 import app.pantopus.android.ui.components.ChipPickerStyle
 import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPlace
 import app.pantopus.android.ui.screens.shared.form.FormFieldGroup
 import app.pantopus.android.ui.screens.shared.form.FormShell
@@ -351,7 +352,7 @@ private fun ToggleRow(
                     checkedThumbColor = PantopusColors.appTextInverse,
                     checkedTrackColor = PantopusColors.business,
                 ),
-            modifier = Modifier.testTag(testTag),
+            modifier = Modifier.switchName(title).testTag(testTag),
         )
     }
 }

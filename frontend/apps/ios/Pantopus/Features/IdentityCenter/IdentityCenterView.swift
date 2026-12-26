@@ -255,7 +255,7 @@ public struct IdentityCenterView: View {
                         }
                     }
                     Spacer(minLength: Spacing.s0)
-                    Toggle("", isOn: Binding(
+                    Toggle(row.label, isOn: Binding(
                         get: { row.isOn },
                         set: { newValue in
                             Task { await viewModel.setBridge(row.id, isOn: newValue) }

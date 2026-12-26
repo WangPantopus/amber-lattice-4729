@@ -443,7 +443,7 @@ struct PkgToggleRow: View {
                 }
             }
             Spacer(minLength: Spacing.s2)
-            Toggle("", isOn: $isOn).labelsHidden().tint(accent)
+            Toggle(label, isOn: $isOn).labelsHidden().tint(accent)
         }
         .frame(minHeight: 44)
     }
