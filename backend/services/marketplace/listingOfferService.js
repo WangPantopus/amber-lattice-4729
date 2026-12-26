@@ -1776,10 +1776,11 @@ async function askBeforeHoldEnds(now) {
       const { data: listing } = await supabaseAdmin.from('Listing').select('title').eq('id', offer.listing_id).maybeSingle();
       // It is let go an hour before the bank's own end (end_item_offer).
       const title = listing?.title || 'your item'; const until = new Date(Date.parse(payment.authorization_expires_at) - 60 * 60 * 1000).toISOString();
-      await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '⏳', key: `listing-hold-ends:${payment.id}:buyer`, title: `Do you have ${title}?`,
-        body: `If you do, confirm it: your card is charged ${dollars(payment.amount_total)}. The hold on your card ends ${await untilWords(offer.buyer_id, until, offer)}.` });
+      const had = Boolean(offer.handover?.received_at);
+      await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '⏳', key: `listing-hold-ends:${payment.id}:buyer`, title: had ? `Your payment for ${title} didn’t go through` : `Do you have ${title}?`,
+        body: `${had ? 'You said that you have it. Confirm it once more' : 'If you do, confirm it'}: your card is charged ${dollars(payment.amount_total)}. The hold on your card ends ${await untilWords(offer.buyer_id, until, offer)}.` });
       await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '⏳', key: `listing-hold-ends:${payment.id}:seller`, title: `You haven’t been paid for ${title}`,
-        body: `${await getUserName(offer.buyer_id)} hasn’t confirmed that they have it. The hold on their card ends ${await untilWords(offer.seller_id, until, offer)}. Don’t hand it over before its page says Paid.` });
+        body: `${await getUserName(offer.buyer_id)} ${had ? 'said that they have it, and the payment didn’t go through' : 'hasn’t confirmed that they have it'}. The hold on their card ends ${await untilWords(offer.seller_id, until, offer)}.${had ? '' : ' Don’t hand it over before its page says Paid.'}` });
       asked += 1;
     } catch (err) {
       logger.warn('A held card was not asked about', { paymentId: payment.id, error: err.message });
@@ -1818,7 +1819,9 @@ async function lookAtUncharged(offer) {
  * both hear how it stands. A day later, or a day before the bank ends the hold, a person looks at it.
  */
 async function askUncharged(offer, { endsAt, now }) {
-  if (offer.handover.problem) return;
+  // Somebody looks at it, or has settled it since they said so. A second charge that failed after that is a new one.
+  const { problem, received_at: received } = offer.handover;
+  if (problem && (!problem.solved_at || Date.parse(problem.solved_at) >= Date.parse(received))) return;
   const since = Math.max(Date.parse(offer.terms?.window?.end) || 0, Date.parse(offer.handover.received_at));
   if (now >= Math.min(since + ASK_BEFORE_MS, (Date.parse(endsAt) || Infinity) - ASK_BEFORE_MS)) { await lookAtUncharged(offer); return; }
   if (since > now) return;
@@ -1882,7 +1885,7 @@ async function endHeld({ marked = false } = {}) {
         ended += 1;
         const title = done.title || 'your item'; const had = Boolean(offer.handover?.received_at);
         await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_expired', icon: '⏰', key: `listing-time-over:${offer.id}:buyer`, title: `The time for ${title} is over`, body: `${had ? 'You said that you have it, and your payment didn’t go through. Your card isn’t charged.' : 'Nobody confirmed that you have it, so your card isn’t charged.'}${HOLD_GOES(released)}` });
-        await tellAbout(offer, offer.seller_id, { type: 'listing_offer_expired', icon: '⏰', key: `listing-time-over:${offer.id}:seller`, title: `The time for ${title} is over`, body: `${await getUserName(offer.buyer_id)} ${had ? 'said that they have it, and the payment didn’t go through. You haven’t been paid.' : 'didn’t confirm that they have it, so you haven’t been paid.'}${done.back ? ' It’s back on sale.' : ''}` });
+        await tellAbout(offer, offer.seller_id, { type: 'listing_offer_expired', icon: '⏰', key: `listing-time-over:${offer.id}:seller`, title: `The time for ${title} is over`, body: `${await getUserName(offer.buyer_id)} ${had ? `said that they have it, and the payment didn’t go through. You haven’t been paid.${done.back ? '' : ' It isn’t back on sale by itself: if you still have it, you can put it back.'}` : 'didn’t confirm that they have it, so you haven’t been paid.'}${done.back ? ' It’s back on sale.' : ''}` });
       } catch (err) {
         logger.warn('A held card was not looked at', { paymentId: payment.id, error: err.message });
       }

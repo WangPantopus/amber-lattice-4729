@@ -81,8 +81,8 @@ Two separate yeses, in this order: "Reserve one match for me" (07A) and "Allow o
 
 | What ends the permission | What becomes of the yes |
 |---|---|
-| "Take this back", "Stop looking", deleting the search | Canceled in the same step, after a question that says so. Nobody keeps a thing for somebody who has left |
-| A pause of the search, "Pause all", a change, a switch, the end of the 30 days, and everything Pantopus ends | It stands. Nothing is held by itself. The buyer is asked once to reserve it or to release it, and reads until when it is kept |
+| "Take this back", "Stop looking", deleting a search that runs | Canceled in the same step, after a question that says so. Nobody keeps a thing for somebody who has left |
+| A pause of the search, "Pause all", deleting one that is over or paused, a change, a switch, the end of the 30 days, and everything Pantopus ends | It stands. Nothing is held by itself. The buyer is asked once to reserve it or to release it, and reads until when it is kept |
 | The card was declined, the hours were over, or any other doubt | The same: it stands, and the buyer is asked |
 
 What was said of an offer is kept on the offer itself, so somebody who deletes a notice isn't told again. While they pay it by hand, nothing is said at all. A search that a repeating one started can't have a permission: it is given for one search that somebody began themself.

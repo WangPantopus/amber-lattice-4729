@@ -7,12 +7,13 @@
 ## Changes
 
 - **December 26, 2026, before anybody tries section 10.** No field is new and none was renamed; draw what comes.
-  - **"I have it", and nothing was charged:** nobody reads any more that the hold is released if nobody says anything. Both hear that the payment didn't go through, and the buyer can confirm once more. A day after the agreed time, or a day before the bank ends the hold, it is a problem that a person looks at (`state: "problem"`).
+  - **"I have it", and nothing was charged:** nobody reads any more that the hold is released if nobody says anything. Both hear that the payment didn't go through, and the buyer can confirm once more. A day after the agreed time, or a day before the bank ends the hold, it is a problem that a person looks at (`state: "problem"`). The buyer's page keeps `problem` ("Something is wrong") in that state, and what anybody says then takes the place of the clock's report and is told as new. At the bank's end the item isn't put back on sale by itself: the seller reads that, and can do it.
   - **"Handle everything" when a search is changed:** it isn't offered for one that a repeating search started. When one is agreed on already, `then.line` says what becomes of that: "“Standing desk” stays reserved for you, and I don’t hold your card for it by myself any more: reserve it yourself, or release it."
   - **`permission.line` says when the month has too little left,** before an offer goes out: "$70 of your $400 is left this month. I hold nothing by myself that would pass it, before January 1." The search goes on, since reserving without a hold and holding by hand stay possible.
   - **Hours in notices about a sale with terms** are by the clock where the item is, as on its page. Somebody whose own clock shows another hour reads the zone with it: "Saturday at 3 PM (PST)".
   - **`409 TRY_AGAIN`** also for a seller's yes and for a new time, when something else is happening with the sale at that moment. "Stop looking" on a paused search answers "The search isn’t ended yet. Try again in a moment."
   - A new time is suggested and answered by first names in notices and refusals too.
+  - Deleting a search that is over or paused never cancels a seller's yes, as its question says.
 - **December 26, 2026, section 10 from building it on the three apps.** Nothing was renamed.
   - **The receipt has a way to it.** The buyer's own offer in `GET /api/listings/{id}/offers` has `receipt: { label, method, path, month: { text, line } }`, or `null` for a card they held themself. It stands on the offer, not in `reservation`, and stays after canceling and paying. The seller's answer doesn't have the field, and neither has anybody's while items are switched off. Draw nothing where it is missing (10.5).
   - **`verified_by: "biometric"`** is new, for a phone that doesn't say whether it was a face or a finger (10.3).

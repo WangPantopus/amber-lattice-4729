@@ -378,9 +378,9 @@ async function receipt(user, offerId) {
 }
 
 /** "Stop looking", and deleting a search: the permission ends first, as theirs, and whatever it sent goes with it. Answers whether something did: the search itself may still run then. */
-async function endFor(row, nothing = 'Nothing was stopped. Try again in a moment.') {
+async function endFor(row, { nothing = 'Nothing was stopped. Try again in a moment.', own = true } = {}) {
   if (row.config.role !== 'buyer') return false;
-  const { data, error } = await supabaseAdmin.rpc('end_item_permission', { p_user_id: row.user_id, p_rule_id: row.id, p_own: true });
+  const { data, error } = await supabaseAdmin.rpc('end_item_permission', { p_user_id: row.user_id, p_rule_id: row.id, p_own: own });
   if (error) { logger.warn('deals.permission_not_ended', { ruleId: row.id, error: error.message }); throw new DealError(409, 'TRY_AGAIN', nothing); }
   require('./hold').tellSellers().catch((err) => logger.warn('deals.sellers_not_told', { error: err.message }));
   return data > 0;
