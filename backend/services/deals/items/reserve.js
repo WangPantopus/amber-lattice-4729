@@ -18,8 +18,8 @@ const offers = require('./offers');
 const HELD_LINE = 'Not paid yet. Their card is held, and you’re paid when they confirm that they have it. Don’t hand it over until this page says Paid.';
 const CHECKING_LINE = 'Checking payment. Don’t hand it over yet.';
 
-/** `state`: where the payment stands, from the buyer's checkout. `heldAt`: since when their card is held. `name`: the buyer's first name, for either of them. Null when nothing is held for them. */
-function view(listing, offer, { reader, state = null, name = null, heldAt = null, now: ms = Date.now() }) {
+/** `state`: where the payment stands, from the buyer's checkout. `heldAt`: since when their card is held. `name`: the buyer's first name, for either of them. `byItself`: what Pantopus does about the card, { waits, line } (spend/hold.js, pageLine). Null when nothing is held for them. */
+function view(listing, offer, { reader, state = null, name = null, heldAt = null, byItself = null, now: ms = Date.now() }) {
   // Sold for cash, or put away: the offer still reads accepted, and nothing is held any more.
   if (offer.status !== 'accepted' || !offer.accepted_until || listing.status !== 'pending_pickup') return null;
   const zone = handoff.zoneOf(listing);
@@ -49,12 +49,12 @@ function view(listing, offer, { reader, state = null, name = null, heldAt = null
     what_happens: checking ? null : held ? { title: 'What happens next', line: 'You’re charged when you confirm that you have it, never because time passed.' } : { title: `What happens ${/^\d|^noon|^midnight/.test(until) ? `at ${until}` : until}`, line: 'The seller can sell it to someone else. Nothing is charged.' },
     // The one step that is missing (58A). Any other way to pay is a quiet row, and says what is missing then.
     pay: held || checking || free || byHand ? null : {
-      title: 'Reserved · Payment needed', line: `Hold it on your card before ${before}.`, button: `Hold ${price} on my card`, note: 'You’re charged only when you confirm that you have it.',
+      title: 'Reserved · Payment needed', line: byItself?.waits ? `You can also hold it on your card yourself, before ${before}.` : `Hold it on your card before ${before}.`, button: `Hold ${price} on my card`, note: 'You’re charged only when you confirm that you have it.',
       other: { label: 'Other ways to pay', line: 'You can agree on cash or another way with the seller in Messages. Then there’s no card hold and no code, and Pantopus can’t help if something is wrong.' },
     },
     cancel: checking ? null : { label: 'Release reservation' },
     // Read before the hold: without an hour nobody knows whether they have met already.
-    before_hold: !held && !checking && !free && !byHand && !offer.terms?.window?.start ? 'No time is agreed yet. If you cancel, we first ask the seller whether they still have it. That can take a day.' : null, others_see: { title: 'What the seller sees', line: `Reserved for ${name || 'you'}${over ? '' : ` until ${until}`}. ${seller}` },
+    before_hold: byItself && !held && !checking ? byItself.line : !held && !checking && !free && !byHand && !offer.terms?.window?.start ? 'No time is agreed yet. If you cancel, we first ask the seller whether they still have it. That can take a day.' : null, others_see: { title: 'What the seller sees', line: `Reserved for ${name || 'you'}${over ? '' : ` until ${until}`}. ${seller}` },
   };
 }
 

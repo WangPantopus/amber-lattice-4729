@@ -68,7 +68,10 @@ struct SellSheet: View {
             if let changed = model.changedElsewhere {
                 DealCard(title: changed, tone: .warning, identifier: "sell.changed").id(DealProblemPlace.changedElsewhere)
             }
-            DealGoal(title: model.title.isEmpty ? "Your item" : model.title, line: model.askingLine, identifier: "sell.goal")
+            HStack(spacing: Spacing.s3) {
+                if let url = model.photoUrl { ItemPicture(card: nil, url: url, size: 56) }
+                DealGoal(title: model.title.isEmpty ? "Your item" : model.title, line: model.askingLine, identifier: "sell.goal")
+            }
             if let photos = model.photos {
                 DealCard(title: "From your photos", line: "\(photos). Check the details before posting.", identifier: "sell.photos")
             }
@@ -414,8 +417,15 @@ struct SellCard: View {
     let deal: ItemInbox.Instructions?
     /// Chosen before it was posted, and not on yet.
     var isKept = false
+    /// A private match has its minimum already.
+    var hasMinimum = false
     let onOpenDeal: (String) -> Void
     let onSell: () -> Void
+
+    private var line: String {
+        if isKept { return "Your listing is posted. Look at your instructions once more." }
+        return hasMinimum ? "Let me compare the offers. You accept." : "Set a private minimum and let me compare offers. You accept."
+    }
 
     var body: some View {
         if let deal, deal.state != "over" {
@@ -429,8 +439,7 @@ struct SellCard: View {
         } else {
             DealCard(
                 title: "Sell with Pantopus",
-                line: isKept ? "Your listing is posted. Look at your instructions once more."
-                    : "Set a private minimum and let me compare offers. You accept.",
+                line: line,
                 tone: .info,
                 opens: true,
                 identifier: "sell.card",

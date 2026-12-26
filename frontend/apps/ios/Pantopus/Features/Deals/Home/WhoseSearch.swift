@@ -105,6 +105,7 @@ struct AlreadyLooking: View {
                     identifier: "alreadyLooking.go"
                 ) { if choice == "join" { Task { await join() } } else { onSeparate() } },
                 quiet: DealAct(title: "Not now", identifier: "alreadyLooking.close", run: onClose),
+                why: choice == nil ? "Choose one first." : nil,
                 isInline: true
             )
         }

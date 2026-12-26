@@ -1731,6 +1731,8 @@ router.patch('/:id', verifyToken, validate(updateListingSchema), async (req, res
     logger.info('marketplace.edit', { listingId: id, userId, fieldsUpdated });
     // Whoever made an offer on what isn't so any more is told.
     await dealItems.changed(req.user, existing, listing);
+    // A card that Pantopus held by itself was held for what the page said before.
+    if (listing.facts_version !== existing.facts_version) require('../services/deals/spend/hold').afterCorrection(listing.id).catch((err) => logger.warn('deals.hold_correction_not_seen', { listingId: listing.id, error: err.message }));
 
     res.json({
       message: 'Listing updated successfully',
