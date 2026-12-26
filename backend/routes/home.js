@@ -3870,7 +3870,8 @@ router.get('/:id/documents', verifyToken, async (req, res) => {
     // `actor_name` does; a deleted account leaves it null.
     const people = await loadChatPeople((data || []).map(document => document.uploader?.id));
     res.json({
-      permissions: (access.permissions || []).filter(permission => ['docs.view', 'docs.upload', 'docs.manage'].includes(permission)),
+      permissions: (access.permissions || []).filter(permission => ['docs.view', 'docs.upload', 'docs.manage',
+        'home.edit' /* may share one by link */].includes(permission)),
       documents: (data || []).map(({ uploader, ...document }) => ({
         ...serializeHomeDocument(document),
         uploaded_by_name: uploader ? people.get(String(uploader.id))?.displayName || displayNameFromUser(uploader) : null,

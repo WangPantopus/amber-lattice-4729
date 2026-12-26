@@ -6,7 +6,7 @@ import DashboardCard from '../DashboardCard';
 import VisibilityChip from '../VisibilityChip';
 import { launchFeatures } from '@/lib/featureFlags';
 import { chosenUsername } from '@pantopus/utils';
-import { taskIsOverdue, type HomeTask } from '../tasks/homeTaskModel';
+import { taskIsOverdue, taskLockedReason, taskPersonLabel, type HomeTask } from '../tasks/homeTaskModel';
 
 const PRIORITY_DOT: Record<string, string> = {
   urgent: 'bg-red-500',
@@ -59,11 +59,13 @@ const isRecurring = (t: TaskItem) => t.is_recurring === true || Boolean(t.recurr
 export function TasksCardPreview({
   tasks,
   members,
+  viewerId,
   activeTasks,
   onExpand,
 }: {
   tasks: TaskItem[];
   members: MemberItem[];
+  viewerId?: string | null;
   activeTasks: number;
   onExpand: () => void;
 }) {
@@ -92,7 +94,7 @@ export function TasksCardPreview({
               <span className="text-app-text-strong truncate flex-1">{t.title}</span>
               {t.assigned_to && (
                 <span className="text-[10px] text-app-text-muted flex-shrink-0">
-                  {getMemberName(t.assigned_to)}
+                  {taskPersonLabel(t.assigned_to, viewerId, getMemberName)}
                 </span>
               )}
               {t.due_at && (
@@ -121,6 +123,7 @@ export function TasksCardPreview({
 export default function TasksCard({
   tasks,
   members,
+  viewerId,
   onAddTask,
   onTaskClick,
   onTaskStatusChange,
@@ -129,6 +132,7 @@ export default function TasksCard({
 }: {
   tasks: TaskItem[];
   members: MemberItem[];
+  viewerId?: string | null;
   homeId: string;
   onAddTask: () => void;
   onTaskClick: (task: TaskItem) => void;
@@ -242,6 +246,7 @@ export default function TasksCard({
                 aria-label={task.capabilities?.can_complete === true
                   ? `${task.status === 'done' ? 'Reopen' : 'Complete'} task: ${task.title}`
                   : `${task.status === 'done' ? 'Completed' : task.status === 'in_progress' ? 'In progress' : task.status === 'canceled' ? 'Canceled' : 'Open'} task: ${task.title}`}
+                title={taskLockedReason(task)}
                 disabled={task.capabilities?.can_complete !== true}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -270,8 +275,8 @@ export default function TasksCard({
                   {task.title}
                 </div>
                 <div className="flex items-center gap-2 mt-0.5">
-                  {task.assigned_to && (
-                    <span className="text-[10px] text-app-text-muted">{getMemberName(task.assigned_to) || 'Assigned'}</span>
+                  {(task.assigned_to || task.status !== 'done') && (
+                    <span className="text-[10px] text-app-text-muted">{taskPersonLabel(task.assigned_to, viewerId, getMemberName)}</span>
                   )}
                   {task.converted_to_gig_id && (
                     <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
