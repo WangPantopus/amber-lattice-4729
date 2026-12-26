@@ -622,7 +622,7 @@ async function notifyHomeInvite({ inviteeUserId, inviterName, homeName, homeId, 
 /**
  * Notify the inviter that their invite was accepted.
  */
-async function notifyHomeInviteAccepted({ inviterUserId, accepterName, homeName, homeId }) {
+async function notifyHomeInviteAccepted({ inviterUserId, accepterId, accepterName, homeName, homeId }) {
   return createNotification({
     userId: inviterUserId,
     type: 'home_invite_accepted',
@@ -630,7 +630,7 @@ async function notifyHomeInviteAccepted({ inviterUserId, accepterName, homeName,
     body: `${accepterName} accepted your invitation to ${homeName}.`,
     icon: '🎉',
     link: `/app/homes/${homeId}/dashboard?tab=members`,
-    metadata: { home_id: homeId, accepter_name: accepterName },
+    metadata: { home_id: homeId, accepter_name: accepterName, ...(accepterId ? { accepter_id: accepterId } : {}) },
   });
 }
 
