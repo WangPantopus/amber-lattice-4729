@@ -281,6 +281,13 @@ struct LocalOfferOpen: Hashable, Identifiable {
     var id: String {
         deliveryId
     }
+
+    /// The person's own savings, open where an offer would be.
+    static let savings = LocalOfferOpen(deliveryId: "savings", homeId: nil, savedMailId: nil)
+
+    var isSavings: Bool {
+        self == .savings
+    }
 }
 
 /// The Home whose offer settings are shown, and the person's Homes the sheet can switch between.
@@ -337,7 +344,7 @@ struct MailLocalOffersSection: View {
                     onRemove: { item in Task { await viewModel.removeLocalOffer(item) } },
                     onManage: { viewModel.openOfferSettings() }
                 )
-                if let line = viewModel.savings?.line { MailSavingsLine(text: line) { viewModel.showsSavings = true } }
+                if let line = viewModel.savings?.line { MailSavingsLine(text: line) { viewModel.openSavings() } }
                 if let earn = viewModel.earnSummary {
                     MailEarnWalletCard(summary: earn) { viewModel.showsEarnWallet = true }
                 }
@@ -348,7 +355,7 @@ struct MailLocalOffersSection: View {
             .padding(.bottom, Spacing.s16)
         } else if let line = viewModel.emptyShelfLine {
             VStack(spacing: Spacing.s1) {
-                if let saved = viewModel.savings?.line { MailSavingsLine(text: saved) { viewModel.showsSavings = true } }
+                if let saved = viewModel.savings?.line { MailSavingsLine(text: saved) { viewModel.openSavings() } }
                 LocalOffersEmptyLine(text: line) { viewModel.openOfferSettings() }
             }
             .padding(.horizontal, Spacing.s4)
@@ -368,12 +375,20 @@ struct MailLocalOffersNavigation: ViewModifier {
     func body(content: Content) -> some View {
         content
             .navigationDestination(item: $viewModel.openOffer) { open in
-                LocalOfferDetailView(
-                    deliveryId: open.deliveryId,
-                    homeId: open.homeId,
-                    onOpenSavedCopy: open.savedMailId.map { mailId in { viewModel.openSavedCopy(mailId) } }
-                ) { ordering in
-                    viewModel.isOrderingWithOffer = ordering
+                Group {
+                    // The savings take an offer's place here, not a destination of their own: one shown by a flag was made anew
+                    // each time the Mailbox beside it was drawn, without an end, and the open Duo stood still.
+                    if open.isSavings {
+                        MailSavingsView(seed: viewModel.savings) { viewModel.openReadyOffer($0) }
+                    } else {
+                        LocalOfferDetailView(
+                            deliveryId: open.deliveryId,
+                            homeId: open.homeId,
+                            onOpenSavedCopy: open.savedMailId.map { mailId in { viewModel.openSavedCopy(mailId) } }
+                        ) { ordering in
+                            viewModel.isOrderingWithOffer = ordering
+                        }
+                    }
                 }
                 // Beside the Mailbox one offer can take another's place: each reads its own.
                 .id(open.id)
@@ -387,11 +402,6 @@ struct MailLocalOffersNavigation: ViewModifier {
                     .safeAreaPadding(.leading, hingeMargin)
                     // For the Wallet it opens: a pushed screen reads nothing from the Mailbox's half.
                     .environment(\.mailHingeMargin, hingeMargin)
-            }
-            .navigationDestination(isPresented: $viewModel.showsSavings) {
-                MailSavingsView(seed: viewModel.savings) { viewModel.openReadyOffer($0) }
-                    .readableColumn()
-                    .safeAreaPadding(.leading, hingeMargin)
             }
             .sheet(item: $viewModel.offerSettingsHome) { home in
                 HomeOfferSettingsSheet(homeId: home.id, homes: home.homes)

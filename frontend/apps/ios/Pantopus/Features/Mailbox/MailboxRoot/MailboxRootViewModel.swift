@@ -217,7 +217,6 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     var showsEarnWallet = false
     /// This person's own savings: one row under the shelf once something was saved, and the page it opens.
     private(set) var savings: SavingsPageDTO?
-    var showsSavings = false
 
     /// The shelf shows under the Home drawer's Incoming mail only, once that mail has all loaded (or there is none).
     var showsLocalOffers: Bool {
@@ -723,9 +722,12 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
         savings = answer.page
     }
 
+    func openSavings() {
+        openOffer = .savings
+    }
+
     /// An offer "Kept for later" on the savings page: opened over the Mailbox, in the savings page's place.
     func openReadyOffer(_ deliveryId: String) {
-        showsSavings = false
         openOffer = LocalOfferOpen(deliveryId: deliveryId, homeId: nil, savedMailId: nil)
     }
 
