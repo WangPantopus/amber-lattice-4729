@@ -1066,7 +1066,7 @@ private fun Sections(
         EmptyBlock(
             icon = PantopusIcon.Image,
             title = "No photos yet",
-            body = "Work photos will appear here after the first few jobs.",
+            body = "Photos will show here once it adds some.",
         )
     } else {
         GalleryStrip(tiles = content.gallery.map { galleryTile(it) })
@@ -1176,10 +1176,9 @@ private fun ReviewsSection(
                 icon = PantopusIcon.MessageSquarePlus,
                 title = "No reviews yet",
                 body =
-                    "Be the first to hire ${content.header.displayName}. Your review helps the next " +
-                        "person decide.",
+                    "Be its first customer. Your review helps the next person decide.",
                 // Someone who can write the first one has the button above.
-                ctaLabel = if (onWriteReview == null) "Hire to review" else null,
+                ctaLabel = if (onWriteReview == null) "Contact them" else null,
                 ctaIcon = PantopusIcon.Pencil,
                 onCta = onContact,
             )
@@ -1295,7 +1294,7 @@ private fun JustOpenedNote(
             Text(
                 text =
                     (if (isVerified) "This business is verified." else "This business is not verified.") +
-                        " Reviews and photos build up after the first few jobs — early customers set the tone.",
+                        " Reviews and photos come with its first customers.",
                 color = PantopusColors.appTextStrong,
                 fontSize = 11.5.sp,
             )

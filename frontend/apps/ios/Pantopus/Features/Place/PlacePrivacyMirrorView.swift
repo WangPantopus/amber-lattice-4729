@@ -87,8 +87,7 @@ struct PlacePrivacyMirrorView: View {
                         .kerning(-0.4)
                         .foregroundStyle(Theme.Color.appText)
                     // On a page as wide as two columns the words keep a line that reads well, off the half Duo's fold.
-                    Text("This is your address as someone outside your household sees it, rendered by the same code that serves them. "
-                        + "If it looks wrong here, it is wrong for them too.")
+                    Text("This is your address as somebody outside your household sees it, exactly as Pantopus shows it to them.")
                         .font(.system(size: 14))
                         .lineSpacing(3)
                         .foregroundStyle(Theme.Color.appTextSecondary)

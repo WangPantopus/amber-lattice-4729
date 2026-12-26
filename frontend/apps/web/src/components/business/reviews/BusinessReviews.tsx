@@ -76,7 +76,7 @@ export default function BusinessReviews({ business, viewerId, openWrite = false,
       ))}
 
       {query.data && reviews.length === 0 && (
-        <p className="py-6 text-center text-sm text-app-text-muted">Be the first to hire {business.name}. Your review helps the next person decide.</p>
+        <p className="py-6 text-center text-sm text-app-text-muted">Be its first customer. Your review helps the next person decide.</p>
       )}
       {query.hasNextPage && (
         <button type="button" onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}
