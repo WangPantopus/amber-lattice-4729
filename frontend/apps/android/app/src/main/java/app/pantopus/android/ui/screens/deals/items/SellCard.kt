@@ -73,14 +73,19 @@ internal fun SellCard(
     val deal = inbox.deal?.takeIf { it.state != DealPageResponse.OVER }
     when {
         inbox.status !in STANDING -> Unit
-        deal != null ->
+        deal != null -> {
+            // On a private match it only compares: each offer is answered by hand.
+            val isPrivate = inbox.ref?.isPrivate == true
+            val does = if (isPrivate) "Pantopus compares your offers" else "Pantopus handles your offers"
+            val pick = (inbox.recommendation?.line ?: inbox.noPick).takeIf { isPrivate }
             DealCard(
-                if (deal.state == DealPageResponse.ON) "Pantopus handles your offers" else "Paused: Pantopus handles your offers",
-                "See what it does, change it or stop it.",
+                if (deal.state == DealPageResponse.ON) does else "Paused: $does",
+                pick ?: "See what it does, change it or stop it.",
                 Modifier.testTag("sell.running"),
                 tone = DealTone.Info,
                 onClick = { routes.onDeal(deal.id) },
             )
+        }
         // Something free has no minimum to keep, and no prices to compare. A private match says "Free" where a listing says nothing.
         inbox.status in TAKING && inbox.askingLine?.startsWith("Free") == false ->
             DealCard(

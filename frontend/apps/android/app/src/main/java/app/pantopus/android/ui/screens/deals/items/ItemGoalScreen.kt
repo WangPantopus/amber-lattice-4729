@@ -419,7 +419,15 @@ private fun SellerPart(
             card = best.card ?: cardFrom(best.title, best.line),
             badge = best.badge,
             modifier = Modifier.testTag("goal.best"),
-            who = { OfferPerson(best, size = FACE) },
+            who = {
+                // An offer on a private match has no face, and no place for one either.
+                if (thing?.isPrivate == true) {
+                    AudienceLabel("Private match")
+                    best.whoLine?.let { DealNote(it, Modifier.testTag("goal.best.who")) }
+                } else {
+                    OfferPerson(best, size = FACE)
+                }
+            },
             action =
                 thing?.let { about ->
                     DealAction("Review ${best.price} offer", { routes.onOffer(about, best.id) }, tag = "goal.review")
