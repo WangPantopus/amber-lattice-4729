@@ -230,11 +230,15 @@ internal fun PrivateReview(
         DealHeading(state.form.title.trim())
         AudienceLabel("Private match")
     }
+    // Why it didn't go up. While nobody knows whether it did, that is said below, with the way to find out.
+    state.errorMessage?.takeUnless { privately.unsure }?.let {
+        ComesIntoView(there = true) { DealSaid(it, Modifier.testTag("listing.private.refused")) }
+    }
     when {
         privately.checking -> DealNote("Checking what went up…", Modifier.testTag("listing.private.checking"))
         privately.unsure ->
             DealSaid(
-                "Until I know whether it went up, nothing else is sent.",
+                "I couldn’t confirm that it went up. Until I know, nothing else is sent.",
                 Modifier.testTag("listing.private.unsure"),
                 DealAction("Check again", vm.privately::review, tag = "listing.private.check"),
             )

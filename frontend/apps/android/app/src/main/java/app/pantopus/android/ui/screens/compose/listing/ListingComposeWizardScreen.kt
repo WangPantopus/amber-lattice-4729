@@ -279,7 +279,8 @@ private fun ListingComposeWizardBody(
             onRequestRemove = onRequestRemove,
             privateHelp = privateHelp,
         )
-        state.errorMessage?.let { ErrorBanner(it) }
+        // The review of a private match says it at its top, where it is brought into view.
+        state.errorMessage?.takeUnless { state.isPrivate && state.form.currentStep == ListingComposeStep.Review }?.let { ErrorBanner(it) }
     }
 }
 
@@ -1101,7 +1102,7 @@ private fun ItemHandoff(
 /** Once, as soon as it is [there]: the step was opened for this part of it. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ComesIntoView(
+internal fun ComesIntoView(
     there: Boolean,
     /** Another number brings it once more. */
     times: Int = 1,
