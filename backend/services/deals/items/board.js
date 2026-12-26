@@ -7,6 +7,7 @@
 
 const supabaseAdmin = require('../../../config/supabaseAdmin');
 const logger = require('../../../utils/logger');
+const stripeService = require('../../../stripe/stripeService');
 const pauses = require('../../ai/pauses');
 const standing = require('../../ai/rules');
 const { clip } = require('../../ai/assistantKit');
@@ -194,7 +195,13 @@ async function page(user, row, { at, history, all = false }) {
   const over = store.isOver(row) || ['ended', 'fulfilled', 'closed'].includes(shown.why);
   const listing = buyer ? null : read.listingOf.get(thingId(config)) || null;
   const live = row.enabled && !paused && !over;
-  const said = buyer ? goals.buyerWords(config, now) : listing ? goals.sellerWords(listing, config, now) : null;
+  // What each amount leaves the seller, by their real fee. Unread, the amounts stand alone.
+  const rate = buyer ? null : await stripeService.itemRate(row.user_id).catch(() => null);
+  const sum = rate ? (cents) => offers.sumFor(cents, rate) : null;
+  const said = buyer ? goals.buyerWords(config, now) : listing ? goals.sellerWords(listing, config, now, { sum }) : null;
+  // When it really ended, which can be before the day it was set to end on.
+  const ended = words.at(Date.parse(row.ends_at) <= now.toMillis() ? row.ends_at : row.updated_at, config.zone);
+  if (said && over) said.summary = said.summary.map((item) => (item.label === 'Stop looking' ? { label: 'Search ended', value: goals.whenText(ended, now) } : item));
   const state = over ? 'over' : shown.state === 'paused' ? 'paused' : store.stateOf(row);
   const rest = buyer ? await buyerPart(row, { now, at, live, all }) : await (config.private_id ? privateSellerPart : sellerPart)(row, listing, { user, at, live });
   // The line at the top counts what the list below it shows.
@@ -207,7 +214,7 @@ async function page(user, row, { at, history, all = false }) {
   const agreedOn = buyer && live && Boolean(settled?.agreed || config.agreed);
   const accepted = !buyer && read.offersOf(thingId(config), 'accepted').length > 0;
   // The asking price is the listing's, as it is now. The rest is what the seller confirmed.
-  if (said && listing && !config.private_id) said.summary = said.summary.map((item) => (item.label === 'Asking price' ? { ...item, value: listing.price ? words.dollars(Math.round(Number(listing.price) * 100)) : 'Not said' } : item));
+  if (said && listing && !config.private_id) said.summary = said.summary.map((item) => (item.label === 'Asking price' ? { label: item.label, value: listing.price ? words.dollars(Math.round(Number(listing.price) * 100)) : 'Not said', ...(sum && listing.price ? { note: sum(Math.round(Number(listing.price) * 100)).line } : {}) } : item));
   return {
     id: row.id, role: config.role, level: config.level, chosen_level: levels.chosenOf(config), state, revision: row.revision, title: shown.title, status_line: buyer && state === 'on' && (bought || agreedOn) ? (bought ? 'BOUGHT' : 'YOU AGREED ON ONE') : !buyer && state === 'on' && accepted ? 'OFFER ACCEPTED' : negotiating ? 'NEGOTIATING FOR YOU' : STATUS[config.role][state], line: bought ? 'You bought one. I stopped looking.' : shown.line, sentence: said ? said.sentence : shown.detail.sentence,
     rows: said ? said.summary : [], promise: over ? null : buyer ? 'You approve before I buy.' : `${config.auto ? 'I accept only what you allowed.' : 'You accept.'} Your minimum stays private.`, terms: { ...config, ...OWN_NOTES }, summary: said ? said.summary : [],
