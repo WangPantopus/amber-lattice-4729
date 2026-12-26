@@ -13,7 +13,7 @@ SET LOCAL search_path=public,extensions,pg_catalog;
 CREATE TEMP TABLE admission_roles_before AS SELECT jsonb_agg(to_jsonb(r) ORDER BY role_base,permission) rows
   FROM public."HomeRolePermission" r;
 DO $$ BEGIN
-  IF (SELECT count(*) FROM public."HomeRolePermission")<>35 THEN RAISE EXCEPTION 'Expected shipped role rows'; END IF;
+  IF (SELECT count(*) FROM public."HomeRolePermission")<>79 THEN RAISE EXCEPTION 'Expected shipped role rows'; END IF;
   IF has_function_privilege('authenticated','public.review_home_residency(uuid,uuid,text,jsonb,integer)','EXECUTE')
     OR has_function_privilege('anon','public.review_home_residency(uuid,uuid,text,jsonb,integer)','EXECUTE')
     OR NOT has_function_privilege('service_role','public.review_home_residency(uuid,uuid,text,jsonb,integer)','EXECUTE') THEN
@@ -41,7 +41,7 @@ FROM (VALUES(1,'owner','adult','verified'),(2,'admin','adult','verified'),(3,'me
 INSERT INTO public."HomePermissionOverride"(home_id,user_id,permission,allowed) VALUES
  ('dde00000-0000-4000-8000-000000000100','dde00000-0000-4000-8000-000000000002','members.manage',true),
  ('dde00000-0000-4000-8000-000000000100','dde00000-0000-4000-8000-000000000003','finance.manage',false),
- ('dde00000-0000-4000-8000-000000000100','dde00000-0000-4000-8000-000000000007','finance.manage',true);
+ ('dde00000-0000-4000-8000-000000000100','dde00000-0000-4000-8000-000000000007','ownership.manage',true);
 INSERT INTO public."HomeResidencyClaim"(id,home_id,user_id,claimed_address,claimed_role)
  SELECT ('dde00000-0000-4000-8000-'||lpad((n+200)::text,12,'0'))::uuid,
   'dde00000-0000-4000-8000-000000000100',('dde00000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,
@@ -68,7 +68,7 @@ BEGIN
    OR after_row->>'verification_status'<>'verified' OR after_row->>'verification_source'<>'household' OR after_row->>'verified_at' IS NULL
    OR (after_row->>'verification_expires_at')::timestamptz-(after_row->>'verified_at')::timestamptz<>interval '365 days'
    OR public.home_has_permission(h,'finance.manage',pending_id) OR (after_row->>'can_manage_tasks')::boolean IS DISTINCT FROM true
-   OR public.home_get_user_permissions(h,pending_id) IS DISTINCT FROM ARRAY['home.view','tasks.edit','tasks.view']::text[] THEN
+   OR public.home_get_user_permissions(h,pending_id) IS DISTINCT FROM ARRAY['calendar.view','docs.view','home.view','members.view','tasks.edit','tasks.view']::text[] THEN
    RAISE EXCEPTION 'Approval reset age/window/deny/provenance or changed intended member permissions'; END IF;
  SELECT count(*) INTO n FROM public."HomeAuditLog" WHERE home_id=h;
  r:=public.review_home_residency(h,owner_id,'approve',jsonb_build_object('claim_id',claim_id,'role','lease_resident'));
@@ -86,7 +86,10 @@ BEGIN
  PERFORM pg_temp.expect_admission(public.review_home_residency(h,owner_id,'approve',jsonb_build_object('claim_id','dde00000-0000-4000-8000-000000000201')), 'SELF_ADMISSION_FORBIDDEN');
  PERFORM pg_temp.expect_admission(public.review_home_residency(h,admin_id,'attach',jsonb_build_object('target_id',owner_id)), 'OWNERSHIP_FLOW_REQUIRED');
  PERFORM pg_temp.expect_admission(public.review_home_residency(h,admin_id,'attach',jsonb_build_object('target_id',overridden_id)), 'PERMISSION_DELEGATION_FORBIDDEN');
+ -- An admin without packages can't let somebody in who would see them.
+ INSERT INTO public."HomePermissionOverride"(home_id,user_id,permission,allowed) VALUES(h,admin_id,'packages.view',false);
  PERFORM pg_temp.expect_admission(public.review_home_residency(h,admin_id,'approve',jsonb_build_object('claim_id','dde00000-0000-4000-8000-000000000208','role','lease_resident')), 'PERMISSION_DELEGATION_FORBIDDEN');
+ DELETE FROM public."HomePermissionOverride" WHERE home_id=h AND user_id=admin_id AND permission='packages.view';
  FOREACH role_name IN ARRAY ARRAY['owner','admin','manager','property_manager','unknown'] LOOP
    UPDATE public."HomeResidencyClaim" SET claimed_role=role_name WHERE id='dde00000-0000-4000-8000-000000000208';
    PERFORM pg_temp.expect_admission(public.review_home_residency(h,owner_id,'approve',jsonb_build_object('claim_id','dde00000-0000-4000-8000-000000000208')), 'RESIDENCY_ROLE_FORBIDDEN');
@@ -138,7 +141,7 @@ BEGIN
  UPDATE public."Home" SET security_state='normal' WHERE id=h;
  PERFORM pg_temp.expect_admission(public.review_home_residency(h,owner_id,'attach',jsonb_build_object('target_id',new_id)), 'MEMBERSHIP_CONFIRMED');
  IF NOT public.home_is_active_member(h,new_id) OR public.home_get_user_permissions(h,new_id)
-   IS DISTINCT FROM ARRAY['home.view','tasks.edit','tasks.view']::text[] THEN
+   IS DISTINCT FROM ARRAY['calendar.view','docs.view','home.view','members.view','tasks.edit','tasks.view']::text[] THEN
    RAISE EXCEPTION 'New unknown-age compatibility changed shipped ordinary grants'; END IF;
  PERFORM pg_temp.expect_admission(public.review_home_residency(h,owner_id,'approve',jsonb_build_object('claim_id','dde00000-0000-4000-8000-000000000999')), 'CLAIM_NOT_FOUND');
  PERFORM pg_temp.expect_admission(public.review_home_residency(h,owner_id,'reject',jsonb_build_object('claim_id',claim_id)), 'CLAIM_NOT_PENDING');

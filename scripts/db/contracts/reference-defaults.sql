@@ -3,7 +3,7 @@ BEGIN;
 SET LOCAL statement_timeout = '30s';
 SET LOCAL ROLE service_role;
 DO $$ BEGIN
-  IF (SELECT count(*) FROM public."HomeRolePermission") <> 35
+  IF (SELECT count(*) FROM public."HomeRolePermission") <> 79
     OR (SELECT count(*) FROM public."PostCategoryTTL") <> 20
     OR (SELECT count(*) FROM public."AddressCalendarRule") <> 111
     OR (SELECT count(*) FROM public."CountyRadonZone") <> 3143
@@ -17,6 +17,14 @@ DO $$ BEGIN
   IF EXISTS (SELECT FROM public."HomeRolePermission"
     WHERE role_base = 'admin' AND permission = 'ownership.manage' AND allowed) THEN
     RAISE EXCEPTION 'Baseline introduced new permission grants';
+  END IF;
+  -- Household roles (20261229030100): an admin has everything except deciding about owners, and nobody gets the home's
+  -- sensitive records with living there.
+  IF (SELECT array_agg(p::text ORDER BY p::text) FROM unnest(enum_range(NULL::public.home_permission)) p
+      WHERE NOT EXISTS (SELECT FROM public."HomeRolePermission" r WHERE r.role_base = 'admin' AND r.permission = p AND r.allowed))
+      IS DISTINCT FROM ARRAY['dispute.manage','ownership.manage','ownership.transfer','verification.manage']
+    OR EXISTS (SELECT FROM public."HomeRolePermission" WHERE permission = 'sensitive.view' AND role_base NOT IN ('admin', 'owner')) THEN
+    RAISE EXCEPTION 'Household role defaults differ from what was agreed';
   END IF;
   -- Exactly the reviewed business role defaults: 148 rows, 82 grants. 116 rows and 64 grants come from
   -- 20261020210000_business_role_defaults.sql; 20261113061000_plans_business.sql adds plans.post and plans.manage
