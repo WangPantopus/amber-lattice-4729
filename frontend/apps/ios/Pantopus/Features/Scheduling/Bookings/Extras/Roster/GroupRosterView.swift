@@ -167,7 +167,6 @@ struct GroupRosterView: View {
                                 initials: person.initials,
                                 name: person.name,
                                 meta: person.meta,
-                                verified: true,
                                 statusRaw: person.statusRaw,
                                 accent: theme.accent,
                                 accentBackground: theme.accentBg

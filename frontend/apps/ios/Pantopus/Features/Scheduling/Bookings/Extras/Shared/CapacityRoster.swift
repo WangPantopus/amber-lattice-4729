@@ -99,7 +99,7 @@ struct CapacityHeaderCard: View {
     }
 }
 
-/// One attendee / waitlist row: avatar (+ optional verified badge), name, meta,
+/// One attendee / waitlist row: avatar (with no mark of its own: whoever books may be a guest), name, meta,
 /// optional status pill + kebab, and an optional full-width promote button.
 struct RosterRow: View {
     struct Promote {
@@ -110,7 +110,6 @@ struct RosterRow: View {
     let initials: String
     let name: String
     var meta: String?
-    var verified = false
     var statusRaw: String?
     var accent: Color
     var accentBackground: Color
@@ -159,22 +158,14 @@ struct RosterRow: View {
     }
 
     private var avatar: some View {
-        ZStack(alignment: .bottomTrailing) {
-            Circle()
-                .fill(accent)
-                .frame(width: 38, height: 38)
-                .overlay(
-                    Text(initials)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
-                )
-            if verified {
-                Circle()
-                    .fill(Theme.Color.appSurface)
-                    .frame(width: 15, height: 15)
-                    .overlay(Icon(.badgeCheck, size: 14, color: accent))
-            }
-        }
+        Circle()
+            .fill(accent)
+            .frame(width: 38, height: 38)
+            .overlay(
+                Text(initials)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+            )
     }
 
     private func promoteSection(_ promote: Promote) -> some View {
