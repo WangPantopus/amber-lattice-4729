@@ -15,6 +15,7 @@ import app.pantopus.android.data.api.models.deals.DealSaveResponse
 import app.pantopus.android.data.api.models.deals.PausePreviewResponse
 import app.pantopus.android.data.api.models.deals.RequirementsBody
 import app.pantopus.android.data.api.models.deals.RequirementsResponse
+import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.PATCH
@@ -45,6 +46,13 @@ interface DealsApi {
     suspend fun compare(
         @Path("gigId") gigId: String,
     ): CompareBidsResponse
+
+    /** `POST /api/gigs/:gigId/bids/:bidId/reserve/cancel`: releases what Pantopus reserved, for free. */
+    @POST("api/gigs/{gigId}/bids/{bidId}/reserve/cancel")
+    suspend fun release(
+        @Path("gigId") gigId: String,
+        @Path("bidId") bidId: String,
+    ): ResponseBody
 
     /** `GET /api/gigs/:gigId/bids/:bidId/counter-draft`. Nothing is sent. */
     @GET("api/gigs/{gigId}/bids/{bidId}/counter-draft")

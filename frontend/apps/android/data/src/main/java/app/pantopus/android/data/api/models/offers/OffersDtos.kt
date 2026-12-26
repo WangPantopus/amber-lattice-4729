@@ -3,6 +3,7 @@ package app.pantopus.android.data.api.models.offers
 import app.pantopus.android.data.api.models.deals.BidScopeDto
 import app.pantopus.android.data.api.models.deals.CounterIncludeDto
 import app.pantopus.android.data.api.models.deals.DealBadgeDto
+import app.pantopus.android.data.api.models.deals.HelperReservedDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -47,6 +48,8 @@ data class BidDto(
     val status: String? = null,
     /** On a task that says what it includes: where the bid stands, in the server's one word for it. */
     val badge: DealBadgeDto? = null,
+    /** Pantopus reserved this helper for the poster: beside the bid in `my-bid`. */
+    val reservation: HelperReservedDto? = null,
     @Json(name = "created_at") val createdAt: String? = null,
     @Json(name = "updated_at") val updatedAt: String? = null,
     @Json(name = "expires_at") val expiresAt: String? = null,

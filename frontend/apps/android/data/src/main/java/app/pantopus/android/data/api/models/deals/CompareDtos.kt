@@ -26,6 +26,8 @@ data class CompareBidsResponse(
     /** The moment [reviewLine] names: the page is read again when it has passed. */
     @Json(name = "review_by") val reviewBy: String? = null,
     @Json(name = "profiles_label") val profilesLabel: String? = null,
+    /** Pantopus reserved one helper, for a poster who lets it: it stands above the list, and nothing is recommended meanwhile. */
+    val reservation: ReservationDto? = null,
     /** Somebody is booked: it stands where the recommendation stood. */
     val booked: BookedBidDto? = null,
     /** Nobody has bid yet. */
@@ -34,6 +36,35 @@ data class CompareBidsResponse(
     val deal: DealRefDto? = null,
     /** People who suggested terms and have no bid yet, under the bids. */
     val talks: List<TalkItemDto> = emptyList(),
+)
+
+/** "I reserved Alex until 2:30 PM" (drawing 81A). Nothing is held on a card, and nobody is booked. */
+@JsonClass(generateAdapter = true)
+data class ReservationDto(
+    @Json(name = "bid_id") val bidId: String,
+    val badge: DealBadgeDto? = null,
+    val title: String = "",
+    val lead: String? = null,
+    val line: String? = null,
+    val rows: List<LabeledValueDto> = emptyList(),
+    @Json(name = "what_happens") val whatHappens: TitledLineDto? = null,
+    val pay: CounterButtonDto? = null,
+    /** Null while the payment is under way. */
+    val cancel: CounterButtonDto? = null,
+    @Json(name = "others_see") val othersSee: TitledLineDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class TitledLineDto(
+    val title: String = "",
+    val line: String? = null,
+)
+
+/** What a reserved helper reads (81B): never that they are booked. */
+@JsonClass(generateAdapter = true)
+data class HelperReservedDto(
+    val title: String = "",
+    val line: String? = null,
 )
 
 /** "You booked Jamie · Sat, Jan 2 · 9–10 AM, $80" */

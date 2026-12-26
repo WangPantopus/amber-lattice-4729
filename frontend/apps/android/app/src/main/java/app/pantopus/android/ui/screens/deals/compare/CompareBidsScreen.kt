@@ -43,9 +43,11 @@ import app.pantopus.android.data.api.models.deals.CompareBidsResponse
 import app.pantopus.android.data.api.models.deals.ComparedBidDto
 import app.pantopus.android.data.api.models.deals.ComparedPersonDto
 import app.pantopus.android.data.api.models.deals.DealCardDto
+import app.pantopus.android.data.api.models.deals.ReservationDto
 import app.pantopus.android.ui.components.CareCard
 import app.pantopus.android.ui.components.CareRow
 import app.pantopus.android.ui.components.CareRowsPlaceholder
+import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
@@ -61,6 +63,7 @@ import app.pantopus.android.ui.screens.deals.DealHeading
 import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealNoteAction
+import app.pantopus.android.ui.screens.deals.DealRows
 import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
@@ -141,6 +144,7 @@ fun CompareBidsScreen(
                                 tag = "compare.review",
                             )
                         }
+                    page.reservation?.let { ReservedCard(it, page, online && ui.takingBack == null, viewModel) }
                     ComparedBids(page, best, review, ui.clock, routes)
                 }
             }
@@ -182,6 +186,40 @@ private fun ComparedBids(
         routes.onHandleIt?.let { InstructionsCard(page.deal.runs, it) }
     }
     TalksWithoutBid(page, routes)
+}
+
+/** What Pantopus reserved (81A): paying books it, releasing it is free, and it says what happens when the time is up. */
+@Composable
+private fun ReservedCard(
+    reserved: ReservationDto,
+    page: CompareBidsResponse,
+    free: Boolean,
+    viewModel: CompareBidsViewModel,
+) {
+    val bid = page.bids.firstOrNull { it.id == reserved.bidId }
+    ResultCard(
+        card = bid?.card ?: DealCardDto(bid?.totalLine.orEmpty()),
+        badge = reserved.badge,
+        modifier = Modifier.testTag("compare.reserved"),
+        who = bid?.let { { BidPerson(it.person, large = true) } },
+        lines = listOfNotNull(reserved.title, reserved.lead, reserved.line),
+        action =
+            reserved.pay?.let {
+                DealAction(
+                    it.label,
+                    { viewModel.payReserved(reserved.bidId) },
+                    enabled = free,
+                    tag = "compare.payReserved",
+                )
+            },
+    )
+    DealGroup {
+        reserved.cancel?.let {
+            CareTextAction(it.label, { viewModel.release(reserved.bidId) }, Modifier.testTag("compare.release"), enabled = free)
+        }
+        DealRows(reserved.rows)
+        listOfNotNull(reserved.whatHappens, reserved.othersSee).forEach { DealCard(it.title, it.line) }
+    }
 }
 
 /** Somebody is booked: it stands where the recommendation stood. */

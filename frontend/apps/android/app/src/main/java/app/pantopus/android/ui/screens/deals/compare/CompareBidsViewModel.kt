@@ -258,6 +258,25 @@ class CompareBidsViewModel
             }
         }
 
+        /** "Pay $85 and book": the reserved bid, as it is now. */
+        fun payReserved(bidId: String) {
+            val bid = _ui.value.page?.bids?.firstOrNull { it.id == bidId } ?: return
+            checkout.start(gigId, bid.id, bid.expected)
+        }
+
+        fun release(bidId: String) {
+            if (_ui.value.takingBack != null) return
+            _ui.update { it.copy(takingBack = bidId) }
+            viewModelScope.launch {
+                when (val result = deals.release(gigId, bidId)) {
+                    is NetworkResult.Success -> say("Released. Nothing was charged.", ToastKind.Success)
+                    is NetworkResult.Failure -> say(wordsFor(result.error), ToastKind.Error)
+                }
+                read()
+                _ui.update { it.copy(takingBack = null) }
+            }
+        }
+
         fun closeReview() {
             savedState.remove<ArrayList<String>>(REVIEW_KEY)
             _ui.update { it.copy(reviewing = null) }

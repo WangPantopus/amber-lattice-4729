@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.ui.screens.deals.DealBadge
+import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -110,6 +111,13 @@ fun GigViewerBidPanel(
                     modifier = Modifier.testTag("gigDetail.yourBid.amount"),
                 )
                 if (row.badge != null) DealBadge(row.badge) else ViewerBidStatusPill(status = status)
+            }
+            row.reservation?.takeIf { it.title.isNotBlank() }?.let {
+                DealCard(
+                    it.title,
+                    it.line,
+                    Modifier.testTag("gigDetail.yourBid.reserved"),
+                )
             }
             row.message?.takeIf { it.isNotEmpty() }?.let { message ->
                 Text(
