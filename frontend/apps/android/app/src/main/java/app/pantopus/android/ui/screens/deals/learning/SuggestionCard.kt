@@ -12,6 +12,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
@@ -101,17 +104,42 @@ class SuggestionViewModel
                 is NetworkResult.Success -> LearningWords.NOTHING_CHANGED.takeIf { now.data.suggestion?.id == suggestion.id }
             }
 
-        private fun doneWords(choice: String): String =
-            when (choice) {
-                SuggestionActionDto.REMEMBER -> LearningWords.REMEMBERED
-                SuggestionActionDto.NO -> LearningWords.NOT_AGAIN
-                else -> LearningWords.ONCE
-            }
-
         private companion object {
             const val CHANGED = "SUGGESTION_CHANGED"
         }
     }
+
+private fun doneWords(choice: String): String =
+    when (choice) {
+        SuggestionActionDto.REMEMBER -> LearningWords.REMEMBERED
+        SuggestionActionDto.NO -> LearningWords.NOT_AGAIN
+        else -> LearningWords.ONCE
+    }
+
+/**
+ * A suggestion on a page or a sheet that reads itself again once it is answered (67B): the server has none then, and what became
+ * of the tap stays in its place.
+ */
+@Composable
+internal fun SuggestionHere(
+    suggestion: SuggestionDto?,
+    onAnswered: (suggestion: SuggestionDto, choice: String) -> Unit,
+    onStale: () -> Unit,
+) {
+    var said by rememberSaveable { mutableStateOf<String?>(null) }
+    if (suggestion != null) {
+        SuggestionCard(
+            suggestion,
+            onAnswered = { choice ->
+                said = doneWords(choice)
+                onAnswered(suggestion, choice)
+            },
+            onStale = onStale,
+        )
+    } else {
+        said?.let { DealCard(it, null, Modifier.testTag("suggestion.done"), tone = DealTone.Info, live = true) }
+    }
+}
 
 /**
  * A suggestion (67): where it comes from, what it would do and what it never does stand before the buttons. The three look
