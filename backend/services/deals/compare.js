@@ -14,6 +14,7 @@ const gigEligibility = require('../gigEligibility');
 const blockService = require('../blockService');
 const gigPricingService = require('../gig/gigPricingService');
 const words = require('./words');
+const badges = require('./badge');
 const scope = require('./scope');
 const places = require('./places');
 const { DealError } = require('./switches');
@@ -146,7 +147,9 @@ function bidView(gig, bid, { zone, now, hired, canCounter, paying = null, talk =
   const day = start || from;
   const answered = Array.isArray(gig.requirements);
   return {
-    id: bid.id, user_id: bid.user_id, status: bid.status, updated_at: bid.updated_at, amount_cents: centsOf(bid),
+    id: bid.id, user_id: bid.user_id, status: bid.status,
+    // The one that is reserved says so; what it says beside the button is its own line.
+    badge: reserving?.reservation?.bid_id === bid.id ? reserving.reservation.badge : badges.forBid(gig, bid, { reader: 'poster', outdated, now: now.toMillis() }), updated_at: bid.updated_at, amount_cents: centsOf(bid),
     person: person(bid, hired),
     // Said as in a discussion: nobody should think a person wrote it.
     ...(bid.by_pantopus ? { by_pantopus: true, by_line: `Pantopus, for ${firstName(bid)}` } : {}),

@@ -14,6 +14,7 @@ const goodsItems = require('../../../dispatch/goods/items');
 const { isPaid } = require('../../../dispatch/goods/policy');
 const store = require('../../../dispatch/store');
 const words = require('../../words');
+const badges = require('../../badge');
 const dealStore = require('../../store');
 const offers = require('../offers');
 const inbox = require('../inbox');
@@ -54,7 +55,7 @@ function offerView(row, invite, view, now) {
   const price = words.dollars(total);
   const until = words.at(waiting ? invite.expires_at : view.pay_by || invite.expires_at, zoneOf(row));
   return {
-    id: invite.id, audience: 'private', status: waiting ? 'pending' : 'accepted', accepted_by: waiting ? null : YES_BY, buyer: null, who_line: `A verified neighbor${view.from.distance_text ? ` · ${view.from.distance_text}` : ''}`, message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: view.made_at,
+    id: invite.id, audience: 'private', status: waiting ? 'pending' : 'accepted', badge: badges.forPrivate(waiting ? 'waiting' : 'promised', { owner: true, free }), accepted_by: waiting ? null : YES_BY, buyer: null, who_line: `A verified neighbor${view.from.distance_text ? ` · ${view.from.distance_text}` : ''}`, message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: view.made_at,
     title: offers.sellerTitle(terms, now), total_cents: total, terms, facts_version: null, terms_key: null,
     rows: [{ label: 'Payment total', value: free ? 'Free' : price, strong: true }, { label: 'Pickup', value: offers.whenText(terms, now) }, ...(waiting ? [{ label: 'Offer expires', value: `${words.nearDay(until, now)} · ${words.hour(until)}` }] : [])],
     outdated: null, lead: null, line: at ? `Pickup ${offers.dayIn(at[0], now)} ${words.fromTo(at[0], at[1])}.` : null,
@@ -63,7 +64,7 @@ function offerView(row, invite, view, now) {
     note: waiting ? `Decide by ${words.near(until, now)}. ${free ? 'Your yes books the pickup.' : 'They have a day to pay, and that books the pickup.'} Your address opens to them only shortly before it.` : `They have until ${words.near(until, now)} to pay. Nobody else is let go before that.`,
     controls: [
       ...(waiting ? [{ kind: 'offer_accept', label: free ? 'Give it to them' : `Accept ${price} offer`, style: 'filled', enabled: view.can.approve, why: view.can.approve ? null : 'You already said yes to another one.', send: write('POST', `${base(row)}/${invite.id}/approve`, { terms_digest: view.terms_digest }) }] : []),
-      ...(view.can.decline ? [{ kind: 'offer_decline', label: waiting ? 'Pass' : 'Take back your yes', style: waiting ? 'plain' : 'destructive', enabled: true, why: null, send: write('POST', `${base(row)}/${invite.id}/decline`) }] : []),
+      ...(view.can.decline ? [{ kind: 'offer_decline', label: waiting ? 'Pass' : 'Withdraw acceptance', style: waiting ? 'plain' : 'destructive', enabled: true, why: null, send: write('POST', `${base(row)}/${invite.id}/decline`) }] : []),
     ],
     talk: null, propose: null, note_line: null,
   };
@@ -76,7 +77,7 @@ function bookedView(row, invite, dispatch, now) {
   const terms = { total_cents: total, item_cents: total, delivery_cents: 0, handoff: 'pickup', window: window?.start_at ? { start: window.start_at, end: window.end_at, zone: zoneOf(row) } : null, loading: null };
   const paid = (dispatch.payments || []).find((one) => one.role === 'price');
   return {
-    id: invite.id, audience: 'private', status: goodsViews.CLOSED.includes(row.status) ? 'completed' : 'accepted', accepted_by: YES_BY, buyer: null, who_line: dispatch.other_party?.name || 'A verified neighbor', message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: dispatch.updated_at,
+    id: invite.id, audience: 'private', status: goodsViews.CLOSED.includes(row.status) ? 'completed' : 'accepted', badge: badges.forPrivate('taken', { owner: true, status: row.status, free }), accepted_by: YES_BY, buyer: null, who_line: dispatch.other_party?.name || 'A verified neighbor', message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: dispatch.updated_at,
     title: offers.sellerTitle(terms, now), total_cents: total, terms, facts_version: null, terms_key: null, rows: [{ label: 'Payment total', value: free ? 'Free' : words.dollars(total), strong: true }, { label: 'Pickup', value: offers.whenText(terms, now) }],
     outdated: null, lead: null, line: `${dispatch.status_text}${/[.!?]$/.test(dispatch.status_text) ? '' : '.'}`, money: null, why: null, payment: free ? null : { state: paid?.state || 'none', confirmed: ['authorized', 'captured'].includes(paid?.state), line: PAYMENT[paid?.state] || PAYMENT.none },
     note: null, controls: [], talk: null, propose: null, note_line: null,
@@ -145,7 +146,10 @@ const withSend = (listing) => (offer) => ({ ...offer, audience: 'public', who_li
 function entry({ about, audience, title, photo, asking, line, list, deal = null, recommendation = null, no_pick: noPick = null, to, inboxPath, at, came }) {
   const waiting = list.filter((offer) => offer.status === 'pending');
   const promised = list.some((offer) => offer.status === 'accepted');
+  // Of the thing as a whole: the one that waits for an answer, else the one that was promised. Nothing yet has none.
+  const said = (waiting[0] || list.find((offer) => offer.status === 'accepted'))?.badge || null;
   return {
+    badge: said,
     ref: about, audience, audience_line: LABEL[audience], title, photo: photo || null, asking_line: asking, status_line: line, state: waiting.length ? 'offers' : promised ? 'promised' : 'open', count: waiting.length, count_line: countLine(waiting.length),
     offers: list, recommendation, no_pick: noPick, deal, link: to, inbox: inboxPath, sort: { first: waiting.length ? 0 : promised ? 1 : 2, until: Math.min(Infinity, ...waiting.map((offer) => offer.until)), came: Date.parse(came || at) },
   };
