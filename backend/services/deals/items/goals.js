@@ -206,14 +206,14 @@ function forSeller(listing, given, now, { negotiation = false, automatic = false
     without: hidden ? ['negotiate', 'handle'] : [] }), automatic: { title: 'Automatically accept one offer', line: 'One that is good enough, once. The buyer still pays.', offered: automatic, why: automatic ? null : hidden ? BY_HAND : OFF_LINE }, strategies: Object.entries(STRATEGY).map(([id, one]) => ({ id, ...one })), gross_cents: gross,
     // Under each amount what it leaves them, by their real fee. No app works one out (offers.sumFor).
     sums: { ask: sum(ask), target: sum(target), last: sum(last), from: sum(given.auto?.from_cents), least: gross ? { amount_cents: gross, line: offers.leastLine(gross, least) } : null },
-    ...sellerWords(listing, terms, local, { gross, sum }) };
+    ...sellerWords(listing, terms, local, { gross, sum, handle: Boolean(given.handle) }) };
 }
 const BY_HAND = 'You answer the offers on a private match yourself.';
 /** What a seller read the item as when they let Pantopus negotiate. */
 const itemKey = (listing) => `${listing.facts_version ?? 1}`;
 const LOADING = { buyer: 'Buyer handles it', seller: 'You help' };
 /** `sum`: what an amount leaves them (offers.sumFor), where their fee is known. `note` stands under the value. */
-function sellerWords(listing, terms, now, { gross = null, sum = null } = {}) {
+function sellerWords(listing, terms, now, { gross = null, sum = null, handle = false } = {}) {
   const under = (cents) => { const line = sum?.(cents)?.line; return line ? { note: line } : {}; };
   const until = words.at(terms.until, terms.zone);
   const by = terms.by && words.at(terms.by, terms.zone);
@@ -228,7 +228,8 @@ function sellerWords(listing, terms, now, { gross = null, sum = null } = {}) {
       ...(yes ? [{ label: 'Automatically accept one offer', value: `${words.dollars(terms.auto.from_cents)} or more`, ...under(terms.auto.from_cents) }] : []),
     ],
     allowed: ['Compare offers and say which I’d accept', ...(yes ? [`Accept ${yes}. Once, and everyone else is told`, 'After my yes it’s kept for that buyer for up to a week, or until a day after the agreed time, also if they haven’t paid'] : []), 'Answer questions from what you confirmed', ...(negotiate ? [`Make each buyer up to two offers for discussion, starting at ${terms.target_cents ? words.dollars(terms.target_cents) : 'what you’d come down to'}`, 'Settle terms inside your minimum with one of them. That sells nothing: you accept the offer'] : [])],
-    never: [yes ? 'Accept anything else, or take a payment' : 'Accept an offer', 'Share your minimum, your address or another buyer’s offer', 'Write anything but these offers and answers'],
+    // "Handle everything" before a price was named: nothing can be allowed yet, and the sheet says what is missing.
+    never: [yes ? 'Accept anything else, or take a payment' : handle ? 'Accept anything before you say from which price' : 'Accept an offer', 'Share your minimum, your address or another buyer’s offer', 'Write anything but these offers and answers'],
     others_see: negotiate ? 'Buyers see each offer I send, marked as from Pantopus for you. Nobody sees your minimum, your day or other offers.' : 'Nobody sees your minimum, your day or other offers.',
     sentence: `${negotiate ? 'Pantopus compares offers and negotiates for you, above your minimum.' : 'Pantopus compares the offers on this item for you.'} ${yes ? `It may accept ${yes}, once.` : 'You accept.'}`,
     ends_line: `Ends ${words.shortWhen(until, now)}.`,

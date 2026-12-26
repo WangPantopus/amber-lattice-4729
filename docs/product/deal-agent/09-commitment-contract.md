@@ -7,6 +7,12 @@
 ## Changes
 
 - **December 25, 2026: section 10, one automatic hold.** New: `permission` on a buyer's search, the two sheets, the proof, and a receipt. The handover's `late_line` is filled for it. Nothing changes for anybody without the switch.
+- **December 25, 2026, from a second look at the website:**
+  - `reservation.state` has a third value, `checking`: the bank hasn't answered yet, or nobody can say. `pay`, `cancel` and `what_happens` are `null` then, and the lines say neither "held" nor "not paid". `held` means that the card is held, and nothing else.
+  - A seller reads "Not paid yet. Their card is held, … Don’t hand it over until this page says Paid." in `view.payment.line` and in `reservation.line`.
+  - `POST /api/payments/intent` answers `409 OFFER_NOT_OPEN` with a sentence for the buyer when the offer isn't accepted, or ended meanwhile. Read the offer again. What the seller pays in fees is in none of the buyer's answers any more: no `amount_platform_fee`, `amount_to_payee`, `amount_processing_fee`, `fee_pct` or `metadata.fee_rate`.
+  - `deal` on `GET /api/gigs/{id}/compare` has `chosen_level` beside `level`.
+  - **Pause all:** each promise is a card of its own with `link` and `button` ("See the sale", "See the purchase", "Pay or release", "See the task", "See the pickup"). There is no limit of six any more: the list scrolls.
 - **December 25, 2026, once somebody is booked:** `GET /api/gigs/{id}/compare` has `booked: { bid_id, badge, title: "You booked Jamie", line: "Sat, Jan 2 · 9–10 AM, $80", link, button: "See the booking" }`, or `null`. Draw it where the recommendation stood. `empty` is `null` then, and for a closed task it says that it is closed.
 - **December 25, 2026, private reasons for canceling** ([the founder's review](./17-founder-review.md), 2.4). Beside `cancel.reasons` stands `cancel.private_reasons`, `null` when no reason is asked:
   `{ line: "Only Pantopus sees this.", choices: [{ key, label, safety }] }`. Show `line` above these choices, before anything is chosen. A choice goes into the same `reason` of `POST …/let-go`.

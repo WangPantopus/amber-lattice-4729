@@ -780,6 +780,15 @@ async function acceptByRule({ offer, rule, factsVersion }) {
   return { offer: done.offer };
 }
 
+/** What the buyer does next, in the notice of the yes: for an offer with terms the step that the page names too (deals/items/reserve.js), by the same time. */
+async function nextStep(offer) {
+  const cents = Math.round(Number(offer.amount) * 100);
+  if (!offer.terms || !(cents > 0)) return ` It’s reserved for you until ${await untilWords(offer.buyer_id, offer.accepted_until)}.`;
+  const starts = Date.parse(offer.terms.window?.start);
+  const before = starts > Date.now() && starts < Date.parse(offer.accepted_until) ? new Date(starts).toISOString() : offer.accepted_until;
+  return ` Payment needed: hold ${dollars(cents)} on your card before ${await untilWords(offer.buyer_id, before)}. You’re charged only when you confirm that you have it.`;
+}
+
 /** After a yes, whoever said it: everyone else is let go and told, and the other one hears it. */
 async function afterYes(offer, done) {
   const offerId = offer.id;
@@ -795,7 +804,7 @@ async function afterYes(offer, done) {
   }
   const buyerName = byBuyer ? await getUserName(offer.buyer_id) : null;
   // To the buyer, whose move it is now, also how long it is theirs.
-  const held = byBuyer || !done.offer.accepted_until ? '' : ` It’s held for you until ${await untilWords(offer.buyer_id, done.offer.accepted_until)}.`;
+  const held = byBuyer || !done.offer.accepted_until ? '' : await nextStep(done.offer);
   notificationService.createNotification({
     userId: byBuyer ? offer.seller_id : offer.buyer_id,
     type: 'listing_offer_accepted',
@@ -1660,7 +1669,7 @@ async function askIfSettled(now) {
       const buyerName = await getUserName(offer.buyer_id);
       const free = isFreeItem(offer.listing);
       await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_accepted', icon: '⏳', title: `Did you get ${title}?`,
-        body: `It’s held for you until ${await untilWords(offer.buyer_id, offer.accepted_until)}. If you have it, mark it done. If not, ${free ? 'pick it up' : 'pay or pick it up'} before then.` });
+        body: `It’s reserved for you until ${await untilWords(offer.buyer_id, offer.accepted_until)}. If you have it, mark it done. If not, ${free ? 'pick it up' : 'pay or pick it up'} before then.` });
       await tellAbout(offer, offer.seller_id, { type: 'listing_offer_accepted', icon: '⏳', title: `Did ${buyerName} get ${title}?`,
         body: `If so, mark it done. If not, it goes back on sale ${await untilWords(offer.seller_id, offer.accepted_until)}.` });
       asked += 1;

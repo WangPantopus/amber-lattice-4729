@@ -1,0 +1,23 @@
+package app.pantopus.android.di
+
+import app.pantopus.android.data.api.services.DealsApi
+import app.pantopus.android.data.api.services.TalksApi
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+import retrofit2.Retrofit
+import javax.inject.Singleton
+
+/** The deal agent's routes, all behind its switches. */
+@Module
+@InstallIn(SingletonComponent::class)
+object DealsNetworkModule {
+    /** What a job includes, Compare bids and the deal agent. */
+    @Provides @Singleton
+    fun provideDealsApi(retrofit: Retrofit): DealsApi = retrofit.create(DealsApi::class.java)
+
+    /** Offers for discussion between two people. */
+    @Provides @Singleton
+    fun provideTalksApi(retrofit: Retrofit): TalksApi = retrofit.create(TalksApi::class.java)
+}
