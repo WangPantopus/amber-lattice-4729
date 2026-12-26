@@ -85,7 +85,7 @@ const ROLE_CONFIG: Record<string, { color: string; icon: string; label: string }
   service_provider:  { color: 'bg-app-surface-raised text-app-text-secondary border-app-border', icon: '🔧', label: 'Service provider' },
 };
 
-// What each role gives (supabase/migrations/20261227210000_household_roles.sql).
+// What each role gives (supabase/migrations/20261227230000_household_roles.sql).
 const ROLE_OPTIONS = [
   { value: 'admin', label: 'Admin', description: 'Everything except ownership: settings, members, door codes, bills, repairs' },
   { value: 'manager', label: 'Manager', description: 'Repairs, bills and the calendar, and what a member sees. No member control' },
