@@ -16,7 +16,7 @@ const homeRecordService = require('../services/homeRecordService');
 const notificationService = require('../services/notificationService');
 const taskMediaStorage = require('../services/homeTaskMediaStorage');
 const { checkHomePermission } = require('../utils/homePermissions');
-const { getAccessibleHomeIds, canAccessMail, readableMail, visibleMailFilter, onlyDelivered, householdHomeIds } = require('../utils/homeMailAccess');
+const { getAccessibleHomeIds, canAccessMail, readableMail, visibleMailFilter, onlyDelivered, householdHomeIds, MAIL_RESTORE_DAYS } = require('../utils/homeMailAccess');
 // A vacation hold that holds (Mail tab, SRV-5), and the delivery rule's clock.
 const mailVacation = require('../services/mailVacation');
 const mailDelivery = require('../services/mailDelivery');
@@ -289,6 +289,46 @@ async function presentPhotos(photos, homeOfAsset, viewHomes) {
 function photoError(res, status, message) {
   return res.status(status).json({ error: message });
 }
+
+// GET /pages — which of the Mailbox's other pages have something in them for this person. The website's menu leaves out
+// the empty ones. Each answer follows its page's own read; one that can't be read counts as "something", so a page is
+// never hidden by a failure.
+router.get('/pages', verifyToken, async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const homeIds = await getAccessibleHomeIds(userId);
+    const some = async (query) => {
+      const { data, error } = await query.limit(1);
+      if (error) throw error;
+      return (data || []).length > 0;
+    };
+    const inHomes = (table) => (homeIds.length ? some(supabaseAdmin.from(table).select('id').in('home_id', homeIds)) : false);
+    const since = new Date(Date.now() - MAIL_RESTORE_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    const pages = {
+      deleted: () => some(supabaseAdmin.from('Mail').select('id').gte('deleted_at', since).or(visibleMailFilter(userId, homeIds))),
+      map: () => (homeIds.length ? some(readableMapPins(userId, homeIds)) : false),
+      community: () => inHomes('CommunityMailItem'),
+      tasks: async () => (await Promise.all(homeIds.map((homeId) => homeRecordService.visibleRecords({
+        homeId, actorId: userId, kind: 'task', mailOnly: true })))).some((records) => records.length > 0),
+      records: () => inHomes('HomeAsset'),
+      // Memories and the year in mail are made of what others sent: the letters Pantopus writes a new person don't count.
+      memory: () => some(onlyDelivered(supabaseAdmin.from('Mail').select('id').eq('recipient_user_id', userId)
+        .is('deleted_at', null).is('mail_extracted->pantopus_letter', null))),
+      earn: () => some(supabaseAdmin.from('EarnTransaction').select('id').eq('user_id', userId)),
+    };
+    const answers = await Promise.all(Object.entries(pages).map(async ([page, read]) => {
+      try { return [page, await read()]; } catch (err) {
+        logger.warn('[P3] GET /pages: one page not read', { page, error: err.message });
+        return [page, true];
+      }
+    }));
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ pages: Object.fromEntries(answers) });
+  } catch (err) {
+    logger.error('[P3] GET /pages failed', { error: err.message });
+    res.status(500).json({ error: 'Failed to read the Mailbox pages' });
+  }
+});
 
 // GET /records/assets — list home assets with mail link counts
 router.get('/records/assets', verifyToken, async (req, res) => {

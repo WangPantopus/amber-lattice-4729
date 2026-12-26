@@ -25,6 +25,7 @@ const supabaseAdmin = require('../../../config/supabaseAdmin');
 const { DRAFT_MODEL } = require('../../../config/anthropic');
 const { composeForHomeId } = require('../../addressCalendarService');
 const { isFeatureEnabled } = require('../../featureFlagService');
+const { openToAi } = require('../../pulse/aiSetting');
 const { runReadTool } = require('../readTools');
 const { runNearbyReadTool } = require('../readToolsNearby');
 const { complete, describeNow } = require('../llm');
@@ -314,6 +315,8 @@ async function cardsFor(picked, offered, { userId, expiresAt }) {
  */
 async function composeBrief(userId, { timeZone, expiresAt }) {
   if (!isUuid(userId)) throw new TypeError('composeBrief: userId must be a uuid');
+  // Off for this person, or their app asks first and has no yes yet: the template briefing, written without the model.
+  if (!(await openToAi(userId))) return { fallback: 'pantopus_ai_off' };
   let day;
   try {
     day = await dayFacts(userId, { timeZone });

@@ -212,10 +212,12 @@ async function pausePreview(user, { others = 0, now }) {
   const compares = coming.filter((row) => !isSearch(row) && row.level !== 'negotiate').length;
   const bargains = coming.length - searches - compares;
   const said = [searches ? `${words.numberWord(searches)} ${words.plural(searches, 'search', 'searches')}` : null, bargains ? `${words.numberWord(bargains)} ${words.plural(bargains, 'negotiation')}` : null, compares ? `${words.numberWord(compares)} ${words.plural(compares, 'comparison')}` : null, again ? `${words.numberWord(again)} ${words.plural(again, 'that repeats', 'that repeat')}` : null].filter(Boolean);
-  const automatic = coming.length ? (await store.mine(user.id)).some((row) => row.enabled && row.config.auto) : false;
+  const auto = coming.length ? (await store.mine(user.id)).filter((row) => row.enabled && row.config.auto) : [];
+  // A poster's reserves by itself, the others' say yes.
+  const kinds = [negotiating ? 'offers' : null, auto.some((row) => row.config.role !== 'poster') ? 'yeses' : null, auto.some((row) => row.config.role === 'poster') ? 'reservations' : null, 'suggestions'].filter(Boolean);
   const cards = said.length ? [{
     tone: 'plain', title: `${words.listed([said[0], ...said.slice(1).map(words.lower)])} will pause`,
-    line: `No new ${[automatic ? 'yeses' : null, negotiating ? 'offers' : null].filter(Boolean).map((word) => `${word}, `).join('').replace(/, $/, ' or ')}suggestions from ${all.length === 1 ? 'it' : 'them'}.${negotiating ? ' Offers already sent stay until they run out.' : ''}${others ? ' Other standing tasks will pause too.' : ''}`, link: null,
+    line: `No new ${words.listed(kinds, 'or')} from ${all.length === 1 ? 'it' : 'them'}.${negotiating ? ' Offers already sent stay until they run out.' : ''}${others ? ' Other standing tasks will pause too.' : ''}`, link: null,
   }] : [{ tone: 'plain', title: 'Everything Pantopus does by itself will pause', line: 'Weekly and repeating plans, pickup reminders, check-backs and plan alerts stop.', link: null }];
   cards.push(...await require('./stays').cardsFor(user, now).catch((err) => { logger.warn('deals.stays_not_read', { userId: user.id, error: err.message }); return [{ tone: 'plain', title: 'What you’ve agreed to stays', line: 'Pausing doesn’t cancel a booking, a reservation or an accepted offer.', link: null }]; }));
   return { title: 'Pause automatic work?', cards, note: `Briefings stay on.${said.length ? ' Review deal permissions before restarting.' : ''}`, yes: 'Pause all now', no: 'Keep running' };
