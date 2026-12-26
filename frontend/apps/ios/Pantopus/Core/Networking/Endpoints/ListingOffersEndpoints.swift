@@ -83,6 +83,11 @@ public enum ListingOffersEndpoints {
         handover(listingId, offerId, "code/confirm", HandoverCodeBody(code: code))
     }
 
+    /// `POST …/time`: another time is suggested, taken back, or answered.
+    public static func time(listingId: String, offerId: String, body: HandoverTimeBody) -> Endpoint {
+        handover(listingId, offerId, "time", body)
+    }
+
     private static func handover(
         _ listingId: String, _ offerId: String, _ step: String, _ body: (any Encodable & Sendable)? = nil
     ) -> Endpoint {

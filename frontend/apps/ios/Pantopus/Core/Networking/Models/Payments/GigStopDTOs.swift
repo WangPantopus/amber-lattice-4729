@@ -117,6 +117,8 @@ struct GigStopRequest: Codable, Equatable {
     let rollbackMode: String?
     let financialAction: GigStopFinancialAction
     let reasonNoteHash: String?
+    /// The late fee isn't charged before somebody has looked at it. Kept with the request, so that a retry asks for the same.
+    var askAboutFee: Bool?
 
     init(
         requestId: String,
@@ -127,7 +129,8 @@ struct GigStopRequest: Codable, Equatable {
         reason: GigStopReason?,
         rollbackMode: String?,
         financialAction: GigStopFinancialAction,
-        reasonNoteHash: String? = nil
+        reasonNoteHash: String? = nil,
+        askAboutFee: Bool? = nil
     ) {
         self.requestId = requestId
         self.gigId = gigId
@@ -138,6 +141,20 @@ struct GigStopRequest: Codable, Equatable {
         self.rollbackMode = rollbackMode
         self.financialAction = financialAction
         self.reasonNoteHash = reasonNoteHash
+        self.askAboutFee = askAboutFee
+    }
+
+    /// The server's copy of a request doesn't say whether it asked: that alone doesn't make it another one.
+    static func == (one: Self, other: Self) -> Bool {
+        one.requestId == other.requestId && one.gigId == other.gigId && one.actorId == other.actorId && one.action == other.action
+            && one.terms == other.terms && one.reason == other.reason && one.rollbackMode == other.rollbackMode
+            && one.financialAction == other.financialAction && one.reasonNoteHash == other.reasonNoteHash
+    }
+
+    func asking(as original: Self?) -> Self {
+        var same = self
+        same.askAboutFee = askAboutFee ?? original?.askAboutFee
+        return same
     }
 
     func isValid(gig: String) -> Bool {
@@ -160,6 +177,14 @@ struct GigStopPreview: Decodable {
     let unavailableReason: String?
     let financialAction: GigStopFinancialAction
     let activeRequestId: String?
+    /// What the other person reads, and what only Pantopus does. An older server lists neither.
+    var reasons: [GigStopChoice]?
+    var privateReasons: GigStopPrivateChoices?
+
+    private enum CodingKeys: String, CodingKey {
+        case actorId, sessionScope, action, terms, eligible, unavailableReason, financialAction, activeRequestId, reasons
+        case privateReasons = "private_reasons"
+    }
 
     func isValid(gig: String, action: GigStopAction) -> Bool {
         self.action == action && terms.isValid(gig: gig)
@@ -199,6 +224,8 @@ struct GigStopReceipt: Decodable {
         if receipt.financialStatus == "fee_charged", receipt.feeStatus == "charged", receipt.feeCents == fee,
            receipt.releasedCents == request.terms.amountCents - fee { return "fee_charged" }
         if receipt.financialStatus == "released", receipt.feeStatus == "not_charged", receipt.feeCents == 0 { return "released" }
+        // Canceled, and nothing is charged before somebody has looked.
+        if receipt.financialStatus == "fee_review", receipt.feeStatus == "open" { return "fee_review" }
         return "needs_review"
     }
 }
@@ -213,13 +240,17 @@ struct GigStopProgress: Decodable {
     let canRetry: Bool
     let request: GigStopRequest
     let receipt: GigStopReceipt?
+    /// They asked for somebody to look at the late fee.
+    var feeReview: GigStopFeeReview?
 
     func isValid(gig: String, actor: String, requestId: String, expected: GigStopRequest?) -> Bool {
         guard request.isValid(gig: gig), self.requestId == requestId, request.requestId == requestId,
               action == request.action, expected == nil || expected == request,
               ["pending", "needs_review", "completed"].contains(status),
-              ["none", "release_pending", "released", "refund_pending", "refunded", "fee_pending", "fee_charged", "needs_review"]
-              .contains(financialStatus),
+              [
+                  "none", "release_pending", "released", "refund_pending", "refunded", "fee_pending", "fee_charged", "fee_review",
+                  "needs_review"
+              ].contains(financialStatus),
               !canRetry || request.actorId == actor else { return false }
         if status != "completed" { return receipt == nil }
         guard let receipt else { return false }
@@ -236,6 +267,7 @@ struct GigStopProgress: Decodable {
             }
         }
         let result = request.action.resultingStatus == "open" ? "The task is open for offers again." : "The task is cancelled."
+        if let feeReview { return result + " " + feeReview.line }
         switch financialStatus {
         case "released": return result + " The payment hold release is confirmed."
         case "refunded": return result + " The refund is confirmed; your bank may take additional time to show it."
@@ -256,6 +288,8 @@ struct GigStopCommand: Encodable {
     let reason: GigStopReason?
     let rollbackMode: String?
     let reasonNoteHash: String?
+    /// Left out unless they asked: a server that doesn't know it refuses nothing then.
+    let askAboutFee: Bool?
 
     init(request: GigStopRequest, session: String) {
         requestId = request.requestId
@@ -266,5 +300,6 @@ struct GigStopCommand: Encodable {
         reason = request.reason
         rollbackMode = request.rollbackMode
         reasonNoteHash = request.reasonNoteHash
+        askAboutFee = request.askAboutFee
     }
 }

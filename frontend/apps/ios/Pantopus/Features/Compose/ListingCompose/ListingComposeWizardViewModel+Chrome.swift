@@ -166,7 +166,8 @@ extension ListingComposeWizardViewModel {
         switch step {
         case .review: privately.review?.button ?? "Put it up privately"
         case .success: "See it"
-        default: isSnapReviewStep ? "Review it" : "Continue"
+        // What comes next is the server's reading of all of it.
+        default: isSnapReviewStep || step == .price ? "Review it" : "Continue"
         }
     }
 

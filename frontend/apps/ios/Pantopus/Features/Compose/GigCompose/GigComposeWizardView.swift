@@ -298,6 +298,7 @@ private struct FillGapsStep: View {
         if viewModel.form.isUrgent {
             UrgentModuleFields(viewModel: viewModel)
         }
+        if let words = viewModel.gapWords { DealNote(text: words).accessibilityIdentifier("composeGig_gap") }
     }
 
     private func handlePicked(_ items: [PhotosPickerItem]) {

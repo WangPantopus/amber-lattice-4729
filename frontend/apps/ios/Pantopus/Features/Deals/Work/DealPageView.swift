@@ -20,6 +20,8 @@ struct DealPageView: View {
         case item(ItemPlace)
         /// The one that repeats, or one that it started.
         case deal(String)
+        /// "Reserve one match for me", and one hold on a card.
+        case hold
     }
 
     @State private var model: DealPageModel
@@ -80,14 +82,14 @@ struct DealPageView: View {
         }
         .background(Theme.Color.appBg)
         .wideColumnsScreen()
-        .task { await model.read() }
+        .task { await readAndAsk() }
         .task { await GigRoom.hearReservations { await model.read() } }
         // Started again, or paused, from the list.
         .onChange(of: known) { Task { await model.read() } }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }
         // Changed on another device, or an answer that got lost: the page behind a sheet is read again when it closes.
         .onChange(of: changing == nil && instructing == nil && reviewing == nil && repeating == nil && isItemClosed) { _, closed in
-            if closed { Task { await model.read() } }
+            if closed { Task { await readAndAsk() } }
         }
         .modifier(DealPageSheets(
             changing: $changing,
@@ -173,6 +175,8 @@ struct DealPageView: View {
             ItemPlaceView(place: place) { over = nil }
         case let .deal(id):
             DealPageView(id: id, onBack: { over = nil }, onChanged: onChanged)
+        case .hold:
+            HoldPermissionPage(dealId: model.id, onBack: { over = nil }, onAllowed: { said($0.title) }, onTakenBack: { said($0) })
         case let .talk(gigId, id):
             GigTalkScreen(
                 gigId: gigId,
@@ -230,6 +234,7 @@ struct DealPageView: View {
     private func doing(_ page: DealPageResponse) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealPageHead(page: page, title: isBeside ? title(page) : nil)
+            if let permission = page.permission, permission.takeBack != nil { holdPermission(permission) }
             if let part = page.part {
                 DealCard(title: part.line, opens: true, identifier: "deal.part") { over = .deal(part.dealId) }
             }
@@ -249,6 +254,8 @@ struct DealPageView: View {
             }
             if page.isHelpers, page.state == "on", page.repeats == nil { DealJobs(page: page) { over = .gig($0) } }
             if let item = page.item { found(page, item) }
+            // What it did comes before what the person set (drawing 84B); a repeat and a plan are drawn the other way round.
+            if page.repeats == nil, page.schedule == nil { DealHistory(page: page) }
         }
         .padding(.bottom, Spacing.s3)
     }
@@ -292,8 +299,8 @@ struct DealPageView: View {
         case .dealEdit: edit()
         case .repeatEdit, .repeatResume, .repeatAgain: repeating = model.page.flatMap { RepeatSheet(changing: $0) }
         case .dealResume: reviewing = model.page.map { DealReviewModel(page: $0) }
-        case .dealPause: run(control)
-        case .dealEnd, .deleteRule: if control.confirm == nil { run(control) } else { model.asking = control }
+        // A pause asks first where it takes something back that Pantopus sent.
+        case .dealPause, .dealEnd, .deleteRule: if control.confirm == nil { run(control) } else { model.asking = control }
         default: break
         }
     }
@@ -325,7 +332,11 @@ private extension DealPageView {
         } else if page.isBuyers {
             finding = FindItemModel(changing: page)
         } else if page.isSellers {
-            selling = page.item?.ref.map { SellModel(ref: $0, title: page.title) }
+            selling = page.item?.ref.map { ref in
+                let sheet = SellModel(ref: ref, title: page.title)
+                sheet.photoUrl = page.item?.best?.card?.photoUrl
+                return sheet
+            }
         } else if let gigId = page.gigId {
             instructing = LetPantopusModel(gigId: gigId, ruleId: page.id)
         }
@@ -333,13 +344,8 @@ private extension DealPageView {
 
     @ViewBuilder
     func found(_ page: DealPageResponse, _ item: ItemGoalPage) -> some View {
-        if !item.talks.isEmpty {
-            DealOverline(text: "Terms for discussion")
-            ForEach(item.talks) { talk in
-                ItemTalkRow(item: talk) { if let id = talk.listingId { over = .item(.talk(listingId: id, id: talk.id)) } }
-            }
-        }
         if page.isBuyers {
+            discussed(item)
             BuyerGoalSections(
                 page: page,
                 item: item,
@@ -350,7 +356,19 @@ private extension DealPageView {
                 onAsk: { match in Task { await model.ask(about: match) } }
             )
         } else {
+            // The offer to decide on comes before what is only discussed (drawing 31A).
             SellerGoalSections(page: page, item: item) { over = .item($0) }
+            discussed(item)
+        }
+    }
+
+    @ViewBuilder
+    private func discussed(_ item: ItemGoalPage) -> some View {
+        if !item.talks.isEmpty {
+            DealOverline(text: "Terms for discussion")
+            ForEach(item.talks) { talk in
+                ItemTalkRow(item: talk) { if let id = talk.listingId { over = .item(.talk(listingId: id, id: talk.id)) } }
+            }
         }
     }
 
@@ -386,6 +404,23 @@ private extension DealPageView {
         finding == nil && selling == nil && offering == nil
     }
 
+    func readAndAsk() async {
+        await model.read()
+        // "Handle everything" was chosen on the sheet: the permission is asked for here, on a page of its own.
+        if HoldAsk.take(model.id), model.page?.permission != nil { over = .hold }
+    }
+
+    func holdPermission(_ permission: HoldPermission) -> some View {
+        HoldPermissionCard(dealId: model.id, permission: permission, onOpen: { over = .hold }, onSaid: { said($0, $1) })
+    }
+
+    /// Allowed, or taken back, here or on the permission's own page.
+    func said(_ words: String, _ kind: ToastKind = .success) {
+        over = nil
+        model.toast = ToastMessage(text: words, kind: kind)
+        Task { await model.read() }
+    }
+
     /// The discussions this one instruction speaks in.
     @ViewBuilder
     func talks(_ page: DealPageResponse) -> some View {
@@ -401,13 +436,6 @@ private extension DealPageView {
             if let schedule = page.schedule {
                 WeekendJobBeside(schedule: schedule, picked: picked, onOpen: { over = .gig($0) }, onBreakdown: { breakdown = $0 })
             }
-            if page.repeats == nil {
-                DealOverline(text: overline(page))
-                DealRowGroup(rows: rows(page), identifier: "deal.terms")
-            } else {
-                RepeatTermsRows(page: page)
-            }
-            if let words = clock(page) { DealNote(text: words).accessibilityIdentifier("deal.clock") }
             if page.isBuyers, page.state != "over", let household = page.household {
                 HomeShare(dealId: page.id, household: household) { words in
                     if let words { model.toast = ToastMessage(text: words, kind: .success) }
@@ -415,14 +443,22 @@ private extension DealPageView {
                     Task { await model.read() }
                 }
             }
+            if page.repeats == nil {
+                DealOverline(text: overline(page))
+                DealRowGroup(rows: rows(page), identifier: "deal.terms")
+            } else {
+                RepeatTermsRows(page: page)
+            }
+            if let words = clock(page) { DealNote(text: words).accessibilityIdentifier("deal.clock") }
             if page.isHelpers, page.state == "on", page.level == .assist, page.repeats == nil {
                 DealNote(text: "I never widen the distance or lower your minimum by myself.")
             }
-            if !page.isHelpers, page.repeats == nil, let promise = page.promise {
+            if page.repeats == nil, let promise = page.promise {
                 DealNote(text: page.isBuyers ? "\(promise) Nobody sees your limit." : promise)
             }
+            if let permission = page.permission, permission.takeBack == nil { holdPermission(permission) }
             if !page.isKnown { DealNote(text: DealWords.newer).accessibilityIdentifier("deal.newer") }
-            DealHistory(page: page)
+            if page.repeats != nil || page.schedule != nil { DealHistory(page: page) }
             if canRepeat(page) {
                 DealQuietButton(act: DealAct(title: "Repeat for new tasks", identifier: "deal.repeatTasks") { repeatTasks(page) })
             }
@@ -444,30 +480,5 @@ private extension DealPageView {
     func repeatTasks(_ page: DealPageResponse) {
         guard case let .poster(terms)? = page.terms else { return }
         repeating = .tasks(RepeatTasksModel(gigId: page.gigId, from: terms))
-    }
-
-    func overline(_ page: DealPageResponse) -> String {
-        switch page.role {
-        case "helper": page.weekend == nil ? "Your search" : "Your plan"
-        case "buyer": "What I\u{2019}m looking for"
-        case "seller": "Your instructions"
-        default: page.isKnown ? "Only you see this" : "What you set"
-        }
-    }
-
-    /// A comparison's times are the task's; a search's hours are those at the helper's home.
-    func clock(_ page: DealPageResponse) -> String? {
-        switch page.terms {
-        case let .poster(terms): DealTimes.note(zone: terms.zone)
-        case let .helper(terms): DealTimes.note(zone: terms.zone, place: "your home")
-        case let .buyer(terms): DealTimes.note(zone: terms.zone, place: "your home")
-        case let .seller(terms): DealTimes.note(zone: terms.zone, place: "the item")
-        default: nil
-        }
-    }
-
-    /// The person's own terms, without how they are written down.
-    func rows(_ page: DealPageResponse) -> [DealRowDTO] {
-        page.summary.isEmpty || !page.isKnown ? page.rows : page.summary
     }
 }

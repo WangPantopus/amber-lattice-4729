@@ -20,9 +20,36 @@ public enum MailCampaignsEndpoints {
         Endpoint(method: .post, path: "\(base(businessId))/estimate-reach", body: body)
     }
 
-    /// `GET …/mail-campaigns` → `{ campaigns, total }` — route `backend/routes/mailCampaigns.js`. Newest first.
+    /// `GET …/mail-campaigns` → `{ campaigns, total, card }` — route `backend/routes/mailCampaigns.js`. Newest first.
     public static func list(businessId: String) -> Endpoint {
         Endpoint(method: .get, path: base(businessId), query: ["limit": "50"])
+    }
+
+    /// `GET …/mail-campaigns/totals` → `{ page }` — route `backend/routes/mailCampaigns.js`. 90-day or all-time totals.
+    public static func totals(businessId: String, allTime: Bool) -> Endpoint {
+        Endpoint(method: .get, path: "\(base(businessId))/totals", query: ["period": allTime ? "all" : "90"])
+    }
+
+    /// `PATCH …/mail-campaigns/margin` — route `backend/routes/mailCampaigns.js`. What the business keeps of a sale.
+    public static func margin(businessId: String, percent: Int?) -> Endpoint {
+        Endpoint(method: .patch, path: "\(base(businessId))/margin", body: MailMarginRequest(marginPct: percent))
+    }
+
+    /// `POST …/mail-campaigns/:campaignId/remind` → `{ remind_at, text }` — route `backend/routes/mailCampaigns.js`.
+    public static func remind(businessId: String, campaignId: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base(businessId))/\(campaignId)/remind")
+    }
+
+    /// `GET …/mail-campaigns/composer-help` — route `backend/routes/mailCampaigns.js`. Goals, notice templates, and
+    /// where a button can lead.
+    public static func composerHelp(businessId: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base(businessId))/composer-help")
+    }
+
+    /// `GET …/mail-campaigns/:campaignId/forecast` — route `backend/routes/mailCampaigns.js`. What a saved draft is
+    /// likely to do, and what to know before paying.
+    public static func forecast(businessId: String, campaignId: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base(businessId))/\(campaignId)/forecast", cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
     /// `GET …/mail-campaigns/:campaignId` → `{ campaign }` with `composer` and its order target — route

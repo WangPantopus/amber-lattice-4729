@@ -406,13 +406,19 @@ public struct LocalOfferDTO: Decodable, Sendable, Hashable, Identifiable {
     /// From that Home to the business; nil for a note.
     public let distanceMiles: Double?
     public let hours: LocalOfferHoursDTO?
+    /// "Why am I seeing this?"; nil on a server that doesn't say.
+    public let why: OfferWhyDTO?
+    /// What this home said about it, and what it may say.
+    public let feedback: String?
+    public let feedbackChoices: [OfferSayDTO]
 
     public var id: String {
         deliveryId
     }
 
     private enum CodingKeys: String, CodingKey {
-        case status, business, creative, redemption, place, hours
+        case status, business, creative, redemption, place, hours, why, feedback
+        case feedbackChoices = "feedback_choices"
         case homeId = "home_id"
         case distanceMiles = "distance_miles"
         case deliveryId = "delivery_id"
@@ -441,6 +447,9 @@ public struct LocalOfferDTO: Decodable, Sendable, Hashable, Identifiable {
         place = try? c.decodeIfPresent(LocalOfferPlaceDTO.self, forKey: .place)
         distanceMiles = try? c.decodeIfPresent(Double.self, forKey: .distanceMiles)
         hours = try? c.decodeIfPresent(LocalOfferHoursDTO.self, forKey: .hours)
+        why = try? c.decodeIfPresent(OfferWhyDTO.self, forKey: .why)
+        feedback = try? c.decodeIfPresent(String.self, forKey: .feedback)
+        feedbackChoices = (try? c.decodeIfPresent([OfferSayDTO].self, forKey: .feedbackChoices)) ?? []
     }
 
     public var isExpired: Bool {

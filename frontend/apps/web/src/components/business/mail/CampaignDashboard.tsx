@@ -63,7 +63,7 @@ function Withheld({ k }: { k: number }) {
  * resume and end. A campaign that isn't paid for yet has none and shows what follows here: its budget, its status and the
  * counts. Every figure is the server's aggregate; there is no per-home data to show, and small counts are withheld.
  */
-export default function CampaignDashboard({ businessId, campaignId, canManage, onBack, onDraft, onScan, onOrderingSettings }: {
+export default function CampaignDashboard({ businessId, campaignId, canManage, onBack, onDraft, onScan, onOrderingSettings, onTotals, onPunchCard }: {
   businessId: string; campaignId: string; canManage: boolean; onBack: () => void;
   /** Opens a draft in the composer, on one of its steps. */
   onDraft: (draftId: string, step: mailCampaigns.CampaignDraftStep, said: string) => void;
@@ -71,6 +71,10 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
   onScan: (() => void) | null;
   /** Opens the ordering settings; null for someone who can't. */
   onOrderingSettings: (() => void) | null;
+  /** Opens the 90-day totals. */
+  onTotals: () => void;
+  /** Opens the punch card; null for someone who can't set one up. */
+  onPunchCard: (() => void) | null;
 }) {
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [error, setError] = useState('');
@@ -110,10 +114,25 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
 
   // A suggestion's button opens a draft, a setting or the scanner. It never sends anything.
   const canAct = (action: mailCampaignMoney.ResultsAction) => (action.kind === 'draft' ? canManage && Boolean(action.change)
-    : action.kind === 'scan_coupon' ? Boolean(onScan) : action.kind === 'ordering_settings' ? Boolean(onOrderingSettings) : false);
+    : action.kind === 'scan_coupon' ? Boolean(onScan) : action.kind === 'ordering_settings' ? Boolean(onOrderingSettings)
+      : action.kind === 'totals' ? true : action.kind === 'remind' ? canManage : action.kind === 'punch_card' ? canManage && Boolean(onPunchCard) : false);
   const suggested = async (action: mailCampaignMoney.ResultsAction) => {
     if (action.kind === 'scan_coupon') { onScan?.(); return; }
     if (action.kind === 'ordering_settings') { onOrderingSettings?.(); return; }
+    if (action.kind === 'totals') { onTotals(); return; }
+    if (action.kind === 'punch_card') { onPunchCard?.(); return; }
+    if (action.kind === 'remind') {
+      setActing(true);
+      try {
+        toast.success((await mailCampaigns.remindAboutMailing(businessId, campaignId)).text);
+        await load();
+      } catch (e) {
+        toast.error(apiError(e).message);
+      } finally {
+        setActing(false);
+      }
+      return;
+    }
     if (action.kind !== 'draft' || !action.change) return;
     setActing(true);
     try {
@@ -186,7 +205,7 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
       <div className="space-y-3" data-testid="campaign-dashboard">
         {stale}
         <CampaignResults
-          page={metrics.page} title={note ? 'Note' : 'Campaign'}
+          businessId={businessId} page={metrics.page} title={note ? 'Note' : 'Campaign'} onMargin={canManage ? () => void load() : null}
           back={<BackButton onBack={onBack} />}
           controls={{
             busy, endLabel: metrics.page.head.end_label,
@@ -326,7 +345,7 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
 
 const control = 'inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-app-border bg-app-surface px-3 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50';
 
-function BackButton({ onBack }: { onBack: () => void }) {
+export function BackButton({ onBack }: { onBack: () => void }) {
   return (
     <button type="button" onClick={onBack} aria-label="Back to Mail & Offers" className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg text-app-text-secondary hover:bg-app-hover hover:text-app-text">
       <ArrowLeft className="h-5 w-5" aria-hidden="true" />
