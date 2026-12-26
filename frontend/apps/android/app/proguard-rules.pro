@@ -66,6 +66,8 @@
 # AAR brings no rules of its own: shrunk, the app dies as a call begins.
 -keep class org.webrtc.** { *; }
 -keep class org.jni_zero.** { *; }
+# Named in the AAR but not in it, in no build; nothing here calls it.
+-dontwarn org.jni_zero.JniZeroJni
 
 # ─── Stripe ───────────────────────────────────────────────────────
 -keep class com.stripe.android.** { *; }
