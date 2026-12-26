@@ -41,6 +41,8 @@ data class MyItemOfferUi(
     /** The step that is asked about first. */
     val asking: MyOfferStep? = null,
     val problem: String? = null,
+    /** How many steps are through: whoever drew this page over another one looks at that one again. */
+    val steps: Int = 0,
 ) {
     val isFree: Boolean get() = busy == null && !held
 
@@ -175,9 +177,11 @@ class MyItemOfferViewModel
                 val mine = read()
                 val refused = error is NetworkError.ClientError || error is NetworkError.Forbidden || error == NetworkError.NotFound
                 val done = error == null || (!refused && mine != null && went(mine.firstOrNull { it.id == id }))
-                if (done) _toast.value = ToastMessage(said, ToastKind.Success)
+                // At the door the seller is asked first: then it isn't withdrawn yet.
+                val stands = what == MyOfferStep.TakeBack && mine?.firstOrNull { it.id == id }?.stands != false
+                if (done) _toast.value = ToastMessage(if (stands) ASKED_FIRST else said, ToastKind.Success)
                 val problem = if (done) null else error?.message.takeIf { refused } ?: DealWords.UNHEARD
-                _ui.update { it.copy(busy = null, held = true, problem = problem) }
+                _ui.update { it.copy(busy = null, held = true, problem = problem, steps = it.steps + if (done) 1 else 0) }
                 delay(HOLD)
                 _ui.update { it.copy(held = false) }
             }
@@ -190,5 +194,6 @@ class MyItemOfferViewModel
         companion object {
             const val LISTING_KEY = "listingId"
             private const val HOLD = 1_500L
+            private const val ASKED_FIRST = "That arrived. The page says how it stands."
         }
     }

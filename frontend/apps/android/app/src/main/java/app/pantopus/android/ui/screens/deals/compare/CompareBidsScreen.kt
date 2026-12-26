@@ -43,11 +43,9 @@ import app.pantopus.android.data.api.models.deals.CompareBidsResponse
 import app.pantopus.android.data.api.models.deals.ComparedBidDto
 import app.pantopus.android.data.api.models.deals.ComparedPersonDto
 import app.pantopus.android.data.api.models.deals.DealCardDto
-import app.pantopus.android.data.api.models.deals.ReservationDto
 import app.pantopus.android.ui.components.CareCard
 import app.pantopus.android.ui.components.CareRow
 import app.pantopus.android.ui.components.CareRowsPlaceholder
-import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
@@ -63,7 +61,6 @@ import app.pantopus.android.ui.screens.deals.DealHeading
 import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealNoteAction
-import app.pantopus.android.ui.screens.deals.DealRows
 import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
@@ -137,17 +134,9 @@ fun CompareBidsScreen(
                     routes.onHandleIt?.let { InstructionsCard(page.deal.runs, it) }
                 }
                 else -> {
-                    val review =
-                        best?.let {
-                            DealAction(
-                                it.review.label,
-                                { viewModel.review(it) },
-                                enabled = it.review.enabled && online,
-                                tag = "compare.review",
-                            )
-                        }
-                    page.reservation?.let { ReservedCard(it, page, online && ui.takingBack == null, viewModel) }
-                    ComparedBids(page, best, review, ui.clock, routes)
+                    page.reservation?.let { ReservedCard(it, ui, page, online && ui.takingBack == null, viewModel) }
+                    ui.gone?.let { EndedReservation(it, ui, page) }
+                    ComparedBids(page, best, best?.reviewed(online, viewModel), ui, routes)
                 }
             }
         }
@@ -157,17 +146,25 @@ fun CompareBidsScreen(
     }
 }
 
+private fun ComparedBidDto.reviewed(
+    online: Boolean,
+    viewModel: CompareBidsViewModel,
+) = DealAction(review.label, { viewModel.review(this) }, enabled = review.enabled && online, tag = "compare.review")
+
 /** The best one first (80B): who, the whole price, when and what it covers, why it was chosen, and its button. The others are rows that open. */
 @Composable
 private fun ComparedBids(
     page: CompareBidsResponse,
     best: ComparedBidDto?,
     review: DealAction?,
-    clock: String?,
+    ui: CompareUi,
     routes: CompareRoutes,
 ) {
     DealHeading(page.title, Modifier.testTag("compare.title"))
-    page.booked?.let { BookedBid(it, routes) }
+    page.booked?.let {
+        BookedBid(it, routes)
+        ReceiptLink(it.bidId, page.nameFor(it.bidId), ui)
+    }
     best?.let { BestBid(it, page, review, routes) }
     val others = page.bids.filter { it.id != best?.id }
     if (others.isNotEmpty()) {
@@ -184,44 +181,10 @@ private fun ComparedBids(
     DealGroup {
         page.noPick?.let { DealCard(it, null, Modifier.testTag("compare.noPick"), tone = DealTone.Info) }
         page.reviewLine?.let { DealNote(it, Modifier.testTag("compare.reviewBy")) }
-        clock?.let { DealNote(DealWords.atTheTask(it), Modifier.testTag("compare.clock")) }
+        ui.clock?.let { DealNote(DealWords.atTheTask(it), Modifier.testTag("compare.clock")) }
         routes.onHandleIt?.let { InstructionsCard(page.deal.runs, it) }
     }
     TalksWithoutBid(page, routes)
-}
-
-/** What Pantopus reserved (81A): paying books it, releasing it is free, and it says what happens when the time is up. */
-@Composable
-private fun ReservedCard(
-    reserved: ReservationDto,
-    page: CompareBidsResponse,
-    free: Boolean,
-    viewModel: CompareBidsViewModel,
-) {
-    val bid = page.bids.firstOrNull { it.id == reserved.bidId }
-    ResultCard(
-        card = bid?.card ?: DealCardDto(bid?.totalLine.orEmpty()),
-        badge = reserved.badge,
-        modifier = Modifier.testTag("compare.reserved"),
-        who = bid?.let { { BidPerson(it.person, large = true) } },
-        lines = listOfNotNull(reserved.title, reserved.lead, reserved.line),
-        action =
-            reserved.pay?.let {
-                DealAction(
-                    it.label,
-                    { viewModel.payReserved(reserved.bidId) },
-                    enabled = free,
-                    tag = "compare.payReserved",
-                )
-            },
-    )
-    DealGroup {
-        reserved.cancel?.let {
-            CareTextAction(it.label, { viewModel.release(reserved.bidId) }, Modifier.testTag("compare.release"), enabled = free)
-        }
-        DealRows(reserved.rows)
-        listOfNotNull(reserved.whatHappens, reserved.othersSee).forEach { DealCard(it.title, it.line) }
-    }
 }
 
 /** Somebody is booked: it stands where the recommendation stood. */

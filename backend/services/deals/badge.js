@@ -92,7 +92,8 @@ function forOffer(offer, { reader, payment = null, hand = null, open = false, ou
     if (free || payment === 'not_payable') return badge('reserved', { free: true });
     // The bank has ended the hold and nothing was charged: a yes without money again.
     if (hand === 'hold_ended') return badge('reserved');
-    if (payment === 'authorized') return open && !seller ? badge('ready', { way }) : badge('held', { cents: total });
+    // Not once they have called it off, or didn't take it: the seller is asked whether they still have it, and nobody is on the way.
+    if (payment === 'authorized') return open && !seller && hand !== 'asked' ? badge('ready', { way }) : badge('held', { cents: total });
     if (['processing', 'unavailable'].includes(payment)) return badge('checking');
     return badge(payment === 'paid' ? 'paid' : 'reserved');
   }

@@ -245,7 +245,7 @@ private fun DealBody(
     MoreControls(page, ui, online, press)
 }
 
-private const val ONCE_A_DAY = "You get at most one notification a day, and only when something new fits."
+private const val ONCE_A_DAY = "You hear of new jobs at most once a day, and only when something new fits."
 private const val NEVER_WIDER = "I never widen the distance or lower your minimum by myself."
 
 /** A comparison's times are at the task, a search's at the helper's own home. */
