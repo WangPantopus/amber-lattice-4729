@@ -40,6 +40,7 @@ import { explorePins, keptPins, pinsOf, roundBox, type Pin } from './pins';
 import ExploreView from './ExploreView';
 import AtlasView, { AtlasItem, dropFromAtlas } from './AtlasView';
 import AliveStrip from './AliveStrip';
+import UnsentMoments from './UnsentMoments';
 import KeptCard from './KeptCard';
 import SpotStack from './SpotStack';
 import CreateChooser, { type CreateKind } from './CreateChooser';
@@ -2946,6 +2947,17 @@ export default function ReinventedPulse() {
                     return true;
                   }}
                   onClear={() => setLit(null)}
+                />
+              )}
+              {account && (
+                <UnsentMoments
+                  account={account}
+                  making={creating}
+                  onContinue={() => {
+                    setStudioStart(null);
+                    studioMaking.current = null;
+                    setCreating(true);
+                  }}
                 />
               )}
               {/* Homes talk to homes (CONTRACT 9f): the circles' windows, at the top of Close circle. */}
