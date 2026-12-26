@@ -46,9 +46,9 @@ internal fun ListingComposeUiState.placeLine(kind: ListingComposeLocationKind): 
             }
     }
 
-private const val HOME_LINE =
-    "Buyers nearby can find it. They may see about how many miles away it is, but not where. " +
-        "We'll share your address after a buyer commits."
+/** Under the saved address also where nothing is said about finding it: a listing that is up, or a home that isn't read yet. */
+internal const val HOME_SHARED = "You share your address yourself, after you say yes."
+private const val HOME_LINE = "Buyers nearby can find it. They may see about how many miles away it is, but not where. $HOME_SHARED"
 private const val PICKED_LINE = "Buyers see its name, and those nearby can find it."
 private const val UNSEEN_LINE = "Buyers searching nearby may not find it."
 

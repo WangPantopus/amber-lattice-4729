@@ -2053,7 +2053,7 @@ private fun LocationStep(
             RadioOptionRow(
                 title = kind.label,
                 // Under their own address: what buyers see and find. The meet point says it under its name.
-                subtitle = vm.placeLine(state, kind).takeIf { kind == ListingComposeLocationKind.SavedAddress } ?: kind.subtitle,
+                subtitle = if (kind == ListingComposeLocationKind.SavedAddress) vm.placeLine(state, kind) ?: HOME_SHARED else kind.subtitle,
                 isSelected = state.form.locationKind == kind,
                 testTag = "listingCompose_locationKind_${kind.key}",
                 onTap = { vm.setLocationKind(kind) },
