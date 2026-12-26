@@ -954,7 +954,7 @@ private fun OverviewSection(
             }
         }
         if (can("maintenance.view")) IssuesRow(onClick = onOpenIssues)
-        if (can("sensitive.view")) EmergencyInfoRow(info = content.overview.emergency, onOpen = onOpenEmergency)
+        if (can("emergency.view")) EmergencyInfoRow(info = content.overview.emergency, onOpen = onOpenEmergency)
     }
 }
 

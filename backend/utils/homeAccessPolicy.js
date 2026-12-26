@@ -22,6 +22,8 @@ const OLD_TO_NEW_PERM = Object.freeze({
   can_manage_home: ['home.edit'], can_manage_finance: ['finance.manage'],
   can_manage_access: ['access.manage', 'members.manage'],
   can_manage_tasks: ['tasks.edit', 'tasks.manage'], can_view_sensitive: ['sensitive.view'],
+  // Repairs and upkeep: whoever edits the home, and a manager, who has the repairs without the home's details.
+  can_manage_maintenance: ['home.edit', 'maintenance.manage'],
 });
 const HOME_PERMISSIONS = Object.freeze([
   'home.view', 'home.edit', 'members.view', 'members.manage', 'access.view_wifi',
@@ -41,6 +43,31 @@ const CHILD_PERMISSIONS = new Set([
 const TEEN_PERMISSIONS = new Set([
   ...CHILD_PERMISSIONS, 'tasks.edit', 'calendar.edit', 'docs.upload', 'maintenance.edit', 'packages.edit',
 ]);
+
+// Emergency information (shutoffs, contacts, medical and legal details) is a right of its own, worked out from the role.
+// It isn't a database permission: `sensitive.view` also opens the tasks, documents and calendar entries marked
+// "sensitive", which living somewhere doesn't. Everybody who lives in the home reads it, and whoever has
+// `sensitive.view`; never somebody that right was taken from, a child, or a claim that stepped back for a proof. `agreed`:
+// the agreed rows of the roles are in the database; before that only `sensitive.view` opens it.
+const EMERGENCY_VIEW = 'emergency.view';
+const EMERGENCY_ROLES = new Set(['owner', 'admin', 'manager', 'member', 'lease_resident']);
+function seesEmergencyInfo({ role, age, permissions, refused = false, setAside = false, agreed = true }) {
+  if (refused) return false;
+  if (permissions.includes('sensitive.view')) return true;
+  return agreed && !setAside && EMERGENCY_ROLES.has(role) && age !== 'child' && permissions.includes('home.view');
+}
+
+// What somebody keeps of their role until a person who lives there says yes to them: the home's overview and Tasks, never
+// the names, documents or calendar of the household. It is for a claim that steps back for somebody who proved the address
+// (homePermissions claimSetAside), and for somebody who proved it themselves and whom nobody at home answered
+// (newcomerUnanswered). Keep it aligned with home_effective_access in SQL. The other roles keep their defaults.
+const SET_ASIDE_ROLES = new Set(['admin', 'manager', 'lease_resident', 'member']);
+const SET_ASIDE_PERMISSIONS = new Set(['home.view', 'tasks.view', 'tasks.edit', 'ownership.view', 'dispute.view', 'quorum.vote', 'quorum.propose']);
+const stepsAside = role => SET_ASIDE_ROLES.has(role);
+const claimKeeps = (role, permission) => !stepsAside(role) || SET_ASIDE_PERMISSIONS.has(permission);
+
+/** A permission list as the database knows it (home_effective_access), for comparing the two readings. */
+const permissionsKey = permissions => JSON.stringify(permissions.filter(permission => permission !== EMERGENCY_VIEW).sort());
 
 function resolveHomeRole(occupancy) {
   if (!occupancy) return null;
@@ -101,5 +128,5 @@ const notEndedYet = () => `access_end_at.is.null,access_end_at.gt.${new Date().t
 
 module.exports = {
   notEndedYet,
-  withoutVerifyChecks, ROLE_RANK, OLD_TO_NEW_PERM, HOME_PERMISSIONS, resolveHomeRole,
+  withoutVerifyChecks, ROLE_RANK, OLD_TO_NEW_PERM, HOME_PERMISSIONS, EMERGENCY_VIEW, seesEmergencyInfo, claimKeeps, stepsAside, permissionsKey, resolveHomeRole,
   currentOccupancy, homeAccessExpiresAt, ageAllows, effectiveRole, NON_RESIDENT_ROLES, UNPROVEN_SOURCES };

@@ -5,6 +5,7 @@ const logger = require('../utils/logger');
 const { nameUnlessMadeUp } = require('../utils/personalUsername');
 const { loadChatPeople, chatPersonRow, reviewerRow } = require('./chatPeople');
 const { blockedUserIds, isBlocked } = require('./blockService');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 const MESSAGES = {
   INVITE_SENDER_NOT_FOUND: 'This invitation attempt has not been found. Retry or cancel its original attempt.',
   INVITE_SENDER_CONFLICT: 'This attempt has different details. Recover its original invitation command.',
@@ -171,6 +172,15 @@ async function listRequests(homeId,actorId,status='pending') {
 async function blockedAround(userId) {
   try { return await blockedUserIds(userId); } catch (_) { throw failure(); }
 }
+// Admins answer requests to join as owners do (members.manage), so they hear of one too; the SQL names the owners. Best
+// effort: without an answer the owners alone are told.
+async function adminsOf(homeId) {
+  const { data } = await db.from('HomeOccupancy').select('user_id').eq('home_id', homeId).eq('is_active', true)
+    .eq('verification_status', 'verified').eq('role_base', 'admin').or(notEndedYet()).then((read) => read, () => ({ data: null }));
+  const { hasPermission } = require('../utils/homePermissions');
+  const answers = await Promise.all((data || []).map((row) => hasPermission(homeId, row.user_id, 'members.manage').catch(() => false)));
+  return (data || []).filter((_, index) => answers[index]).map((row) => row.user_id);
+}
 // No notice or email goes out between two people when either has blocked the other. The inviter is told what any other
 // unconfirmed delivery says, never that they are blocked. A check that fails counts as blocked: nothing is sent.
 async function blockedInvitee(inviterUserId, inviteeUserId) {
@@ -266,4 +276,4 @@ async function notifyDeclined(invitationId, actorId) {
   } catch (err) { logger.warn('Home invitation decline notice not sent', { invitationId, errorCode: err.code }); }
 }
 module.exports = { write, act, list, listRequests, deliverEmailInvitations, notifyCreated, notifySenderDelivery,
-  notifyAccepted, notifyDeclined, blockedAround, failure, personName, namePreview };
+  notifyAccepted, notifyDeclined, blockedAround, adminsOf, failure, personName, namePreview };

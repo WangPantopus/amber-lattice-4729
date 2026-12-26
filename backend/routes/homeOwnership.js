@@ -155,6 +155,11 @@ const QUORUM_PROPOSAL_FIELDS = {
   FREEZE_HOME: Joi.object({}),
 };
 
+// Who owns the home, who may claim it, whether its owner lives there or rents it out, and freezing it are for its owners
+// alone. Whoever proposes also approves, so an admin's proposal would count as an owner's vote.
+const OWNERS_ONLY_CHANGES = ['CHANGE_OWNER_CLAIM_POLICY', 'CHANGE_TENURE_MODE', 'CHANGE_PRIMARY_OWNER', 'FREEZE_HOME'];
+const OWNERS_ONLY_REFUSAL = { error: 'Only an owner can change this about the home.', code: 'OWNERSHIP_MANAGE_REQUIRED' };
+
 const proposeQuorumSchema = Joi.object({
   action_type: Joi.string().valid(...Object.keys(QUORUM_PROPOSAL_FIELDS)).required(),
   metadata: Joi.object().unknown(true).default({}),
@@ -1354,6 +1359,8 @@ router.get('/:id/security', verifyToken, async (req, res) => {
         ...home,
         claim_window_active: claimWindowActive,
         owner_count: owners?.length || 0,
+        // Who may claim to own the home is the owners' to decide (PATCH below): the apps show it to them alone.
+        can_change_owner_claims: access.permissions.includes('ownership.manage'),
       },
     });
   } catch (err) {
@@ -1393,6 +1400,10 @@ router.patch('/:id/security', verifyToken, validate(updateSecuritySchema), async
     const beforeData = {};
 
     if (req.body.owner_claim_policy && req.body.owner_claim_policy !== home.owner_claim_policy) {
+      // Who may claim to own the home is the owners' to decide; an admin has the rest of these settings.
+      if (!access.permissions.includes('ownership.manage')) {
+        return res.status(403).json({ error: 'Only an owner can change who may claim ownership of this home.', code: 'OWNERSHIP_MANAGE_REQUIRED' });
+      }
       const policyCheck = policy.canChangeOwnerClaimPolicy(home, req.body.owner_claim_policy);
       if (!policyCheck.allowed) {
         return res.status(400).json({ error: policyCheck.reason });
@@ -1428,7 +1439,8 @@ router.patch('/:id/security', verifyToken, validate(updateSecuritySchema), async
       beforeData.privacy_mask_level = home.privacy_mask_level;
       updates.privacy_mask_level = req.body.privacy_mask_level;
     }
-    if (req.body.tenure_mode) {
+    if (req.body.tenure_mode && req.body.tenure_mode !== home.tenure_mode) {
+      if (!access.permissions.includes('ownership.manage')) return res.status(403).json(OWNERS_ONLY_REFUSAL);
       beforeData.tenure_mode = home.tenure_mode;
       updates.tenure_mode = req.body.tenure_mode;
     }
@@ -1452,7 +1464,8 @@ router.patch('/:id/security', verifyToken, validate(updateSecuritySchema), async
       before: beforeData, after: updates,
     });
 
-    res.json({ message: 'Settings updated', security: updated });
+    res.json({ message: 'Settings updated',
+      security: { ...updated, can_change_owner_claims: access.permissions.includes('ownership.manage') } });
   } catch (err) {
     if (sendUnavailable(res, err)) return;
     logger.error('Failed to update security settings', { error: err.message });
@@ -1527,6 +1540,9 @@ router.post('/:id/quorum-actions', verifyToken, validate(proposeQuorumSchema), a
     const access = await checkHomePermission(homeId, userId, 'quorum.propose');
     if (!access.hasAccess) {
       return res.status(403).json({ error: 'Not authorized' });
+    }
+    if (OWNERS_ONLY_CHANGES.includes(action_type) && !access.permissions.includes('ownership.manage')) {
+      return res.status(403).json(OWNERS_ONLY_REFUSAL);
     }
 
     // Only the fields this change uses are stored, so a proposal can't carry another home's owner or a made-up record.
@@ -2793,7 +2809,7 @@ router.post('/:id/verify-postcard', postcardNoStore, verifyToken, verificationAt
             userId: auth.user_id,
             type: 'challenge_window_opened',
             title: 'New member pending review',
-            body: `${userName} verified via mail code at ${homeData?.name || 'your home'}. You have 7 days to review.`,
+            body: `${userName} verified via mail code at ${homeData?.name || 'your home'}. You have 7 days to say if they don't live there. If nobody answers, they join and see only the overview and tasks until somebody says yes in Members.`,
             icon: '🔔',
             link: `/homes/${homeId}/members`,
             metadata: {

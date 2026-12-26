@@ -1443,7 +1443,7 @@ function HomeSidebarNavigation({ homeId, currentTab, showLabels, onNavigate }: H
       {shared && can('packages.view') && launchFeatures.householdExtras ? <SidebarItem icon={HomeIcons.packages} label="Packages" active={isTabActive('packages')} onClick={() => goTab('packages')} showLabel={showLabels} /> : null}
       {shared && can('docs.view') && <SidebarItem icon={HomeIcons.documents} label="Documents" active={isTabActive('documents')} onClick={() => goTab('documents')} showLabel={showLabels} />}
       {shared && can('vendors.view') && <SidebarItem icon={HomeIcons.vendors} label="Vendors" active={isTabActive('vendors')} onClick={() => goTab('vendors')} showLabel={showLabels} />}
-      {shared && can('sensitive.view') && <SidebarItem icon={HomeIcons.emergency} label="Emergency" active={isTabActive('emergency')} onClick={() => goTab('emergency')} showLabel={showLabels} />}
+      {shared && can('emergency.view') && <SidebarItem icon={HomeIcons.emergency} label="Emergency" active={isTabActive('emergency')} onClick={() => goTab('emergency')} showLabel={showLabels} />}
       {shared && (can('access.view_wifi') || can('access.view_codes')) && <SidebarItem icon={HomeIcons.accessCodes} label="Access Codes" active={onPage('access')} onClick={() => goPage('access')} showLabel={showLabels} />}
       {/* The dashboard's Share tab: the Home's guest passes. */}
       {shared && can('members.manage') && <SidebarItem icon={HomeIcons.guestPasses} label="Guest Passes" active={isTabActive('share') || onPage('share')} onClick={() => goTab('share')} showLabel={showLabels} />}
