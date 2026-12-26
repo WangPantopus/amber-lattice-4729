@@ -13,6 +13,7 @@ const {
   getBridgeSetting,
   ownLocalProfileView,
   localProfileVisibilityFor,
+  withAccountNames,
 } = require('../utils/identityProfiles');
 const {
   serializeLocalProfileForViewer,
@@ -247,7 +248,7 @@ async function resolveViewableLocalProfile(handle, viewerId) {
     if (!(await canViewLocalProfile(profile, viewerContext))) {
       return { errorStatus: 404, error: 'Local profile not found' };
     }
-    return { profile, viewerContext };
+    return { profile: await withAccountNames(profile), viewerContext };
   } catch (err) {
     logger.warn('localProfiles.resolve_unavailable', { errorCode: err.code || null, error: err.message });
     return { errorStatus: 503, error: 'This profile can\'t be loaded right now. Please try again.' };

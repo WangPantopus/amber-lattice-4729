@@ -289,7 +289,7 @@ router.delete('/profile/me', verifyToken, async (req, res) => {
  * GET /discover - Discover professionals (search/map)
  * IMPORTANT: Must be registered before /:username to avoid route collision.
  */
-router.get('/discover', async (req, res) => {
+router.get('/discover', optionalAuth, async (req, res) => {
   try {
     const { category, city, state, limit = 20, offset = 0 } = req.query;
 

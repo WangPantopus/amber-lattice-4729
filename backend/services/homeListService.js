@@ -2,7 +2,7 @@ const db = require('../config/supabaseAdmin');
 const directDb = require('../config/directDb');
 const logger = require('../utils/logger');
 const { getUserAccess } = require('../utils/homePermissions');
-const { currentOccupancy, permissionsKey, resolveHomeRole } = require('../utils/homeAccessPolicy');
+const { currentOccupancy, permissionsKey, resolveHomeRole, NON_RESIDENT_ROLES, livesIn } = require('../utils/homeAccessPolicy');
 const { deleteEligibility, eligibilityAnswer } = require('./homeAuthorityService');
 const claimsConfig = require('../config/householdClaims');
 const claimsPolicy = require('./homeClaimRoutingService');
@@ -267,6 +267,7 @@ function materialize(opening, claims, homeCard) {
     is_primary_owner: owner?.is_primary_owner === true, pending_claim_id: pending?.id || null,
     // 'resident' is a renter's residency document, 'owner' an ownership claim: the apps name the review by it.
     pending_claim_type: pending?.claim_type || null,
+    can_host: mode !== 'verification' && livesIn(access.occupancy), // a plan at "My place"
     can_delete_home: null, // read() sets it from the final recheck
     claim_held: false, // read() sets it for private setups
   };
@@ -326,6 +327,23 @@ async function storedDefault(actorId) {
     return uuid(data?.default_home_id) ? data.default_home_id : null;
   } catch (err) {
     logger.warn('Default home unavailable', causeOf(err));
+    return null;
+  }
+}
+
+// Whether the Home a person chose as theirs goes first in their lists: they can open it now with its household, not as
+// its guest and not as a setup only they see. Apps that need "my home" take the first one (a plan at "My place").
+const goesFirst = opening => opening.mode === 'shared' && !NON_RESIDENT_ROLES.has(opening.access.effective_role_base);
+
+// The Home the person chose as theirs while it goes first, else null; also null when a read fails, so that a list keeps
+// the order it has.
+async function chosenFirst(actorId) {
+  const chosen = await storedDefault(actorId);
+  if (!chosen) return null;
+  try {
+    return goesFirst(await state(chosen, actorId)) ? chosen : null;
+  } catch (err) {
+    logger.warn('Chosen home not checked', causeOf(err));
     return null;
   }
 }
@@ -401,7 +419,10 @@ async function read(actorId, { primary = false, legacy = false } = {}) {
   // so clients needn't repeat the whole authority pipeline. A chosen default
   // or a private setup is not necessarily a primary residence.
   const primaryHome = entries.filter(entry => entry.opening.mode === 'shared').sort(landingOrder)[0];
-  return { homes: entries.map(entry => entry.card), primary_home: primaryHome?.card || null };
+  // The Home they chose as theirs comes first; without a choice the list stays newest first.
+  const first = entries.find(entry => entry.homeId === chosen && goesFirst(entry.opening));
+  const listed = first ? [first, ...entries.filter(entry => entry !== first)] : entries;
+  return { homes: listed.map(entry => entry.card), primary_home: primaryHome?.card || null };
 }
 // Every failed list request leaves one log line with its cause; an unexpected
 // exception (a bug) is logged as itself rather than hidden behind the 503.
@@ -420,4 +441,4 @@ async function homeDeleted(error, homeId) {
   if (error?.code !== 'HOME_LIST_UNAVAILABLE') return false;
   try { return await checked(db.from('Home').select('id').eq('id', homeId).maybeSingle()) === null; } catch { return false; }
 }
-module.exports = { read, readAccessState: state, ownRequests, WAITING_NAME, sendError, homeDeleted };
+module.exports = { read, readAccessState: state, chosenFirst, ownRequests, WAITING_NAME, sendError, homeDeleted };

@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { chatItems, homes, plans } from '@pantopus/api';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
+import { primaryHomeOf } from '@/lib/householdCopyRules';
 import { buttonClass, detailPath, fieldClass, plansPath, usePlansArea } from './PlansWorkspace';
 import PlanExtraFields, { readExtras } from './PlanExtraFields';
 import PlanPreview, { PlanReviewActions, type DealQuote } from './PlanPreview';
@@ -307,9 +308,10 @@ function PlanEditor({
     enabled: effectivePlace === 'home',
     gcTime: 0,
   });
-  const hostHomes = (myHomes.data?.homes || []).filter((h) => h.location && h.access_kind !== 'verification');
+  const hostHomes = (myHomes.data?.homes || []).filter((h) => h.location && h.can_host !== false && h.access_kind !== 'verification');
   // The home they live in, as on the phones, not one they rent out.
-  const livesAt = hostHomes.find((h) => h.id === myHomes.data?.primary_home?.id) ?? (hostHomes.length === 1 ? hostHomes[0] : undefined);
+  const lives = myHomes.data ? primaryHomeOf(myHomes.data)?.id : undefined;
+  const livesAt = hostHomes.find((h) => h.id === lives) ?? (hostHomes.length === 1 ? hostHomes[0] : undefined);
   const save = useMutation({
     mutationFn: async (input: { changes: Changes } | { check: Changes } | { create: plans.NewPlan | plans.NewBusinessPlan }) => {
       if ('check' in input) return lookAfter(initial!, input.check);
@@ -698,7 +700,7 @@ function PlanEditor({
                   {myHomes.isSuccess && !hostHomes.length ? (
                     <span role="status" className="text-sm text-app-secondary">
                       {myHomes.data?.homes.length
-                        ? 'Your home can’t be used for a plan yet: it is still being verified, or has no place on the map. Choose “At a public place” above.'
+                        ? 'You can host at home once your own is confirmed and on the map. Choose “At a public place” above.'
                         : <>You don’t have a home on Pantopus yet. Choose “At a public place” above, or <Link href="/app/homes/new" className="font-semibold text-primary-600 hover:underline">add your home</Link> and come back to this plan.</>}
                     </span>
                   ) : (

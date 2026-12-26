@@ -107,7 +107,7 @@ async function resolve({actorId,requestId,intent,cancel=false}) {
     // Notification transport is intentionally best effort. A saved command is
     // never replaced by a notice error, and recovery never repeats notices.
     const { personName } = require('./homeInvitationService');
-    const [name, { data: home }] = await Promise.all([personName(args.p_actor_id, 'A household member').catch(() => 'A household member'),
+    const [name, { data: home }] = await Promise.all([personName(args.p_actor_id, 'A household member', raw._notify_user_ids).catch(() => 'A household member'),
       Promise.resolve(db.from('Home').select('name, address').eq('id', result.home_id).maybeSingle()).catch(() => ({ data: null }))]);
     const place = home?.name || home?.address;
     for (const userId of new Set(raw._notify_user_ids)) {

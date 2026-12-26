@@ -14,13 +14,11 @@ const { getMuteAndHideFilters } = require('../feedService');
 const { verifiedRows, FAST_CHECK_COLUMNS } = require('../../utils/homePermissions');
 const { isFreshGps, PRIVATE_FLAG, ONLINE_FLAG, KINDS_FLAG, GUEST_ANSWERS_FLAG } = require('./planRules');
 const { postScopeAccess } = require('../pulse/readAccess');
-const { notEndedYet } = require('../../utils/homeAccessPolicy');
+const { notEndedYet, livesIn, LIVES_IN_COLUMNS } = require('../../utils/homeAccessPolicy');
 
 // The Verified gate (homePermissions.isVerified): mail-level proof, or a standing fast check while home_fast_verify is on.
 const VERIFIED_SELECT = `home_id, user_id, verification_status, verification_source, verified_at, is_active, ${FAST_CHECK_COLUMNS}`;
-// A household member in a trusted state (the household states in utils/homeMailAccess.js,
-// householdHomeIds): never a pending claim, which anyone can file on any address.
-const TRUSTED_OCCUPANCY_STATUSES = ['verified', 'provisional', 'provisional_bootstrap'];
+const HOMES_SELECT = [...new Set(`${VERIFIED_SELECT}, ${LIVES_IN_COLUMNS}`.split(', '))].join(', ');
 
 /** Coordinates of a Home row: its geography point, or the map center the setup flow stored. */
 function homePoint(home) {
@@ -56,7 +54,7 @@ async function loadHomes(userId) {
   const [occupancies, owned] = await Promise.all([
     supabaseAdmin
       .from('HomeOccupancy')
-      .select(`${VERIFIED_SELECT}, home:home_id (id, address, address2, city, state, zipcode, location, map_center_lat, map_center_lng)`)
+      .select(`${HOMES_SELECT}, home:home_id (id, address, address2, city, state, zipcode, location, map_center_lat, map_center_lng)`)
       .eq('user_id', userId)
       .eq('is_active', true).or(notEndedYet()),
     supabaseAdmin
@@ -74,8 +72,8 @@ async function loadHomes(userId) {
     homes.set(String(row.home.id), {
       ...row.home,
       verified: isVerifiedRow(row),
-      // Probation is provisional without proof (home claims PR 4), so it isn't trusted.
-      trusted: TRUSTED_OCCUPANCY_STATUSES.includes(row.verification_status) && row.verification_source !== 'probation',
+      // They live here: a plan can be at it. The others still count as theirs for the rule about public places.
+      trusted: livesIn(row),
     });
   }
   for (const home of owned.data || []) {
@@ -221,7 +219,6 @@ async function loadViewer(user, opts = {}) {
 }
 
 module.exports = {
-  TRUSTED_OCCUPANCY_STATUSES,
   loadViewer,
   verifiedUserIds,
   homePoint,

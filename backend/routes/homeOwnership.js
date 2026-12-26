@@ -30,7 +30,7 @@ const { ownershipClaimLimiter, identityCheckLimiter, postcardLimiter, homePostca
 const logger = require('../utils/logger');
 const homePostcardService = require('../services/homePostcardService');
 const homeInstantClaimService = require('../services/homeInstantClaimService');
-const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
+const { loadChatPeople, chatPersonRow, nameFor } = require('../services/chatPeople');
 const { userFacing, isUserFacing } = require('../utils/userFacingError');
 const { resolveHomeRole, notEndedYet } = require('../utils/homeAccessPolicy');
 
@@ -2802,7 +2802,7 @@ router.post('/:id/verify-postcard', postcardNoStore, verifyToken, verificationAt
 
         // Household members see the person by the Local Profile name they show neighbors (services/chatPeople.js),
         // never their e-mail address.
-        const userName = (await loadChatPeople([userId])).get(String(userId))?.displayName || 'Pantopus member';
+        const userName = await nameFor((authorities || []).map((auth) => auth.user_id), userId, 'Pantopus member', { because: 'askingForAHome' });
 
         for (const auth of (authorities || [])) {
           await notificationService.createNotification({

@@ -622,13 +622,14 @@ extension BusinessProfileViewModel {
             )
         }
 
-        let jobsCell = BusinessStatCell(id: "jobs", value: "\(jobs)", label: "Jobs done")
+        // Most businesses sell or book rather than do posted jobs: "0 Jobs done" on a café says nothing.
+        let jobsCell = jobs > 0 ? BusinessStatCell(id: "jobs", value: "\(jobs)", label: "Jobs done") : nil
 
         let thirdCell: BusinessStatCell = isNewlyClaimed
             ? BusinessStatCell(id: "new", value: "New", label: "On Pantopus", tint: .business)
             : .followers(followers)
 
-        return [ratingCell, jobsCell, thirdCell]
+        return [ratingCell, jobsCell, thirdCell].compactMap(\.self)
     }
 
     // MARK: Header

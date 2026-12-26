@@ -2076,16 +2076,16 @@ public final class ChatConversationViewModel {
     /// (`backend/routes/chats.js:1573`). The HTTP client surfaces 4xx
     /// bodies as the raw string on `APIError.clientError`, so we match
     /// the marker rather than re-decoding.
-    /// A 403 refusal of the send itself (`chats.js` "Unable to message this
-    /// user" / "Not a participant" / "cannot send messages").
+    /// A 403 refusal of the send itself (`chats.js` "You can't message this
+    /// person." / "Not a participant" / "cannot send messages").
     private static func isSendRefused(_ error: any Error) -> Bool {
         if case APIError.forbidden = error { return true }
         if case let APIError.clientError(status, _) = error, status == 403 { return true }
         return false
     }
 
-    /// The server's own sentence for a refused send ("Unable to message
-    /// this user"), or a plain fallback when the 403 carried none.
+    /// The server's own sentence for a refused send ("You can't message
+    /// this person."), or a plain fallback when the 403 carried none.
     private static func sendRefusedNotice(_ error: any Error) -> String {
         if case let APIError.forbidden(message?) = error { return message }
         return "You can't send messages in this conversation."

@@ -12,6 +12,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { namingFor } = require('../../utils/shownNames');
 const { namesOf } = require('./sources');
 const { pieceOf, creditOf, roleOf, firstWord } = require('./compose');
 const { profileTiesEnabled } = require('../../utils/featureFlags');
@@ -65,7 +66,7 @@ function ownerCredit(row, partyShown, first) {
 async function notifyAsk(row, facts) {
   try {
     const { createNotification } = require('../notificationService');
-    const asker = namesOf([facts.asker]).get(String(row.user_id))?.name || 'Someone';
+    const asker = await namingFor(row.party_user_id, row.user_id, () => namesOf([facts.asker]).get(String(row.user_id))?.name || 'Someone');
     await createNotification({
       userId: row.party_user_id,
       type: 'profile_credit_ask',
@@ -386,7 +387,7 @@ function businessAskable(facts) {
 
 async function notifyRoleAsk(row, facts) {
   const { createNotification } = require('../notificationService');
-  const asker = namesOf([facts.asker]).get(String(row.user_id))?.name || 'Someone';
+  const asker = await namingFor(facts.owners, row.user_id, () => namesOf([facts.asker]).get(String(row.user_id))?.name || 'Someone');
   await Promise.all((facts.owners || []).map((ownerId) => createNotification({
     userId: ownerId,
     type: 'profile_role_ask',

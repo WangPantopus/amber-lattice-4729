@@ -12,6 +12,7 @@ const { snapshot, readProjection } = require('./walletSettlementService');
 const logger = require('../utils/logger');
 const returnedRefunds = require('./returnedRefunds');
 const FEE_REFUND_MESSAGE = "Cancellation and no-show fees can't be refunded in the app. Contact support.";
+const FEE_OPEN_MESSAGE = 'The late fee isn’t settled yet. Once it is, the hold goes, or only the fee is charged.';
 const NON_GIG_REFUND_MESSAGE = "This payment can't be refunded directly here. Use its cancellation flow or contact support.";
 // 'dispatch': a dispatch's own payment (services/dispatch/payments.js) is given back by the dispatch's own flow only.
 const NON_SELF_REFUNDABLE_META_TYPES = new Set(['invoice_payment', 'listing_offer_checkout', 'support_train_gift_fund', 'catalog_order', 'dispatch']);
@@ -29,7 +30,7 @@ async function rpc(name, args) {
   if (error || !data) throw Object.assign(fail('Refund progress could not be saved. Retry the same request.', 503, 'refund_save_pending'), { dbCode: error?.code || null });
   if (data.error) {
     const status = data.error === 'NOT_FOUND' ? 404 : ['FORBIDDEN', 'SUPPORT_REQUIRED'].includes(data.error) ? 403 : 409;
-    const err = fail(data.error === 'SUPPORT_REQUIRED' ? (data.reason === 'GIG_FEE' ? FEE_REFUND_MESSAGE
+    const err = fail(data.error === 'SUPPORT_REQUIRED' ? (data.reason === 'GIG_FEE_OPEN' ? FEE_OPEN_MESSAGE : data.reason === 'GIG_FEE' ? FEE_REFUND_MESSAGE
       : 'Payment has been released to the worker. Contact support for a refund.') :
       `Refund could not continue (${data.error}).`, status, data.error);
     if (data.request) { err.refundRequest = publicRequest(data.request); err.refundRow = data.request; }
@@ -262,9 +263,7 @@ async function notifyInvoiceRefunded(invoice, payment) {
   const named = (invoice.way_in || (invoice.pay_link_token ? 'pay_link' : 'invoice')) === 'invoice';
   let payerName;
   if (named) {
-    const { loadChatPeople } = require('./chatPeople');
-    const people = await loadChatPeople([invoice.recipient_user_id]);
-    payerName = people.get(String(invoice.recipient_user_id))?.displayName || 'A customer';
+    payerName = await require('./chatPeople').nameFor(ownerId, invoice.recipient_user_id, 'A customer', { because: 'madeWithABusiness' });
   } else {
     // eslint-disable-next-line global-require
     const { payerShortName, withHouse } = require('./businessMoney/shared');

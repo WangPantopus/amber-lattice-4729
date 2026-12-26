@@ -1900,14 +1900,14 @@ class ChatConversationViewModel
          * pre-bid message allowance (`backend/routes/chats.js:1574`).
          */
 
-        /** A 403 refusal of the send itself (`chats.js` "Unable to message this user" / "Not a participant"). */
+        /** A 403 refusal of the send itself (`chats.js` "You can't message this person" / "Not a participant"). */
         private fun isSendRefused(error: NetworkError): Boolean =
             error is NetworkError.Forbidden || (error is NetworkError.ClientError && error.code == 403)
 
         /**
          * 403: the server refuses this pairing (blocked, not a participant,
          * or the account can't message). Retrying cannot succeed: show the
-         * server's reason ("Unable to message this user") and mark the row
+         * server's reason ("You can't message this person") and mark the row
          * "Not sent" without a Retry.
          */
         private fun markRefused(

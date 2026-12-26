@@ -1,6 +1,6 @@
 BEGIN;
 
--- Backwards compatible: yes. One function is new, three keep their signature. The rules that come before a home's roles hold
+-- Backwards compatible: yes. One function is new, four keep their signature. The rules that come before a home's roles hold
 -- more (20261229030100_household_roles): who keeps only the overview and Tasks, whatever their role holds. With today's rows
 -- they change next to nothing, so this goes in with the server that knows them, and the rows follow in a release of their own.
 SET LOCAL lock_timeout = '5s';
@@ -245,6 +245,27 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
      AND NOT EXISTS (SELECT 1 FROM public."UserBlock" b
        WHERE (b.blocker_user_id = p_user AND b.blocked_user_id = u.id)
           OR (b.blocker_user_id = u.id AND b.blocked_user_id = p_user));
+$$;
+
+-- A home whose last day is over isn't one of the person's places any more: not for "My place" in a plan, nor to start Pulse
+-- at. The rest as the baseline has it, 082 included; same signature, answer and grants.
+CREATE OR REPLACE FUNCTION public.get_user_home_locations(p_user_id uuid)
+RETURNS TABLE(home_id uuid, home_name text, address character varying, city character varying, state character varying,
+  zipcode character varying, latitude double precision, longitude double precision)
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  RETURN QUERY
+  SELECT
+    h.id, h.name, h.address, h.city, h.state, h.zipcode,
+    COALESCE(CASE WHEN h.location IS NOT NULL THEN ST_Y(h.location::geometry) END, h.map_center_lat),
+    COALESCE(CASE WHEN h.location IS NOT NULL THEN ST_X(h.location::geometry) END, h.map_center_lng)
+  FROM "HomeOccupancy" ho
+  JOIN "Home" h ON ho.home_id = h.id
+  WHERE ho.user_id = p_user_id
+    AND ho.is_active = TRUE
+    AND (ho.end_at IS NULL OR ho.end_at > now()) AND (ho.access_end_at IS NULL OR ho.access_end_at > now())
+  ORDER BY ho.created_at ASC;  -- the oldest first
+END;
 $$;
 
 REVOKE ALL ON FUNCTION public.home_effective_access(uuid, uuid), public.group_chat_people(uuid, uuid[]),

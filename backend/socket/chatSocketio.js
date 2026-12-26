@@ -17,6 +17,7 @@ const { closedGigRoomIds, gigRoomRecipients, isGigRoomClosedTo, isRoomClosedForW
 const { chatAccessUnavailable, actingBusinessInRoom, UNPUBLISHED_BUSINESS_REFUSAL } = require('../services/chatBusinessAccess');
 const { unpublishedBusinessIds } = require('../utils/visibilityPolicy');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
+const { lookAs } = require('../utils/shownNames');
 const chatItems = require('../services/chatItems');
 const { markChatRead } = require('../services/chatReadState');
 const { buildReactionSummary } = require('../services/chatSync');
@@ -687,10 +688,11 @@ module.exports = (io, { isWebOrigin = () => false } = {}) => {
           .limit(50));
         if (historyError) throw chatAccessUnavailable();
         const backfill = (messages || []).reverse();
-        const [reactionMap, people] = await Promise.all([
+        // Named as this person reads them (utils/shownNames.js).
+        const [reactionMap, people] = await lookAs(userId, () => Promise.all([
           buildSocketReactionSummaryMap(backfill.map((message) => message.id), userId),
           loadChatPeople(backfill.map((message) => message.sender?.id || message.user_id), { required: true }),
-        ]);
+        ]));
 
         if (cancelled()) return cancelledAck();
 

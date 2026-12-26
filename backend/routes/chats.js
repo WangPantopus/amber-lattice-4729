@@ -43,7 +43,7 @@ const {
   isRoomClosedForWrites,
   readRoomForWrite,
 } = require('../services/chatGigRoomAccess');
-const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
+const { loadChatPeople, chatPersonRow, asEachReads } = require('../services/chatPeople');
 const { cardsForChat, withoutCardMarks } = require('../services/chatCards');
 const { react } = require('../services/chatReactions');
 const { clientMetadata } = require('../services/chatMetadata');
@@ -53,7 +53,7 @@ const groupChats = require('../services/groupChats');
 // A reply to a Moment carries the Moment's quote (services/moments/momentChat.js).
 const { momentQuotes, momentField, lastMessageMoments } = require('../services/moments/momentChat');
 const { markChatRead, applyDirectReadReceipts, timestampMicros, mayReadFrom } = require('../services/chatReadState');
-const { parseSyncCursor, chatSyncSnapshot, chatChanges, chatReadReceipts, readChatRoomBatches, readChatParticipants, buildReactionSummary } = require('../services/chatSync');
+const { parseSyncCursor, chatSyncSnapshot, chatChanges, chatReadReceipts, readChatRoomBatches, readChatParticipants, reactionUser, buildReactionSummary } = require('../services/chatSync');
 const chatRealtime = require('../services/chatRealtime');
 const syncChangedService = require('../services/syncChangedService');
 const { incCounter, recordHistogram, getSnapshot } = require('../services/chatMetrics');
@@ -100,7 +100,8 @@ function readLocalProfiles(ids) {
   ]);
 }
 
-async function loadLocalIdentityMapForUsers(users, { requireProfiles = false, reads = null } = {}) {
+// `asGiven`: every name whole, for the search below to compare what was typed with, never sent (utils/shownNames.js).
+async function loadLocalIdentityMapForUsers(users, { requireProfiles = false, reads = null, asGiven = false } = {}) {
   const userRows = (users || []).filter(Boolean);
   const usersById = new Map();
   for (const user of userRows) {
@@ -128,14 +129,15 @@ async function loadLocalIdentityMapForUsers(users, { requireProfiles = false, re
     identitiesByUserId.set(
       userId,
       profile
-        ? serializeLocalProfileForViewer({ ...profile, user, verified_resident })
-        : serializeUserAsLocalIdentity({ ...user, verified_resident })
+        ? serializeLocalProfileForViewer({ ...profile, user, verified_resident }, { asGiven })
+        : serializeUserAsLocalIdentity({ ...user, verified_resident }, { asGiven })
     );
   }
   return identitiesByUserId;
 }
 
-// Search uses the exact public identity shown in the inbox. Candidate IDs can
+// Search uses the public identity shown in the inbox, a stranger's name whole: one's own chats are found by it.
+// Candidate IDs can
 // include a private account-name match, which is discarded when the public
 // alias differs. No candidate names are returned before this check.
 async function matchingInboxPeople(userId, query) {
@@ -148,10 +150,10 @@ async function matchingInboxPeople(userId, query) {
     if (error || !Array.isArray(candidates)) throw error || new Error('Inbox search unavailable');
     if (!candidates.length) break;
     const { data: users, error: usersError } = await supabaseAdmin.from('User')
-      .select('id, username, name, first_name, middle_name, last_name, profile_picture_url')
+      .select('id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type')
       .in('id', candidates.map((candidate) => candidate.user_id));
     if (usersError || !Array.isArray(users)) throw usersError || new Error('Inbox identity unavailable');
-    const identities = await loadLocalIdentityMapForUsers(users, { requireProfiles: true });
+    const identities = await loadLocalIdentityMapForUsers(users, { requireProfiles: true, asGiven: true });
     for (const [id, identity] of identities) {
       if (namesHold([identity.displayName, identity.handle && `@${identity.handle}`], query)) matching.push(id);
     }
@@ -534,19 +536,15 @@ async function notifyBusinessStaff({ room, messageId, businessIds, actorUserId, 
   const skip = new Set([String(actorUserId), String(senderUserId), ...memberIds.map(String)]);
   const staff = await businessStaff(businessIds, { include: (staffId) => !skip.has(staffId) });
   if (staff.length === 0) return;
-  const [{ data: businesses, error: businessError }, { data: sender, error: senderError }] = await Promise.all([
+  const [{ data: businesses, error: businessError }, people] = await Promise.all([
     supabaseAdmin.from('User').select('id, name, username').in('id', businessIds),
-    supabaseAdmin
-      .from('User')
-      .select('id, username, name, first_name, middle_name, last_name')
-      .eq('id', senderUserId)
-      .maybeSingle(),
+    loadChatPeople([senderUserId], { required: true }),
   ]);
-  if (businessError || senderError) throw new Error((businessError || senderError).message);
+  if (businessError) throw new Error(businessError.message);
   const businessNames = new Map((businesses || []).map((b) => [String(b.id), b.name || b.username || 'your business']));
-  // The sender as the business inbox lists them.
-  const senderIdentity = sender ? (await loadLocalIdentityMapForUsers([sender])).get(String(sender.id)) : null;
-  const senderName = senderIdentity?.displayName || 'Someone';
+  // The sender as the business inbox lists them to each of them.
+  const sender = people.get(String(senderUserId));
+  const asRead = await asEachReads([sender]);
   for (const { businessUserId, userId: staffId } of staff) {
     try {
       if (await isBlocked(staffId, senderUserId)) continue;
@@ -558,7 +556,7 @@ async function notifyBusinessStaff({ room, messageId, businessIds, actorUserId, 
       userId: staffId,
       type: BUSINESS_MESSAGE_NOTICE,
       title: `New message for ${businessNames.get(businessUserId) || 'your business'}`,
-      body: `${senderName}: ${preview}`,
+      body: `${asRead(sender, staffId)?.displayName || 'Someone'}: ${preview}`,
       icon: '💬',
       link,
       // user_id is the sender: lists and counts leave the notice out across a later block.
@@ -602,7 +600,8 @@ function rememberRoomType(room) {
   if (roomTypes.size > 5000) roomTypes.delete(roomTypes.keys().next().value);
 }
 
-async function emitNewMessage(io, { room, message, actorUserId, identityUserId, members }) {
+// `inReaderNames(payload, userId)`: the payload with its people named as that person reads them (inEachReadersNames).
+async function emitNewMessage(io, { room, message, actorUserId, identityUserId, members, inReaderNames }) {
   const { connectedUsers } = require('../socket/chatSocketio');
   const actor = String(actorUserId);
   const identity = String(identityUserId);
@@ -615,7 +614,8 @@ async function emitNewMessage(io, { room, message, actorUserId, identityUserId, 
   const preview = getVisibleMessagePreview(message);
   if (typeof preview === 'string') base.preview = preview;
   const writer = new Map([[identity, message.sender]]);
-  const emitTo = (userId, payload) => {
+  const emitTo = (userId, shared) => {
+    const payload = inReaderNames(shared, userId);
     const personalized = { ...payload, reactions: (payload.reactions || []).map((reaction) => ({
       ...reaction, reacted_by_me: reaction.users.some((user) => String(user.id) === userId),
     })) };
@@ -657,7 +657,7 @@ async function emitNewMessage(io, { room, message, actorUserId, identityUserId, 
 
 // Mutation broadcasts use current membership, including staff acting for a
 // business. A stale Socket.IO room subscription is not access authorization.
-async function emitChatMutation(io, room, event, payload, members) {
+async function emitChatMutation(io, room, event, payload, members, inReaderNames = null) {
   const { connectedUsers } = require('../socket/chatSocketio');
   // A room-wide read boundary is not a group delivery receipt. Clients may
   // project the other person's Read state only for this current direct pair.
@@ -665,7 +665,8 @@ async function emitChatMutation(io, room, event, payload, members) {
     ? { ...payload, directReceiptEligible: room.type === 'direct' && members.length === 2 }
     : payload;
   const recipients = new Set(await gigRoomRecipients(room, (members || []).map((row) => String(row.user_id))));
-  const emitTo = (userId, data) => {
+  const emitTo = (userId, shared) => {
+    const data = !inReaderNames ? shared : inReaderNames(shared.message ? { ...shared, message: inReaderNames(shared.message, userId) } : shared, userId);
     // A reaction's selected state belongs to the receiving person, not the actor.
     const personalize = (reactions) => reactions.map((reaction) => ({
       ...reaction, reacted_by_me: reaction.users.some((user) => String(user.id) === userId),
@@ -680,6 +681,20 @@ async function emitChatMutation(io, room, event, payload, members) {
   const businessIds = (members || []).filter((row) => row.user?.account_type === 'business'
     && recipients.has(String(row.user_id))).map((row) => String(row.user_id));
   await emitToBusinessStaff(emitTo, receiptPayload, businessIds, recipients);
+}
+
+// One message goes to a whole room, and who may read whose whole name differs from person to person (utils/shownNames.js):
+// answers a function that gives a payload, its sender and whoever reacted, in the names one of them may read.
+async function inEachReadersNames({ sender, reactions = [] }) {
+  const asRead = await asEachReads([sender, ...reactions.flatMap((reaction) => reaction.users.map((user) => user.identity))]);
+  return (payload, readerId) => ({
+    ...payload,
+    ...(payload.sender ? { sender: asRead(payload.sender, readerId) } : {}),
+    ...(payload.reactions ? { reactions: payload.reactions.map((reaction) => ({
+      ...reaction,
+      users: reaction.users.map((user) => (user.identity ? reactionUser(user.id, asRead(user.identity, readerId)) : user)),
+    })) } : {}),
+  });
 }
 
 async function emitCommittedChatChange(io, change, prepared) {
@@ -746,13 +761,14 @@ async function emitCommittedChatChange(io, change, prepared) {
   ]);
   const reactions = summaries.get(message.id) || [];
   const safe = { ...serializeChatMessageForViewer(message, { people, moments }), reactions };
+  const inReaderNames = await inEachReadersNames(safe);
   if (change.insert) await emitNewMessage(io, {
-    room, message: safe, actorUserId: message.actor_user_id || message.user_id, identityUserId: message.user_id, members,
+    room, message: safe, actorUserId: message.actor_user_id || message.user_id, identityUserId: message.user_id, members, inReaderNames,
   });
-  else await emitChatMutation(io, room, 'message:edited', { messageId: message.id, message: safe }, members);
+  else await emitChatMutation(io, room, 'message:edited', { messageId: message.id, message: safe }, members, inReaderNames);
   if (!change.insert || reactions.length) await emitChatMutation(io, room, 'message:reaction_updated', {
     messageId: message.id, roomId: room.id, sync_version: version, reactions,
-  }, members);
+  }, members, inReaderNames);
   return version;
 }
 
@@ -839,12 +855,18 @@ async function deliverNewMessage(io, { room, message, actorUserId, senderUserId 
       const pushEnabledIds = recipientUserIds.filter((id) => !disabled.has(id) && !muted.has(id) && !blocked.has(id));
       if (pushEnabledIds.length === 0) return;
 
-      const senderName = broadcast.sender?.displayName || 'Someone';
-      await pushService.sendToUsers(pushEnabledIds, {
+      // Whoever may read the sender's whole name gets it; the others get "Lena H." (utils/shownNames.js).
+      const asRead = await asEachReads([broadcast.sender]);
+      const byName = new Map();
+      for (const id of pushEnabledIds) {
+        const name = asRead(broadcast.sender, id)?.displayName || 'Someone';
+        byName.set(name, [...(byName.get(name) || []), id]);
+      }
+      await Promise.all([...byName].map(([senderName, ids]) => pushService.sendToUsers(ids, {
         title: senderName,
         body: preview,
         data: { type: 'chat_message', room_id: roomId, link: `/chat/${roomId}` },
-      });
+      })));
     } catch (err) {
       logger.warn('Chat push delivery failed (non-blocking)', { error: err.message, roomId });
     }
@@ -1236,7 +1258,7 @@ async function roomInboxPage(query, userId, actorId = userId) {
 
 async function roomPagePeople(roomIds, viewerId, activeOnly = false) {
   const people = await readChatParticipants(roomIds,
-    'is_active, user:user_id(id, username, name, first_name, middle_name, last_name, profile_picture_url)',
+    'is_active, user:user_id(id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type)',
     { activeOnly, excludeUserId: viewerId }).catch(() => { throw chatAccessUnavailable(); });
   // Prefer current members after reading every page. Sorting by activity in
   // PostgREST alone truncated historical counterparts behind large groups.
@@ -1591,7 +1613,7 @@ router.get('/rooms/:roomId', verifyToken, async (req, res) => {
     // Embedded membership reads inherit the row cap independently of the room.
     // Preserve the existing member fields while reading every membership page.
     const membersPage = await readChatParticipants([roomId],
-      'user_id, role, unread_count, last_read_at, joined_at, is_active, left_at, user:user_id(id, username, name, first_name, last_name, profile_picture_url)',
+      'user_id, role, unread_count, last_read_at, joined_at, is_active, left_at, user:user_id(id, username, name, first_name, last_name, profile_picture_url, account_type)',
       { activeOnly: false }).catch(() => { throw chatAccessUnavailable(); });
     room.participants = membersPage.map(({ id, room_id, ...member }) => member);
 
@@ -3259,7 +3281,7 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
     const groupWriters = page.entries.filter((entry) => entry.room?.type === 'group').map((entry) => entry.last_message?.user_id).filter(Boolean);
     const [identities, planStates, trains, lastMoments, writers, blocks] = await Promise.all([
       loadLocalIdentityMapForIds(peopleIds, peopleIds.length ? supabaseAdmin.from('User')
-        .select('id, username, name, first_name, middle_name, last_name, profile_picture_url').in('id', peopleIds) : { data: [] }),
+        .select('id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type').in('id', peopleIds) : { data: [] }),
       loadPlanChatStates(visibleRooms),
       trainIds.length ? supabaseAdmin.from('SupportTrain').select('id, Activity(title)').in('id', trainIds) : { data: [] },
       // A last message that replies to a Moment brings its quote (CONTRACT "Chat": last_message_moment).

@@ -96,7 +96,7 @@ export default function EmergencyCard({
           + Add Info
         </button>}
       </div>
-      <p className="text-xs text-app-text-secondary">{EMERGENCY_SEEN_BY}</p>
+      {EMERGENCY_SEEN_BY && <p className="text-xs text-app-text-secondary">{EMERGENCY_SEEN_BY}</p>}
 
       {/* Shutoffs */}
       <div>

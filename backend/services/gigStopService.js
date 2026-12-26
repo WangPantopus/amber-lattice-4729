@@ -9,6 +9,7 @@ const { deliverStoredGigNotification, createNotification } = require('./notifica
 const logger = require('../utils/logger');
 const { sendAlert, SEVERITY } = require('./alertingService');
 const { loadTaskPersonName } = require('../utils/listingCreatorIdentity');
+const lateFee = require('./gigLateFee');
 const stripe = getStripeClient();
 const fail = (code, message, statusCode = 409) => Object.assign(new Error(message), { code, statusCode });
 async function rpc(name, args, allowNull = false) {
@@ -59,14 +60,28 @@ const shownReason = reason => (reason && !PRIVATE_REASONS.has(reason) ? reason :
 function project(data, readerId = data.request?.actor_id) {
   const r = data.request;
   if (!r?.id || !r.terms) throw fail('STOP_RECEIPT_UNKNOWN', 'The saved stop request is unavailable.', 503);
-  const financialStatus = r.state === 'completed' ? r.receipt?.financialStatus
-    : r.state === 'needs_review' ? 'needs_review' : r.financial_action === 'release' ? 'release_pending'
+  // A late cancellation that costs nothing reads the same to everybody else, whatever the reason was, and also while somebody looks at its fee.
+  const quiet = Boolean(r.late_fee) && readerId !== r.actor_id && r.receipt?.financialStatus !== 'fee_charged' && (r.state === 'completed' || isWaived(r) || lateFee.isAsked(r));
+  const hush = value => (quiet && value ? hushed(value, r) : value);
+  const receipt = hush(r.receipt);
+  const financialStatus = r.state === 'completed' ? receipt?.financialStatus
+    : r.state === 'needs_review' ? 'needs_review' : r.financial_action === 'release' || isWaived(r) || quiet ? 'release_pending'
       : r.financial_action === 'refund' ? 'refund_pending' : r.financial_action === 'fee' ? 'fee_pending' : 'none';
   return { requestId: r.id, action: r.action, status: r.state, financialStatus,
     canRetry: data.canRetry === true && r.state === 'pending',
     request: { requestId: r.id, gigId: r.gig_id, actorId: r.actor_id, action: r.action,
-      terms: r.terms, ...reasonDetails(readerId === r.actor_id ? r.reason : shownReason(r.reason)), rollbackMode: r.rollback_mode || null, financialAction: r.financial_action },
-    receipt: r.state === 'completed' ? r.receipt : null };
+      terms: quiet ? { ...r.terms, policyFeeCents: 0 } : r.terms, ...reasonDetails(readerId === r.actor_id ? r.reason : shownReason(r.reason)), rollbackMode: r.rollback_mode || null, financialAction: quiet && r.financial_action === 'fee' ? 'release' : r.financial_action },
+    receipt: r.state === 'completed' ? receipt : null };
+}
+// A fee that the reason waived: the terms an installed app read still have it, and the hold is let go instead.
+const hushed = ({ feeStatus: _status, feeCents: _cents, releasedCents: _released, feeReason: _reason, ...receipt }, r) => ({ ...receipt,
+  financialStatus: lateFee.isAsked(r) ? 'released' : receipt.financialStatus });
+const isWaived = request => request.financial_action === 'fee' && Boolean(request.late_fee?.waived_by);
+/** With what became of a fee they asked us to look at, for the person who asked alone. */
+async function answer(data, readerId = data.request?.actor_id) {
+  const progress = project(data, readerId);
+  const review = readerId === data.request.actor_id ? await lateFee.reviewOf(data.request) : null;
+  return review ? { ...progress, feeReview: review } : progress;
 }
 // What somebody can say when they leave a task, for the apps' sheets: the other person reads the first list, and only Pantopus the second. "I'd rather not
 // say" goes out as no reason at all, because an installed app refuses a reason it doesn't know.
@@ -78,15 +93,20 @@ const reasonsFor = action => ({
   reasons: TOLD[action === 'worker_release' ? 'worker' : 'owner'].map(([key, label]) => ({ key, label })),
   private_reasons: require('./deals/privateReasons').choices(null, { none: ['rather_not_say'] }),
 });
-async function preview({ gigId, actorId, action }) {
-  const data = await rpc('read_gig_stop_preview', { p_gig_id: gigId, p_actor_id: actorId, p_action: action });
+/** `reason`: a private one that was chosen, whose terms these are then. Heard only behind the switch of the late fee (gigLateFee.js), for this `user`. */
+async function preview({ gigId, actorId, action, reason = null, user = null }) {
+  const on = user ? await lateFee.isOn(user) : false;
+  const data = await rpc('read_gig_stop_preview', { p_gig_id: gigId, p_actor_id: actorId, p_action: action,
+    ...(on && lateFee.PRIVATE.includes(reason) ? { p_reason: reason } : {}) });
+  const said = reasonsFor(action);
+  if (on) said.private_reasons = { ...said.private_reasons, choices: await lateFee.besideReasons(said.private_reasons.choices, data.lateFee, { actorId, terms: data.terms }) };
   return { action, terms: data.terms, eligible: data.eligible === true, unavailableReason: data.unavailableReason || null,
-    financialAction: data.financialAction, activeRequestId: data.activeRequestId || null, ...reasonsFor(action),
+    financialAction: data.financialAction, activeRequestId: data.activeRequestId || null, ...said,
     // A policy fee below the provider's 50-cent minimum is not charged; the preview says why.
     ...(data.feeReason ? { feeStatus: data.feeStatus, feeReason: data.feeReason } : {}) };
 }
 async function readRequest({ gigId, actorId, requestId }) {
-  return project(await rpc('read_gig_stop_request', { p_gig_id: gigId, p_actor_id: actorId, p_request_id: requestId }), actorId);
+  return answer(await rpc('read_gig_stop_request', { p_gig_id: gigId, p_actor_id: actorId, p_request_id: requestId }), actorId);
 }
 async function readReleaseProof(payment) {
   const intent = assertIntentBinding(payment, await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id));
@@ -164,11 +184,16 @@ function logUncharged(kind, payment) {
     kind, paymentId: payment.id, gigId: payment.gig_id, reason: 'HOLD_UNAVAILABLE' });
 }
 async function execute({ gigId, actorId, sessionScope, requestId, action, expectedTerms, reason = null,
-  reasonNote = null, reasonNoteHash = null, rollbackMode = null }) {
+  reasonNote = null, reasonNoteHash = null, rollbackMode = null, askAboutFee = false, user = null }) {
+  let waive = false;
+  try { waive = user && action === 'cancel' ? await lateFee.isOnFor(user, reason) : false; }
+  catch (_) { throw fail('STOP_RECEIPT_UNKNOWN', 'Progress could not be saved. Keep and retry the same request.', 503); }
   const original = await originalReason({ gigId, actorId, requestId, reason, reasonNote, reasonNoteHash });
+  const told = waive && askAboutFee ? await lateFee.toldFor({ gigId, actorId, reason }) : null;
   let data = await rpc('begin_gig_stop', { p_gig_id: gigId, p_actor_id: actorId, p_session_scope: sessionScope,
-    p_request_id: requestId, p_action: action, p_expected: expectedTerms, p_reason: original, p_rollback_mode: rollbackMode });
-  if (data.request.state !== 'pending' || data.canRetry !== true) return project(data);
+    p_request_id: requestId, p_action: action, p_expected: expectedTerms, p_reason: original, p_rollback_mode: rollbackMode,
+    ...(waive ? { p_waive: true } : {}), ...(askAboutFee ? { p_ask: true, ...(told ? { p_told: told } : {}) } : {}) });
+  if (data.request.state !== 'pending' || data.canRetry !== true) return answer(data);
   const args = { p_request_id: requestId, p_actor_id: actorId };
   let leaseId;
   try {
@@ -181,8 +206,14 @@ async function execute({ gigId, actorId, sessionScope, requestId, action, expect
         amount: null, reason: 'requested_by_customer', description: null });
       return project(await rpc('finish_gig_stop', args));
     }
-    if (data.request.financial_action === 'none') return project(await rpc('finish_gig_stop', args));
-    if (data.request.financial_action === 'fee') {
+    // Somebody looks at the fee first: the task ends now, the hold stays, and nothing is asked of Stripe (gigLateFee.js).
+    if (data.request.financial_action === 'none') return answer(await rpc('finish_gig_stop', args));
+    if (lateFee.isAsked(data.request)) {
+      const done = await rpc('finish_gig_stop', args);
+      lateFee.tellAdmins(done.request);
+      return answer(done);
+    }
+    if (data.request.financial_action === 'fee' && !isWaived(data.request)) {
       const feeCents = data.request.terms.policyFeeCents;
       let proof = await readFeeProof(data.payment, feeCents);
       if (proof.status === 'requires_capture') {
@@ -218,6 +249,31 @@ async function execute({ gigId, actorId, sessionScope, requestId, action, expect
     // authoritative local status is useful only if this read itself succeeds.
     return { ...await readRequest({ gigId, actorId, requestId }), message: 'The stop request is retained. Check status or retry the same request.' };
   }
+}
+/**
+ * Does with the hold what was decided about a fee somebody had asked us to look at, and answers Stripe's own proof of it: the fee charged from it, or all of it
+ * gone. Asked again it only finds what is there already.
+ */
+async function proofForLateFee(request) {
+  const { data: payment, error } = await db.from('Payment').select('*').eq('id', request.payment_id).single();
+  if (error) throw fail('STOP_RECEIPT_UNKNOWN', 'The payment could not be read.', 503);
+  if (request.late_fee.decided === 'stand') {
+    const feeCents = request.terms.policyFeeCents;
+    const proof = await readFeeProof(payment, feeCents);
+    if (proof.status !== 'requires_capture') return proof;
+    const done = await captureFee(payment, feeCents);
+    if (done.status === 'requires_capture') throw fail('STOP_PROVIDER_PENDING', 'The cancellation fee remains pending.', 503);
+    return done;
+  }
+  let proof = await readReleaseProof(payment);
+  if (proof.status !== 'canceled') {
+    try {
+      await stripe.paymentIntents.cancel(payment.stripe_payment_intent_id, { cancellation_reason: 'requested_by_customer' }, { idempotencyKey: `gig-stop:${request.id}:${payment.stripe_payment_intent_id}` });
+    } catch (_) { /* A fresh exact provider read may prove a lost response. */ }
+    proof = await readReleaseProof(payment);
+    if (proof.status !== 'canceled') throw fail('STOP_PROVIDER_PENDING', 'Payment release remains pending.', 503);
+  }
+  return proof;
 }
 async function deliverPending(limit = 25) {
   let delivered = 0;
@@ -256,6 +312,8 @@ async function reconcilePending(limit = 100) {
         proof = await readReleaseProof(data.payment);
         if (proof.status !== 'canceled') continue;
         await rpc('record_gig_stop_evidence', { p_request_id: candidate.id, p_proof: proof });
+      } else if (lateFee.isAsked(data.request)) {
+        // Nothing to ask Stripe: a person looks at the fee first.
       } else if (data.request.financial_action === 'fee') {
         // Read-only: adopt an exact fee capture or a canceled hold; never capture.
         proof = await readFeeProof(data.payment, data.request.terms.policyFeeCents);
@@ -266,8 +324,10 @@ async function reconcilePending(limit = 100) {
         // payment or issues a new refund on behalf of an absent client.
         await refunds.reconcile(data.request.payment_id);
       }
-      if (project(await rpc('finish_gig_stop', { ...args, p_proof: proof })).status !== 'completed') continue;
+      const finished = await rpc('finish_gig_stop', { ...args, p_proof: proof });
+      if (project(finished).status !== 'completed') continue;
       completed += 1;
+      if (lateFee.isAsked(finished.request)) lateFee.tellAdmins(finished.request);
       require('./liveCards').followTask(candidate.gig_id, 'status-change');
     } catch (_) { /* Fair next scan retains unresolved original operations. */ }
   }
@@ -347,7 +407,7 @@ async function chargeNoShowFee({ payment, actorId }) {
 // path (webhook, scheduled replay) send the same notice at most once.
 async function notifyPosterNoShow({ gigId, posterId, workerId, gigTitle = null, feeCharge = null, incidentId = null }) {
   const [reporterName, { data: gig }] = await Promise.all([
-    loadTaskPersonName(workerId, 'The other party'),
+    loadTaskPersonName(workerId, 'The other party', posterId),
     gigTitle ? Promise.resolve({ data: { title: gigTitle } }) : db.from('Gig').select('title').eq('id', gigId).maybeSingle(),
   ]);
   const chargedCents = feeCharge?.status === 'charged' ? feeCharge.feeCents : 0;
@@ -412,7 +472,8 @@ async function reconcileFeeStop(paymentId) {
   const { data: request, error } = await db.from('GigStopRequest').select('id,actor_id')
     .eq('payment_id', paymentId).eq('financial_action', 'fee').eq('state', 'pending').maybeSingle();
   if (error) throw fail('STOP_RECEIPT_UNKNOWN', 'The stop request could not be checked.', 503);
-  if (!request) return null;
+  // Or the fee that a person has just decided about, on a task that ended before.
+  if (!request) return lateFee.settleFor(paymentId);
   const args = { p_request_id: request.id, p_actor_id: request.actor_id };
   const data = await rpc('check_gig_stop_current', args);
   if (data.request.state !== 'pending' || data.canRetry !== true) return null;
@@ -421,5 +482,5 @@ async function reconcileFeeStop(paymentId) {
   await rpc('record_gig_stop_evidence', { p_request_id: request.id, p_proof: proof });
   return project(await rpc('finish_gig_stop', { ...args, p_proof: proof }));
 }
-module.exports = { shownReason, preview, readRequest, execute, readReleaseProof, deliverPending, reconcilePending,
+module.exports = { proofForLateFee, shownReason, preview, readRequest, execute, readReleaseProof, deliverPending, reconcilePending,
   reserveNoShowFee, chargeNoShowFee, reconcileNoShowFee, reconcileFeeStop, noShowFeeOutcome, notifyPosterNoShow };

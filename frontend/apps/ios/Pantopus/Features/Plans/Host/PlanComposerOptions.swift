@@ -33,11 +33,10 @@ struct PlanHomeChoice: Hashable, Identifiable {
         return parts.first == parts.last ? parts.first ?? city ?? "Your home" : parts.joined(separator: ", ")
     }
 
-    /// The homes the person can host at, as their list has them: the ones they live in or own, else any on the map.
+    /// The homes the person can host at, as their list has them: the ones they live in, never one they only visit or
+    /// asked to join. The server says which.
     static func choices(_ list: MyHomesResponse) -> [PlanHomeChoice] {
-        let located = list.homes.filter { $0.location != nil }
-        let theirs = located.filter(\.showsCopyBeforeRecheck)
-        return (theirs.isEmpty ? located : theirs).compactMap { mine in
+        list.homes.filter { $0.canHost ?? $0.showsCopyBeforeRecheck }.compactMap { mine in
             mine.location.map { point in
                 PlanHomeChoice(
                     id: mine.home.id,

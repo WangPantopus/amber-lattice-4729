@@ -92,6 +92,17 @@ function currentOccupancy(occupancy, now = Date.now()) {
   return true;
 }
 
+// A household place somebody can call their own: confirmed (never a request that waits, which anyone can send for any
+// address, nor probation, which is provisional without proof), current, and as somebody who lives there, not a guest or a
+// service provider. Plans hosts at "My place" by it. LIVES_IN_COLUMNS are the HomeOccupancy columns it reads.
+const TRUSTED_STATUSES = Object.freeze(new Set(['verified', 'provisional', 'provisional_bootstrap']));
+const LIVES_IN_COLUMNS = 'role, role_base, is_active, verification_status, verification_source, start_at, end_at, access_start_at, access_end_at';
+function livesIn(occupancy) {
+  const role = resolveHomeRole(occupancy);
+  return Boolean(role) && !NON_RESIDENT_ROLES.has(role) && TRUSTED_STATUSES.has(occupancy.verification_status)
+    && occupancy.verification_source !== 'probation' && currentOccupancy(occupancy);
+}
+
 // Project the same saved end boundaries used by currentOccupancy so mounted
 // clients can retire already-loaded content without waiting for another read.
 function homeAccessExpiresAt(occupancy) {
@@ -129,4 +140,5 @@ const notEndedYet = () => `access_end_at.is.null,access_end_at.gt.${new Date().t
 module.exports = {
   notEndedYet,
   withoutVerifyChecks, ROLE_RANK, OLD_TO_NEW_PERM, HOME_PERMISSIONS, EMERGENCY_VIEW, seesEmergencyInfo, claimKeeps, stepsAside, permissionsKey, resolveHomeRole,
-  currentOccupancy, homeAccessExpiresAt, ageAllows, effectiveRole, NON_RESIDENT_ROLES, UNPROVEN_SOURCES };
+  currentOccupancy, homeAccessExpiresAt, ageAllows, effectiveRole, NON_RESIDENT_ROLES, UNPROVEN_SOURCES,
+  livesIn, LIVES_IN_COLUMNS };

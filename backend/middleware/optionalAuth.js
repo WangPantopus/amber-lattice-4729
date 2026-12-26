@@ -17,6 +17,7 @@ const supabase = require('../config/supabase');
 const logger = require('../utils/logger');
 const authSessionService = require('../services/authSessionService');
 const { verifyAccessToken } = require('../services/accessTokenVerifier');
+const { lookAs } = require('../utils/shownNames');
 
 // ── Token → user cache (15 s TTL) ──────────────────────────────
 const TOKEN_CACHE_TTL = 15_000;
@@ -67,7 +68,9 @@ function isRejection(error) {
 }
 
 // ── Middleware ───────────────────────────────────────────────────
-async function optionalAuth(req, _res, next) {
+async function optionalAuth(req, _res, proceed) {
+  // Whoever it turns out to be is the one looking (utils/shownNames.js); nobody signed in reads names as a stranger.
+  const next = () => lookAs(req.user?.id, proceed);
   req.user = null;
   req.authRejected = false;
   req.authUnavailable = false;
@@ -142,7 +145,7 @@ async function optionalAuth(req, _res, next) {
     req.authUnavailable = true;
   }
 
-  next();
+  return next();
 }
 
 module.exports = optionalAuth;

@@ -117,7 +117,8 @@ async function logOpening({ adminId, reportId, mailId }) {
  */
 async function reviewPage(mail) {
   const { payload } = mail.object_id ? await mailObjects.readPayload(mail.object_id) : { payload: null };
-  const people = await loadChatPeople([mail.sender_user_id, mail.recipient_user_id].filter(Boolean));
+  const [readers, signers] = await Promise.all([loadChatPeople([mail.recipient_user_id]), loadChatPeople([mail.sender_user_id], { because: 'signedMail' })]);
+  const people = new Map([...readers, ...signers]);
   const name = (id) => people.get(String(id))?.displayName || null;
   const card = holidayCards.cardView({ ...mail, card_signature: holidayCards.signatureOf(payload),
     card_media: holidayCards.mediaOf(payload), card_photo_covered: false });

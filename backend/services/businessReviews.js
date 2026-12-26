@@ -171,7 +171,7 @@ async function notifyReceived({ review, gigId = null, reviewerId }) {
   try {
     const { loadTaskPersonName } = require('../utils/listingCreatorIdentity');
     const { isBusinessAccount } = require('./businessMoney/shared');
-    const reviewerName = await loadTaskPersonName(reviewerId, 'Someone');
+    const reviewerName = await loadTaskPersonName(reviewerId, 'Someone', review.reviewee_id);
     // An invoice, a booking or a quote is always a business's; only a task's review needs asking.
     if (!gigId || await isBusinessAccount(review.reviewee_id)) {
       await require('./businessNotifications').notifyBusinessTeam(review.reviewee_id, {
