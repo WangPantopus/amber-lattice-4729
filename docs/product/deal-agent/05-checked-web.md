@@ -164,20 +164,20 @@ Played in Chrome with four made-up people against a real local server and databa
 
 | What | Seen |
 |---|---|
-| **Three levels, one chosen**, for a helper, a poster, a seller, and two for a buyer (R1.3) | The text, "What you get" and "What you allow" change with the choice. "Handle everything" on for real: a yes of $70 for a helper, one reservation for a poster, one offer from $365 for a seller |
+| **Three levels, one chosen**, for a helper, a poster, a seller, and two for a buyer (R1.3) | The text, "What you get" and "What you allow" change with the choice. "Handle everything" on for real: a yes of $70 for a helper, one reservation for a poster. A seller's was turned on, from $365; an offer it accepted was played before the review |
 | **The short sheet** (R2.1) | A first offer of $40 from the typical price; with a limit of $30 the field is empty and stands among the rules, never moved; with $90 it is $40 again |
 | **The seller's sums** (R1.5) | "At least $319, so that you receive $300.", "Buyer offers at least $365 → You receive $344.25 after the card fee", and the line under a listing's price |
 | **Paying** (R1.5, 83A) | "Hold $230 on my card" with Stripe's own form (its script replaced by a stand-in): declined, then held, then the handover; "Other ways to pay" and "Release reservation" |
 | **At the door** (R1.2) | Both answers of "Do you have it?" with what follows; the seller asked first; without an agreed hour from the first minute; a hold that had ended |
 | **Handing over** | Confirming with its checks, the code at a door without a connection, a wrong code, a code used up while the bank was away, "They have it", a silent bank and both ways out |
-| **Private reasons** (R2.4) | "This was canceled." on the other side for each of the three |
+| **Private reasons** (R2.4) | The page and the notice on the other side are the same to the letter for each of the three and without a reason; the two lists in a task's own dialog; blocking and reporting are offered, and weren't pressed |
 | **Badges** (R1.4a), **no "Reserve"** (R1.4b) | On bids, discussions, offers, the seller's list, my bids, a reservation, a receipt, the recap |
 | **A result, a bid and an offer** (R2.2) | The picture or a drawing of its kind, the price, one line, one button, "Why I chose this one" closed |
 | **What it may learn from** | Three sources off at first, a suggestion, Remember, the next search with it, forgetting it while a form is open and while a search runs, a source turned off and "Keep using it" |
 | **Repeat this** | A buyer's, a helper's and a poster's, from start to pause, a new look and its end; changed in two tabs |
 | **Plan my weekend** | The design's numbers to the dollar; a bid that waits, a job called off, a second plan for the same days |
 | **Progress, "Ask Pantopus", the recap** (R3.1 to R3.3) | The rows; the server's own cards put into a chat for a buyer, a poster with a task and one without; December with three purchases |
-| **Every size** (R1.6) | Eleven pages at 320 px, with text twice as large, and in a window 390 px high: nothing runs sideways, no button is out of reach |
+| **Every size** (R1.6) | Eleven pages at 320 px, with text twice as large, and in a window 390 px high: nothing runs sideways. The main button of six sheets and forms can be reached and pressed at 320×568, with doubled text and at 844×390 |
 | **Each switch off** | `deal_learning`, `deal_reserve` and `deal_auto_work`, one at a time: none of its parts is drawn, and the server isn't asked for them |
 
 ## Decided on the web
