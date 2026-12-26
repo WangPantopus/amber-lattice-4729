@@ -7,6 +7,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { notEndedYet } = require('../../utils/homeAccessPolicy');
 const { CrewDayError } = require('./rules');
 
 function unavailable(where, error) {
@@ -164,7 +165,7 @@ async function myHomes(userId) {
   const homeColumns = 'id, address, address2, city, state, zipcode, location, map_center_lat, map_center_lng';
   const [occupancies, owned] = await Promise.all([
     supabaseAdmin.from('HomeOccupancy').select(`verification_status, verification_source, home:home_id (${homeColumns})`)
-      .eq('user_id', userId).eq('is_active', true),
+      .eq('user_id', userId).eq('is_active', true).or(notEndedYet()),
     supabaseAdmin.from('Home').select(homeColumns).eq('owner_id', userId),
   ]);
   if (occupancies.error) throw unavailable('homes', occupancies.error);

@@ -24,6 +24,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('./logger');
 const { MAIL_TRUSTED_VERIFICATION_STATUSES: HOUSEHOLD_STATUSES } = require('./homeMailAccess');
+const { notEndedYet } = require('./homeAccessPolicy');
 
 // Ids are written into PostgREST or() filters as text, so a value from a request with filter syntax in it (commas,
 // dots, parentheses) could add filters of its own and match other people's rows. Such a value is never an id, so
@@ -89,9 +90,6 @@ async function isBlocked(userA, userB) {
   const status = await getRelationshipStatus(userA, userB);
   return status === 'blocked';
 }
-
-/** Access that ends on a day (HomeOccupancy.access_end_at) counts until then, as in homeAccessPolicy.currentOccupancy. */
-const notEndedYet = () => `access_end_at.is.null,access_end_at.gt.${new Date().toISOString()}`;
 
 /**
  * Check if user is an active home member. Somebody whose request to join is waiting or was turned down isn't one, though

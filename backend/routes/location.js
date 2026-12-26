@@ -14,6 +14,7 @@ const logger = require('../utils/logger');
 const { homeNameFor } = require('../utils/homeMailAccess');
 const { ensureRegionCoverage } = require('../services/seederProvisioningService');
 const { clearHubTodayCache } = require('../services/context/providerOrchestrator');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 
 // ============ VALIDATION SCHEMAS ============
 
@@ -94,7 +95,7 @@ router.get('/', verifyToken, async (req, res) => {
       supabaseAdmin.rpc('get_user_home_locations', { p_user_id: userId }),
       supabaseAdmin.rpc('get_user_business_locations', { p_user_id: userId }),
       supabaseAdmin.from('HomeOccupancy').select('home_id, verification_status, verification_source, home:home_id(name, created_by_user_id)')
-        .eq('user_id', userId).eq('is_active', true),
+        .eq('user_id', userId).eq('is_active', true).or(notEndedYet()),
       supabaseAdmin.from('UserNotificationPreferences').select('default_home_id').eq('user_id', userId).maybeSingle(),
     ]);
     for (const result of results) if (result.error) throw result.error;

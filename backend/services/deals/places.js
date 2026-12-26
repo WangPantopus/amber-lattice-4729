@@ -7,11 +7,12 @@ const { haversineMiles } = require('../../utils/geo');
 const parsePostGISPoint = require('../../utils/parsePostGISPoint');
 const { coordinates, timezoneFromCoordinates, validTimezone } = require('../../utils/timezone');
 const { resolveGigPrecision, applyLocationPrecision } = require('../../utils/locationPrivacy');
+const { notEndedYet } = require('../../utils/homeAccessPolicy');
 
 /** The person's home as the poster's bid list measures it: { id, latitude, longitude, zone }, or null. Throws when unread. */
 async function homeOf(userId) {
   const { data, error } = await supabaseAdmin.from('HomeOccupancy').select('home:home_id(id, map_center_lat, map_center_lng, location)')
-    .eq('user_id', userId).eq('is_active', true).order('created_at', { ascending: true }).limit(5);
+    .eq('user_id', userId).eq('is_active', true).or(notEndedYet()).order('created_at', { ascending: true }).limit(5);
   if (error) throw new Error(`Home read failed: ${error.message}`);
   for (const { home } of data || []) {
     const point = home && (coordinates(home.map_center_lat, home.map_center_lng) || parsePostGISPoint(home.location));

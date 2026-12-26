@@ -21,6 +21,7 @@ const { localProfileVisibilityFor, localDisplayNames } = require('../utils/ident
 const { hasBlocked, blockedUserIds } = require('../services/blockService');
 // Other people are named the way neighbors see them: by their Local Profile (a business by the business).
 const { loadChatPeople } = require('../services/chatPeople');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 
 // ─── Helpers ───────────────────────────────────────────────
 
@@ -248,7 +249,7 @@ async function searchRecipients(senderId, { query, homeId = null, peopleOnly = f
         // added_by_user_id, and an unqualified embed fails as ambiguous.
         .select('user_id, role, User!HomeOccupancy_user_id_fkey!inner(id, name, username, verified, profile_picture_url)')
         .eq('home_id', homeId)
-        .eq('is_active', true)
+        .eq('is_active', true).or(notEndedYet())
         .in('verification_status', MAIL_TRUSTED_VERIFICATION_STATUSES),
       supabaseAdmin
         .from('Home')
@@ -471,7 +472,7 @@ router.get('/home-context/:homeId', verifyToken, async (req, res) => {
       .from('HomeOccupancy')
       .select('user_id, role, User!HomeOccupancy_user_id_fkey!inner(id, name, username)')
       .eq('home_id', homeId)
-      .eq('is_active', true)
+      .eq('is_active', true).or(notEndedYet())
       .in('verification_status', MAIL_TRUSTED_VERIFICATION_STATUSES);
 
     // Members by the name they show their household (their Local Profile's); no name, or a failed read, reads
