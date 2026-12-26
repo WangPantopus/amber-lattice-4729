@@ -109,7 +109,7 @@ struct CompareBidsView: View {
 
     /// Once someone is hired there is nothing left to compare.
     private var bids: [GigCompareBid] {
-        model.hired == nil ? model.page?.bids ?? [] : []
+        model.hired == nil ? model.best.map { [$0] + model.others } ?? model.page?.bids ?? [] : []
     }
 
     /// People who suggested terms and have no bid yet.
@@ -297,6 +297,7 @@ struct CompareBidsView: View {
             if isBeside, let subject = page.subjectLine { DealOverline(text: subject) } else { DealHeading(text: page.title) }
             ForEach(bids) { bid in
                 let isPicked = page.recommendation?.bidId == bid.id
+                if let words = model.overOthers, bid.id == model.others.first?.id { DealOverline(text: words) }
                 Group {
                     if isPicked, !isBeside, model.paying == nil {
                         CompareBidPicked(bid: bid, why: page.recommendation?.line, review: review(bid)) { open(.bid(bid.id)) }
