@@ -681,14 +681,14 @@ internal fun postedLine(
     moved: Boolean,
 ): String =
     when {
-        toConnections -> "Posted to your connections. It's here in Close circle."
+        toConnections -> "Posted to your connections. It's here under Connections."
         moved -> "Posted for people near you. It's here in Around me."
         else -> "Posted. People near you can see it."
     }
 
 /** The same of a Moment, once the list had to change for it. */
 internal fun movedMomentLine(inCircle: Boolean): String =
-    "Your Moment is live. It's here in ${if (inCircle) "Close circle" else "Around me"}."
+    "Your Moment is live. It's here ${if (inCircle) "under Connections" else "in Around me"}."
 
 /** One Moment as a ring of its own, to play it in today's viewer without reading it again. */
 internal fun MomentDto.asRing(viewerId: String?): MomentRingDto =

@@ -209,10 +209,10 @@ object GuidanceCatalog {
                         GuidanceIcon.Activity,
                         "Pulse is where people near you post: questions, recommendations, events and more.",
                     ),
-                    GuidanceLine(GuidanceIcon.MapIcon, "“List” shows the posts. “Map” shows the same posts on a map."),
+                    GuidanceLine(GuidanceIcon.MapIcon, "The map shows where each post is. The list lies over it: pull it up to read."),
                     GuidanceLine(
                         GuidanceIcon.Users,
-                        "“Nearby” is everyone near you. “Connections” is only the people you are connected with.",
+                        "The name at the top left chooses whose posts you see: people you are connected with, around you, or everywhere.",
                     ),
                 ),
             button = GOT_IT,
@@ -449,7 +449,12 @@ object GuidanceCatalog {
                 "Ask a question about your home, or about how to do something in the app.",
             ),
             GuidancePointer(GuidanceIds.TIP_MESSAGES, GuidanceTarget.Messages, "Messages", "Your chats with people and groups open here."),
-            GuidancePointer(GuidanceIds.TIP_MENU, GuidanceTarget.Menu, "Menu", "Your homes, your profile, settings and help are here."),
+            GuidancePointer(
+                GuidanceIds.TIP_MENU,
+                GuidanceTarget.Menu,
+                "Menu",
+                "Your homes, your orders, your wallet, settings and help are here.",
+            ),
             GuidancePointer(
                 GuidanceIds.TIP_VERIFY,
                 GuidanceTarget.Verify,

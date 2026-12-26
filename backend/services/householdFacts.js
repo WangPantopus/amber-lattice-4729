@@ -125,6 +125,14 @@ const COLUMN_FACTS = Object.entries(CATALOG).filter(([, def]) => def.column).map
 // The columns Add Home filled from ATTOM's copy before a county answered from its record.
 const PREFILLED = ['bedrooms', 'bathrooms', 'living_sqft'];
 
+/** Which of the many boxes is wrong, and what fits there. */
+function refusedFact(key, def) {
+  const label = factOf(key)?.label || 'That';
+  const fits = def.input === 'year' ? 'Use a year between 1600 and 2100.'
+    : def.input === 'text' ? 'Use up to 80 letters.'
+      : `Use a ${def.input === 'decimal' ? 'number' : 'whole number'} from ${def.min ?? 0} to ${Number(def.max).toLocaleString('en-US')}.`;
+  return Object.assign(failure(), { message: `${label}: ${fits}`, fact: key });
+}
 const failure = (code = 'HOME_FACTS_INVALID', status = 400) => Object.assign(new Error('Check those details and try again.'), { code, statusCode: status });
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value);
 
@@ -624,7 +632,7 @@ function plan({ home, copy, seesRecord, asked, fields, actorId, floorPlan = null
     if (!['confirm', 'correct', 'check'].includes(action)) throw failure();
     if (action === 'confirm' && state.record === null) throw failure();
     const value = action === 'confirm' ? state.record : action === 'check' ? currentValue(state) : parseValue(def, request.value);
-    if (value === null) throw failure();
+    if (value === null) throw refusedFact(key, def);
     const agrees = sameValue(def, value, state.record);
     if (def.column) {
       const next = columnValue(def, value);

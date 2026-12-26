@@ -9,7 +9,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import AddressField from './AddressField';
 import Field from './Field';
-import { INTENT_OPTIONS } from './locationIntents';
+import { INTENT_OPTIONS, TYPE_INTENT, typeLabel } from './locationIntents';
 
 /** The location as the business's own read answers it, with the fields the public type leaves out. */
 export type OwnLocation = BusinessLocation & {
@@ -18,17 +18,12 @@ export type OwnLocation = BusinessLocation & {
   service_area?: { radius_miles?: number; center_lat?: number; center_lng?: number } | null;
 };
 
-const TYPE_INTENT: Record<string, LocationIntent> = {
-  storefront: 'CUSTOMER_FACING', office: 'OFFICE_NOT_PUBLIC', warehouse: 'WAREHOUSE',
-  home_based_private: 'HOME_BASED_PRIVATE', service_area_only: 'SERVICE_AREA_ONLY', mailing_only: 'MAILING_ONLY',
-};
 // A mailing address has its own place in the tab.
 const OFFERED = INTENT_OPTIONS.filter((option) => option.value !== 'MAILING_ONLY');
 
 /** "I work from home", "Customers visit this location"; null for a place whose use was never said. */
 export function locationUse(location: OwnLocation): string | null {
-  const intent = TYPE_INTENT[location.location_type || ''];
-  return INTENT_OPTIONS.find((option) => option.value === intent)?.label || null;
+  return typeLabel(location.location_type);
 }
 
 interface Form {
