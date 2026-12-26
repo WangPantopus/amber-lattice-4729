@@ -123,9 +123,7 @@ const isGuestOrderRead = (req) => req.method === 'POST' && pathOf(req) === '/api
 // Pulse's searches are POSTs for the same reason: the words typed never go in an address. They only read, one request a
 // pause in typing, and are capped on their own routes (routes/reinvented.js), so typing never spends a person's writes.
 const SEARCHES = new Set(['/api/reinvented/suggest', '/api/reinvented/map/ask', '/api/reinvented/atlas/search']);
-// A price check on a street day's invitation is the same: one a tap, capped on its own route (routes/crewDays.js).
-const CREW_DAY_QUOTE = /^\/api\/crew-days\/public\/[^/]+\/quote$/;
-const isSearch = (req) => req.method === 'POST' && (SEARCHES.has(pathOf(req)) || CREW_DAY_QUOTE.test(pathOf(req)));
+const isSearch = (req) => req.method === 'POST' && SEARCHES.has(pathOf(req));
 const ordinaryIpWriteLimiter = perIpWriteCap({ ...GLOBAL_WRITES, limit: 30, skip: (req) => isRead(req) || isGuestOrderRead(req) || isSearch(req) });
 const chatIpWriteLimiter = perIpWriteCap({ ...CHAT_WRITES, limit: 120 });
 const globalWriteLimiter = (req, res, next) => (chatTrafficKind(req)
