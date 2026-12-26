@@ -307,7 +307,7 @@ internal fun GigRailCard(
                                 .padding(horizontal = 6.dp, vertical = 1.dp),
                     ) {
                         Text(
-                            text = offerCount(card.priceStyle, card.bidCount),
+                            text = offerCount(card.priceStyle, card.bidCount, card.category.key),
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                             color = PantopusColors.warning,

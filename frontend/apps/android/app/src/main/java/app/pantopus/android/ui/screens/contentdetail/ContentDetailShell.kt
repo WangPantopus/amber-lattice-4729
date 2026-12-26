@@ -96,6 +96,8 @@ fun ContentDetailShell(
     onGlassAction: ((PantopusIcon) -> Unit)? = null,
     /** Glass chips drawn in their "on" state (a saved bookmark). */
     activeGlassActions: Set<PantopusIcon> = emptySet(),
+    /** Something this person should know first, over the title. */
+    notice: (@Composable () -> Unit)? = null,
     scrollFooter: @Composable () -> Unit = {},
 ) {
     Box(
@@ -128,6 +130,7 @@ fun ContentDetailShell(
                     topBarAccessory = topBarAccessory,
                     onGlassAction = onGlassAction,
                     activeGlassActions = activeGlassActions,
+                    notice = notice,
                     scrollFooter = scrollFooter,
                 )
         }
@@ -223,6 +226,7 @@ private fun LoadedFrame(
     topBarAccessory: (@Composable () -> Unit)?,
     onGlassAction: ((PantopusIcon) -> Unit)?,
     activeGlassActions: Set<PantopusIcon>,
+    notice: (@Composable () -> Unit)?,
     scrollFooter: @Composable () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
@@ -241,6 +245,7 @@ private fun LoadedFrame(
                     accessory = topBarAccessory,
                 )
             }
+            notice?.invoke()
             HeroBlock(content = content)
             if (content.statStrip.isNotEmpty()) {
                 StatStrip(content.statStrip)
@@ -968,6 +973,8 @@ private fun ModuleView(
             ) {
                 module.capsules.forEach { PillView(it) }
             }
+        is ContentDetailModule.Included ->
+            SectionCard(title = module.title, icon = module.icon) { IncludedRows(module.rows) }
         is ContentDetailModule.DetailsGrid ->
             SectionCard(title = module.title, icon = module.icon) {
                 DetailsGrid(module.rows)
@@ -1674,7 +1681,8 @@ private fun StickyDock(
         modifier =
             modifier
                 .fillMaxWidth()
-                .background(PantopusColors.appSurface.copy(alpha = 0.97f))
+                // With words of its own in it, what lies behind doesn't show through.
+                .background(PantopusColors.appSurface.copy(alpha = if (dock.note == null) 0.97f else 1f))
                 .testTag("contentDetailDock"),
     ) {
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder))
@@ -1754,6 +1762,16 @@ private fun StickyDock(
             }
         }
         dock.quiet?.let { quiet -> QuietDockButton(quiet, onQuiet) }
+        dock.note?.let {
+            Text(
+                text = it,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = PantopusColors.appTextSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(start = Spacing.s5, end = Spacing.s5, bottom = Spacing.s3),
+            )
+        }
     }
 }
 

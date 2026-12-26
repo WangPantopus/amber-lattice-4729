@@ -276,7 +276,12 @@ struct MagicDescribeStep: View {
     var body: some View {
         ComposeIdentityChip(viewModel: viewModel)
         HeadlineBlock("What do you need done?")
-        SubcopyBlock("Describe it in your own words. Pantopus figures out the category, fills in the details, and posts it.")
+        SubcopyBlock(
+            viewModel.usesScope
+                ? "Describe it in your own words. Pantopus figures out the category and fills in the details. "
+                + "You review it before it\u{2019}s posted."
+                : "Describe it in your own words. Pantopus figures out the category, fills in the details, and posts it."
+        )
         MagicDescribeCard(
             viewModel: viewModel,
             isFocused: $isDescribeFocused
