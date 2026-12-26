@@ -100,6 +100,8 @@ struct HandoverView: View {
                     HandoverActions(model: model, offer: offer, now: now, places: places)
                         .placeColumn(.trailing, order: 1)
                 }
+            } else if let offer = model.offer, offer.status == "accepted", let kept = offer.reservation {
+                HandoverKept(model: model, offer: offer, kept: kept, places: places)
             } else {
                 HandoverIsOver(model: model, onLookAgain: places.onLookAgain)
             }
@@ -212,17 +214,10 @@ private struct HandoverIsOver: View {
     let model: HandoverModel
     let onLookAgain: @MainActor () -> Void
 
-    /// Kept for its buyer, without a card.
-    private var kept: ItemReservation? {
-        model.offer?.status == "accepted" ? model.offer?.reservation : nil
-    }
-
     private var words: (title: String, line: String?) {
         guard let offer = model.offer else {
             return ("There\u{2019}s nothing to hand over here.", "It may be someone else\u{2019}s, or it\u{2019}s gone.")
         }
-        // In the server's words: "Not paid yet. Don't set off before this page says Card held."
-        if let kept, let title = kept.pay?.line ?? kept.title { return (title, kept.pay == nil ? kept.line : kept.beforeHold) }
         // The switch may have gone off under it; the hold hasn't.
         if offer.status == "accepted", offer.checkout?.state == "authorized" || offer.badge?.key == "held" {
             return model.isSeller
@@ -253,13 +248,6 @@ private struct HandoverIsOver: View {
                 badge: model.offer?.badge,
                 identifier: "handover.none"
             )
-            if let pay = kept?.pay { HandoverHold(model: model, pay: pay) }
-            if !model.isSeller, let release = kept?.cancel {
-                DealQuietButton(
-                    act: DealAct(title: release.label, isDestructive: true, identifier: "handover.release") { model.asksToRelease() },
-                    rests: model.rests
-                )
-            }
             DealQuietButton(act: DealAct(title: "See the listing", identifier: "handover.listing", run: onLookAgain))
         }
         .padding(.top, Spacing.s4)

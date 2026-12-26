@@ -51,7 +51,9 @@ final class HandoverModel {
     let listingId: String
     /// Nil: whichever is under way. Once one was found the page stays with it, wherever it stands.
     private var offerId: String?
-    private(set) var title: String?
+    /// What changes hands, for its name and its photo.
+    private(set) var listing: ListingDTO?
+    @ObservationIgnored private let named: String?
     private(set) var stage = Stage.reading
     private(set) var offer: ListingOfferDTO?
     private(set) var busy: Step?
@@ -73,13 +75,17 @@ final class HandoverModel {
     init(listingId: String, offerId: String?, title: String? = nil, api: APIClient = .shared) {
         self.listingId = listingId
         self.offerId = offerId
-        self.title = title
+        named = title
         self.api = api
         // At a door without a connection the page may never load, and the code is on this phone.
         code = KeptHandoverCodes.code(listingId: listingId, offerId: offerId)
     }
 
     // MARK: What is there
+
+    var title: String? {
+        listing?.title ?? named
+    }
 
     var now: HandoverNow? {
         offer?.reservation?.now
@@ -162,8 +168,8 @@ final class HandoverModel {
             // What was there stays; its buttons ask the server anyway.
             if offer == nil { stage = .unread(DealWords.reading(error)) }
         }
-        if title == nil, let detail: ListingDetailResponse = try? await api.request(ListingsEndpoints.detail(id: listingId)) {
-            title = detail.listing.title
+        if listing == nil, let detail: ListingDetailResponse = try? await api.request(ListingsEndpoints.detail(id: listingId)) {
+            listing = detail.listing
         }
     }
 

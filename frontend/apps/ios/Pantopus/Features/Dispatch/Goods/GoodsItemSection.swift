@@ -245,8 +245,8 @@ struct GoodsItemSection: View {
             .accessibilityIdentifier("goods.offer.send")
             DispatchNote(
                 text: dispatch.routeMode == "item_sale" || dispatch.routeMode == "item_rent"
-                    ? "The owner never sees your name until they pick you. Your card is held only after they say yes."
-                    : "The owner never sees your name until they pick you.",
+                    ? "The owner never sees your name until a pickup is booked. Your card is held only after they say yes."
+                    : "The owner never sees your name until a pickup is booked.",
                 icon: .lock
             )
         }
