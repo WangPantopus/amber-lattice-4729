@@ -95,7 +95,7 @@ async function allowedFor(rows) {
   if (!ids.length) return out;
   const [watches_, sent] = await Promise.all([
     supabaseAdmin.from('AgentWatch').select('expires_at, rule:permission->>rule_id, card:permission->card').in('user_id', [...new Set(rows.map((row) => row.user_id))]).eq('status', 'active').not('permission', 'is', null),
-    supabaseAdmin.from('ListingOffer').select('id, sent_by_rule, status, amount').in('sent_by_rule', ids).in('status', ['pending', 'countered', 'accepted']).is('ending', null),
+    supabaseAdmin.from('ListingOffer').select('id, sent_by_rule, status, amount, listing:listing_id(title)').in('sent_by_rule', ids).in('status', ['pending', 'countered', 'accepted']).is('ending', null),
   ]);
   if (watches_.error || sent.error) throw new Error(`Permissions of searches read failed: ${(watches_.error || sent.error).message}`);
   const yes = (sent.data || []).filter((offer) => offer.status === 'accepted').map((offer) => offer.id);
@@ -106,6 +106,19 @@ async function allowedFor(rows) {
     out.set(id, { allowed: Boolean(watch), offer, goes: Boolean(offer && (offer.status !== 'accepted' || (watch?.card && !held.has(offer.id)))) });
   }
   return out;
+}
+/** What a tap does to what Pantopus sent for them, read before it: their own stop cancels a yes that no card is held for, and a pause never does (17-founder-review.md, 83B). */
+function endWords({ allowed, offer, goes }) {
+  const price = offer && words.dollars(Math.round(Number(offer.amount) * 100));
+  const title = offer && `“${clip(offer.listing?.title || 'it', 60)}”`;
+  const yes = offer?.status === 'accepted';
+  return {
+    stop: !offer ? 'Pantopus stops this search. Offers you made stay.' : !yes ? `Pantopus stops this search and takes back the ${price} offer it sent for you. Offers you made yourself stay.`
+      : goes ? `Pantopus stops this search and cancels ${title}: its seller has said yes, and nothing is held on your card for it yet.` : `Pantopus stops this search. ${title}, which it agreed on for you, stays reserved. Open it to release it yourself.`,
+    pause: !allowed && !offer ? null : { title: 'Pause this search?', yes: 'Pause', no: 'Keep looking',
+      body: !offer ? 'I stop looking, and what you allowed ends. Allow it anew when you go on.' : !yes ? `I stop looking, and take back the ${price} offer I sent for you. Offers you made yourself stay.`
+        : goes ? `I stop looking, and don’t hold your card by myself any more. ${title} stays reserved for you: reserve it yourself, or release it.` : `I stop looking. ${title} stays reserved for you. Open it to release it yourself.` },
+  };
 }
 const ALLOWED_SENTENCE = 'Pantopus looks for it and negotiates for you, inside your total. It may agree on one by itself, as you allowed. You’re charged only when you confirm that you have it.';
 
@@ -161,7 +174,8 @@ function view(row, read, { now: at, paused }) {
   const waiting = buyer ? [] : read.offersOf(thingId(config), 'pending');
   const held = buyer ? Boolean(config.agreed || read.took.has(row.id)) : read.offersOf(thingId(config), 'accepted').length > 0;
   const { open, settled, sent, name } = read.talking(row);
-  const { allowed, offer: mine, goes } = read.may(row);
+  const { allowed, offer: mine } = read.may(row);
+  const ends = buyer ? endWords(read.may(row)) : null;
   const auto = !buyer && config.auto ? ` I say yes to ${words.dollars(config.auto.from_cents)} or more, once.` : buyer ? (allowed ? ' I may agree on one, as you allowed.' : ' You approve purchases.') : ' You accept.';
   const with_ = (n) => `Discussing terms with ${words.numberWord(n).toLowerCase()} ${buyer ? words.plural(n, 'seller') : words.plural(n, 'buyer')}. Ends ${words.shortWhen(until, now)}.${auto}`;
   // What waits for this person's decision: settled terms that are theirs to send or to accept, one they said yes to and haven't paid, or an offer that fits.
@@ -189,9 +203,9 @@ function view(row, read, { now: at, paused }) {
   ] : [
     control('deal_open', buyer ? 'See what fits' : 'See the offers', { link: buyer ? dealLink(row) : thingLink(config) }),
     ...(settled ? [control('deal_talk', 'See the settled terms', { link: `pantopus://listings/${settled.subject_id}/talks/${settled.id}`, on_row: true })] : open ? [control('deal_talk', 'See the discussions', { link: buyer ? dealLink(row) : thingLink(config) })] : []),
-    ...(row.enabled ? [control('deal_pause', `Pause this ${noun}`, { style: 'filled', id: row.id })] : withAll ? [] : [control('deal_resume', 'Review and start again', { style: 'filled', id: row.id, on_row: true })]),
+    ...(row.enabled ? [control('deal_pause', `Pause this ${noun}`, { style: 'filled', id: row.id, confirm: ends?.pause || null })] : withAll ? [] : [control('deal_resume', 'Review and start again', { style: 'filled', id: row.id, on_row: true })]),
     control('deal_edit', buyer ? 'Change search' : 'Change instructions', { id: row.id }),
-    control('deal_end', buyer ? 'Stop looking' : 'Stop comparing', { style: 'destructive', id: row.id, confirm: { title: buyer ? 'Stop looking?' : 'Stop comparing?', body: buyer ? (goes ? `Pantopus stops this search and takes back the ${words.dollars(Math.round(Number(mine.amount) * 100))} offer it sent for you. Offers you made yourself stay.` : mine ? 'Pantopus stops this search. What it agreed on for you stays reserved.' : 'Pantopus stops this search. Offers you made stay.') : config.private_id ? 'The offers stay. You can still compare them yourself.' : 'The offers stay on your listing. You can still compare them yourself.', yes: 'Stop', no: 'Keep it' } }),
+    control('deal_end', buyer ? 'Stop looking' : 'Stop comparing', { style: 'destructive', id: row.id, confirm: { title: buyer ? 'Stop looking?' : 'Stop comparing?', body: buyer ? ends.stop : config.private_id ? 'The offers stay. You can still compare them yourself.' : 'The offers stay on your listing. You can still compare them yourself.', yes: 'Stop', no: 'Keep it' } }),
   ];
   return {
     id: `deal:${row.id}`, kind: buyer ? 'deal_buy' : 'deal_sell', title, line, state, badge: decides, next_at: state === 'on' ? until.toUTC().toISO() : null,
@@ -264,7 +278,8 @@ async function page(user, row, { at, history, all = false }) {
   const byMe = read.may(row).offer?.status === 'accepted';
   const accepted = !buyer && read.offersOf(thingId(config), 'accepted').length > 0;
   // What they let Pantopus agree to by itself, for the people of that switch alone (deals/spend).
-  const permission = buyer && live && !settled?.bought && !agreedOn ? await require('../spend/permission').forPage(user, row) : null;
+  // Also after the seller's yes, as long as nothing is held for it: until then they can take it back.
+  const permission = buyer && live && !settled?.bought && (!agreedOn || read.may(row).allowed) ? await require('../spend/permission').forPage(user, row) : null;
   if (permission?.take_back && rest.proposal?.kind === 'match') rest.proposal.note = 'This is the seller’s own price. I only send an offer by myself at your first offer or less, or on terms that a seller and I have settled.';
   // The asking price is the listing's, as it is now. The rest is what the seller confirmed.
   if (said && listing && !config.private_id) said.summary = said.summary.map((item) => (item.label === 'Asking price' ? { label: item.label, value: listing.price ? words.dollars(Math.round(Number(listing.price) * 100)) : 'Not said', ...(sum && listing.price ? { note: sum(Math.round(Number(listing.price) * 100)).line } : {}) } : item));

@@ -125,7 +125,8 @@ function forBuyer(home, given, now, { negotiation = false, saved = null, live = 
     // What they let Pantopus remember (services/deals/learn), for this search only as far as it is read here.
     ...(live ? use().way({ kind, handoff: given.handoff }, given, live) : {}),
   };
-  return { terms, problems, title: buyerTitle(terms), ends: until, local, levels: levels.list('buyer', { ...terms, handle: given.handle }, { negotiate: negotiation ? null : OFF_LINE, handle: holding ? null : OFF_LINE,
+  // Without its switch there is no trace of the third one, also when an app that was open sends it: the problem at `level` is all.
+  return { terms, problems, title: buyerTitle(terms), ends: until, local, levels: levels.list('buyer', { ...terms, handle: handles }, { negotiate: negotiation ? null : OFF_LINE, handle: holding ? null : OFF_LINE,
     also: level === 'negotiate' && target ? `I also negotiate, starting at ${words.dollars(target)}.` : null, then: HOLD_NEXT }), ...buyerWords(terms, local) };
 }
 

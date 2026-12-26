@@ -451,6 +451,8 @@ async function end(user, id) {
   const row = await store.find(user.id, id);
   if (!row) throw notFound();
   if (store.isOver(row)) return { rule: ruleView(row) };
+  // Their own ending, so that a yes that nothing is held for goes as well. Whatever else ends or pauses a search leaves that to them.
+  if (isItem(row.config.role)) await require('./spend/permission').endFor(row);
   const saved = await store.finish(row, 'ended');
   if (!saved) throw changed();
   return { rule: ruleView(saved) };
@@ -470,13 +472,14 @@ async function remove(row) {
 
 /** What it did, newest first: [{ at, day, line }]. For a buyer also what sellers answered them meanwhile: read from the question itself, not written twice. */
 async function historyOf(row, now) {
-  const [{ data, error }, answered] = await Promise.all([
+  const [{ data, error }, answered, back] = await Promise.all([
     supabaseAdmin.from('AgentRequest').select('id, summary, closed_at').eq('rule_id', row.id).eq('user_id', row.user_id).neq('kind', require('./progress').CHECKED).order('closed_at', { ascending: false }).limit(RUNS_SHOWN),
     row.config.role === 'buyer' ? require('./items/questions').answeredSince(row.user_id, row.config.kind, row.created_at).catch((err) => { logger.warn('deals.answers_unread', { ruleId: row.id, error: err.message }); return []; }) : [],
+    row.config.role === 'buyer' ? require('./spend/reserve').takenBack(row).catch((err) => { logger.warn('deals.taken_back_unread', { ruleId: row.id, error: err.message }); return []; }) : [],
   ]);
   if (error) throw new Error(`Deal history read failed: ${error.message}`);
   const { pastDay } = require('../ai/plainTimes');
-  return [...(data || []).map((run) => ({ at: new Date(run.closed_at).toISOString(), line: run.summary })), ...answered]
+  return [...(data || []).map((run) => ({ at: new Date(run.closed_at).toISOString(), line: run.summary })), ...answered, ...back]
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, RUNS_SHOWN).map((one) => ({ at: one.at, day: pastDay(words.at(one.at, now.zoneName), now), line: one.line }));
 }
 

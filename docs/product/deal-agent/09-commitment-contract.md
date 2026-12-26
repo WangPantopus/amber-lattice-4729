@@ -9,9 +9,11 @@
 - **December 26, 2026, section 10 from building it on the three apps.** Nothing was renamed.
   - **The receipt has a way to it.** The buyer's own offer in `GET /api/listings/{id}/offers` has `receipt: { label, method, path, month: { text, line } }`, or `null` for a card they held themself. It stands on the offer, not in `reservation`, and stays after canceling and paying. The seller's answer doesn't have the field, and neither has anybody's while items are switched off. Draw nothing where it is missing (10.5).
   - **`verified_by: "biometric"`** is new, for a phone that doesn't say whether it was a face or a finger (10.3).
-  - **An ended permission takes its offer back, in the same step** (10.1). So stopping, pausing or changing the search says that before the tap: draw `confirm.body` of the control, and `permission.line`.
+  - **An ended permission takes its offer back, in the same step** (10.1). A pause never cancels what a seller has said yes to; stopping and "Take this back" do, while no card is held for it. Each tap says so before: draw `confirm` of the control, also of **`deal_pause`, which has one now** while something is allowed or waits (else `null`), and `permission.line`.
+  - **"Take this back" stays after the seller's yes,** as long as no card is held: `permission` is on the page then too, beside `status_line` "AGREED FOR YOU".
+  - "What happened" has "Took back the $230 offer".
   - **Problems at their fields.** A buyer's `level: "handle"` without a first offer, a kind or a limit has ordinary problems in the preview, at `target_cents`, `kind` and `limit_cents`.
-  - **The words of the permission are version 2**, in paragraphs with an empty line between them. Send the `text_version` that the sheet gave you. Version 1 is refused (`TEXT_CHANGED`).
+  - **The words of the permission are version 3**, in paragraphs with an empty line between them. Send the `text_version` that the sheet gave you. Older ones are refused (`TEXT_CHANGED`).
   - `given.text` in `GET …/hold-permission`: what they allowed, to be read again.
   - **Who did it.** While an offer waits that Pantopus sent, `line` is "I sent an offer of $230, as you allowed. …", `matches_note` "I sent an offer for you. …" and `none` is `null`. After the yes `status_line` is "AGREED FOR YOU". `sentence` no longer says "You approve before anything is bought" while a permission stands.
   - `now.line` of the seller says until when the buyer can cancel freely, also for a card held by hand.
@@ -291,8 +293,9 @@ The rules are in [13](./13-spending-rules.md); this is what the apps read and se
 ```
 
 - `state`: `none` (nothing is allowed: `title` "Reserve one match for me" opens the sheets, `take_back` is null), `reserve` (it may agree on one, and asks before any hold) or `hold`.
-- It is gone once one is agreed on, and when the search is paused, changed or over: each of these ends the permission for good.
-- **What it sent goes with it, in the same step:** an offer that waits is withdrawn, and one that the seller has said yes to is canceled while no card is held for it. That is so for a stop, a pause, "Pause all", a change, "Take this back" and a permission that ran out (then only an offer that waits). An offer that they made by hand stays, and so does one whose card is held. The seller reads "Withdrawn", or "Canceled: …", and never why. A seller's yes that comes a moment too late answers `409 OFFER_OVER`, "This offer isn’t open any more."
+- It is gone once a card is held or the buyer was asked, and when the search is paused, changed or over: each of these ends the permission for good.
+- **What it sent and nobody has said yes to goes with it, in the same step:** withdrawn. That is so for a stop, a pause, "Pause all", a change, "Take this back", a switch that goes off and a permission that ran out. An offer that they made by hand stays, and so does one whose card is held. The seller reads "Withdrawn", and never why.
+- **A yes that no card is held for yet:** only the buyer's own ending cancels it: "Take this back", "Stop looking" and deleting the search. The seller reads "Canceled: …". After a pause, a change and whatever Pantopus ends, the yes stands (drawing 83B), nothing is held by itself, and the buyer is asked once: "Maya said yes: Standing desk" · "Your search is paused, or has changed. So $230 isn’t held on your card. Maya keeps it for you until Tuesday at 6 PM: reserve it yourself, or release it if you don’t want it." On its page `reservation.pay` and `reservation.cancel` are the two buttons. A seller's yes that comes a moment too late answers `409 OFFER_OVER`, "This offer isn’t open any more."
 - `promise` then reads "I agree only to what you allowed."
 
 ### 10.2 The two sheets
@@ -301,7 +304,7 @@ The rules are in [13](./13-spending-rules.md); this is what the apps read and se
 
 | Field | What it is |
 |---|---|
-| `blocked` | `{ code, line }` when this search can't have one, else null: `NOT_NEGOTIATING`, `KIND_MISSING`, `LIMIT_MISSING`, `AGREED`, `SEARCH_PAUSED`, `SEARCH_OVER`. Show the line instead of the buttons |
+| `blocked` | `{ code, line }` when this search can't have one, else null: `NOT_NEGOTIATING`, `KIND_MISSING`, `LIMIT_MISSING`, `REPEATS` (a search that a repeating one started), `AGREED`, `SEARCH_PAUSED`, `SEARCH_OVER`. Show the line instead of the buttons |
 | `chosen` | Always `ask`. **Nothing is chosen for them, each time it opens** |
 | `reserve` | 07A: `title`, `rows` of `{ label, value }`, `option` and `note` of `{ title, line }`, `footer`, `next` and `ask` for the two buttons |
 | `hold.cards` | `{ id, label, can, why, line }`. One with `can: false` is shown, can't be chosen, and says `why`. `line` belongs under the chosen card: from when it can reserve |
@@ -320,7 +323,7 @@ The rules are in [13](./13-spending-rules.md); this is what the apps read and se
 
 ```json
 { "revision": 3, "reserve": true, "verified_by": "face", "text_key": "…",
-  "hold": { "card_id": "…", "per_purchase_cents": 25000, "month_cents": 50000, "text_version": 2,
+  "hold": { "card_id": "…", "per_purchase_cents": 25000, "month_cents": 50000, "text_version": 3,
             "hours": { "week": { "from": "09:00", "to": "19:00" }, "weekend": { "from": "10:00", "to": "20:00" } } } }
 ```
 
@@ -337,7 +340,7 @@ The rules are in [13](./13-spending-rules.md); this is what the apps read and se
 3. The card is held, usually within seconds. Both hear it. From there on everything is as for a card held by hand: section 5.1, with the same buttons and the same thirty minutes. What is different: `reservation.now.cancel.late_line` is set for whoever cancels late. Show it before the tap.
 4. Outside the hours: "I can reserve it from 9 AM, in your hours. Nothing is held yet. You can also reserve it yourself."
 5. An offer that the buyer made or changed by hand never leads to an automatic hold, also when the search would have sent the same one: they reserve it themselves, as always.
-6. Anything else that isn't certain ends the permission and asks: "Your card was declined. I didn’t reserve it for $230 by myself, and nothing is held on your card. Reserve it yourself if you want it." The offer stands, and paying by hand is as always.
+6. Anything else that isn't certain ends the permission and asks, once: "Your card was declined. So $230 isn’t held on your card. Maya keeps it for you until Tuesday at 6 PM: reserve it yourself, or release it if you don’t want it." The offer stands, and paying by hand is as always. Nothing is said while they pay it by hand, or have.
 7. When the bank hasn't answered after ten minutes: "I’ve asked your bank to hold $230, and it hasn’t answered yet. You haven’t been charged. I’ll tell you as soon as I know."
 
 While the bank is being asked, `POST /api/payments/intent` for the same item answers `409`: "Your card is being held for this right now. Look again in a moment."

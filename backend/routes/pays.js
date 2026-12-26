@@ -369,7 +369,7 @@ async function assertNotBeingHeld(offerId) {
 async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
   const { data: offer, error: offerError } = await supabaseAdmin
     .from('ListingOffer')
-    .select('id, listing_id, buyer_id, seller_id, amount, status, terms, facts_version, sent_by_rule')
+    .select('id, listing_id, buyer_id, seller_id, amount, status, terms, facts_version')
     .eq('id', offerId)
     .single();
 
@@ -409,7 +409,7 @@ async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
     throw Object.assign(paymentRouteError(409, 'The seller corrected something about this item. Look at it before you pay.'), { offerCode: 'OFFER_OUTDATED' });
   }
 
-  if (offer.sent_by_rule) await assertNotBeingHeld(offer.id);
+  await assertNotBeingHeld(offer.id);
 
   const amount = dollarsToCents(offer.amount);
   assertPayableAmount(amount);

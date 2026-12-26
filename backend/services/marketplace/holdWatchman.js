@@ -173,10 +173,16 @@ async function judge(payment, { limits, automatic, now }) {
   return { attempt, watch, offer, faults: faultsOf({ payment, attempt, watch, offer, limits, all, automatic, pausedAt: prefs?.autopilot_paused_at, mandate, blocks, lates: lateOf('buyer', payment.payer_id), sellerLates: lateOf('seller', payment.payee_id), now }) };
 }
 
-/** Lets one go that is only held, by asking Stripe itself. Our record follows from Stripe's answer. */
+/** Lets one go that is only held, by asking Stripe itself. Our record follows from Stripe's answer; one that was lost is asked for once more, as it may have been done. */
 async function release(payment) {
   let intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
-  if (intent.status === 'requires_capture') intent = await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `hold-watchman:${intent.id}` });
+  if (intent.status === 'requires_capture') {
+    intent = await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `hold-watchman:${intent.id}` }).catch(async (err) => {
+      const now = await stripe.paymentIntents.retrieve(intent.id).catch(() => null);
+      if (now?.status !== 'canceled') throw err;
+      return now;
+    });
+  }
   if (intent.status !== 'canceled') throw new Error(`Stripe says ${intent.status}`);
   const { error } = await supabaseAdmin.from('Payment').update({ payment_status: 'canceled', updated_at: new Date().toISOString() }).eq('id', payment.id).eq('payment_status', 'authorized');
   if (error) throw new Error(`Payment not written: ${error.message}`);
@@ -184,12 +190,12 @@ async function release(payment) {
 
 const tell = (userId, offer, { key, title, body }) => notificationService.createNotification({ userId, type: 'listing_offer_confirm', icon: '⚠️', idempotencyKey: key, title, body, link: `/listing/${offer.listing_id}`, metadata: { listingId: offer.listing_id, offerId: offer.id } });
 
-/** The founder's email about a stop. Until it has gone out it is sent again, every hour. */
+/** The founder's email about a stop. Until it has gone out it is sent again, every hour. `payment`: null for the stop itself. */
 async function tellFounder(payment, offerId, why) {
-  if (payment.metadata?.hold_stop_told_at) return;
+  if (payment?.metadata?.hold_stop_told_at) return;
   try {
     if (!(await require('../adminAlerts').notifyHoldsStopped({ offerId, why }))) return;
-    const { error } = await supabaseAdmin.rpc('note_hold_stop_told', { p_payment_id: payment.id });
+    const { error } = await supabaseAdmin.rpc('note_hold_stop_told', { p_payment_id: payment?.id || null });
     if (error) throw new Error(error.message);
   } catch (err) { logger.error('Nobody was told that automatic holds stopped', { error: err.message }); }
 }
@@ -201,7 +207,8 @@ async function stop(payment, { offer, faults }) {
   if (error) throw new Error(`Holds were not stopped: ${error.message}`);
   logger.error('marketplace.automatic_hold_not_allowed', { paymentId: payment.id, faults });
   await tellFounder(payment, done.offer_id, why);
-  const goes = !done.person && payment.payment_status === 'authorized';
+  // Decided under the sale's own lock, at this moment: the buyer's yes in the same second is either before it, or waits (stop_for_item_hold).
+  const goes = done.go;
   const gone = ['canceled', 'failed', 'refunded_full'].includes(payment.payment_status);
   let failure = null;
   if (goes) await release(payment).catch((err) => { failure = err; });
@@ -225,13 +232,12 @@ async function check(payment, shared) {
   if (!payment.metadata.hold_stopped_at) return seen.faults.length ? stop(payment, seen) : 'fine';
   await tellFounder(payment, payment.metadata.offer_id, did(seen.attempt, 'stopped')?.why || 'It was stopped before');
   // Letting it go didn't work then. Once the handover has begun it is a person's.
-  const begins = ms(seen.offer?.terms?.window?.start) - 30 * MINUTE;
   if (payment.payment_status === 'authorized' && !seen.offer?.ending) {
-    if (begins > shared.now) await release(payment);
-    else {
-      const { error } = await supabaseAdmin.rpc('stop_for_item_hold', { p_attempt_id: seen.attempt?.id || null, p_payment_id: payment.id, p_why: null });
-      if (error) throw new Error(`Nobody was asked to look: ${error.message}`);
-    }
+    // Gone at Stripe since, and our record doesn't know it: then nobody has to decide anything about it.
+    if ((await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id)).status === 'canceled') { await release(payment); return 'known'; }
+    const { data: done, error } = await supabaseAdmin.rpc('stop_for_item_hold', { p_attempt_id: seen.attempt?.id || null, p_payment_id: payment.id, p_why: null });
+    if (error) throw new Error(`Nobody was asked to look: ${error.message}`);
+    if (done.go) await release(payment);
   }
   return 'known';
 }
@@ -281,10 +287,21 @@ async function unrecorded({ limits, automatic, now }) {
   return some.filter((intent) => !writing.has(intent.metadata.agent_attempt_id));
 }
 
+/** Its buyer may see that hold at their bank, and had heard of nothing. */
+async function tellUnrecorded(intent, failure) {
+  const { payer_id: payer, offer_id: offerId, listing_id: listingId } = intent.metadata;
+  if (!payer || !listingId) return;
+  const [{ title = 'your item' } = {}] = await rows(supabaseAdmin.from('Listing').select('title').eq('id', listingId), 'Listing');
+  await tell(payer, { id: offerId, listing_id: listingId }, { key: `hold-watchman:${intent.id}:buyer`, title: `Our mistake: ${title}`,
+    body: `I held $${(intent.amount / 100).toFixed(2).replace('.00', '')} on your card and lost track of it. ${failure ? 'I’m letting it go now' : 'It’s let go'}, and you aren’t charged. I’ve stopped buying by myself.` });
+}
+
 /** Once an hour: every automatic hold of the last weeks, whoever wrote it. */
 async function watch(now = Date.now()) {
   const shared = await sharedNow(now);
   const done = { looked: 0, stopped: 0 };
+  // An email about a stop that nobody got: also when there is no payment that it stands on.
+  if (shared.limits.stopped_at && !shared.limits.told_at) await tellFounder(null, null, shared.limits.stopped_why || 'It was stopped');
   for (let after = null; ;) {
     let query = supabaseAdmin.from('Payment').select(PAYMENT).not('metadata->>agent_attempt_id', 'is', null).gte('created_at', new Date(now - LOOK_BACK).toISOString()).order('id').limit(200);
     if (after) query = query.gt('id', after);
@@ -301,8 +318,10 @@ async function watch(now = Date.now()) {
       const { error } = await supabaseAdmin.rpc('stop_for_item_hold', { p_attempt_id: intent.metadata.agent_attempt_id, p_payment_id: null, p_why: 'NOT_RECORDED' });
       if (error) throw new Error(`Holds were not stopped: ${error.message}`);
       done.stopped += 1;
-      await require('../adminAlerts').notifyHoldsStopped({ offerId: intent.metadata.offer_id, why: FAULTS.NOT_RECORDED }).catch((err) => logger.error('Nobody was told that automatic holds stopped', { error: err.message }));
-      await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `hold-watchman:${intent.id}` });
+      const failure = await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `hold-watchman:${intent.id}` }).then(() => null, (err) => err);
+      await tellFounder(null, intent.metadata.offer_id, FAULTS.NOT_RECORDED);
+      await tellUnrecorded(intent, failure);
+      if (failure) throw failure;
     } catch (err) { logger.error('marketplace.unknown_hold_not_let_go', { error: err.message }); }
   }
   if (done.looked) logger.info('marketplace.automatic_holds_checked', done);

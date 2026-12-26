@@ -49,7 +49,7 @@ const completeSchema = Joi.object({
 function shownOffer(offer, userId) {
   if (!offer) return offer;
   // How it ended, and what was tried at the door, is said in words (`reservation.now`): who was late, or that somebody blocked somebody, is in here.
-  const { final_fee_cents: fee, ending: _ending, ending_at: _at, ending_note: _note, handover: _handover, sent_by_rule: _rule, sent_by_revision: _revision, ...shown } = offer;
+  const { final_fee_cents: fee, ending: _ending, ending_at: _at, ending_note: _note, handover: _handover, sent_by_rule: _rule, sent_by_revision: _revision, rule_told: _told, ...shown } = offer;
   // Who ended an accepted one isn't told by its status or its time either: a block reads as a cancellation by the other side.
   const over = ['letting_go', 'let_go', 'closed'].includes(offer.ending) && offer.status !== 'completed';
   if (over && offer.ending_note?.by === 'block') shown.status = offer.seller_id === userId ? 'withdrawn' : 'declined';
@@ -165,10 +165,12 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
     }));
     await hydrateListingCreatorIdentities(people.flatMap(({ buyer, seller }) => [buyer, seller]));
 
+    // What Pantopus held by itself is read beside the offers: unread, the list says less, and is there all the same.
+    const unread = (instead) => (err) => { logger.warn('Automatic holds of offers unread', { listingId, error: err.message }); return instead; };
     // What each one says, in words for its reader (07-items-contract.md, section 5).
     const views = offers?.length && await itemsOn(req.user) ? await dealItems.viewsOf(listing, offers, { reader: isSeller ? 'seller' : 'buyer' }) : null;
-    const reserving = views && (await itemReserveOn(req.user) || (await require('../services/deals/spend/hold').heldAmong(offers.map((offer) => offer.id))).size > 0);
-    const receipts = views && !isSeller ? await require('../services/deals/spend/permission').receiptsFor(userId, offers.map((offer) => offer.id)) : null;
+    const reserving = views && (await itemReserveOn(req.user) || (await require('../services/deals/spend/hold').heldAmong(offers.map((offer) => offer.id)).catch(unread(new Set()))).size > 0);
+    const receipts = views && !isSeller ? await require('../services/deals/spend/permission').receiptsFor(userId, offers.map((offer) => offer.id)).catch(unread(null)) : null;
     const enriched = await Promise.all(
       (offers || []).map(async (offer, i) => {
         const checkout = !isSeller ? await listingOfferService.buyerCheckoutSummary({ offer, listing, buyerId: userId }) : undefined;

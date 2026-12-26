@@ -826,8 +826,6 @@ async function afterYes(offer, done) {
     require('../deals/household').heardYes(offer.buyer_id);
     return;
   }
-  // They ended the permission in the same moment, and the offer went with it.
-  if (holds && await holds.isTakenBack(done.offer).catch(() => false)) return;
   const buyerName = byBuyer ? await getUserName(offer.buyer_id) : null;
   // To the buyer, whose move it is now, also how long it is theirs.
   const held = byBuyer || !done.offer.accepted_until ? '' : await nextStep(done.offer);
@@ -849,6 +847,9 @@ async function afterYes(offer, done) {
 /** The buyer's notice of a yes that was written just before the server stopped. Nothing when they have it, or when the offer isn't accepted any more. */
 async function tellAcceptedIfUntold(offer, title) {
   if (offer.status !== 'accepted') return;
+  // Paid already, or being paid: they know of it, whatever that notice was called (deals/spend/hold.js).
+  if (offer.sent_by_rule && await require('../deals/spend/hold').isBegun(offer)) return;
+  if ((await checkoutPayments(offer)).some((payment) => ![PAYMENT_STATES.CANCELED, 'failed'].includes(payment.payment_status))) return;
   const { data, error } = await supabaseAdmin.from('Notification').select('id').eq('user_id', offer.buyer_id).eq('type', 'listing_offer_accepted').eq('metadata->>offerId', offer.id).limit(1);
   if (error) throw new Error(`Notices read failed: ${error.message}`);
   if (data.length) return;
@@ -1919,7 +1920,7 @@ module.exports = {
   withdrawOffer,
   completeTransaction,
   // For the handover (handover.js), which stands on the same row.
-  fetchOffer, checkoutPayments, chargeable, sellTo, isUnread, isGoingBack, end, termsKey, tellToConfirm, tellAbout, tellProblem, tellCanceled, tellOver, askSeller, tellLetGo, giveBack,
+  fetchOffer, untilWords, checkoutPayments, chargeable, sellTo, isUnread, isGoingBack, end, termsKey, tellToConfirm, tellAbout, tellProblem, tellCanceled, tellOver, askSeller, tellLetGo, giveBack,
   sellToPayingBuyer,
   settleListingSale,
   soldByBuyer,

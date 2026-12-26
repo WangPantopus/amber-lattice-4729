@@ -12,6 +12,7 @@ const supabaseAdmin = require('../../../config/supabaseAdmin');
 const logger = require('../../../utils/logger');
 const { KINDS } = require('../../../config/itemFacts');
 const facts = require('../items/facts');
+const { clip } = require('../../ai/assistantKit');
 const dealStore = require('../store');
 const words = require('../words');
 const { DealError, autoHoldOn, OFF } = require('../switches');
@@ -19,20 +20,21 @@ const { DealError, autoHoldOn, OFF } = require('../switches');
 const HOUR = 60 * 60 * 1000;
 const MOST = { purchase: 25000, month: 50000 };
 const DAY_HOURS = { from: '08:00', to: '21:00' };
-const TEXT_VERSION = 2;
-// Never changed once somebody may have read it: another text is another number. (Nobody but us has read 1.) A line break is a new paragraph.
+const TEXT_VERSION = 3;
+// Never changed once somebody may have read it: another text is another number. (Nobody but us has read 1 and 2.) A line break is a new paragraph.
+const ENDS = 'Pausing, changing or stopping the search ends it too. An offer that Pantopus sent for me is taken back then. If the seller has said yes already and no card is held yet, taking this back or stopping the search cancels that. After a pause or a change I decide about it myself.';
 const TEXTS = {
-  2: ({ card, thing, until, purchase, month, hours }) => [
+  3: ({ card, thing, until, purchase, month, hours }) => [
     `Pantopus may agree on one ${thing} in my name by itself, and hold my ${card} for it once, without me being there. This ends on ${until}.`,
     `It costs ${purchase} at most: the price and the delivery that were agreed with the seller, and nothing is added to it.`,
     `Pantopus holds the card only ${hours} by the clock at my home, and never when I would pass ${month} in one month with what else I pay by card in Pantopus. Stamps, appeal packets and memberships don’t count there.`,
     'A hold is not a charge. I am charged only when I confirm that I have it: by tapping that, or by giving the seller my code. I can cancel for free until the handover: for 30 minutes without a reason, after that with one.',
-    'Until the card is held I can take this back at any time, on the page of this search. Pausing, changing or stopping the search ends it too, and takes back an offer that Pantopus sent for me.',
+    `Until the card is held I can take this back at any time, on the page of this search. ${ENDS}`,
   ].join('\n\n'),
 };
 const RESERVE_TEXT = ({ thing, until, purchase }) => [
   `Pantopus may agree on one ${thing} in my name by itself, for ${purchase} at most. This ends on ${until}. It asks me before anything is held on a card.`,
-  'I can take this back at any time, on the page of this search. Pausing, changing or stopping the search ends it too, and takes back an offer that Pantopus sent for me.',
+  'I can take this back at any time, on the page of this search. Pausing, changing or stopping the search ends it too. An offer that Pantopus sent for me is taken back then. Once a seller has said yes, I decide about it myself.',
 ].join('\n\n');
 
 const time = Joi.string().pattern(/^([01]\d|2[0-3]):(00|15|30|45)$/);
@@ -104,6 +106,8 @@ function whyNot(row) {
   if (config.level !== 'negotiate') return ['NOT_NEGOTIATING', 'Let me negotiate for you first. Then I can reserve one, too.'];
   if (!config.kind) return ['KIND_MISSING', 'Say what kind of thing it is first.'];
   if (!config.limit_cents) return ['LIMIT_MISSING', 'Say the most you’d pay first.'];
+  // What they allow is for one search that they began themself (learn/repeats.js).
+  if (config.repeat_id) return ['REPEATS', 'This search is started by one that repeats. Begin one yourself, and I can reserve one, too.'];
   if (config.agreed) return ['AGREED', 'You agreed on one already.'];
   return null;
 }
@@ -123,7 +127,7 @@ async function monthOf(userId, zone) {
 }
 /** The newest permission of this search, used or not, or null. */
 async function latest(row) {
-  const { data, error } = await supabaseAdmin.from('AgentWatch').select('id, status, expires_at, permission, created_at').eq('user_id', row.user_id).eq('permission->>rule_id', row.id).order('created_at', { ascending: false }).limit(1);
+  const { data, error } = await supabaseAdmin.from('AgentWatch').select('id, status, expires_at, permission, created_at, used_for').eq('user_id', row.user_id).eq('permission->>rule_id', row.id).order('created_at', { ascending: false }).limit(1);
   if (error) throw new Error(`Permission read failed: ${error.message}`);
   return data[0] || null;
 }
@@ -134,6 +138,16 @@ async function hasCard({ card }, userId) {
   if (!card) return true;
   const now = (await cardsOf(userId)).find((one) => one.id === card.id);
   return Boolean(now) && now.stripe_payment_method_id === card.stripe_id && now.card_brand === card.brand && now.card_last4 === card.last4 && now.card_funding === 'credit';
+}
+/** What this search sent and is still open, and what becomes of it when they end the permission themself, or { line: '', back: '' }. */
+async function sentBy(row) {
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('status, amount, listing:listing_id(title)').eq('sent_by_rule', row.id).in('status', ['pending', 'countered', 'accepted']).is('ending', null).limit(1);
+  if (error) throw new Error(`Offers read failed: ${error.message}`);
+  const [offer] = data;
+  if (!offer) return { line: '', back: '' };
+  const [price, title] = [words.dollars(Math.round(Number(offer.amount) * 100)), clip(offer.listing?.title || 'it', 60)];
+  return offer.status === 'accepted' ? { line: ` The seller has said yes to ${price} for “${title}”, and nothing is held on your card yet.`, back: ` “${title}” is canceled: its seller has said yes, and nothing is held for it yet.` }
+    : { line: ` The ${price} offer I sent for you is taken back then.`, back: ` The ${price} offer I sent for you is taken back.` };
 }
 /** What the page of the search says of it, or null when there is nothing to say. */
 async function forPage(user, row) {
@@ -154,11 +168,12 @@ async function forPage(user, row) {
     return why ? null : { state: 'none', title: 'Reserve one match for me', line: 'Off. I ask before I agree to anything.', open: { method: 'GET', path: `/api/ai/deals/${row.id}/hold-permission` }, take_back: null };
   }
   const { permission } = watch;
+  const sent = await sentBy(row);
   const until = words.near(words.at(watch.expires_at, permission.zone), words.at(Date.now(), permission.zone));
   return {
-    state: permission.card ? 'hold' : 'reserve', title: permission.card ? 'One automatic hold allowed' : 'I may reserve one', line: permission.card ? `Up to ${words.dollars(permission.per_purchase_cents)} on your ${BRANDS[String(permission.card.brand).toLowerCase()] || 'card'} ending in ${permission.card.last4}, until ${until}. Pausing or changing this search ends it.` : `Until ${until}. I ask before anything is held on your card. Pausing or changing this search ends it.`,
+    state: permission.card ? 'hold' : 'reserve', title: permission.card ? 'One automatic hold allowed' : 'I may reserve one', line: permission.card ? `Up to ${words.dollars(permission.per_purchase_cents)} on your ${BRANDS[String(permission.card.brand).toLowerCase()] || 'card'} ending in ${permission.card.last4}, until ${until}. Pausing or changing this search ends it.${sent.line}` : `Until ${until}. I ask before anything is held on your card. Pausing or changing this search ends it.${sent.line}`,
     open: { method: 'GET', path: `/api/ai/deals/${row.id}/hold-permission` },
-    take_back: { label: 'Take this back', method: 'DELETE', path: `/api/ai/deals/${row.id}/hold-permission`, confirm: { title: 'Take this back?', body: 'I go on looking, and ask you before I agree to anything. An offer I sent for you is taken back too, unless your card is held for it.', yes: 'Take it back', no: 'Keep it' } },
+    take_back: { label: 'Take this back', method: 'DELETE', path: `/api/ai/deals/${row.id}/hold-permission`, confirm: { title: 'Take this back?', body: `I go on looking, and ask you before I agree to anything.${sent.back}`, yes: 'Take it back', no: 'Keep it' } },
   };
 }
 
@@ -181,7 +196,7 @@ async function sheet(user, id, { now = Date.now() } = {}) {
     reserve: {
       title: `Reserve one ${thing}`, rows: [{ label: 'Maximum total', value: words.dollars(most) }, { label: 'Must have', value: must.length ? words.capital(must.map((text, i) => (i ? words.lower(text) : text)).join(' · ')) : 'Nothing in particular' },
         { label: { delivery: 'Delivery', pickup: 'Pickup', either: 'Pickup or delivery' }[config.handoff], value: config.by ? `By ${words.near(words.at(config.by, config.zone), at)}` : 'Any day' }, { label: 'Stop looking', value: words.near(until, at) }],
-      option: { title: 'Reserve one match for me', line: `I offer for one in your name once a seller agrees to terms that fit everything here, or asks no more than your first offer. I stop all other ${thing} offers when it’s reserved. No substitutions.` }, note: { title: 'Payment is separate', line: 'Choose on the next screen whether to approve the card hold yourself.' },
+      option: { title: 'Reserve one match for me', line: `I offer for one in your name once a seller agrees to terms that fit everything here, or asks no more than your first offer. I stop the other offers I sent for this when it’s reserved. Offers you made yourself stay. No substitutions.` }, note: { title: 'Payment is separate', line: 'Choose on the next screen whether to approve the card hold yourself.' },
       footer: 'I’ll ask if a required detail is missing or the total changes.', next: 'Review payment choice', ask: 'Ask before reserving',
     },
     hold: {
@@ -229,13 +244,14 @@ async function chosen(user, id, body, now) {
 }
 async function preview(user, id, body) {
   const { text } = await chosen(user, id, body, Date.now());
-  return { text, text_key: keyOf(text), text_version: body.hold ? body.hold.text_version : TEXT_VERSION, button: body.hold ? 'Verify and allow one hold' : 'Verify and let me reserve one' };
+  return { text, text_key: keyOf(text), text_version: body.hold ? body.hold.text_version : TEXT_VERSION, button: body.hold ? 'Verify and allow one hold' : 'Verify and allow one reservation' };
 }
 
 const BODY = ['face', 'fingerprint'];
 const NOT_GIVEN = {
   SWITCH_OFF: () => OFF.items(), TRIAL_OVER: () => new DealError(409, 'TRIAL_OVER', 'This isn’t available any more.'), PAUSED: () => new DealError(409, 'PAUSED', 'Everything is paused. Start it again first.'),
   SEARCH_CHANGED: () => new DealError(409, 'SEARCH_CHANGED', 'Your search has changed. Read it again first.'), MANDATE_OFF: ({ most }) => new DealError(409, 'MANDATE_OFF', most ? `You allow Pantopus ${words.dollars(most)} at most for shopping.` : 'You turned shopping off for Pantopus. Turn it on again first.'),
+  REPEATS: () => new DealError(409, 'REPEATS', 'This search is started by one that repeats. Begin one yourself, and I can reserve one, too.'),
   BUSY: () => new DealError(409, 'HOLD_OPEN', 'Something is held for this search already.'),
 };
 /** Their yes, once they have proved that it is them (`proof`: the step-up of this request). */
@@ -272,7 +288,7 @@ async function takeBack(user, id) {
   // Also while the switch is off: what they gave is theirs to take back.
   const row = await dealStore.find(user.id, id);
   if (!row || row.config.role !== 'buyer') throw new DealError(404, 'DEAL_NOT_FOUND', 'This isn’t here any more.');
-  const { error } = await supabaseAdmin.rpc('end_item_permission', { p_user_id: user.id, p_rule_id: row.id });
+  const { error } = await supabaseAdmin.rpc('end_item_permission', { p_user_id: user.id, p_rule_id: row.id, p_own: true });
   if (error) throw new Error(`Permission not taken back: ${error.message}`);
   require('./hold').tellSellers().catch((err) => logger.warn('deals.sellers_not_told', { error: err.message }));
   return { permission: await forPage(user, row) };
@@ -290,9 +306,11 @@ const DID = {
 const monthView = (all, permission) => ({ text: `${words.dollars(all)} of ${words.dollars(permission.month_cents)}`, line: 'This month, with this one' });
 /** The way to the receipt, for each of this buyer's offers that a card was held for, or asked for, by itself: Map(offer id → { label, method, path, month }). For the buyer alone. */
 async function receiptsFor(userId, offerIds) {
-  if (!offerIds.length) return new Map();
-  const { data, error } = await supabaseAdmin.from('AgentAttempt').select('provider_ref, watch:watch_id(permission)').eq('user_id', userId).eq('provider_kind', 'pantopus_native').eq('spend_category', 'shopping').in('provider_ref', offerIds);
+  const ours = new Set(offerIds);
+  // All of this person's, and not by the offers' numbers: a few hundred of those are too long for one address.
+  const { data: all_, error } = await supabaseAdmin.from('AgentAttempt').select('provider_ref, watch:watch_id(permission)').eq('user_id', userId).eq('provider_kind', 'pantopus_native').eq('spend_category', 'shopping').order('created_at', { ascending: false }).limit(200);
   if (error) throw new Error(`Receipts read failed: ${error.message}`);
+  const data = all_.filter((one) => ours.has(one.provider_ref));
   if (!data.length) return new Map();
   const all = await monthOf(userId, data[0].watch.permission.zone);
   return new Map(data.map((one) => [one.provider_ref, { label: 'See permission and receipt', method: 'GET', path: `/api/ai/hold-receipts/${one.provider_ref}`, month: monthView(all, one.watch.permission) }]));
@@ -318,4 +336,12 @@ async function receipt(user, offerId) {
   };
 }
 
-module.exports = { receipt, receiptsFor, giveSchema, sheet, preview, give, takeBack, forPage, latest, stands, hoursProblem, thingOf, TEXTS, MOST, DAY_HOURS };
+/** "Stop looking": the permission ends first, as theirs, and whatever it sent goes with it. */
+async function endFor(row) {
+  if (row.config.role !== 'buyer') return;
+  const { error } = await supabaseAdmin.rpc('end_item_permission', { p_user_id: row.user_id, p_rule_id: row.id, p_own: true });
+  if (error) throw new Error(`Permission not ended: ${error.message}`);
+  require('./hold').tellSellers().catch((err) => logger.warn('deals.sellers_not_told', { error: err.message }));
+}
+
+module.exports = { endFor, receipt, receiptsFor, giveSchema, sheet, preview, give, takeBack, forPage, latest, stands, hoursProblem, thingOf, TEXTS, MOST, DAY_HOURS };

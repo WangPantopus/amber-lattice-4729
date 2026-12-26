@@ -68,14 +68,24 @@ Two separate yeses, in this order: "Reserve one match for me" (07A) and "Allow o
 - **Proven to be them, each time:** by face or fingerprint, or by signing in again. The phone's passcode alone isn't enough. Today a phone without Face ID may accept the passcode, and the server isn't told: the app has to say which it was, and where it can't, the person signs in again. A phone that only says "by one of the two" is believed for its own key (`biometric`).
 - **The seller has said yes** to exactly these terms: they accepted the offer, or their own permission did. No hold for a listing whose seller hasn't answered.
 - **The offer is one that this search sent.** An offer the buyer made by hand never leads to an automatic hold, also when the search would have made the same one and the seller says yes to it: they are asked to reserve it themselves. The offer says which search sent it, and no other search or older version of it counts. (lead)
-- **The agreed hour is at least an hour after the hold,** so that the 30 minutes and the way there fit in between. (lead)
+- **The agreed hour is at least an hour after the hold,** so that the 30 minutes and the way there fit in between. (lead) "I can reserve it from 8 AM" is only said when that hour can be kept, before the seller's yes ends too.
 - **Only a complete match:** every must-have confirmed by the seller for this version of the listing, the whole total under the limit, a set time for the handover, a public listing, a seller who can be paid by card. No substitute, nothing private, nothing "probably".
 - **Consent.** The words cover what Stripe asks of a payment with nobody there ([Stripe](https://docs.stripe.com/payments/save-and-reuse)): that Pantopus may start it for them, how often and until when (once, until Friday at 6 PM), how the amount comes about (the price, delivery and fees, at most $250), and how to cancel. Each version of the words has a number and never changes afterwards.
 - **A lawyer reads these words before the first real card.** Until then only test cards.
 
-**As built (December 26, 2026):** one agreement uses the permission up. Once a seller has said yes to an offer that Pantopus sent, nothing else is offered under it, whatever became of that one. An hour lies between the bank's yes and the agreed time, so the last hold is asked for 62 minutes before. A card that the bank gave another number isn't the card they allowed: it is read at Stripe right before the hold and compared again with what the bank held, and they are asked.
+**As built (December 26, 2026):** one agreement uses the permission up. Once a seller has said yes to an offer that Pantopus sent, nothing else is offered under it, whatever became of that one. The permission itself keeps which offer that was (`AgentWatch.used_for`), so it is used also when the offer is older than the permission or its listing is deleted. A yes to something that its seller then sold to somebody else, with no card held, is nobody's agreement. A counter-offer that the buyer accepts is theirs, also at the same price. An hour lies between the bank's yes and the agreed time, so the last hold is asked for 62 minutes before. A card that the bank gave another number isn't the card they allowed: it is read at Stripe right before the hold and compared again with what the bank held, and they are asked.
 
-**What it sent goes with the permission (lead, December 26, 2026).** Stopping, pausing or changing the search, "Pause all", taking it back: in the same step in the database an offer that waits is withdrawn, and a yes that no card is held for yet is canceled. When it runs out, an offer that waits is withdrawn. The seller reads that and no reason. As a second net the database refuses a seller's yes to an offer whose permission is over. So nobody keeps a thing for somebody who has stopped, and there is never a reservation without a hold because of it. An offer made by hand stays. When something else kept the card from being held (it was declined, the hours were over), the buyer is asked, and the yes stands.
+**What it sent goes with the permission (lead, December 26, 2026).** Whatever ends it, in the same step in the database an offer that nobody has said yes to is withdrawn. The seller reads that and no reason. As a second net the database refuses a seller's yes to an offer whose permission is over. An offer made by hand stays.
+
+**A pause never cancels an agreement** (the founder's drawing 83B). For a yes that no card is held for yet:
+
+| What ends the permission | What becomes of the yes |
+|---|---|
+| "Take this back", "Stop looking", deleting the search | Canceled in the same step, after a question that says so. Nobody keeps a thing for somebody who has left |
+| A pause of the search, "Pause all", a change, a switch, the end of the 30 days, and everything Pantopus ends | It stands. Nothing is held by itself. The buyer is asked once to reserve it or to release it, and reads until when it is kept |
+| The card was declined, the hours were over, or any other doubt | The same: it stands, and the buyer is asked |
+
+What was said of an offer is kept on the offer itself, so somebody who deletes a notice isn't told again. While they pay it by hand, nothing is said at all. A search that a repeating one started can't have a permission: it is given for one search that somebody began themself.
 
 ## 6. Cancelling
 
@@ -188,6 +198,9 @@ The buyer cancels while the seller types the code. The seller cancels while the 
 - The five minutes count from the moment a hold had to go. Something paid by hand that we heard of less than ten minutes before the hold is no mistake either.
 - The email about a stop is sent again every hour until it has gone out, and a hold that Stripe wouldn't let go of is tried again every two minutes.
 - A mistake of ours that a person looks at stays open when the buyer confirms meanwhile.
+- What it lets go is decided under the sale's own lock at that moment, and for two minutes nobody can confirm it: as everywhere else a hold goes.
+- One that may not stay goes also after the handover has begun, when neither side was ever told of a hold, as after a long stop of the server.
+- A hold at Stripe that we have no record of is let go, its buyer is told, and the email about it is sent again until it is out.
 - It judges by what was so when the hold was sent: a block, shopping turned off, a pause (which ends the permission, so it is seen after it has ended) and the trial's numbers as they were then (`limits.was`).
 - **What it doesn't see:** a block that was lifted since, a mandate that was changed twice, a payment that lost its hold's number, and whether the bank's card really is a credit card (that is asked right after the bank's answer, by what places it).
 

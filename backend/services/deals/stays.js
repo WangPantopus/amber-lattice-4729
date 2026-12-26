@@ -37,9 +37,16 @@ async function toPay(user, now = Date.now()) {
 
 /** Items that are held between two people: what this person promised, and what is kept for them. */
 async function heldItems(user) {
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, buyer_id, seller_id, accepted_until, amount, handover, listing:listing_id!inner(id, title, status, user_id, is_free, listing_type)').eq('status', 'accepted').eq('listing.status', 'pending_pickup')
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, buyer_id, seller_id, accepted_until, amount, handover, sent_by_rule, rule_told, listing:listing_id!inner(id, title, status, user_id, is_free, listing_type)').eq('status', 'accepted').eq('listing.status', 'pending_pickup')
     .or(`buyer_id.eq.${user.id},seller_id.eq.${user.id}`).order('accepted_until', { ascending: true }).limit(MOST);
   if (error) throw new Error(`Accepted offers read failed: ${error.message}`);
+  return data || [];
+}
+
+/** What Pantopus sent by itself for this person, and nobody has said yes to: the one thing here that a pause does take back (take_back_rule_offers). */
+async function sentForThem(user) {
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, amount, listing:listing_id!inner(id, title)').eq('buyer_id', user.id).not('sent_by_rule', 'is', null).in('status', ['pending', 'countered']).limit(MOST);
+  if (error) throw new Error(`Sent offers read failed: ${error.message}`);
   return data || [];
 }
 
@@ -49,14 +56,15 @@ async function heldMoney(offer) {
   return checkout?.state === 'authorized' ? words.dollars(Math.round(Number(offer.amount) * 100)) : null;
 }
 
-/** The cards after "… will pause": one for each thing that stays, the most pressing first. */
+/** The cards after "… will pause": one for each thing that stays, the most pressing first. `takes`: one of the few that a pause does take back. */
 async function cardsFor(user, now) {
   const [reserving, items] = await Promise.all([reserve.reserveOn(user), require('./switches').itemsOn(user)]);
-  const [claims, yeses, held, hidden] = await Promise.all([
+  const [claims, yeses, held, hidden, sent] = await Promise.all([
     reserving ? reserve.standing(user.id, now.toMillis()) : { poster: [], helper: [] },
     store.mine(user.id).then((rows) => accept.standingYes(rows.filter((row) => row.config.role === 'helper').map((row) => row.id))),
     items ? heldItems(user) : [],
     items ? require('./items/private/find').promised(user) : [],
+    items ? sentForThem(user) : [],
   ]);
   const titles = await gigsOf([...claims.poster, ...claims.helper].map((claim) => claim.subject_id));
   const until = (value) => words.near(words.at(value, now.zoneName), now);
@@ -82,8 +90,9 @@ async function cardsFor(user, now) {
     const waits = problem && !problem.solved_at ? 'We’re looking at it. Your card stays held and isn’t charged meanwhile.' : cancel && !cancel.answer ? 'We asked the seller whether they still have it. We’ll release your card hold as soon as they say yes.' : given ? 'The seller says you have it. Confirm if that’s so, or tell us that something is wrong.' : received ? 'You said you have it, and your card wasn’t charged. Confirm once more, or tell us that something is wrong.' : null;
     if (money && waits) { out.push(card('warn', `${money} hold stays active`, `${clip(offer.listing.title, 60)}. ${waits}`, `pantopus://listings/${offer.listing.id}`, 'See the purchase')); continue; }
     out.push(money ? card('warn', `${money} hold stays active`, `${clip(offer.listing.title, 60)}. You can cancel it on its page, at no cost. You’re charged only when you confirm that you have it.`, `pantopus://listings/${offer.listing.id}`, 'See the purchase')
-      : card('plain', `${clip(offer.listing.title, 60)} stays reserved for you until ${until(offer.accepted_until)}`, 'Pausing doesn’t cancel it. Open it to release it yourself.', `pantopus://listings/${offer.listing.id}`, 'See the purchase'));
+      : card('plain', `${clip(offer.listing.title, 60)} stays reserved for you until ${until(offer.accepted_until)}`, offer.sent_by_rule && !offer.rule_told?.ask ? 'Pausing doesn’t cancel it, but I don’t hold your card for it any more. Open it to reserve it yourself, or to release it.' : 'Pausing doesn’t cancel it. Open it to release it yourself.', `pantopus://listings/${offer.listing.id}`, 'See the purchase'));
   }
+  for (const offer of sent) out.push({ takes: true, ...card('plain', `Your ${words.dollars(Math.round(Number(offer.amount) * 100))} offer for ${clip(offer.listing.title, 60)} is taken back`, 'Pantopus sent it for you, and nobody has said yes yet. Offers you made yourself stay.', `pantopus://listings/${offer.listing.id}`, 'See the item') });
   for (const one of hidden.filter((item) => !item.sold)) out.push(card('plain', `${clip(one.title, 60)} stays yours to collect`, 'Pausing doesn’t cancel it. Open it to call it off yourself.', one.link, 'See the pickup'));
   const waiting = yeses.filter((bid) => bid.status !== 'accepted');
   for (const bid of waiting) out.push(card('plain', `Your yes to ${clip(bid.gig.title, 60)} stays`, 'It stands until the poster picks. Open it to withdraw it yourself.', `pantopus://gigs/${bid.gig_id}`, 'See the task'));

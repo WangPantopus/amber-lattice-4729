@@ -42,9 +42,9 @@ async function canBePaid(sellerId, cents) {
  * too (the database refuses a second one in any case, guard_rule_offer).
  */
 async function isUsed(watch, row) {
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, status, ending').eq('sent_by_rule', row.id).not('accepted_until', 'is', null).gte('created_at', watch.created_at).limit(5);
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, status, ending').eq('sent_by_rule', row.id).not('accepted_until', 'is', null).gte('responded_at', watch.created_at).limit(5);
   if (error) throw new Error(`Offers read failed: ${error.message}`);
-  if (!data.length) return false;
+  if (!data.length && !watch.used_for) return false;
   // One that stands may still wait for its hold (hold.js): that needs the permission.
   if (data.some((offer) => offer.status === 'accepted' && !offer.ending)) return true;
   const { error: endError } = await supabaseAdmin.from('AgentWatch').update({ status: 'completed', updated_at: new Date().toISOString() }).eq('id', watch.id).eq('status', 'active');
@@ -125,6 +125,13 @@ async function tell(row, listing, offer, settled) {
   await standing.notify(row.user_id, { title: `I sent ${name} your ${price} offer`, body: `${listing.title}, as you allowed. It’s reserved once they say yes. Nothing is held on your card yet.`, link: `pantopus://listings/${listing.id}`, key: `deal:${row.id}:sent:${offer.id}`, ruleId: row.id, kind: 'deal_sent' });
 }
 
+/** What was taken back of the offers that it sent, for "What happened": read from the offers, as the step that does it writes nothing twice. */
+async function takenBack(row) {
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('amount, updated_at').eq('sent_by_rule', row.id).eq('status', 'withdrawn').order('updated_at', { ascending: false }).limit(5);
+  if (error) throw new Error(`Offers read failed: ${error.message}`);
+  return data.map((offer) => ({ at: new Date(offer.updated_at).toISOString(), line: `Took back the ${words.dollars(Math.round(Number(offer.amount) * 100))} offer` }));
+}
+
 /** Every two minutes: every permission that stands. */
 async function runAll(now = Date.now()) {
   let sent = 0;
@@ -141,4 +148,4 @@ async function runAll(now = Date.now()) {
   }
 }
 
-module.exports = { forGoal, runAll, covers };
+module.exports = { forGoal, runAll, covers, takenBack };
