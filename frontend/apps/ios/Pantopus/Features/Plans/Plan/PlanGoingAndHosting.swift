@@ -282,8 +282,7 @@ struct PlanHostingSection: View {
         }
     }
 
-    /// Names what the page behind it changes: a plan at the host's home stays there.
-    private func changeTitle(_ card: PlanCardDTO) -> String {
+    private func changeTitle(_ card: PlanCardDTO) -> String { // as the page behind it: a plan at home stays there
         card.isOnline ? "Change the time or link" : card.placeKind == .home ? "Change the time" : "Change the time or place"
     }
 
