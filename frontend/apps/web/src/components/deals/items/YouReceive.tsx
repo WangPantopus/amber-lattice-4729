@@ -4,9 +4,17 @@
 // after a pause. Nothing is worked out here, and nothing stands there until it has answered.
 
 import { useEffect, useState } from 'react';
-import { dealItems } from '@pantopus/api';
+import { dealItems, type deals } from '@pantopus/api';
 
 const PAUSE_MS = 600;
+/** The same under a price that is read, wherever a seller reads an offer: the server's own last row, or its sentence for what they asked for instead. */
+export function Receives({ money, className = '' }: { money: { rows: deals.MoneyRow[]; counter?: dealItems.Sum | null } | null | undefined; className?: string }) {
+  const row = money?.rows.find((one) => one.strong && one.label.startsWith('You receive'));
+  // "You received" is of something that wasn't paid by card: nothing came off.
+  const line = money?.counter?.line ?? (row ? `${row.label} ${row.value}${row.label === 'You receive' ? ' after the card fee' : ''}` : null);
+  return line ? <span className={`block break-words text-[15px] font-semibold leading-6 text-app-text ${className}`} data-testid="receives">{line}</span> : null;
+}
+
 export default function YouReceive({ cents, className = '' }: { cents: number | null; className?: string }) {
   const [read, setRead] = useState<dealItems.Sum | null>(null);
   useEffect(() => {
