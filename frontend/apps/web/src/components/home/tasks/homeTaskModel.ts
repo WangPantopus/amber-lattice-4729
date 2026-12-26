@@ -18,6 +18,13 @@ export function validAutomaticTaskRecurrence(value: unknown): boolean {
   try { new Intl.DateTimeFormat('en', { timeZone: c.timezone }); } catch { return false; }
   return c.state === 'active' ? typeof c.next_due_at === 'string' && Number.isFinite(Date.parse(c.next_due_at)) : c.next_due_at === null;
 }
+/** A task given only a day is kept at 9:00 that morning (dueTimestamp): it is due until the day is over. */
+export function taskIsOverdue(dueAt: string | null | undefined, now = new Date()): boolean {
+  const due = dueAt ? new Date(dueAt) : null;
+  if (!due || Number.isNaN(due.getTime())) return false;
+  if (due.getHours() === 9 && due.getMinutes() === 0) due.setHours(23, 59, 59, 999);
+  return due < now;
+}
 export function recurrenceStatusText(value?: AutomaticTaskRecurrence | null, savedRule?: string | null): string | null {
   if (value?.state === 'active') return `Automatic repeats are on: every ${value.interval} ${
     value.frequency === 'DAILY' ? 'day' : value.frequency === 'WEEKLY' ? 'week' : 'month'}${value.interval === 1 ? '' : 's'}.`;

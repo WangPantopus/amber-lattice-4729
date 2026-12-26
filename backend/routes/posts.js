@@ -777,7 +777,8 @@ async function serializeCommentsForViewer(comments, post, viewerUserId, prepared
     return serializeCommentForViewer(comment,
       authors ? authors.get(comment.user_id) || { id: '', displayName: 'Fan', href: null } : null,
       viewerUserId, people?.get(String(comment.user_id)));
-  });
+  // Who marked a reply helpful and what a moderator noted are not for its readers.
+  }).map(({ helpful_by: _by, moderation_rule: _rule, moderation_note: _note, ...shown }) => shown);
 }
 
 function serializeLikeForViewer(like) {
@@ -2555,7 +2556,12 @@ router.get('/saved', verifyToken, async (req, res) => {
     // The viewer's like/save/repost state, as every feed lane returns it (the cards draw it).
     // Enrichment also applies location privacy, once, so pins match the post page.
     const serializedPosts = await enrichFeedPosts(
-      validSaves.map(s => ({ ...s.post, savedAt: s.created_at })),
+      // The fields every list sends, never the stored row; the address only on the viewer's own.
+      validSaves.map(s => ({
+        ...normalizeFeedPostRow(s.post, new Set(), new Set()),
+        ...(s.post.user_id === userId && s.post.location_address ? { location_address: s.post.location_address } : {}),
+        savedAt: s.created_at,
+      })),
       userId
     );
 

@@ -37,3 +37,12 @@ export function placeCopyGate(home: MyHome | undefined) {
 export function showsPrimaryCopy(reply: { home: HomeCopyContext | null }): boolean {
   return reply.home === null || showsHomeCopy(reply.home);
 }
+
+/**
+ * The home the website opens on, from the homes list: the one the person made their default, as on the phones, else the
+ * server's own pick (their oldest). undefined: an older server that names none.
+ */
+export function primaryHomeOf<P>(reply: { homes?: { id: string; access_kind?: string | null; is_default?: boolean }[]; primary_home?: P | null }): P | null | undefined {
+  const chosen = reply.homes?.find((home) => home.is_default === true && home.access_kind === 'shared');
+  return chosen ? (chosen as unknown as P) : reply.primary_home;
+}

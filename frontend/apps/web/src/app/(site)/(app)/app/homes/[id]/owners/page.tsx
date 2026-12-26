@@ -8,6 +8,7 @@ import type { HomeOwner } from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { chosenUsername } from '@pantopus/utils';
+import { useMe } from '@/lib/me';
 
 // `color` is dark enough for small text on light surfaces (WCAG AA, 4.5:1);
 // `dark` is a lighter shade of the same hue, for text on dark mode's dark surfaces.
@@ -31,6 +32,9 @@ function OwnersContent() {
   const { id: homeId } = useParams<{ id: string }>();
 
   const [owners, setOwners] = useState<HomeOwner[]>([]);
+  // Somebody who may see the owners isn't one: inviting an owner and handing ownership on are the owners' own.
+  const myId = useMe().data?.id;
+  const isOwner = !!myId && owners.some((owner) => owner.owner_status === 'verified' && (owner.user?.id ?? owner.subject_id) === myId);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   // A 403 is the viewer's permission, not a failed read: no retry can change it.
@@ -65,7 +69,7 @@ function OwnersContent() {
           </button>
           <h1 className="text-xl font-bold text-app-text">Owners</h1>
         </div>
-        {!loadDenied && (
+        {!loadDenied && isOwner && (
         <button
           onClick={() => router.push(`/app/homes/${homeId}/owners/invite`)}
           className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600 text-white text-sm font-semibold rounded-lg hover:bg-emerald-700 transition"
@@ -125,7 +129,7 @@ function OwnersContent() {
       )}
 
       {/* Bottom action */}
-      {!loadDenied && (
+      {!loadDenied && isOwner && (
       <div className="mt-6 pt-4 border-t border-app-border">
         <button
           onClick={() => router.push(`/app/homes/${homeId}/owners/transfer`)}

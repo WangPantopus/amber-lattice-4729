@@ -58,6 +58,9 @@ export interface PlaceDashboardViewProps {
   retrying?: boolean;
   /** The resident's places — when 2+, the header opens the multi-home switcher. */
   switchHomes?: PlaceSwitcherHome[];
+  /** The home Place opens on and Today follows, and the way to make the shown one it. */
+  defaultHomeId?: string | null;
+  onMakeDefaultHome?: (id: string) => Promise<void>;
   /** The home currently shown (highlighted in the switcher). */
   activeHomeId?: string | null;
   /** The active home's move-in date; a recent one shows the first-week checklist. */
@@ -94,6 +97,8 @@ export default function PlaceDashboardView({
   onRetry,
   retrying = false,
   switchHomes,
+  defaultHomeId,
+  onMakeDefaultHome,
   activeHomeId,
   moveInDate = null,
   onSwitchHome,
@@ -163,6 +168,8 @@ export default function PlaceDashboardView({
         status={status}
         initials={userInitials ?? ''}
         switchHomes={switchHomes}
+        defaultHomeId={defaultHomeId}
+        onMakeDefaultHome={onMakeDefaultHome}
         activeHomeId={activeHomeId}
         onSwitchHome={onSwitchHome}
         onAddPlace={onAddPlace}
