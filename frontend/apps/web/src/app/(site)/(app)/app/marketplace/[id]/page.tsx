@@ -89,10 +89,11 @@ export default function ListingDetailPage() {
     router,
   } = useListingDetail();
 
-  // Something on hold for its buyer: the badge of the offer that was accepted, for whichever of the two is looking.
+  // Something on hold for its buyer: a card above says how it stands, or else the badge of the offer that was accepted.
   const kept = listing?.status === 'pending_pickup' && !!itemOf(listing);
-  const inbox = useInbox(listingId, kept && isOwner).data;
-  const stands = !kept ? null : (isOwner ? inbox?.offers.find((offer) => offer.status === 'accepted') : existingOffer)?.badge ?? null;
+  const inbox = useInbox(listingId, kept && isOwner && !handover);
+  const theirs = existingOffer?.status === 'accepted' && !isOwner;
+  const stands = !kept ? null : handover || theirs || inbox.isLoading ? 'above' as const : inbox.data?.offers.find((offer) => offer.status === 'accepted')?.badge ?? null;
 
   /** Whether terms can still be suggested first hangs on it too. */
   const talksChanged = useItemTalkChanged(listingId);
@@ -215,6 +216,7 @@ export default function ListingDetailPage() {
           canOffer={item?.can_offer}
           listingIsFree={listing.is_free}
           hasExistingOffer={!!existingOffer}
+          saysStatus={!stands}
         />}
 
         {item && user && !isOwner ? <ItemTalkWay listingId={listingId} className="mb-6" /> : null}
