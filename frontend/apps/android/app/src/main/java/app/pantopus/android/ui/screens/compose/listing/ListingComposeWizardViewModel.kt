@@ -201,7 +201,7 @@ open class ListingComposeWizardViewModel
             privately.choose(isPrivate)
             persist()
             if (isPrivate) return
-            val stuck = now.privately.blocked != null || now.privately.off
+            val stuck = now.privately.blocked != null || now.privately.off || now.form.category?.canBePrivate == false
             when {
                 stuck -> toStep(ListingComposeStep.TitleCategory)
                 // What was confirmed is asked again, where it was.

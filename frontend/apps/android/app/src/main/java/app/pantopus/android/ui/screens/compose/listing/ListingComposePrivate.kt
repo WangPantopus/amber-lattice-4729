@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.deals.AudienceBlockedDto
 import app.pantopus.android.data.api.models.deals.AudiencesDto
 import app.pantopus.android.data.api.models.deals.ControlSendDto
 import app.pantopus.android.data.api.models.deals.PrivatePreviewDto
+import app.pantopus.android.data.api.models.listings.ListingCategory
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.BidDraftStore
 import app.pantopus.android.data.deals.ItemsRepository
@@ -80,6 +81,14 @@ data class ListingPrivate(
     }
 }
 
+/** Only something sold or given away can be a private match. */
+internal val ListingComposeCategory.canBePrivate: Boolean
+    get() = this == ListingComposeCategory.Goods || this == ListingComposeCategory.Free
+
+/** A free thing without a kind is filed under "Free Stuff" for everybody; for a private match that is no kind of thing. */
+private fun ListingComposeFormState.privateCategory(category: ListingComposeCategory): String =
+    submittedCategory(category).takeIf { it != ListingCategory.FreeStuff.key } ?: ListingCategory.Other.key
+
 /** The form's last step goes to a review of its own instead of a public listing. */
 internal val ListingComposeUiState.isPrivate: Boolean get() = privately.chosen
 
@@ -139,7 +148,7 @@ internal class ListingComposePrivate(
     /** Only something offered that can be carried away has the choice. */
     private fun ListingComposeUiState.askedOf(): Asked? {
         val category = form.category?.takeIf { asksItem } ?: return null
-        return Asked(form.submittedCategory(category), form.isFree)
+        return Asked(form.privateCategory(category), form.isFree)
     }
 
     private suspend fun readAudiences(asked: Asked) {
@@ -243,7 +252,7 @@ internal class ListingComposePrivate(
 
     private fun formOf(now: ListingComposeUiState): String {
         val form = now.form
-        val category = form.category?.let(form::submittedCategory) ?: "other"
+        val category = form.category?.let { form.privateCategory(it) } ?: ListingCategory.Other.key
         val windows = form.item.pickupTimes.takeIf { form.item.comeByProblem == null }.orEmpty()
         return JSONObject()
             .put("title", form.title.trim())

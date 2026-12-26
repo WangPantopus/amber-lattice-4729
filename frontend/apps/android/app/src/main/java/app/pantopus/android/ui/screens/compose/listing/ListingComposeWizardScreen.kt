@@ -1060,14 +1060,15 @@ private fun SnapReviewStep(
     )
     SuggestedPriceField(state = state, vm = vm)
     SuggestedConditionControl(state = state, vm = vm)
-    if (state.asksItem) {
-        ItemFacts(state, vm)
-        WhoCanSeeIt(state, vm, privateHelp)
-        if (state.isPrivate) return
-        ItemHandoff(state, vm)
-        SellWithPantopus(state, vm)
-    } else {
-        PickupDeliveryPanel(state = state, vm = vm)
+    if (state.asksItem) ItemFacts(state, vm)
+    if (state.asksItem || state.isPrivate) WhoCanSeeIt(state, vm, privateHelp)
+    when {
+        state.isPrivate -> Unit
+        state.asksItem -> {
+            ItemHandoff(state, vm)
+            SellWithPantopus(state, vm)
+        }
+        else -> PickupDeliveryPanel(state = state, vm = vm)
     }
 }
 
@@ -2038,7 +2039,8 @@ private fun PriceStep(
         )
         state.leaves?.let { DealNote(it, Modifier.testTag("listingCompose.leaves")) }
     }
-    if (state.asksItem) {
+    // Chosen as a private match it stays one, also with a category that can't be: that is said here.
+    if (state.asksItem || state.isPrivate) {
         WhoCanSeeIt(state, vm, privateHelp)
         if (!state.isPrivate) ItemHandoff(state, vm)
         return

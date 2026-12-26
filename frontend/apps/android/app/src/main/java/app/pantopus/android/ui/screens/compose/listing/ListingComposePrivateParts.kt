@@ -12,7 +12,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import app.pantopus.android.data.api.models.deals.AudienceBlockedDto
 import app.pantopus.android.data.api.models.deals.AudienceDto
+import app.pantopus.android.data.api.models.deals.BlockedButtonDto
 import app.pantopus.android.data.api.models.deals.DealProblemDto
 import app.pantopus.android.data.api.models.deals.LabeledValueDto
 import app.pantopus.android.data.api.models.deals.PrivatePreviewDto
@@ -52,6 +54,15 @@ private const val PAYOUTS = "payouts"
 private const val CATEGORY = "category"
 private const val PUBLIC = "public"
 
+/** A vehicle, a rental or something wanted: the server isn't asked about one, and these are its own words for such a kind. */
+private val ALWAYS_PUBLIC =
+    AudienceBlockedDto(
+        title = "This kind of thing can’t be a private match",
+        line = "Nothing was posted, and it isn’t public. Choose what to do.",
+        note = "Your photos and answers stay here.",
+        buttons = listOf(BlockedButtonDto(CATEGORY, "Choose another category"), BlockedButtonDto(PUBLIC, "Review as a public listing")),
+    )
+
 /** Under the price (38): one choice of two, the public one first and chosen. It opens in place. */
 @Composable
 internal fun WhoCanSeeIt(
@@ -62,7 +73,7 @@ internal fun WhoCanSeeIt(
     val privately = state.privately
     val audiences = privately.audiences
     if (privately.off || audiences == null) {
-        if (privately.chosen) NotThere(privately, vm)
+        if (privately.chosen) NotThere(state, vm, help)
         return
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.privately.lookAgain() }
@@ -81,7 +92,7 @@ internal fun WhoCanSeeIt(
             )
             if (!one.offered && !privately.chosen) NotOffered(one, help)
         }
-        Blocked(state, vm, help)
+        privately.blocked?.let { Blocked(it, vm, help) }
         audiences.note?.let { DealNote(it, Modifier.testTag("listing.audience.note")) }
     }
     if (privately.chosen && privately.blocked == null) PrivateTerms(state, vm)
@@ -90,9 +101,11 @@ internal fun WhoCanSeeIt(
 /** Chosen, and what can be chosen isn't known: private matches were switched off, or it couldn't be read. Only a tap makes it public. */
 @Composable
 private fun NotThere(
-    privately: ListingPrivate,
+    state: ListingComposeUiState,
     vm: ListingComposeWizardViewModel,
+    help: PrivateHelp = PrivateHelp(),
 ) = DealGroup(Modifier.testTag("listing.audience")) {
+    val privately = state.privately
     DealLabel("Who can see it")
     when {
         privately.off -> {
@@ -111,6 +124,7 @@ private fun NotThere(
             )
             DealNote("Your photos and answers stay here.")
         }
+        state.form.category?.canBePrivate == false -> Blocked(ALWAYS_PUBLIC, vm, help)
         privately.unread ->
             DealSaid(
                 DealWords.COULDNT_LOAD,
@@ -137,11 +151,10 @@ private fun NotOffered(
 /** It was chosen and can't be had any more: it stays chosen, nothing goes up, and only a tap makes it a public listing. */
 @Composable
 private fun Blocked(
-    state: ListingComposeUiState,
+    blocked: AudienceBlockedDto,
     vm: ListingComposeWizardViewModel,
     help: PrivateHelp,
 ) {
-    val blocked = state.privately.blocked ?: return
     DealCard(blocked.title, blocked.line, Modifier.testTag("listing.audience.blocked"), tone = DealTone.Warn, live = true)
     blocked.buttons.forEachIndexed { at, button ->
         // What keeps it private comes first and is filled (79).
@@ -209,7 +222,7 @@ internal fun PrivateReview(
 ) {
     val privately = state.privately
     val read = privately.reading.read
-    if (privately.off) return NotThere(privately, vm)
+    if (privately.off) return NotThere(state, vm)
     DealGroup(Modifier.testTag("listing.private.review")) {
         state.form.photos.firstOrNull()?.localImageData?.let {
             ThingPhoto(it, Modifier.fillMaxWidth().height(PHOTO.dp).clip(RoundedCornerShape(14.dp)))
