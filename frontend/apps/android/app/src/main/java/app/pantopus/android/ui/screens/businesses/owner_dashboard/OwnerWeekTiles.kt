@@ -51,13 +51,14 @@ private fun doneTile(
 private fun revenueTile(insights: BusinessInsightsResponse): OwnerInsightTile? {
     val revenue = insights.revenue?.takeIf { insights.capabilities?.canViewFinance == true } ?: return null
     val money = InsightsReport.money(revenue.grossCents)
-    val payments = InsightsReport.spokenCount(revenue.paidTransactions, "payment", "payments")
+    val back = if (revenue.refundedCents > 0) " · ${InsightsReport.money(revenue.refundedCents)} given back" else ""
+    val payments = InsightsReport.spokenCount(revenue.paidTransactions, "payment", "payments") + back
     val trend = InsightsTrend.of(revenue.trend)
     return OwnerInsightTile(
         id = "revenue",
         icon = PantopusIcon.Wallet,
         value = money,
-        label = "Revenue",
+        label = "Paid by customers",
         delta = trend?.text,
         deltaDirection = trend?.direction ?: TrendDirection.Flat,
         note = payments,

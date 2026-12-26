@@ -115,6 +115,8 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     public let tipText: String?
     public let totalCents: Int
     public let totalText: String
+    /// What a row says of the money: what came back, or that nothing was charged; the total on an older server.
+    public let amountText: String
     public let prepMinutes: Int?
     public let readyByAt: String?
     public let acceptDeadlineAt: String?
@@ -182,6 +184,7 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         case tipText = "tip_text"
         case totalCents = "total_cents"
         case totalText = "total_text"
+        case amountText = "amount_text"
         case prepMinutes = "prep_minutes"
         case readyByAt = "ready_by_at"
         case acceptDeadlineAt = "accept_deadline_at"
@@ -210,6 +213,7 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         tipText = c.lenient(String.self, forKey: .tipText)
         totalCents = try c.decode(Int.self, forKey: .totalCents)
         totalText = try c.decode(String.self, forKey: .totalText)
+        amountText = c.lenient(String.self, forKey: .amountText) ?? totalText
         prepMinutes = c.lenient(Int.self, forKey: .prepMinutes)
         readyByAt = c.lenient(String.self, forKey: .readyByAt)
         acceptDeadlineAt = c.lenient(String.self, forKey: .acceptDeadlineAt)
