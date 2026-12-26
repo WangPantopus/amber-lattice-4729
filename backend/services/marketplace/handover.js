@@ -46,7 +46,7 @@ const reasonLine = (why) => { const found = [...REASONS.buyer, ...REASONS.seller
 const leftLine = (who, why) => { const said = reasonLine(why); return said && { did: PROBLEMS.some(([key]) => key === why) ? `${who} didn’t take it` : `${who} canceled`, said }; };
 
 /** What was said, for the person who looks at it. */
-const saidOf = (problem) => ({ no_answer: 'The seller says the buyer has it, and the buyer hasn’t answered for a day', blocked: 'One of them blocked the other after the seller said it was handed over', canceled: 'The buyer canceled after the seller said it was handed over' }[problem.what]
+const saidOf = (problem) => ({ pantopus: 'Pantopus held the card in a way the buyer hadn’t allowed', no_answer: 'The seller says the buyer has it, and the buyer hasn’t answered for a day', blocked: 'One of them blocked the other after the seller said it was handed over', canceled: 'The buyer canceled after the seller said it was handed over' }[problem.what]
   || [...PROBLEMS, NOT_RECEIVED, ...REASONS.buyer].find(([key]) => key === problem.what)?.[1] || privately.forAdmin(problem.what) || problem.what);
 
 const CODE_WARNING = (price, noun) => `Giving this code to the seller pays them ${price}. Give it only when the ${noun} is in front of you and you’ve looked it over.`;
@@ -132,7 +132,7 @@ function view(listing, offer, { reader, held = null, ended = false, name = null,
     label: late || asks ? 'Cancel' : 'Cancel for free', free_until: freeUntil, asks_seller: asks,
     line: `There’s no fee. ${why}${asks ? asksLine : goes}`,
     // `late_line` is for a card that Pantopus held by itself. Something reserved by hand is canceled with a reason, and counts for nothing.
-    reasons: late ? listed(REASONS[reader]) : null, private_reasons: late ? privately.choices(name) : null, late_line: null,
+    reasons: late ? listed(REASONS[reader]) : null, private_reasons: late ? privately.choices(name) : null, late_line: late && held.payment.metadata?.agent_attempt_id ? `This is a late cancellation. After two in 30 days I stop buying ${seller ? 'from you' : 'for you'} by myself for 30 days. An emergency or a safety concern doesn’t count.` : null,
   };
   const theyHaveIt = { label: asked ? 'No, they have it' : 'They have it and haven’t confirmed', done: given, enabled: open && !given, why: given ? (problem || hand.cancel ? 'We’re looking at it.' : 'We asked them to confirm.') : open ? null : early, title: `Does ${name || 'the buyer'} have it?`,
     body: asked ? 'The hold on their card stays, and somebody at Pantopus looks at it.' : 'We ask them to confirm, and you’re paid then. It charges nothing by itself.', yes: 'Yes, they have it', no: 'No' };
@@ -177,7 +177,7 @@ function endedView(offer, { seller, who, price, problem, ms }) {
     // Given back or disputed since: the payment's own line says so.
     if (offer.reversal) return null;
     const paidLine = `You paid ${price}. The seller’s money waits until somebody at Pantopus has looked at it.`;
-    if (problem) return { state: 'problem', title: 'We’re looking at it', line: seller ? 'The buyer says something is wrong. Your money for it waits until somebody has looked at it.' : paidLine };
+    if (problem) return { state: 'problem', title: 'We’re looking at it', line: seller ? `${problem.what === 'pantopus' ? 'We made a mistake with this one.' : 'The buyer says something is wrong.'} Your money for it waits until somebody has looked at it.` : paidLine };
     return { state: 'paid', title: `Paid ${price}`, line: seller ? 'You can hand it over.' : 'The seller sees that it’s paid.',
       problem: seller ? null : { label: 'Something is wrong', title: 'What’s wrong?', warning: null, choices: listed([NOT_RECEIVED, ...PROBLEMS.slice(0, 3)]), has_it: { question: 'Do you have it?', yes: 'Yes', no: 'No', yes_line: paidLine, no_line: paidLine }, line: paidLine } };
   }

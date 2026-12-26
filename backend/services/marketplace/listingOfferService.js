@@ -415,7 +415,7 @@ const CODE_REFUSED = {
   CODE_WRONG: ({ left }) => Object.assign(refusal(409, 'CODE_WRONG', `That isn’t the code. ${left === 1 ? 'One try is left' : `${left} tries are left`}.`), { details: { left } }),
   CODE_LOCKED: () => refusal(409, 'CODE_LOCKED', 'Too many wrong codes. The buyer can still confirm on their own phone.'),
   CODE_CLOSED: () => refusal(409, 'CODE_CLOSED', 'There’s no code for this right now. Ask the buyer to open it again, or to confirm on their own phone.'),
-  PROBLEM: () => refusal(409, 'PROBLEM_OPEN', 'The buyer said that something is wrong. Only they can confirm now.'),
+  PROBLEM: () => refusal(409, 'PROBLEM_OPEN', 'Something is wrong with this sale, and we’re looking at it. Only the buyer can confirm now.'),
   NO_CARD: PAYMENT_NOT_READY,
 };
 
@@ -507,8 +507,9 @@ const duplicateOffer = () => refusal(409, 'OFFER_EXISTS', 'You already have an a
 /**
  * @param {object} [args.terms]  How it changes hands, checked field by field (deals/items/offers.js); `buyer` is then the signed-in person.
  * @param {object} [args.talk]  { id, revision }: the terms two people settled on (deals/items/talk). They come from the record, not from the app.
+ * @param {{ id: string, revision: number }} [args.rule]  The search that sends it for its owner (deals/spend/reserve.js). The database asks whether it may, and never changes an offer of theirs.
  */
-async function createOffer({ listingId, buyerId, amount, message, terms = null, talk = null, buyer = null }) {
+async function createOffer({ listingId, buyerId, amount, message, terms = null, talk = null, buyer = null, rule = null }) {
   if ((terms || talk) && !(await itemsOn(buyer))) throw OFF.items();
   // 1. Fetch listing and validate
   const { data: listing, error: listingErr } = await supabaseAdmin
@@ -544,7 +545,7 @@ async function createOffer({ listingId, buyerId, amount, message, terms = null, 
     .in('status', ['pending', 'accepted', 'countered'])
     .maybeSingle();
 
-  if (existing && !talk) throw duplicateOffer();
+  if (existing && (!talk || rule)) throw duplicateOffer();
 
   // What the buyer pays is worked out here, delivery included: an app never names two prices.
   const said = talk ? await require('../deals/items/talk/talks').settledFor(buyer, listing, talk) : terms ? await dealItems().built(buyer, listing, terms) : null;
@@ -573,6 +574,7 @@ async function createOffer({ listingId, buyerId, amount, message, terms = null, 
       status: 'pending',
       expires_at: said?.expires_at || new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
       ...(said ? { terms: said.terms, facts_version: said.facts_version } : {}),
+      ...(rule ? { sent_by_rule: rule.id, sent_by_revision: rule.revision } : {}),
     })
     .select('*')
     .single();
@@ -794,6 +796,13 @@ async function afterYes(offer, done) {
   const title = done.title || 'a listing';
   await letOthersGo(offer.listing_id, title, done.declined);
   const byBuyer = done.by === 'buyer';
+  // Where the buyer let Pantopus hold their card, they hear what became of that instead (deals/spend/hold.js).
+  const holds = !byBuyer && done.offer.sent_by_rule ? require('../deals/spend/hold') : null;
+  if (holds && await holds.mayHold(done.offer).catch(() => false)) {
+    holds.afterYes(done.offer);
+    require('../deals/household').heardYes(offer.buyer_id);
+    return;
+  }
   const buyerName = byBuyer ? await getUserName(offer.buyer_id) : null;
   // To the buyer, whose move it is now, also how long it is theirs.
   const held = byBuyer || !done.offer.accepted_until ? '' : await nextStep(done.offer);
@@ -1816,6 +1825,8 @@ async function onPaymentEvent(payment) {
   }
   // A payment page that was opened and left never held anything.
   if (offer.status !== 'accepted' || offer.ending || !(payment.held_at || payment.authorization_expires_at)) return;
+  // One of the automatic holds that wasn't to stay: the buyer has heard why.
+  if (await require('../deals/spend/hold').endedByUs(payment)) return;
   if ((await checkoutPayments(offer)).some((one) => one.payment_status !== PAYMENT_STATES.CANCELED && one.payment_status !== 'failed')) return;
   const { data: listing } = await supabaseAdmin.from('Listing').select('title').eq('id', offer.listing_id).maybeSingle();
   const title = listing?.title || 'your item';
@@ -1875,5 +1886,6 @@ module.exports = {
   keepSales,
   settleUnfinishedSales,
   releaseCheckouts,
+  isBeingPaid,
   expireStaleOffers,
 };

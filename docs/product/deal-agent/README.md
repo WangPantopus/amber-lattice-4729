@@ -182,6 +182,14 @@ Where the design left something open, or the app already does it another way.
 | 140 | The privacy page asks the server at each visit what is in use, for anybody at all, and says no word of the rest. When the server can’t be asked it says all of it | “Never sends a bid” must not stand there for an hour after `deal_auto_work` goes on. Every paragraph says “where this is available”, so too much is still true |
 | 141 | A buyer’s page promises “You confirm every purchase.” in place of drawing 03A’s “You approve before I buy.” | Pantopus never buys anything for them, so the old sentence promised something that isn’t there |
 | 142 | On Taken care of a seller’s row has “Ready for approval” as well once an offer fits, though drawing 84A shows it on the poster’s alone | The rule under the drawing: the row that needs a decision stands first and has the badge |
+| 143 | Pantopus sends an offer by itself only for settled terms, or at a full price that is no more than the buyer aims for. One at a time, never where an offer of theirs was turned down | Anything else is a choice between things, and that is the buyer's |
+| 144 | Any doubt but the hours and the card's reach ends the permission, and the buyer is asked | One that was refused on Monday would else go through on Friday, when nobody thinks of it any more |
+| 145 | A hold that Stripe never answered for is looked up, sent again under the same key for ten minutes, and then its key is used up by a request that asks no card. A key that was used and left nothing is believed only two minutes later | After that nothing can arrive late, and the money can count as free |
+| 146 | The second look judges by the moment a hold was sent, and shares no code with what places one | One mistake can't hide in both |
+| 147 | A seller reads that a card is held, and never a search, a limit or the buyer's hours. A yes that came at night is held somewhere in the first twenty minutes of those hours | The exact minute would say when they begin |
+| 148 | Whatever is missing in a permission or in the trial's own numbers refuses the hold, first of all | In the database the smallest of several numbers skips one that isn't there, so a gap would be the widest limit |
+| 149 | Switching it off, or taking somebody off the list, ends every permission that wasn't used | It would else wake up with the switch |
+| 150 | Stamps, appeal packets and memberships don't count toward the month, and the words the buyer agrees to say so | They are paid without a record that can be counted here |
 
 ## Kept for later phases
 

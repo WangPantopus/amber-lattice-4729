@@ -1103,6 +1103,8 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
   if (paymentIntent.capture_method !== 'manual') return;
 
   const payment = await findPaymentByPI(paymentIntent.id);
+  // A card that Pantopus asked for by itself, and that nobody wrote down (services/deals/spend/hold.js).
+  if (!payment && paymentIntent.metadata?.agent_attempt_id) return require('../services/deals/spend/hold').turnedUp(paymentIntent);
   if (!payment) return;
   if (await reconcileLegacyAuthorization(payment, req)) return;
   if (payment.payment_type === 'gig_payment' && payment.gig_id) {

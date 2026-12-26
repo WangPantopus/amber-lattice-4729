@@ -49,7 +49,7 @@ const completeSchema = Joi.object({
 function shownOffer(offer, userId) {
   if (!offer) return offer;
   // How it ended, and what was tried at the door, is said in words (`reservation.now`): who was late, or that somebody blocked somebody, is in here.
-  const { final_fee_cents: fee, ending: _ending, ending_at: _at, ending_note: _note, handover: _handover, ...shown } = offer;
+  const { final_fee_cents: fee, ending: _ending, ending_at: _at, ending_note: _note, handover: _handover, sent_by_rule: _rule, sent_by_revision: _revision, ...shown } = offer;
   // Who ended an accepted one isn't told by its status or its time either: a block reads as a cancellation by the other side.
   const over = ['letting_go', 'let_go', 'closed'].includes(offer.ending) && offer.status !== 'completed';
   if (over && offer.ending_note?.by === 'block') shown.status = offer.seller_id === userId ? 'withdrawn' : 'declined';
