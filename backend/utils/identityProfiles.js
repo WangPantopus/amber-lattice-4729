@@ -4,7 +4,7 @@ const logger = require('./logger');
 const verificationAge = require('./verificationAge');
 const { chosenUsernameOrNull, isKnownMadeUpUsername } = require('./personalUsername');
 const { serializeLocalProfileForViewer } = require('../serializers/identitySerializers');
-const { shownName } = require('./shownNames');
+const { shownName, isWritten } = require('./shownNames');
 
 /**
  * Which of these users are verified residents, for the public "verified_resident" badge: an ACTIVE HomeOccupancy
@@ -192,7 +192,7 @@ function localDisplayNamesFrom(users, profiles, { because = null } = {}) {
       || chosenUsernameOrNull(user.username);
     // Whole for their connections and household; "Lena H." for anybody else, unless they wrote the name themself.
     const written = profileNames.get(String(user.id));
-    const chosen = user.account_type === 'business' || (Boolean(written) && written !== displayNameFromUser(user));
+    const chosen = user.account_type === 'business' || (Boolean(written) && isWritten(written, user));
     if (name) names.set(String(user.id), shownName(user.id, name, { chosen, because }));
   }
   return names;

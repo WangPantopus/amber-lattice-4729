@@ -27,6 +27,7 @@ const {
 const { hasBlocked } = require('../services/blockService');
 const { isKnownMadeUpUsername } = require('../utils/personalUsername');
 const { findPersonCandidates, checkedSearchPeople } = require('../services/personSearch');
+const { mayFind } = require('../utils/shownNames');
 const storefrontItems = require('../services/storefrontItems');
 const publicItemSearch = require('../services/businessDiscovery/publicItemSearch');
 
@@ -506,7 +507,9 @@ router.get('/search', verifyToken, identitySearchLimiter, async (req, res) => {
         if (!matchesTokens(profile, localSearchFields, tokens)) continue;
         if (unpublishedBusinesses.has(String(profile.user_id))) continue;
         if (!(await canDiscoverLocalProfile(profile, viewerId))) continue;
-        const result = await localProfileResult(profile);
+        const named = await withAccountNames(profile);
+        if (!mayFind(profile.user_id, queryText, { account: named.user, profile })) continue;
+        const result = await localProfileResult(named);
         if (!result) continue;
         results.push({
           ...result,

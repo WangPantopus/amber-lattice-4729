@@ -17,7 +17,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
 const { localDisplayNamesFrom } = require('../utils/identityProfiles');
-const { shownName, seesWhole, namingFor, peopleKnownTo } = require('../utils/shownNames');
+const { shownName, seesWhole, namingFor, knownToEach } = require('../utils/shownNames');
 const {
   serializeLocalProfileForViewer,
   serializeUserAsLocalIdentity,
@@ -133,7 +133,7 @@ function chatPeopleFrom(users, profiles, { because = null, asGiven = false } = {
  */
 async function asEachReads(people) {
   const ids = [...new Set((people || []).filter((person) => bothNames.has(person)).map((person) => String(person.id)))];
-  const known = new Map(await Promise.all(ids.map(async (id) => [id, await peopleKnownTo(id)])));
+  const known = await knownToEach(ids);
   return (person, readerId) => {
     const names = person && bothNames.get(person);
     if (!names) return person;

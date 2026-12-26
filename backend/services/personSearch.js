@@ -125,25 +125,6 @@ async function checkedSearchPeople({ candidates, viewerId }) {
   return people;
 }
 
-/** Of these people, the ones that what was typed may find for whoever is looking (shownNames.mayFind). Throws on a failed read. */
-async function foundFairly(ids, typed) {
-  const wanted = [...new Set((ids || []).filter(Boolean).map(String))];
-  const fair = new Set();
-  for (let from = 0; from < wanted.length; from += 100) {
-    const batch = wanted.slice(from, from + 100);
-    const [accounts, profiles] = await Promise.all([
-      supabaseAdmin.from('User').select(ACCOUNT_SELECT).in('id', batch),
-      supabaseAdmin.from('LocalProfile').select('user_id, handle, display_name').in('user_id', batch),
-    ]);
-    if (accounts.error || profiles.error) throw accounts.error || profiles.error;
-    const profileOf = new Map((profiles.data || []).map((profile) => [String(profile.user_id), profile]));
-    for (const account of accounts.data || []) {
-      if (mayFind(account.id, typed, { account, profile: profileOf.get(String(account.id)) || null })) fair.add(String(account.id));
-    }
-  }
-  return fair;
-}
-
 /** Counts one finished search for GET /api/health/metrics. Never holds what was typed or who searched. */
 function recordSearch({ results, ms, fromIndex }) {
   counts.searches += 1;
@@ -166,4 +147,4 @@ function getSnapshot() {
   };
 }
 
-module.exports = { findPersonCandidates, checkedSearchPeople, foundFairly, recordSearch, recordFailure, getSnapshot };
+module.exports = { findPersonCandidates, checkedSearchPeople, recordSearch, recordFailure, getSnapshot };

@@ -6,6 +6,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const addressConfig = require('../config/addressVerification');
 const householdClaimConfig = require('../config/householdClaims');
 const verifyToken = require('../middleware/verifyToken');
+const optionalAuth = require('../middleware/optionalAuth');
 const requireAuthority = require('../middleware/requireAuthority');
 const { homeOutboundLimiter, homeDocumentFactsLimiter } = require('../middleware/rateLimiter');
 const multer = require('multer');
@@ -1598,7 +1599,7 @@ router.get('/invitations/next', verifyToken, async (req, res) => {
  * Used by the invite acceptance page. No auth required so new users can see the invite.
  * Returns invite details + home info + inviter name (but no sensitive data).
  */
-router.get('/invitations/token/:token', async (req, res) => {
+router.get('/invitations/token/:token', optionalAuth, async (req, res) => {
   try {
     const { ok, ...preview } = await homeInvitationService.act({ token: req.params.token, action: 'preview' });
     res.set('Cache-Control', 'no-store');
@@ -2518,7 +2519,7 @@ router.get('/:id/private-data', verifyToken, async (req, res) => {
     }
 
     res.json({
-      privateData: privateData || []
+      privateData: await withNamedCreators(privateData)
     });
 
   } catch (err) {
@@ -2526,6 +2527,16 @@ router.get('/:id/private-data', verifyToken, async (req, res) => {
     res.status(500).json({ error: 'Failed to fetch private data' });
   }
 });
+
+// Who added a Home's note, in the keys its row has (username, name): as neighbors see them (services/chatPeople.js).
+async function withNamedCreators(rows) {
+  const people = await loadChatPeople((rows || []).map((row) => row.created_by));
+  return (rows || []).map((row) => {
+    if (!row.creator) return row;
+    const { username, name } = chatPersonRow({ id: row.created_by, ...row.creator }, people);
+    return { ...row, creator: { username, name } };
+  });
+}
 
 /**
  * POST /api/homes/:id/public-data
@@ -2616,7 +2627,7 @@ router.get('/:id/public-data', verifyToken, async (req, res) => {
     }
 
     res.json({
-      publicData: publicData || []
+      publicData: await withNamedCreators(publicData)
     });
 
   } catch (err) {
@@ -3881,7 +3892,7 @@ router.get('/:id/documents', verifyToken, async (req, res) => {
         'home.edit' /* may share one by link */].includes(permission)),
       documents: (data || []).map(({ uploader, ...document }) => ({
         ...serializeHomeDocument(document),
-        uploaded_by_name: uploader ? people.get(String(uploader.id))?.displayName || displayNameFromUser(uploader) : null,
+        uploaded_by_name: uploader ? chatPersonRow({ ...uploader, name: displayNameFromUser(uploader) }, people).name : null,
       })),
     });
   } catch (err) {
@@ -5814,7 +5825,7 @@ router.get('/:id/timeline', verifyToken, async (req, res) => {
       action: row.action,
       description: describeHomeActivity(row),
       actor_id: row.actor_user_id || null,
-      actor_name: row.actor ? people.get(String(row.actor.id))?.displayName || displayNameFromUser(row.actor) : null,
+      actor_name: row.actor ? chatPersonRow({ ...row.actor, name: displayNameFromUser(row.actor) }, people).name : null,
       metadata: row.metadata || {},
       created_at: row.created_at,
     }));

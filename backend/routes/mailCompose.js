@@ -227,8 +227,8 @@ async function searchRecipients(senderId, { query, homeId = null, peopleOnly = f
   // The people search's index (services/personSearch.js) finds names by their words in any order, without accents and as
   // people misspell them. Beside it: the names as stored, for a connection who hides from search. Both only suggest;
   // the rules below decide who is shown.
-  const fromIndex = (await findPersonCandidates({ viewerId: senderId, query, kind: peopleOnly ? 'people' : 'all', limit: 30 }) || [])
-    .map((candidate) => String(candidate.userId));
+  const index = await findPersonCandidates({ viewerId: senderId, query, kind: peopleOnly ? 'people' : 'all', limit: 30 });
+  const fromIndex = (index || []).map((candidate) => String(candidate.userId));
   const foundByName = async (options) => {
     const stored = await idsFoundByName(searchPattern, options);
     const left = new Set((options.exclude || []).map(String));
@@ -335,7 +335,8 @@ async function searchRecipients(senderId, { query, homeId = null, peopleOnly = f
     const remaining = 10 - results.length;
     const excludeIds = [senderId, ...seenUserIds];
 
-    const ids = await foundByName({ exclude: excludeIds, limit: remaining });
+    // The index alone, where there is one: it knows by what a stranger may find somebody (shownNames.mayFind).
+    const ids = index ? fromIndex.filter((id) => !excludeIds.map(String).includes(id)) : await foundByName({ exclude: excludeIds, limit: remaining });
     // Someone who is neither a housemate nor a connection is matched by name only: their Home, address and photo stay
     // private. The people search's own rules say who may be found, in one round of reads for all of them.
     const people = await checkedSearchPeople({ candidates: ids.map((userId) => ({ userId, typed: query })), viewerId: senderId });

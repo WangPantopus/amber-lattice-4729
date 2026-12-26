@@ -117,19 +117,33 @@ async function isHomeMember(userId, homeId) {
 }
 
 /**
- * Everybody this person shares a home with, by the rule of shareHome, in one go. Throws on a failed read.
- * @param {string} userId
- * @returns {Promise<string[]>}
+ * The people each of these lives with, by the rule of shareHome, in two reads however many they are: user id → ids.
+ * Throws on a failed read.
  */
-async function householdOf(userId) {
-  const inHomes = (columns) => supabaseAdmin.from('HomeOccupancy').select(columns).eq('is_active', true)
-    .in('verification_status', HOUSEHOLD_STATUSES).neq('verification_source', 'probation').is('end_at', null);
-  const mine = await inHomes('home_id').eq('user_id', userId);
-  if (mine.error) throw new Error(mine.error.message);
-  if (!mine.data?.length) return [];
-  const theirs = await inHomes('user_id').in('home_id', mine.data.map((row) => row.home_id)).neq('user_id', userId);
-  if (theirs.error) throw new Error(theirs.error.message);
-  return [...new Set((theirs.data || []).map((row) => String(row.user_id)))];
+async function householdsOf(userIds) {
+  const households = new Map(userIds.map((id) => [String(id), new Set()]));
+  const inHomes = async (columns, column, values) => {
+    const rows = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabaseAdmin.from('HomeOccupancy').select(columns).eq('is_active', true)
+        .in('verification_status', HOUSEHOLD_STATUSES).neq('verification_source', 'probation').is('end_at', null)
+        .in(column, values).order('id').range(from, from + 999);
+      if (error) throw new Error(error.message);
+      rows.push(...(data || []));
+      if (!data || data.length < 1000) return rows;
+    }
+  };
+  const mine = await inHomes('user_id, home_id', 'user_id', userIds);
+  if (!mine.length) return households;
+  const members = new Map();
+  for (const row of await inHomes('user_id, home_id', 'home_id', [...new Set(mine.map((row) => row.home_id))])) {
+    members.set(row.home_id, [...(members.get(row.home_id) || []), String(row.user_id)]);
+  }
+  for (const row of mine) {
+    const id = String(row.user_id);
+    for (const other of members.get(row.home_id) || []) if (other !== id) households.get(id)?.add(other);
+  }
+  return households;
 }
 
 /**
@@ -563,7 +577,7 @@ async function isUnpublishedBusiness(userId) {
 // ============================================================
 
 module.exports = {
-  householdOf,
+  householdsOf,
   // Graph queries
   getRelationshipStatus,
   isConnected,

@@ -3,6 +3,7 @@ const db = require('../config/supabaseAdmin');
 const verificationAge = require('../utils/verificationAge');
 const logger = require('../utils/logger');
 const { nameUnlessMadeUp } = require('../utils/personalUsername');
+const { shownName } = require('../utils/shownNames');
 const { loadChatPeople, nameFor, chatPersonRow, reviewerRow } = require('./chatPeople');
 const { blockedUserIds, isBlocked } = require('./blockService');
 const MESSAGES = {
@@ -86,7 +87,7 @@ async function namePreview(preview) {
   const person = invitedBy ? (await loadChatPeople([invitedBy])).get(String(invitedBy)) : null;
   const inviter = person
     ? { ...preview.inviter, name: person.displayName, username: person.handle || null, profilePicture: person.avatarUrl || null }
-    : { ...preview.inviter, name: nameUnlessMadeUp(preview.inviter.name, 'Someone') };
+    : { ...preview.inviter, name: shownName(invitedBy, nameUnlessMadeUp(preview.inviter.name, 'Someone')) };
   return { ...preview, inviter };
 }
 async function write({ homeId, actorId, action, payload = {} }) {

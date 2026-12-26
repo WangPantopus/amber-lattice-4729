@@ -2,7 +2,7 @@
 
 const { computeQuotaRemaining } = require('../utils/personaQuotas');
 const { chosenUsernameOrNull, isKnownMadeUpUsername } = require('../utils/personalUsername');
-const { shownName } = require('../utils/shownNames');
+const { shownName, isWritten } = require('../utils/shownNames');
 
 // Phase 0 / P0.3 — replace raw `creator:user_id (name, city, state, ...)`
 // nested-select patterns with a safe column set. Audience Profile design v2
@@ -25,7 +25,7 @@ function stripNullish(obj) {
   return Object.fromEntries(Object.entries(obj).filter(([, value]) => value !== undefined));
 }
 
-// What somebody without a name goes by: no name, so nothing to shorten.
+// What somebody without a name goes by (never shortened: utils/shownNames.js).
 const NO_NAME = 'Pantopus member';
 
 function cleanIdentityText(value) {
@@ -83,13 +83,10 @@ function nameForLooker(profile, user, displayName, { because = null, asGiven = f
   return shownName(profile.user_id || user?.id, displayName, { chosen: isOwnName(user, displayName), because });
 }
 
-/** Whether a shown name stays as it is: a business's, one the person wrote and not the account's copy, or no name at all. */
+/** Whether a shown name stays as it is: a business's, one the person wrote and not the account's copy. */
 function isOwnName(user, displayName) {
-  if (displayName === NO_NAME) return true;
   if (!user) return false;
-  if (user.account_type === 'business') return true;
-  const account = cleanIdentityText(user.name) || fullNameFromUserParts(user) || cleanIdentityText(user.first_name);
-  return Boolean(account) && displayName !== account;
+  return user.account_type === 'business' || isWritten(displayName, user);
 }
 
 // Whole-month difference between two Dates, never negative. Used by

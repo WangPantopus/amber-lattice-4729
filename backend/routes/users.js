@@ -3773,7 +3773,7 @@ async function getAccountOnlySearchCandidates({ tokens, viewerId, candidateLimit
     if (!shown || !tokens.every((token) => shown.includes(token))) continue;
     candidates.push({
       profile: localProfileFromAccount(user),
-      account: { id: user.id, account_type: user.account_type, profile_visibility: user.profile_visibility },
+      account: user,
       nameSearchText: shown,
     });
   }
