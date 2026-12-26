@@ -89,6 +89,8 @@ data class ItemPreviewBody(
     @Json(name = "device_time_zone") val deviceTimeZone: String,
     /** "Our home's" or "Just mine", only once somebody tapped one; left out, a search stays as it is. */
     @Json(name = "share_home") val shareHome: Boolean? = null,
+    /** The names of the terms that a card of the assistant's filled in from what they said. */
+    val said: List<String>? = null,
 ) {
     override fun toString(): String = "ItemPreviewBody($role)"
 }

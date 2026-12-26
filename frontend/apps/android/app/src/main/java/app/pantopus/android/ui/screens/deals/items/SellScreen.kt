@@ -159,7 +159,7 @@ class SellViewModel
                         form = it.form.copy(title = opening.title, draft = draft, isPrivate = thing.isPrivate),
                     )
                 }
-                follow(draft)
+                readBack.anew(draft.takeIf { it.isReadable })
             }
         }
 

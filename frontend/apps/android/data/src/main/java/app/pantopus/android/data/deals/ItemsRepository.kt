@@ -251,7 +251,9 @@ class ItemsRepository
             rule: ItemRule?,
             /** Whose search it is, only once they chose. */
             shareHome: Boolean? = null,
-        ): NetworkResult<ItemPreviewResponse> = preview(ItemGoalDto.BUYER, null, terms, rule, shareHome)
+            /** What a card of the assistant's filled in from their words, by name. */
+            said: List<String>? = null,
+        ): NetworkResult<ItemPreviewResponse> = preview(ItemGoalDto.BUYER, null, terms, rule, shareHome, said)
 
         /** A seller's instructions for an item that is up, for everybody or as a private match. */
         suspend fun previewSell(
@@ -273,6 +275,7 @@ class ItemsRepository
             terms: RawJson,
             rule: ItemRule?,
             shareHome: Boolean? = null,
+            said: List<String>? = null,
         ): NetworkResult<ItemPreviewResponse> =
             safeApiCall {
                 api.previewGoal(
@@ -284,6 +287,7 @@ class ItemsRepository
                         revision = rule?.revision,
                         deviceTimeZone = ZoneId.systemDefault().id,
                         shareHome = shareHome,
+                        said = said?.ifEmpty { null },
                     ),
                 )
             }

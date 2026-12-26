@@ -21,6 +21,7 @@ import app.pantopus.android.data.deals.DealsRepository
 import app.pantopus.android.data.deals.ItemsRepository
 import app.pantopus.android.data.deals.isUnheard
 import app.pantopus.android.data.files.FilesRepository
+import app.pantopus.android.data.listings.ListingPlaces
 import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.upload.UploadFile
@@ -69,6 +70,7 @@ data class ListingComposeUiState(
     val privately: ListingPrivate = ListingPrivate(),
     /** How often the category was asked for from further down the page. */
     val showsCategory: Int = 0,
+    val place: ListingPlaceUi = ListingPlaceUi(),
     /** Under the price: "You receive $187.50 after the card fee". */
     val leaves: String? = null,
     /** The form was filled in from what was put aside: its photos are added again. */
@@ -85,7 +87,7 @@ data class ListingComposeUiState(
  * survives config changes and process death.
  */
 @HiltViewModel
-@Suppress("TooManyFunctions", "LargeClass")
+@Suppress("TooManyFunctions", "LargeClass", "LongParameterList")
 open class ListingComposeWizardViewModel
     @Suppress("LongParameterList")
     @Inject
@@ -100,6 +102,8 @@ open class ListingComposeWizardViewModel
         private val dealSwitches: DealSwitches,
         private val drafts: BidDraftStore,
         files: FilesRepository,
+        // Nullable so tests can construct without it; Hilt always supplies the singleton.
+        places: ListingPlaces? = null,
     ) : ViewModel(),
         WizardModel {
         /** Whether the wizard is creating or editing. Derived once from
@@ -224,10 +228,20 @@ open class ListingComposeWizardViewModel
         /** A listing that was sent and never confirmed: its title, and when. */
         private var maybePosted: Pair<String, Instant>? = null
 
+        /** Where it changes hands. */
+        internal val place = ListingComposePlace(places, _state, viewModelScope, isEditMode) { persist() }
+
         /** One-shot navigation events the screen reacts to. */
         val pendingEvent = MutableStateFlow<ListingComposeOutboundEvent?>(null)
 
+        /** What buyers see of the place; nothing about the place of a listing that is up, until it is changed. */
+        internal fun placeLine(
+            state: ListingComposeUiState,
+            kind: ListingComposeLocationKind,
+        ): String? = state.placeLine(kind).takeIf { !isEditMode || state.form.placeChanged }
+
         init {
+            if (!isEditMode) place.readHome()
             if (!isEditMode && dealSwitches.itemsOn.value && _state.value.form == ListingComposeFormState.EMPTY) {
                 val put = drafts.read(ListingComposeDraft.KEY)
                 ListingComposeDraft.read(put)?.let { kept ->
@@ -542,13 +556,11 @@ open class ListingComposeWizardViewModel
         }
 
         fun setLocationKind(kind: ListingComposeLocationKind) {
-            _state.update { it.copy(form = it.form.copy(locationKind = kind)) }
-            persist()
+            place.choose(kind)
         }
 
         fun setLocationLabel(value: String) {
-            _state.update { it.copy(form = it.form.copy(locationLabel = value)) }
-            persist()
+            place.name(value)
         }
 
         // MARK: - State machine
@@ -645,18 +657,24 @@ open class ListingComposeWizardViewModel
             _state.update { it.copy(isSubmitting = true, errorMessage = null) }
 
             val asksItem = _state.value.asksItem
+            if (!isEditMode || form.placeChanged) place.ready()
+            val point = _state.value.placePoint
             when (val m = mode) {
                 is ListingComposeMode.Create -> {
                     if (!isStillToPost() || !hasRoom()) return
-                    val request = form.createRequest(category, asksItem, item.facts(), item.handoff())
+                    val request = form.createRequest(category, asksItem, item.facts(), item.handoff(), point)
                     create(request.copy(audience = _state.value.sentAudience), asksItem)
                 }
                 is ListingComposeMode.Edit -> {
                     // Only what was changed goes out, and only over the facts this form was opened with.
                     when (val saved = item.save(m.listingId, form.submittedCategory(category))) {
                         is ListingComposeItem.Saved.Refused -> applyFailure(saved.words)
-                        is ListingComposeItem.Saved.WithTheRest -> update(m.listingId, form.updateRequest(category, asksItem, saved.change))
-                        ListingComposeItem.Saved.Done -> update(m.listingId, form.updateRequest(category, asksItem, null))
+                        is ListingComposeItem.Saved.WithTheRest ->
+                            update(
+                                m.listingId,
+                                form.updateRequest(category, asksItem, saved.change, point),
+                            )
+                        ListingComposeItem.Saved.Done -> update(m.listingId, form.updateRequest(category, asksItem, null, point))
                     }
                 }
             }

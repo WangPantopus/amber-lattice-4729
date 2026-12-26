@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.compose.listing
 
+import app.pantopus.android.data.listings.PlacePoint
 import app.pantopus.android.ui.screens.deals.items.ItemDraft
 import org.json.JSONObject
 
@@ -27,6 +28,8 @@ internal object ListingComposeDraft {
             .put("price", form.priceAmount)
             .put("locationKind", form.locationKind?.name ?: JSONObject.NULL)
             .put("location", form.locationLabel)
+            .put("meetLatitude", form.meetPoint?.latitude ?: JSONObject.NULL)
+            .put("meetLongitude", form.meetPoint?.longitude ?: JSONObject.NULL)
             .put("kind", form.backendCategory ?: JSONObject.NULL)
             .put("ingredients", form.ingredients)
             .put("bestBy", form.bestByDay ?: JSONObject.NULL)
@@ -55,6 +58,11 @@ internal object ListingComposeDraft {
                     priceAmount = kept.getString("price"),
                     locationKind = said("locationKind")?.let(ListingComposeLocationKind::valueOf),
                     locationLabel = kept.getString("location"),
+                    meetPoint =
+                        PlacePoint.of(
+                            kept.optDouble("meetLatitude").takeUnless { one -> one.isNaN() },
+                            kept.optDouble("meetLongitude").takeUnless { one -> one.isNaN() },
+                        ),
                     backendCategory = said("kind"),
                     ingredients = kept.getString("ingredients"),
                     bestByDay = said("bestBy"),

@@ -44,11 +44,12 @@ import app.pantopus.android.ui.screens.deals.DealHeading
 import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealNoteAction
-import app.pantopus.android.ui.screens.deals.DealRow
+import app.pantopus.android.ui.screens.deals.DealProgressCard
 import app.pantopus.android.ui.screens.deals.DealRows
 import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.deals.DealTrail
 import app.pantopus.android.ui.screens.deals.ResultCard
 import app.pantopus.android.ui.screens.deals.ResultRow
 import app.pantopus.android.ui.screens.deals.ThingPhoto
@@ -196,7 +197,7 @@ private fun GoalBody(
 ) {
     DealGroup {
         goal.statusLine?.let { DealLabel(it.lowercase().replaceFirstChar { c -> c.uppercase() }, Modifier.testTag("goal.status")) }
-        goal.progress?.line?.takeIf { it.isNotBlank() }?.let { DealNote(it, Modifier.testTag("goal.progress")) }
+        DealProgressCard(goal.progress, Modifier.testTag("goal.progress"))
         // "Nothing fits yet." stands below, whole.
         goal.line?.takeIf { goal.none == null || !goal.isBuyer }?.let { DealNote(it, Modifier.testTag("goal.line")) }
         goal.sold?.takeIf { !goal.isBuyer }?.let { thing ->
@@ -216,12 +217,7 @@ private fun GoalBody(
         DealRows(goal.summary.ifEmpty { goal.rows }, Modifier.testTag("goal.summary"))
         goal.promise?.let { DealNote(if (goal.isBuyer) "$it Nobody sees your limit." else it) }
     }
-    if (goal.history.isNotEmpty()) {
-        DealGroup {
-            DealLabel("What happened")
-            DealRowsCard(Modifier.testTag("goal.history"), goal.history.map { run -> { DealRow(run.day, run.line.orEmpty()) } })
-        }
-    }
+    DealTrail(goal.history, Modifier.testTag("goal.history"))
     GoalControls(goal, ui, online, press)
 }
 
