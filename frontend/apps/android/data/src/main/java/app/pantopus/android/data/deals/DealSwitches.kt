@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -127,28 +126,45 @@ class DealSwitches
             if (reading?.isActive == true) return
             reading =
                 jobs.launch {
-                    val scope = if (LaunchFeatures.openGigs) read(GIG_SCOPE) else false
-                    val items = if (LaunchFeatures.marketplace) read(DEAL_ITEMS) else false
-                    if (scope == null && items == null) return@launch
-                    // The others count only beside one of these two.
-                    val either = (scope ?: said.value.scope) || (items ?: said.value.items)
-                    val deals = if (either) read(DEAL_AGENT) else false
-                    val talks = if (either) read(DEAL_NEGOTIATION) else false
-                    val privates = if (items ?: said.value.items) read(DEAL_PRIVATE) else false
+                    val now = readAll() ?: return@launch
                     if (userId != id) return@launch
-                    said.update {
-                        Said(scope ?: it.scope, deals ?: it.deals, talks ?: it.talks, items ?: it.items, privates ?: it.privates)
-                    }
-                    prefs
-                        .edit()
-                        .putBoolean(id + SCOPE, said.value.scope)
-                        .putBoolean(id + DEALS, said.value.deals)
-                        .putBoolean(id + TALKS, said.value.talks)
-                        .putBoolean(id + ITEMS, said.value.items)
-                        .putBoolean(id + PRIVATES, said.value.privates)
-                        .apply()
+                    said.value = now
+                    keep(id, now)
                 }
         }
+
+        /** Each as the server says it now, or as it was where it can't be read; null when nothing could be. */
+        private suspend fun readAll(): Said? {
+            val was = said.value
+            val scope = if (LaunchFeatures.openGigs) read(GIG_SCOPE) else false
+            val items = if (LaunchFeatures.marketplace) read(DEAL_ITEMS) else false
+            if (scope == null && items == null) return null
+            val base = was.copy(scope = scope ?: was.scope, items = items ?: was.items)
+            // The others count only beside one of these two.
+            val either = base.scope || base.items
+            return base.copy(
+                deals = beside(either, DEAL_AGENT) ?: was.deals,
+                talks = beside(either, DEAL_NEGOTIATION) ?: was.talks,
+                privates = beside(base.items, DEAL_PRIVATE) ?: was.privates,
+            )
+        }
+
+        private suspend fun beside(
+            on: Boolean,
+            flag: String,
+        ): Boolean? = if (on) read(flag) else false
+
+        private fun keep(
+            id: String,
+            now: Said,
+        ) = prefs
+            .edit()
+            .putBoolean(id + SCOPE, now.scope)
+            .putBoolean(id + DEALS, now.deals)
+            .putBoolean(id + TALKS, now.talks)
+            .putBoolean(id + ITEMS, now.items)
+            .putBoolean(id + PRIVATES, now.privates)
+            .apply()
 
         private suspend fun read(flag: String): Boolean? = (safeApiCall { api.flag(flag) } as? NetworkResult.Success)?.data?.enabled
 

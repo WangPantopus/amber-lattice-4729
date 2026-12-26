@@ -16,6 +16,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.data.api.models.deals.ThingRefDto
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.DealSwitches.Need
 import app.pantopus.android.ui.screens.contentdetail.ListingItemRoutes
@@ -24,6 +25,9 @@ import app.pantopus.android.ui.screens.deals.items.FindItemRoutes
 import app.pantopus.android.ui.screens.deals.items.FindItemScreen
 import app.pantopus.android.ui.screens.deals.items.FindItemViewModel
 import app.pantopus.android.ui.screens.deals.items.FindItemWords
+import app.pantopus.android.ui.screens.deals.items.HomeSearchRoutes
+import app.pantopus.android.ui.screens.deals.items.HomeSearchScreen
+import app.pantopus.android.ui.screens.deals.items.HomeSearchViewModel
 import app.pantopus.android.ui.screens.deals.items.ItemGoalRoutes
 import app.pantopus.android.ui.screens.deals.items.ItemGoalScreen
 import app.pantopus.android.ui.screens.deals.items.ItemOfferScreen
@@ -52,6 +56,7 @@ import app.pantopus.android.ui.screens.dispatch.goods.ItemViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** The pages about an item for sale (docs/product/deal-agent/07-items-contract.md), each with an address of its own. */
+@Suppress("TooManyFunctions") // one for each page
 object ItemPages {
     private const val LISTING = ItemOfferViewModel.LISTING_KEY
     private const val THING = ItemViewModel.ITEM_ID_KEY
@@ -60,6 +65,8 @@ object ItemPages {
     private const val DEAL = FindItemViewModel.DEAL_KEY
     private const val TALK_ID = ItemTalkViewModel.TALK_KEY
     private const val SEARCH = FindItemViewModel.SEARCH_KEY
+    private const val WATCH = FindItemViewModel.WATCH_KEY
+    private const val HOME_SEARCH_ID = HomeSearchViewModel.ID_KEY
 
     /** The form for a buyer's offer. */
     const val OFFER_FORM = "listings/{$LISTING}/offer"
@@ -78,7 +85,10 @@ object ItemPages {
     const val SELL = "listings/{$LISTING}/sell"
 
     /** "Find it for me", or a search that is changed. */
-    const val FIND_ITEM = "deals/find-item?$DEAL={$DEAL}&$SEARCH={$SEARCH}"
+    const val FIND_ITEM = "deals/find-item?$DEAL={$DEAL}&$SEARCH={$SEARCH}&$WATCH={$WATCH}"
+
+    /** A search somebody at home shared. */
+    const val HOME_SEARCH = "home-searches/{$HOME_SEARCH_ID}"
 
     /** Everything this person sells, public and private together. */
     const val SELLING = "selling"
@@ -115,10 +125,14 @@ object ItemPages {
     fun findItem(
         dealId: String? = null,
         searchId: String? = null,
+        watchId: String? = null,
     ): String {
-        val said = listOfNotNull(dealId?.let { "$DEAL=${Uri.encode(it)}" }, searchId?.let { "$SEARCH=${Uri.encode(it)}" })
+        val said =
+            listOf(DEAL to dealId, SEARCH to searchId, WATCH to watchId).mapNotNull { (key, id) -> id?.let { "$key=${Uri.encode(it)}" } }
         return "deals/find-item" + if (said.isEmpty()) "" else said.joinToString("&", prefix = "?")
     }
+
+    fun homeSearch(id: String) = "home-searches/${Uri.encode(id)}"
 
     fun myOffer(listingId: String) = "listings/${Uri.encode(listingId)}/my-offer"
 
@@ -142,6 +156,7 @@ internal fun DeepLinkRouter.Destination.itemRoute(): String? =
         is DeepLinkRouter.Destination.ListingQuestions -> ItemPages.questions(id, key)
         is DeepLinkRouter.Destination.ListingTalk -> ItemPages.talk(id, talkId)
         DeepLinkRouter.Destination.FindItem -> ItemPages.findItem()
+        is DeepLinkRouter.Destination.HomeSearch -> ItemPages.homeSearch(id)
         else -> null
     }
 
@@ -287,7 +302,11 @@ internal fun rememberPrivateThingRoutes(
         PrivateThingRoutes(
             onQuestion = { key -> nav.openOnce(ItemPages.privateQuestions(id, key)) },
             onChangeFacts = { nav.openOnce(ItemPages.privateFacts(id)) },
-            sell = SellRoutes(onSell = { nav.openOnce(ItemPages.privateSell(id)) }, onDeal = { deal -> nav.openOnce(DealPages.deal(deal)) }),
+            sell =
+                SellRoutes(onSell = { nav.openOnce(ItemPages.privateSell(id)) }, onDeal = {
+                        deal ->
+                    nav.openOnce(DealPages.deal(deal))
+                }),
         )
     }
 
@@ -301,6 +320,22 @@ internal fun rememberSellingOpener(
     return if (on) ({ nav.openOnce(ItemPages.SELLING) }) else null
 }
 
+/** The way from a quiet heads-up to a search with terms; null while either is off. */
+@Composable
+internal fun rememberHeadsUpHandler(
+    nav: NavHostController,
+    watchId: String,
+    gate: DealGateViewModel = hiltViewModel(),
+): (() -> Unit)? {
+    val privates by gate.on(Need.Private).collectAsStateWithLifecycle()
+    val deals by gate.on(Need.ItemDeals).collectAsStateWithLifecycle()
+    return if (privates && deals) ({ nav.openOnce(ItemPages.findItem(watchId = watchId)) }) else null
+}
+
+/** A thing's own page, whichever kind it is. */
+private fun NavHostController.openThing(about: ThingRefDto) =
+    openOnce(if (about.isPrivate) privateItemRoute(about.id) else listingDetailRoute(about.id))
+
 private fun NavGraphBuilder.privatePages(nav: NavHostController) {
     val back: () -> Unit = { nav.popBackStack() }
     val leave: (String) -> () -> Unit = { page -> { nav.popBackStack(page, inclusive = true) } }
@@ -310,7 +345,7 @@ private fun NavGraphBuilder.privatePages(nav: NavHostController) {
             remember(nav) {
                 SellingRoutes(
                     onBack = back,
-                    onThing = { about -> nav.openOnce(if (about.isPrivate) privateItemRoute(about.id) else listingDetailRoute(about.id)) },
+                    onThing = nav::openThing,
                     onOffer = { about, offerId ->
                         nav.openOnce(if (about.isPrivate) ItemPages.privateOffer(about.id, offerId) else ItemPages.offer(about.id, offerId))
                     },
@@ -319,13 +354,12 @@ private fun NavGraphBuilder.privatePages(nav: NavHostController) {
             }
         WhileDealing(Need.Private, onOff = leave(ItemPages.SELLING)) { SellingScreen(routes) }
     }
-    sheetOver(ItemPages.PRIVATE_OFFER, thing + navArgument(PrivateOfferViewModel.OFFER_KEY) { type = NavType.StringType }) { entry ->
-        val id = entry.arguments?.getString(ItemViewModel.ITEM_ID_KEY).orEmpty()
+    sheetOver(ItemPages.PRIVATE_OFFER, thing + navArgument(PrivateOfferViewModel.OFFER_KEY) { type = NavType.StringType }) {
         val close = leave(ItemPages.PRIVATE_OFFER)
         WhileDealing(Need.Private, onOff = close) {
             PrivateOfferSheet(
                 onClose = close,
-                onOpenThing = {
+                onOpenThing = { id ->
                     close()
                     nav.openOnce(privateItemRoute(id))
                 },
@@ -342,6 +376,10 @@ private fun NavGraphBuilder.privatePages(nav: NavHostController) {
             },
     ) {
         WhileDealing(Need.Private, onOff = leave(ItemPages.PRIVATE_QUESTIONS)) { ItemQuestionsScreen(onBack = back, onListing = back) }
+    }
+    composable(ItemPages.HOME_SEARCH, listOf(navArgument(HomeSearchViewModel.ID_KEY) { type = NavType.StringType })) {
+        val routes = remember(nav) { HomeSearchRoutes(onBack = back, onThing = nav::openThing) }
+        WhileDealing(Need.ItemDeals, onOff = leave(ItemPages.HOME_SEARCH)) { HomeSearchScreen(routes) }
     }
     composable(ItemPages.PRIVATE_FACTS, thing) {
         WhileDealing(Need.Private, onOff = leave(ItemPages.PRIVATE_FACTS)) { ChangeFactsScreen(onBack = back) }
@@ -434,7 +472,10 @@ private fun NavGraphBuilder.goalForms(nav: NavHostController) {
             defaultValue = null
         }
     }
-    composable(ItemPages.FIND_ITEM, listOf(optional(FindItemViewModel.DEAL_KEY), optional(FindItemViewModel.SEARCH_KEY))) {
+    composable(
+        ItemPages.FIND_ITEM,
+        listOf(FindItemViewModel.DEAL_KEY, FindItemViewModel.SEARCH_KEY, FindItemViewModel.WATCH_KEY).map(optional),
+    ) {
         val routes =
             remember(nav) {
                 FindItemRoutes(
@@ -445,6 +486,10 @@ private fun NavGraphBuilder.goalForms(nav: NavHostController) {
                     },
                     onAddHome = { nav.openOnce(addHomeRoute()) },
                     onTakenCareOf = { nav.openLink("pantopus://settings/rules") },
+                    onHomeSearch = { id ->
+                        nav.popBackStack(ItemPages.FIND_ITEM, inclusive = true)
+                        nav.openOnce(ItemPages.homeSearch(id))
+                    },
                 )
             }
         WhileDealing(Need.ItemDeals, onOff = { nav.popBackStack(ItemPages.FIND_ITEM, inclusive = true) }) { FindItemScreen(routes) }

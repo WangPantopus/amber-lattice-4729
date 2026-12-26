@@ -65,8 +65,7 @@ class PrivateThingRoutes(
 
 /** Whether this page has what the deal agent adds to a private match. */
 @Composable
-internal fun privateThingsOn(viewModel: PrivateThingViewModel = hiltViewModel()): Boolean =
-    viewModel.on.collectAsStateWithLifecycle().value
+internal fun privateThingsOn(viewModel: PrivateThingViewModel = hiltViewModel()): Boolean = viewModel.on.collectAsStateWithLifecycle().value
 
 /** "Private match", over its title. */
 @Composable
@@ -127,7 +126,10 @@ private fun OwnerParts(
         DealRowsCard(
             rows =
                 item.missing.map { one ->
-                    { DealRow(one.label, "Add it", Modifier.testTag("private.add.${one.key}"), onClick = routes.onChangeFacts, does = one.question) }
+                    {
+                        val tag = Modifier.testTag("private.add.${one.key}")
+                        DealRow(one.label, "Add it", tag, onClick = routes.onChangeFacts, does = one.question)
+                    }
                 } + { DealRow("Change facts", "", Modifier.testTag("private.change"), onClick = routes.onChangeFacts) },
         )
     }

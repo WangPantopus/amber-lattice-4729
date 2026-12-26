@@ -113,12 +113,15 @@ private val PROBLEMS =
 /** One item (or a want) on the dispatch engine (Track A 2C); [onOpenItem] opens a match. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+@Suppress("CyclomaticComplexMethod") // one branch for each side of it
 fun ItemScreen(
     onBack: () -> Unit,
     onOpenItem: (String) -> Unit,
     onAskPeople: ((prompt: String) -> Unit)? = null,
     /** What the deal agent adds to a private match; nothing of it is drawn while that is off. */
     privates: PrivateThingRoutes? = null,
+    /** A quiet heads-up as the start of a search with terms (45B); null while it is off. */
+    onHandle: (() -> Unit)? = null,
     viewModel: ItemViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -174,7 +177,7 @@ fun ItemScreen(
                             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
                         ) {
                             if (item.scope?.side == ItemViewModel.SIDE_WANT) {
-                                WantBody(item, ui, viewModel, onOpenItem, onAskPeople)
+                                WantBody(item, ui, viewModel, onOpenItem, onAskPeople, onHandle)
                             } else {
                                 val own = item.viewerRole == ROLE_OWNER
                                 if (own) PrivateThingNotice(privates)
@@ -659,12 +662,15 @@ private fun WantBody(
     viewModel: ItemViewModel,
     onOpenItem: (String) -> Unit,
     onAskPeople: ((prompt: String) -> Unit)?,
+    /** "Let Pantopus handle it"; null while it is off. */
+    onHandle: (() -> Unit)?,
 ) {
     Text(item.scope?.itemWant?.query.orEmpty(), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
     item.statusText?.takeIf { it.isNotBlank() }?.let { StatusChip(it, statusVariant(item.status)) }
     MatchList(ui.matches, onOpenItem)
     if (ui.matches.isEmpty()) ui.watchOffer?.sentence?.takeIf { it.isNotBlank() }?.let { Note(it) }
     AskPeopleDoor(ui, onAskPeople)
+    HeadsUpDoor(item, onHandle)
     when (item.watch?.state) {
         // The server's own sentence already says it while nothing is up; this line is for when there are matches.
         "watching" -> if (ui.matches.isNotEmpty()) Note("Watching quietly. We'll tell you when another comes up.")
@@ -686,6 +692,25 @@ private fun WantBody(
             modifier = Modifier.fillMaxWidth().testTag("item.unwatch"),
         )
     }
+}
+
+private val List<String>?.isToBorrow: Boolean
+    get() = !isNullOrEmpty() && none { it == GoodsRepository.MODE_SALE || it == GoodsRepository.MODE_FREE }
+
+/** It stays a quiet heads-up until its owner opens the sheet and turns the search on. Not for borrowing or renting. */
+@Composable
+private fun HeadsUpDoor(
+    item: ItemDispatchDto,
+    onHandle: (() -> Unit)?,
+) {
+    if (onHandle == null || item.watch?.state != "watching" || item.scope?.itemWant?.modes.isToBorrow) return
+    DealCard(
+        "Let Pantopus handle it",
+        "Say what it must have and by when. I look among listings too. You make every offer.",
+        Modifier.testTag("item.handleIt"),
+        tone = DealTone.Info,
+        onClick = onHandle,
+    )
 }
 
 /** A borrow want with nothing up: ask the people near you who lend, privately (a count, never names). */

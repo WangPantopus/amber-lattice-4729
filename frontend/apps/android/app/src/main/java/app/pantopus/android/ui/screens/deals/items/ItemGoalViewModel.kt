@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.ai.AICareControlDto
+import app.pantopus.android.data.api.models.deals.HouseholdDto
 import app.pantopus.android.data.api.models.deals.ItemGoalDto
 import app.pantopus.android.data.api.models.deals.ItemMatchDto
 import app.pantopus.android.data.api.net.NetworkError
@@ -60,7 +61,7 @@ class ItemGoalViewModel
     ) : ViewModel() {
         private val dealId: String = checkNotNull(saved[DEAL_KEY])
         val online: StateFlow<Boolean> = network.isOnline
-        private val _ui = MutableStateFlow(ItemGoalUi())
+        private val _ui = MutableStateFlow(ItemGoalUi(said = GoalSaid.take(dealId)))
         val ui: StateFlow<ItemGoalUi> = _ui.asStateFlow()
 
         private var reading: Job? = null
@@ -107,6 +108,22 @@ class ItemGoalViewModel
             }
         }
 
+        /** Shared with the people at home, or theirs alone again: at once, and the choice that stands is shown if it didn't work. */
+        fun shareHome(shared: Boolean) {
+            if (_ui.value.working != null) return
+            reading?.cancel()
+            _ui.update { it.copy(working = HOME, said = null, loading = false) }
+            viewModelScope.launch {
+                withContext(NonCancellable) {
+                    val answer = items.shareHome(dealId, shared)
+                    val refused = (answer as? NetworkResult.Failure)?.error?.let(::wordsFor)
+                    read()
+                    val stands = _ui.value.goal?.household?.choice == HouseholdDto.HOME
+                    _ui.update { it.copy(working = null, said = refused ?: JUST_YOURS.takeIf { !shared && !stands }) }
+                }
+            }
+        }
+
         /** One thing the listing doesn't say, asked of its seller for them. */
         fun ask(
             match: ItemMatchDto,
@@ -134,5 +151,6 @@ class ItemGoalViewModel
         companion object {
             const val DEAL_KEY = "dealId"
             const val ASK = "ask"
+            private const val HOME = "home"
         }
     }

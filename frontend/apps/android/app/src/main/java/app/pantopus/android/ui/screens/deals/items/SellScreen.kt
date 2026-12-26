@@ -153,7 +153,11 @@ class SellViewModel
                         ?: opening?.let { SellDraft.from(it.terms, saved = false) }
                         ?: SellDraft()
                 _ui.update {
-                    it.copy(loading = false, changes = own != null, form = it.form.copy(title = opening.title, draft = draft, isPrivate = thing.isPrivate))
+                    it.copy(
+                        loading = false,
+                        changes = own != null,
+                        form = it.form.copy(title = opening.title, draft = draft, isPrivate = thing.isPrivate),
+                    )
                 }
                 follow(draft)
             }

@@ -212,7 +212,12 @@ fun ItemQuestionsScreen(
             page != null ->
                 DealGroup(Modifier.testTag("questions.none")) {
                     DealCard(if (ui.said == null) "Nobody is waiting for an answer." else "Nothing waits here any more.", null)
-                    CareButton(if (viewModel.thing.isPrivate) "See it" else "See your listing", onListing, Modifier.fillMaxWidth(), kind = CareButtonKind.Outlined)
+                    CareButton(
+                        if (viewModel.thing.isPrivate) "See it" else "See your listing",
+                        onListing,
+                        Modifier.fillMaxWidth(),
+                        kind = CareButtonKind.Outlined,
+                    )
                 }
             ui.hidden -> DealCard("This isn’t here.", "It may be someone else’s, or it’s gone.")
             ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)

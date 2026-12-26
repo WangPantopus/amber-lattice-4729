@@ -16,7 +16,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.api.models.deals.InboxOfferDto
 import app.pantopus.android.data.api.models.deals.OfferControlDto
 import app.pantopus.android.data.api.models.deals.OfferInboxDto
@@ -26,6 +25,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.ItemsRepository
 import app.pantopus.android.data.deals.isUnheard
+import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.screens.autopilot.DecisionButton
@@ -118,7 +118,13 @@ class PrivateOfferViewModel
 
         fun offer(): InboxOfferDto? = _ui.value.inbox?.offers?.firstOrNull { it.id == offerId }
 
-        private val InboxOfferDto.asRead: String get() = listOf(status, totalCents, updatedAt, controls.map { it.send?.body }).joinToString("|")
+        private val InboxOfferDto.asRead: String get() =
+            listOf(
+                status,
+                totalCents,
+                updatedAt,
+                controls.map { it.send?.body },
+            ).joinToString("|")
 
         fun ask(control: OfferControlDto) {
             if (_ui.value.working != null || _ui.value.held) return
@@ -149,7 +155,7 @@ class PrivateOfferViewModel
                     val now = read()
                     val after = now?.offers?.firstOrNull { it.id == offerId }
                     // Only the answer may have been lost: the list as it is now decides.
-                    val went = if (kind == OfferControlDto.ACCEPT) after?.isTaken == true else after == null || after.status != before.status
+                    val went = if (kind == OfferControlDto.ACCEPT) after?.isTaken == true else after?.status != before.status
                     val done = answer is NetworkResult.Success || (error?.isUnheard == true && now != null && went)
                     val said =
                         when {
@@ -178,7 +184,7 @@ class PrivateOfferViewModel
 fun PrivateOfferSheet(
     onClose: () -> Unit,
     /** The thing's own page, where a note for the pickup is added. */
-    onOpenThing: () -> Unit,
+    onOpenThing: (id: String) -> Unit,
     viewModel: PrivateOfferViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -195,7 +201,13 @@ fun PrivateOfferSheet(
                 tone = CareTone.Sky,
                 title = "An offer",
                 subtitle = ui.inbox?.title?.ifBlank { null },
-                warning = (ui.problem ?: DealWords.OFFLINE.takeIf { !online } ?: accept?.why)?.let { DecisionFact(PantopusIcon.AlertCircle, it) },
+                warning =
+                    (ui.problem ?: DealWords.OFFLINE.takeIf { !online } ?: accept?.why)?.let {
+                        DecisionFact(
+                            PantopusIcon.AlertCircle,
+                            it,
+                        )
+                    },
                 primary = accept?.let { DecisionButton(it.label, it.kind, busy = ui.working == it.kind, enabled = free && it.enabled) },
                 quiet =
                     listOf(
@@ -207,7 +219,7 @@ fun PrivateOfferSheet(
             offer?.controls?.firstOrNull { it.kind == button.key }?.let(viewModel::ask) ?: onClose()
         },
         onClose = onClose,
-        picture = { PrivateOfferBody(ui, offer, viewModel, onOpenThing) },
+        picture = { PrivateOfferBody(ui, offer, viewModel) { onOpenThing(viewModel.thing.id) } },
     )
     val asked = offer?.controls?.firstOrNull { it.kind == ui.asking }
     if (offer != null && asked != null) {

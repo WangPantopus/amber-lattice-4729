@@ -133,7 +133,15 @@ internal class ListingComposeItem(
         val read = now.form.itemRead?.takeIf { now.asksItem }
         val change = read?.let { now.form.item.changeFrom(it.draft, now.factList, now.form.isFree) } ?: return Saved.Done
         val alone = category == read.category
-        val answer = if (alone) items.saveItem(ThingRefDto.listing(listingId), change.over(read.version)) else items.item(ThingRefDto.listing(listingId))
+        val answer =
+            if (alone) {
+                items.saveItem(
+                    ThingRefDto.listing(listingId),
+                    change.over(read.version),
+                )
+            } else {
+                items.item(ThingRefDto.listing(listingId))
+            }
         return when (answer) {
             is NetworkResult.Failure ->
                 if (answer.error.serverCode == ItemsRepository.LISTING_CHANGED) {

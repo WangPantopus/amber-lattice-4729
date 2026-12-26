@@ -59,6 +59,7 @@ import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
 
 /** The ways from the page of a search or of a sale. */
+@Suppress("LongParameterList")
 class ItemGoalRoutes(
     val onBack: () -> Unit,
     val onListing: (listingId: String) -> Unit,
@@ -288,6 +289,7 @@ private fun BuyerPart(
     }
     goal.matchesNote?.let { DealNote(it, Modifier.testTag("goal.matchesNote")) }
     goal.privateLine?.let { DealNote(it, Modifier.testTag("goal.privateLine")) }
+    goal.household?.let { WhoseSearch(it, viewModel::shareHome.takeIf { online && ui.working == null }) }
 }
 
 @Composable

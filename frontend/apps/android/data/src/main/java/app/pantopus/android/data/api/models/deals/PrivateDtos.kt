@@ -69,3 +69,65 @@ data class SellingItemDto(
 ) {
     override fun toString(): String = "SellingItem"
 }
+
+/** `GET /api/listings/audiences`: "Who can see it", before anything is posted. */
+@JsonClass(generateAdapter = true)
+data class AudiencesDto(
+    val title: String = "",
+    val note: String? = null,
+    val audiences: List<AudienceDto> = emptyList(),
+) {
+    val privateOne: AudienceDto? get() = audiences.firstOrNull { it.value == ThingRefDto.PRIVATE }
+}
+
+@JsonClass(generateAdapter = true)
+data class AudienceDto(
+    /** `public` or `private`. */
+    val value: String = "",
+    val label: String = "",
+    val line: String? = null,
+    val offered: Boolean = true,
+    val why: String? = null,
+    /** What would help: `home`, `payouts`, `age`, `category` or `free`. */
+    val needs: String? = null,
+    /** Chosen, and not possible any more: it stays chosen, and nothing can be posted while it stands like that. */
+    val blocked: AudienceBlockedDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class AudienceBlockedDto(
+    val title: String = "",
+    val line: String? = null,
+    val note: String? = null,
+    val buttons: List<BlockedButtonDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class BlockedButtonDto(
+    /** `category`, `home`, `payouts` or `public`. */
+    val kind: String = "",
+    val label: String = "",
+)
+
+/** `POST /api/listings/private/preview`: a private match as it would be. Nothing is stored by it. */
+@JsonClass(generateAdapter = true)
+data class PrivatePreviewDto(
+    val title: String = "",
+    @Json(name = "audience_line") val audienceLine: String? = null,
+    override val problems: List<DealProblemDto> = emptyList(),
+    val rows: List<LabeledValueDto> = emptyList(),
+    /** By `ask`, `floor` and `least`: what each leaves the seller. */
+    val sums: Map<String, DealSumDto?> = emptyMap(),
+    val facts: List<ItemFactDto> = emptyList(),
+    @Json(name = "others_see") override val othersSee: String? = null,
+    @Json(name = "runner_note") val runnerNote: String? = null,
+    val button: String = "",
+    /** What the button does, in order; empty while there is a problem. */
+    val steps: List<ControlSendDto> = emptyList(),
+) : ReadPermission {
+    override val cardId: String? get() = null
+    override val allowed: List<String> get() = emptyList()
+    override val never: List<String> get() = emptyList()
+
+    override fun toString(): String = "PrivatePreview"
+}

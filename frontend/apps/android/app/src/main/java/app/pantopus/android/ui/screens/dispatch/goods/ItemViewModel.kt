@@ -207,7 +207,11 @@ class ItemViewModel
             val problem =
                 when (error.serverCode) {
                     TERMS_CHANGED -> OfferProblem("It changed while you wrote", line)
-                    TOO_SOON -> OfferProblem("Too soon after another one", listOfNotNull(line, error.retryAt?.let { "From $it." }).joinToString(" "))
+                    TOO_SOON ->
+                        OfferProblem(
+                            "Too soon after another one",
+                            listOfNotNull(line, error.retryAt?.let { "From $it." }).joinToString(" "),
+                        )
                     else -> return false
                 }
             read()

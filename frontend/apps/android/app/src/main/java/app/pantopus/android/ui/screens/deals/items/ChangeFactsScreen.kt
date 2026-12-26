@@ -99,8 +99,7 @@ class ChangeFactsViewModel
             }
         }
 
-        private suspend fun listFor(kind: String?): FactListDto? =
-            (items.factList(category, kind, words) as? NetworkResult.Success)?.data
+        private suspend fun listFor(kind: String?): FactListDto? = (items.factList(category, kind, words) as? NetworkResult.Success)?.data
 
         fun change(draft: ItemDraft) {
             val kindChanged = draft.kind != _ui.value.draft.kind
@@ -181,7 +180,12 @@ fun ChangeFactsScreen(
                 if (ui.title.isNotBlank()) DealNote(ui.title)
                 FactFields(ui.list, ui.draft, viewModel::change)
                 ui.was?.endsLine?.takeIf { it.isNotBlank() }?.let {
-                    DealCard(it, "Something new that is no drawback only adds to it. Nothing ends.", Modifier.testTag("changeFacts.ends"), tone = DealTone.Warn)
+                    DealCard(
+                        it,
+                        "Something new that is no drawback only adds to it. Nothing ends.",
+                        Modifier.testTag("changeFacts.ends"),
+                        tone = DealTone.Warn,
+                    )
                 }
                 ui.problem?.let { DealSaid(it, Modifier.testTag("changeFacts.problem")) }
                 DealButtons(
@@ -199,6 +203,11 @@ fun ChangeFactsScreen(
         }
     }
     if (ui.asking) {
-        Question("Save this change?", ui.was?.endsLine.orEmpty(), "Save", "Not yet").Dialog(viewModel::send, viewModel::dontAsk, ends = true)
+        Question(
+            "Save this change?",
+            ui.was?.endsLine.orEmpty(),
+            "Save",
+            "Not yet",
+        ).Dialog(viewModel::send, viewModel::dontAsk, ends = true)
     }
 }

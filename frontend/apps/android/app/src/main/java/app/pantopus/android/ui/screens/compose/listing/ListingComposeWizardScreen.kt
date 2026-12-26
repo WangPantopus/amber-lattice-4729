@@ -138,6 +138,9 @@ fun ListingComposeWizardScreen(
     onDismiss: () -> Unit,
     onOpenListingDetail: (String) -> Unit,
     onListingUpdated: ((String) -> Unit)? = null,
+    /** The page of a private match that was just put up. */
+    onOpenPrivate: (String) -> Unit = {},
+    privateHelp: PrivateHelp = PrivateHelp(),
     viewModel: ListingComposeWizardViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -150,6 +153,7 @@ fun ListingComposeWizardScreen(
         onDismiss = onDismiss,
         onOpenListingDetail = onOpenListingDetail,
         onListingUpdated = onListingUpdated,
+        onOpenPrivate = onOpenPrivate,
     )
     ListingComposeInitialLoadEffect(state = state, viewModel = viewModel)
     if (state.sell.isOpen) {
@@ -166,6 +170,7 @@ fun ListingComposeWizardScreen(
             state = state,
             viewModel = viewModel,
             onRequestRemove = { photoPendingRemoval = it },
+            privateHelp = privateHelp,
         )
     }
 
@@ -186,6 +191,7 @@ private fun ListingComposeEventEffect(
     onDismiss: () -> Unit,
     onOpenListingDetail: (String) -> Unit,
     onListingUpdated: ((String) -> Unit)?,
+    onOpenPrivate: (String) -> Unit,
 ) {
     LaunchedEffect(pendingEvent) {
         when (val event = pendingEvent) {
@@ -196,6 +202,10 @@ private fun ListingComposeEventEffect(
             is ListingComposeOutboundEvent.OpenListingDetail -> {
                 viewModel.acknowledgeEvent()
                 onOpenListingDetail(event.listingId)
+            }
+            is ListingComposeOutboundEvent.OpenPrivate -> {
+                viewModel.acknowledgeEvent()
+                onOpenPrivate(event.id)
             }
             is ListingComposeOutboundEvent.ListingUpdated -> {
                 viewModel.acknowledgeEvent()
@@ -257,6 +267,7 @@ private fun ListingComposeWizardBody(
     state: ListingComposeUiState,
     viewModel: ListingComposeWizardViewModel,
     onRequestRemove: (ListingComposePhoto) -> Unit,
+    privateHelp: PrivateHelp,
 ) {
     if (state.isLoadingExisting) {
         EditPrefillLoadingBlock()
@@ -265,6 +276,7 @@ private fun ListingComposeWizardBody(
             state = state,
             viewModel = viewModel,
             onRequestRemove = onRequestRemove,
+            privateHelp = privateHelp,
         )
         state.errorMessage?.let { ErrorBanner(it) }
     }
@@ -275,6 +287,7 @@ private fun ListingComposeStepContent(
     state: ListingComposeUiState,
     viewModel: ListingComposeWizardViewModel,
     onRequestRemove: (ListingComposePhoto) -> Unit,
+    privateHelp: PrivateHelp,
 ) {
     val openPhotoPicker = rememberListingPhotoPicker(viewModel)
     when (state.form.currentStep) {
@@ -303,7 +316,7 @@ private fun ListingComposeStepContent(
                 TitleCategoryStep(state, viewModel)
             }
         ListingComposeStep.ConditionDescription -> ConditionDescriptionStep(state, viewModel)
-        ListingComposeStep.Price -> PriceStep(state, viewModel)
+        ListingComposeStep.Price -> PriceStep(state, viewModel, privateHelp)
         ListingComposeStep.Location -> LocationStep(state, viewModel)
         ListingComposeStep.Review -> ReviewStep(state, viewModel)
         ListingComposeStep.Success -> SuccessStep(state.sell)
@@ -1982,6 +1995,7 @@ private fun ConditionDescriptionStep(
 private fun PriceStep(
     state: ListingComposeUiState,
     vm: ListingComposeWizardViewModel,
+    privateHelp: PrivateHelp,
 ) {
     HeadlineBlock("Pricing & fulfillment")
     SubcopyBlock("Choose how to price it and how the buyer will receive it.")
@@ -2020,7 +2034,8 @@ private fun PriceStep(
         state.leaves?.let { DealNote(it, Modifier.testTag("listingCompose.leaves")) }
     }
     if (state.asksItem) {
-        ItemHandoff(state, vm)
+        WhoCanSeeIt(state, vm, privateHelp)
+        if (!state.isPrivate) ItemHandoff(state, vm)
         return
     }
     SectionLabel("Fulfillment")
@@ -2075,6 +2090,11 @@ private fun ReviewStep(
     state: ListingComposeUiState,
     vm: ListingComposeWizardViewModel?,
 ) {
+    if (vm != null && state.isPrivate) {
+        HeadlineBlock("Review")
+        PrivateReview(state, vm)
+        return
+    }
     HeadlineBlock("Review & list")
     SubcopyBlock("Take one last look — you can edit after listing.")
     val rows = buildReviewRows(state)

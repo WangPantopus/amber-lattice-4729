@@ -39,6 +39,7 @@ data class ItemGoalTermsDto(
     @Json(name = "last_cents") val lastCents: Int? = null,
     // A buyer's.
     @Json(name = "saved_search_id") val savedSearchId: String? = null,
+    @Json(name = "watch_id") val watchId: String? = null,
     val query: String? = null,
     val category: String? = null,
     val kind: String? = null,
@@ -86,6 +87,8 @@ data class ItemPreviewBody(
     @Json(name = "rule_id") val ruleId: String? = null,
     val revision: Int? = null,
     @Json(name = "device_time_zone") val deviceTimeZone: String,
+    /** "Our home's" or "Just mine", only once somebody tapped one; left out, a search stays as it is. */
+    @Json(name = "share_home") val shareHome: Boolean? = null,
 ) {
     override fun toString(): String = "ItemPreviewBody($role)"
 }
@@ -120,6 +123,8 @@ data class ItemPreviewResponse(
     val get: List<String> = emptyList(),
     @Json(name = "private_line") val privateLine: String? = null,
     @Json(name = "linked_line") val linkedLine: String? = null,
+    /** Null: nothing about a home is shown. */
+    val household: HouseholdDto? = null,
 ) : ReadPermission {
     /** Its card can still be turned on, with a minute to spare. */
     val isFresh: Boolean
@@ -260,6 +265,7 @@ data class ItemGoalDto(
     @Json(name = "matches_note") val matchesNote: String? = null,
     /** Under the list: that private matches are in it, or what is missing for them. */
     @Json(name = "private_line") val privateLine: String? = null,
+    val household: HouseholdDto? = null,
     val offers: List<GoalOfferDto> = emptyList(),
     // A seller's.
     @Json(name = "listing_id") val listingId: String? = null,
