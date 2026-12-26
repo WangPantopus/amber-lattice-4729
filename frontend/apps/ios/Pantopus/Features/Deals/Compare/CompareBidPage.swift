@@ -19,6 +19,12 @@ struct CompareBidPage: View {
     let onOpenTalk: (String) -> Void
     @Environment(\.isOpenedBesideList) private var isBeside
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var asksToRelease: GigReservation?
+
+    /// This is the one Pantopus reserved: paid for or released, nothing else. A change would end that on the way.
+    private var reserved: GigReservation? {
+        model.page?.reservation.flatMap { $0.bidId == bidId ? $0 : nil }
+    }
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -39,6 +45,7 @@ struct CompareBidPage: View {
             if let bid = model.bid(bidId), model.hired == nil { buttons(bid) }
         }
         .background(Theme.Color.appBg)
+        .modifier(AsksToRelease(model: model, asked: $asksToRelease))
         // Withdrawn while it was open, or booked: back to the list, which says what there is.
         .onChange(of: model.bid(bidId) == nil || model.hired != nil) { _, gone in if gone { onBack() } }
         .accessibilityElement(children: .contain)
@@ -133,11 +140,15 @@ struct CompareBidPage: View {
 
     private func buttons(_ bid: GigCompareBid) -> some View {
         let isBusy = model.busy == bid.id
-        let mayTap = NetworkMonitor.shared.isOnline && model.busy == nil
+        let mayTap = NetworkMonitor.shared.isOnline && model.busy == nil && !model.isSettling
         var quiet: DealAct?
         if bid.isBeingPaid {
             quiet = DealAct(title: "Cancel payment setup", isEnabled: mayTap, identifier: "compareBid.letGo") {
                 Task { await model.letGo(bid) }
+            }
+        } else if let reserved {
+            quiet = reserved.cancel.map { cancel in
+                DealAct(title: cancel.label, isEnabled: mayTap, identifier: "compareBid.release") { asksToRelease = reserved }
             }
         } else if let takeBack = bid.takeBack {
             quiet = DealAct(title: takeBack.label, isEnabled: mayTap, identifier: "compareBid.takeBack") {
@@ -153,7 +164,7 @@ struct CompareBidPage: View {
         }
         return DealBottomBar(
             primary: DealAct(
-                title: bid.review.label,
+                title: bid.isBeingPaid ? bid.review.label : reserved?.pay.label ?? bid.review.label,
                 isEnabled: bid.review.enabled && mayTap,
                 isBusy: isBusy,
                 identifier: "compareBid.review"

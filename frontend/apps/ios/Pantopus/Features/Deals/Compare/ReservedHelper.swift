@@ -148,13 +148,15 @@ struct GigNotBooked: View {
 
 /// "Release this reservation?": it costs nothing, and the helper is told.
 struct AsksToRelease: ViewModifier {
-    @Bindable var model: CompareBidsModel
+    let model: CompareBidsModel
+    /// The list and one bid's page each ask for themselves: on a phone one lies over the other.
+    @Binding var asked: GigReservation?
 
     func body(content: Content) -> some View {
         content.alert(
             "Release this reservation?",
-            isPresented: Binding(get: { model.asksToRelease != nil }, set: { if !$0 { model.asksToRelease = nil } }),
-            presenting: model.asksToRelease
+            isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } }),
+            presenting: asked
         ) { reservation in
             Button(reservation.cancel?.label ?? "Release reservation", role: .destructive) { Task { await model.release(reservation) } }
             Button("Keep it", role: .cancel) {}

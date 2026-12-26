@@ -1,6 +1,6 @@
-# The checklist on iPhone, iPad and the iPhone Duo: phases 1 to 4
+# The checklist on iPhone, iPad and the iPhone Duo: phases 1 to 5
 
-Phases 3 and 4 are the last parts of this page. First, every line of [the checklist](./01-checklist.md) that the iOS app builds in phases 1 and 2, ticked after it was seen in the running
+Phases 3, 4 and 5 are the last parts of this page. First, every line of [the checklist](./01-checklist.md) that the iOS app builds in phases 1 and 2, ticked after it was seen in the running
 app against a local backend and database (December 25, 2026): on an iPhone, on a 13" iPad (the whole screen, half of it and a phone's
 width) and on the iPhone Duo (closed, half folded and open), with two people. Like [the website's list](./05-checked-web.md) it is a
 file of its own, so that the sessions for the web, iOS and Android don't edit the same rows. Everything is behind `gig_scope` and
@@ -188,5 +188,40 @@ of another, and a yes to an offer that was told before the server showed it.
 - "Sell with Pantopus" on a private match starts with an empty minimum, although its owner has just said one on the form. The server doesn't fill it in.
 - "Save draft" on the form that starts with photos closes it and keeps nothing, on both phones. That is older than this work and the same in `dev`. What was typed does come back after the app was closed, a private one as private.
 - Who can see something that is already up can't be changed on the phones, as decided: it is taken down and put up again.
-- The handover of phase 5 (the code at the door, "Something is wrong", reasons for canceling) isn't on the phones yet.
 - A seller's own bids on tasks show no "You receive" yet beyond what the bid form has always had.
+
+# Phase 5: agreeing by itself, handing over, and where a listing is
+
+December 25, 2026. [Contract 09](./09-commitment-contract.md), drawings 52, 53, 55 to 62, 77 and 81 to 83, and
+[the founder's review](./17-founder-review.md), which wins. Seen with four made-up people on a local backend and database, with stand-ins for
+Stripe, for photo storage, for the map's address search and for the draft from a photo. Behind `deal_reserve`, `deal_auto_work` and
+`deal_auto_reserve`, all off; where a listing is goes with the Marketplace.
+
+| Line | Where in the app | Seen |
+|---|---|---|
+| R1.2 | "Something is wrong" at the door: the seller is asked first, and the page says so; both answers of "Do you still have it?" and "Do you have it?"; without an answer the hold goes by the time that is named | ✓ buyer and seller |
+| R1.3 | "Handle everything" for a helper and a poster, from the sheet, Compare bids and the form of a new task; what is missing stands at its own row; a first offer is only ever one they set themselves | ✓ helper and poster |
+| R1.4a | One status word from the server, also on "Your bid", in My bids, on a receipt and at the handover | ✓ |
+| R1.4b | No "Reserve" on a bid. One helper Pantopus reserved, over the bids: pay, release, what happens at the end, what they see, the receipt | ✓ poster; the helper's side beside it |
+| R2.4 | Reasons in two groups. The other person reads "This was canceled." and nothing else, on the page and in the notice, also after "Safety concern" and a block | ✓ buyer |
+| 53 | "Offers I've accepted for you" on the search's page, "Pantopus, for you" and "Nothing is booked yet" on the task | ✓ helper |
+| 58 to 62, 82, 83 | "Hold $230 on my card", other ways to pay, held, at the door with two ticks, the yes, the code for a door without a connection, "They have it and haven't confirmed", paid, given back, canceled | ✓ both sides (without a real card) |
+| 63 | "Pause all" says what stays: who is reserved, what is promised, each with its way there | ✓ |
+| Where a listing is (no number) | A listing from the phone is found by a search nearby, by its saved address or a picked meet point; two other people got no point, address or home in any answer | ✓ seller, and two others on the server |
+
+**A lost answer:** paying, the code, "I still have it", releasing, "Pay and book" and the permission itself: the page reads again and says what is true, a card is charged
+once, and a second tap finds the same instruction. **The other one first:** the seller cancels while the buyer pays, the buyer pays while the
+seller is asked, a helper withdraws while the poster looks. **After a restart** the buyer's code is there without a connection.
+
+## Decided on iOS
+
+| Decision | Why |
+|---|---|
+| Whoever is reserved can withdraw, but "Update bid" isn't there and the bar only writes to the poster; the poster's list of bids has no "Counter" and "Reject" for that one | A change ends the reservation, and nobody would expect it |
+| While the poster pays, the helper's bid stays on the page with "Wait for confirmation before preparing or leaving." | The page had lost the bid and offered "Place bid" |
+| The pages read again when the notice about a reservation comes and right after its two hours | The task's room isn't told of either |
+| Only the server's "paid" is green. Between the yes and the bank's answer the page says "Checking payment" | An offer counts as completed from the yes on |
+| The code is kept in the device's keychain, for this person and this sale only, and goes with the sale, a sign-out or another account | It charges a card |
+| Blocking from "Safety concern" cancels first, with the reason that only Pantopus sees | A block alone would have left the hold and the question open |
+| "Paid $38" has no "Paid" under it, and a status on a box of its own color stands on white | Nobody saw its edge |
+| The choices of the listing's form grow with the text size | What buyers get to know of the place stands there |

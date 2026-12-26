@@ -144,7 +144,7 @@ struct CompareBidsView: View {
         // Whichever read brings the bids: one that a newer read overtook brings none.
         .onChange(of: bids.map(\.id), initial: true) { openAsked() }
         .modifier(CompareBidsFollower(model: model))
-        .modifier(AsksToRelease(model: model))
+        .modifier(AsksToRelease(model: model, asked: Binding(get: { model.asksToRelease }, set: { model.asksToRelease = $0 })))
         // It is said once: opened again from its row, nothing was just sent.
         .onChange(of: opened) { before, _ in if before != nil { begun = nil } }
         .onChange(of: pushed) { _, now in if now == nil { begun = nil } }
