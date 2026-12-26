@@ -375,7 +375,7 @@ fun DealRow(
         Row(modifier = shape, verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 name(Modifier)
-                said(Modifier, TextAlign.Start)
+                if (value.isNotBlank()) said(Modifier, TextAlign.Start)
             }
             arrow()
         }
