@@ -14,6 +14,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import DocumentInReviewNote from '@/components/homes/DocumentInReviewNote';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
+import { chatFromHere } from '@/lib/chatReturn';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import type { PlaceSwitcherHome } from '@/components/archetypes/place';
@@ -229,7 +230,7 @@ export default function PlaceDashboard({ openVerify = false }: {
         }}
         onAddPlace={() => router.push('/app/homes/new')}
         onVerifyByMail={verifyByMail}
-        neighbors={<VerifiedNeighborsGroup />}
+        neighbors={<VerifiedNeighborsGroup messages={intelligence.tier === 'T4'} homeId={linkHomeId} />}
         verifyOptions={verifyOptions}
         verifyLoading={verify.loading}
         autoOpenVerify={openVerify && !verify.loading}
@@ -240,7 +241,7 @@ export default function PlaceDashboard({ openVerify = false }: {
         <div className="mt-2 mb-4">
           <AskPlaceRow
             label="Ask Pantopus about your home"
-            onOpen={() => router.push(`/app/chat/ai-assistant?surface=place&home_id=${encodeURIComponent(home.id)}`)}
+            onOpen={() => router.push(chatFromHere(`/app/chat/ai-assistant?surface=place&home_id=${encodeURIComponent(home.id)}`))}
           />
         </div>
       ) : null}

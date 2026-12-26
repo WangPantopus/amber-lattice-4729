@@ -344,6 +344,8 @@ interface OrderCore {
   tip_text: string;
   total_cents: number;
   total_text: string;
+  /** What a row says of the money: what came back, or that nothing was charged; absent on an older server. */
+  amount_text?: string;
   prep_minutes: number | null;
   ready_by_at: string | null;
   accept_deadline_at: string | null;

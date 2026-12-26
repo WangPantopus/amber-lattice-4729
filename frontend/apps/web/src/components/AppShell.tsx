@@ -91,7 +91,7 @@ import { hubTodayQuery } from '@/lib/hubToday';
 import { doorwayHref } from '@/lib/doorway';
 import { useChristmasMail, useMenuCardRow, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
 import type { CSSProperties } from 'react';
-import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, Sparkles, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, HelpCircle, MoreHorizontal, ChevronDown, type LucideIcon } from 'lucide-react';
+import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, Sparkles, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, HelpCircle, MoreHorizontal, ChevronDown, HandHeart, type LucideIcon } from 'lucide-react';
 import MessagesGlyph from '@/components/MessagesGlyph';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { useOfflineSaid } from '@/components/takenCareOf/offlineSaid';
@@ -760,7 +760,14 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
           {/* ── Navigation ── */}
           <MenuScroll style={sidebarNavPadStyle}>
-            {isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels={showLabels} onNavigate={() => {}} /> : isHomeContext ? <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels={showLabels} onNavigate={() => {}} /> : (
+            {isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels={showLabels} onNavigate={() => {}} /> : isHomeContext ? (
+              <>
+                {/* The person's own tabs stay where they are; the home's rows follow (founder, 2026-12-26). */}
+                <PersonalSidebarContent part="top" currentPath={pathname} showLabels={showLabels} chatUnread={chatUnread} mailUnread={mailUnread} onNavigate={() => {}} />
+                <SidebarDivider showLabel={showLabels} />
+                <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels={showLabels} onNavigate={() => {}} />
+              </>
+            ) : (
               <>
                 {/* The tabs keep their place and order on desktop; DO · ACTIVITY · MY PLACES · More follow (spec 2.2). */}
                 <PersonalSidebarContent part="top" currentPath={pathname} showLabels={showLabels} chatUnread={chatUnread} mailUnread={mailUnread} onNavigate={() => {}} />
@@ -817,7 +824,12 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             </div>
 
             {/* Nav. Personal: the bottom bar's tabs are not repeated here (NAV-3); they show only on a page that hides the bar. */}
-            <MenuScroll style={MOBILE_NAV_PAD}>{isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} showPillars={!showBusinessTabs} setupAlwaysOpen /> : isHomeContext ? <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} /> : (
+            <MenuScroll style={MOBILE_NAV_PAD}>{isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} showPillars={!showBusinessTabs} setupAlwaysOpen /> : isHomeContext ? (
+              <>
+                {!showMobileTabs && <PersonalSidebarContent part="tabs" currentPath={pathname} showLabels chatUnread={chatUnread} mailUnread={mailUnread} onNavigate={closeMobileMenu} />}
+                <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} />
+              </>
+            ) : (
               <>
                 {!showMobileTabs && <PersonalSidebarContent part="tabs" currentPath={pathname} showLabels chatUnread={chatUnread} mailUnread={mailUnread} onNavigate={closeMobileMenu} />}
                 <PersonalMenuSections rows={menuRows} showLabels phone onNavigate={closeMobileMenu} />
@@ -1250,6 +1262,7 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
               bar's 💬), which the desktop sidebar lists with the tabs. */}
           <PersonalSidebarContent part={phone ? 'phoneExtras' : 'extras'} currentPath={currentPath} showLabels={showLabels} chatUnread={rows.chatUnread} mailUnread={rows.mailUnread} onNavigate={onNavigate} />
           {/* Your posts and the ones you saved (the my-x screens left the main nav; native: drawer "My Pulse", You → "My posts") */}
+          <SidebarItem icon={HandHeart} label="Support Trains" active={currentPath.startsWith('/app/support-trains')} onClick={() => go('/app/support-trains')} showLabel={showLabels} testId="menu-support-trains" />
           <SidebarItem icon={NavIcons.myPulse} label="My posts" active={rows.isMyPostsRoute} onClick={() => go('/app/my-pulse')} showLabel={showLabels} testId="sidebar-my-posts" />
           {rows.showIdentityNavigation && <SidebarItem icon={NavIcons.identity} label={identityCopy.profilesPrivacyTitle} active={rows.isIdentityRoute} onClick={() => { router.push('/app/identity'); onNavigate(); }} showLabel={showLabels} />}
         </div>
@@ -1360,6 +1373,17 @@ function HomeSidebarNavigation({ homeId, currentTab, showLabels, onNavigate }: H
 
   return (
     <div className="space-y-0.5">
+      {/* First, as in a business's menu: one tap out of the home. */}
+      <SidebarItem
+        icon={HomeIcons.back}
+        label="Back to Personal"
+        onClick={() => {
+          router.push('/app/place');
+          onNavigate();
+        }}
+        showLabel={showLabels}
+        testId="menu-back-to-personal"
+      />
       {(shared || verification || privateSetup) && <SidebarItem icon={HomeIcons.overview} label="Overview" active={isTabActive('overview')} onClick={() => goTab('overview')} accent="emerald" showLabel={showLabels} />}
       {shared && <SidebarItem
         icon={HomeIcons.propertyDetails}
@@ -1431,21 +1455,10 @@ function HomeSidebarNavigation({ homeId, currentTab, showLabels, onNavigate }: H
       {shared && can('home.edit') && <SidebarItem
         icon={HomeIcons.settings}
         label="Home Settings"
-        onClick={() => {
-          router.push(`/app/homes/${homeId}/edit`);
-          onNavigate();
-        }}
+        active={isTabActive('settings') || onPage('edit')}
+        onClick={() => goTab('settings')}
         showLabel={showLabels}
       />}
-      <SidebarItem
-        icon={HomeIcons.back}
-        label="Back to Pantopus"
-        onClick={() => {
-          router.push('/app/place');
-          onNavigate();
-        }}
-        showLabel={showLabels}
-      />
     </div>
   );
 }

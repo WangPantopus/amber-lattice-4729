@@ -17,7 +17,7 @@ beforeEach(() => resetTables());
 
 test('a business cannot be filed at an address where a household lives', async () => {
   seedTable('Home', [{ id: 'home-1', address_hash: HASH }]);
-  seedTable('HomeOccupancy', [{ id: 'occ-1', home_id: 'home-1', user_id: 'resident', is_active: true }]);
+  seedTable('HomeOccupancy', [{ id: 'occ-1', home_id: 'home-1', user_id: 'resident', is_active: true, verification_status: 'verified' }]);
 
   const res = await checkConflicts({ line2: null }, HASH, 'business-1');
 
@@ -47,7 +47,7 @@ test('the household probe fails closed rather than publishing an address', async
   // A Home row whose occupancy lookup cannot be satisfied must not resolve to
   // "no conflict" — that would publish a home address on a failed query.
   seedTable('Home', [{ id: 'home-1', address_hash: HASH }]);
-  seedTable('HomeOccupancy', [{ id: 'occ-1', home_id: 'home-1', user_id: 'resident', is_active: true }]);
+  seedTable('HomeOccupancy', [{ id: 'occ-1', home_id: 'home-1', user_id: 'resident', is_active: true, verification_status: 'verified' }]);
 
   const res = await checkConflicts({ line2: null }, HASH, 'business-1');
   expect(res.has_conflict).toBe(true);
@@ -66,7 +66,7 @@ describe('the probe survives formatting differences (the trailing-period bypass)
       zipcode: '97201',
       ...overrides,
     }]);
-    seedTable('HomeOccupancy', [{ id: 'occ-v', home_id: 'home-v', user_id: 'victim', is_active: true }]);
+    seedTable('HomeOccupancy', [{ id: 'occ-v', home_id: 'home-v', user_id: 'victim', is_active: true, verification_status: 'verified' }]);
   }
 
   const attempt = (line1, line2 = null, city = 'Portland', state = 'OR', zip = '97201') =>
