@@ -165,8 +165,8 @@ export function connectedCard(): CentreCardContent {
     title: "You're connected",
     button: 'Got it',
     lines: [
-      ['message-circle', 'You two can now message each other.'],
       ['activity', 'Their posts show in Pulse under “Connections”.'],
+      ['calendar', 'They’re on your list when you invite people to a plan.'],
     ],
   };
 }

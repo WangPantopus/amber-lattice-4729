@@ -393,8 +393,8 @@ enum GuidanceCatalog {
         id: .doneConnected,
         title: "You're connected",
         rows: [
-            GuidanceRow(icon: .messageCircle, text: "You two can now message each other."),
-            GuidanceRow(icon: .activity, text: "Their posts show in Pulse under “Connections”.")
+            GuidanceRow(icon: .activity, text: "Their posts show in Pulse under “Connections”."),
+            GuidanceRow(icon: .calendar, text: "They’re on your list when you invite people to a plan.")
         ],
         button: "Got it"
     )
