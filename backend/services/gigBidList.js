@@ -197,8 +197,9 @@ async function load(gig, { whole = false } = {}) {
   if (whole) return offers;
   // What a bid includes, only on a task that asks (docs/product/deal-agent/02-pilot-contract.md, section 4): elsewhere the answer
   // is the one installed apps know.
+  const kept = Array.isArray(gig?.requirements) ? await require('./deals/reserve').keptAmong(offers) : new Set();
   return offers.map(({ starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include, ...offer }, i) => (
-    { ...offer, ...scope.bidScope(gig, offers[i]), ...badges.onBid(gig, offers[i], 'poster') }));
+    { ...offer, ...scope.bidScope(gig, offers[i]), ...badges.onBid(gig, offers[i], 'poster', { reserved: kept.has(offers[i].id) }) }));
 }
 
 module.exports = { GIG_FIELDS, load };

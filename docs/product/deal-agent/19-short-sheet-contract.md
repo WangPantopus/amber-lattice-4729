@@ -33,6 +33,7 @@ Every answer of `POST /api/ai/deals/preview` has three more fields, for each rol
 
 - Draw `headline`, then `facts` in their order, at most four, with a dot between them. They come as sentences: don't count, add up or shorten anything, and don't keep them.
 - **`null`: say nothing.** Nothing is on record yet, it is paused or over, or it couldn't be read. Never put a zero, a spinner or "so far" in its place. `line` stands as before.
+- It is `null` too while a helper is reserved, and as soon as a buyer agreed on one: then `line` says what counts ("I reserved Alex until 8:10 PM. Pay $85 to book.").
 - `as_of` is when it was looked at last, or `null`. It is for a quiet "as of 2:10 PM" on the page; on the row leave it out.
 - "Checked" counts different listings or tasks that were compared with the terms, once each, also after the terms change.
 
@@ -84,7 +85,7 @@ It is an action card (`card: "deal_start"`) like the others, with one field more
 - **`recap: null`**: nothing was completed. Draw no card, no zero and no "nothing yet".
 - `GET /api/ai/taken-care-of` has `recap: { title: "Your December", link }` in the month after, when something was completed in it. One quiet row, without a notice, a dot or a count.
 - Two buttons, "This week" and "This month", read it again. It is worked out each time: keep nothing of it, and put it in no share card, widget or log.
-- In it is what is over and stands. Something that is canceled, given back, disputed or looked at isn't.
+- In it is what is over and stands. Something that is canceled, given back, disputed or looked at isn't, and a sale by card only 48 hours after "Paid", when its badge says "Completed".
 - `line` may be `null`. "Asked … agreed on …" comes only where the other side's own offer for the same way of handing over is on record. Never work out a difference, and never write "saved".
 - Not there: buyers' questions that a confirmed fact answered by itself. Nothing writes those down today.
 
