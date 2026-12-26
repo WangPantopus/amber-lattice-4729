@@ -1013,8 +1013,12 @@ const holdSwitch = (req, res, next) => require('../services/deals/switches').aut
 router.post('/deals/:id/hold-permission', verifyToken, holdSwitch, validate(holdPermissionSchema), requireStepUp('allow_item_hold'), dealsRoute(async (req, res) => {
   res.status(201).json(await holdPermission().give(req.user, req.params.id, req.body, { method: req.stepUp.method, device: req.session?.id || null }));
 }));
-router.get('/hold-receipts/:offerId', verifyToken, dealsRoute(async (req, res) => {
-  res.json(await holdPermission().receipt(req.user, req.params.offerId));
+// What somebody allowed and what became of it stays readable for them, whatever is switched off since. Without one there is no trace of it.
+router.get('/hold-receipts/:offerId', verifyToken, dealRoute(async () => true, OFF.deals, async (req, res) => {
+  try { res.json(await holdPermission().receipt(req.user, req.params.offerId)); } catch (err) {
+    if (err.code === 'RECEIPT_NOT_FOUND' && !(await dealsOn(req.user) || await itemDealsOn(req.user))) throw OFF.deals();
+    throw err;
+  }
 }));
 router.delete('/deals/:id/hold-permission', verifyToken, dealsRoute(async (req, res) => {
   res.json(await holdPermission().takeBack(req.user, req.params.id));

@@ -1679,10 +1679,23 @@ async function isBeingPaid(offer) {
   return false;
 }
 
-/** `orThrow`: for a caller that notes that it was said, and says it again when it wasn't. */
-const tellAbout = (offer, userId, { type, title, body, icon, key = null, orThrow = false }) => notificationService.createNotification({
-  userId, type, title, body, icon, ...(orThrow ? { orThrow } : {}), ...(key ? { idempotencyKey: key } : {}), link: `/listing/${offer.listing_id}`, metadata: { listingId: offer.listing_id, offerId: offer.id },
-}).catch((err) => { if (orThrow) throw err; logger.warn('Accepted-offer notification failed (non-blocking)', { error: err.message }); });
+/** Whether a card was ever held or charged for this offer. */
+const hadMoney = async (offer) => (await checkoutPayments(offer)).some((payment) => payment.held_at || payment.captured_at || payment.authorization_expires_at);
+/**
+ * A notice about an accepted offer. While the Marketplace is closed its notices are hidden (utils/featureFlags.js), but never one about somebody's own money: that one goes out as a
+ * payment's, and leads to their payments. `money`: the caller knows that it is one. `orThrow`: for a caller that notes that it was said, and says it again when it wasn't.
+ */
+const tellAbout = async (offer, userId, { type, title, body, icon, key = null, money = false, orThrow = false }) => {
+  try {
+    const instead = !isLaunchFeatureEnabled('marketplace') && (money || await hadMoney(offer));
+    return await notificationService.createNotification({
+      userId, type: instead ? 'payment' : type, title, body, icon, ...(orThrow ? { orThrow } : {}), ...(key ? { idempotencyKey: key } : {}), link: instead ? '/app/wallet' : `/listing/${offer.listing_id}`, metadata: { listingId: offer.listing_id, offerId: offer.id },
+    });
+  } catch (err) {
+    if (orThrow) throw err;
+    return logger.warn('Accepted-offer notification failed (non-blocking)', { error: err.message });
+  }
+};
 
 /** "Saturday at 3 PM", "Friday, January 1 at 8:43 AM", by this person's own clock. */
 async function untilWords(userId, until) {

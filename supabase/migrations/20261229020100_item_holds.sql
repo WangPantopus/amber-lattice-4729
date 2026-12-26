@@ -42,6 +42,8 @@ BEGIN
   RETURN jsonb_build_object('ok', false, 'code', 'BUSY');
  END IF;
  IF p_permission->'card' IS NOT NULL AND jsonb_typeof(p_permission->'card') = 'object' THEN
+  -- It couldn't do what its words say (reserve_item_hold). One without a card can.
+  IF public.item_holds_rest(p_user_id, 'buyer', at) THEN RETURN jsonb_build_object('ok', false, 'code', 'RESTING', 'until', public.item_rests_until(p_user_id, 'buyer', at)); END IF;
   per_tx := (p_permission->>'per_purchase_cents')::integer; per_month := (p_permission->>'month_cents')::integer;
   IF per_tx IS NULL OR per_month IS NULL OR per_tx NOT BETWEEN 1 AND 25000 OR per_month NOT BETWEEN per_tx AND 50000 THEN RAISE EXCEPTION 'allow_item_hold: over the trial''s limits' USING ERRCODE = '22023'; END IF;
   -- The person's one mandate for shopping: as wide as the trial, since each permission has its own limits. One that is there keeps its numbers, and one that they
@@ -117,7 +119,7 @@ END $$;
 
 -- What a search may do by itself ends (p_rule_id null: every search of theirs), and an offer that waits goes with it. p_own: the person ended it themself, and a yes without a hold goes as
 -- well. Answers how many offers were taken back.
-CREATE FUNCTION public.end_item_permission(p_user_id uuid, p_rule_id uuid DEFAULT NULL, p_own boolean DEFAULT false) RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+CREATE FUNCTION public.end_item_permission(p_user_id uuid, p_rule_id uuid DEFAULT NULL, p_own boolean DEFAULT false) RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '3s' AS $$
 DECLARE rules uuid[]; one uuid; n integer := 0;
 BEGIN
  WITH ended AS (UPDATE public."AgentWatch" SET status = CASE WHEN p_own THEN 'cancelled' ELSE 'expired' END, updated_at = clock_timestamp() WHERE user_id = p_user_id AND permission IS NOT NULL AND status = 'active' AND (p_rule_id IS NULL OR permission->>'rule_id' = p_rule_id::text) RETURNING permission)
@@ -287,27 +289,40 @@ END $$;
 -- once the handover of a sale that stands has begun, or somebody said something about it: then it is for the two of them, or for a person (BEGUN). Only when neither of them was ever told
 -- of a hold (`rule_told`), as after a long stop of the server, may it still go then. Answers { go, why }.
 -- For the two minutes that the bank may take no confirmation begins (guard_item_charge), so that nobody goes home with something whose hold is leaving.
--- p_why CHANGED: the seller corrected something after it was held. Asked here once more, and only before the handover begins (BEGUN, FINE).
-CREATE FUNCTION public.release_item_hold(p_attempt_id uuid, p_why text DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
-DECLARE a public."AgentAttempt"; l public."Listing"; o public."ListingOffer"; p public."Payment"; at timestamptz := clock_timestamp();
+-- p_why, both asked here once more, and only before the handover begins (BEGUN, FINE): CHANGED, the seller corrected something after it was held; OVER_MONTH, something that the buyer paid by
+-- hand at the same time passes their month together with it (p_idle as in person_card_month).
+CREATE FUNCTION public.release_item_hold(p_attempt_id uuid, p_why text DEFAULT NULL, p_idle uuid[] DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+DECLARE a public."AgentAttempt"; l public."Listing"; o public."ListingOffer"; p public."Payment"; per jsonb; at timestamptz;
 BEGIN
- IF p_why IS NOT NULL AND p_why <> 'CHANGED' THEN RAISE EXCEPTION 'release_item_hold: %', p_why USING ERRCODE = '22023'; END IF;
+ IF p_why IS NOT NULL AND p_why NOT IN ('CHANGED', 'OVER_MONTH') THEN RAISE EXCEPTION 'release_item_hold: %', p_why USING ERRCODE = '22023'; END IF;
  SELECT * INTO a FROM public."AgentAttempt" WHERE id = p_attempt_id AND provider_kind = 'pantopus_native';
  IF a.id IS NULL THEN RETURN jsonb_build_object('go', false, 'why', 'GONE'); END IF;
  -- Item, offer, payment: as every step that ends a sale.
  SELECT * INTO l FROM public."Listing" WHERE id = (SELECT listing_id FROM public."ListingOffer" WHERE id::text = a.provider_ref) FOR UPDATE;
  SELECT * INTO o FROM public."ListingOffer" WHERE id::text = a.provider_ref FOR UPDATE;
- IF o.ending IN ('charging', 'charged') OR o.status = 'completed' THEN RETURN jsonb_build_object('go', false, 'why', 'CONFIRMED'); END IF;
+ -- After the wait for them.
+ at := clock_timestamp();
+ -- Marked done without a card (for cash, or another way) is no confirmation of this one: nobody pays with it.
+ IF o.ending IN ('charging', 'charged') THEN RETURN jsonb_build_object('go', false, 'why', 'CONFIRMED'); END IF;
  IF p_why IS NULL AND o.status = 'accepted' AND o.ending IS NULL AND ((coalesce(public.item_handover_from(o, public.item_offer_money(o)) <= at, false) AND coalesce(o.rule_told ? 'held', false)) OR o.handover->>'handed_over_at' IS NOT NULL OR (o.handover->'problem' IS NOT NULL AND o.handover->'problem'->>'solved_at' IS NULL)) THEN
   RETURN jsonb_build_object('go', false, 'why', 'BEGUN');
  END IF;
  -- By its own number: one that the bank confirmed after the attempt was closed stands on no attempt.
  SELECT * INTO p FROM public."Payment" WHERE metadata->>'agent_attempt_id' = a.id::text AND payment_status::text = 'authorized' ORDER BY created_at LIMIT 1 FOR UPDATE;
  IF p.id IS NULL THEN RETURN jsonb_build_object('go', false, 'why', 'GONE'); END IF;
- IF p_why = 'CHANGED' THEN
-  IF o.id IS NULL OR o.ending IS NOT NULL OR o.status <> 'accepted' OR NOT public.listing_offer_is_outdated(l, o.facts_version) THEN RETURN jsonb_build_object('go', false, 'why', 'FINE'); END IF;
+ -- Its buyer said yes to it, and the charge didn't go through: they have it all the same.
+ IF p.metadata->>'buyer_confirmed_at' IS NOT NULL THEN RETURN jsonb_build_object('go', false, 'why', 'CONFIRMED'); END IF;
+ IF p_why IS NOT NULL THEN
+  IF o.id IS NULL OR o.ending IS NOT NULL OR o.status <> 'accepted' THEN RETURN jsonb_build_object('go', false, 'why', 'FINE'); END IF;
+  IF p_why = 'CHANGED' AND NOT public.listing_offer_is_outdated(l, o.facts_version) THEN RETURN jsonb_build_object('go', false, 'why', 'FINE'); END IF;
+  IF p_why = 'OVER_MONTH' THEN
+   SELECT permission INTO per FROM public."AgentWatch" WHERE id = a.watch_id;
+   IF (public.person_card_month(a.user_id, per->>'zone', at, a.id, p_idle)->>'all')::bigint + a.reserved_cents <= least((per->>'month_cents')::integer, coalesce((SELECT (limits->>'month_cents')::integer FROM public."FeatureFlag" WHERE flag_name = 'deal_auto_hold'), 50000), 50000) THEN
+    RETURN jsonb_build_object('go', false, 'why', 'FINE');
+   END IF;
+  END IF;
   IF coalesce(public.item_handover_from(o, public.item_offer_money(o)) <= at, false) THEN RETURN jsonb_build_object('go', false, 'why', 'BEGUN'); END IF;
-  UPDATE public."AgentAttempt" SET events = events || jsonb_build_array(jsonb_build_object('did', 'letting_go', 'at', to_jsonb(at), 'why', 'CHANGED', 'after', true)), updated_at = at WHERE id = a.id AND NOT jsonb_path_exists(events, '$[*] ? (@.did == "letting_go")');
+  UPDATE public."AgentAttempt" SET events = events || jsonb_build_array(jsonb_build_object('did', 'letting_go', 'at', to_jsonb(at), 'why', p_why, 'after', true)), updated_at = at WHERE id = a.id AND NOT jsonb_path_exists(events, '$[*] ? (@.did == "letting_go")');
  END IF;
  UPDATE public."Payment" SET metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('leaving_until', to_jsonb(at + interval '2 minutes')) WHERE id = p.id;
  RETURN jsonb_build_object('go', true);
@@ -448,10 +463,10 @@ CREATE FUNCTION public.note_hold_stop_told(p_payment_id uuid DEFAULT NULL) RETUR
  UPDATE public."Payment" SET metadata = metadata || jsonb_build_object('hold_stop_told_at', to_jsonb(clock_timestamp())) WHERE id = p_payment_id AND metadata ? 'hold_stopped_at'
 $$;
 
--- What was said of an offer that a search sent, once, whatever becomes of the notice. Answers whether it is new.
-CREATE FUNCTION public.note_rule_told(p_offer_id uuid, p_key text) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+-- What was said of an offer that a search sent, once, whatever becomes of the notice. p_more: what its page says of it too. Answers whether it is new.
+CREATE FUNCTION public.note_rule_told(p_offer_id uuid, p_key text, p_more jsonb DEFAULT NULL) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
- UPDATE public."ListingOffer" SET rule_told = coalesce(rule_told, '{}'::jsonb) || jsonb_build_object(p_key, to_jsonb(clock_timestamp())) WHERE id = p_offer_id AND NOT coalesce(rule_told ? p_key, false);
+ UPDATE public."ListingOffer" SET rule_told = coalesce(rule_told, '{}'::jsonb) || jsonb_build_object(p_key, jsonb_build_object('at', to_jsonb(clock_timestamp())) || coalesce(p_more, '{}'::jsonb)) WHERE id = p_offer_id AND NOT coalesce(rule_told ? p_key, false);
  RETURN FOUND;
 END $$;
 
@@ -484,7 +499,7 @@ CREATE TRIGGER keep_pantopus_problem BEFORE UPDATE ON public."ListingOffer" FOR 
  EXECUTE FUNCTION public.keep_pantopus_problem();
 CREATE TRIGGER guard_item_charge BEFORE UPDATE OF ending ON public."ListingOffer" FOR EACH ROW WHEN (NEW.ending = 'charging' AND OLD.ending IS NULL) EXECUTE FUNCTION public.guard_item_charge();
 
-REVOKE ALL ON FUNCTION public.rule_offer_stands(public."ListingOffer"), public.take_back_rule_offers(uuid), public.note_rule_told(uuid, text), public.end_item_permission(uuid, uuid, boolean), public.end_permission_of_search(), public.end_permissions_with_pause(), public.take_back_over(), public.item_sold_at_the_door(public."ListingOffer"), public.item_sale_ended(jsonb, public."ListingOffer"), public.note_item_hold_sale(), public.keep_pantopus_problem(), public.release_item_hold(uuid, text), public.guard_item_charge(), public.note_hold_stop_told(uuid), public.catch_up_item_holds(), public.guard_item_payment(), public.stop_for_item_hold(uuid, uuid, text), public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz), public.guard_rule_offer(), public.follow_item_hold(uuid, public."Payment"), public.follow_item_hold(),
+REVOKE ALL ON FUNCTION public.rule_offer_stands(public."ListingOffer"), public.take_back_rule_offers(uuid), public.note_rule_told(uuid, text, jsonb), public.end_item_permission(uuid, uuid, boolean), public.end_permission_of_search(), public.end_permissions_with_pause(), public.take_back_over(), public.item_sold_at_the_door(public."ListingOffer"), public.item_sale_ended(jsonb, public."ListingOffer"), public.note_item_hold_sale(), public.keep_pantopus_problem(), public.release_item_hold(uuid, text, uuid[]), public.guard_item_charge(), public.note_hold_stop_told(uuid), public.catch_up_item_holds(), public.guard_item_payment(), public.stop_for_item_hold(uuid, uuid, text), public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz), public.guard_rule_offer(), public.follow_item_hold(uuid, public."Payment"), public.follow_item_hold(),
  public.settle_item_hold(uuid, text, uuid, text, text, uuid[]) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.rule_offer_stands(public."ListingOffer"), public.take_back_rule_offers(uuid), public.note_rule_told(uuid, text), public.end_item_permission(uuid, uuid, boolean), public.take_back_over(), public.release_item_hold(uuid, text), public.note_hold_stop_told(uuid), public.catch_up_item_holds(), public.stop_for_item_hold(uuid, uuid, text), public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz), public.settle_item_hold(uuid, text, uuid, text, text, uuid[]) TO service_role;
+GRANT EXECUTE ON FUNCTION public.rule_offer_stands(public."ListingOffer"), public.take_back_rule_offers(uuid), public.note_rule_told(uuid, text, jsonb), public.end_item_permission(uuid, uuid, boolean), public.take_back_over(), public.release_item_hold(uuid, text, uuid[]), public.note_hold_stop_told(uuid), public.catch_up_item_holds(), public.stop_for_item_hold(uuid, uuid, text), public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz), public.settle_item_hold(uuid, text, uuid, text, text, uuid[]) TO service_role;
 COMMIT;

@@ -119,7 +119,7 @@ async function mine(user, id) {
 }
 /** What they paid or have held by card this month, for a page: one that they opened an hour ago and left isn't shown as spent. (A hold asks Stripe about each, hold.js.) */
 async function monthOf(userId, zone) {
-  const { data: left, error: leftError } = await supabaseAdmin.from('Payment').select('id').eq('payer_id', userId).eq('payment_status', 'authorize_pending').lt('created_at', new Date(Date.now() - HOUR).toISOString()).order('created_at', { ascending: false }).limit(200);
+  const { data: left, error: leftError } = await supabaseAdmin.from('Payment').select('id').eq('payer_id', userId).or(`payment_status.eq.authorization_failed,and(payment_status.eq.authorize_pending,created_at.lt.${new Date(Date.now() - HOUR).toISOString()})`).order('created_at', { ascending: false }).limit(200);
   if (leftError) throw new Error(`Payments read failed: ${leftError.message}`);
   const { data, error } = await supabaseAdmin.rpc('person_card_month', { p_user_id: userId, p_zone: zone, p_idle: left.map((one) => one.id) });
   if (error) throw new Error(`Month read failed: ${error.message}`);
@@ -139,14 +139,30 @@ async function hasCard({ card }, userId) {
   const now = (await cardsOf(userId)).find((one) => one.id === card.id);
   return Boolean(now) && now.stripe_payment_method_id === card.stripe_id && now.card_brand === card.brand && now.card_last4 === card.last4 && now.card_funding === 'credit';
 }
+/** Said before they allow a hold, when the month has less left than one purchase may cost: then nothing would be held, and they would hear it only after a seller's yes. */
+function monthLine({ used, month, purchase, at }) {
+  const left = month - used;
+  if (left >= purchase) return null;
+  const next = at.plus({ months: 1 }).startOf('month').toFormat('LLLL d');
+  return left > 0 ? `${words.dollars(left)} of your ${words.dollars(month)} is left this month. I hold nothing by myself that would pass it, before ${next}.` : `Your ${words.dollars(month)} for this month is used up. Before ${next} I hold nothing by myself.`;
+}
+/** Until when Pantopus doesn't buy by itself for them after two late cancellations, or null. */
+async function restsUntil(userId) {
+  const { data, error } = await supabaseAdmin.rpc('item_rests_until', { p_user_id: userId, p_side: 'buyer', p_at: new Date().toISOString() });
+  if (error) throw new Error(`Rest read failed: ${error.message}`);
+  return data;
+}
+const restLine = (until, zone) => `After two late cancellations in 30 days I hold nothing by myself until ${words.at(until, zone).toFormat('LLLL d')}. You can still let me reserve one, and hold your card yourself.`;
+
 /** What this search sent and is still open, and what becomes of it when they end the permission themself, or { line: '', back: '' }. */
 async function sentBy(row) {
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select('status, amount, listing:listing_id(title)').eq('sent_by_rule', row.id).in('status', ['pending', 'countered', 'accepted']).is('ending', null).limit(1);
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, buyer_id, status, amount, sent_by_rule, rule_told, listing:listing_id(title)').eq('sent_by_rule', row.id).in('status', ['pending', 'countered', 'accepted']).is('ending', null).limit(1);
   if (error) throw new Error(`Offers read failed: ${error.message}`);
   const [offer] = data;
   if (!offer) return { line: '', back: '' };
   const [price, title] = [words.dollars(Math.round(Number(offer.amount) * 100)), clip(offer.listing?.title || 'it', 60)];
-  return offer.status === 'accepted' ? { line: ` The seller has said yes to ${price} for “${title}”, and nothing is held on your card yet.`, back: ` “${title}” is canceled: its seller has said yes, and nothing is held for it yet.` }
+  const waits = offer.status === 'accepted' ? await require('./hold').pageLine(offer) : null;
+  return offer.status === 'accepted' ? { line: ` The seller has said yes to ${price} for “${title}”${waits?.waits ? `. ${waits.line}` : ', and nothing is held on your card yet.'}`, back: ` “${title}” is canceled: its seller has said yes, and nothing is held for it yet.` }
     : { line: ` The ${price} offer I sent for you is taken back then.`, back: ` The ${price} offer I sent for you is taken back.` };
 }
 /** What the page of the search says of it, or null when there is nothing to say. */
@@ -185,7 +201,7 @@ async function sheet(user, id, { now = Date.now() } = {}) {
   const problem = whyNot(row);
   const until = words.at(row.ends_at, config.zone);
   const thing = thingOf(config);
-  const [cards, used, given] = await Promise.all([cardsOf(user.id), monthOf(user.id, config.zone), forPage(user, row)]);
+  const [cards, used, given, rests] = await Promise.all([cardsOf(user.id), monthOf(user.id, config.zone), forPage(user, row), restsUntil(user.id)]);
   const most = mostOf(config);
   const must = config.must.map((one) => facts.mustText(config.kind, one));
   const hours = { week: DAY_HOURS, weekend: DAY_HOURS };
@@ -200,8 +216,10 @@ async function sheet(user, id, { now = Date.now() } = {}) {
       footer: 'I’ll ask if a required detail is missing or the total changes.', next: 'Review payment choice', ask: 'Ask before reserving',
     },
     hold: {
-      title: 'Allow a hold automatically?', cards: cards.map((card) => cardView(card, { config, now: at })), no_card: cards.some((card) => card.card_funding === 'credit') ? null : 'Add a credit card first.',
-      per_purchase: { cents: most, most_cents: most, text: words.dollars(most) }, month: { cents: MOST.month, most_cents: MOST.month, text: words.dollars(MOST.month) }, used: { cents: used, text: words.dollars(used) }, hours: hoursView(hours, at),
+      title: 'Allow a hold automatically?', cards: cards.map((card) => cardView(card, { config, now: at })), 
+      // `blocked`: no hold can be allowed now, and reserving one can. `no_card` says the same for an app that only knows that one.
+      blocked: rests ? { code: 'RESTING', line: restLine(rests, config.zone) } : null, no_card: rests ? restLine(rests, config.zone) : cards.some((card) => card.card_funding === 'credit') ? null : 'Add a credit card first.',
+      per_purchase: { cents: most, most_cents: most, text: words.dollars(most) }, month: { cents: MOST.month, most_cents: MOST.month, text: words.dollars(MOST.month) }, used: { cents: used, text: words.dollars(used), line: monthLine({ used, month: MOST.month, purchase: most, at }) }, hours: hoursView(hours, at),
       option: { title: 'Allow one automatic hold', line: `Applies only to this ${thing} search. Ends ${words.near(until, at)}.` },
       notes: [{ title: 'Immediate hold · 30 min to cancel', line: 'A hold can reduce available funds. The clock runs even if an alert never arrives.' }, { title: null, line: 'You’re charged only when you confirm that you have it.' }],
       text_version: TEXT_VERSION, allow: 'Verify and allow one hold', ask: 'Ask me before any hold',
@@ -240,11 +258,15 @@ async function chosen(user, id, body, now) {
   if (!card) throw new DealError(404, 'CARD_NOT_FOUND', 'This card isn’t there any more. Choose another one.');
   const seen = cardView(card, { config: row.config, now: words.at(now, row.config.zone) });
   if (!seen.can) throw new DealError(409, 'CARD_NOT_CREDIT', seen.why);
+  const rests = await restsUntil(user.id);
+  if (rests) throw new DealError(409, 'RESTING', restLine(rests, row.config.zone));
   return { row, card, text: textFor(row, hold, card, now) };
 }
 async function preview(user, id, body) {
-  const { text } = await chosen(user, id, body, Date.now());
-  return { text, text_key: keyOf(text), text_version: body.hold ? body.hold.text_version : TEXT_VERSION, button: body.hold ? 'Verify and allow one hold' : 'Verify and allow one reservation' };
+  const { text, row } = await chosen(user, id, body, Date.now());
+  // For what they chose, which can be less than the sheet opened with.
+  const line = body.hold ? monthLine({ used: await monthOf(user.id, row.config.zone), month: body.hold.month_cents, purchase: body.hold.per_purchase_cents, at: words.at(Date.now(), row.config.zone) }) : null;
+  return { text, line, text_key: keyOf(text), text_version: body.hold ? body.hold.text_version : TEXT_VERSION, button: body.hold ? 'Verify and allow one hold' : 'Verify and allow one reservation' };
 }
 
 const BODY = ['face', 'fingerprint'];
@@ -252,6 +274,7 @@ const NOT_GIVEN = {
   SWITCH_OFF: () => OFF.items(), TRIAL_OVER: () => new DealError(409, 'TRIAL_OVER', 'This isn’t available any more.'), PAUSED: () => new DealError(409, 'PAUSED', 'Everything is paused. Start it again first.'),
   SEARCH_CHANGED: () => new DealError(409, 'SEARCH_CHANGED', 'Your search has changed. Read it again first.'), MANDATE_OFF: ({ most }) => new DealError(409, 'MANDATE_OFF', most ? `You allow Pantopus ${words.dollars(most)} at most for shopping.` : 'You turned shopping off for Pantopus. Turn it on again first.'),
   REPEATS: () => new DealError(409, 'REPEATS', 'This search is started by one that repeats. Begin one yourself, and I can reserve one, too.'),
+  RESTING: ({ until, zone }) => new DealError(409, 'RESTING', restLine(until, zone)),
   BUSY: () => new DealError(409, 'HOLD_OPEN', 'Something is held for this search already.'),
 };
 /** Their yes, once they have proved that it is them (`proof`: the step-up of this request). */
@@ -276,7 +299,7 @@ async function give(user, id, body, proof) {
   };
   const { data: done, error } = await supabaseAdmin.rpc('allow_item_hold', { p_user_id: user.id, p_rule_id: row.id, p_rule_revision: row.revision, p_title: `Reserve one ${thingOf(config)}`, p_permission: permission, p_expires_at: permission.until });
   if (error) throw new Error(`Permission not written: ${error.message}`);
-  if (!done.ok) throw NOT_GIVEN[done.code](done);
+  if (!done.ok) throw NOT_GIVEN[done.code]({ ...done, zone: config.zone });
   logger.info('deals.hold_allowed', { ruleId: row.id, card: Boolean(hold) });
   // What was settled before they allowed it is theirs to send now.
   require('./reserve').forGoal(row).catch((err) => logger.warn('deals.reserve_failed', { ruleId: row.id, error: err.message }));
@@ -289,7 +312,7 @@ async function takeBack(user, id) {
   const row = await dealStore.find(user.id, id);
   if (!row || row.config.role !== 'buyer') throw new DealError(404, 'DEAL_NOT_FOUND', 'This isn’t here any more.');
   const { error } = await supabaseAdmin.rpc('end_item_permission', { p_user_id: user.id, p_rule_id: row.id, p_own: true });
-  if (error) throw new Error(`Permission not taken back: ${error.message}`);
+  if (error) { logger.warn('deals.permission_not_taken_back', { ruleId: row.id, error: error.message }); throw new DealError(503, 'TRY_AGAIN', 'Nothing was taken back. Try again in a moment.'); }
   require('./hold').tellSellers().catch((err) => logger.warn('deals.sellers_not_told', { error: err.message }));
   return { permission: await forPage(user, row) };
 }
@@ -304,16 +327,16 @@ const DID = {
   ended: ({ by, why }) => (by === 'seller' && why === 'sold_elsewhere' ? 'The seller marked it as sold' : by === 'seller' && why ? 'The seller canceled' : { buyer: 'You canceled', clock: 'The time ran out' }[by] || 'It was canceled'), reported: () => 'Something was wrong, and a person was asked to look', looked_at: () => 'A person at Pantopus settled it', code_wrong: () => 'A wrong code was typed',
 };
 const monthView = (all, permission) => ({ text: `${words.dollars(all)} of ${words.dollars(permission.month_cents)}`, line: 'This month, with this one' });
-/** The way to the receipt, for each of this buyer's offers that a card was held for, or asked for, by itself: Map(offer id → { label, method, path, month }). For the buyer alone. */
+/** The way to the receipt, for each of this buyer's offers that a card was held for, or asked for, by itself: Map(offer id → { label, method, path, month }). For the buyer alone. `month` is null when nothing of it is held or was charged. */
 async function receiptsFor(userId, offerIds) {
   const ours = new Set(offerIds);
   // All of this person's, and not by the offers' numbers: a few hundred of those are too long for one address.
-  const { data: all_, error } = await supabaseAdmin.from('AgentAttempt').select('provider_ref, watch:watch_id(permission)').eq('user_id', userId).eq('provider_kind', 'pantopus_native').eq('spend_category', 'shopping').order('created_at', { ascending: false }).limit(200);
+  const { data: all_, error } = await supabaseAdmin.from('AgentAttempt').select('provider_ref, reservation_state, watch:watch_id(permission)').eq('user_id', userId).eq('provider_kind', 'pantopus_native').eq('spend_category', 'shopping').order('created_at', { ascending: false }).limit(200);
   if (error) throw new Error(`Receipts read failed: ${error.message}`);
   const data = all_.filter((one) => ours.has(one.provider_ref));
   if (!data.length) return new Map();
   const all = await monthOf(userId, data[0].watch.permission.zone);
-  return new Map(data.map((one) => [one.provider_ref, { label: 'See permission and receipt', method: 'GET', path: `/api/ai/hold-receipts/${one.provider_ref}`, month: monthView(all, one.watch.permission) }]));
+  return new Map(data.map((one) => [one.provider_ref, { label: 'See permission and receipt', method: 'GET', path: `/api/ai/hold-receipts/${one.provider_ref}`, month: one.reservation_state === 'reserved' ? monthView(all, one.watch.permission) : null }]));
 }
 /** "See permission and receipt": what they allowed in the words they saw, what it had to be, and what happened. Only the buyer's own. */
 async function receipt(user, offerId) {
@@ -340,7 +363,7 @@ async function receipt(user, offerId) {
 async function endFor(row) {
   if (row.config.role !== 'buyer') return;
   const { error } = await supabaseAdmin.rpc('end_item_permission', { p_user_id: row.user_id, p_rule_id: row.id, p_own: true });
-  if (error) throw new Error(`Permission not ended: ${error.message}`);
+  if (error) { logger.warn('deals.permission_not_ended', { ruleId: row.id, error: error.message }); throw new DealError(503, 'TRY_AGAIN', 'Nothing was stopped. Try again in a moment.'); }
   require('./hold').tellSellers().catch((err) => logger.warn('deals.sellers_not_told', { error: err.message }));
 }
 

@@ -439,7 +439,11 @@ const ruleView = (row) => ({ id: row.id, kind: row.kind || store.KIND, role: row
 async function change(row, body) {
   if (body.enabled !== false) throw new DealError(409, 'REVIEW_FIRST', 'Read it once more before you start it again.', { revision: row.revision });
   if (!row.enabled) return { rule: ruleView(row) };
-  const saved = row.kind === repeats().KIND ? await repeats().pause(row) : await store.change(row, { enabled: false, paused_reason: null });
+  const saved = await (row.kind === repeats().KIND ? repeats().pause(row) : store.change(row, { enabled: false, paused_reason: null })).catch((err) => {
+    if (err instanceof DealError) throw err;
+    logger.warn('deals.not_paused', { ruleId: row.id, error: err.message });
+    throw new DealError(503, 'TRY_AGAIN', 'Nothing was paused. Try again in a moment.');
+  });
   if (!saved) throw changed();
   return { rule: ruleView(saved) };
 }
@@ -453,7 +457,10 @@ async function end(user, id) {
   if (store.isOver(row)) return { rule: ruleView(row) };
   // Their own ending, so that a yes that nothing is held for goes as well. Whatever else ends or pauses a search leaves that to them.
   if (isItem(row.config.role)) await require('./spend/permission').endFor(row);
-  const saved = await store.finish(row, 'ended');
+  const saved = await store.finish(row, 'ended').catch((err) => {
+    logger.warn('deals.not_stopped', { ruleId: row.id, error: err.message });
+    throw new DealError(503, 'TRY_AGAIN', 'The search still runs. Try again in a moment.');
+  });
   if (!saved) throw changed();
   return { rule: ruleView(saved) };
 }

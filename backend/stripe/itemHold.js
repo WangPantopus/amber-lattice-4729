@@ -111,9 +111,12 @@ async function isStill(allowed) {
 
 /** Which of these payment pages nobody has approved anything on, by Stripe's word right now. One that can't be read isn't among them. */
 async function idleAmong(payments) {
-  const idle = async ({ id, stripe_payment_intent_id: intent }) => {
-    const now = intent ? await stripe.paymentIntents.retrieve(intent).catch(() => null) : null;
-    return now && ['requires_payment_method', 'requires_confirmation', 'requires_action', 'canceled'].includes(now.status) ? id : null;
+  const idle = async ({ id, stripe_payment_intent_id: intent, created_at: at }) => {
+    // Nothing at Stripe that anybody could approve.
+    if (!intent) return id;
+    const now = await stripe.paymentIntents.retrieve(intent).catch(() => null);
+    // `requires_action`: their bank asks them right now, unless that is long ago.
+    return now && (['requires_payment_method', 'requires_confirmation', 'canceled'].includes(now.status) || (now.status === 'requires_action' && Date.parse(at) < Date.now() - 60 * 60 * 1000)) ? id : null;
   };
   return (await Promise.all(payments.map(idle))).filter(Boolean);
 }
