@@ -116,6 +116,8 @@ struct PreferenceSheet: View {
             }
             .pushedPage(memoryId)
         }
-        .presentationSizingPageOnIPad()
+        // A few short cards: on an iPad the sheet is as tall as they need, not a whole page.
+        .frame(idealHeight: 560)
+        .presentationSizingPageFittedOnIPad()
     }
 }
