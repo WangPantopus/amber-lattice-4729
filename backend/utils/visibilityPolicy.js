@@ -24,7 +24,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('./logger');
 const { MAIL_TRUSTED_VERIFICATION_STATUSES: HOUSEHOLD_STATUSES } = require('./homeMailAccess');
-const { NON_RESIDENT_ROLES, resolveHomeRole } = require('./homeAccessPolicy');
+const { NON_RESIDENT_ROLES, notEndedYet, resolveHomeRole } = require('./homeAccessPolicy');
 
 /** Home.tenure_mode of a home its owner rents out (as fridgeCardService and week/jobs read it). */
 const RENTED_OUT = new Set(['rental', 'managed_property']);
@@ -93,9 +93,6 @@ async function isBlocked(userA, userB) {
   const status = await getRelationshipStatus(userA, userB);
   return status === 'blocked';
 }
-
-/** Access that ends on a day (HomeOccupancy.access_end_at) counts until then, as in homeAccessPolicy.currentOccupancy. */
-const notEndedYet = () => `access_end_at.is.null,access_end_at.gt.${new Date().toISOString()}`;
 
 /**
  * Check if user is an active home member. Somebody whose request to join is waiting or was turned down isn't one, though

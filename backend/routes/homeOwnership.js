@@ -32,7 +32,7 @@ const homePostcardService = require('../services/homePostcardService');
 const homeInstantClaimService = require('../services/homeInstantClaimService');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
 const { userFacing, isUserFacing } = require('../utils/userFacingError');
-const { resolveHomeRole } = require('../utils/homeAccessPolicy');
+const { resolveHomeRole, notEndedYet } = require('../utils/homeAccessPolicy');
 
 /** A read or write an ownership decision depends on failed: the request is refused (503), never answered as done. */
 function ownershipUnavailable(message, code = 'HOME_OWNERSHIP_UNAVAILABLE') {
@@ -2796,7 +2796,7 @@ router.post('/:id/verify-postcard', postcardNoStore, verifyToken, verificationAt
           .from('HomeOccupancy')
           .select('user_id')
           .eq('home_id', homeId)
-          .eq('is_active', true)
+          .eq('is_active', true).or(notEndedYet())
           .in('role_base', ['owner', 'admin', 'manager']);
 
         // Household members see the person by the Local Profile name they show neighbors (services/chatPeople.js),

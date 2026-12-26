@@ -25,7 +25,7 @@ const logger = require('../utils/logger');
 const { getHubToday, clearHubTodayCache } = require('../services/context/providerOrchestrator');
 const { dayBriefWithin, publicBrief, briefStoryIds, BRIEF_KIDS } = require('../services/context/dayBrief');
 const { excludeHiddenLaunchNotifications, isLaunchFeatureEnabled } = require('../utils/featureFlags');
-const { UNPROVEN_SOURCES } = require('../utils/homeAccessPolicy');
+const { UNPROVEN_SOURCES, notEndedYet } = require('../utils/homeAccessPolicy');
 const { fastVerified, fastCheckStands, fastVerifyOn, FAST_CHECK_COLUMNS } = require('../utils/homePermissions');
 const homeFastCheckService = require('../services/homeFastCheckService');
 const { stableEtag } = require('../utils/stableEtag');
@@ -96,7 +96,7 @@ router.get('/', verifyToken, async (req, res) => {
           .from('HomeOccupancy')
           .select(`home_id, user_id, role, is_active, verification_status, verification_source, verified_at, ${FAST_CHECK_COLUMNS}, home:home_id(id, name, address, city, state, zipcode, map_center_lat, map_center_lng)`)
           .eq('user_id', userId)
-          .eq('is_active', true),
+          .eq('is_active', true).or(notEndedYet()),
         // Seat-based business memberships (with fallback to BusinessTeam format)
         (async () => {
           const { getAllSeatsForUser } = require('../utils/seatPermissions');

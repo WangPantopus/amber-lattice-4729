@@ -68,6 +68,7 @@ const {
   serializeTaskPerson,
   withoutAccountPoster,
 } = require('../utils/listingCreatorIdentity');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 
 // ============ HELPERS ============
 
@@ -4253,7 +4254,7 @@ router.get('/:gigId/bids', verifyToken, async (req, res) => {
               .from('HomeOccupancy')
               .select('user_id, home:home_id(map_center_lat, map_center_lng, location)')
               .in('user_id', bidderIds)
-              .eq('is_active', true)
+              .eq('is_active', true).or(notEndedYet())
               .order('created_at', { ascending: true })
               .then(({ data }) => data || [])
           : Promise.resolve([]),
