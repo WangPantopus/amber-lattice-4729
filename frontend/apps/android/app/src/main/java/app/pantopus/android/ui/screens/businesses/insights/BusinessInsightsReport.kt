@@ -210,12 +210,12 @@ class InsightsReport(
                     add(
                         InsightsKpi(
                             id = "revenue",
-                            label = "Revenue",
+                            label = "Paid by customers",
                             value = money(revenue.grossCents),
                             window = period.window,
                             trend = trend,
                             spoken =
-                                "${money(revenue.grossCents)} revenue, ${period.window.lowercase()}" +
+                                "${money(revenue.grossCents)} paid by customers, ${period.window.lowercase()}" +
                                     (trend?.let { ", ${it.spoken(period)}" } ?: ""),
                         ),
                     )

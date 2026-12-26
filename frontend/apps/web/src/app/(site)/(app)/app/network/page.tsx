@@ -371,7 +371,13 @@ function DiscoverPageContent() {
 
         {canRunSearch && !loading && searchedCurrent && !searchFailed && totalCount === 0 && (
           <div className="rounded-xl border border-app bg-surface p-8 text-center text-app-secondary">
-            No results found. Check the spelling, or try another word.
+            <p>No people, businesses or screens found. Check the spelling, or try another word.</p>
+            <p className="mt-3 text-sm">
+              Looking for something else? Posts are in{' '}
+              <Link href="/app/feed" className="font-medium text-primary-600 hover:underline">Pulse</Link>, plans in{' '}
+              <Link href="/app/plans" className="font-medium text-primary-600 hover:underline">Plans</Link>, and an address in{' '}
+              <Link href="/app/place/scout" className="font-medium text-primary-600 hover:underline">Look up an address</Link>.
+            </p>
           </div>
         )}
       </main>

@@ -217,12 +217,36 @@ async function readState(homeId, actorId, options = {}) {
   return { state: { home, access, owners, context, mode, blocked }, claims, row };
 }
 
+// What an entry that still waits is called when the address the person gave isn't known.
+const WAITING_NAME = 'Home verification';
+
+/**
+ * What this person asked at Homes they can't open yet, by Home id: their own request to join (`pending`, or `rejected`
+ * once the household said no), when it was answered, and the address they gave. Never the Home's name or its people.
+ * Unreadable gives an empty map: those entries keep WAITING_NAME.
+ */
+async function ownRequests(actorId, homeIds) {
+  if (!homeIds.length) return new Map();
+  try {
+    const { data, error } = await db.from('HomeResidencyClaim').select('home_id, status, claimed_address, reviewed_at')
+      .eq('user_id', actorId).in('home_id', homeIds);
+    if (error) throw error;
+    return new Map((data || []).map(row => [row.home_id, {
+      status: row.status, address: row.claimed_address?.trim() || null, reviewed_at: row.status === 'pending' ? null : row.reviewed_at,
+    }]));
+  } catch (err) {
+    logger.warn('Own requests to join unavailable', causeOf(err));
+    return new Map();
+  }
+}
+
 // The Home's card, projected from its row (read with its opening state, see read()) once the mode is known.
-function card(homeId, mode, row) {
+function card(homeId, mode, row, { claims = [], owners = [] } = {}) {
   if (mode === 'verification') {
-    // Personal progress is not shared Home access. The caller's submitted
-    // evidence/address remains on its own authorized verification endpoint.
-    return { id: homeId, name: 'Home verification', address: null, address2: null, city: null, state: null, zipcode: null, location: null };
+    // Personal progress is not shared Home access: never the Home's own name, place or people. Somebody who claimed
+    // to own it gave its address (as GET /my-ownership-claims names it); a request to join is named in read().
+    const claimed = claims.length || owners.length ? [row?.address, row?.address2].map(part => part?.trim()).filter(Boolean).join(' ') : '';
+    return { id: homeId, name: claimed || WAITING_NAME, address: null, address2: null, city: null, state: null, zipcode: null, location: null };
   }
   if (!object(row) || row.id !== homeId || typeof row.address !== 'string'
     || (row.address2 != null && typeof row.address2 !== 'string')) throw failure();
@@ -329,12 +353,14 @@ async function read(actorId, { primary = false, legacy = false } = {}) {
     // only when that state lists the Home, and the recheck below still follows both.
     const { state: opening, claims, row } = await readState(homeId, actorId, { claims: true, card: true });
     if (opening.mode === 'denied' || (primary && opening.mode !== 'shared')) return null;
-    return { homeId, opening, claims, card: materialize(opening, claims, card(homeId, opening.mode, row)) };
+    return { homeId, opening, claims, card: materialize(opening, claims, card(homeId, opening.mode, row, { claims, owners: opening.owners })) };
   });
   const entries = opened.filter(Boolean);
   const privateSetups = entries.filter(entry => entry.opening.mode === 'private_setup');
   // Whether a private setup's claim is held doesn't depend on the recheck, so it's read alongside it.
   const heldRead = heldClaims(actorId, privateSetups.map(entry => entry.homeId));
+  const waiting = entries.filter(entry => entry.opening.mode === 'verification');
+  const requestsRead = ownRequests(actorId, waiting.map(entry => entry.homeId));
   await bounded(entries, async (entry) => {
     // Eligibility can change through records/history without a role change.
     // The flag only decides whether "Delete Home" shows, so a failed read hides that and keeps the list.
@@ -350,6 +376,11 @@ async function read(actorId, { primary = false, legacy = false } = {}) {
   });
   const held = await heldRead;
   for (const entry of privateSetups) entry.card.claim_held = held.has(entry.homeId);
+  const requests = await requestsRead;
+  for (const entry of waiting) {
+    entry.card.request = requests.get(entry.homeId) || null;
+    if (entry.card.name === WAITING_NAME) entry.card.name = entry.card.request?.address || WAITING_NAME;
+  }
   if (primary) {
     // Preserve the oldest-current-occupancy preference, then verified owners
     // and legacy pointers. Expired candidates cannot hide a later current Home.
@@ -390,4 +421,4 @@ async function homeDeleted(error, homeId) {
   if (error?.code !== 'HOME_LIST_UNAVAILABLE') return false;
   try { return await checked(db.from('Home').select('id').eq('id', homeId).maybeSingle()) === null; } catch { return false; }
 }
-module.exports = { read, readAccessState: state, sendError, homeDeleted };
+module.exports = { read, readAccessState: state, ownRequests, WAITING_NAME, sendError, homeDeleted };

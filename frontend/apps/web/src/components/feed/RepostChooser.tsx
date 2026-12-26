@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type RefObject, useLayoutEffect, useState } from 'react';
 
 interface RepostChooserProps {
   /** The viewer already reposted the post: the first item undoes it. */
@@ -19,6 +19,9 @@ interface RepostChooserProps {
 
 // The two things Repost can do are the chooser's whole content, so they read as the card's own text does (the ⋯
 // menu's smaller, greyer items are secondary actions).
+/** How near the screen's edge the menu may stand: a card's own margin. */
+const EDGE = 20;
+
 const ITEM = 'w-full text-left px-3.5 py-2.5 text-sm font-medium text-app hover-bg-app';
 
 /**
@@ -31,6 +34,14 @@ export default function RepostChooser({
   const menuRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  // Wherever its button stands, the menu keeps inside the screen: moved over by what would leave it, before it is drawn.
+  const [shift, setShift] = useState(0);
+  useLayoutEffect(() => {
+    const box = menuRef.current?.getBoundingClientRect();
+    if (!box) return;
+    if (box.left < EDGE) setShift(EDGE - box.left);
+    else if (box.right > window.innerWidth - EDGE) setShift(window.innerWidth - EDGE - box.right);
+  }, []);
 
   useEffect(() => {
     menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
@@ -74,6 +85,7 @@ export default function RepostChooser({
       // A click inside the chooser never reaches the card under it (which opens the post).
       onClick={(event) => event.stopPropagation()}
       className={`absolute ${positionClassName} w-56 bg-surface rounded-xl shadow-xl border border-app py-1 z-30`}
+      style={shift ? { marginLeft: shift, marginRight: -shift } : undefined}
     >
       {reposted ? (
         <button type="button" role="menuitem" data-testid="pulseRepostChooserUndo" className={ITEM} onClick={() => { close(); onRepost(); }}>

@@ -572,6 +572,7 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
         GroupedListGroup(
             id: GroupID.alerts,
             overline: "Alert preferences",
+            helper: "A payment that fails or needs you, and decisions about your home, are never turned off here.",
             rows: [
                 GroupedListRow(
                     id: RowID.weatherAlerts,
@@ -595,7 +596,7 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
                 GroupedListRow(
                     id: RowID.gigUpdates,
                     label: "Gig Updates",
-                    subtext: "Active gig status changes",
+                    subtext: "Offers, questions, progress and payouts on your gigs",
                     control: .toggle(isOn: prefs.gigUpdatesEnabled)
                 ),
                 GroupedListRow(

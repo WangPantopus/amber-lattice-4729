@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { chatFromHere } from '@/lib/chatReturn';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Check, MapPin, MessageCircle, RotateCcw, Store } from 'lucide-react';
 import { businesses, getAuthToken, storefrontOrders } from '@pantopus/api';
@@ -170,7 +171,7 @@ export default function OrderTracker({ id }: { id: string }) {
     setBusy('message');
     try {
       const room = await businesses.startBusinessInquiry(shop.id, `Order ${order.order_number}`, null);
-      router.push(`/app/chat/${room.roomId}`);
+      router.push(chatFromHere(`/app/chat/${room.roomId}`));
     } catch (error) {
       toast.error(orderProblem(error).text);
       setBusy(null);

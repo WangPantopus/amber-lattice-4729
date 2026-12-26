@@ -261,7 +261,8 @@ internal fun OrderRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(order.businessName, color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    listOfNotNull(order.orderNumber, MoneyText.dayLabel(order.placedAt), order.total).joinToString(" · "),
+                    listOfNotNull(order.orderNumber, MoneyText.dayLabel(order.placedAt), order.amountText ?: order.total)
+                        .joinToString(" · "),
                     color = palette.textSecondary,
                     fontSize = 13.sp,
                 )
