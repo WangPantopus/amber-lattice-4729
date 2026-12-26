@@ -343,6 +343,8 @@ struct MailLocalOffersSection: View {
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s5)
+            // The last piece's × clears the round "Write a letter" button over the end of the list.
+            .padding(.bottom, Spacing.s16)
         } else if let line = viewModel.emptyShelfLine {
             LocalOffersEmptyLine(text: line) { viewModel.openOfferSettings() }
                 .padding(.horizontal, Spacing.s4)

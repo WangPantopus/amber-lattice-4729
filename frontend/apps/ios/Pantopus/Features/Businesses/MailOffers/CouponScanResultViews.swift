@@ -27,23 +27,31 @@ struct CouponScanConfirmView: View {
         coupon.offer.discountType == nil || ["percentage", "fixed"].contains(coupon.offer.discountType ?? "")
     }
 
+    private static let discountAnchor = "couponScan.discountLine"
+
     var body: some View {
-        ScrollView {
-            // On a wide sheet the offer and what was spent sit side by side; elsewhere one under the other.
-            WideColumns {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    offerCard
+        ScrollViewReader { proxy in
+            ScrollView {
+                // On a wide sheet the offer and what was spent sit side by side; elsewhere one under the other.
+                WideColumns {
+                    VStack(alignment: .leading, spacing: Spacing.s3) {
+                        offerCard
+                    }
+                    .placeColumn(.leading, order: 0)
+                    VStack(alignment: .leading, spacing: Spacing.s3) {
+                        amountCard
+                        MailOffersNoteLine(icon: .info, text: withoutAmount)
+                    }
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
                 }
-                .placeColumn(.leading, order: 0)
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    amountCard
-                    MailOffersNoteLine(icon: .info, text: withoutAmount)
-                }
-                .padding(.top, Spacing.s3)
-                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+                .padding(.vertical, Spacing.s4)
+                .wideColumnsMargins()
             }
-            .padding(.vertical, Spacing.s4)
-            .wideColumnsMargins()
+            // Over the keyboard on a small phone the discount would sit under the button: it comes into view as it changes.
+            .onChange(of: viewModel.isPricing) { _, _ in
+                withAnimation { proxy.scrollTo(Self.discountAnchor, anchor: .bottom) }
+            }
         }
         footer
     }
@@ -111,6 +119,7 @@ struct CouponScanConfirmView: View {
                 leadingText: "$"
             )
             discountLine
+                .id(Self.discountAnchor)
         }
     }
 
