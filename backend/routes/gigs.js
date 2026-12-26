@@ -463,10 +463,10 @@ function savedGigReply(gig, canViewPrivateWork = false) {
 }
 
 // Exact access and hand-off details, the worker's live acknowledgement, delivery proof and who
-// cancelled stay with the poster (and their managers) and the assigned worker.
+// cancelled, and why, stay with the poster (and their managers) and the assigned worker.
 const PRIVATE_TASK_FIELDS = ['access_notes', 'pickup_address', 'dropoff_address', 'pickup_notes', 'dropoff_notes',
   'remote_details', 'worker_ack_status', 'worker_ack_note', 'worker_ack_eta_minutes', 'worker_ack_updated_at',
-  'last_worker_reminder_at', 'delivery_proof_qr', 'delivery_proof_photos', 'cancelled_by'];
+  'last_worker_reminder_at', 'delivery_proof_qr', 'delivery_proof_photos', 'cancelled_by', 'cancellation_reason'];
 // Once a worker is assigned, everyone else learns that someone was and which steps happened:
 // not who, not the arrangement's details, and the day rather than the time.
 const ASSIGNED_TASK_FIELDS = ['care_details', 'special_instructions', 'logistics_details', 'event_details'];
@@ -482,6 +482,20 @@ function taskDay(value) {
     timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(date);
   return `${day}T19:00:00.000Z`;
+}
+
+// A task in a list, browsed or saved: what its own page keeps to its poster and worker (the pickup and drop-off
+// addresses, who took it) is kept here too, as serializeGigForViewer does there. A list shows no more than the page.
+function listedGig(gig, viewerId) {
+  const partOfIt = Boolean(viewerId) && (gig.user_id === viewerId || gig.accepted_by === viewerId);
+  const shown = redactGigTracking(gig, partOfIt, viewerId);
+  if (partOfIt) return shown;
+  for (const key of PRIVATE_TASK_FIELDS) delete shown[key];
+  if (shown.accepted_by) {
+    for (const key of ASSIGNED_TASK_FIELDS) delete shown[key];
+    shown.accepted_by = ASSIGNED_WORKER_HIDDEN;
+  }
+  return shown;
 }
 
 function serializeGigForViewer(gig, { canViewPrivateWork = false, viewerId = null } = {}) {
@@ -2768,7 +2782,7 @@ router.get('/', optionalAuth, async (req, res) => {
     const posterFields = await loadTaskPosterFields(gigs);
     const gigsWithCounts = (gigs || []).map((g) => {
       return {
-        ...redactGigTracking(g, Boolean(currentUserId) && (g.user_id === currentUserId || g.accepted_by === currentUserId), currentUserId),
+        ...listedGig(g, currentUserId),
         ...posterFields(g),
         bid_count: bidCountsByGigId[String(g.id)] || 0,
         bidsCount: bidCountsByGigId[String(g.id)] || 0,
@@ -3032,19 +3046,8 @@ router.get('/saved', verifyToken, async (req, res) => {
     const posterFields = await loadTaskPosterFields(gigs);
     const enriched = (gigs || [])
       .map(({ User: poster, ...gig }) => {
-        // What the task's own page keeps to its poster and worker (the pickup and drop-off addresses, who took it), as
-        // serializeGigForViewer does there: saving a task shows no more of it.
-        const partOfIt = gig.user_id === userId || gig.accepted_by === userId;
-        const shown = redactGigTracking(gig, partOfIt, userId);
-        if (!partOfIt) {
-          for (const key of PRIVATE_TASK_FIELDS) delete shown[key];
-          if (shown.accepted_by) {
-            for (const key of ASSIGNED_TASK_FIELDS) delete shown[key];
-            shown.accepted_by = ASSIGNED_WORKER_HIDDEN;
-          }
-        }
         return {
-          ...shown,
+          ...listedGig(gig, userId),
           ...posterFields(gig),
           poster_account_type: poster?.account_type || null,
           bid_count: bidCountsByGigId[String(gig.id)] || 0,
@@ -6722,7 +6725,7 @@ router.get('/:gigId/timeline', optionalAuth, async (req, res) => {
       gig_id: gigId,
       status,
       is_cancelled: isCancelled,
-      cancellation_reason: gig.cancellation_reason || null,
+      cancellation_reason: (isParticipant && gig.cancellation_reason) || null,
       steps,
     });
   } catch (err) {
