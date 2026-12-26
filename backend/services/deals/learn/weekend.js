@@ -58,6 +58,9 @@ const beginsAt = (terms) => (terms.plan ? hoursOf(saturdayOf(terms), terms.windo
 /** Between two jobs: the time they asked for, and the way there and back. */
 const gapMs = (terms) => (terms.buffer_minutes + (terms.plan ? terms.trip_minutes : 0)) * 60000;
 
+/** "Jan 2–3", "Jan 31–Feb 1" */
+const weekendText = (saturday) => `${saturday.toFormat('LLL d')}–${saturday.plus({ days: 1 }).toFormat(saturday.day < saturday.daysInMonth ? 'd' : 'LLL d')}`;
+
 /** The sheet's own words (10A). */
 function sheetWords(terms, now) {
   const hours = hoursOf(saturdayOf(terms), terms.windows);
@@ -65,13 +68,13 @@ function sheetWords(terms, now) {
   const target = terms.plan.target_cents ? words.dollars(terms.plan.target_cents) : 'Not said';
   return {
     summary: [
-      { label: 'Target after costs', value: target }, { label: 'Weekend', value: saturdayOf(terms).toFormat('LLL d') + saturdayOf(terms).plus({ days: 1 }).toFormat('–d') }, { label: 'Saturday', value: day(6) }, { label: 'Sunday', value: day(7) }, { label: 'Categories', value: terms.categories.join(' · ') || 'None yet' },
+      { label: 'Target after costs', value: target }, { label: 'Weekend', value: weekendText(saturdayOf(terms)) }, { label: 'Saturday', value: day(6) }, { label: 'Sunday', value: day(7) }, { label: 'Categories', value: terms.categories.join(' · ') || 'None yet' },
       { label: 'Distance', value: `Up to ${terms.radius_miles} mi` }, { label: 'Minimum net rate', value: terms.min_net_cents_per_hour ? `${words.dollars(terms.min_net_cents_per_hour)} / hour` : 'None' }, { label: 'Between jobs', value: `At least ${words.minutesText(terms.buffer_minutes)}` }, { label: 'Maximum jobs', value: String(terms.plan.most_jobs) },
       { label: 'Round-trip time allowance', value: words.minutesText(terms.trip_minutes) }, { label: 'Cost per mile', value: words.dollars(terms.cents_per_mile, { always: true }) },
     ],
     allowed: ['Suggest a schedule of jobs that fit', 'Count fees, your travel allowance and supplies', 'Tell you when something new fits, at most once a day'], never: ['Send a bid or book a job', 'Count a job as earned before it’s paid', 'Go under your minimum or outside your hours'],
     others_see: 'Nobody sees this plan, your target, your minimum or your travel numbers.', ends_line: `I stop looking when expected net pay from booked work reaches ${terms.plan.target_cents ? target : 'your target'}.`,
-    sentence: `${target} after costs, ${words.lower(words.shortDay(hours[0]?.from || saturdayOf(terms), now)) === 'sun' ? 'Sunday' : 'this weekend'}, within ${terms.radius_miles} ${words.plural(terms.radius_miles, 'mile')}.`,
+    sentence: `${target} after costs, ${!saturdayOf(terms).hasSame(now.setZone(terms.zone), 'week') ? weekendText(saturdayOf(terms)) : hours[0]?.day === 7 ? 'Sunday' : 'this weekend'}, within ${terms.radius_miles} ${words.plural(terms.radius_miles, 'mile')}.`,
   };
 }
 

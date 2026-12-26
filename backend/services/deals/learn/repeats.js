@@ -303,6 +303,10 @@ async function moveOn(row, { nextMs, state = {} }) {
   return Boolean(data?.length);
 }
 
+/** Whether its owner stopped or deleted the one of this span by hand: the next one comes with the next. `inside`: whether a moment lies in it. Pure. */
+const stoppedIn = (config, children, inside) => config.role !== 'poster' && ((config.skipped || []).some((one) => inside(one.at))
+  || children.some((one) => inside(one.created_at) && one.paused_reason === 'ended' && !one.config.let_go && Date.parse(one.updated_at) < Date.parse(one.ends_at)));
+
 /** Looks at one: over, full for this period, quiet, or time for the next. `state.why` is what its row says. */
 async function tick(row, now, { user, reviewed = false } = {}) {
   const { config } = row;
@@ -361,8 +365,7 @@ async function tick(row, now, { user, reviewed = false } = {}) {
       room -= 1;
       if (left !== null) left -= limitCents;
     }
-  } else if (gone.length || here.some((one) => one.paused_reason === 'ended' && !one.config.let_go && Date.parse(one.updated_at) < Date.parse(one.ends_at))) {
-    // Its owner stopped the one of this period: the next one comes with the next.
+  } else if (stoppedIn(config, all, inside)) {
     return go('stopped', next);
   } else if (!live.length) {
     const own = (await dealStore.mine(row.user_id)).find((one) => !dealStore.isOver(one) && !one.config.repeat_id && one.config.role === role && titleOf({ ...one.config, repeat }) === titleOf(config));
@@ -426,4 +429,4 @@ async function runRepeats({ now = Date.now(), only = null } = {}) {
   return done;
 }
 
-module.exports = { KIND, ROLES, LEVELS, PERMISSIONS, schema, sheet, find, mine, roomFor, save, noteGone, childrenOf, usedIn, titleOf, rowsOf, pause, end, remove, runRepeats, learningOn, count, things };
+module.exports = { KIND, ROLES, LEVELS, PERMISSIONS, schema, sheet, find, mine, roomFor, save, noteGone, childrenOf, usedIn, stoppedIn, titleOf, rowsOf, pause, end, remove, runRepeats, learningOn, count, things };
