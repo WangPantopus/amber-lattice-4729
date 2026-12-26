@@ -218,12 +218,29 @@ async function notesLeftFor(campaign) {
   };
 }
 
+/** What a ring is drawn around, before the mail arrives: the location's own name, or its street. Null when it can't be read. */
+async function aroundOf(campaign) {
+  if (!campaign.business_location_id) return null;
+  const { data } = await supabaseAdmin.from('BusinessLocation').select('label, address').eq('id', campaign.business_location_id).maybeSingle();
+  const street = String(data?.address || '').split(',')[0].replace(/^\d+\S*\s+/, '').trim();
+  return street || data?.label || null;
+}
+
+/** When the first coupon went out after this postcard; null when none has. */
+async function couponAfter(campaign) {
+  const { data } = await supabaseAdmin.from('AdCampaign').select('starts_at').eq('business_user_id', campaign.business_user_id).eq('format', 'coupon')
+    .not('dispatch_completed_at', 'is', null).gt('starts_at', campaign.starts_at).order('starts_at', { ascending: true }).limit(1);
+  return data?.[0]?.starts_at || null;
+}
+
 /** The page every app draws (resultsPage.js); null when it can't be written, and the numbers below still answer. */
 async function pageOf(campaign, budget, compare) {
   try {
     const own = campaign.audience_mode === 'own_customers';
     return resultsPage.pageFor(campaign, budget, {
       compare: own || !budget ? null : await comparedWith(campaign, compare), notes: own ? await notesLeftFor(campaign) : null,
+      around: budget && !campaign.dispatch_completed_at ? await aroundOf(campaign) : null,
+      couponSince: campaign.format === 'postcard' && campaign.starts_at ? await couponAfter(campaign) : null,
     });
   } catch (err) {
     logger.error('campaignMoney.results_page_failed', { campaignId: campaign.id, error: err.message });

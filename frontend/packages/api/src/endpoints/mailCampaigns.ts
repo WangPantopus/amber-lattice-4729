@@ -364,10 +364,10 @@ export type CampaignDraftStep = 'offer' | 'audience';
 /**
  * POST /api/businesses/:businessId/mail-campaigns/:campaignId/draft-again (ads.manage): a new draft from a campaign that
  * went out, with one thing changed (`change`, as the results page's button names it). Nothing is sent. Asked twice, the
- * draft that is already there is answered again.
+ * draft that is already there is answered again. `said` is what is different from the first one, or what there is to change.
  */
 export async function draftCampaignAgain(businessId: string, campaignId: string, change: string):
-Promise<{ campaign: MailCampaign; step: CampaignDraftStep }> {
+Promise<{ campaign: MailCampaign; step: CampaignDraftStep; said: string }> {
   return post(`/api/businesses/${businessId}/mail-campaigns/${campaignId}/draft-again`, { change });
 }
 

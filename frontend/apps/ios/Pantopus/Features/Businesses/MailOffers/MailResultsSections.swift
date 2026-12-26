@@ -301,7 +301,7 @@ struct MailResultsComparePicker: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     MailOffersCard(identifier: "mailResults.picker.list") {
-                        Text("Choose up to \(most) to put beside \u{201C}\(title)\u{201D}.")
+                        Text("\(most == 1 ? "Choose a campaign" : "Choose up to \(most)") to put beside \u{201C}\(title)\u{201D}.")
                             .scaledFont(14)
                             .foregroundStyle(Theme.Color.appTextSecondary)
                             .fixedSize(horizontal: false, vertical: true)

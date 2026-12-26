@@ -533,7 +533,7 @@ private fun ResultsBody(
                     acting = shown.working == CampaignDashboardViewModel.DRAFT,
                     onChooseCampaigns = onChooseCampaigns,
                 ),
-        ) { if (access.manages) CampaignControls(shown.metrics.campaign, shown.working, onAct) }
+        ) { if (access.manages) CampaignControls(shown.metrics.campaign, shown.working, onAct, page.head.endLabel) }
     }
 }
 
@@ -543,6 +543,7 @@ private fun CampaignControls(
     campaign: CampaignMetricsCampaignDto,
     working: String?,
     onAct: (String) -> Unit,
+    endLabel: String? = null,
 ) {
     if (!campaign.canPause && !campaign.canResume && !campaign.canEnd) return
     val buttons: @Composable (Modifier) -> Unit = { modifier ->
@@ -561,6 +562,7 @@ private fun CampaignControls(
                 Text(
                     when {
                         working == "end" -> "Ending…"
+                        endLabel != null -> endLabel
                         campaign.format == "customer_note" -> "End note"
                         else -> "End and refund"
                     },

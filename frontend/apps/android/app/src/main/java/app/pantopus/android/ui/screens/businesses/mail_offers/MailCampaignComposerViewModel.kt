@@ -149,6 +149,12 @@ data class ComposerForm(
             }
 }
 
+/** A draft a results page made: what is different from the campaign it came from, said on the step it opened on. */
+data class MadeFrom(
+    val said: String,
+    val step: Int,
+)
+
 data class ComposerUiState(
     val form: ComposerForm = ComposerForm(),
     val reach: ReachEstimateDto? = null,
@@ -164,6 +170,7 @@ data class ComposerUiState(
     val orderTargets: List<CampaignOrderTargetOptionDto> = emptyList(),
     /** The business's locations, to choose between when there is more than one. */
     val locations: List<BusinessLocationDto> = emptyList(),
+    val madeFrom: MadeFrom? = null,
     val photoUploading: Boolean = false,
     /** Why the last photo wasn't added, said beside the photo control. */
     val photoError: String? = null,
@@ -266,6 +273,7 @@ class MailCampaignComposerViewModel
         fun openOn(
             campaignId: String,
             step: String? = null,
+            said: String? = null,
         ) {
             _showing.value = true
             leaveMailer()
@@ -285,6 +293,7 @@ class MailCampaignComposerViewModel
                         _state.update {
                             it.copy(
                                 form = formOf(campaign, it.orderTargets).copy(step = opensOn),
+                                madeFrom = said?.let { words -> MadeFrom(words, opensOn) },
                                 draft = campaign,
                                 locked = !campaign.editable,
                                 working = false,

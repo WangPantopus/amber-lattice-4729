@@ -164,6 +164,9 @@ function read(campaign, budget, now = new Date()) {
 
 // ─── The top card ──────────────────────────────────────────────
 
+/** What is still to go back to the card. */
+const leftOver = (budget) => (budget ? budget.refund_pending_cents || budget.refundable_cents || 0 : 0);
+
 function statusOf(c) {
   const { campaign, status, note } = c;
   if (note && !['draft', 'cancelled'].includes(status)) return c.arrived ? { text: 'Sent · free', tone: 'info' } : { text: `Goes out ${day(campaign, campaign.starts_at)}`, tone: 'info' };
@@ -171,7 +174,7 @@ function statusOf(c) {
   if (c.budget?.refund_note) return { text: 'Refund came back', tone: 'error' };
   if (status === 'paused') return { text: 'Paused', tone: 'warning' };
   if (status === 'budget_exhausted') return { text: 'Budget used up', tone: 'warning' };
-  if (status === 'settling') return { text: 'Ended · refund on its way', tone: 'neutral' };
+  if (status === 'settling') return { text: leftOver(c.budget) > 0 ? 'Ended · refund on its way' : 'Ended', tone: 'neutral' };
   if (status === 'completed') return { text: `Completed · closed ${day(campaign, campaign.settled_at || campaign.ends_at || c.now)}`, tone: 'neutral' };
   if (status === 'cancelled') return { text: 'Cancelled', tone: 'neutral' };
   if (!c.arrived) return { text: `Scheduled · arrives ${at(campaign, campaign.starts_at).toFormat("ccc, LLL d, h:mm a").replace('AM', 'a.m.').replace('PM', 'p.m.')}`, tone: 'info' };
@@ -191,9 +194,9 @@ function stateOf(c) {
   if (status === 'budget_exhausted') {
     return { title: 'Every read you paid for has happened.', body: `${c.coupon ? 'Clipped coupons still work. ' : ''}A home can still open it, and that costs you nothing.` };
   }
-  if (status === 'settling' && budget && (budget.refund_pending_cents || budget.refundable_cents) > 0) {
+  if (status === 'settling' && leftOver(budget) > 0) {
     const after = campaign.ends_at ? at(campaign, new Date(campaign.ends_at).getTime() + shared.CLEARING_MS).toFormat('cccc') : null;
-    return { title: `${cash(budget.refund_pending_cents || budget.refundable_cents)} goes back to your card${after ? ` after ${after}` : ''}.`, body: 'We wait 48 hours so late reads are counted.' };
+    return { title: `${cash(leftOver(budget))} goes back to your card${after ? ` after ${after}` : ''}.`, body: 'We wait 48 hours so late reads are counted.' };
   }
   if (c.note || !c.arrived || !c.running) return null;
   if (c.age < 24) {
@@ -214,7 +217,7 @@ function meterOf({ budget, status, reads }) {
   else if (budget.refund_note) foot = budget.refund_pending_cents > 0 ? `${cash(budget.refund_pending_cents)} is still owed to you.` : 'What wasn’t spent is still owed to you.';
   else if (budget.refund_pending_cents > 0) foot = `${cash(budget.refund_pending_cents)} is on its way back to your card.`;
   else if (status === 'budget_exhausted') foot = 'All of it was read.';
-  else if (status === 'completed') foot = 'Nothing was left to send back.';
+  else if (status === 'completed' || (status === 'settling' && leftOver(budget) === 0)) foot = 'Nothing was left to send back.';
   return {
     text: `${cash(budget.spent_cents)} spent of ${cash(budget.funded_cents)}`,
     reads_text: reads === 0 ? 'No reads yet' : `${plural(reads, 'home')} read it`,
@@ -228,7 +231,9 @@ function headOf(c) {
   const { campaign } = c;
   const kind = KIND[campaign.format] || (c.coupon ? KIND.coupon : 'Mail');
   const miles = campaign.creative_payload?.radius_miles;
-  const where = miles ? `${miles} ${miles === 1 ? 'mile' : 'miles'} around you` : null;
+  const zips = campaign.audience_mode === 'zipcodes' ? campaign.target_zipcodes || [] : [];
+  const where = zips.length ? `${zips.length === 1 ? 'ZIP code' : 'ZIP codes'} ${zips.join(', ')}`
+    : miles ? `${miles} ${miles === 1 ? 'mile' : 'miles'} around ${c.around || 'you'}` : null;
   const when = campaign.starts_at ? `${c.note ? 'sent' : 'arrived'} ${day(campaign, campaign.starts_at)}` : null;
   return {
     title: campaign.name,
@@ -236,6 +241,8 @@ function headOf(c) {
     status: statusOf(c),
     state: stateOf(c),
     meter: c.arrived ? meterOf(c) : null,
+    // What the button that ends it says; whether there is one is the campaign's `can_end`.
+    end_label: c.note ? 'End note' : leftOver(c.budget) > 0 ? 'End and refund' : 'End',
   };
 }
 
@@ -280,7 +287,7 @@ const perDollar = (cents, spent) => (cents / spent >= 10 ? `$${num(Math.floor(ce
 
 function worthOf(c) {
   const { shown, uses, spent, paper, sales } = c;
-  if (!c.arrived || c.note || !spent) return null;
+  if (!c.arrived || c.note || !spent || c.early) return null;
   const saved = paper !== null && paper > spent ? { label: 'Less than paper', value: short(Math.round((paper - spent) / 100) * 100), tone: 'success' } : null;
   let tiles;
   if (c.coupon) {
@@ -297,22 +304,26 @@ function worthOf(c) {
       ...(saved ? [saved] : []),
     ];
   }
+  const only = sales.bookings > 0 && sales.net > 0 && sales.open > 0 ? `Sales here are only the ${short(sales.net)} that has come in. ` : '';
   return {
     tiles: tiles.map((tile) => ({ private: false, ...tile })),
-    note: paper !== null ? `Paper mail to the same ${num(c.counts.delivered)} homes would have cost about ${short(Math.round(paper / 100) * 100)}.` : null,
+    note: paper !== null || only ? only + (paper === null ? '' : `Paper mail to the same ${num(c.counts.delivered)} homes would have cost about ${short(Math.round(paper / 100) * 100)}.`).trim() : null,
   };
 }
 
 // ─── What to try next ──────────────────────────────────────────
 
 const draft = (label, change) => ({ kind: 'draft', label, change });
+/** "Draft it wider", where there is a wider ring to draft: not from the widest one, nor from ZIP codes. */
+const wider = (campaign) => (campaign.audience_mode === 'radius' && campaign.creative_payload?.radius_miles < Math.max(...C.RADIUS_MILES)
+  ? draft('Draft it wider', 'wider') : null);
 
 /**
  * One suggestion, or null. Fixed rules, in this order: something broken, then too small to tell, then the strongest
  * signal. Only numbers the page shows are used, so a suggestion never says what a withheld one would. A button opens a
  * draft, a setting or the scanner; it never sends anything.
  */
-function nextOf(c, { notesLeft = null, notesAgainOn = null } = {}) {
+function nextOf(c, { notesLeft = null, notesAgainOn = null, couponSince = null } = {}) {
   const { shown, uses, reads, sales, campaign } = c;
   if (!c.arrived) return null;
   if (c.note) {
@@ -336,19 +347,23 @@ function nextOf(c, { notesLeft = null, notesAgainOn = null } = {}) {
   }
   // Too small to tell.
   if (shown.delivered && shown.delivered < 50) {
-    return { title: 'This mailing is too small to judge the offer.', body: `It reached ${num(shown.delivered)} homes. Send the next one a little wider and you’ll learn more from it.`, action: draft('Draft it wider', 'wider') };
+    const action = wider(campaign);
+    return { title: `This mailing is too small to judge the ${c.coupon ? 'offer' : 'postcard'}.`,
+      body: `It reached ${num(shown.delivered)} homes. ${action ? 'Send the next one a little wider and you’ll learn more from it.' : 'With more homes, the next one will tell you more.'}`, action };
   }
   // The strongest signal.
   if (!c.coupon) {
     if (shown.either && reads && shown.either / reads >= 0.25) {
       const inN = Math.max(1, Math.round(reads / shown.either));
-      return { title: inN === 1 ? 'Most readers tapped, which is a strong start.' : `1 in ${inN} readers tapped, which is a strong start.`, body: 'In a few weeks, a coupon gives the same homes a reason to come in.', action: null };
+      return { title: inN === 1 ? 'Most readers tapped, which is a strong start.' : `1 in ${inN} readers tapped, which is a strong start.`, body: couponSince ? `You’ve sent a coupon since, on ${longDay(campaign, couponSince)}. Give people a few weeks before the next piece.`
+        : 'In a few weeks, a coupon gives the same homes a reason to come in.', action: null };
     }
   } else {
-    if (shown.code >= K && c.counts.uses_in_store * 2 < shown.code) {
-      return { title: `${num(shown.code)} homes opened the code, and ${num(c.counts.uses_in_store)} used it in store.`, body: 'Try the scan yourself at the counter, and make sure whoever is on shift knows it.', action: { kind: 'scan_coupon', label: 'Test Scan coupon' } };
+    if (shown.code >= K && uses * 2 < shown.code) {
+      return { title: `${num(shown.code)} homes opened the code, and ${num(uses)} used it.`, body: 'Try the scan yourself at the counter, and make sure whoever is on shift knows it.', action: { kind: 'scan_coupon', label: 'Test Scan coupon' } };
     }
-    const days = campaign.starts_at && campaign.ends_at ? Math.round((new Date(campaign.ends_at) - new Date(campaign.starts_at)) / (24 * HOUR)) : null;
+    // From 7:00 a.m. to the end of its last day: a 7-day coupon is 7 days and some hours.
+    const days = campaign.starts_at && campaign.ends_at ? Math.floor((new Date(campaign.ends_at) - new Date(campaign.starts_at)) / (24 * HOUR)) : null;
     if (shown.clipped >= K && uses * 4 < shown.clipped && days !== null && days < 25) {
       return {
         title: `${num(shown.clipped)} homes clipped it, ${c.ended ? `but it ended after ${days} days` : `and it runs for ${days} days`}.`,
@@ -370,7 +385,8 @@ function nextOf(c, { notesLeft = null, notesAgainOn = null } = {}) {
     return { title: 'Many homes put it away.', body: 'Send less often, or only to people who just moved in.', action: null };
   }
   if (c.status === 'budget_exhausted' && (uses >= 5 || !c.coupon)) {
-    return { title: 'It reached everyone the budget could.', body: 'A wider ring brings it to homes that haven’t had it.', action: draft('Draft it wider', 'wider') };
+    const action = wider(campaign);
+    if (action) return { title: 'It reached everyone the budget could.', body: 'A wider ring brings it to homes that haven’t had it.', action };
   }
   return null;
 }
@@ -388,7 +404,7 @@ function mailboxSection(c) {
   if (!alone) rows.push(RULE);
   // Worked out from the two above, so said only when both are.
   if (shown.shown !== undefined && shown.opened !== undefined) rows.push(cell('Shown, not opened', shown.shown - shown.opened));
-  if (shown.shown !== undefined && all !== undefined) rows.push(cell('Not seen yet, as far as we know', all - shown.shown));
+  if (shown.shown !== undefined && all !== undefined) rows.push(cell(c.ended ? 'Not seen, as far as we know' : 'Not seen yet, as far as we know', all - shown.shown));
   rows.push(cell('Dismissed', shown.dismissed, { sub: 'Taken off the shelf without using it' }), cell('Stopped your offers', shown.stopped));
   if (shown.opened && shown.days) rows.push(RULE, ...whenRows(shown));
   const withheld = rows.some((row) => row.private);
@@ -476,7 +492,8 @@ function salesSection(c) {
 function paidSection(c) {
   const { budget, reads, counts, shown } = c;
   if (!budget) return null;
-  const free = shown.delivered !== undefined ? Math.max(0, counts.delivered - reads) : null;
+  // In the first two days most homes haven't had their mail out: nothing is said yet about what they cost.
+  const free = shown.delivered !== undefined && !c.early ? Math.max(0, counts.delivered - reads) : null;
   const rows = [line('Paid reads', num(reads), { strong: true, sub: `8 seconds or longer, ${cash(budget.price_per_read_cents)} each` })];
   if (reads >= K && c.readingSeconds > 0) rows.push(line('Average time reading', plural(c.readingSeconds, 'second')));
   if (budget.released_reads > 0) rows.push(line('Reads credited back', num(budget.released_reads), { sub: 'They looked suspicious, so you weren’t charged' }));
@@ -489,7 +506,7 @@ function paidSection(c) {
   return {
     key: 'paid', icon: 'clock', title: 'Paid reads', summary: [`${num(reads)} paid`, free ? `${plural(free, 'home')} cost you nothing` : null].filter(Boolean).join(' · '),
     intro: null, rows, callout,
-    note: { icon: 'info', text: `Paper is estimated at ${cash(shared.PAPER_COST_PER_HOME_CENTS)} a home for design, print and postage.` },
+    note: callout && { icon: 'info', text: `Paper is estimated at ${cash(shared.PAPER_COST_PER_HOME_CENTS)} a home for design, print and postage.` },
   };
 }
 
@@ -537,7 +554,7 @@ function compareSection(c, others, choices) {
         row('Cost per use', (x) => (costOf(x) === null ? '–' : cash(Math.round(costOf(x))))),
       ],
     } : null,
-    choices, most: 2,
+    choices, most: Math.min(2, choices.length),
     note: others.length ? { icon: 'info', text } : null,
   };
 }
@@ -566,11 +583,12 @@ function expectSection(c) {
 
 /**
  * The whole page. `compare`: { others: [{ campaign, budget }], choices } from metrics.js; `notes`: what is left of the
- * month's free notes. Null for a draft, or a campaign that isn't paid for yet.
+ * month's free notes; `around`: the street or name of the place its ring is drawn around; `couponSince`: when a coupon went out
+ * after this postcard. Null for a draft, or a campaign that isn't paid for yet.
  */
-function pageFor(campaign, budget, { compare = null, notes = null, now = new Date() } = {}) {
-  if (['draft', 'pending_funding'].includes(campaign.status) || (!budget && campaign.audience_mode !== 'own_customers')) return null;
-  const c = read(campaign, budget, now);
+function pageFor(campaign, budget, { compare = null, notes = null, around = null, couponSince = null, now = new Date() } = {}) {
+  if (['draft', 'funding_pending'].includes(campaign.status) || (!budget && campaign.audience_mode !== 'own_customers')) return null;
+  const c = { ...read(campaign, budget, now), around };
   const head = headOf(c);
   if (!c.arrived) {
     const expect = expectSection(c);
@@ -586,7 +604,7 @@ function pageFor(campaign, budget, { compare = null, notes = null, now = new Dat
     head,
     happened: happenedOf(c),
     worth: worthOf(c),
-    next: nextOf(c, notes || {}),
+    next: nextOf(c, { ...notes, couponSince }),
     sections: sections.filter(Boolean),
     footer: { icon: 'lock', text: c.note ? NOTE_LINE : EXACT_LINE },
   };

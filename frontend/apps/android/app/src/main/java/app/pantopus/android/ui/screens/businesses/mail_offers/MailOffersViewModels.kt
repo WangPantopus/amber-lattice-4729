@@ -202,14 +202,14 @@ class CampaignDashboardViewModel
         /** The draft a suggestion's button makes: a new one, with one thing changed. Nothing is sent. */
         fun draftAgain(
             change: String,
-            open: (campaignId: String, step: String) -> Unit,
+            open: (campaignId: String, step: String, said: String?) -> Unit,
         ) {
             val shown = _state.value as? CampaignDashboardUiState.Loaded ?: return
             if (shown.working != null) return
             _state.value = shown.copy(working = DRAFT)
             viewModelScope.launch {
                 when (val made = offers.draftAgain(businessId, campaignId, change)) {
-                    is NetworkResult.Success -> open(made.data.campaign.id, made.data.step)
+                    is NetworkResult.Success -> open(made.data.campaign.id, made.data.step, made.data.said)
                     is NetworkResult.Failure ->
                         _notice.emit(mailOffersMessage(made.error, "Couldn't make that draft just now. Please try again.") to true)
                 }

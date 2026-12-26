@@ -39,6 +39,10 @@ export default function ScanCouponPanel({ open, onClose, businessId, businessNam
   const input = useRef<HTMLInputElement>(null);
   const amountInput = useRef<HTMLInputElement>(null);
   const redeeming = useRef(false);
+  // Each new screen takes the keyboard to its first words, which a screen reader then says.
+  const words = useRef<HTMLParagraphElement>(null);
+  const screen = done ? 'done' : refused ? `refused:${refused.kind}` : coupon ? `coupon:${coupon.redemption_id}` : 'code';
+  useEffect(() => { if (screen !== 'code') words.current?.focus(); }, [screen]);
 
   const reset = () => { redeeming.current = false; setEntry(''); setCoupon(null); setSubtotal(''); setMessage(''); setRefused(null); setDone(null); setBusy(null); };
   const again = () => { reset(); setTimeout(() => input.current?.focus(), 50); };
@@ -127,15 +131,15 @@ export default function ScanCouponPanel({ open, onClose, businessId, businessNam
     <SidePanel open={open} title="Scan coupon" onClose={onClose}>
       <div className="space-y-3" data-testid="scan-coupon">
         {done ? (
-          <div className="flex flex-col items-center rounded-2xl border border-app-success-light bg-app-success-bg px-5 py-10 text-center" role="status" data-testid="scan-result-redeemed">
+          <div className="flex flex-col items-center rounded-2xl border border-app-success-light bg-app-success-bg px-5 py-10 text-center" data-testid="scan-result-redeemed">
             <CheckCircle2 className="h-14 w-14 text-app-success" aria-hidden="true" />
-            <p className="mt-3 text-2xl font-extrabold tabular-nums text-app-success">{done.headline}</p>
+            <p ref={words} tabIndex={-1} className="mt-3 text-2xl font-extrabold outline-none tabular-nums text-app-success">{done.headline}</p>
             <p className="mt-1 text-sm text-app-text">{done.sub}</p>
             <button type="button" onClick={again} className={`${quiet} mt-6`}>Scan another</button>
           </div>
         ) : refused ? (
-          <div className={`${card} space-y-2.5`} role="alert" data-testid={`scan-refused-${refused.kind}`}>
-            <p className="flex items-start gap-2.5 text-[17px] font-bold leading-snug text-app-error"><X className="mt-0.5 h-5 w-5 flex-shrink-0" aria-hidden="true" />{refused.title}</p>
+          <div className={`${card} space-y-2.5`} data-testid={`scan-refused-${refused.kind}`}>
+            <p ref={words} tabIndex={-1} className="flex items-start gap-2.5 text-[17px] font-bold leading-snug text-app-error outline-none"><X className="mt-0.5 h-5 w-5 flex-shrink-0" aria-hidden="true" />{refused.title}</p>
             <p className="text-sm leading-6 text-app-text">{refused.body}</p>
             {message ? <p className="text-sm text-app-error">{message}</p> : null}
             <button type="button" onClick={goOn} disabled={busy !== null} className={quiet}>{busy === 'lookup' ? 'Looking it up…' : refused.button}</button>
@@ -143,7 +147,7 @@ export default function ScanCouponPanel({ open, onClose, businessId, businessNam
         ) : coupon ? (
           <div className="space-y-3" data-testid="scan-confirm">
             <div className={`${card} space-y-1.5`}>
-              <p className="flex items-center gap-2.5 text-[17px] font-bold text-app-success"><Check className="h-5 w-5 flex-shrink-0" aria-hidden="true" />This coupon is good</p>
+              <p ref={words} tabIndex={-1} className="flex items-center gap-2.5 text-[17px] font-bold text-app-success outline-none"><Check className="h-5 w-5 flex-shrink-0" aria-hidden="true" />This coupon is good</p>
               <p className="text-lg font-bold leading-snug text-app-text">{coupon.offer.name}</p>
               <p className="text-[13px] text-app-text-secondary">
                 {['One use', `through ${lastDay(coupon.offer.expires_at)}`, coupon.offer.min_purchase_text ? `${coupon.offer.min_purchase_text} minimum` : null, `for ${businessName}`].filter(Boolean).join(' · ')}

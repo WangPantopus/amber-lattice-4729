@@ -84,7 +84,7 @@ struct MailCampaignsView: View {
     /// Where a results page's suggestion leads.
     private func open(_ destination: MailResultsDestination) {
         switch destination {
-        case let .draft(draft, step): openComposer(draft: draft, on: step)
+        case let .draft(draft, step, said): openComposer(draft: draft, on: step, said: said)
         case .scanner: scansCoupon = true
         case .orderingSettings: setsOrdering = true
         }
@@ -221,7 +221,7 @@ struct MailCampaignsView: View {
         if closing.isUnavailable { onBack() }
     }
 
-    private func openComposer(draft: MailCampaignDTO?, on step: MailComposerStep? = nil) {
+    private func openComposer(draft: MailCampaignDTO?, on step: MailComposerStep? = nil, said: String? = nil) {
         composer = MailCampaignComposerViewModel(
             businessId: viewModel.businessId,
             businessName: businessName,
@@ -229,6 +229,7 @@ struct MailCampaignsView: View {
             draft: draft,
             opensOn: step
         )
+        if let said, let step { composer?.madeFrom = (said, step) }
     }
 
     // MARK: - States

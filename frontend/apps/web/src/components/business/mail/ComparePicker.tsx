@@ -20,7 +20,7 @@ export default function ComparePicker({ open, title, choices, most, busy, onClos
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onChoose(picked); }} data-testid="compare-picker">
         <fieldset className="rounded-xl border border-app-border bg-app-surface px-4 pb-1 pt-4">
           <legend className="sr-only">Campaigns to compare</legend>
-          <p className="pb-3 text-sm leading-6 text-app-text-secondary">Choose up to {most} to put beside “{title}”.</p>
+          <p className="pb-3 text-sm leading-6 text-app-text-secondary">{most === 1 ? 'Choose a campaign' : `Choose up to ${most}`} to put beside “{title}”.</p>
           {choices.map((choice) => {
             const on = picked.includes(choice.id);
             return (

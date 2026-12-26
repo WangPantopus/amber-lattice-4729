@@ -21,6 +21,14 @@ const pillOf = (tone: Tone) => PILLS[tone] ?? 'bg-app-surface-sunken text-app-te
 /** Which of the three columns a section stands in on a wide screen; one this app doesn't know joins the first. */
 const COLUMN: Record<string, number> = { mailbox: 0, interest: 1, compare: 1, sales: 2, paid: 2 };
 
+function inColumns(sections: Section[]): Section[][] {
+  const columns: Section[][] = [[], [], []];
+  // With nothing to compare and sales to show, the paid reads fill the middle column instead of lengthening the last.
+  const paidInMiddle = !sections.some((section) => section.key === 'compare') && sections.some((section) => section.key === 'sales');
+  for (const section of sections) columns[section.key === 'paid' && paidInMiddle ? 1 : COLUMN[section.key] ?? 0].push(section);
+  return columns.filter((column) => column.length);
+}
+
 const card = 'rounded-xl border border-app-border bg-app-surface';
 const quiet = 'inline-flex min-h-[44px] items-center justify-center rounded-lg border border-app-border-strong bg-app-surface px-4 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50';
 
@@ -51,8 +59,10 @@ export interface ResultsControls {
  * was worth it, what to try next, then the detail. Every number, sentence and "Kept private" is the server's, the same on
  * the web, iPhone and Android; nothing here is worked out.
  */
-export default function CampaignResults({ page, back, controls, onAction, actionBusy, canAct, onCompare, comparing }: {
+export default function CampaignResults({ page, title, back, controls, onAction, actionBusy, canAct, onCompare, comparing }: {
   page: Page;
+  /** What a phone's bar says: "Campaign", or "Note". */
+  title: string;
   /** The way back to the list. */
   back: ReactNode;
   controls: ResultsControls;
@@ -71,7 +81,7 @@ export default function CampaignResults({ page, back, controls, onAction, action
   const compare = page.sections.find((section) => section.choices?.length);
   // A page with one section (a note's, or one that hasn't arrived) keeps it beside the answer, not in a column of its own.
   const only = page.sections.length === 1 && !head.meter ? page.sections[0] : null;
-  const draw = (section: Section) => <SectionCard key={section.key} section={section} wide={wide} onChoose={() => setPicking(true)} />;
+  const draw = (section: Section) => <SectionCard key={section.key} section={section} wide={wide} beside={section === only} onChoose={() => setPicking(true)} />;
 
   const answers = [
     happened ? (
@@ -106,9 +116,7 @@ export default function CampaignResults({ page, back, controls, onAction, action
   ].filter(Boolean);
   const across = answers.length >= 3 ? 'lg:grid-cols-2 xl:grid-cols-3 lg:[&>:nth-child(3)]:col-span-2 xl:[&>:nth-child(3)]:col-span-1' : answers.length === 2 ? 'lg:grid-cols-2' : 'max-w-2xl';
 
-  const columns: Section[][] = [[], [], []];
-  for (const section of page.sections) columns[COLUMN[section.key] ?? 0].push(section);
-  const shown = columns.filter((column) => column.length);
+  const shown = inColumns(page.sections);
 
   return (
     <div className="space-y-3 lg:space-y-4" data-testid="campaign-results">
@@ -128,7 +136,7 @@ export default function CampaignResults({ page, back, controls, onAction, action
         </header>
       ) : (
         <>
-          <div className="flex items-center gap-1">{back}<h2 className="text-base font-bold text-app-text">Campaign</h2></div>
+          <div className="flex items-center gap-1">{back}<h2 className="text-base font-bold text-app-text">{title}</h2></div>
           <section className={`${card} space-y-2.5 p-4`} aria-label={head.title}>
             <div>
               <h3 className="text-lg font-bold leading-snug text-app-text">{head.title}</h3>
@@ -248,15 +256,20 @@ function Aside({ icon, children }: { icon: string; children: ReactNode }) {
 }
 
 /** One section: a card that is always open on a wide screen, and a row that opens in place on a phone. */
-function SectionCard({ section, wide, onChoose }: { section: Section; wide: boolean; onChoose: () => void }) {
+function SectionCard({ section, wide, beside, onChoose }: {
+  section: Section; wide: boolean;
+  /** Among the answers, with their margins. */
+  beside: boolean;
+  onChoose: () => void;
+}) {
   const [open, setOpen] = useState(section.open === true);
   const Icon = ICONS[section.icon];
   const id = `results-${section.key}`;
   if (wide || section.key === 'expect') {
     return (
-      <section className={`${card} space-y-3 p-5`} aria-labelledby={id} data-testid={`results-section-${section.key}`}>
+      <section className={`${card} space-y-3 ${beside ? 'p-4' : 'p-5'}`} aria-labelledby={id} data-testid={`results-section-${section.key}`}>
         <Over id={id}>{section.title}</Over>
-        <SectionBody section={section} onChoose={onChoose} />
+        <SectionBody section={section} wide onChoose={onChoose} />
       </section>
     );
   }
@@ -277,12 +290,13 @@ function SectionCard({ section, wide, onChoose }: { section: Section; wide: bool
   );
 }
 
-function SectionBody({ section, onChoose }: { section: Section; onChoose: () => void }) {
+function SectionBody({ section, wide = false, onChoose }: { section: Section; wide?: boolean; onChoose: () => void }) {
   return (
     <>
       {section.intro ? <p className="text-[13px] leading-5 text-app-text-secondary">{section.intro}</p> : null}
       {section.rows.length ? <div className="space-y-3">{section.rows.map((row, index) => <RowView key={index} row={row} />)}</div> : null}
       {section.table ? <CompareTable table={section.table} /> : null}
+      {wide && !section.table && section.choices?.length ? <p className="text-sm text-app-text-secondary">{section.summary}</p> : null}
       {section.callout ? (
         <div className="rounded-lg border border-app-success-light bg-app-success-bg p-3">
           <p className="text-[15px] font-bold text-app-success">{section.callout.title}</p>

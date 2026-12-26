@@ -168,6 +168,9 @@ fun MailCampaignComposerSheet(
                             .testTag("mailComposer.locked"),
                 )
             }
+            state.madeFrom?.takeIf { it.step == form.step }?.let { made ->
+                NoteLine("info", made.said, Modifier.testTag("mailComposer.madeFrom"), PantopusColors.businessDark)
+            }
             when (form.step) {
                 0 -> {
                     FormatStep(form, viewModel)

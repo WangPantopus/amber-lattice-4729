@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { ArrowLeft, BadgeCheck, Check, ImagePlus, Lock, MailCheck, ShieldCheck, Trash2 } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, Check, ImagePlus, Lightbulb, Lock, MailCheck, ShieldCheck, Trash2 } from 'lucide-react';
 import { mailCampaignMoney, mailCampaigns, upload } from '@pantopus/api';
 import type { BusinessLocation, BusinessUser, MailCampaign, MailCampaignInput, ReachEstimate, businessMoney } from '@pantopus/api';
 import PayWithStripe from '@/components/money/PayWithStripe';
@@ -258,7 +258,7 @@ const quietButton = 'inline-flex min-h-[44px] items-center justify-center gap-2 
  * phone). The draft is the server's: it is saved as the owner goes, the reach, the paper comparison, the fine print
  * and every amount come back from it, and nothing is charged until the card step. The creative locks once funded.
  */
-export default function CampaignComposer({ businessId, business, verified, locations, draft, openOn = null, onClose, onDone }: {
+export default function CampaignComposer({ businessId, business, verified, locations, draft, openOn = null, madeFrom = null, onClose, onDone }: {
   businessId: string;
   business: BusinessUser;
   verified: boolean;
@@ -267,6 +267,8 @@ export default function CampaignComposer({ businessId, business, verified, locat
   draft?: MailCampaign | null;
   /** The step a draft opens on, when a results page made it for one change; otherwise the first that wants an answer. */
   openOn?: mailCampaigns.CampaignDraftStep | null;
+  /** What is different from the campaign a results page made this draft from, said on the step it opens on. */
+  madeFrom?: string | null;
   onClose: () => void;
   /** Funded or sent: open its page. */
   onDone: (campaignId: string) => void;
@@ -538,6 +540,12 @@ export default function CampaignComposer({ businessId, business, verified, locat
             })}
           </ol>
           <p className="text-xs font-semibold uppercase tracking-wide text-app-text-secondary sm:hidden">{step + 1}. {steps[step]}</p>
+
+          {madeFrom && openOn && step === (openOn === 'offer' ? 1 : 2) ? (
+            <p className="flex items-start gap-2 rounded-lg bg-app-business-bg px-3 py-2.5 text-sm font-medium text-app-business" role="status" data-testid="made-from">
+              <Lightbulb className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden="true" />{madeFrom}
+            </p>
+          ) : null}
 
           {/* Step 1: format */}
           {step === 0 ? (

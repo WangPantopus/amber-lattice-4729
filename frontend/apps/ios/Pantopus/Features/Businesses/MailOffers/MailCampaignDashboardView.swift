@@ -165,7 +165,9 @@ struct MailCampaignDashboardView: View {
                     MailOffersNoteLine(icon: .checkCircle, text: refund, color: Theme.Color.success)
                         .accessibilityIdentifier("mailOffers.dashboard.refund")
                 }
-                if access.manages, campaign.canPause || campaign.canResume || campaign.canEnd { actions(campaign) }
+                if access.manages, campaign.canPause || campaign.canResume || campaign.canEnd {
+                    actions(campaign, endLabel: page.head.endLabel)
+                }
                 if let error = viewModel.actionError {
                     MailOffersNoteLine(icon: .alertCircle, text: error, color: Theme.Color.error)
                         .accessibilityIdentifier("mailOffers.dashboard.actionError")
@@ -196,7 +198,7 @@ struct MailCampaignDashboardView: View {
         switch action.kind {
         case "draft":
             guard let change = action.change, let made = await viewModel.draftAgain(change) else { return }
-            onOpen(.draft(made.campaign, step: made.step == "audience" ? .audience : .offer))
+            onOpen(.draft(made.campaign, step: made.step == "audience" ? .audience : .offer, said: made.said))
         case "scan_coupon": onOpen(.scanner)
         case "ordering_settings": onOpen(.orderingSettings)
         default: break
@@ -286,7 +288,7 @@ struct MailCampaignDashboardView: View {
         return "\(label) \u{00B7} ends \(day)"
     }
 
-    private func actions(_ campaign: MailCampaignMetricsDTO.Campaign) -> some View {
+    private func actions(_ campaign: MailCampaignMetricsDTO.Campaign, endLabel: String? = nil) -> some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: Spacing.s2)) : AnyLayout(HStackLayout(spacing: Spacing.s2))
         return layout {
@@ -304,7 +306,7 @@ struct MailCampaignDashboardView: View {
             }
             if campaign.canEnd {
                 Button { confirmsEnd = true } label: {
-                    Text(viewModel.acting == "end" ? "Ending\u{2026}" : campaign.isNote ? "End note" : "End and refund")
+                    Text(viewModel.acting == "end" ? "Ending\u{2026}" : endLabel ?? (campaign.isNote ? "End note" : "End and refund"))
                         .scaledFont(15, weight: .semibold)
                         .foregroundStyle(Theme.Color.error)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -349,7 +351,7 @@ private struct MailCampaignEndQuestion: ViewModifier {
 /// What a results page's suggestion opens.
 enum MailResultsDestination {
     /// A new draft, in the composer on the step it is about.
-    case draft(MailCampaignDTO, step: MailComposerStep)
+    case draft(MailCampaignDTO, step: MailComposerStep, said: String?)
     case scanner
     case orderingSettings
 }

@@ -66,7 +66,7 @@ function Withheld({ k }: { k: number }) {
 export default function CampaignDashboard({ businessId, campaignId, canManage, onBack, onDraft, onScan, onOrderingSettings }: {
   businessId: string; campaignId: string; canManage: boolean; onBack: () => void;
   /** Opens a draft in the composer, on one of its steps. */
-  onDraft: (draftId: string, step: mailCampaigns.CampaignDraftStep) => void;
+  onDraft: (draftId: string, step: mailCampaigns.CampaignDraftStep, said: string) => void;
   /** Opens Scan coupon; null for someone who can't. */
   onScan: (() => void) | null;
   /** Opens the ordering settings; null for someone who can't. */
@@ -117,8 +117,8 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
     if (action.kind !== 'draft' || !action.change) return;
     setActing(true);
     try {
-      const { campaign: draft, step } = await mailCampaigns.draftCampaignAgain(businessId, campaignId, action.change);
-      onDraft(draft.id, step);
+      const { campaign: draft, step, said } = await mailCampaigns.draftCampaignAgain(businessId, campaignId, action.change);
+      onDraft(draft.id, step, said);
     } catch (e) {
       toast.error(apiError(e).message);
       setActing(false);
@@ -191,10 +191,10 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
       <div className="space-y-3" data-testid="campaign-dashboard">
         {stale}
         <CampaignResults
-          page={metrics.page}
+          page={metrics.page} title={note ? 'Note' : 'Campaign'}
           back={<BackButton onBack={onBack} />}
           controls={{
-            busy, endLabel: note ? 'End note' : 'End and refund',
+            busy, endLabel: metrics.page.head.end_label,
             onPause: canManage && campaign.can_pause ? () => void act('pause') : null,
             onResume: canManage && campaign.can_resume ? () => void act('resume') : null,
             onEnd: canManage && campaign.can_end ? () => void act('end') : null,

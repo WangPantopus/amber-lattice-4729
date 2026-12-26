@@ -228,6 +228,8 @@ export interface CampaignResultsPage {
     status: { text: string; tone: ResultsTone };
     state: { title: string; body: string } | null;
     meter: { text: string; reads_text: string; fraction: number; foot: string; fee: string | null } | null;
+    /** What the button that ends it says; whether there is one is `campaign.can_end`. */
+    end_label: string;
   };
   happened: { text: string; note: string | null; tiles: ResultsTile[] } | null;
   worth: { tiles: ResultsTile[]; note: string | null } | null;

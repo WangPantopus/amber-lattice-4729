@@ -26,6 +26,8 @@ data class ResultsHeadDto(
     /** What the state means, when it isn't simply running. */
     val state: ResultsWordsDto? = null,
     val meter: ResultsMeterDto? = null,
+    /** What the button that ends it says ("End and refund", "End", "End note"). */
+    @Json(name = "end_label") val endLabel: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -168,6 +170,8 @@ data class DraftAgainRequest(
 data class DraftAgainResponse(
     val campaign: MailCampaignDto,
     val step: String = "offer",
+    /** What is different from the campaign it was made from, or what to change in it. */
+    val said: String? = null,
 )
 
 /** Why the counter can't take a coupon, in the server's words, the same on every app. */

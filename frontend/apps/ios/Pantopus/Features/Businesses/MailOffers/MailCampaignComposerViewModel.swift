@@ -141,6 +141,8 @@ final class MailCampaignComposerViewModel {
     var savedCanLaunch = true
     /// The payment sheet was opened for this campaign: what was approved is locked.
     var fundingStarted = false
+    /// For a draft a results page made: what is different from the campaign it came from, or what to change in it.
+    var madeFrom: (said: String, step: MailComposerStep)?
     var isWorking = false
     var errorMessage: String?
     /// A calm line that isn't an error ("No payment was taken").

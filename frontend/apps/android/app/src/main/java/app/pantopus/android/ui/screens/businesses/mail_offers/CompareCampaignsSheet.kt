@@ -83,7 +83,7 @@ internal fun CompareCampaignsSheet(
             )
             ResultsCard {
                 Text(
-                    "Choose up to $most to put beside “$title”.",
+                    "${if (most == 1) "Choose a campaign" else "Choose up to $most"} to put beside “$title”.",
                     color = PantopusColors.appTextSecondary,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,

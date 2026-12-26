@@ -24,6 +24,13 @@ public struct CampaignResultsPageDTO: Decodable, Sendable, Hashable {
         /// What the state means, when it isn't simply running.
         public let state: Words?
         public let meter: Meter?
+        /// What the button that ends it says ("End and refund", "End", "End note").
+        public let endLabel: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case title, sub, status, state, meter
+            case endLabel = "end_label"
+        }
     }
 
     public struct Status: Decodable, Sendable, Hashable {
@@ -212,4 +219,6 @@ public struct MailCampaignDraftAgainRequest: Encodable, Sendable {
 public struct MailCampaignDraftAgainResponse: Decodable, Sendable, Hashable {
     public let campaign: MailCampaignDTO
     public let step: String
+    /// What is different from the campaign it was made from, or what to change in it.
+    public let said: String?
 }
