@@ -53,6 +53,9 @@ extension GigStopViewModel {
         return ask.line
     }
 
+    /// That sentence stands under the switch then, right above the button: once is enough on one page.
+    var isSaidAtTheSwitch: Bool { mayChoose && asksAboutFee && choice?.fee?.ask != nil }
+
     /// The one the page opened on, once there is a list to choose from.
     func chooseOpening() {
         guard choice == nil, mayChoose, let openingReason else { return }

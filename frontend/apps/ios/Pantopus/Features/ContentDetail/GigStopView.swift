@@ -53,7 +53,9 @@ struct GigStopView: View {
             }
         }
         Section {
-            Text(model.consequence).accessibilityIdentifier(model.completed ? "gigStop.completed" : "gigStop.status")
+            if !model.isSaidAtTheSwitch {
+                Text(model.consequence).accessibilityIdentifier(model.completed ? "gigStop.completed" : "gigStop.status")
+            }
             if let error = model.error { Text(error).foregroundStyle(Theme.Color.error).accessibilityIdentifier("gigStop.error") }
             if !model.completed {
                 Button(model.busy ? "Checking…" : "Check status") { Task { await model.checkStatus() } }
