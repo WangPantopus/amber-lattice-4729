@@ -2,29 +2,38 @@
 //  NegotiateRows.swift
 //  Pantopus
 //
-//  The rows "Negotiate for me" adds to a poster's sheet (`docs/product/deal-agent/06-six-screens.html`, 23A).
+//  The rows "Negotiate for me" adds to a poster's sheet (`docs/product/deal-agent/17-review-screens.html`, 77B).
 //
 
 import SwiftUI
 
-/// "Aim for" and "Last offer", under the limit.
-struct NegotiatePrices: View {
+/// "First offer": from the typical price where there is one, else asked. Never from the limit.
+struct NegotiateFirstOffer: View {
     @Bindable var model: LetPantopusModel
 
     var body: some View {
-        PlaceRowDivider()
         VStack(alignment: .leading, spacing: 0) {
             DealAmountRow(
-                label: "Aim for",
+                label: "First offer",
                 placeholder: "$0",
                 text: $model.negotiation.target,
                 problem: model.problems[.target],
                 identifier: "letPantopus.target"
             )
-            hint(["My first offer.", model.typical].compactMap(\.self).joined(separator: " "), identifier: "letPantopus.typical")
+            if model.isTargetSuggested, let suggested = model.suggested {
+                DealSuggested(suggestion: suggested)
+            } else {
+                FindItemHint(words: model.typical ?? "What I suggest to a helper first.").accessibilityIdentifier("letPantopus.typical")
+            }
         }
         .id(LetPantopusModel.Row.target.place)
-        PlaceRowDivider()
+    }
+}
+
+struct NegotiateLastOffer: View {
+    @Bindable var model: LetPantopusModel
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             DealAmountRow(
                 label: "Last offer",
@@ -33,20 +42,9 @@ struct NegotiatePrices: View {
                 problem: model.problems[.last],
                 identifier: "letPantopus.last"
             )
-            hint("My second and last one. It can stay empty.", identifier: "letPantopus.lastHint")
+            FindItemHint(words: "My second and last one. It can stay empty.").accessibilityIdentifier("letPantopus.lastHint")
         }
         .id(LetPantopusModel.Row.last.place)
-    }
-
-    private func hint(_ words: String, identifier: String) -> some View {
-        Text(words)
-            .scaledFont(13)
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, -6)
-            .padding(.bottom, Spacing.s3)
-            .accessibilityIdentifier(identifier)
     }
 }
 

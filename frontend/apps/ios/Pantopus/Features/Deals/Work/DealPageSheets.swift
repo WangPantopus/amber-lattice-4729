@@ -81,7 +81,6 @@ struct DealReviewSheet: View {
                 .padding(.top, Spacing.s2)
                 .padding(.bottom, Spacing.s6)
             }
-            if model.stage == .ready { buttons }
         }
         .background(Theme.Color.appBg)
         .task { await model.read() }
@@ -95,11 +94,26 @@ struct DealReviewSheet: View {
 
     private var title: String {
         guard model.onlyLooks else { return "Review and start again" }
-        return model.page?.isHelpers == true ? "Your search" : "Your instructions"
+        return isSearch ? "Your search" : "Your instructions"
+    }
+
+    private var isSearch: Bool {
+        model.page?.isHelpers == true || model.page?.isBuyers == true
+    }
+
+    /// What stays theirs to do.
+    private var yours: String {
+        let negotiates = model.page?.level == .negotiate
+        return switch model.page?.role {
+        case "helper": negotiates ? "You send every bid yourself." : "I\u{2019}ll find matches. You choose which bids to send."
+        case "buyer": negotiates ? "You approve before I buy." : "You make every offer."
+        case "seller": "You accept."
+        default: "You\u{2019}ll pick and pay."
+        }
     }
 
     private var buttons: some View {
-        DealBottomBar(primary: model.onlyLooks ? nil : start, quiet: model.page?.isEditable == true ? change : close)
+        DealBottomBar(primary: model.onlyLooks ? nil : start, quiet: model.page?.isEditable == true ? change : close, isInline: true)
     }
 
     private var start: DealAct {
@@ -113,7 +127,7 @@ struct DealReviewSheet: View {
 
     private var change: DealAct {
         DealAct(
-            title: model.page?.isHelpers == true ? "Change search" : "Change instructions",
+            title: isSearch ? "Change search" : "Change instructions",
             identifier: "dealReview.change",
             run: onChange
         )
@@ -126,27 +140,27 @@ struct DealReviewSheet: View {
     private var terms: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealHeading(text: model.title)
-            DealNote(
-                text: model.page?.isHelpers != true ? "You\u{2019}ll pick and pay."
-                    : model.page?.level == .negotiate ? "You send every bid yourself."
-                    : "I\u{2019}ll find matches. You choose which bids to send."
-            )
-            .accessibilityIdentifier("dealReview.level")
+            DealNote(text: yours).accessibilityIdentifier("dealReview.level")
             if let words = model.refusal ?? model.problem {
                 DealCard(title: words, tone: .warning, identifier: "dealReview.problem")
             }
             DealRowGroup(rows: model.summary, identifier: "dealReview.summary")
             if !model.allowed.isEmpty {
-                DealOverline(text: "Pantopus may")
+                DealOverline(text: "What you allow")
                 DealMarkedList(lines: model.allowed, isNo: false)
             }
             if !model.never.isEmpty {
-                DealOverline(text: "Pantopus never")
+                DealOverline(text: "Never")
                 DealMarkedList(lines: model.never, isNo: true)
             }
-            if let words = model.othersSee { DealNote(text: words) }
+            if let words = model.othersSee {
+                DealOverline(text: "What others see")
+                DealNote(text: words)
+            }
             if let words = model.endsLine { DealNote(text: words) }
             if model.page?.isEditable == false { DealNote(text: DealWords.elsewhere).accessibilityIdentifier("dealReview.elsewhere") }
+            // After what it allows, never pinned over it.
+            buttons
         }
     }
 }

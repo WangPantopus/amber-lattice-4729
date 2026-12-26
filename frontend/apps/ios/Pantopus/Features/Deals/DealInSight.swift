@@ -68,3 +68,69 @@ struct RefusalInSight: ViewModifier {
         }
     }
 }
+
+/// What an amount comes to stands right under its field, where the keyboard begins. When the server has said it, it comes into sight.
+@MainActor
+final class SumsInSight {
+    fileprivate var proxy: ScrollViewProxy?
+
+    fileprivate func show(_ id: String) {
+        // As little as is needed, and only what isn't in sight.
+        withAnimation(.easeInOut(duration: 0.2)) { proxy?.scrollTo(id) }
+    }
+}
+
+private struct SumsInSightKey: EnvironmentKey {
+    static let defaultValue: SumsInSight? = nil
+}
+
+extension EnvironmentValues {
+    var sumsInSight: SumsInSight? {
+        get { self[SumsInSightKey.self] }
+        set { self[SumsInSightKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// On a form's scroll view.
+    func bringsSumsIntoSight() -> some View {
+        modifier(BringsSumsIntoSight())
+    }
+
+    /// On the line that says it. Only while somebody is typing: else the page stays where it is.
+    func isSum(_ words: String?, id: String) -> some View {
+        modifier(IsSum(words: words, place: id))
+    }
+}
+
+private struct BringsSumsIntoSight: ViewModifier {
+    @State private var sums = SumsInSight()
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content
+                .environment(\.sumsInSight, sums)
+                .onAppear { sums.proxy = proxy }
+        }
+    }
+}
+
+private struct IsSum: ViewModifier {
+    let words: String?
+    let place: String
+    @Environment(\.sumsInSight) private var sums
+    @Environment(\.appSceneID) private var scene
+
+    func body(content: Content) -> some View {
+        content
+            .id(place)
+            .onChange(of: words) { _, words in
+                guard words != nil, TextEditingState.shared.isEditing(in: scene) else { return }
+                Task {
+                    // Drawn first, then brought into sight.
+                    try? await Task.sleep(for: .milliseconds(60))
+                    sums?.show(place)
+                }
+            }
+    }
+}

@@ -48,6 +48,8 @@ public struct GigTalkOffer: Decodable, Sendable, Hashable {
     /// "9–10 AM · Bagging only. No haul-away."
     public let line: String?
     public let rows: [GigCompareBid.Row]
+    /// For an item: "Pickup", "Today · 4–5 PM".
+    public let itemRows: [DealRowDTO]
     public let extras: [DealRowDTO]
     /// "$5 more", "10–11 AM instead of 9–10 AM".
     public let changes: [String]
@@ -63,7 +65,10 @@ public struct GigTalkOffer: Decodable, Sendable, Hashable {
         priceLine = try container.decode(String.self, forKey: .priceLine)
         timeLine = try container.decodeIfPresent(String.self, forKey: .timeLine)
         line = try container.decodeIfPresent(String.self, forKey: .line)
-        rows = try container.decodeIfPresent([GigCompareBid.Row].self, forKey: .rows) ?? []
+        // A task's say what is and isn't in it; an item's are a label and a value.
+        let marked = try? container.decodeIfPresent([GigCompareBid.Row].self, forKey: .rows)
+        rows = marked ?? []
+        itemRows = marked == nil ? (try? container.decodeIfPresent([DealRowDTO].self, forKey: .rows)) ?? [] : []
         extras = try container.decodeIfPresent([DealRowDTO].self, forKey: .extras) ?? []
         changes = try container.decodeIfPresent([String].self, forKey: .changes) ?? []
     }
@@ -73,6 +78,8 @@ public struct GigTalkOffer: Decodable, Sendable, Hashable {
 public struct GigTalkMoney: Decodable, Sendable, Hashable {
     public struct Warning: Decodable, Sendable, Hashable {
         public let kind: String?
+        /// "You'll need help loading.", over its line.
+        public let title: String?
         public let line: String
     }
 
@@ -189,9 +196,15 @@ public struct GigTalkPage: Decodable, Sendable, Hashable {
     /// The settled terms as a bid: it is sent exactly as it is here.
     public struct Send: Decodable, Sendable, Hashable {
         /// `POST`, or `PUT` where there is a bid already.
+        public struct Review: Decodable, Sendable, Hashable {
+            public let note: String?
+        }
+
         public let method: String
         public let path: String
         public let body: JSONValue
+        /// Read before an offer on an item goes out.
+        public let review: Review?
     }
 
     /// The reader's own instruction, where it speaks here.
@@ -223,6 +236,9 @@ public struct GigTalkPage: Decodable, Sendable, Hashable {
             case book = "talk_book"
             case takeOver = "talk_take_over"
             case pass = "talk_pass"
+            /// For an item: the buyer sends what was settled, and the seller accepts it.
+            case sendOffer = "talk_send_offer"
+            case accept = "talk_accept"
         }
 
         public let kind: String
@@ -234,6 +250,15 @@ public struct GigTalkPage: Decodable, Sendable, Hashable {
         public let why: String?
         public let confirm: AITakenCareRowDTO.Confirm?
         public let link: String?
+        /// The offer a seller's yes is about, and what goes back so that it counts for that one alone.
+        public let offerId: String?
+        public let termsKey: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case kind, label, style, enabled, why, confirm, link
+            case offerId = "offer_id"
+            case termsKey = "terms_key"
+        }
 
         public var id: String {
             kind
@@ -245,9 +270,11 @@ public struct GigTalkPage: Decodable, Sendable, Hashable {
     }
 
     public let id: String
+    /// The task it is about; empty where it is about an item.
     public let gigId: String
+    public let listingId: String?
     public let title: String
-    /// `poster` or `helper`.
+    /// `poster` or `helper`; about an item `seller` or `buyer`.
     public let you: String
     public let with: GigTalkPerson
     /// `open`, `agreed`, `committed`, `passed`, `expired` or `closed`.
@@ -255,6 +282,8 @@ public struct GigTalkPage: Decodable, Sendable, Hashable {
     /// Counts up with each step: a step says which one it answers.
     public let revision: Int
     public let status: Status
+    /// Where it stands, in the server's one word.
+    public let badge: DealBadge?
     /// The page is read again when this has passed.
     public let answerBy: String?
     public let steps: [Step]
@@ -266,22 +295,57 @@ public struct GigTalkPage: Decodable, Sendable, Hashable {
     public let question: Question?
     public let canAsk: [GigTalkPoint]?
     public let form: GigTalkForm?
+    public let itemForm: ItemTalkForm?
     public let send: Send?
     public let agent: Agent?
     public let controls: [Control]
     public let timeZone: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, you, with, state, revision, status, steps, turns, note, money, question, form, send, agent, controls
+        case id, title, you, with, state, revision, status, badge, steps, turns, note, money, question, form, send, agent, controls
         case gigId = "gig_id"
+        case listingId = "listing_id"
         case answerBy = "answer_by"
         case onTable = "on_table"
         case canAsk = "can_ask"
         case timeZone = "time_zone"
     }
 
+    public init(from decoder: any Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        id = try box.decode(String.self, forKey: .id)
+        gigId = try box.decodeIfPresent(String.self, forKey: .gigId) ?? ""
+        listingId = try box.decodeIfPresent(String.self, forKey: .listingId)
+        title = try box.decode(String.self, forKey: .title)
+        you = try box.decode(String.self, forKey: .you)
+        with = try box.decode(GigTalkPerson.self, forKey: .with)
+        state = try box.decode(String.self, forKey: .state)
+        revision = try box.decode(Int.self, forKey: .revision)
+        status = try box.decode(Status.self, forKey: .status)
+        badge = try box.decodeIfPresent(DealBadge.self, forKey: .badge)
+        answerBy = try box.decodeIfPresent(String.self, forKey: .answerBy)
+        steps = try box.decode([Step].self, forKey: .steps)
+        onTable = try box.decode(Int.self, forKey: .onTable)
+        turns = try box.decodeIfPresent(Turns.self, forKey: .turns)
+        note = try box.decodeIfPresent(String.self, forKey: .note)
+        money = try box.decodeIfPresent(GigTalkMoney.self, forKey: .money)
+        question = try box.decodeIfPresent(Question.self, forKey: .question)
+        canAsk = try box.decodeIfPresent([GigTalkPoint].self, forKey: .canAsk)
+        form = listingId == nil ? try box.decodeIfPresent(GigTalkForm.self, forKey: .form) : nil
+        itemForm = listingId == nil ? nil : try box.decodeIfPresent(ItemTalkForm.self, forKey: .form)
+        send = try box.decodeIfPresent(Send.self, forKey: .send)
+        agent = try box.decodeIfPresent(Agent.self, forKey: .agent)
+        controls = try box.decode([Control].self, forKey: .controls)
+        timeZone = try box.decodeIfPresent(String.self, forKey: .timeZone)
+    }
+
     public var isHelpers: Bool {
         you == "helper"
+    }
+
+    /// About an item, for who sells it.
+    public var isSellers: Bool {
+        you == "seller"
     }
 
     public var isLive: Bool {
@@ -308,6 +372,8 @@ public struct GigTalkItem: Decodable, Sendable, Hashable, Identifiable {
     public let line: String
     /// "Your answer. Open until Sat at 4 PM."
     public let statusLine: String
+    /// Where it stands, in the server's one word.
+    public let badge: DealBadge?
     /// Which task, on a deal's own page.
     public let title: String?
 
@@ -316,7 +382,7 @@ public struct GigTalkItem: Decodable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, with, state, line, title
+        case id, with, state, line, title, badge
         case gigId = "gig_id"
         case waitingOn = "waiting_on"
         case statusLine = "status_line"
@@ -375,9 +441,17 @@ public struct GigTalkStepBody: Encodable, Sendable {
     public var revision: Int?
     public var talkId: String?
     public var bidId: String?
+    /// The waiting offer on an item that a seller answers.
+    public var offerId: String?
     public var terms: GigTalkTerms?
+    public var itemTerms: ItemTerms?
     public var about: [String]?
     public var answer: GigTalkReply?
+
+    public init(offerId: String? = nil, itemTerms: ItemTerms) {
+        self.offerId = offerId
+        self.itemTerms = itemTerms
+    }
 
     public init(
         requestId: String? = nil,
@@ -402,5 +476,18 @@ public struct GigTalkStepBody: Encodable, Sendable {
         case requestId = "request_id"
         case talkId = "talk_id"
         case bidId = "bid_id"
+        case offerId = "offer_id"
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var box = encoder.container(keyedBy: CodingKeys.self)
+        try box.encodeIfPresent(requestId, forKey: .requestId)
+        try box.encodeIfPresent(revision, forKey: .revision)
+        try box.encodeIfPresent(talkId, forKey: .talkId)
+        try box.encodeIfPresent(bidId, forKey: .bidId)
+        try box.encodeIfPresent(offerId, forKey: .offerId)
+        if let itemTerms { try box.encode(itemTerms, forKey: .terms) } else { try box.encodeIfPresent(terms, forKey: .terms) }
+        try box.encodeIfPresent(about, forKey: .about)
+        try box.encodeIfPresent(answer, forKey: .answer)
     }
 }

@@ -161,6 +161,8 @@ public enum HubRoute: Hashable {
     /// The viewer's own listings (Active / Sold / Drafts). Reached from the
     /// Hub nav-drawer's "My Listings" row.
     case myListings
+    /// Everything they sell, public or private, with its offers (`deal_private`).
+    case selling
     case pulsePost(postId: String)
     /// Bills list for a home (T5.2.2 / P13).
     case homeBills(homeId: String)
@@ -588,7 +590,12 @@ public enum HubRoute: Hashable {
     case compareBids(gigId: String, bidId: String?)
     case gigTalk(gigId: String, talkId: String)
     case deal(id: String)
+    case homeSearch(id: String)
+    case dealRecap(DealRecapPeriod)
     case findWork
+    /// "Find it for me", and a part of an item's page (`pantopus://listings/:id/offers`).
+    case findItem(FindItemStart)
+    case listingPart(id: String, part: ListingPart)
     /// A table asked for at a café (`pantopus://tables/:id`), and a café's requests, or one of them, for its team.
     case table(id: String)
     case businessTables(businessId: String, requestId: String?)
@@ -960,6 +967,17 @@ public struct HubTabRoot: View {
         { listingId in
             Task { @MainActor in
                 handleListingCreated(listingId, push: push)
+            }
+        }
+    }
+
+    private func privatePostedHandler(
+        push: @escaping @MainActor @Sendable (HubRoute) -> Void
+    ) -> @Sendable (String) -> Void {
+        { id in
+            Task { @MainActor in
+                pop()
+                push(.dispatchDetail(id: id, businessId: nil))
             }
         }
     }
@@ -1498,7 +1516,7 @@ public struct HubTabRoot: View {
              .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
              .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .businessMailOffers, .viewAs,
              .businessOrders, .order, .businessPunchCard, .dispatchDetail, .table, .businessTables,
-             .compareBids, .gigTalk, .deal, .findWork,
+             .compareBids, .gigTalk, .deal, .homeSearch, .dealRecap, .findWork, .selling, .findItem, .listingPart,
              .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
              .homeClaimReview, .christmasCards, .cardSheet, .cardPage, .mailSentCard, .businessMap, .businessMapAt:
@@ -2293,11 +2311,23 @@ public struct HubTabRoot: View {
         case let .gigTalk(gigId, talkId):
             path.append(.gigTalk(gigId: gigId, talkId: talkId))
             _ = router.consume()
+        case let .homeSearch(id):
+            path.append(.homeSearch(id: id))
+            _ = router.consume()
+        case let .dealRecap(period):
+            path.append(.dealRecap(period))
+            _ = router.consume()
         case let .deal(id):
             path.append(.deal(id: id))
             _ = router.consume()
         case .findWork:
             path.append(.findWork)
+            _ = router.consume()
+        case .findItem:
+            path.append(.findItem(FindItemStart()))
+            _ = router.consume()
+        case let .listingPart(id, part):
+            path.append(.listingPart(id: id, part: part))
             _ = router.consume()
         case let .businessTables(businessId, requestId):
             path.append(.businessOwner(businessId: businessId))
@@ -2661,9 +2691,14 @@ public struct HubTabRoot: View {
                     onOpenListing: { listingId in
                         Task { @MainActor in push(.listingDetail(listingId: listingId)) }
                     },
-                    onCompose: { Task { @MainActor in push(.composeListing) } }
+                    onCompose: { Task { @MainActor in push(.composeListing) } },
+                    onOpenSelling: { Task { @MainActor in push(.selling) } }
                 )
             )
+            .pushedPage("myListings")
+        case .selling:
+            SellingView(onSell: { push(.composeListing) }, onBack: { pop() })
+                .pushedPage("selling")
         case .myClaims:
             MyClaimsListView(
                 viewModel: MyClaimsListViewModel(
@@ -3811,6 +3846,7 @@ public struct HubTabRoot: View {
                 onCompose: { Task { @MainActor in push(.composeListing) } },
                 onBack: { Task { @MainActor in pop() } }
             )
+            .pushedPage("marketplace")
         case let .listingDetail(listingId):
             ListingDetailView(
                 viewModel: ListingDetailViewModel(listingId: listingId),
@@ -3855,6 +3891,7 @@ public struct HubTabRoot: View {
                     }
                 }
             )
+            .pushedPage(listingId)
         case let .listingOffers(listingId, titleHint):
             ListingOffersView(
                 viewModel: ListingOffersViewModel(
@@ -3882,9 +3919,11 @@ public struct HubTabRoot: View {
                     }
                 )
             )
+            .pushedPage(listingId)
         case .composeListing:
             ListingComposeWizardView(
-                onOpenListingDetail: listingCreatedHandler(push: push)
+                onOpenListingDetail: listingCreatedHandler(push: push),
+                onOpenPrivate: privatePostedHandler(push: push)
             )
         case let .editListing(listingId, jumpToStep):
             ListingComposeWizardView(
@@ -4844,6 +4883,7 @@ public struct HubTabRoot: View {
             OrderTrackerView(orderId: id) { pop() }
         case let .dispatchDetail(id, businessId):
             requestPage(id: id, businessId: businessId, push: push)
+                .pushedPage("\(id)|\(businessId ?? "")")
         case let .compareBids(gigId, bidId):
             CompareBidsScreen(gigId: gigId, opensBid: bidId, onBack: { pop() }, onOpenProfile: { push(.publicProfile(userId: $0)) })
                 .id("\(gigId)|\(bidId ?? "")")
@@ -4854,8 +4894,18 @@ public struct HubTabRoot: View {
                 .pushedPage(talkId)
         case let .deal(id):
             DealPageView(id: id) { pop() }.id(id).pushedPage(id)
+        case let .homeSearch(id):
+            HomeSearchPage(id: id) { pop() }.id(id).pushedPage(id)
+        case let .dealRecap(period):
+            DealRecapView(period) { pop() }.pushedPage(period)
         case .findWork:
             FindWorkScreen { pop() }.pushedPage("work")
+        case let .findItem(start):
+            FindItemScreen(start: start) { pop() }.pushedPage(start)
+        case let .listingPart(id, part):
+            ListingPartScreen(listingId: id, part: part) { pop() }
+                .id("\(id)|\(part)")
+                .pushedPage("\(id)|\(part)")
         case let .table(id):
             // Another table's notice in the place of this one is another page.
             TablePage(id: id) { pop() }
@@ -4911,7 +4961,7 @@ public struct HubTabRoot: View {
         case .assistantMemory:
             AssistantMemoryView { Task { @MainActor in pop() } }
         case .assistantRules:
-            AssistantRulesScreen { Task { @MainActor in pop() } }
+            AssistantRulesScreen { Task { @MainActor in pop() } }.pushedPage("assistantRules")
         case .dataExport:
             DataExportView { Task { @MainActor in pop() } }
         case .blockedUsers:
@@ -5425,12 +5475,15 @@ extension HubRoute {
         case .professionalProfile:
             LaunchFeatures.personas && LaunchFeatures.openGigs
         // Launch cut #3 (Marketplace).
-        case .myListings, .marketplace, .listingDetail, .composeListing, .editListing, .listingOffers:
+        case .myListings, .selling, .marketplace, .listingDetail, .composeListing, .editListing, .listingOffers, .findItem, .listingPart,
+             .homeSearch:
             LaunchFeatures.marketplace
+        case .deal:
+            LaunchFeatures.openGigs || LaunchFeatures.marketplace
         // Launch cut #4 (Open gigs): browse, post, bids and gig offers. A
         // task's own detail (`.gigDetail`) and My tasks stay.
         case .gigsFeed, .gigSearch, .nearbyMapForGigs, .tasksMap, .composeGig, .quickPostGig, .editGig,
-             .myBids, .offers, .compareBids, .gigTalk, .deal, .findWork:
+             .myBids, .offers, .compareBids, .gigTalk, .findWork:
             LaunchFeatures.openGigs
         // Launch cuts #4 + #10: a package's task, opened from its mail.
         case .packageGig:

@@ -766,7 +766,7 @@ extension RootTabView {
              .homeOwnersTransfer, .gigTalk,
              .verifyLandlord, .postcardVerification, .homeRecord, .homeClaimOwnership, .homeVerifyResidency,
              .notifications, .createBusiness, .businessProfile, .businessListing, .businessPage,
-             .editBusinessPage,
+             .editBusinessPage, .findItem, .listingPart, .homeSearch, .dealRecap,
              .wallet, .paymentsSettings, .securityDevices, .notificationSettings, .assistantMemory, .assistantRules,
              .businessOwner, .businessOwnerSection, .businessConversation, .viewAs, .waitingRoom, .homeOwnerNotice, .neighborMessage,
              .bookingDetail, .myBookings, .order, .myOrders, .activityHub, .businessOrders,

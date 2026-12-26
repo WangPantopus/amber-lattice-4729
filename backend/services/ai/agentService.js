@@ -1985,6 +1985,8 @@ function displayMessages(stored, { cards = [], startedAt } = {}) {
       // An action card is what its tool returned: the exact request the app sends.
       if (result?.draftType === 'action' && result.draft?.card) {
         if (!shown.has('action')) continue;
+        // The deal agent's card has a whole permission on it: an app that can't draw it gets the words alone, never a bare button.
+        if (result.draft.card === 'deal_start' && !shown.has('deal_card')) continue;
         if (text.trim()) items.push({ role: 'assistant', text: text.trim(), at });
         text = '';
         items.push({ role: 'assistant', draft: { type: 'action', draft: result.draft }, at });

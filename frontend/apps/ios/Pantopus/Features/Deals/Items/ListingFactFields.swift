@@ -136,7 +136,7 @@ private struct ListingFactRow: View {
 
     /// "Suggested: yes"; a number can be taken over with a tap.
     @ViewBuilder private var suggestion: some View {
-        switch fact.suggested {
+        switch model.suggested(for: fact) {
         case let .choice(value)?:
             Text("Suggested: \(value)")
                 .scaledFont(13, weight: .semibold)
@@ -145,7 +145,13 @@ private struct ListingFactRow: View {
         case let .count(number)?:
             words("Suggested: \(number) \u{00B7} Use it", hint: fact.question, identifier: "listingItem.fact.\(fact.key).suggested") {
                 Keyboard.close()
-                model.draft.typed[fact.key] = "\(number)"
+                model.use(.count(number), for: fact)
+            }
+        case let .size(size)?:
+            let sides = [size.wide, size.deep, size.tall].map(ListingItemModel.typed).joined(separator: " \u{00D7} ")
+            words("Suggested: \(sides) in \u{00B7} Use it", hint: fact.question, identifier: "listingItem.fact.\(fact.key).suggested") {
+                Keyboard.close()
+                model.use(.size(size), for: fact)
             }
         default: EmptyView()
         }

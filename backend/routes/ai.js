@@ -90,7 +90,8 @@ function aiErrorStatus(errorCode) {
 
 // The draft cards this app can show beyond the original ones (e.g. "pickup_schedule",
 // "action", "link"). Unknown names are ignored, so older servers and newer apps get along.
-const cardsSchema = Joi.array().items(Joi.string().max(40)).max(20);
+// A phone with every part switched on lists 21; one name too many refused the whole message.
+const cardsSchema = Joi.array().items(Joi.string().max(40)).max(40);
 
 /** The same list on a GET, comma-separated (`?cards=pickup_schedule,action,link`). */
 function cardsQuery(listed) {

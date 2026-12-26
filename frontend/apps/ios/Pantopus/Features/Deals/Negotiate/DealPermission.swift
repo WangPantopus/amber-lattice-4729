@@ -15,13 +15,35 @@ struct DealPermission: Equatable {
     let never: [String]
     let othersSee: String?
     let endsLine: String?
+    /// Three check marks: a summary for the person, no part of the permission.
+    let gets: [String]
+    /// What the closed row for the rest says.
+    let adjustLine: String?
 
     init(_ seen: DealPreviewResponse<some Decodable & Sendable & Hashable>) {
         allowed = seen.allowed ?? []
         never = seen.never ?? []
         othersSee = seen.othersSee
         endsLine = seen.endsLine
+        gets = seen.get ?? []
+        adjustLine = seen.adjustLine
     }
+
+    var read: DealReadPermission {
+        DealReadPermission(allowed: allowed, never: never, othersSee: othersSee)
+    }
+
+    /// Nothing else would be allowed than what was read.
+    func isSame(as other: DealPermission) -> Bool {
+        read == other.read
+    }
+}
+
+/// The three lists somebody said yes to, word for word. Kept with a draft's private instructions, on this phone alone.
+public struct DealReadPermission: Codable, Sendable, Hashable {
+    let allowed: [String]
+    let never: [String]
+    let othersSee: String?
 }
 
 /// One of the ways to be helped, as the sheet shows it.
@@ -36,15 +58,24 @@ struct DealLevelChoice: Identifiable, Equatable {
     static let negotiate = DealLevelChoice(
         id: .negotiate,
         title: "Negotiate for me",
-        line: "Ask about supplies and send proposals. You approve the hire.",
+        line: "I ask and send proposals. You approve the hire.",
         isOffered: true
     )
 
-    /// The server's; one that isn't offered and has no reason isn't shown at all.
-    static func from(_ levels: [DealLevelDTO]?) -> [DealLevelChoice] {
+    /// A seller's third, where the server offers it in its older place beside the levels.
+    static let handle = DealLevelChoice(
+        id: .handle,
+        title: "Handle everything",
+        line: "I automatically accept one offer within your rules. The buyer still pays.",
+        isOffered: true
+    )
+
+    /// The server's; one that isn't offered and has no reason isn't shown at all. `handles`: this sheet has the rows for the third.
+    static func from(_ levels: [DealLevelDTO]?, handles: Bool = false) -> [DealLevelChoice] {
         (levels ?? []).compactMap { level in
-            guard let id = DealLevel(rawValue: level.id), level.offered || level.why != nil else { return nil }
-            return DealLevelChoice(id: id, title: level.title, line: level.offered ? level.line : level.why ?? "", isOffered: level.offered)
+            guard let id = DealLevel(rawValue: level.id), level.offered || level.why != nil, id != .handle || handles else { return nil }
+            let line = [level.line, level.also].compactMap(\.self).joined(separator: " ")
+            return DealLevelChoice(id: id, title: level.title, line: level.offered ? line : level.why ?? "", isOffered: level.offered)
         }
     }
 }
@@ -73,20 +104,18 @@ struct DealLevels: View {
     }
 }
 
-/// "What I may do", "What I never do", and what the others see.
+/// "What you allow", what never happens, and what the others see.
 struct DealPermissionLists: View {
     let words: DealPermission
-    /// "What helpers see", "What posters see".
-    let others: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            DealOverline(text: "What I may do")
+            DealOverline(text: "What you allow")
             DealMarkedList(lines: words.allowed, isNo: false)
-            DealOverline(text: "What I never do")
+            DealOverline(text: "Never")
             DealMarkedList(lines: words.never, isNo: true)
             if let line = words.othersSee {
-                DealOverline(text: others)
+                DealOverline(text: "What others see")
                 DealNote(text: line).accessibilityIdentifier("permission.others")
             }
         }
@@ -99,8 +128,14 @@ struct DealPermissionLists: View {
 struct DealMarkedList: View {
     let lines: [String]
     let isNo: Bool
+    /// Without a box: a summary beside the lists that count.
+    var isPlain = false
 
     var body: some View {
+        if isPlain { list.padding(.horizontal, 2) } else { list.dealBox() }
+    }
+
+    private var list: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             ForEach(lines, id: \.self) { line in
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.s3) {
@@ -116,6 +151,5 @@ struct DealMarkedList: View {
                 .accessibilityElement(children: .combine)
             }
         }
-        .dealBox()
     }
 }
