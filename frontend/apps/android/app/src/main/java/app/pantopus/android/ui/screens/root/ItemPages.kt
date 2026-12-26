@@ -394,7 +394,12 @@ private fun NavGraphBuilder.privatePages(nav: NavHostController) {
     }
     composable(ItemPages.PRIVATE_SELL, thing) {
         WhileDealing(Need.Private, onOff = leave(ItemPages.PRIVATE_SELL)) {
-            SellScreen(onBack = back, onDone = { back() }, onTakenCareOf = { nav.openLink("pantopus://settings/rules") })
+            SellScreen(
+                onBack = back,
+                onDone = { back() },
+                onTakenCareOf = { nav.openLink("pantopus://settings/rules") },
+                onPreference = { nav.openOnce(LearningPages.preference(it)) },
+            )
         }
     }
 }
