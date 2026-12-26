@@ -5,6 +5,7 @@ const router = express.Router();
 const crypto = require('crypto');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const homeRecordService = require('../services/homeRecordService');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 // canAccessMail: the per-item rule, shared with the v2 mailbox routes.
 const { getAccessibleHomeIds, trustedHomeIdsOrThrow, hasVerifiedSenderHome, canSendToMailHome, canAccessMail, readableMail, homeMailFilter, visibleMailFilter,
   restorableMail, removedMailInfo, sendHomeMailRemovedNotice, MAIL_RESTORE_DAYS, restoreWindowOver,
@@ -5938,7 +5939,7 @@ router.post('/send', verifyToken, validate(sendMailSchema), async (req, res) => 
             .from('HomeOccupancy')
             .select('user_id')
             .eq('home_id', addressHomeId || recipientHomeId)
-            .eq('is_active', true);
+            .eq('is_active', true).or(notEndedYet());
 
           if (occupants) {
             for (const occ of occupants) {

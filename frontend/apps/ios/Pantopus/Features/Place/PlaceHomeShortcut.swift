@@ -34,7 +34,7 @@ enum PlaceHomeShortcut: String, CaseIterable, Hashable {
         case .tasks: "tasks.view"
         case .members: "members.view"
         case .documents: "docs.view"
-        case .emergency: "sensitive.view"
+        case .emergency: "emergency.view"
         }
     }
 

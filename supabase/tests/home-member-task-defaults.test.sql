@@ -60,7 +60,7 @@ BEGIN
   r:=pg_temp.mt_ok(public.act_on_home_invitation(i,NULL,u,'accept'));
   PERFORM pg_temp.mt_assert(r->'occupancy'->>'role_base'='member' AND r->'occupancy'->>'age_band' IS NULL
     AND r->'occupancy'->>'verification_status'='verified','Admission changed role, age or membership status');
-  PERFORM pg_temp.mt_assert(public.home_get_user_permissions(h,u)=ARRAY['home.view','tasks.edit','tasks.view']::text[],
+  PERFORM pg_temp.mt_assert(public.home_get_user_permissions(h,u)=ARRAY['calendar.view','docs.view','home.view','members.view','tasks.edit','tasks.view']::text[],
     'Ordinary admission granted permissions outside the intended defaults');
   PERFORM pg_temp.mt_assert(NOT EXISTS(SELECT FROM public."HomePermissionOverride" WHERE home_id=h AND user_id=u),
     'Ordinary admission invented custom grants');

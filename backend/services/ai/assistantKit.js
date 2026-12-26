@@ -11,6 +11,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { resolveLocation } = require('../context/locationResolver');
 const { DEFAULT_TIMEZONE } = require('./llm');
+const { notEndedYet } = require('../../utils/homeAccessPolicy');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (value) => typeof value === 'string' && UUID.test(value);
@@ -35,7 +36,7 @@ async function homesOf(userId, { orThrow = false } = {}) {
     supabaseAdmin.from('HomeOccupancy')
       .select('home_id, role, verification_status, home:home_id(id, name, city, state)')
       .eq('user_id', userId)
-      .eq('is_active', true)
+      .eq('is_active', true).or(notEndedYet())
       .limit(10),
     resolveLocation(userId).catch(() => null),
   ]);

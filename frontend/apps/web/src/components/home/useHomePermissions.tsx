@@ -81,6 +81,11 @@ interface HomePermissionsContextType {
   reload: () => Promise<void>;
 }
 
+/** Whether these permissions include one. Emergency information has a right of its own (`emergency.view`); a server from
+ * before it knows only `sensitive.view`, which opens it too. */
+export const holdsPermission = (permissions: string[], permission: string) => permissions.includes(permission)
+  || (permission === 'emergency.view' && permissions.includes('sensitive.view'));
+
 // ============================================================
 // Role hierarchy
 // ============================================================
@@ -277,7 +282,7 @@ export function HomePermissionsProvider({
   const can = useCallback(
     (permission: string) => {
       if (!opening?.() || !visibleAccess?.hasAccess) return false;
-      return visibleAccess.permissions.includes(permission);
+      return holdsPermission(visibleAccess.permissions, permission);
     },
     [visibleAccess, opening]
   );

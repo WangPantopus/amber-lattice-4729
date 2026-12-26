@@ -81,6 +81,7 @@ const PERSONAL_TEMPLATES = [
   { name: 'household_access_request', pushTitle: 'Household access request', pushBody: '{actor.displayName} requested access to your home.' },
   { name: 'household_access_request_rejected', pushTitle: 'Household request not approved', pushBody: 'Your request for {home.name} was not approved.' },
   { name: 'home_member_removed', pushTitle: 'Removed from a household', pushBody: "You're no longer a member of {home.name} on Pantopus." },
+  { name: 'home_access_end', pushTitle: 'Your access to {home.name} has a last day', pushBody: '{message}' },
   { name: 'business_verification_approved', pushTitle: 'Your business is verified', pushBody: '{business.displayName} is now verified on Pantopus.' },
   { name: 'business_verification_rejected', pushTitle: 'Verification document not accepted', pushBody: '{reason}' },
   { name: 'nonprofit_verified', pushTitle: 'Nonprofit Status Verified', pushBody: 'Your 501(c)(3) nonprofit status has been verified.' },

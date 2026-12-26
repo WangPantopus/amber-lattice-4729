@@ -118,6 +118,7 @@ const { clientIpKey } = require('../utils/clientIpKey');
 const { readerKeyOf } = require('../utils/readerKey');
 const { publicServiceArea } = require('../utils/publicServiceArea');
 const insightSources = require('../services/businessInsights/sources');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 
 
 // ============ CONSTANTS ============
@@ -1291,7 +1292,7 @@ router.get('/discover', verifyToken, async (req, res) => {
         .from('HomeOccupancy')
         .select('home_id')
         .eq('user_id', viewerId)
-        .eq('is_active', true)
+        .eq('is_active', true).or(notEndedYet())
         .order('created_at', { ascending: true })
         .limit(1)
         .maybeSingle();

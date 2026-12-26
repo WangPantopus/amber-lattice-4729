@@ -196,7 +196,7 @@ const DESTINATIONS = [
     say: ['calendar', 'family calendar', 'home calendar', 'household calendar'] },
   { key: 'home_documents', icon: 'file', title: 'Home documents', detail: IN_HOME, home: ['docs.view'], path: homePage('docs'), needed: 'home documents',
     say: ['document', 'documents', 'docs', 'home document', 'lease', 'deed', 'warranty', 'manual', 'upload document', 'share document', 'insurance', 'home insurance', 'files', 'paperwork'] },
-  { key: 'home_emergency', icon: 'alert', title: 'Emergency info', detail: IN_HOME, home: ['sensitive.view'], path: homePage('emergency'), needed: 'emergency info',
+  { key: 'home_emergency', icon: 'alert', title: 'Emergency info', detail: IN_HOME, home: ['emergency.view'], path: homePage('emergency'), needed: 'emergency info',
     say: ['emergency', 'emergency info', 'emergency contact', 'medical info', 'shutoff', 'shut off', 'water shutoff', 'gas shutoff'] },
   { key: 'home_access', icon: 'key', title: 'Wi-Fi and door codes', detail: IN_HOME, home: ['access.view_wifi', 'access.view_codes'], path: homePage('access'), needed: 'Wi-Fi and door codes',
     say: ['wifi', 'wi fi', 'wifi password', 'wi fi password', 'internet password', 'door code', 'gate code', 'garage code', 'alarm code', 'access code', 'access codes', 'lock code'] },

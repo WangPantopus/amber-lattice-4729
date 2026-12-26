@@ -12,6 +12,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const notificationService = require('./notificationService');
 const { skipForLaunchCut } = require('../utils/featureFlags');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 
 const DEFAULT_RADIUS_MILES = 10;
 const METERS_PER_MILE = 1609.34;
@@ -87,7 +88,7 @@ async function fanoutUrgentTask(gigId, gigData, posterUserId, locationCoords) {
         .from('HomeOccupancy')
         .select('user_id')
         .in('home_id', homeChunk)
-        .eq('is_active', true)
+        .eq('is_active', true).or(notEndedYet())
         .not('user_id', 'eq', posterUserId);
 
       if (occError) {

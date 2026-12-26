@@ -19,15 +19,10 @@ import MovedOutNotice from '@/components/home/members/MovedOutNotice';
 import { failureMessage } from '@/components/home/share/shareFailure';
 import { chosenUsername, usernameHandle } from '@pantopus/utils';
 import { RETURN_REFRESH_MS, transientFailure } from '@/components/home/returnRefresh';
+import { assignableRolesFor, mayRemoveMember } from '@/components/home/members/memberRoles';
 import { useResidencyQueue } from '@/components/home/residency/queue/useResidencyQueue';
 import { ResidencyQueueContent } from '@/components/home/residency/queue/ResidencyQueueContent';
 
-// Roles "Change role" can give, and each role's rank on the server (home_role_rank). Owners change
-// through the ownership flow, and a non-owner can only give roles below their own.
-const ASSIGNABLE_ROLES = ['admin', 'manager', 'member', 'restricted_member', 'guest'];
-const ROLE_RANK: Record<string, number> = {
-  service_provider: 5, guest: 10, restricted_member: 20, member: 30, lease_resident: 35, manager: 40, admin: 50, owner: 60,
-};
 const DISPLAY_ROLE_ORDER = ['owner', 'admin', 'manager', 'lease_resident', 'member', 'restricted_member', 'guest', 'service_provider'];
 // `color` is a shade that keeps 12px bold text at WCAG AA (4.5:1) on the page and card backgrounds;
 // `dark` is a lighter shade of the same hue, for text on dark mode's dark surfaces.
@@ -43,16 +38,6 @@ const ROLE_META: Record<string, { icon: typeof ShieldCheck; color: string; dark:
 };
 const ACCENT_TEXT = 'text-[color:var(--accent)] dark:text-[color:var(--accent-dark)]';
 const accentStyle = (meta: { color: string; dark: string }) => ({ '--accent': meta.color, '--accent-dark': meta.dark } as CSSProperties);
-
-/** The roles the viewer may give this member, as mutate_home_member (and the iOS/Android role pickers) allow. */
-function assignableRolesFor(access: any, member: any): string[] {
-  const current = member.role_base || member.role;
-  if (!access || member.id === access.occupancy?.id || current === 'owner') return [];
-  const actorIsOwner = access.isOwner === true;
-  const actorRank = actorIsOwner ? ROLE_RANK.owner : ROLE_RANK[access.effective_role_base || access.role_base] || 0;
-  if (!actorIsOwner && (ROLE_RANK[current] || 0) >= actorRank) return [];
-  return ASSIGNABLE_ROLES.filter((r) => r !== current && (actorIsOwner || ROLE_RANK[r] < actorRank));
-}
 
 type MemberTab = 'members' | 'requests' | 'audit';
 
@@ -524,7 +509,7 @@ function MembersContent() {
                               )}
                             </div>
                           )}
-                          {(canManage || member.claim_review?.can_remove) && (
+                          {((canManage && mayRemoveMember(myAccess, member)) || member.claim_review?.can_remove) && (
                             <button onClick={() => handleRemove(member)} title="Remove" aria-label={`Review removal of ${member.display_name || chosenUsername(member.user?.username || member.username) || 'this member'}`} className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition">
                               <UserMinus className="w-4 h-4" />
                             </button>

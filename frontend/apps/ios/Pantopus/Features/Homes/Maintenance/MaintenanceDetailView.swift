@@ -109,7 +109,7 @@ final class MaintenanceDetailViewModel {
 
     private func refreshPermissions() async {
         canManage = false
-        canManage = await (try? authority.read().access?.can("home.edit")) == true
+        canManage = await (try? authority.read().access?.canManageMaintenance) == true
     }
 
     private func fetchEntry(force: Bool) async {

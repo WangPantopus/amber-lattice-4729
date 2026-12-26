@@ -18,7 +18,7 @@ DO $$ DECLARE f text; t text; BEGIN
  IF has_table_privilege('authenticated','public."HomeClaimReviewReceipt"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
   OR has_table_privilege('anon','public."HomeClaimReviewReceipt"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE') THEN
   RAISE EXCEPTION 'Review provenance table is client accessible'; END IF;
- IF (SELECT count(*) FROM public."HomeRolePermission")<>35 THEN RAISE EXCEPTION 'Expected shipped role rows'; END IF;
+ IF (SELECT count(*) FROM public."HomeRolePermission")<>79 THEN RAISE EXCEPTION 'Expected shipped role rows'; END IF;
  FOREACH f IN ARRAY ARRAY['public.get_home_claim_review(uuid,uuid,uuid,boolean)',
  'public.mutate_home_claim_review(uuid,uuid,uuid,text,text,text,boolean,integer,public.home_role_base,boolean,boolean,boolean)',
  'public.record_home_claim_provider_evidence(uuid,uuid,uuid,text,boolean,numeric,jsonb,text)'] LOOP

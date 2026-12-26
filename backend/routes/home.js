@@ -73,6 +73,7 @@ const { redactStreet, queryKnowsNumber } = require('../utils/addressRedaction');
 const { serializeHomeForViewer, serializeOwnerForViewer } = require('../serializers/homeProfileSerializer');
 const { displayNameFromUser } = require('../serializers/identitySerializers');
 const { withoutAccountPoster } = require('../utils/listingCreatorIdentity');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 
 // Public previews still use this flag-aware personal claim predicate. It does
 // not grant shared detail access or expose an owner/occupant identity.
@@ -1843,7 +1844,7 @@ router.get('/discover', verifyToken, async (req, res) => {
         .range(0, candidateLimit - 1),
       supabaseAdmin.from('HomeOccupancy')
         .select('home_id, verification_status, verification_source, home:home_id(created_by_user_id)')
-        .eq('user_id', userId).eq('is_active', true),
+        .eq('user_id', userId).eq('is_active', true).or(notEndedYet()),
     ]);
     // Whoever added the home finds it too while they still have to prove that they own it. Somebody who only asked to
     // join doesn't.
@@ -2888,8 +2889,7 @@ function registerHomeRecordRoutes(path, kind) {
       const records = kind === 'event'
         ? result.records.sort((a, b) => new Date(a.start_at) - new Date(b.start_at))
         : kind === 'task' ? [...result.records].sort(compareHomeTasks) : result.records;
-      res.json({ [path]: records, ...(kind === 'task' ? {
-        collection_capabilities: { can_create: result.can_create },
+      res.json({ [path]: records, collection_capabilities: { can_create: result.can_create }, ...(kind === 'task' ? {
         task_session: { ...getRequestSessionScope(req), home_id: req.params.id },
       } : {}) });
     } catch (error) { homeRecordService.sendError(res, error); }
@@ -3323,9 +3323,8 @@ router.get('/:id/bills/:billId/splits', verifyToken, requireSharedHomeContent, a
 // created_by` so the new design's forward-looking task list works
 // alongside the historical "I performed this" log.
 //
-// Authz: list/get requires home membership (no special permission);
-// create/update/delete require `home.edit` (mirrors the bills/packages
-// pattern — managers + admins + owners can write).
+// Authz: list/get requires `maintenance.view`; create/update/delete require
+// `home.edit` or `maintenance.manage` (managers, admins and owners).
 
 const MAINTENANCE_STATUS_VALUES = new Set([
   'scheduled', 'in_progress', 'completed', 'cancelled'
@@ -3340,7 +3339,7 @@ const MAINTENANCE_CATEGORY_VALUES = new Set([
 const maintenanceCostSchema = Joi.number().min(0).max(9999999999.99)
   .precision(2).strict().allow(null).optional();
 
-// `access` is the route's own current read (maintenance.view or home.edit). It
+// `access` is the route's own current read (maintenance.view or can_manage_maintenance). It
 // carries the viewer's full effective permissions, so docs.view needs no second read.
 async function visibleMaintenanceDocuments(homeId, userId, access, documentIds) {
   const ids = [...new Set(documentIds.filter(Boolean))];
@@ -3434,7 +3433,7 @@ router.post('/:id/maintenance', verifyToken, requireSharedHomeContent, async (re
     const { id: homeId } = req.params;
     const userId = req.user.id;
 
-    const access = await checkHomePermission(homeId, userId, 'home.edit');
+    const access = await checkHomePermission(homeId, userId, 'can_manage_maintenance');
     if (!access.hasAccess) return res.status(403).json({ error: 'No permission to manage maintenance' });
 
     const { task, vendor, cost, recurrence, due_date, status, performed_at, notes, category, performer_contact, document_id, clientRequestId } = req.body || {};
@@ -3550,7 +3549,7 @@ router.put('/:id/maintenance/:taskId', verifyToken, requireSharedHomeContent, as
     const { id: homeId, taskId } = req.params;
     const userId = req.user.id;
 
-    const access = await checkHomePermission(homeId, userId, 'home.edit');
+    const access = await checkHomePermission(homeId, userId, 'can_manage_maintenance');
     if (!access.hasAccess) return res.status(403).json({ error: 'No permission to manage maintenance' });
 
     const { data: current, error: readError } = await supabaseAdmin.from('HomeMaintenanceLog')
@@ -3663,7 +3662,7 @@ router.delete('/:id/maintenance/:taskId', verifyToken, requireSharedHomeContent,
     const { id: homeId, taskId } = req.params;
     const userId = req.user.id;
 
-    const access = await checkHomePermission(homeId, userId, 'home.edit');
+    const access = await checkHomePermission(homeId, userId, 'can_manage_maintenance');
     if (!access.hasAccess) return res.status(403).json({ error: 'No permission to manage maintenance' });
 
     const { error } = await supabaseAdmin
@@ -4347,16 +4346,17 @@ router.get('/:id/emergencies', verifyToken, async (req, res) => {
     const { id: homeId } = req.params;
     const userId = req.user.id;
 
-    // Emergency info holds the household's medical and legal details. Every
-    // client shows it only with sensitive.view (owners, and people an owner
-    // granted it), so membership alone must not return it.
-    const access = await checkHomePermission(homeId, userId, 'sensitive.view');
+    // Emergency info: shutoffs and contacts, and the household's medical and
+    // legal details. For the people who live there and whoever reads the home's
+    // sensitive records (homeAccessPolicy.seesEmergencyInfo): never a guest, a
+    // helper, a child, or a claim that stepped back for a proof.
+    const access = await checkHomePermission(homeId, userId, 'emergency.view');
     if (!access.hasAccess) return denied();
 
     // Reuse the shared Home reader's current IAM, SQL context and Home/owner
-    // state fence. A sensitivity grant does not reopen a frozen household.
+    // state fence. The right to read it does not reopen a frozen household.
     const opening = await homeListService.readAccessState(homeId, userId);
-    if (opening.mode !== 'shared' || !opening.access.permissions.includes('sensitive.view')) return denied();
+    if (opening.mode !== 'shared' || !opening.access.permissions.includes('emergency.view')) return denied();
     const openingKey = JSON.stringify(opening);
 
     const { data, error } = await supabaseAdmin
@@ -4371,7 +4371,7 @@ router.get('/:id/emergencies', verifyToken, async (req, res) => {
     }
 
     const current = await homeListService.readAccessState(homeId, userId);
-    if (current.mode !== 'shared' || !current.access.permissions.includes('sensitive.view')) return denied();
+    if (current.mode !== 'shared' || !current.access.permissions.includes('emergency.view')) return denied();
     if (JSON.stringify(current) !== openingKey) {
       return res.status(503).json({ error: 'Home access changed while loading. Please retry.', code: 'HOME_LIST_ACCESS_CHANGED' });
     }

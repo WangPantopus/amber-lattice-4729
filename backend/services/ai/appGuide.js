@@ -380,6 +380,7 @@ function appGuide({
   const marketplace = isLaunchFeatureEnabled('marketplace');
   const openGigs = isLaunchFeatureEnabled('open_gigs');
   const mailbox = isLaunchFeatureEnabled('mailbox');
+  const extras = isLaunchFeatureEnabled('household_extras');
   const parts = [];
   // A screen's name for its button line, after the words for it.
   const screen = (name) => (links ? ` (${name})` : '');
@@ -392,8 +393,8 @@ PLACE
 - Place opens on "Your Place": the person's default home. The address button at the top opens "Your homes", where they switch homes or change which one is the default (the default decides what Place, Today and the briefings show).
 - A home's status: Verified (residence confirmed), Claimed (waiting for verification) or Private setup (only they see it). Verifying unlocks the household sections. Ways to verify: a postcard with a code mailed to the address, a document such as a lease or utility bill, or a landlord's confirmation. A postcard takes about 3 to 7 days to arrive; they enter its code on the verify screen${screen('home_verify_postcard')}. A claim's progress is on its waiting room screen${screen('home_claim_status')}.
 - Place shows sections in groups, each with its source and date: Today (weather, air, alerts, good day to, sunrise and sunset, the address calendar), Your home (property facts and the ages of the roof, heating and cooling, water heater, electrical panel, sewer or septic and windows, estimated from the year built unless someone entered the real year), Risk and readiness (flood zone, heat, seismic, wildfire), Health and environment (radon zone and lead risk, drinking water, environmental hazards), Your block, Money signals (some only for owners or renters) and Civic (districts, representatives, elections). Numbers marked as estimates are estimates; say so.
-- Home tools (the card on Place${links ? ', or home_tools' : ''}) holds Tasks, Members, Documents and Emergency info. Emergency and medical info is visible only to people allowed to see sensitive details; you never read it.
-- Members: the people in the home and their roles (owner, admin, member, restricted member, guest and others). To add someone, open Members${links ? ' (home_members)' : ' in Home tools'} and invite them by email or username; they get an invitation. Guests can get a guest pass that ends on its own.
+- Home tools (the card on Place${links ? ', or home_tools' : ''}) holds Tasks, Members, Documents and Emergency info. Emergency and medical info is for everybody who lives in the home, never for guests or helpers; you never read it.
+- Members: the people in the home and their roles. An admin does everything except deciding about owners; a manager looks after repairs${extras ? ', bills and the calendar' : ''}; a member sees who lives there, documents${extras ? ', emergency info and the calendar' : ' and emergency info'}, and helps with tasks; guests see little. To add someone, open Members${links ? ' (home_members)' : ' in Home tools'} and invite them by email or username; they get an invitation. Guests can get a guest pass that ends on its own.
 - Tasks: chores, reminders, repairs, projects and shopping, each with who it's for, a due date and a repeat (daily, weekly or monthly). The person a task is assigned to gets a notification, and a reminder push goes out at 7 AM on the due day. ${actionCards ? 'You can draft tasks with draft_home_task.' : 'They add one in Home tools → Tasks.'}
 - "See what neighbors see" on Place shows the home as neighbors see it. Neighbors never see the exact address.
 - Verified neighbors on Place shows how many verified homes are around them; "Verified homes nearby" there${links ? ' (verified_homes)' : ''} has the map of them and "Invite your neighbors".

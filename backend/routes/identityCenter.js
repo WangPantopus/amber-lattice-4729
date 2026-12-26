@@ -31,6 +31,7 @@ const { applyLocationPrecision, leastPrecise } = require('../utils/locationPriva
 const { loadHomeMirror } = require('../services/homeMirror');
 const { previewProfileAccess } = require('../utils/profilePreview');
 const { inHousehold } = require('../utils/homeMailAccess');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 
 router.use(requireIdentityFirewallEnabled);
 
@@ -462,7 +463,7 @@ router.get('/', verifyToken, async (req, res) => {
       .from('HomeOccupancy')
       .select('home:home_id(id, name, city, state, primary_photo_url, created_by_user_id), role, role_base, verification_status, verification_source')
       .eq('user_id', userId)
-      .eq('is_active', true);
+      .eq('is_active', true).or(notEndedYet());
 
     const { data: seats } = await supabaseAdmin
       .from('SeatBinding')

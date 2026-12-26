@@ -277,12 +277,29 @@ BEGIN
         WHERE b.blocked_user_id = p_viewer AND b.block_scope IN ('full', 'search_only')), '{}')
     || coalesce((SELECT array_agg(b.blocker_user_id) FROM "UserBlock" b WHERE b.blocked_user_id = p_viewer), '{}');
 
-  -- The people they live with find each other as connections do (backend/utils/visibilityPolicy.js householdsOf).
-  SELECT coalesce(array_agg(DISTINCT t.user_id), '{}') INTO v_house
-    FROM "HomeOccupancy" m JOIN "HomeOccupancy" t ON t.home_id = m.home_id AND t.user_id <> m.user_id
-    WHERE m.user_id = p_viewer
-      AND m.is_active AND m.end_at IS NULL AND m.verification_source <> 'probation' AND m.verification_status IN ('verified', 'provisional', 'provisional_bootstrap')
-      AND t.is_active AND t.end_at IS NULL AND t.verification_source <> 'probation' AND t.verification_status IN ('verified', 'provisional', 'provisional_bootstrap');
+  -- The people they live with find each other as connections do: the rule of group_chat_people and
+  -- backend/utils/visibilityPolicy.js (liveTogether). A guest doesn't live there, nor does an owner with their tenant.
+  WITH places AS (
+    SELECT o.home_id, o.user_id, coalesce(o.role_base, public.home_invite_role(o.role))::text AS role,
+           coalesce(o.role_base, public.home_invite_role(o.role)) IS NOT DISTINCT FROM 'owner' OR h.owner_id IS NOT DISTINCT FROM o.user_id
+             OR EXISTS (SELECT FROM "HomeOwner" w WHERE w.home_id = o.home_id AND w.subject_type = 'user'
+               AND w.subject_id = o.user_id AND w.owner_status = 'verified') AS owns,
+           coalesce(h.tenure_mode::text, 'unknown') IN ('rental', 'managed_property') AS rented_out
+      FROM "HomeOccupancy" o JOIN "Home" h ON h.id = o.home_id
+     WHERE o.home_id IN (SELECT m.home_id FROM "HomeOccupancy" m WHERE m.user_id = p_viewer AND m.is_active)
+       AND o.is_active AND o.end_at IS NULL AND (o.access_end_at IS NULL OR o.access_end_at > now())
+       AND o.verification_status IN ('verified', 'provisional', 'provisional_bootstrap')
+       AND o.verification_source <> 'probation'
+       AND coalesce(o.role_base, public.home_invite_role(o.role)) IS DISTINCT FROM 'guest'
+       AND coalesce(o.role_base, public.home_invite_role(o.role)) IS DISTINCT FROM 'service_provider'
+  )
+  SELECT coalesce(array_agg(DISTINCT theirs.user_id), '{}') INTO v_house
+    FROM places mine JOIN places theirs ON theirs.home_id = mine.home_id AND theirs.user_id <> mine.user_id
+   WHERE mine.user_id = p_viewer
+     AND ((NOT mine.owns AND NOT theirs.owns)
+       OR (NOT mine.rented_out
+         AND NOT (mine.owns AND theirs.role IS NOT DISTINCT FROM 'lease_resident')
+         AND NOT (theirs.owns AND mine.role IS NOT DISTINCT FROM 'lease_resident')));
 
   v_prefix := replace(replace(replace(v_q, '\', '\\'), '%', '\%'), '_', '\_') || '%';
 

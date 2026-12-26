@@ -20,7 +20,7 @@ const directDb = require('../config/directDb');
 const logger = require('./logger');
 const { localDisplayNames } = require('./identityProfiles');
 const { namingFor } = require('./shownNames');
-const { currentOccupancy, resolveHomeRole, NON_RESIDENT_ROLES, UNPROVEN_SOURCES } = require('./homeAccessPolicy');
+const { currentOccupancy, resolveHomeRole, NON_RESIDENT_ROLES, UNPROVEN_SOURCES, notEndedYet } = require('./homeAccessPolicy');
 
 // The member who deleted or dismissed a Home letter, by the name they show their household (their Local Profile's),
 // or null when they have none or it can't be read.
@@ -65,7 +65,7 @@ function inHousehold(occupancy) {
  * theirs.
  */
 function onlyHousehold(query) {
-  return query.eq('is_active', true).in('verification_status', MAIL_TRUSTED_VERIFICATION_STATUSES)
+  return query.eq('is_active', true).or(notEndedYet()).in('verification_status', MAIL_TRUSTED_VERIFICATION_STATUSES)
     .neq('verification_source', 'probation');
 }
 
@@ -75,7 +75,7 @@ function onlyHousehold(query) {
  * confirm_mail_verification.
  */
 function onlyResidents(query) {
-  return query.eq('is_active', true).in('verification_status', MAIL_TRUSTED_VERIFICATION_STATUSES);
+  return query.eq('is_active', true).or(notEndedYet()).in('verification_status', MAIL_TRUSTED_VERIFICATION_STATUSES);
 }
 
 /**
@@ -555,7 +555,7 @@ async function homeMailAudience(mail, excludeUserId) {
     .from('HomeOccupancy')
     .select('user_id')
     .eq('home_id', mail.recipient_home_id)
-    .eq('is_active', true);
+    .eq('is_active', true).or(notEndedYet());
   if (error) {
     logger.error('homeMailAudience: failing closed', { mailId: mail.id, error: error.message });
     return [];

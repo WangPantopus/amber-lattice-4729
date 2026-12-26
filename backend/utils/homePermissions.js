@@ -15,7 +15,7 @@ const logger = require('../utils/logger');
 const { userFacing } = require('./userFacingError');
 
 const {
-  HOME_PERMISSIONS, OLD_TO_NEW_PERM, ROLE_RANK, resolveHomeRole,
+  HOME_PERMISSIONS, OLD_TO_NEW_PERM, ROLE_RANK, EMERGENCY_VIEW, seesEmergencyInfo, claimKeeps, resolveHomeRole,
   currentOccupancy, ageAllows, effectiveRole, UNPROVEN_SOURCES } = require('./homeAccessPolicy');
 
 function accessUnavailable() {
@@ -213,11 +213,12 @@ async function getUserAccess(homeId, userId) {
   }
   const age = occupancy?.age_band;
   let permissions = HOME_PERMISSIONS.filter(permission => allowed.has(permission) && ageAllows(age, permission));
-  // A claim keeps only its role's defaults while someone who proved the address hasn't said they live here too, and
-  // someone who proved the address at a Home with a claim sees who lives there (members.view) to decide about it.
-  if (!ownerEntitlement && occupancy?.verification_source === 'claim' && await claimSetAside(homeId, userId)) {
+  // A claim keeps only the overview and Tasks of its role (claimKeeps) while someone who proved the address hasn't said
+  // they live here too, and someone who proved the address at a Home with a claim sees who lives there (members.view) to decide about it.
+  const setAside = !ownerEntitlement && occupancy?.verification_source === 'claim' && await claimSetAside(homeId, userId);
+  if (setAside) {
     const defaults = new Set(roleRows.filter(row => row.allowed === true).map(row => row.permission));
-    permissions = permissions.filter(permission => defaults.has(permission));
+    permissions = permissions.filter(permission => defaults.has(permission) && claimKeeps(role, permission));
   } else if (holdsProof(occupancy, role) && !permissions.includes('members.view')
     && !overrides.some(row => row.permission === 'members.view' && row.allowed === false)
     && used(otherClaimRead)) {
@@ -228,6 +229,10 @@ async function getUserAccess(homeId, userId) {
   if (!ownerEntitlement && permissions.includes('members.manage') && used(removalVoteRead)) {
     permissions = permissions.filter(permission => permission !== 'members.manage');
   }
+  // Last, because the database doesn't know this one: who may read the emergency information (homeAccessPolicy).
+  const refused = [...roleRows, ...overrides].some(row => row.permission === 'sensitive.view' && row.allowed === false)
+    && !permissions.includes('sensitive.view');
+  if (seesEmergencyInfo({ role: baseRole, age, permissions, refused, setAside })) permissions = [...permissions, EMERGENCY_VIEW];
   return {
     permissions, role_base: role || 'owner',
     effective_role_base: effectiveRole(ownerEntitlement ? 'owner' : role, age),
@@ -417,15 +422,16 @@ async function writeAuditLog(homeId, actorUserId, action, targetType, targetId, 
 // ============================================================
 
 /**
- * Verified role → boolean permission templates.
+ * Verified role → boolean permission templates: a summary of the role's rows in HomeRolePermission, for the occupancy.
+ * What a person may do is decided by getUserAccess, never by these.
  * These are applied ONLY when verificationStatus === 'verified'.
  */
 const VERIFIED_TEMPLATES = {
   owner:             { can_manage_home: true,  can_manage_access: true,  can_manage_finance: true,  can_manage_tasks: true,  can_view_sensitive: true  },
-  admin:             { can_manage_home: true,  can_manage_access: true,  can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: true  },
-  manager:           { can_manage_home: true,  can_manage_access: false, can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: false },
-  lease_resident:    { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: true  },
-  member:            { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: true  },
+  admin:             { can_manage_home: true,  can_manage_access: true,  can_manage_finance: true,  can_manage_tasks: true,  can_view_sensitive: true  },
+  manager:           { can_manage_home: false, can_manage_access: false, can_manage_finance: true,  can_manage_tasks: true,  can_view_sensitive: false },
+  lease_resident:    { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: false },
+  member:            { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: false },
   restricted_member: { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: true,  can_view_sensitive: false },
   guest:             { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: false, can_view_sensitive: false },
   service_provider:  { can_manage_home: false, can_manage_access: false, can_manage_finance: false, can_manage_tasks: false, can_view_sensitive: false },

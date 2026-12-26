@@ -68,17 +68,17 @@ beforeEach(() => {
   grantManageTo(OWNER);
 });
 
-describe('GET /api/homes/:id/emergencies uses the effective sensitivity permission', () => {
+describe('GET /api/homes/:id/emergencies is for the people who live there', () => {
   const MEMBER = OUTSIDER;
   beforeEach(() => {
     checkHomePermission.mockImplementation(jest.requireActual('../utils/homePermissions').checkHomePermission);
     seedTable('Home', [{ id: HOME_ID, owner_id: OWNER, created_by_user_id: OWNER, home_status: 'active', security_state: 'normal' }]);
     seedTable('HomeOccupancy', [
       { id: OWNER, home_id: HOME_ID, user_id: OWNER, role_base: 'owner', is_active: true, verification_status: 'verified', age_band: 'adult' },
-      { id: MEMBER, home_id: HOME_ID, user_id: MEMBER, role_base: 'member', is_active: true, verification_status: 'verified', age_band: 'adult' },
+      { id: MEMBER, home_id: HOME_ID, user_id: MEMBER, role_base: 'restricted_member', is_active: true, verification_status: 'verified', age_band: 'adult' },
     ]);
-    seedTable('HomeRolePermission', [{ role_base: 'member', permission: 'home.view', allowed: true },
-      { role_base: 'member', permission: 'home.edit', allowed: true }]);
+    seedTable('HomeRolePermission', [{ role_base: 'restricted_member', permission: 'home.view', allowed: true },
+      { role_base: 'restricted_member', permission: 'home.edit', allowed: true }]);
     seedTable('HomeEmergency', [{ id: ROW_ID, home_id: HOME_ID, type: 'medication', label: 'Private fixture medication',
       location: 'Cabinet', details: { notes: 'Private fixture instructions' }, created_by: OWNER }]);
     // Exercise the existing state reader, with only its SQL boundary mocked.
@@ -179,7 +179,7 @@ describe('GET /api/homes/:id/emergencies uses the effective sensitivity permissi
     expect(JSON.stringify(res.body)).not.toContain('Private fixture');
   });
 
-  test('owner and explicitly granted member use the existing response and aliases', async () => {
+  test('owner and an explicitly granted helper use the existing response and aliases', async () => {
     const expected = { emergencies: getTable('HomeEmergency').map(row => ({
       ...row, info_type: row.type, location_in_home: row.location,
     })), canManage: true };
@@ -192,10 +192,25 @@ describe('GET /api/homes/:id/emergencies uses the effective sensitivity permissi
     expect(res.headers['cache-control']).toBe('private, no-store');
     expect(res.body).toEqual(expected);
     expect(res.body.emergencies[0].details.notes).toBe('Private fixture instructions');
-    expect(checkHomePermission).toHaveBeenCalledWith(HOME_ID, MEMBER, 'sensitive.view');
+    expect(checkHomePermission).toHaveBeenCalledWith(HOME_ID, MEMBER, 'emergency.view');
   });
 
-  test.each(['member', 'admin', 'manager', 'lease_resident', 'restricted_member', 'guest', 'service_provider'])(
+  test.each(['member', 'admin', 'manager', 'lease_resident'])('a %s reads Emergency info without sensitive.view', async role => {
+    getTable('HomeOccupancy')[1].role_base = role;
+    seedTable('HomeRolePermission', [{ role_base: role, permission: 'home.view', allowed: true }]);
+    const res = await get(MEMBER);
+    expect(res.status).toBe(200);
+    expect(res.body.canManage).toBe(false);
+    // Refusing them the home's private records refuses this too, for one person or for the role.
+    seedTable('HomePermissionOverride', [{ home_id: HOME_ID, user_id: MEMBER, permission: 'sensitive.view', allowed: false }]);
+    denied(await get(MEMBER));
+    seedTable('HomePermissionOverride', []);
+    seedTable('HomeRolePermission', [{ role_base: role, permission: 'home.view', allowed: true },
+      { role_base: role, permission: 'sensitive.view', allowed: false }]);
+    denied(await get(MEMBER));
+  });
+
+  test.each(['restricted_member', 'guest', 'service_provider'])(
     'membership/home.edit alone does not let a %s read Emergency info', async role => {
       getTable('HomeOccupancy')[1].role_base = role;
       seedTable('HomeRolePermission', [{ role_base: role, permission: 'home.view', allowed: true },
@@ -215,10 +230,12 @@ describe('GET /api/homes/:id/emergencies uses the effective sensitivity permissi
     denied(await get(MEMBER));
   });
 
-  test.each(['child', 'teen'])('%s sensitivity remains denied even for an owner with an explicit grant', async age => {
-    getTable('HomeOccupancy')[0].age_band = age;
+  test('a child is refused even with an explicit grant, a teen of the household reads it', async () => {
+    getTable('HomeOccupancy')[0].age_band = 'child';
     seedTable('HomePermissionOverride', [{ home_id: HOME_ID, user_id: OWNER, permission: 'sensitive.view', allowed: true }]);
     denied(await get(OWNER));
+    getTable('HomeOccupancy')[0].age_band = 'teen';
+    expect((await get(OWNER)).status).toBe(200);
   });
 
   test.each(['suspended', 'revoked', 'pending_doc'])('%s membership cannot use a retained sensitivity grant', async status => {
