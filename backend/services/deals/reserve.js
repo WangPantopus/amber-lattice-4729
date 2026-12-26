@@ -1,13 +1,13 @@
 'use strict';
 
 /**
- * Reserving by hand (docs/product/deal-agent/09-commitment-contract.md, section 4), on a switch of its own. A poster picks one offer and has two hours
- * to pay: nobody else can be booked meanwhile, the helper knows not to set off, and both see the same end. Nothing is held on a card
+ * A reservation (docs/product/deal-agent/09-commitment-contract.md, section 4), on a switch of its own: only for a pick that Pantopus makes for a poster who let it
+ * (autoReserve.js); a person books instead (17-founder-review.md, 1.4). They have two hours to pay: nobody else can be booked meanwhile, the helper knows not to set
+ * off, and both see the same end. Nothing is held on a card
  * and nobody is booked by it; the checkout is today's, and takes the poster's own tap. Letting go is free. The database keeps the one
  * winner and the end (reserve_gig_bid); everything here is words, notices and asking it.
  */
 
-const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { createNotification } = require('../notificationService');
@@ -50,51 +50,15 @@ const isLive = (claim, now = Date.now()) => claim?.state === 'held' && (claim.ex
 const liveOf = async (gigId, now = Date.now()) => (await ofGig(gigId)).find((claim) => isLive(claim, now)) || null;
 
 const REFUSED = {
-  CLOSED: () => new DealError(409, 'GIG_BID_CLOSED', 'This task isn’t open any more.'),
-  CHANGED: () => new DealError(409, 'BID_CHANGED', 'This offer changed a moment ago. Look at it again.'),
-  OVER_CAP: ({ cap }) => new DealError(409, 'OVER_LIMIT', `That’s over your ${words.dollars(cap)} limit. Change your limit first.`, { limit_cents: cap }),
-  CHECKOUT_OPEN: () => new DealError(409, 'CHECKOUT_OPEN', 'You’ve begun to pay for someone. Finish or cancel that first.'),
-  RESERVED: ({ name, until }) => new DealError(409, 'RESERVED', `You reserved ${name} until ${until}. Let that go first.`),
-  ONCE: () => new DealError(409, 'RESERVED_BEFORE', 'You reserved this one already. You can still book it.'),
-  TOO_LATE: () => new DealError(409, 'TOO_LATE_TO_RESERVE', 'There isn’t enough time left to reserve this. Book it now instead.'),
+  RESERVED: ({ name, until }) => new DealError(409, 'RESERVED', `I reserved ${name} for you until ${until}. Release that reservation first.`),
   PAYING: () => new DealError(409, 'CHECKOUT_OPEN', 'You’ve begun to pay. Cancel the payment first.'),
   NOT_FOUND: () => new DealError(404, 'RESERVATION_NOT_FOUND', 'This isn’t reserved.'),
 };
 
-async function bidsOf(gig) { return require('../gigBidList').load(gig, { whole: true }); }
 const clock = (gig, value, now = Date.now()) => { const zone = places.gigZone(gig); return words.near(words.at(value, zone), words.at(now, zone)); };
 
-/** POST /api/gigs/:gigId/bids/:bidId/reserve. The caller has checked that this person may manage the task. */
-async function reserve(user, gig, bidId, { amount_cents: amount, cap_cents: cap = null, request_id: requestId = null }) {
-  const bids = await bidsOf(gig);
-  const bid = bids.find((one) => one.id === bidId);
-  if (!bid) throw new DealError(404, 'BID_NOT_FOUND', 'Bid not found');
-  const now = Date.now();
-  const live = await liveOf(gig.id, now);
-  if (live?.bid_id !== bid.id) {
-    if (Math.round(Number(bid.bid_amount) * 100) !== amount) throw REFUSED.CHANGED();
-    if (!(amount > 0)) throw new DealError(409, 'NOTHING_TO_PAY', 'There’s nothing to pay for this one. Choose them now.');
-    const why = compare.whyNot(gig, bid, words.at(now, places.gigZone(gig)));
-    if (why) throw new DealError(409, 'BID_CHANGED', why);
-    // Asked again, as before a booking: blocked since, no longer old enough, or without the license.
-    if ((await compare.unavailable(gig, [bid])).has(bid.user_id)) throw new DealError(409, 'BIDDER_NOT_ELIGIBLE', `${compare.firstName(bid)} can’t take this right now. Choose someone else.`);
-  }
-  const until = untilFor(gig, bid, now);
-  if (!until && live?.bid_id !== bid.id) throw REFUSED.TOO_LATE();
-  // Said yes to by the helper's instruction: nobody is kept waiting for hours that have gone to something else since.
-  if (live?.bid_id !== bid.id) await require('./accept').assertStands(bid.id);
-  const { data, error } = await supabaseAdmin.rpc('reserve_gig_bid', { p_gig_id: gig.id, p_bid_id: bid.id, p_owner_id: gig.user_id, p_bid_updated_at: bid.updated_at, p_amount_cents: amount, p_cap_cents: cap, p_until: new Date(until || now + LEAST_MS).toISOString(), p_request_id: requestId || crypto.randomUUID(), p_actor_id: user.id });
-  if (error) {
-    if (/^(40|55P03|57014)/.test(error.code || '')) throw new DealError(503, 'TRY_AGAIN', 'Something else was happening with this task. Try again.');
-    throw new Error(`Reservation failed: ${error.message}`);
-  }
-  if (data.error) {
-    const other = data.bid_id && bids.find((one) => one.id === data.bid_id);
-    throw (REFUSED[data.error] || REFUSED.CHANGED)({ cap: data.cap, name: other ? compare.firstName(other) : 'someone', until: data.until && clock(gig, data.until) });
-  }
-  if (!data.reused) await tellReserved(gig, bid, data.claim, user);
-  return { status: data.reused ? 200 : 201, reservation: viewForPoster(gig, bid, data.claim) };
-}
+/** POST /api/gigs/:gigId/bids/:bidId/reserve: from an app of before. Nobody ties up a helper for two hours with nothing held. */
+const refuseByHand = () => new DealError(409, 'RESERVE_BY_PANTOPUS', 'Only Pantopus reserves now, when it picks for you. Book them instead.');
 
 /** POST /api/gigs/:gigId/bids/:bidId/reserve/cancel */
 async function cancel(gig, bidId) {
@@ -116,6 +80,17 @@ async function assertFree(user, gig, bid) {
 
 // ─── What each side reads ──────────────────────────────────────────────────
 
+/** For the row of an instruction that may reserve by itself: Map(gig id → "I reserved Alex until 2:30 PM. Pay $85 to book."). */
+async function linesFor(gigs) {
+  const lines = await Promise.all(gigs.map(async (gig) => {
+    const live = await liveOf(gig.id);
+    if (!live) return null;
+    const name = first(await loadTaskPersonName(live.claimant_id, 'Someone'), 'Someone');
+    return [gig.id, live.expires_at == null ? `You’ve begun to pay for ${name}. Finish or cancel it.` : `I reserved ${name} until ${clock(gig, live.reserved_until)}. Pay ${words.dollars(live.reserved_cents)} to book.`];
+  }));
+  return new Map(lines.filter(Boolean));
+}
+
 const HELPER_LINE = 'Wait for confirmation before preparing or leaving.';
 
 /** The poster's page of it (06B, without a hold). */
@@ -127,16 +102,16 @@ function viewForPoster(gig, bid, claim, now = Date.now()) {
   const [from, to] = [bid.starts_at, bid.ends_at].map((value) => value && words.at(value, zone));
   const stays = bid.expires_at && Date.parse(bid.expires_at) > Date.parse(claim.reserved_until) + MINUTE;
   return {
-    bid_id: bid.id, state: paying ? 'paying' : 'reserved', until: claim.reserved_until, title: `${name} · ${price} reserved`,
-    lead: paying ? 'You’ve begun to pay.' : `Cancel free until ${until}`, line: paying ? 'Finish the payment to book, or cancel it.' : 'Nothing is held on your card.',
+    bid_id: bid.id, state: paying ? 'paying' : 'reserved', until: claim.reserved_until, title: `I reserved ${name} until ${until}`,
+    lead: paying ? 'You’ve begun to pay.' : `Pay ${price} to book.`, line: paying ? 'Finish the payment to book, or cancel it.' : 'Nothing is held on your card.',
     rows: [
       { label: scope.asked(gig).length ? words.capital(words.listed(scope.notable(scope.asked(gig)).map((item) => item.short.toLowerCase()))) : gig.title, value: price },
       { label: 'When', value: from ? `${words.nearDay(from, words.at(now, zone))} · ${words.range(from, to)}` : words.taskWhen(gig, zone, words.at(now, zone)) },
       ...(claim.reserved_cap_cents && claim.reserved_cap_cents !== claim.reserved_cents ? [{ label: 'Your limit', value: words.dollars(claim.reserved_cap_cents) }] : []),
     ],
     what_happens: { title: `What happens at ${until}`, line: `${name} is free again, and nothing is charged.${stays ? ` Their ${scope.offerWord(gig)} stays open until ${clock(gig, bid.expires_at, now)}, and you can still book it.` : ''}` },
-    pay: { label: `Pay ${price} and book` }, cancel: paying ? null : { label: 'Cancel for free' },
-    others_see: { title: `What ${name} sees`, line: `Reserved for you until ${until}. ${HELPER_LINE}` },
+    pay: { label: `Pay ${price} and book` }, cancel: paying ? null : { label: 'Release reservation' },
+    others_see: { title: `What ${name} sees`, line: `Pantopus reserved you until ${until}. You haven’t paid yet, and they can take other work.` },
   };
 }
 
@@ -144,7 +119,7 @@ function viewForPoster(gig, bid, claim, now = Date.now()) {
 function viewForHelper(gig, claim, posterName, now = Date.now()) {
   const until = clock(gig, claim.reserved_until, now);
   const paying = claim.expires_at == null;
-  return { state: paying ? 'paying' : 'reserved', until: claim.reserved_until, title: `Reserved for you until ${until}`, line: `${paying ? `${posterName} is paying now.` : `${posterName} still has to pay.`} ${HELPER_LINE}` };
+  return { state: paying ? 'paying' : 'reserved', until: claim.reserved_until, title: `Pantopus reserved you for ${posterName} until ${until}`, line: paying ? `${posterName} is paying now. ${HELPER_LINE}` : `${posterName} hasn’t paid yet. You can take other work: withdrawing is free.` };
 }
 /** For a helper's own bid, or null. */
 async function forHelper(gig, bid) {
@@ -162,12 +137,9 @@ async function forCompare(gig, bids, now = Date.now()) {
   return {
     reservation: kept ? viewForPoster(gig, kept, live, now) : null,
     /** Why this bid can't be booked while another is reserved, or null. */
-    blocks: (bid) => (kept && bid.id !== kept.id ? `You reserved ${compare.firstName(kept)} until ${clock(gig, live.reserved_until, now)}. Let that go first.` : null),
-    offer: (bid) => {
-      if (kept || bid.status !== 'pending' || !(Number(bid.bid_amount) > 0) || before.has(bid.id)) return null;
-      const until = untilFor(gig, bid, now);
-      return until && { label: 'Reserve', line: `Keep ${compare.firstName(bid)} until ${clock(gig, until, now)} and pay later. Nothing is held on your card, and you can cancel for free.`, amount_cents: Math.round(Number(bid.bid_amount) * 100), until: new Date(until).toISOString() };
-    },
+    blocks: (bid) => (kept && bid.id !== kept.id ? `I reserved ${compare.firstName(kept)} for you until ${clock(gig, live.reserved_until, now)}. Release that reservation first.` : null),
+    // A person has no reservation to make: `bids[].reserve` stays null (17-founder-review.md, 1.4).
+    offer: () => null,
   };
 }
 
@@ -210,14 +182,14 @@ async function byTheirClock(userId, value) {
 
 async function tellReserved(gig, bid, claim, user) {
   const [poster, price] = [first(await loadTaskPersonName(gig.user_id, 'The poster'), 'The poster'), words.dollars(claim.reserved_cents)];
-  await say(bid.user_id, { gigId: gig.id, key: `reserved:${claim.id}:helper`, title: `${poster} reserved you until ${await byTheirClock(bid.user_id, claim.reserved_until)}`, body: `${gig.title}, ${price}. They still have to pay. ${HELPER_LINE}` });
-  await say(user.id, { gigId: gig.id, key: `reserved:${claim.id}:poster`, title: `You reserved ${compare.firstName(bid)} until ${await byTheirClock(user.id, claim.reserved_until)}`, body: `${gig.title}, ${price}. Pay before then to book. You can cancel for free.` });
+  await say(bid.user_id, { gigId: gig.id, key: `reserved:${claim.id}:helper`, title: `Pantopus reserved you for ${poster} until ${await byTheirClock(bid.user_id, claim.reserved_until)}`, body: `${gig.title}, ${price}. ${poster} hasn’t paid yet. You can take other work: withdrawing is free.` });
+  await say(user.id, { gigId: gig.id, key: `reserved:${claim.id}:poster`, title: `I reserved ${compare.firstName(bid)} until ${await byTheirClock(user.id, claim.reserved_until)}`, body: `${gig.title}. Pay ${price} to book. Releasing it is free.` });
 }
 
 // Why it ended, for whoever didn't do it. What isn't here was said by something else already: a booking, a withdrawal, a cancelled task.
 const ENDED = {
   expired: { poster: ({ name, stays }) => [`Your time for ${name} ran out`, `Nothing was charged.${stays ? ` Their offer is open until ${stays}.` : ''}`], helper: ({ poster, title }) => ['You’re free again', `${poster} didn’t book in time: ${title}. Your offer still stands.`] },
-  let_go: { helper: ({ poster, title }) => ['You’re free again', `${poster} let the reservation go: ${title}. Your offer still stands.`] },
+  let_go: { helper: ({ poster, title }) => ['You’re free again', `${poster} released the reservation: ${title}. Your offer still stands.`] },
   changed: { poster: ({ name, title }) => [`${name} isn’t reserved any more`, `Something about it changed: ${title}. Look at it again.`], helper: ({ title }) => ['You aren’t reserved any more', `Something about it changed: ${title}. Look at it again.`] },
   taken: { helper: ({ title }) => ['You’re free again', `Someone else was booked: ${title}.`] },
 };
@@ -260,4 +232,4 @@ async function standing(userId, now = Date.now()) {
   return { poster: live(asPoster.data), helper: live(asHelper.data) };
 }
 
-module.exports = { RESERVE, HOLD_MS, reserveOn, itemReserveOn, untilFor, liveOf, reserve, cancel, assertFree, forCompare, forHelper, receipt, sweepEnded, standing, viewForPoster, viewForHelper, clock, isLive };
+module.exports = { RESERVE, HOLD_MS, reserveOn, itemReserveOn, untilFor, ofGig, liveOf, refuseByHand, tellReserved, linesFor, cancel, assertFree, forCompare, forHelper, receipt, sweepEnded, standing, viewForPoster, viewForHelper, clock, isLive };

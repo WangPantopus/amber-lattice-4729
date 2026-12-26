@@ -70,10 +70,10 @@ async function gigFor(userId, gigId) {
 async function understood(user, { role, subject, given, draft = null, raw = null, live = null }, now) {
   if (isItem(role)) return goals.understood(user, { role, subject, given, raw }, now, { negotiation: await require('./items/talk/talks').talkOn(user), live });
   const negotiation = await talks().talkOn(user);
-  if (draft) return { ...terms.forPoster(draft, given, now, { negotiation, live }), gig: draft };
+  if (draft) return { ...terms.forPoster(draft, given, now, { negotiation, live, reserving: await require('./autoReserve').on(user) }), gig: draft };
   if (role === 'poster') {
     const gig = await gigFor(user.id, subject?.id);
-    return { ...terms.forPoster(gig, given, now, { negotiation, live }), gig };
+    return { ...terms.forPoster(gig, given, now, { negotiation, live, reserving: await require('./autoReserve').on(user) }), gig };
   }
   const accept = require('./accept');
   const [home, adult, automatic, paid] = await Promise.all([places.homeOf(user.id), gigEligibility.adultRefusal(user.id, 'take tasks'), accept.autoOn(user), given.auto ? accept.canBePaid(user.id) : true]);
@@ -373,7 +373,7 @@ async function confirm(user, card, now = new Date()) {
   if (again.gig && compare.changedSince(deal.terms, again.gig)) throw new DealError(409, 'TERMS_CHANGED', 'The task changed. Read the instructions once more.');
   if (again.listing && (again.terms.ask_cents !== deal.terms.ask_cents || again.terms.item_key !== deal.terms.item_key)) throw new DealError(409, 'TERMS_CHANGED', 'The listing changed. Read the instructions once more.');
   // For this instruction alone: whatever copies its terms to another one, a search that repeats for instance, takes no permission along.
-  const auto = deal.terms.role === 'helper' && deal.terms.auto ? { auto: { ...deal.terms.auto, rule_id: targetId, given_at: now.toISOString() } } : {};
+  const auto = ['helper', 'poster'].includes(deal.terms.role) && deal.terms.auto ? { auto: { ...deal.terms.auto, rule_id: targetId, given_at: now.toISOString() } } : {};
   const fields = {
     summary: deal.summary, config: {
       ...deal.terms, ...auto, ...await foundNow(user, deal.terms, now), ...await beforeOf(user, deal.terms, row), ...(row?.config.auto_passed ? { auto_passed: row.config.auto_passed } : {}), card_id: cardId,
