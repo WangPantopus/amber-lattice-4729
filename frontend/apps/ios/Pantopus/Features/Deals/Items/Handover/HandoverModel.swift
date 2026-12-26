@@ -49,8 +49,8 @@ final class HandoverModel {
     }
 
     let listingId: String
-    /// Nil: whichever is under way.
-    let offerId: String?
+    /// Nil: whichever is under way. Once one was found the page stays with it, wherever it stands.
+    private var offerId: String?
     private(set) var title: String?
     private(set) var stage = Stage.reading
     private(set) var offer: ListingOfferDTO?
@@ -147,7 +147,8 @@ final class HandoverModel {
         do {
             let list: ListingOffersResponse = try await api.request(ListingOffersEndpoints.list(listingId: listingId))
             guard read == number else { return }
-            take(offerId.map { id in list.offers.first { $0.id == id } } ?? Self.underWay(in: list.offers))
+            take(offerId.map { id in list.offers.first { $0.id == id } } ?? Self.underWay(in: list.offers)
+                ?? list.offers.first { $0.status == "accepted" })
         } catch {
             guard read == number, !Task.isCancelled else { return }
             // What was there stays; its buttons ask the server anyway.
@@ -162,6 +163,7 @@ final class HandoverModel {
         let before = Self.key(now)
         let isFirst = stage != .ready
         offer = fresh
+        offerId = fresh?.id ?? offerId
         stage = .ready
         if !isFirst, before != Self.key(now) { settle() }
         // Other terms are looked at anew.

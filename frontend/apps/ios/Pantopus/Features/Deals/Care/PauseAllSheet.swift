@@ -66,7 +66,8 @@ struct PauseAllSheet: View {
         ForEach(cards, id: \.self) { card in
             DealCard(
                 title: card.title,
-                line: [card.line, card.button].compactMap(\.self).joined(separator: "\n"),
+                line: card.line,
+                leads: card.link == nil ? nil : card.button,
                 tone: tone(card.tone),
                 opens: card.link != nil,
                 identifier: "pauseAll.card",

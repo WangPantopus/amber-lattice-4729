@@ -191,10 +191,17 @@ private struct HandoverIsOver: View {
     let model: HandoverModel
     let onLookAgain: @MainActor () -> Void
 
+    /// Kept for its buyer, without a card.
+    private var kept: ItemReservation? {
+        model.offer?.status == "accepted" ? model.offer?.reservation : nil
+    }
+
     private var words: (title: String, line: String?) {
         guard let offer = model.offer else {
             return ("There\u{2019}s nothing to hand over here.", "It may be someone else\u{2019}s, or it\u{2019}s gone.")
         }
+        // In the server's words: "Not paid yet. Don't set off before this page says Card held."
+        if let kept, let title = kept.pay?.line ?? kept.title { return (title, kept.pay == nil ? kept.line : kept.beforeHold) }
         switch offer.status {
         case "accepted":
             return ("No card is held for this right now.", model.isSeller
@@ -213,9 +220,11 @@ private struct HandoverIsOver: View {
             DealCard(
                 title: words.title,
                 line: words.line,
-                tone: model.offer?.status == "accepted" && model.isSeller ? .warning : .plain,
+                tone: model.offer?.status == "accepted" ? .warning : .plain,
+                badge: model.offer?.badge,
                 identifier: "handover.none"
             )
+            if let pay = kept?.pay { HandoverHold(model: model, pay: pay) }
             DealQuietButton(act: DealAct(title: "See the listing", identifier: "handover.listing", run: onLookAgain))
         }
         .padding(.top, Spacing.s4)
