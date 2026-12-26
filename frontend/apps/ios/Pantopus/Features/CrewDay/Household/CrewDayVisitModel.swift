@@ -40,8 +40,9 @@ final class CrewDayVisitModel {
         phase.value
     }
 
+    /// A step is on its way, or the person is deciding on what the page said: it doesn't change under them.
     private var isWorking: Bool {
-        busy != nil || card.isWorking
+        busy != nil || card.isWorking || sheet == .reserve || sheet == .card
     }
 
     func load() async {

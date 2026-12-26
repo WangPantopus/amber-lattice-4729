@@ -100,7 +100,7 @@ struct CrewDayDateBox: View {
             .accessibilityValue(date.map(CrewDayClock.words(_:)) ?? "None")
             .accessibilityIdentifier(identifier)
             .pickerPopover(isPresented: $picks, idealWidth: DayPickerSheet.width) {
-                DayPickerSheet(title: label, date: picked, range: range.lowerBound...) { finish() }
+                DayPickerSheet(title: label, date: picked, range: range.lowerBound..., last: range.upperBound) { finish() }
             }
         }
     }
@@ -109,7 +109,7 @@ struct CrewDayDateBox: View {
     private var picked: Binding<Date> {
         Binding(
             get: { date ?? min(max(range.lowerBound, CrewDayClock.fromToday(7)), range.upperBound) },
-            set: { date = min($0, range.upperBound) }
+            set: { date = $0 }
         )
     }
 
