@@ -210,6 +210,8 @@ sealed interface HostInvitePeople {
 data class HostUi(
     val step: HostStep = HostStep.Type,
     val draft: HostDraft = HostDraft(),
+    /** What was in the draft when it was started: closing asks only about what the host added ([hasOwnInput]). */
+    val startedWith: HostInput = HostInput(),
     val zone: ZoneId = ZoneId.systemDefault(),
     val games: List<PlanGameDto> = emptyList(),
     val sports: PlansSportsDto? = null,
@@ -512,7 +514,9 @@ class HostFlowViewModel
             val keepPrivate = plan.isPrivate && _ui.value.privateOn
             val roomMax = if (keepPrivate && _ui.value.guestAnswersOn && kind.countsPeople) ROOM_FOR_MAX else MAX_SPOTS
             val draft = copiedDraft(plan, kind, start, end, keepPrivate, roomMax)
-            _ui.update { it.copy(zone = zone, step = HostStep.Details, draft = draft, privateChoice = keepPrivate) }
+            _ui.update {
+                it.copy(zone = zone, step = HostStep.Details, draft = draft, startedWith = draft.input(), privateChoice = keepPrivate)
+            }
             showCopy(plan)
         }
 
@@ -587,7 +591,23 @@ class HostFlowViewModel
 
         // ---- H1 ----
 
+        /** Picks a kind. The one already being filled in opens as it was left; another takes the host's words along. */
         fun choose(kind: PlanKind) {
+            val before = _ui.value
+            if (before.isAlready(kind, occasion = null)) return showDetails()
+            startKind(kind)
+            settle(before)
+        }
+
+        private fun showDetails() = _ui.update { it.copy(step = HostStep.Details, error = null) }
+
+        /** A fresh draft counts as untouched as it stands; one the host had written in keeps their words. */
+        private fun settle(before: HostUi) =
+            _ui.update {
+                if (before.hasOwnInput) it.copy(draft = it.draft.carrying(before)) else it.copy(startedWith = it.draft.input())
+            }
+
+        private fun startKind(kind: PlanKind) {
             val now = LocalDateTime.now(_ui.value.zone)
             val start = sensibleStart(kind, now)
             _ui.value.chosenBusiness?.let { business ->
@@ -812,11 +832,14 @@ class HostFlowViewModel
          */
         fun chooseOccasion(occasion: PlanOccasionDto) {
             val kind = PlanKind.from(occasion.kind) ?: return
-            choose(kind)
+            val before = _ui.value
+            if (before.isAlready(kind, occasion.key)) return showDetails()
+            startKind(kind)
             if (_ui.value.step != HostStep.Details) return
             _ui.update { ui ->
                 ui.copy(draft = filledFrom(ui, occasion), privateChoice = ui.privateChoice || occasionIsPrivate(ui, occasion))
             }
+            settle(before)
         }
 
         /** "Bring list" switched on opens the list (A9); off takes it away (Plans for the holidays, H2). */
@@ -1127,7 +1150,9 @@ class HostFlowViewModel
         private fun copyBusinessPlan(plan: PlanDto) {
             val business = _ui.value.businesses.firstOrNull { it.userId == plan.business?.userId } ?: return
             val (zone, draft) = copiedBusinessDraft(plan, business) ?: return
-            _ui.update { it.copy(zone = zone, step = HostStep.Details, hostAsChoice = business.userId, draft = draft) }
+            _ui.update {
+                it.copy(zone = zone, step = HostStep.Details, hostAsChoice = business.userId, draft = draft, startedWith = draft.input())
+            }
         }
 
         // ---- H7 ----

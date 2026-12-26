@@ -162,7 +162,7 @@ async function eligibility(meId, otherId) {
     can_request: true,
     can_pay: true,
     request_blocked: meReady ? null : { code: 'PAYOUTS_NOT_READY', error: 'Set up payouts first.', setup_path: SETUP_PATH },
-    pay_blocked: themReady ? null : { code: 'THEY_CANNOT_RECEIVE', error: `${theirName} can't take payments yet.` },
+    pay_blocked: themReady ? null : { code: 'THEY_CANNOT_RECEIVE', error: `${theirName} can't take payments yet. Ask them to set up payouts in Pay & Wallet.` },
     me: { payouts_ready: meReady, adult_confirmed: adultConfirmed(users.me) },
     them: { id: otherId, name: theirName, can_receive: themReady },
   };
@@ -422,7 +422,7 @@ async function startPay({ payerId, payeeId, amountCents: rawAmount, whatFor: raw
   if (row?.status === 'paid') throw fail(409, 'ALREADY_PAID', 'This has already been paid.');
   if (row?.status === 'void') throw fail(409, 'ALREADY_CLOSED', 'This payment was closed. Start a new one.');
   await checkPair(payerId, payeeId, { verb: 'pay' });
-  if (!(await canReceive(payeeId))) throw fail(409, 'THEY_CANNOT_RECEIVE', `${await nameOf(payeeId)} can't take payments yet.`);
+  if (!(await canReceive(payeeId))) throw fail(409, 'THEY_CANNOT_RECEIVE', `${await nameOf(payeeId)} can't take payments yet. Ask them to set up payouts in Pay & Wallet.`);
   await checkTotals({ payerId, payeeId, amountCents, actor: 'payer', excludeId: row?.id || null });
   if (!row) {
     const since = new Date(Date.now() - DAY_MS).toISOString();
