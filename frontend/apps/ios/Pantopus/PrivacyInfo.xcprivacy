@@ -23,7 +23,9 @@
     with CA92.1, plus the widget snapshot suite shared through the
     group.app.pantopus.ios App Group with 1C8F.1; and system boot time
     (ProcessInfo.systemUptime, pilot session timing in PilotEvents) with
-    35F9.1, which measures time elapsed between in-app events.
+    35F9.1, which measures time elapsed between in-app events; and the
+    dates of files in the app's own folders with C617.1 (which saved
+    pages, pictures, chats and drafts are the oldest, to clear them).
 -->
 <plist version="1.0">
 <dict>
@@ -282,6 +284,14 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>35F9.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
 			</array>
 		</dict>
 	</array>
