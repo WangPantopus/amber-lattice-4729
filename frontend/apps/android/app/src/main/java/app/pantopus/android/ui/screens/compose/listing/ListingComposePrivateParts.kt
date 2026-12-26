@@ -169,7 +169,7 @@ private fun PrivateTerms(
                             privately.least,
                             read?.problems?.firstOrNull { it.field == "min_net_cents" }?.line,
                             "listing.private.leastAmount",
-                            vm.privately::setLeast,
+                            onChange = vm.privately::setLeast,
                         )
                         read?.sums?.get("least")?.line?.let { SumLine(it, privately.reading.settled) }
                     },
@@ -182,7 +182,7 @@ private fun PrivateTerms(
     DealRowsCard(
         rows =
             listOf {
-                ChoiceRow("How they get it", ACCESS, privately.access, "listing.private.access", vm.privately::setAccess)
+                ChoiceRow("How they get it", ACCESS, privately.access, "listing.private.access", onChoose = vm.privately::setAccess)
             },
     )
     DealNote("A private match is collected. Delivery and loading aren’t part of it.")

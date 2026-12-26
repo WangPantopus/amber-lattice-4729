@@ -180,7 +180,7 @@ class ItemsRepository
             steps: List<ControlSendDto>,
             onMade: (id: String) -> Unit,
         ): NetworkResult<String> {
-            val made = made(steps)
+            val made = steps.firstOrNull()?.let { made(it) } ?: NetworkResult.Failure(UNEXPECTED)
             if (made is NetworkResult.Success) {
                 onMade(made.data)
                 steps.drop(1).forEach { step -> (take(step, made.data) as? NetworkResult.Failure)?.let { return it } }
@@ -189,13 +189,11 @@ class ItemsRepository
         }
 
         /** The first step, and the id it answers with. */
-        private suspend fun made(steps: List<ControlSendDto>): NetworkResult<String> {
-            val first = steps.firstOrNull() ?: return NetworkResult.Failure(UNEXPECTED)
-            return when (val answer = take(first, "")) {
+        private suspend fun made(first: ControlSendDto): NetworkResult<String> =
+            when (val answer = take(first, "")) {
                 is NetworkResult.Success -> idIn(answer.data)?.let { NetworkResult.Success(it) } ?: NetworkResult.Failure(UNEXPECTED)
                 is NetworkResult.Failure -> answer
             }
-        }
 
         private suspend fun take(
             step: ControlSendDto,
@@ -211,10 +209,10 @@ class ItemsRepository
          * made and never went up is taken away. A failure: it can't be told yet, and nothing new may be put up.
          */
         suspend fun endOf(
-            steps: List<ControlSendDto>,
+            first: ControlSendDto,
             made: String?,
         ): NetworkResult<String?> {
-            val id = made ?: idOfFirst(steps).let { first -> (first as? NetworkResult.Success)?.data ?: return first }
+            val id = made ?: idOf(first).let { known -> (known as? NetworkResult.Success)?.data ?: return known }
             val thing =
                 when (val now = goods.item(id)) {
                     is NetworkResult.Success -> now.data
@@ -232,10 +230,14 @@ class ItemsRepository
             }
         }
 
-        /** The same request again answers with what it made the first time; a clear no: it made nothing. */
-        private suspend fun idOfFirst(steps: List<ControlSendDto>): NetworkResult<String?> {
-            val made = made(steps)
-            return if (made is NetworkResult.Failure && made.error.isNo) NetworkResult.Success(null) else made
+        /**
+         * The same request again answers with what it made the first time; a clear no: it made nothing. Being signed out or asking
+         * too often says nothing about the first time.
+         */
+        private suspend fun idOf(first: ControlSendDto): NetworkResult<String?> {
+            val made = made(first)
+            val saidNo = made is NetworkResult.Failure && made.error.isNo && made.error.code !in NOT_ABOUT_IT
+            return if (saidNo) NetworkResult.Success(null) else made
         }
 
         private fun idIn(answer: RawJson): String? =
@@ -320,6 +322,7 @@ class ItemsRepository
 
             /** An answer that isn't what it should be: nothing is said to be up. */
             private val UNEXPECTED = NetworkError.Decoding(IllegalStateException("No id in the answer"))
+            private val NOT_ABOUT_IT = setOf(401, 408, 429)
             private const val ID_OF_THE_FIRST = "{{response.dispatch.id}}"
             private const val NOT_UP = "drafting"
             private const val GONE = "cancelled"

@@ -223,15 +223,17 @@ data class ItemDraft(
                 else -> value?.toString()
             }
 
+        private fun pairsOf(said: JSONObject?): Map<String, String> =
+            said?.keys()?.asSequence()?.associateWith { key: String -> said.getString(key) } ?: emptyMap()
+
         fun fromJson(json: String?): ItemDraft? =
             json?.let {
                 runCatching {
                     val kept = JSONObject(it)
-                    val pairs = { said: JSONObject? -> said?.keys()?.asSequence()?.associateWith { said.getString(it) }.orEmpty() }
                     ItemDraft(
                         kind = kept.text("kind"),
-                        answers = pairs(kept.getJSONObject("answers")),
-                        proposed = pairs(kept.optJSONObject("proposed")),
+                        answers = pairsOf(kept.getJSONObject("answers")),
+                        proposed = pairsOf(kept.optJSONObject("proposed")),
                         pickup = kept.getBoolean("pickup"),
                         pickupTimes = windowsOf(kept.getJSONArray("pickupTimes")),
                         delivery = kept.getBoolean("delivery"),

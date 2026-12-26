@@ -176,6 +176,7 @@ open class ListingComposeWizardViewModel
                 _state,
                 viewModelScope,
                 savedStateHandle,
+                drafts,
             ) { id ->
                 drafts.remove(ListingComposeDraft.KEY)
                 pendingEvent.value = ListingComposeOutboundEvent.OpenPrivate(id)
@@ -234,7 +235,11 @@ open class ListingComposeWizardViewModel
                 }
             }
             // The app was away while its review was open, or while it was being put up.
-            if (_state.value.run { isPrivate && form.currentStep == ListingComposeStep.Review }) privately.review()
+            if (_state.value.run { isPrivate && form.currentStep == ListingComposeStep.Review }) {
+                privately.review()
+            } else if (!isEditMode) {
+                privately.lookUp()
+            }
         }
 
         /** "Save draft": the form without its photos, for this account on this phone. The wizard closes. */

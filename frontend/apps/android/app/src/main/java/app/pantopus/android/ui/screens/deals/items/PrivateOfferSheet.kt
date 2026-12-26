@@ -270,7 +270,10 @@ private fun questionAbout(
     return when {
         control.kind == OfferControlDto.ACCEPT && offer.totalCents > 0 ->
             Question("Accept the ${offer.price} offer?", "They have a day to pay.$rest", control.label, "Not yet")
-        control.kind == OfferControlDto.ACCEPT -> Question("Give it to them?", "That books the pickup.", control.label, "Not yet")
+        control.kind == OfferControlDto.ACCEPT -> {
+            val told = if (others > 0) " Everyone else is told." else ""
+            Question("Give it to them?", "That books the pickup.$told", control.label, "Not yet")
+        }
         offer.isTaken ->
             Question("Withdraw acceptance?", "They’re told, and can’t pay for it any more. Nothing was charged.", control.label, "Keep it")
         else -> Question("Pass on this offer?", "They’re told that you passed, not why.", control.label, "Keep it")

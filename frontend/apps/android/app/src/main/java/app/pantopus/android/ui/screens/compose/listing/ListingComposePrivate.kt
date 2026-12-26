@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.deals.AudiencesDto
 import app.pantopus.android.data.api.models.deals.ControlSendDto
 import app.pantopus.android.data.api.models.deals.PrivatePreviewDto
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.deals.BidDraftStore
 import app.pantopus.android.data.deals.ItemsRepository
 import app.pantopus.android.data.deals.isNo
 import app.pantopus.android.data.dispatch.DispatchRepository
@@ -93,6 +94,7 @@ internal class ListingComposePrivate(
     private val state: MutableStateFlow<ListingComposeUiState>,
     private val scope: CoroutineScope,
     private val saved: SavedStateHandle,
+    private val kept: BidDraftStore,
     /** The thing with this id is up. */
     private val onUp: (id: String) -> Unit,
 ) {
@@ -101,13 +103,15 @@ internal class ListingComposePrivate(
     /** By a photo's own id: the file it was added as. */
     private val added = mutableMapOf<String, String>()
     private var adding: Job? = null
+    private var looking: Job? = null
 
-    /** A press of the button until its end is known, also while the app is away: what it began is looked up before a new one. */
-    private var begun: Begun? = Begun.fromJson(saved[BEGUN])
-        set(value) {
-            field = value
-            saved[BEGUN] = value?.toJson()
-        }
+    /**
+     * A press of the button until its end is known: what it began is looked up before a new one. It is kept for the account, not
+     * with the form, so that closing the form or the app doesn't lead to a second one.
+     */
+    private var begun: Begun?
+        get() = Begun.fromJson(kept.read(BEGUN))
+        set(value) = if (value == null) kept.remove(BEGUN) else kept.save(BEGUN, value.toJson())
 
     init {
         change {
@@ -184,11 +188,18 @@ internal class ListingComposePrivate(
 
     fun readAgain() = readBack.again()
 
+    /** The form opens: how an earlier press ended is looked up now, before the same thing is written once more. */
+    fun lookUp() {
+        if (begun == null || looking?.isActive == true) return
+        looking = scope.launch { known() }
+    }
+
     /** The review is drawn: its photos are added, and the form is read once they are. */
     fun review() {
         if (adding?.isActive == true) return
         adding =
             scope.launch {
+                looking?.join()
                 if (!known()) return@launch
                 val photos = state.value.form.photos.take(MOST_PHOTOS)
                 change { it.copy(adding = photos.any { photo -> photo.id !in added }, unadded = 0) }
@@ -208,7 +219,7 @@ internal class ListingComposePrivate(
     private suspend fun known(): Boolean {
         val before = begun ?: return true
         change { it.copy(checking = true, unsure = false) }
-        val end = items.endOf(before.steps, before.id)
+        val end = items.endOf(before.first, before.id)
         val up = (end as? NetworkResult.Success)?.data
         when {
             up != null -> forget()
@@ -221,7 +232,7 @@ internal class ListingComposePrivate(
 
     private fun forget() {
         begun = null
-        listOf(CHOSEN, LEAST, ACCESS, RUNNER, BEGUN).forEach { saved.remove<Any>(it) }
+        listOf(CHOSEN, LEAST, ACCESS, RUNNER).forEach { saved.remove<Any>(it) }
     }
 
     /** The form as it stands is read, also while they type: the sums under an amount are the server's. */
@@ -255,8 +266,9 @@ internal class ListingComposePrivate(
     /** "Put it up privately": up only once the server said so. Null when it is, or why not. */
     suspend fun putUp(): String? {
         val steps = state.value.privately.takeIf { it.isReady }?.reading?.read?.steps ?: return DealWords.NOT_CHECKED
-        begun = Begun(steps)
-        return when (val answer = items.putUp(steps) { id -> begun = Begun(steps, id) }) {
+        val first = steps.first()
+        begun = Begun(first)
+        return when (val answer = items.putUp(steps) { id -> begun = Begun(first, id) }) {
             is NetworkResult.Success -> {
                 forget()
                 onUp(answer.data)
@@ -275,18 +287,18 @@ internal class ListingComposePrivate(
         }
     }
 
-    /** What the button began: the steps as they were sent, and the id of the thing once it is known. */
+    /** What the button began: its first step as it was sent, and the id of the thing once it is known. The least isn't in it. */
     private data class Begun(
-        val steps: List<ControlSendDto>,
+        val first: ControlSendDto,
         val id: String? = null,
     ) {
         fun toJson(): String =
             JSONObject()
                 .put("id", id ?: JSONObject.NULL)
-                .put(
-                    "steps",
-                    JSONArray(steps.map { JSONObject().put("method", it.method).put("path", it.path).put("body", it.body?.json ?: "{}") }),
-                ).toString()
+                .put("method", first.method)
+                .put("path", first.path)
+                .put("body", first.body?.json ?: "{}")
+                .toString()
 
         override fun toString(): String = "Begun"
 
@@ -295,13 +307,8 @@ internal class ListingComposePrivate(
                 kept?.let {
                     runCatching {
                         val said = JSONObject(it)
-                        val steps = said.getJSONArray("steps")
-                        Begun(
-                            (0 until steps.length()).map(steps::getJSONObject).map { one ->
-                                ControlSendDto(one.getString("method"), one.getString("path"), RawJson(one.getString("body")))
-                            },
-                            if (said.isNull("id")) null else said.getString("id"),
-                        )
+                        val first = ControlSendDto(said.getString("method"), said.getString("path"), RawJson(said.getString("body")))
+                        Begun(first, if (said.isNull("id")) null else said.getString("id"))
                     }.getOrNull()
                 }
         }
@@ -309,7 +316,7 @@ internal class ListingComposePrivate(
 
     internal companion object {
         const val MOST_PHOTOS = 6
-        private const val BEGUN = "listingCompose.privateBegun"
+        private const val BEGUN = "listing.privateBegun"
         private const val CHOSEN = "listingCompose.private"
         private const val LEAST = "listingCompose.privateLeast"
         private const val ACCESS = "listingCompose.privateAccess"

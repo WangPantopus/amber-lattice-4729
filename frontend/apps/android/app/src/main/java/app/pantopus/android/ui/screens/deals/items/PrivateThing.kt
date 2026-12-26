@@ -125,12 +125,15 @@ private fun OwnerParts(
         DealLabel("Unanswered questions".takeIf { item.missing.isNotEmpty() } ?: "Its facts")
         DealRowsCard(
             rows =
-                item.missing.map { one ->
-                    {
-                        val tag = Modifier.testTag("private.add.${one.key}")
-                        DealRow(one.label, "Add it", tag, onClick = routes.onChangeFacts, does = one.question)
+                buildList<@Composable () -> Unit> {
+                    item.missing.forEach { one ->
+                        add {
+                            val tag = Modifier.testTag("private.add.${one.key}")
+                            DealRow(one.label, "Add it", tag, onClick = routes.onChangeFacts, does = one.question)
+                        }
                     }
-                } + { DealRow("Change facts", "", Modifier.testTag("private.change"), onClick = routes.onChangeFacts) },
+                    add { DealRow("Change facts", "", Modifier.testTag("private.change"), onClick = routes.onChangeFacts) }
+                },
         )
     }
     SellCardHere(routes.sell)
