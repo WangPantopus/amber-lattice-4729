@@ -656,14 +656,7 @@ class SchedulingHubViewModel
             }
             (owner as? SchedulingOwner.Business)?.takeIf { canEdit }?.let { rows += businessRows(it) }
             if (canEdit) {
-                rows +=
-                    HubManageItem(
-                        id = "oneOffLink",
-                        icon = PantopusIcon.Link,
-                        label = "One-off link",
-                        value = "For one person",
-                        route = SchedulingRoutes.oneOffLink(owner.routeKind, owner.ownerRouteId),
-                    )
+                rows += oneOffLinkRow(owner)
                 rows +=
                     HubManageItem(
                         id = "settings",

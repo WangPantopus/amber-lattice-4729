@@ -232,7 +232,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         // A request is declined; one that only waits to be paid for is cancelled.
         canCancel = (status == BookingStatus.Confirmed && allows { cancel }) || waitsForPayment(),
         canMarkNoShow = participant == null && actions?.noShow == true,
-        hasSeats = participant == null && (eventType?.seatCap ?: 1) > 1,
+        hasSeats = hasSeats(),
         participant = participant,
         moneyText = moneyText(),
         cancelText = cancelText?.takeIf { it.isNotBlank() },
@@ -264,6 +264,9 @@ private fun BookingDetailResponse.refundShown(): RefundShown? {
 /** Whether this person may do it: as the server says for a business's booking, and anyone who runs it for the others. */
 private fun BookingDetailResponse.allows(action: BookingActionsDto.() -> Boolean?): Boolean =
     participant == null && (actions == null || actions.action() == true)
+
+/** Its service has several seats, so it has a roster and a waitlist; the guest's own view of it shows neither. */
+private fun BookingDetailResponse.hasSeats(): Boolean = participant == null && (eventType?.seatCap ?: 1) > 1
 
 /** Nobody has to say yes to it yet: its customer hasn't paid. Such a one can be cancelled, where a request is declined. */
 private fun BookingDetailResponse.waitsForPayment(): Boolean =

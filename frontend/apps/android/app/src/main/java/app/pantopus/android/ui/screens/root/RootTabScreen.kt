@@ -3600,7 +3600,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { bellBadge.refresh() }
     val noticesEntry =
         remember(unreadNotices) {
-            NotificationsEntry(unread = unreadNotices, open = { navController.navigate(ChildRoutes.NOTIFICATIONS) { launchSingleTop = true } })
+            NotificationsEntry(
+                unread = unreadNotices,
+                open = { navController.navigate(ChildRoutes.NOTIFICATIONS) { launchSingleTop = true } },
+            )
         }
     SideEffect { if (NotificationsEntryHolder.current != noticesEntry) NotificationsEntryHolder.current = noticesEntry }
     DisposableEffect(Unit) { onDispose { NotificationsEntryHolder.current = null } }
