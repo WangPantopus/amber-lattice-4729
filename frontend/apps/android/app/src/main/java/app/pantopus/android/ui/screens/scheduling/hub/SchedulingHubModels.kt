@@ -5,7 +5,9 @@ package app.pantopus.android.ui.screens.scheduling.hub
 import androidx.compose.runtime.Immutable
 import app.pantopus.android.data.api.models.scheduling.BookingSummaryResponse
 import app.pantopus.android.data.api.models.scheduling.EventTypeDto
+import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
+import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.theme.PantopusIcon
 
 /** Phase state for the Scheduling Hub content (the pill row is rendered above this regardless of phase). */
@@ -129,3 +131,13 @@ enum class HubBookingKind { Video, Phone, InPerson, Consult }
 
 /** Booker avatar tone cycle for the agenda rows. */
 enum class HubAvatarTone { Blue, Green, Amber, Rose, Violet }
+
+/** A private link for one person, on this owner's page. */
+internal fun oneOffLinkRow(owner: SchedulingOwner): HubManageItem =
+    HubManageItem(
+        id = "oneOffLink",
+        icon = PantopusIcon.Link,
+        label = "One-off link",
+        value = "For one person",
+        route = SchedulingRoutes.oneOffLink(owner.routeKind, owner.ownerRouteId),
+    )

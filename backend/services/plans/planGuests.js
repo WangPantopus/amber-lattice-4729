@@ -1221,9 +1221,9 @@ async function guestsIn(postId) {
 
 /**
  * The time or the place changed: guests who are in see it on their page, and get one email about a change (the
- * first), with their link. Nothing ends a guest's keys but their removal (K3).
+ * first), with their link and, for a new time, what it was (`before`: the plan as it was). Nothing ends a guest's keys but their removal (K3).
  */
-async function planChanged(plan, { timeMoved, placeChanged }) {
+async function planChanged(plan, { timeMoved, placeChanged, before = null }) {
   if (!takesAnswers(plan) || (!timeMoved && !placeChanged)) return;
   const reason = timeMoved && placeChanged ? 'both' : timeMoved ? 'time' : 'place';
   const hostFirst = await actions().hostFirstOf(plan);
@@ -1238,7 +1238,7 @@ async function planChanged(plan, { timeMoved, placeChanged }) {
       if (row.needs_host_ok) continue;
       if (firstChange) {
         const newPlace = (await placeFor(plan, hostFirst)).name;
-        await sendGuestEmail(plan, row, 'changed', { words: { changed: reason, newPlace, when: invites().dateText(plan) } });
+        await sendGuestEmail(plan, row, 'changed', { words: { changed: reason, newPlace, when: invites().dateText(plan), was: timeMoved && before ? invites().dateText(before) : null } });
       }
     } catch (err) {
       logger.warn('plans.guests.change_failed', { inviteId: row.id, error: err.message });

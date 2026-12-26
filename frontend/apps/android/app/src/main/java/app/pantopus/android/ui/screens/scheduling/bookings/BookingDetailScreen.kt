@@ -247,6 +247,7 @@ fun BookingDetailScreen(
                 },
                 onDecline = viewModel::openDecline,
                 onNoShow = viewModel::openNoShow,
+                onSeats = { onNavigate(SchedulingRoutes.groupRoster(bookingId)) },
             )
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (val s = state) {
@@ -399,6 +400,7 @@ private fun DetailTopBar(
     onCancel: (BookingDetailData) -> Unit,
     onDecline: () -> Unit,
     onNoShow: () -> Unit,
+    onSeats: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(
@@ -447,6 +449,12 @@ private fun DetailTopBar(
                     )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    if (data.hasSeats) {
+                        MenuItem(PantopusIcon.Users, "Seats and waitlist") {
+                            menuOpen = false
+                            onSeats()
+                        }
+                    }
                     if (data.canDecline) {
                         MenuItem(PantopusIcon.X, "Decline", danger = true) {
                             menuOpen = false

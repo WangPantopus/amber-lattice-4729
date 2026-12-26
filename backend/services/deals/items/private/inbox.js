@@ -35,8 +35,8 @@ const OPENED = 20;
 const AT_ONCE = 5;
 const LABEL = { public: 'Public listing', private: 'Private match' };
 const PAYMENT = {
-  none: 'Not paid yet. Wait for confirmation before handoff.', pending: 'Not paid yet. Wait for confirmation before handoff.', authorized: 'The card is held. It’s charged when the pickup is confirmed.', capture_pending: 'The payment is going through.', captured: 'Paid.',
-  released: 'The card isn’t held any more. Wait for confirmation before handoff.', refunded: 'The payment was given back.', refunded_part: 'Part of the payment was given back.', disputed: 'The payment is disputed.', frozen: 'The payment waits until the problem is settled.',
+  none: 'Not paid yet. Don’t set off before this page says that the card is held.', pending: 'Not paid yet. Don’t set off before this page says that the card is held.', authorized: 'The card is held. It’s charged when the pickup is confirmed.', capture_pending: 'The payment is going through.', captured: 'Paid.',
+  released: 'The card isn’t held any more. Don’t hand it over.', refunded: 'The payment was given back.', refunded_part: 'Part of the payment was given back.', disputed: 'The payment is disputed.', frozen: 'The payment waits until the problem is settled.',
 };
 /** The automatic yes only ever answers offers on a public listing (../auto.js), so whoever said yes to a private one is its owner. */
 const YES_BY = 'you';

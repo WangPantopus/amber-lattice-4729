@@ -222,7 +222,9 @@ private fun GlanceGroupBody(
             nudgeText = pulse.nudgeText.orEmpty(),
             onTap = if (actions.claimInReview) openPage else actions.onOpenPulse,
         )
-        if (!actions.claimInReview) PlaceGlanceOpenLink("Open Pulse", actions.onOpenPulse, Modifier.testTag("place.glance.openPulse"))
+        if (!actions.claimInReview) {
+            PlaceGlanceOpenLink("See everything today", actions.onOpenPulse, Modifier.testTag("place.glance.openPulse"))
+        }
         PlaceHairline()
     }
     SectionRows(sections, onOpen = openPage, actions = actions, intel = intel, zone = zone, evidence = group == GlanceGroup.RISK)

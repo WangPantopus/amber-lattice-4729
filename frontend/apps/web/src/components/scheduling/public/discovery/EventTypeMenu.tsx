@@ -48,6 +48,9 @@ function EventTypeRow({
           {eventType.where_text && <span className="min-w-0 break-words text-xs text-app-text-secondary">{eventType.where_text}</span>}
         </span>
       </span>
+      {eventType.price_text && (
+        <span className="shrink-0 text-right text-sm font-semibold tabular-nums text-app-text">{eventType.price_text}</span>
+      )}
       <ChevronRight
         className="h-[18px] w-[18px] shrink-0 text-app-text-muted"
         aria-hidden

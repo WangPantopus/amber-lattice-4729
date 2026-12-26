@@ -14,7 +14,8 @@ const numberWord = (count) => NUMBERS[count] || String(count);
 const plural = (count, one, many = `${one}s`) => (count === 1 ? one : many);
 const listed = (words, last = 'and') => (words.length <= 1 ? words[0] || '' : `${words.slice(0, -1).join(', ')} ${last} ${words[words.length - 1]}`);
 const capital = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-const lower = (text) => `${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+/** For the middle of a sentence. "TV stand" and "IKEA shelf" stay as they are. */
+const lower = (text) => (/^[A-Z][A-Z0-9]/.test(text) ? text : `${text.charAt(0).toLowerCase()}${text.slice(1)}`);
 
 /** "$85", "$72.25"; a minus is the real one: "−$12.75". */
 function dollars(cents, { always = false } = {}) {

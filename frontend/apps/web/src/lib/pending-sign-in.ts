@@ -7,10 +7,25 @@
 const PENDING_SIGN_IN_MAX_AGE_MS = 30 * 60_000;
 const CHANNEL_NAME = 'pantopus:email-confirmed';
 
-let pending: { email: string; password: string; at: number } | null = null;
+/** What else was typed on the sign-up form, for "Use a different email". */
+type SignUpNames = { firstName: string; middleName: string; lastName: string };
 
-export function rememberPendingSignIn(email: string, password: string): void {
-  pending = { email, password, at: Date.now() };
+let pending: { email: string; password: string; names: SignUpNames | null; at: number } | null = null;
+let returning: (SignUpNames & { password: string }) | null = null;
+
+export function rememberPendingSignIn(email: string, password: string, names: SignUpNames | null = null): void {
+  pending = { email, password, names, at: Date.now() };
+}
+
+/** "Use a different email": the form opens as it was filled in, in this tab's memory only and read once. */
+export function returnToSignUp(email: string): void {
+  returning = pending?.names && pendingSignInFor(email) ? { ...pending.names, password: pending.password } : null;
+}
+
+export function takeReturnedSignUp(): (SignUpNames & { password: string }) | null {
+  const typed = returning;
+  returning = null;
+  return typed;
 }
 
 /** The remembered sign-up for this address while it is fresh, or null. */
