@@ -6,6 +6,7 @@
 
 ## Changes
 
+- **December 25, 2026:** `asking` and `below_asking` on a private match and on its proposal, `photos` and `badge` on the proposal too, as on a public one (contract 07, "Changes"). `below_asking` is always `null`: there is nothing to negotiate.
 - **December 25, 2026, the founder's review ([17](./17-founder-review.md)). Every app has to do the first one.**
   - **A private match never becomes public by itself.** `audiences[]` has `blocked` for a private one that isn't offered: `{ title, line, note, buttons: [{ kind, label }] }`, `kind` being `category`, `home`, `payouts` or `public`. When "Private match" was chosen it stays chosen, `blocked` stands under it, and nothing can be posted. `public` opens the whole form as a public one, with what was confirmed privately as suggestions only, and its own last button posts it. A kept draft keeps the choice too.
   - `POST` and `PATCH /api/listings` know `audience`. `private` is always refused there, `409 PRIVATE_NOT_POSSIBLE` with the reason and `needs`, and nothing is written: before, an unknown field was dropped and the listing went up for everybody. Send `audience: "public"` from the public form.
