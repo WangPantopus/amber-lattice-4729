@@ -640,12 +640,14 @@ async function sendBookingReminder({ booking: given, eventType, page, kind, offs
     if (await isEmailSuppressed(emailTo, booking.owner_type, booking.owner_id)) return;
     const [organizer, place] = await Promise.all([inviteOrganizer(booking), placeForGuest(booking, eventType)]);
     const attachments = [await buildBookingIcs({ booking: { ...booking, invitee_email: emailTo }, eventType, method: 'REQUEST', organizer, location: place.calendar })];
+    // A guest gets a link of their own, as in the confirmation: to see, move or cancel it. (Required here: a loop.)
+    const guestToken = accountEmail ? null : await require('./bookingService').emailManageToken(booking);
     const html = bookingEmailHtml({
       heading: `Reminder: ${what}`,
       intro: `This is a reminder for your upcoming <strong>${escapeHtml(what)}</strong>, ${label}.`,
       whenLabel: whenInvitee,
       locationLabel: place.text,
-      manageUrl: accountEmail ? `${APP_URL}/app/scheduling/my-bookings` : null,
+      manageUrl: accountEmail ? `${APP_URL}/app/scheduling/my-bookings` : (guestToken ? `${APP_URL}/booking/${guestToken}` : null),
       footerNote: accountEmail ? 'You can turn these emails off in Settings, under email notifications.' : 'You are receiving this because you have an upcoming booking.',
     });
     const delivery = await emailService.sendEmail({ to: emailTo, subject: `Reminder: ${what} ${label}`, html, attachments });
