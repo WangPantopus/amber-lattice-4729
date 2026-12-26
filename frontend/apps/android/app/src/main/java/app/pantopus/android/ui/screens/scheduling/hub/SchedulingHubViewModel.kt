@@ -26,8 +26,8 @@ import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
-import app.pantopus.android.ui.screens.scheduling.insights.InsightsNavRelay
 import app.pantopus.android.ui.screens.scheduling._shared.startSetupRoute
+import app.pantopus.android.ui.screens.scheduling.insights.InsightsNavRelay
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -57,6 +57,7 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class SchedulingHubViewModel
+    @Suppress("LongParameterList")
     @Inject
     constructor(
         private val repo: SchedulingRepository,
