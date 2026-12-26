@@ -261,8 +261,7 @@ struct DealCard: View {
                 Icon(.check, size: 18, strokeWidth: 2.6, color: isComplete == nil ? Theme.Color.primaryInk : Theme.Color.success)
                     .accessibilityHidden(true)
             } else if opens || isChoice {
-                let chevron = tone == .plain ? Theme.Color.appTextMuted : ink
-                Icon(isChoice ? .circle : .chevronRight, size: 16, strokeWidth: 2.25, color: chevron)
+                Icon(isChoice ? .circle : .chevronRight, size: 16, strokeWidth: 2.2, color: tone == .plain ? Theme.Color.appTextMuted : ink)
                     .padding(.top, 2)
                     .accessibilityHidden(true)
             }

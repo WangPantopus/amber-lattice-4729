@@ -109,6 +109,11 @@ struct HandoverKept: View {
                 ) { onSeeOffer(offer.id) }
                 PlaceRowDivider()
             }
+            // Pantopus held it once, and let it go: what it did can still be read.
+            if !model.isSeller, offer.receipt != nil {
+                HoldReceiptRow(offer: offer)
+                PlaceRowDivider()
+            }
             HandoverRow(title: "See the listing", rests: false, identifier: "handover.listing") { places.onLookAgain() }
             // What Pantopus did by itself can be read here, too.
             if !model.isSeller, offer.receipt != nil {

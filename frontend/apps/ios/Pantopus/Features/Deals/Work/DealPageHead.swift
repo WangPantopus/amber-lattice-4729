@@ -60,7 +60,7 @@ struct DealPageHead: View {
     }
 }
 
-// MARK: - What the page says about the terms
+// MARK: - What stands over the rows
 
 extension DealPageView {
     func overline(_ page: DealPageResponse) -> String {

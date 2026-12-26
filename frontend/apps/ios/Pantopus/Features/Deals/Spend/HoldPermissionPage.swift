@@ -143,9 +143,10 @@ private struct HoldReserveStep: View {
                             model.edited()
                             model.step = .payment
                         },
-                        quiet: DealAct(title: model.isChanging ? "Keep it as it is" : sheet.reserve.ask, identifier: "hold.askFirst") {
-                            onAsk()
-                        },
+                        quiet: DealAct(
+                            title: model.isChanging ? "Keep it as it is" : sheet.reserve.ask,
+                            identifier: "hold.askFirst"
+                        ) { onAsk() },
                         why: model.reserves ? nil : "Tap \u{201C}\(sheet.reserve.option.title ?? "")\u{201D} first.",
                         isNextStep: true,
                         isInline: true
