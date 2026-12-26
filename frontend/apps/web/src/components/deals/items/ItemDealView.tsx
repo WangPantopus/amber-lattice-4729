@@ -38,7 +38,7 @@ function Match({ match, delivery, onReview, onAsk, asking }: { match: dealItems.
   return (
     <li className={BOX} data-testid={`deal.item.${match.fit}`}>
       <Link href={listingPath(match.listing_id)} className={`flex items-start gap-3 rounded-lg ${FOCUS}`}>
-        <Picture url={match.photos?.[0]?.url} />
+        <Picture url={match.card?.photo_url ?? match.photos?.[0]?.url} thing={match.card?.thing} />
         <span className="min-w-0 flex-1">
           <span className="block break-words text-[16px] font-bold leading-6 text-app-text">{fits ? match.headline ?? match.title : match.title}<span aria-hidden> ›</span></span>
           <span className="block break-words text-[14px] font-semibold leading-5 text-app-text">{fits ? match.title : price} · {match.place_line}</span>
@@ -58,8 +58,8 @@ function Match({ match, delivery, onReview, onAsk, asking }: { match: dealItems.
 function ProposalCard({ proposal, onReview }: { proposal: dealItems.Proposal; onReview: () => void }) {
   const talk = proposal.talk ? itemTalkPath(proposal.listing_id, proposal.talk.id) : null;
   return (
-    <ResultCard kind={proposal.kind} photo={proposal.photos?.[0]?.url} name={proposal.name} href={listingPath(proposal.listing_id)} title={proposal.title} badge={proposal.badge} difference={proposal.below_asking?.line} line={proposal.needs_line || proposal.needs_title}
-      why={<><p>{[proposal.needs_title === 'Matches your requirements' ? null : `${proposal.needs_title}.`, proposal.why].filter(Boolean).join(' ') || 'It fits, and it comes first by what matters most to you.'}</p><Lines rows={proposal.rows} testId="deal.proposal.rows" /><p className="text-app-text-secondary" data-testid="deal.proposal.note">{proposal.note}</p></>}>
+    <ResultCard kind={proposal.kind} card={proposal.card} name={proposal.name} href={listingPath(proposal.listing_id)} title={proposal.title} badge={proposal.badge}
+      more={<>{proposal.card ? null : <p>{proposal.why}</p>}<Lines rows={proposal.rows} testId="deal.proposal.rows" /><p className="text-app-text-secondary" data-testid="deal.proposal.note">{proposal.note}</p></>}>
       {talk ? <Link href={talk} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="deal.proposal.go">{proposal.button}</Link>
         : proposal.terms ? <button type="button" onClick={onReview} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="deal.proposal.go">{proposal.button}</button> : null}
     </ResultCard>

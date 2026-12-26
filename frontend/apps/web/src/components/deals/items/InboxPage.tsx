@@ -30,6 +30,7 @@ import ItemTermsSheet, { type TermsStart } from './ItemTermsSheet';
 import { itemTalkPath, listingPath, offerPath, offersPath } from './paths';
 import { SellCard } from './SellSheet';
 import { useHandover } from './useHandover';
+import YouReceive from './YouReceive';
 import { INBOX_KEY, useInbox } from './useItems';
 import { useItemTalkStep } from './useItemTalk';
 
@@ -87,6 +88,7 @@ function Counter({ listingId, offer, onDone, onCancel }: { listingId: string; of
         <FieldRow label="Ask for, all in" note={delivery ? `The delivery in it stays ${dollarsOf(delivery)}.` : undefined}>
           {(id) => <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={id} autoFocus inputMode="decimal" autoComplete="off" value={amount} onChange={(event) => setAmount(event.target.value.replace(/[^\d.]/g, '').slice(0, 9))} className={`w-28 min-w-0 text-right ${FIELD}`} data-testid="inbox.counterAmount" /></span>}
         </FieldRow>
+        <div className="px-3.5 pb-2 empty:hidden"><YouReceive cents={cents} /></div>
       </div>
       <div className="flex flex-wrap gap-2.5">
         <button type="submit" disabled={!cents || working} className={`flex-1 basis-40 ${FILLED_BUTTON}`} data-testid="inbox.counterSend">{working ? 'Sending…' : cents ? `Ask for ${dollarsOf(cents)}` : 'Ask for a price'}</button>

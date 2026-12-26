@@ -115,6 +115,7 @@ export async function getMyBid(gigId: string): Promise<{ bid: ScopedBid | null; 
 
 export interface ComparedBid {
   id: string;
+  card?: ResultCard | null;
   badge?: Badge | null;
   user_id: string;
   updated_at: string;
@@ -368,6 +369,11 @@ export async function sendSettledBid(send: TalkSend): Promise<{ bid: ScopedBid }
 export interface Badge { key: string; label: string; tone: string; line?: string | null }
 /** What Pantopus is doing, from what is on record (19-short-sheet-contract.md, section 2). null: say nothing, never a zero. */
 export interface Progress { headline: string; facts: { key: string; text: string }[]; as_of: string | null }
+/**
+ * What a card shows first (19-short-sheet-contract.md, section 5): the same on a result, a bid and an offer. null: nothing is drawn in its place, and nothing is made up. `why`:
+ * only on the one that is recommended, whole.
+ */
+export interface ResultCard { price: string | null; price_note: string | null; difference: string | null; photo_url: string | null; thing: { kind: string | null; category: string | null } | null; when: string | null; complete_line: string | null; why: string | null }
 export type Priority = 'best_value' | 'lowest_cost' | 'soonest';
 /**
  * "negotiate": Pantopus also makes offers for discussion, inside these terms. "handle": it agrees to one thing by itself (17-founder-review.md, 1.3). That one is

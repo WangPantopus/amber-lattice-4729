@@ -117,7 +117,7 @@ function BidRow({ gigId, bid, open, wide, inPlace }: { gigId: string; bid: deals
 function BestBid({ gigId, bid, why, offline }: { gigId: string; bid: deals.ComparedBid; why: { title: string; line: string }; offline: boolean }) {
   const router = useRouter();
   const { person } = bid;
-  const price = bid.total_short.replace(/ total$/, '');
+  const price = bid.card?.price ?? bid.total_short.replace(/ total$/, '');
   return (
     <section aria-labelledby="best-bid" className="space-y-3 rounded-2xl border-2 border-primary-600 bg-app-surface p-4" data-testid="compare.best">
       <Link href={bidPath(gigId, bid.id)} className={`flex items-center gap-3 rounded-lg ${FOCUS}`} data-testid="compare.bestOpen">
@@ -132,9 +132,9 @@ function BestBid({ gigId, bid, why, offline }: { gigId: string; bid: deals.Compa
         <p id="best-bid" className="text-[34px] font-bold leading-10 tracking-tight text-app-text">{price}{price === bid.total_short ? null : <span className="text-[16px] font-semibold tracking-normal text-app-text-secondary"> total</span>}</p>
         <Badge badge={bid.badge} className="mt-1" />
       </div>
-      <p className="text-[15px] leading-6 text-app-text">{bid.time_line ? <>{bid.time_line}<br /></> : null}{bid.scope_state === 'complete' ? 'Everything you asked for' : bid.scope_line}</p>
+      <p className="text-[15px] leading-6 text-app-text">{bid.card?.when ?? bid.time_line ? <>{bid.card?.when ?? bid.time_line}<br /></> : null}{bid.card?.complete_line ?? (bid.scope_state === 'complete' ? 'Everything you asked for' : bid.scope_line)}</p>
       {bid.by_line ? <p className="text-[14px] leading-5 text-app-text-secondary"><By automatic>{bid.by_line}</By></p> : null}
-      <WhyThisOne testId="compare.why">{why.title}{/[.!?]$/.test(why.title) ? ' ' : '. '}{why.line}</WhyThisOne>
+      <WhyThisOne testId="compare.why"><p>{bid.card?.why ?? why.line}</p></WhyThisOne>
       <button type="button" disabled={!bid.review.enabled || offline} onClick={() => router.push(gigBidCheckoutUrl(gigId, bid.id, { amount_cents: bid.amount_cents, updated_at: bid.updated_at }))} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="compare.reviewPick">{bid.review.label}</button>
       {bid.review.enabled || !bid.review.why ? null : <p role="status" className="text-[15px] font-semibold leading-6 text-app-warning">{bid.review.why}</p>}
     </section>

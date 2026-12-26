@@ -7,7 +7,7 @@
 // ============================================================
 
 import type { RepeatTerms, Suggestion, Used } from './dealLearning';
-import type { Badge, Learned, Level, LevelChoice, Progress, SheetFill } from './deals';
+import type { Badge, Learned, Level, LevelChoice, Progress, ResultCard, SheetFill } from './deals';
 import { get, post, put } from '../client';
 import type { ListingOffer } from './listings';
 import type { HouseholdShare, HouseholdSheet } from './homeSearches';
@@ -259,6 +259,7 @@ export interface Buyer { id?: string; userId?: string; displayName?: string; han
 export interface Evidence { basis: string; count: number; days: number | null; median_cents: number | null; low_cents: number | null; high_cents: number | null; line: string }
 export interface InboxOffer extends OfferView {
   id: string;
+  card?: ResultCard | null;
   badge?: Badge | null;
   status: string;
   buyer: Buyer | null;
@@ -446,7 +447,8 @@ export interface SellerTerms {
 export interface Sum { amount_cents: number; fee_cents: number; you_receive_cents: number; line: string }
 /** While somebody types a price: what each leaves them, in the order they were asked for. */
 export async function whatYouReceive(cents: number[], least?: number | null): Promise<{ sums: (Sum | null)[]; least: { amount_cents: number; line: string } | null }> {
-  return get('/api/listings/you-receive', { cents: cents.join(','), ...(least ? { least } : {}) }, QUIET);
+  // In the body: a least price is private, and an address can be kept in a log.
+  return post('/api/listings/you-receive', { cents, ...(least ? { least } : {}) }, QUIET);
 }
 interface ItemPreview<T> extends SheetFill {
   /** With `deal_learning`: what came from a remembered preference, and one that is suggested. */
@@ -503,6 +505,7 @@ export async function previewSellDraft(listing: ListingDraft, terms: SellerTerms
 export interface Photo { url: string }
 export interface ItemMatch {
   listing_id: string;
+  card?: ResultCard | null;
   photos?: Photo[];
   /** The seller's own price for the thing alone. */
   asking?: { cents: number; text: string } | null;
@@ -525,6 +528,7 @@ export interface ItemMatch {
 }
 export interface Proposal {
   badge?: Badge | null;
+  card?: ResultCard | null;
   photos?: Photo[];
   /** "$45 below asking": only against this listing's own price, for the same way of handing over. Never against a limit. */
   below_asking?: { cents: number; line: string } | null;

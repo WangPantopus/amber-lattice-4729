@@ -48,8 +48,8 @@ export function PrivateMatchRow({ match, asking, onAsk }: { match: privateItems.
 export function PrivateProposalCard({ proposal }: { proposal: privateItems.PrivateProposal }) {
   const review = useReview(proposal.ref.id, proposal.offer);
   return (
-    <ResultCard kind="private" photo={proposal.photos?.[0]?.url} name={proposal.name} href={privatePath(proposal.ref.id)} title={proposal.title} badge={proposal.badge} difference={proposal.below_asking?.line} line={proposal.needs_line || proposal.needs_title} label={<PrivateLabel>{proposal.audience_line}</PrivateLabel>}
-      why={<><p>{[proposal.needs_title === 'Matches your requirements' ? null : `${proposal.needs_title}.`, proposal.why].filter(Boolean).join(' ') || 'It fits, and it comes first by what matters most to you.'}</p><Lines rows={proposal.rows} testId="deal.proposal.rows" /><p className="text-app-text-secondary" data-testid="deal.proposal.note">{proposal.note}</p></>}>
+    <ResultCard kind="private" card={proposal.card} name={proposal.name} href={privatePath(proposal.ref.id)} title={proposal.title} badge={proposal.badge} label={<PrivateLabel>{proposal.audience_line}</PrivateLabel>}
+      more={<>{proposal.card ? null : <p>{proposal.why}</p>}<Lines rows={proposal.rows} testId="deal.proposal.rows" /><p className="text-app-text-secondary" data-testid="deal.proposal.note">{proposal.note}</p></>}>
       <button type="button" onClick={review} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="deal.proposal.go">{proposal.button}</button>
     </ResultCard>
   );

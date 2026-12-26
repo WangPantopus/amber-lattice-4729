@@ -37,6 +37,7 @@ import { useCoversFab } from '@/components/fabCover';
 import { useHeld } from '@/components/deals/useHeld';
 import { codeOf, isRefusal } from '@/components/deals/words';
 import { useMe } from '@/lib/me';
+import YouReceive from '@/components/deals/items/YouReceive';
 import { useDealItems, useDealPrivate, useItemDeals } from '@/lib/takenCareOf';
 import { useRouter } from 'next/navigation';
 import type { SnapSellListingBootstrap } from './snapSellTypes';
@@ -603,6 +604,7 @@ export default function CreateListingModal({
                       className="w-full pl-7 pr-3 py-2.5 rounded-lg border border-app-border text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
                     />
                   </div>
+                  {!hidden && offersItem && !isFree ? <YouReceive cents={centsOf(price)} className="mt-1.5" /> : null}
                   {hidden && sums.read?.sums?.price && price ? <p role="status" className={`mt-1.5 text-sm font-semibold text-app-text ${sums.settled ? '' : 'opacity-50'}`} data-testid="listing.sum">{sums.read.sums.price}</p> : null}
                   {priceSuggestion && (
                     <p className="text-xs text-app-text-muted mt-1">
