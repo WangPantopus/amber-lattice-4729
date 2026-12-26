@@ -200,18 +200,21 @@ struct GigInstructionsNote: View {
                 identifier: "gigCompose.success.instructions"
             )
         case let .failed(why):
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                DealCard(
-                    title: "Your task is posted. I couldn\u{2019}t save your instructions.",
-                    line: why,
-                    tone: .warning,
-                    identifier: "gigCompose.success.instructions"
-                )
-                DecisionButton(act: Decision.Act(id: "tryAgain", title: DealWords.tryAgain, style: .outlined)) {
-                    Task { await viewModel.startInstructions() }
-                }
-                .accessibilityIdentifier("gigCompose.success.instructions.tryAgain")
+            notOn(title: "Your task is posted. I couldn\u{2019}t save your instructions.", why: why, act: DealWords.tryAgain, id: "tryAgain") {
+                Task { await viewModel.startInstructions() }
             }
+        case let .unread(why):
+            notOn(title: "Your task is posted. Your instructions aren\u{2019}t on yet.", why: why, act: "See the instructions", id: "read") {
+                viewModel.readInstructionsOnTask()
+            }
+        }
+    }
+
+    private func notOn(title: String, why: String?, act: String, id: String, run: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            DealCard(title: title, line: why, tone: .warning, identifier: "gigCompose.success.instructions")
+            DecisionButton(act: Decision.Act(id: id, title: act, style: .outlined), action: run)
+                .accessibilityIdentifier("gigCompose.success.instructions.\(id)")
         }
     }
 }

@@ -111,20 +111,21 @@ enum UnfinishedInstructions {
         let owner: String
         let savedAt: Date
         let terms: PosterTerms
+        let read: DealReadPermission?
     }
 
     private static let file = PhoneOnlyFile(name: "unfinished")
     /// By the form they belong to; read once.
     private static var all: [String: Kept] = file.read().flatMap { try? JSONDecoder().decode([String: Kept].self, from: $0) } ?? [:]
 
-    static func terms(for form: String) -> PosterTerms? {
-        guard let kept = all[form], kept.owner == ScreenStore.accountKey, !SavedDrafts.isOver(kept.savedAt) else { return nil }
-        return kept.terms
+    static func fill(_ form: inout GigComposeFormState, for key: String) {
+        guard let kept = all[key], kept.owner == ScreenStore.accountKey, !SavedDrafts.isOver(kept.savedAt) else { return }
+        (form.instructions, form.instructionsRead) = (kept.terms, kept.read)
     }
 
-    static func keep(_ terms: PosterTerms?, for form: String) {
-        guard all[form]?.terms != terms else { return }
-        all[form] = terms.map { Kept(owner: ScreenStore.accountKey, savedAt: Date(), terms: $0) }
+    static func keep(_ terms: PosterTerms?, read: DealReadPermission? = nil, for form: String) {
+        guard all[form]?.terms != terms || all[form]?.read != read else { return }
+        all[form] = terms.map { Kept(owner: ScreenStore.accountKey, savedAt: Date(), terms: $0, read: read) }
         save()
     }
 

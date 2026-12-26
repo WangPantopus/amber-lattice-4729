@@ -136,12 +136,24 @@ final class FindWorkModel: Identifiable {
     }
 
     var isTouched: Bool {
-        opened != nil && chosen != opened
+        guard let opened else { return false }
+        return shown(opened) != chosen
     }
 
     /// The terms as they are sent.
     var chosen: HelperTerms {
+        shown(terms)
+    }
+
+    /// Only what stands on the sheet: a row that isn't there can't be wrong. Without the levels on the page, what was read goes back
+    /// as it came. What they do and bring always goes along: the third level needs it too.
+    private func shown(_ terms: HelperTerms) -> HelperTerms {
         var chosen = terms
+        if Self.level(of: terms) == .assist {
+            let came = levels.count > 1 ? nil : opened.flatMap { Self.level(of: $0) == .assist ? $0 : nil }
+            chosen.targetCentsPerHour = came?.targetCentsPerHour
+            chosen.lastCentsPerHour = came?.lastCentsPerHour
+        }
         if !usesEstimates {
             chosen.tripMinutes = 0
             chosen.centsPerMile = 0

@@ -10,9 +10,39 @@
 import Observation
 import SwiftUI
 
+/// A buyer's or a seller's terms, for what their sheet shows of them.
+protocol ItemGoalTerms: Codable, Sendable, Hashable {
+    /// Without the offers that have no row under the level that is chosen; `came`: those it opened with stay as they were.
+    func shown(came: Self?) -> Self
+}
+
+extension BuyerTerms: ItemGoalTerms {
+    func shown(came: BuyerTerms?) -> BuyerTerms {
+        guard level == DealLevel.assist.rawValue else { return self }
+        let came = came?.level == level ? came : nil
+        var terms = self
+        (terms.targetCents, terms.lastCents, terms.sameDayCents) = (came?.targetCents, came?.lastCents, came?.sameDayCents)
+        return terms
+    }
+}
+
+extension SellerTerms: ItemGoalTerms {
+    func shown(came: SellerTerms?) -> SellerTerms {
+        var terms = self
+        if level == DealLevel.assist.rawValue {
+            let came = came?.level == level ? came : nil
+            (terms.targetCents, terms.lastCents) = (came?.targetCents, came?.lastCents)
+        } else if level == DealLevel.handle.rawValue, targetCents == nil {
+            // "Handle everything" has the last offer beside a first one only.
+            terms.lastCents = nil
+        }
+        return terms
+    }
+}
+
 @Observable
 @MainActor
-final class ItemGoalReader<Terms: Codable & Sendable & Hashable> {
+final class ItemGoalReader<Terms: ItemGoalTerms> {
     typealias Seen = DealPreviewResponse<Terms>
     typealias Subject = DealPreviewBody<Terms>.Subject
 
@@ -29,6 +59,8 @@ final class ItemGoalReader<Terms: Codable & Sendable & Hashable> {
     /// The one being changed, as it was read.
     var rule: (id: String, revision: Int)?
     var subject: Subject?
+    /// What the sheet opened with.
+    @ObservationIgnored var came: Terms?
     /// What a request in words filled in, for the first reading.
     @ObservationIgnored var said: [String]?
     /// "Our home's" or "Just mine", once it was tapped: the server reads it back like any other change.
@@ -54,7 +86,13 @@ final class ItemGoalReader<Terms: Codable & Sendable & Hashable> {
     }
 
     func isRead(_ terms: Terms) -> Bool {
-        readTerms == terms
+        readTerms == shown(terms)
+    }
+
+    /// As they are sent: only what stands on the sheet, since a row that isn't there can't be wrong. Without the levels on the page,
+    /// what was read goes back as it came.
+    func shown(_ terms: Terms) -> Terms {
+        terms.shown(came: (seen?.levels ?? []).filter(\.offered).count > 1 ? nil : came)
     }
 
     func problem(_ field: String) -> String? {
@@ -93,14 +131,22 @@ final class ItemGoalReader<Terms: Codable & Sendable & Hashable> {
 
     /// A moment after the last change.
     func readBack(_ terms: Terms) async {
-        guard readTerms != terms, !isSaving else { return }
+        guard !isRead(terms), !isSaving else { return }
         if seen != nil { try? await Task.sleep(for: .milliseconds(700)) }
         guard !Task.isCancelled else { return }
         do {
-            let fresh = try await preview(terms)
+            var asked = shown(terms)
+            var fresh = try await preview(asked)
             guard !Task.isCancelled else { return }
             seen = fresh
-            readTerms = terms
+            // Other levels came with it, so other rows stand on the sheet.
+            if asked != shown(terms) {
+                asked = shown(terms)
+                fresh = try await preview(asked)
+                guard !Task.isCancelled else { return }
+                seen = fresh
+            }
+            readTerms = asked
         } catch {
             guard !Task.isCancelled else { return }
             forget()

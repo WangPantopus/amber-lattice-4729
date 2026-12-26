@@ -10,12 +10,16 @@ import Foundation
 
 extension FindWorkModel {
     var level: DealLevel {
-        get { terms.level.flatMap(DealLevel.init(rawValue:)) ?? .assist }
+        get { Self.level(of: terms) }
         set {
             terms.level = newValue.rawValue
             problems = [:]
             (readTerms, cardId) = (nil, nil)
         }
+    }
+
+    static func level(of terms: HelperTerms) -> DealLevel {
+        terms.level.flatMap(DealLevel.init(rawValue:)) ?? .assist
     }
 
     /// "Yard work", once something was chosen.

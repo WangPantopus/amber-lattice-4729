@@ -29,10 +29,21 @@ struct DealPermission: Equatable {
         adjustLine = seen.adjustLine
     }
 
+    var read: DealReadPermission {
+        DealReadPermission(allowed: allowed, never: never, othersSee: othersSee)
+    }
+
     /// Nothing else would be allowed than what was read.
     func isSame(as other: DealPermission) -> Bool {
-        (allowed, never, othersSee) == (other.allowed, other.never, other.othersSee)
+        read == other.read
     }
+}
+
+/// The three lists somebody said yes to, word for word. Kept with a draft's private instructions, on this phone alone.
+public struct DealReadPermission: Codable, Sendable, Hashable {
+    let allowed: [String]
+    let never: [String]
+    let othersSee: String?
 }
 
 /// One of the ways to be helped, as the sheet shows it.

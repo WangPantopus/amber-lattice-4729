@@ -83,7 +83,10 @@ final class SellModel: Identifiable {
     private let kept: SellerTerms?
     /// "Good condition", where the form was filled from photos.
     let photos: String?
-    @ObservationIgnored private var opened: SellerTerms?
+    @ObservationIgnored private var opened: SellerTerms? {
+        didSet { reader.came = opened }
+    }
+
     @ObservationIgnored private let api: APIClient
 
     nonisolated var id: ObjectIdentifier {
@@ -130,7 +133,8 @@ final class SellModel: Identifiable {
     }
 
     var isTouched: Bool {
-        opened != nil && terms != opened
+        guard let opened else { return false }
+        return reader.shown(opened) != reader.shown(terms)
     }
 
     /// One of the three. The third negotiates besides only from a first offer the seller sets.
@@ -306,7 +310,7 @@ final class SellModel: Identifiable {
     /// On the form: kept until the listing is posted.
     func chosen() -> Selling? {
         guard isRight(), let seen = reader.seen else { return nil }
-        return Selling(terms: terms, shown: DealPermission(seen), summary: seen.summary)
+        return Selling(terms: reader.shown(terms), shown: DealPermission(seen), summary: seen.summary)
     }
 
     // MARK: With the listing

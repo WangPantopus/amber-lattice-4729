@@ -110,7 +110,10 @@ final class FindItemModel: Identifiable {
     let start: FindItemStart
     /// It opened with what a request in words was understood as.
     @ObservationIgnored private var isAsked = false
-    @ObservationIgnored private var opened: BuyerTerms?
+    @ObservationIgnored private var opened: BuyerTerms? {
+        didSet { reader.came = opened }
+    }
+
     @ObservationIgnored private var listKey: String?
     @ObservationIgnored private let api: APIClient
 
@@ -152,7 +155,8 @@ final class FindItemModel: Identifiable {
     }
 
     var isTouched: Bool {
-        opened != nil && terms != opened
+        guard let opened else { return false }
+        return reader.shown(opened) != reader.shown(terms)
     }
 
     var level: DealLevel {

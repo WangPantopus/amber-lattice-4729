@@ -252,7 +252,8 @@ extension LetPantopusModel {
             guard isReadBack else { return false }
             stop(at: found)
             guard let card = cardId else { return false }
-            let _: DealRuleResponse = try await api.request(DealEndpoints.confirm(cardId: card))
+            let saved: DealRuleResponse = try await api.request(DealEndpoints.confirm(cardId: card))
+            ruleId = saved.rule.id
             return true
         } catch {
             let code = DealWords.code(of: error)
