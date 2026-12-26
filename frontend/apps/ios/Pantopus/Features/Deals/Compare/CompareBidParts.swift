@@ -32,7 +32,7 @@ struct LetPantopusCard: View {
     private var level: String {
         switch DealLevel(rawValue: page.liveDeal?.chosenLevel ?? page.liveDeal?.level ?? "") {
         case .handle: "Handle everything. \(DealLevelChoice.reserve.line)"
-        case .negotiate: "Negotiate for me."
+        case .negotiate: "Negotiate for me. \(DealLevelChoice.negotiate.line)"
         default: "Assist me. \(DealWords.assist(isOffers: isOffers))"
         }
     }
@@ -78,6 +78,11 @@ struct CompareBidPicked: View {
     let onOpen: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    /// When, and whether everything asked for is part of it.
+    private var lines: [String] {
+        [bid.card?.when ?? bid.timeLine, bid.card?.completeLine ?? scope, bid.counterLine].compactMap(\.self)
+    }
+
     /// "10–11 AM · Brings a rake and bags": the hour stands over it with its day already.
     private var scope: String? {
         guard let line = bid.scopeLine, let clock = bid.timeLine?.components(separatedBy: " · ").last,
@@ -87,6 +92,8 @@ struct CompareBidPicked: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
+            // The portrait comes first, at the largest text over the name.
+            if typeSize.isAccessibilitySize { BidderFace(person: bid.person, size: 72) }
             Button(action: onOpen) {
                 HStack(alignment: .center, spacing: Spacing.s3) {
                     if !typeSize.isAccessibilitySize { BidderFace(person: bid.person, size: 56) }
@@ -123,9 +130,9 @@ struct CompareBidPicked: View {
             .accessibilityIdentifier("compareBids.bid.\(bid.id)")
             DealPrice(text: bid.totalLine)
             DealBadgeLabel(badge: bid.badge)
-            ForEach([bid.timeLine, scope, bid.counterLine].compactMap(\.self), id: \.self) { line in
+            ForEach(lines, id: \.self) { line in
                 Text(line.dotsStay)
-                    .scaledFont(16)
+                    .scaledFont(16, weight: line == bid.card?.when ? .semibold : .regular)
                     .foregroundStyle(Theme.Color.appText)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -145,21 +152,40 @@ struct CompareBidPicked: View {
     }
 }
 
+extension GigCompareBid {
+    /// "Alex · $85".
+    var inTwo: String {
+        let first = person.name.split(separator: " ").first.map(String.init) ?? person.name
+        return "\(first) · \(card?.price ?? DealMoney.text(cents: amountCents))"
+    }
+
+    /// "Everything you asked for", in place of the whole list, where it is. Else what is and isn't part of it.
+    var inShort: String? {
+        guard isComplete, let line = card?.completeLine else { return scopeLine }
+        guard let clock = timeLine?.components(separatedBy: " · ").last, scopeLine?.hasPrefix("\(clock) · ") == true else { return line }
+        return "\(clock) · \(line)"
+    }
+}
+
 /// One bid in the list: who, how much, when, and what is and isn't part of it.
 struct CompareBidCard: View {
     let bid: GigCompareBid
     let isBeside: Bool
     let isOpen: Bool
     let isPicked: Bool
+    /// The one Pantopus would pick stands large over it: this is a row that opens.
+    let isUnderBest: Bool
     /// While one is being paid for, all the others wait for the same reason: only their own pages say it.
     let tellsWhy: Bool
+    /// Somebody else is reserved.
+    let isWaiting: Bool
     let onOpen: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button(action: onOpen) {
             Group {
-                if isBeside { narrow } else { wide }
+                if isBeside { narrow } else if isUnderBest { row } else { wide }
             }
             .contentShape(Rectangle())
             .pointerCardHover(cornerRadius: Radii.xl)
@@ -198,7 +224,7 @@ struct CompareBidCard: View {
             .multilineTextAlignment(.leading)
             DealCard(
                 title: bid.totalLine,
-                line: [bid.scopeLine, bid.counterLine, why].compactMap(\.self).joined(separator: "\n").dotsStay,
+                line: [bid.inShort, bid.counterLine, why].compactMap(\.self).joined(separator: "\n").dotsStay,
                 badge: bid.badge,
                 isChosen: isPicked,
                 isComplete: bid.isComplete,
@@ -206,6 +232,34 @@ struct CompareBidCard: View {
             )
         }
         .padding(.top, Spacing.s1)
+    }
+
+    /// 80B, under the one that stands large: the price first, then whose it is.
+    private var row: some View {
+        HStack(alignment: .top, spacing: Spacing.s3) {
+            if !typeSize.isAccessibilitySize { BidderFace(person: bid.person, size: 46) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(bid.totalShort ?? bid.totalLine)
+                    .scaledFont(18, weight: .bold)
+                    .foregroundStyle(Theme.Color.appText)
+                Text([bid.person.name, bid.person.ratingShort ?? bid.person.ratingLine]
+                    .compactMap(\.self).joined(separator: " · ").dotsStay)
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.Color.appTextStrong)
+                WrittenByPantopus(line: bid.byLine)
+                badges
+                Text([bid.inShort, bid.counterLine, why].compactMap(\.self).joined(separator: "\n").dotsStay)
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                DealBadgeLabel(badge: bid.badge).padding(.top, 2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Icon(.chevronRight, size: 16, strokeWidth: 2.25, color: Theme.Color.appTextMuted)
+                .frame(maxHeight: .infinity)
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .dealBox()
     }
 
     /// Page 30: everything in one box.
@@ -245,14 +299,19 @@ struct CompareBidCard: View {
                     .scaledFont(14, weight: .semibold)
                     .foregroundStyle(Theme.Color.primaryInkStrong)
             }
-            // That the task changed is in the short line already.
-            if let why, bid.status != "pending" {
+            // That the task changed is in the short line already; that another one is reserved is nowhere else.
+            if let why, bid.status != "pending" || isWaiting {
                 Text(why).scaledFont(14).foregroundStyle(Theme.Color.warning)
             }
         }
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
         .dealBox(isChosen: isOpen)
+        .overlay {
+            if isPicked, !isOpen {
+                RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).strokeBorder(Theme.Color.primary600, lineWidth: 2)
+            }
+        }
     }
 
     @ViewBuilder private var badges: some View {

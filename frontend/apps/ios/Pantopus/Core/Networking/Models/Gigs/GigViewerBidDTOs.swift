@@ -19,9 +19,12 @@ public struct GigMyBidResponse: Decodable, Sendable {
     public let priceSuggested: Bool?
     /// Their poster has two hours to pay; nothing is booked.
     public var reservation: GigReservedForYou?
+    /// For a day after it ended, while their offer still waits.
+    public var endedReservation: GigEndedReservation?
 
     enum CodingKeys: String, CodingKey {
         case bid, reservation
+        case endedReservation = "ended_reservation"
         case priceSuggested = "price_suggested"
     }
 
@@ -29,6 +32,12 @@ public struct GigMyBidResponse: Decodable, Sendable {
         self.bid = bid
         self.priceSuggested = priceSuggested
     }
+}
+
+/// "You're free again" for the helper, "Your time for Alex ran out" for the poster: for whoever missed the notice.
+public struct GigEndedReservation: Decodable, Sendable, Hashable {
+    public let title: String
+    public let line: String?
 }
 
 /// Statuses in which the viewer's bid is still live on the gig. Anything

@@ -188,7 +188,7 @@ struct PrivateTermsFields: View {
                 DealAmountRow(label: "Minimum after fees", placeholder: "None", text: least, identifier: "privateTerms.least")
                 if item.draft.least != nil {
                     PrivateSum(
-                        words: viewModel.privately.sums?.least,
+                        words: viewModel.privately.sums?.least?.line,
                         isSettled: viewModel.privately.areSumsSettled,
                         identifier: "privateTerms.sum"
                     )
@@ -323,7 +323,7 @@ struct ListingPriceSum: View {
     var body: some View {
         if viewModel.isPrivate, viewModel.sumsBody != nil {
             PrivateSum(
-                words: viewModel.privately.sums?.price, isSettled: viewModel.privately.areSumsSettled, identifier: "listingCompose.sum"
+                words: viewModel.privately.sums?.ask?.line, isSettled: viewModel.privately.areSumsSettled, identifier: "listingCompose.sum"
             )
         } else if !viewModel.isPrivate, isSold {
             YouReceive(cents: DealMoney.cents(typed: viewModel.form.priceAmount), identifier: "listingCompose.sum")
