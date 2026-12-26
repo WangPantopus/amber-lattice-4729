@@ -178,7 +178,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
            coalesce(h.tenure_mode::text, 'unknown') IN ('rental', 'managed_property') AS rented_out
       FROM public."HomeOccupancy" o JOIN public."Home" h ON h.id = o.home_id
      WHERE o.home_id IN (SELECT m.home_id FROM public."HomeOccupancy" m WHERE m.user_id = p_user AND m.is_active)
-       AND o.is_active AND o.end_at IS NULL
+       AND o.is_active AND o.end_at IS NULL AND (o.access_end_at IS NULL OR o.access_end_at > now())
        AND o.verification_status IN ('verified', 'provisional', 'provisional_bootstrap')
        AND o.verification_source <> 'probation'
        AND coalesce(o.role_base, public.home_invite_role(o.role)) IS DISTINCT FROM 'guest'

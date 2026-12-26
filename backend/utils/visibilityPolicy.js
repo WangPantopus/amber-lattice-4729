@@ -94,6 +94,9 @@ async function isBlocked(userA, userB) {
   return status === 'blocked';
 }
 
+/** Access that ends on a day (HomeOccupancy.access_end_at) counts until then, as in homeAccessPolicy.currentOccupancy. */
+const notEndedYet = () => `access_end_at.is.null,access_end_at.gt.${new Date().toISOString()}`;
+
 /**
  * Check if user is an active home member. Somebody whose request to join is waiting or was turned down isn't one, though
  * their row stays active (homeMailAccess, MAIL_TRUSTED_VERIFICATION_STATUSES).
@@ -112,7 +115,7 @@ async function isHomeMember(userId, homeId) {
       .eq('is_active', true)
       .in('verification_status', HOUSEHOLD_STATUSES)
       .neq('verification_source', 'probation')
-      .is('end_at', null)
+      .is('end_at', null).or(notEndedYet())
       .single();
     return !!data;
   } catch {
@@ -169,7 +172,7 @@ async function shareHome(userA, userB) {
       .eq('is_active', true)
       .in('verification_status', HOUSEHOLD_STATUSES)
       .neq('verification_source', 'probation')
-      .is('end_at', null);
+      .is('end_at', null).or(notEndedYet());
 
     return (await homesLivedInTogether(places || [], userA, userB)).length > 0;
   } catch {
