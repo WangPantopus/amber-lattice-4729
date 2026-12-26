@@ -26,8 +26,6 @@ data class MailAddressBook(
     val ownAddress: String? get() = homes.firstOrNull { it.mailAccess == "open" }?.addressLine?.takeIf { it.isNotBlank() }
 
     fun homeAddress(homeId: String?): String? = homes.firstOrNull { it.homeId == homeId }?.addressLine?.takeIf { it.isNotBlank() }
-
-    fun homeName(homeId: String): String = homes.firstOrNull { it.homeId == homeId }?.name?.takeIf { it.isNotBlank() } ?: "Current resident"
 }
 
 /** A row drawn once: its piece and the day it came, so a growing list is grouped again without reading it again. */
@@ -103,11 +101,7 @@ object MailPieceMapper {
             kind = kind,
             from = from,
             fromLine = row.senderAddress?.takeIf { it.isNotBlank() },
-            to =
-                row.recipientName?.takeIf { it.isNotBlank() }
-                    // Mail to the Home is everybody's there: it says the Home, not whoever is looking.
-                    ?: row.recipientHomeId?.takeIf { row.recipientUserId == null }?.let { book.homeName(it) }
-                    ?: book.personName?.takeIf { it.isNotBlank() },
+            to = row.recipientName?.takeIf { it.isNotBlank() } ?: book.personName?.takeIf { it.isNotBlank() },
             toLine = if (row.recipientHomeId != null) book.homeAddress(row.recipientHomeId) else book.ownAddress,
             sender = sender,
             opened = opened,
