@@ -13,8 +13,8 @@ import { toast } from '@/components/ui/toast-store';
 import { MEMORY_PATH, useLearning } from '@/lib/takenCareOf';
 import { useDealPage } from '../guard';
 import { Caption, InfoCard, Note } from '../parts';
-import { NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from '../words';
-import { LEARNING_KEY, NOTHING_CHANGED, useLearningChanged } from './learning';
+import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from '../words';
+import { LEARNING_KEY, NOTHING_CHANGED, backTo, useLearningChanged } from './learning';
 import { LEARNING_PATH, preferencePath } from './paths';
 import SuggestionCard from './SuggestionCard';
 import TouchedList from './TouchedList';
@@ -47,24 +47,31 @@ export default function LearningPage() {
   const refused = codeOf(read.error) === 'LEARNING_OFF';
   useEffect(() => { if (refused) void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_learning'] }); }, [refused, client]);
   const page = read.data;
-  const save = async (what: string, send: () => Promise<dealLearning.LearningPage>) => {
-    if (busy) return;
+  /** `went`: whether the page as it is now says that it did, when only its answer got lost. True when it is saved. */
+  const save = async (what: string, send: () => Promise<dealLearning.LearningPage>, went: (now: dealLearning.LearningPage) => boolean): Promise<boolean> => {
+    if (busy) return false;
+    const at = document.activeElement as HTMLElement | null;
     setBusy(what); setProblem(null);
     try {
       const next = await send();
       client.setQueryData(LEARNING_KEY, next);
       setAfter(next.held?.length || next.touched?.length ? { held: next.held, touched: next.touched } : null);
       await changed();
+      return true;
     } catch (error) {
-      setProblem(isRefusal(error) ? reasonOf(error) : NOTHING_CHANGED);
-      void read.refetch();
+      const now = (await read.refetch()).data;
+      if (!isRefusal(error) && now && went(now)) { await changed(); return true; }
+      setProblem(isRefusal(error) ? reasonOf(error) : now ? NOTHING_CHANGED : NOT_CONFIRMED);
+      return false;
     } finally {
       setBusy(null);
+      // A button that waited lost the keyboard: it goes back there.
+      backTo(at);
     }
   };
   const turn = async (source: dealLearning.LearningSource, on: boolean) => {
     if (!on && !(await askFirst({ title: 'Stop using this?', description: 'What came from it isn’t used any more. You can keep or forget each one.', confirmLabel: 'Turn it off', cancelLabel: 'Leave it on' }))) return;
-    await save(source.id, () => dealLearning.setSource(source.id, on));
+    await save(source.id, () => dealLearning.setSource(source.id, on), (now) => now.sources.find((one) => one.id === source.id)?.on === on);
   };
   return (
     <PageFrame title={page?.title ?? 'What I can learn from'} back={MEMORY_PATH} testId="learning.screen">
@@ -85,7 +92,7 @@ export default function LearningPage() {
           {page.preferences.length ? <section aria-label="Remembered" className="space-y-2.5" data-testid="learning.preferences"><Caption>Remembered</Caption><RowList>{page.preferences.map((one) => <Row key={one.memory_id} title={one.title} line={one.state_line} href={preferencePath(one.memory_id)} />)}</RowList></section> : null}
           {page.declined.length ? (
             <section aria-label="You said No thanks" className="space-y-2.5" data-testid="learning.declined"><Caption>You said No thanks</Caption>
-              <RowList>{page.declined.map((one) => <Row key={one.id} title={one.title} trailing={<button type="button" onClick={() => { void save(one.id, () => dealLearning.askAgainAbout(one.id)).then(() => toast.info('I may ask about it again.')); }} disabled={busy !== null || offline} className={TEXT_BUTTON} data-testid="learning.askAgain">{one.label}<span className="sr-only">: {one.title}</span></button>} />)}</RowList>
+              <RowList>{page.declined.map((one) => <Row key={one.id} title={one.title} trailing={<button type="button" onClick={() => { void save(one.id, () => dealLearning.askAgainAbout(one.id), (now) => !now.declined.some((other) => other.id === one.id)).then((went) => { if (went) toast.info('I may ask about it again.'); }); }} disabled={busy !== null || offline} className={TEXT_BUTTON} data-testid="learning.askAgain">{one.label}<span className="sr-only">: {one.title}</span></button>} />)}</RowList>
             </section>
           ) : null}
         </div>

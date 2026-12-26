@@ -24,6 +24,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { ListArchetype } from '@/components/archetypes';
 import { ProBadge } from '@/components/ProBadge';
 import type { GigBidWithUser } from '@pantopus/types';
+import Badge from '@/components/deals/Badge';
 
 type FilterStatus = 'all' | 'pending' | 'accepted' | 'rejected' | 'countered' | 'withdrawn' | 'expired';
 
@@ -450,7 +451,7 @@ function BidCard({
   const gigTitle = gig.title || bid.gig_title || 'Untitled Gig';
   const gigStatus = gig.status || '';
   // What a counter also asks for, and whether the task changed since (`gig_scope`): missing on a bid without a list.
-  const scoped = bid as unknown as Pick<api.deals.ScopedBid, 'counter_include' | 'scope_outdated'>;
+  const scoped = bid as unknown as Pick<api.deals.ScopedBid, 'counter_include' | 'scope_outdated' | 'badge'>;
 
   return (
     <div className="bg-app-surface rounded-xl border border-app-border p-6 hover:shadow-md transition shadow-sm">
@@ -459,10 +460,10 @@ function BidCard({
         <div className="flex-1">
           <div className="flex items-center gap-3 mb-1">
             <h3 className="text-lg font-semibold text-app-text">{gigTitle}</h3>
-            <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold flex items-center gap-1 ${statusClasses(BID_STATUS, bid.status)}`}>
+            {scoped.badge ? <Badge badge={scoped.badge} /> : <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold flex items-center gap-1 ${statusClasses(BID_STATUS, bid.status)}`}>
               <StatusIcon status={bid.status} />
               <span>{(bid.status || 'pending').toUpperCase()}</span>
-            </span>
+            </span>}
           </div>
 
           {gig.description && (

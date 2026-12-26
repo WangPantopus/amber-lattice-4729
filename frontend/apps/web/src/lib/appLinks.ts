@@ -113,6 +113,11 @@ function pageFor(path: string, query: URLSearchParams): string | null {
   if (m) return talkPath(m[1], m[2]);
   m = path.match(one(`gigs/(${UUID})`));
   if (m) return `/app/gigs/${m[1]}`;
+  // What was completed in a week or a month.
+  if (path === 'taken-care-of/recap') {
+    const [period, of] = [query.get('period') === 'week' ? 'week' : 'month', query.get('of') ?? ''];
+    return dealAgentOn() || itemDealsOn() ? `/app/deals/recap?period=${period}${/^\d{4}-\d{2}-\d{2}$/.test(of) ? `&of=${of}` : ''}` : null;
+  }
   if (path === 'deals/new') {
     const again = learningOn() && query.get('repeat') === '1' ? '?repeat=1' : '';
     if (query.get('role') === 'buyer') return itemDealsOn() ? `${FIND_ITEM_PATH}${again}` : null;

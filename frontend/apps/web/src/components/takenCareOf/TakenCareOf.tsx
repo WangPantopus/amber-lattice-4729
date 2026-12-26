@@ -19,6 +19,7 @@ import WeekBehind from '@/components/deals/learn/WeekBehind';
 import { MEMORY_PATH, TABLES_PATH, TAKEN_CARE_OF_PATH, useAnyDeal, useDealAgent, useItemDeals, useLearning, usePlanMessages } from '@/lib/takenCareOf';
 import DealControls, { isDealControl, roleOf } from '@/components/deals/DealControls';
 import DealView from '@/components/deals/DealView';
+import { factsOf } from '@/components/deals/Trail';
 import PauseQuestion, { NOT_PAUSED } from '@/components/deals/PauseQuestion';
 import { FIND_ITEM_PATH, FIND_WORK_PATH } from '@/components/deals/paths';
 import { isTableMove, mayMove, moveTable } from '@/components/tableRequests/moves';
@@ -244,13 +245,16 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
 }) {
   const awayHref = webPathForAppLink(page.away_row?.link);
   const learning = useLearning().on ? page.learning ?? null : null;
+  /** What they answered on this visit stays, with its reasons and the way back, though the server asks about something else by now. */
+  const [answered, setAnswered] = useState<NonNullable<typeof learning>['again']>(null);
+  const again = answered ?? learning?.again ?? null;
   const [gigDeals, itemDeals, planOn] = [useDealAgent().on, useItemDeals().on, useLearning().on];
   // What can be started from here: work, an item, or both.
   const findWork = (
     <>
-      {gigDeals ? <Row look={LOOKS.help} title="Find work for me" line="Say which jobs fit. You choose which bids to send." href={FIND_WORK_PATH} testId="takenCareOf.findWork" /> : null}
+      {gigDeals ? <Row look={LOOKS.help} title="Find work with Pantopus" line="Say which jobs fit. You choose which to apply for." href={FIND_WORK_PATH} testId="takenCareOf.findWork" /> : null}
       {gigDeals && planOn ? <Row look={LOOKS.calendar} title="Plan my weekend" line="Say how much you want to earn. I suggest jobs that don’t overlap." href={PLAN_PATH} testId="takenCareOf.planWeekend" /> : null}
-      {itemDeals ? <Row look={kindLook('deal_buy')} title="Find it for me" line="Say what you’re looking for. You approve before anything is bought." href={FIND_ITEM_PATH} testId="takenCareOf.findItem" /> : null}
+      {itemDeals ? <Row look={kindLook('deal_buy')} title="Buy with Pantopus" line="Say what you’re looking for. You confirm before anything is bought." href={FIND_ITEM_PATH} testId="takenCareOf.findItem" /> : null}
     </>
   );
   const away = page.away_row && awayHref ? <Row look={LOOKS.home} title={page.away_row.title} line={page.away_row.line} href={awayHref} testId="takenCareOf.away" /> : null;
@@ -275,23 +279,23 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
           <ResumeButton controls={controls} />
         </div>
       ) : null}
-      {page.coming_up.length ? (
-        <Section title="Coming up" testId="takenCareOf.comingUp">
+      {[{ title: 'Working for you', testId: 'takenCareOf.working', rows: page.coming_up.filter((row) => row.progress) }, { title: 'Coming up', testId: 'takenCareOf.comingUp', rows: page.coming_up.filter((row) => !row.progress) }].map((part) => (part.rows.length ? (
+        <Section key={part.title} title={part.title} testId={part.testId}>
           <RowList>
-            {page.coming_up.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row) : rowLook(row)} title={row.title} line={row.home_line ? <>{row.line}<br /><span className="font-semibold text-primary-700">{row.home_line}</span></> : row.line} href={tablePage(row) ?? hrefOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
+            {part.rows.map((row) => <Row key={row.id} look={row.state === 'paused' ? restingLook(row) : rowLook(row)} title={row.progress?.headline ?? row.title} line={<>{row.progress?.facts.length ? <span data-testid="takenCareOf.progress">{factsOf(row.progress)}</span> : row.line}{row.often ? <span className="mt-0.5 flex items-center gap-1.5 text-[13px] font-semibold"><Repeat aria-hidden className="h-3.5 w-3.5 shrink-0" />{row.often}</span> : null}{row.home_line ? <><br /><span className="font-semibold text-primary-700">{row.home_line}</span></> : null}</>} href={tablePage(row) ?? hrefOf(row.id)} current={row.id === openId} testId={`takenCareOf.row.${row.kind}`}
               // The one thing to do about it now, such as reading the terms that are settled.
               under={row.deal_id && row.controls.some((control) => control.on_row && isDealControl(control.kind)) ? <DealControls controls={row.controls} dealId={row.deal_id} revision={row.revision ?? 1} about={row.title} role={roleOf(row.kind)} onRow busy={controls.busy !== null} /> : undefined}
-              tag={repeats[row.id] ?? row.often ? <><Repeat aria-hidden className="h-3.5 w-3.5" />{repeats[row.id] ?? row.often}</> : null} />)}
+              tag={repeats[row.id] ? <><Repeat aria-hidden className="h-3.5 w-3.5" />{repeats[row.id]}</> : null} />)}
           </RowList>
         </Section>
-      ) : null}
+      ) : null))}
       {learning?.suggestion ? <div className="mb-6"><SuggestionCard key={learning.suggestion.seen} suggestion={learning.suggestion} /></div> : null}
-      {page.done_today.length || page.has_earlier || page.done_problem || learning?.again || learning?.week ? (
+      {page.done_today.length || page.has_earlier || page.done_problem || again || learning?.week ? (
         <Section title="Done today" testId="takenCareOf.done"
           action={page.has_earlier && !page.deals ? <Link href={`${TAKEN_CARE_OF_PATH}/${EARLIER}`} className={TEXT_BUTTON} data-testid="takenCareOf.earlier">Earlier</Link> : null}>
           {page.done_problem ? <p role="status" className="px-1 text-[15px] text-app-text-secondary">{page.done_problem}</p>
             : page.done_today.length ? <Receipts items={page.done_today} onOpen={onReceipt} /> : <p className="px-1 text-[15px] text-app-text-secondary">Nothing yet today</p>}
-          {learning?.again ? <AgainCard key={`${learning.again.type}:${learning.again.id}`} again={learning.again} /> : null}
+          {again ? <AgainCard key={`${again.type}:${again.id}`} again={again} onAnswered={() => setAnswered(again)} /> : null}
           {learning?.week ? <WeekBehind week={learning.week} /> : null}
         </Section>
       ) : null}
@@ -309,7 +313,7 @@ export function TheList({ page, openId, controls, repeats = {}, hrefOf = pathOf,
           </RowList>
         </Section>
       ) : null}
-      <RowList>{page.deals ? findWork : null}<Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{alsoLast}{away}
+      <RowList>{page.deals ? findWork : null}<Row look={MEMORY_LOOK} title="What Pantopus remembers" href={MEMORY_PATH} testId="takenCareOf.memory" />{page.recap && webPathForAppLink(page.recap.link) ? <Row look={EARLIER_LOOK} title={page.recap.title} href={webPathForAppLink(page.recap.link)} testId="takenCareOf.recap" /> : null}{alsoLast}{away}
         {/* With the deal agent on it has its own row, by the design's name (06A). */}
         {page.deals && page.has_earlier ? <Row look={EARLIER_LOOK} title="View earlier activity" href={`${TAKEN_CARE_OF_PATH}/${EARLIER}`} testId="takenCareOf.earlier" /> : null}</RowList>
     </>
@@ -321,10 +325,10 @@ function Overview({ page }: { page: ai.TakenCareOf }) {
   const count = (kind: string) => page.coming_up.filter((row) => row.kind === kind).length;
   // "Negotiate for me" says so; the rest of a poster's only compare.
   const negotiating = page.coming_up.filter((row) => row.kind === 'deal_bids' && row.level === 'negotiate').length;
-  const items = count('deal_buy') + count('deal_sell');
+  const items = count('deal_buy') + count('deal_sell') + count('deal_repeat');
   const lines = [
     [count('deal_work'), 'search for work', 'searches for work'], [count('deal_bids') - negotiating, 'comparison', 'comparisons'], [negotiating, 'negotiation', 'negotiations'],
-    [count('deal_buy'), 'search for an item', 'searches for items'], [count('deal_sell'), 'thing for sale', 'things for sale'],
+    [count('deal_buy'), 'search for an item', 'searches for items'], [count('deal_sell'), 'thing for sale', 'things for sale'], [count('deal_repeat'), 'thing that repeats', 'things that repeat'],
     [page.coming_up.length - count('deal_work') - count('deal_bids') - items, 'other thing coming up', 'other things coming up'], [page.done_today.length, 'thing done today', 'things done today'], [page.off.length, 'thing off', 'things off'],
   ] as const;
   return (
