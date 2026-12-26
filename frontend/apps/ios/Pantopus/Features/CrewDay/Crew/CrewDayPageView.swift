@@ -184,13 +184,19 @@ struct CrewDayPageView: View {
         }
     }
 
+    /// Only a day that waits for enough homes says how many; a guaranteed one goes ahead even before it opens.
+    private func goesAhead(_ offer: CrewDayOfferDTO) -> String {
+        guard !offer.confirmed, let needed = offer.minHomes, needed > 0 else { return "Yes" }
+        return "With \(CrewDayCount.homes(needed)), by \(offer.decideByText ?? "")"
+    }
+
     private func facts(_ day: CrewDayDetailDTO) -> some View {
         CrewDayPanel(title: "This day") {
             CrewDayRows(rows: [
                 .init(label: "Spots", value: "\(day.card.committed) of \(day.capacity) filled"),
                 .init(
                     label: "Goes ahead",
-                    value: day.offer.confirmed ? "Yes" : "With \(day.offer.minHomes ?? 0) homes, by \(day.offer.decideByText ?? "")"
+                    value: goesAhead(day.offer)
                 ),
                 .init(label: "Booking closes", value: day.offer.bookingClosesText),
                 .init(label: "Found by", value: day.discoverable ? "Link and people nearby" : "Link only"),

@@ -184,9 +184,11 @@ struct CrewDayPills<Value: Hashable>: View {
     let isOn: (Value) -> Bool
     let pick: @MainActor (Value) -> Void
     @Environment(\.mainButtonKind) private var kind
+    /// Grows with the text, so a word never breaks inside its pill.
+    @ScaledMetric(relativeTo: .body) private var least: CGFloat = 104
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: Spacing.s2)], alignment: .leading, spacing: Spacing.s2) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: least), spacing: Spacing.s2)], alignment: .leading, spacing: Spacing.s2) {
             ForEach(choices, id: \.value) { choice in
                 let on = isOn(choice.value)
                 Button { pick(choice.value) } label: {

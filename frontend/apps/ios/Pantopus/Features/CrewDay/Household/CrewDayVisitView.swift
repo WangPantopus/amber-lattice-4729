@@ -28,7 +28,7 @@ struct CrewDayVisitView: View {
             if let visit = model.visit {
                 ScrollViewReader { proxy in
                     CrewDayColumns(onRefresh: model.load) { sections(visit, proxy: proxy) }
-                        .onChange(of: model.stepped) { withAnimation { proxy.scrollTo(Self.top, anchor: .top) } }
+                        .onChange(of: model.stepped) { withAnimation { proxy.scrollTo(Self.top, anchor: UnitPoint(x: 0.5, y: 0.05)) } }
                 }
             } else {
                 CrewDayPhaseNote(phase: model.phase, gone: "This visit isn't available") { await model.load() }
