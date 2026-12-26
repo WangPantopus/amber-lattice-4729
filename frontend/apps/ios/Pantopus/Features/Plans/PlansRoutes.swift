@@ -37,6 +37,8 @@ enum PlansRoute: Hashable {
     case chatAbout(InboxConversationDestination, firstLine: String)
     /// A plan's group chat (board A4).
     case planChat(PlanChatRoute)
+    /// "View insights" on something of your own (`opensInsights`).
+    case insights(InsightsPath)
 }
 
 /// What the change screen opens with, when a suggestion led there: a better time, or its list of places.
@@ -95,7 +97,7 @@ extension PlansRoute {
         case let .requests(id), let .whosComing(id), let .bringList(id), let .change(id, _), let .pickDate(id), let .check(id),
              let .checks(id): id
         case let .planChat(chat): chat.planId
-        case .plan, .profile, .post, .editPost, .chat, .chatAbout: nil
+        case .plan, .profile, .post, .editPost, .chat, .chatAbout, .insights: nil
         }
     }
 }

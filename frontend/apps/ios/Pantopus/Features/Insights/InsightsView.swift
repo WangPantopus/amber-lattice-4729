@@ -8,15 +8,6 @@
 
 import SwiftUI
 
-/// Which page: the path the server knows it by ("post/<id>", "money?period=month").
-struct InsightsPath: Identifiable, Hashable {
-    let path: String
-
-    var id: String {
-        path
-    }
-}
-
 /// What a screen does itself with a button of its insights, by the button's kind.
 typealias InsightDoers = [String: @MainActor (InsightActionDTO) -> Void]
 
@@ -47,10 +38,7 @@ struct InsightsView: View {
         .toolbar(.hidden, for: .navigationBar)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await model.load() }
-        .navigationDestination(item: $over) { next in
-            InsightsView(path: next.path, onBack: { over = nil }, own: own)
-                .readableColumn()
-        }
+        .opensInsights($over, own: own)
         .alert(
             "How many people came?",
             isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
@@ -308,26 +296,5 @@ private struct OwnInsightsSkeleton: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading")
-    }
-}
-
-extension View {
-    /// "View insights" opens over this screen, in its own stack. `own` does what this screen has a way to do itself; the
-    /// insights close first, so Back from there is this screen.
-    @MainActor
-    func opensInsights(_ path: Binding<InsightsPath?>, own: InsightDoers = [:]) -> some View {
-        navigationDestination(item: path) { asked in
-            InsightsView(
-                path: asked.path,
-                onBack: { path.wrappedValue = nil },
-                own: own.mapValues { act in
-                    { action in
-                        path.wrappedValue = nil
-                        act(action)
-                    }
-                }
-            )
-            .readableColumn()
-        }
     }
 }
