@@ -73,6 +73,7 @@ internal fun BusinessOrdersSheets(
         null -> Unit
         OrdersSheet.Pause -> PauseSheet(ui, viewModel)
         OrdersSheet.Stock -> StockSheet(ui, viewModel)
+        OrdersSheet.Orderable -> OrderableSheet(ui, viewModel)
         OrdersSheet.Settings ->
             ui.settings?.let { saved ->
                 OrderSettingsSheet(

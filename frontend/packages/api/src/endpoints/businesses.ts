@@ -931,6 +931,12 @@ export interface DiscoverySearchResult {
   founding_badge: boolean;
   address_verified: boolean;
   catalog_preview: CatalogPreviewItem[];
+  /** People can order from it: it takes orders and something on its page can be ordered. Absent from an older server, or when it couldn't be read: then nothing promises "Order". */
+  takes_orders?: boolean;
+  /** Its live booking page (`/book/:slug`), with something to book on it; null without one, absent from an older server. */
+  booking_slug?: string | null;
+  /** Its page has "Ask for a quote". Absent from an older server, or when it couldn't be read. */
+  can_ask_quote?: boolean;
   matched_items?: MatchedItem[];
 }
 

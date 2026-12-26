@@ -51,7 +51,26 @@ async function readRows(ids, viewerId = null, { oldestFirst = false, reviewers =
     p_reviewers: reviewers,
   });
   if (error) throw error;
-  return new Map(Object.entries(data || {}));
+  const byId = new Map(Object.entries(data || {}));
+  await onlyHouseholds(byId, viewerId);
+  return byId;
+}
+
+/**
+ * Living together, for this viewer, is the household's own rule (visibilityPolicy.shareHome): for the people in these
+ * rows (`shares_home`), and for the owners of the pieces they signed (`signed_ties[].viewer_side.household`). The rows
+ * only say whom to ask about; each person is asked about once, a read that fails means no, and nobody named reads
+ * nothing.
+ */
+async function onlyHouseholds(byId, viewerId) {
+  const people = [...byId].filter(([, rows]) => rows?.shares_home === true);
+  const sides = [...byId.values()].flatMap((rows) => rows?.signed_ties || []).filter((tie) => tie.viewer_side?.household === true);
+  const ids = [...new Set([...people.map(([id]) => id), ...sides.map((tie) => tie.owner_id)].map(String))];
+  if (!ids.length) return;
+  const { shareHome } = require('../../utils/visibilityPolicy');
+  const together = new Map(await Promise.all(ids.map(async (id) => [id, (await shareHome(viewerId, id)) === true])));
+  for (const [id, rows] of people) rows.shares_home = together.get(String(id));
+  for (const tie of sides) tie.viewer_side.household = together.get(String(tie.owner_id));
 }
 
 // Verified homes, as the page counts them (homePermissions.isVerified: the mail level or a standing fast check; or a

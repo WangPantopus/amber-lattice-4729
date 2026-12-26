@@ -60,7 +60,7 @@ ALTER TABLE public."AgentRule" ADD CONSTRAINT "AgentRule_kind_check"
 ALTER TABLE public."AgentRule" DROP CONSTRAINT IF EXISTS "AgentRule_paused_reason_check";
 ALTER TABLE public."AgentRule" ADD CONSTRAINT "AgentRule_paused_reason_check"
   CHECK (paused_reason IS NULL OR paused_reason IN ('nobody_came', 'cannot_post', 'ended', 'member_left',
-    'review', 'fulfilled', 'closed')) NOT VALID;
+    'missing_key', 'user_paused', 'mandate_paused', 'review', 'fulfilled', 'closed')) NOT VALID;
 -- A deal always ends, and always says for whom it works.
 ALTER TABLE public."AgentRule" ADD CONSTRAINT agent_rule_deal CHECK (
   kind <> 'deal' OR (ends_at IS NOT NULL AND coalesce(config->>'role', '') IN ('poster', 'helper', 'buyer', 'seller'))) NOT VALID;

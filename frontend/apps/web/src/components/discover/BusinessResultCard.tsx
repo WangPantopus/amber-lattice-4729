@@ -59,10 +59,11 @@ export default function BusinessResultCard({
 }) {
   const router = useRouter();
   // The action the card leads with (spec 2.1b): it opens the business's page, where ordering, booking and quotes live, at
-  // the menu when something the words found can be ordered. "View" when what the business takes isn't known.
+  // the menu for "Order", or its booking page for "Book". "View" when it takes none of them, or that isn't known.
   const action = leadAction(result, intent) ?? 'View';
-  const openAction = () => router.push(businessPagePath(result.username, 'search',
-    action === 'Order' && result.matched_items?.some((item) => item.is_orderable && item.in_stock) ? { order: '1' } : undefined));
+  const openAction = () => router.push(action === 'Book' && result.booking_slug
+    ? `/book/${encodeURIComponent(result.booking_slug)}`
+    : businessPagePath(result.username, 'search', action === 'Order' ? { order: '1' } : undefined));
 
   const rating = result.average_rating;
   const reviewCount = result.review_count;

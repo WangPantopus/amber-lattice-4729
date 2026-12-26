@@ -280,6 +280,9 @@ export default function OrderTracker({ id }: { id: string }) {
         {shop.pickup_instructions && !CLOSED.has(order.status) && (
           <p className="mb-4 rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text"><span className="font-semibold">Pickup:</span> {shop.pickup_instructions}</p>
         )}
+        {shop.pickup_instructions && !shop.location_address && !CLOSED.has(order.status) && !pending && (
+          <p className="-mt-2 mb-4 text-sm text-app-text-secondary">{shop.name} keeps its street private. {getAuthToken() !== null ? 'If you need it, send a message to ask.' : 'If you need it, its page says how to reach it.'}</p>
+        )}
         {/* A business that works from a home keeps its address to itself. */}
         {!shop.pickup_instructions && !shop.location_address && !CLOSED.has(order.status) && !pending && (
           <p className="mb-4 rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text">{shop.name} hasn’t said where to pick this up. {getAuthToken() !== null ? 'Send a message to ask.' : 'Its page says how to reach it.'}</p>

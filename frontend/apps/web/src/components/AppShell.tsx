@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { askToDiscard, POST_WORDS } from '@/lib/unsaved';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import * as api from '@pantopus/api';
@@ -334,7 +335,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const isMomentsPage = pathname === '/app/moments' || pathname.startsWith('/app/moments/');
   // Pulse, reinvented (phase 1): while its switch is on for the person, /app/feed is the one Pulse tab, a list over a
   // map that fills the window like the Moments map. The feed page reads the switch itself; this shares its answer.
-  const reinventedPulse = useReinventedOn(pathname === '/app/feed') && pathname === '/app/feed';
+  const reinventedKnown = useReinventedOn(pathname === '/app/feed');
+  const reinventedPulse = reinventedKnown && pathname === '/app/feed';
   // The business map (founder, December 9): while `business_map` is on for the person, /app/discover is a map that fills
   // the window as the new Pulse's does, with its own top line on a phone. With the switch off, today's Discover.
   const businessMapOn = useBusinessMapOn();
@@ -403,19 +405,29 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   // The new Pulse's "+" (Moment | Post): the composer opened as its Post side, with what the Studio was making (if
   // anything), and "Moment · 24h" beside its title to go (back) to the Studio. `opened` counts the openings, so each
   // one starts its own composer.
-  const [pulsePost, setPulsePost] = useState<{ draft: FeedComposerDraft | null; momentSwitch: boolean; making: Making | null; opened: number }>({
+  const [pulsePost, setPulsePost] = useState<{ draft: FeedComposerDraft | null; momentSwitch: boolean; short: boolean; making: Making | null; opened: number }>({
     draft: null,
     momentSwitch: false,
+    short: false,
     making: null,
     opened: 0,
   });
   // What the open composer holds now, for "Moment · 24h" to take to the Studio.
   const pulsePostDraft = useRef<FeedComposerDraft | null>(null);
+  // Words in the Post window that aren't sent: closing it asks first.
+  const postUnsent = useRef(false);
+  const closeFeedComposer = async () => {
+    if (postUnsent.current && !(await askToDiscard(POST_WORDS))) return;
+    appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false });
+  };
+  // With the new Pulse on, a Post opens short wherever it is begun (Today's "Post", the menu, search), as on Pulse itself.
+  const shortPosts = useRef(false);
+  useEffect(() => { shortPosts.current = reinventedKnown; }, [reinventedKnown]);
   useEffect(() => {
     const openComposer = (event: Event) => {
       const detail = (event as CustomEvent<FeedComposerOpenDetail | undefined>).detail;
       setQuotedPost(detail?.quotedPost ?? null);
-      setPulsePost((was) => ({ draft: detail?.draft ?? null, momentSwitch: detail?.momentSwitch === true, making: detail?.making ?? null, opened: was.opened + 1 }));
+      setPulsePost((was) => ({ draft: detail?.draft ?? null, momentSwitch: detail?.momentSwitch === true, short: detail?.momentSwitch === true || shortPosts.current, making: detail?.making ?? null, opened: was.opened + 1 }));
       pulsePostDraft.current = null;
       appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: true });
     };
@@ -646,7 +658,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             </button>
             {/* min-w-0 lets the wordmark give way before the buttons move; mr-auto, not flex-1, keeps its tap
              *  target to the logo and name, so a tap on the empty bar does not open Place. */}
-            <button onClick={() => router.push('/app/place')} className="mr-auto flex min-w-0 items-center gap-[8px]" aria-label="Pantopus, go to Place">
+            <button data-leaves onClick={() => router.push('/app/place')} className="mr-auto flex min-w-0 items-center gap-[8px]" aria-label="Pantopus, go to Place">
               <PantopusMark size={24} className="shrink-0" />
               {/* The whole word or none of it: without room for it (a phone's Today and Pulse, with Create or ask beside
                *  Messages) it wraps under the empty first item, where it is cut away. */}
@@ -675,7 +687,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
         {/* Search icon (mobile) */}
         {/* Order, book & shop: the list, with the business map one tap from it while it is on (lib/doorway.ts). */}
-        <button onClick={() => router.push(doorwayHref())} className="md:hidden shrink-0 p-[8px] hover-bg-app rounded-lg" aria-label="Search">
+        <button data-leaves onClick={() => router.push(doorwayHref())} className="md:hidden shrink-0 p-[8px] hover-bg-app rounded-lg" aria-label="Search">
           <Search className="w-[20px] h-[20px] text-app-muted" />
         </button>
 
@@ -699,11 +711,11 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
               <Plus className="h-[18px] w-[18px]" strokeWidth={2.5} aria-hidden />
             </button>
           )}
-          <button onClick={() => router.push('/app/chat')} className="p-2 max-lg:p-[8px] hover-bg-app rounded-lg relative" aria-label="Messages" data-testid="shell.messages">
+          <button data-leaves onClick={() => router.push('/app/chat')} className="p-2 max-lg:p-[8px] hover-bg-app rounded-lg relative" aria-label="Messages" data-testid="shell.messages">
             <MessagesGlyph unread={chatUnread > 0} className="w-[1.375rem] h-[1.375rem] max-lg:w-[22px] max-lg:h-[22px]" />
             {chatUnread > 0 && <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[11px] leading-[18px] text-center font-bold">{chatUnread > 99 ? '99+' : chatUnread}</span>}
           </button>
-          <button onClick={() => router.push('/app/profile')} className="w-8 h-8 max-lg:w-[32px] max-lg:h-[32px] rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-semibold hover:bg-primary-700 text-sm max-lg:text-[14px] shrink-0" aria-label="Profile">
+          <button data-leaves onClick={() => router.push('/app/profile')} className="w-8 h-8 max-lg:w-[32px] max-lg:h-[32px] rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-semibold hover:bg-primary-700 text-sm max-lg:text-[14px] shrink-0" aria-label="Profile">
             {avatarUrl ? <Image src={avatarUrl} alt="" width={32} height={32} sizes="32px" quality={75} className="w-full h-full object-cover" /> : userInitial}
           </button>
         </div>
@@ -727,12 +739,12 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
           {/* ── Brand ── */}
           <div className="h-14 flex items-center gap-3 flex-shrink-0 border-b border-app overflow-hidden" style={sidebarHeaderPadStyle}>
             {showLabels ? (
-              <button onClick={() => router.push('/app/place')} className="flex items-center gap-3 hover-bg-app rounded-lg px-1 py-1 transition">
+              <button data-leaves onClick={() => router.push('/app/place')} className="flex items-center gap-3 hover-bg-app rounded-lg px-1 py-1 transition">
                 <PantopusMark size={28} className="flex-shrink-0" />
                 <span className="text-lg font-bold text-app whitespace-nowrap">Pantopus</span>
               </button>
             ) : (
-              <button onClick={() => router.push('/app/place')} className="w-full h-full flex items-center justify-center hover-bg-app transition" title="Pantopus" aria-label="Pantopus, go to Place">
+              <button data-leaves onClick={() => router.push('/app/place')} className="w-full h-full flex items-center justify-center hover-bg-app transition" title="Pantopus" aria-label="Pantopus, go to Place">
                 <PantopusMark size={28} />
               </button>
             )}
@@ -766,7 +778,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             <MenuFooter showLabels={showLabels} settingsActive={isSettingsRoute} onNavigate={() => {}} />
 
             {/* User row */}
-            <button onClick={() => router.push('/app/profile')} className={`w-full flex items-center hover-bg-app transition ${showLabels ? `gap-3 px-4 ${railOpen ? 'py-2' : 'py-2.5'}` : 'justify-center py-2.5'}`} title={!showLabels ? userName || 'Profile' : undefined}>
+            <button data-leaves onClick={() => router.push('/app/profile')} className={`w-full flex items-center hover-bg-app transition ${showLabels ? `gap-3 px-4 ${railOpen ? 'py-2' : 'py-2.5'}` : 'justify-center py-2.5'}`} title={!showLabels ? userName || 'Profile' : undefined}>
               <div className="w-8 h-8 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-semibold text-sm flex-shrink-0">{avatarUrl ? <Image src={avatarUrl} alt="" width={32} height={32} sizes="32px" quality={75} className="w-full h-full object-cover" /> : userInitial}</div>
               {showLabels && (
                 <div className="flex-1 min-w-0 text-left">
@@ -885,7 +897,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       />
       {feedComposerOpen && (
         <>
-          <div className="fixed inset-0 z-[70] bg-black/35 backdrop-blur-[2px]" onClick={() => appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false })} />
+          <div className="fixed inset-0 z-[70] bg-black/35 backdrop-blur-[2px]" onClick={() => void closeFeedComposer()} />
           <div data-feed-composer className="fixed left-1/2 top-1/2 z-[71] w-[min(100vw-2rem,44rem)] max-h-[88vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[28px] border border-app bg-surface shadow-2xl">
             {/* The new Pulse's composer (Moment | Post) lays its header out for the switch; every other composer keeps
                 today's header exactly. */}
@@ -898,8 +910,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             >
               <div className={pulsePost.momentSwitch && !quotedPost ? 'min-w-0 flex-1' : undefined}>
                 <h3 className="text-sm font-semibold text-app">{quotedPost ? 'Repost with your words' : 'Post to Pulse'}</h3>
-                <p className={`text-xs text-app-muted${pulsePost.momentSwitch && !quotedPost ? ' hidden sm:block' : ''}`}>
-                  {pulsePost.momentSwitch && !quotedPost
+                <p className={`text-xs text-app-muted${pulsePost.short && !quotedPost ? ' hidden sm:block' : ''}`}>
+                  {pulsePost.short && !quotedPost
                     ? 'A Post stays on Pulse: up to 9 photos and videos, a title and as many words as it needs.'
                     : 'Choose where this post should go without leaving the page.'}
                 </p>
@@ -931,22 +943,23 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
                   </button>
                 </div>
               )}
-              <button onClick={() => appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false })} className="rounded-lg p-1.5 text-app-muted transition hover:text-app hover-bg-app" aria-label="Close Pulse composer">
+              <button onClick={() => void closeFeedComposer()} className="rounded-lg p-1.5 text-app-muted transition hover:text-app hover-bg-app" aria-label="Close Pulse composer">
                 <X className="h-5 w-5" />
               </button>
             </div>
             <div className="p-4">
               <PostComposer
                 // A quote opens fresh for its post: Connections and a plain post, the original under the text box.
-                key={quotedPost?.id ?? (pulsePost.momentSwitch ? `new-post-${pulsePost.opened}` : 'new-post')}
+                key={quotedPost?.id ?? (pulsePost.short ? `new-post-${pulsePost.opened}` : 'new-post')}
                 quotedPost={quotedPost}
                 handoff={quotedPost ? null : pulsePost.draft}
                 draftRef={pulsePost.momentSwitch && !quotedPost ? pulsePostDraft : undefined}
-                studioBar={pulsePost.momentSwitch && !quotedPost}
+                unsentRef={postUnsent}
+                studioBar={pulsePost.short && !quotedPost}
                 making={making}
                 // The audience choice (Neighborhood | Connections) and the post types of the Pulse composer.
                 activeSurface={quotedPost ? 'place' : undefined}
-                onCancel={quotedPost ? () => appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false }) : undefined}
+                onCancel={quotedPost ? () => void closeFeedComposer() : undefined}
                 onPost={handleCreateFeedPost}
                 isPosting={feedPosting}
                 user={
@@ -1580,7 +1593,7 @@ function SidebarItem({
   if (!showLabel) {
     // Icon-only mode
     return (
-      <button onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center justify-center py-2.5 rounded-lg transition relative group ${active ? activeClasses : inactiveClasses}`} title={label} aria-label={ariaLabel ?? label} aria-expanded={expanded} aria-current={active ? 'page' : undefined} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
+      <button data-leaves={expanded === undefined || undefined} onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center justify-center py-2.5 rounded-lg transition relative group ${active ? activeClasses : inactiveClasses}`} title={label} aria-label={ariaLabel ?? label} aria-expanded={expanded} aria-current={active ? 'page' : undefined} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
         <Icon className="w-5 h-5 flex-shrink-0" />
         {accessory ? <span className="absolute bottom-0.5 right-0.5">{accessory}</span> : null}
         {count != null && count > 0 && <span className={`absolute top-1 right-1 min-w-[16px] h-4 px-1 text-[9px] font-bold rounded-full flex items-center justify-center ${quietCount ? 'bg-violet-100 text-violet-700 dark:bg-violet-900/60 dark:text-violet-200' : 'bg-red-600 text-white'}`}>{count > 99 ? '99+' : count}</span>}
@@ -1592,7 +1605,7 @@ function SidebarItem({
 
   // Full mode with label
   return (
-    <button onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center gap-3 px-4 ${railOpen ? 'h-10' : place === 'docked' ? 'py-2' : 'py-2.5'} rounded-lg text-sm font-medium transition ${wrap ? '' : 'whitespace-nowrap '}${active ? activeClasses : inactiveClasses}`} aria-label={ariaLabel} aria-expanded={expanded} aria-current={active ? 'page' : undefined} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
+    <button data-leaves={expanded === undefined || undefined} onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center gap-3 px-4 ${railOpen ? 'h-10' : place === 'docked' ? 'py-2' : 'py-2.5'} rounded-lg text-sm font-medium transition ${wrap ? '' : 'whitespace-nowrap '}${active ? activeClasses : inactiveClasses}`} aria-label={ariaLabel} aria-expanded={expanded} aria-current={active ? 'page' : undefined} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
       <Icon className="w-5 h-5 flex-shrink-0" />
       <span className={`flex-1 text-left ${wrap ? `break-words ${railOpen ? 'text-[13px] leading-[15px]' : 'leading-snug'}` : 'truncate'}`}>{label}</span>
       {accessory}

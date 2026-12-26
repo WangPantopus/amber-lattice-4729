@@ -450,11 +450,11 @@ async function businessHosts(businessId, eventType) {
   return (await readBusinessHosts(businessId, eventType, null))(true);
 }
 
-// Opening the availability screen makes everyone a schedule: weekdays 9 to 5, Eastern. One nobody has touched is not a
-// schedule they chose, so a business is never booked by it.
+// Opening the availability screen makes everyone a schedule: weekdays 9 to 5, where they are. One nobody has touched is not a
+// schedule they chose, so a business is never booked by it. `starter` marks it; the rest catches a save that didn't clear the mark.
 function isUntouchedSchedule(schedule) {
   const made = Date.parse(schedule.created_at);
-  return schedule.timezone === 'America/New_York' && schedule.updated_at === schedule.created_at
+  return schedule.starter === true && schedule.updated_at === schedule.created_at
     && schedule.overrides.length === 0 && schedule.rules.length === 5
     && schedule.rules.every((r) => r.weekday >= 1 && r.weekday <= 5 && r.start_time === '09:00:00' && r.end_time === '17:00:00'
       && Math.abs(Date.parse(r.created_at) - made) < 60 * 1000);
@@ -464,7 +464,7 @@ function isUntouchedSchedule(schedule) {
 async function schedulesSetBy(userIds) {
   if (!userIds.length) return new Map();
   const { data, error } = await supabaseAdmin.from('AvailabilitySchedule')
-    .select('id, user_id, timezone, created_at, updated_at, rules:AvailabilityRule(weekday, start_time, end_time, created_at), '
+    .select('id, user_id, timezone, starter, created_at, updated_at, rules:AvailabilityRule(weekday, start_time, end_time, created_at), '
       + 'overrides:AvailabilityOverride(date, is_unavailable, start_time, end_time)')
     .in('user_id', userIds).eq('is_default', true);
   if (error) throw error;

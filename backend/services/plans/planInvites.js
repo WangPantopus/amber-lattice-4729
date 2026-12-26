@@ -537,7 +537,11 @@ function dateText(plan) {
 async function emailWords(plan, hostFirst) {
   const hideTime = plan.kind === 'playdate';
   const planDates = require('./planDates');
-  const picking = await planDates.invitesWhilePicking(plan);
+  const planGuests = require('./planGuests');
+  const [picking, guestsAnswer] = await Promise.all([
+    planDates.invitesWhilePicking(plan),
+    planGuests.takesAnswers(plan) ? planGuests.switchFor(plan.host_user_id) : false,
+  ]);
   const when = picking ? planDates.PICKING_TEXT : dateText(plan);
   const area = planNotify.areaPhrase(plan);
   // "Near Prune Hill, Camas", but "In Camas" when the area is the city.
@@ -547,6 +551,7 @@ async function emailWords(plan, hostFirst) {
     noun: planNotify.noun(plan),
     icon: planNotify.ICON_BY_KIND[plan.kind] || '📅',
     playdate: hideTime,
+    noAccount: guestsAnswer,
     // A playdate's title stays in the app, as on its share page.
     title: hideTime ? null : plan.post.title,
     when,

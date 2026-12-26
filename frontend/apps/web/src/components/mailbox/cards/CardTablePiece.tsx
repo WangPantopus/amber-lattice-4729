@@ -275,7 +275,7 @@ export default function CardTablePiece({
     setAsking(true);
     const yes = await confirmStore.open({
       title: 'Shred this mail?',
-      description: `${piece.recipient_home_id ? 'It goes for everyone in your household. ' : ''}You can bring it back from Recently shredded for 30 days.`,
+      description: `${piece.recipient_home_id && !piece.recipient_user_id ? 'It goes for everyone in your household. ' : ''}You can bring it back from Recently shredded for 30 days.`,
       confirmLabel: 'Shred',
       cancelLabel: 'Keep it',
       variant: 'destructive',

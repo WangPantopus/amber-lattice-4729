@@ -74,6 +74,20 @@ async function orderingOn(businessIds) {
   return new Set(rows.filter((row) => row.commerce_settings?.ordering_enabled === true).map((row) => String(row.business_user_id)));
 }
 
+/**
+ * Which of these businesses people can order from: they take orders and at least one item on their page can be ordered.
+ * Throws when it can't be read.
+ */
+async function takingOrders(businessIds) {
+  const on = [...await orderingOn(businessIds)];
+  if (!on.length) return new Set();
+  // One item each: a shop's thousand would use up the rows one read may answer and hide the next shop's.
+  const rows = await readByIds(on, (ids) => supabaseAdmin.from('User')
+    .select('id, items:BusinessCatalogItem!BusinessCatalogItem_business_user_id_fkey(id)').in('id', ids)
+    .eq('items.status', 'active').eq('items.is_orderable', true).limit(1, { referencedTable: 'items' }));
+  return new Set(rows.filter((row) => row.items?.length).map((row) => String(row.id)));
+}
+
 /** Which of these items have a live online booking type. A read that fails answers none. */
 async function bookableIds(itemIds) {
   // eslint-disable-next-line global-require
@@ -131,4 +145,4 @@ async function matchedItemsFor(businessIds, text, perBusiness = 3) {
   return new Map([...byBusiness].map(([businessId, list]) => [businessId, list.map((item) => card(item, { ordering, bookable }))]));
 }
 
-module.exports = { MIN_Q, MAX_Q, KINDS, searchText, parseKinds, textRank, matchItems, orderingOn, bookableIds, priceText, card, matchedItemsFor };
+module.exports = { MIN_Q, MAX_Q, KINDS, searchText, parseKinds, textRank, matchItems, orderingOn, takingOrders, bookableIds, priceText, card, matchedItemsFor };

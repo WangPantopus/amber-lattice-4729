@@ -266,6 +266,10 @@ export interface AvailabilitySchedule {
   name: string;
   timezone: string;
   is_default: boolean;
+  /** Hours everybody is given at first; their person hasn't saved anything on them. */
+  never_set?: boolean;
+  /** They were made in New York time and moved to the zone of this person's home; true until they have seen it. */
+  zone_moved?: boolean;
   created_at: string;
   updated_at: string;
 }

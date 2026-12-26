@@ -19,6 +19,8 @@ import MovedOutNotice from '@/components/home/members/MovedOutNotice';
 import { failureMessage } from '@/components/home/share/shareFailure';
 import { chosenUsername, usernameHandle } from '@pantopus/utils';
 import { RETURN_REFRESH_MS, transientFailure } from '@/components/home/returnRefresh';
+import { useResidencyQueue } from '@/components/home/residency/queue/useResidencyQueue';
+import { ResidencyQueueContent } from '@/components/home/residency/queue/ResidencyQueueContent';
 
 // Roles "Change role" can give, and each role's rank on the server (home_role_rank). Owners change
 // through the ownership flow, and a non-owner can only give roles below their own.
@@ -197,6 +199,10 @@ function MembersContent() {
   }, [tabFromUrl]);
 
   const canManage = !membersError && myAccess?.hasAccess === true && myAccess.permissions.includes('members.manage');
+  // Somebody who adds this address and says they live here waits in the residency queue; an invitation-link request waits
+  // in accessRequests. Both are requests to join, so both are here.
+  const residencyQueue = useResidencyQueue(homeId, canManage);
+  const requestCount = accessRequests.length + residencyQueue.claims.length;
 
   const grouped = DISPLAY_ROLE_ORDER.reduce<Record<string, any[]>>((acc, role) => {
     const roleMembers = members.filter((m: any) => m.role === role || m.role_base === role);
@@ -424,7 +430,7 @@ function MembersContent() {
         </button>
         {canManage && (
           <button type="button" onClick={() => setTab('requests')} className={`px-4 py-2.5 text-sm font-medium transition whitespace-nowrap ${tab === 'requests' ? 'text-emerald-600 border-b-2 border-emerald-600' : 'text-app-text-secondary hover:text-app-text'}`}>
-            Requests {!requestsError && `(${accessRequests.length})`}
+            Requests {!requestsError && residencyQueue.phase !== 'error' && `(${requestCount})`}
           </button>
         )}
         {canManage && (
@@ -545,14 +551,18 @@ function MembersContent() {
         </div>
       ) : tab === 'requests' ? (
         canManage ? (
-          requestsError ? (
+          <>
+          {(residencyQueue.phase === 'error' || residencyQueue.claims.length > 0) && (
+            <div className="mb-3"><ResidencyQueueContent homeId={homeId} queue={residencyQueue} fromMembers /></div>
+          )}
+          {requestsError ? (
             <ErrorState message={requestsError} onRetry={() => void fetchData()} />
-          ) : accessRequests.length === 0 ? (
+          ) : requestCount > accessRequests.length && accessRequests.length === 0 ? null : accessRequests.length === 0 ? (
             <div className="text-center py-16 px-4">
               <Mail className="w-10 h-10 mx-auto text-app-text-muted mb-3" />
               <p className="text-sm text-app-text-secondary">No pending requests</p>
               <p className="text-xs text-app-text-muted mt-2 max-w-sm mx-auto">
-                When someone asks to join from the claim flow, their request appears here.
+                When someone adds this address and asks to join, their request appears here.
               </p>
             </div>
           ) : (
@@ -600,7 +610,8 @@ function MembersContent() {
                 );
               })}
             </div>
-          )
+          )}
+          </>
         ) : (
           <div className="text-center py-16 text-sm text-app-text-secondary">
             You don&apos;t have access to review requests.

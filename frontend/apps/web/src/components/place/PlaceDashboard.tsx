@@ -11,6 +11,7 @@
 'use client';
 
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import DocumentInReviewNote from '@/components/homes/DocumentInReviewNote';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
@@ -19,6 +20,7 @@ import type { PlaceSwitcherHome } from '@/components/archetypes/place';
 import { HIT_AREA, PlaceHomeContext, placeHomeQuery } from '@/components/archetypes/place';
 import ErrorState from '@/components/ui/ErrorState';
 import ClaimsInReview from './ClaimsInReview';
+import { PICKUP_EDITOR_HASH } from './detail/pickupSaved';
 import PlaceDashboardView from './PlaceDashboardView';
 import VerifiedNeighborsGroup from './VerifiedNeighborsGroup';
 import PlaceDashboardSkeleton from './PlaceDashboardSkeleton';
@@ -193,6 +195,7 @@ export default function PlaceDashboard({ openVerify = false }: {
       {/* Hub absorption (Phase 1 follow-up): the setup checklist lives on the
           place page now, in wedge order (claim → verify → profile). A claim in
           review has its own status instead. */}
+      {!claim && shownHomeId ? <DocumentInReviewNote homeId={shownHomeId} className="mb-4" /> : null}
       {checklistInTime.current ? checklistCard : null}
       <div className="mb-4"><button className={`text-sm text-primary-700 dark:text-primary-300 ${HIT_AREA.text}`} onClick={() => router.push('/app/place?savedPlace=all')}>Saved address previews</button></div>
       <PlaceDashboardView
@@ -202,6 +205,7 @@ export default function PlaceDashboard({ openVerify = false }: {
         claim={claim}
         onOpenClaimStatus={() => router.push('/app/homes')}
         onOpenSection={openSection}
+        onSetPickupDay={() => router.push(`${linkHomeId ? `/app/place/today${placeHomeQuery(linkHomeId)}` : '/app/today'}${PICKUP_EDITOR_HASH}`)}
         // Pulse is a household's: a private setup's hero opens its Today, as a claimed address's does.
         onOpenPulse={claim || privateSetup ? () => openSection('today') : () => router.push(`/app/place/pulse${placeHomeQuery(linkHomeId)}`)}
         onRetry={place.refresh}

@@ -11,6 +11,7 @@ const logger = require('../../utils/logger');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const { isFeatureEnabled } = require('../featureFlagService');
 const homeAccess = require('../../utils/homePermissions');
+const { homeNameFor } = require('../../utils/homeMailAccess');
 const businessAccess = require('../../utils/businessPermissions');
 const { getAllSeatsForUser } = require('../../utils/seatPermissions');
 const { resolveLocation } = require('../context/locationResolver');
@@ -36,12 +37,12 @@ function once(read) {
 /** The homes a person lives in, their default first, each with what they may open there. */
 async function homesOf(userId) {
   const [{ data, error }, location] = await Promise.all([
-    supabaseAdmin.from('HomeOccupancy').select('home_id, home:home_id(id, name, address)')
+    supabaseAdmin.from('HomeOccupancy').select('home_id, verification_status, verification_source, home:home_id(id, name, address, created_by_user_id)')
       .eq('user_id', userId).eq('is_active', true).limit(10),
     resolveLocation(userId).catch(() => null),
   ]);
   if (error) throw new Error(`Homes read failed: ${error.message}`);
-  const homes = [...new Map((data || []).filter((row) => row.home?.id).map((row) => [row.home.id, row.home])).values()];
+  const homes = [...new Map((data || []).filter((row) => row.home?.id).map((row) => [row.home.id, { ...row.home, name: homeNameFor(userId, row.home, row) }])).values()];
   const first = homes.some((home) => home.id === location?.homeId) ? location.homeId : homes[0]?.id;
   homes.sort((a, b) => Number(b.id === first) - Number(a.id === first));
   return Promise.all(homes.slice(0, PLACES).map(async (home) => {

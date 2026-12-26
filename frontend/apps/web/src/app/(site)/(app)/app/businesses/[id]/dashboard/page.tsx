@@ -455,7 +455,7 @@ export default function BusinessDashboardPage() {
         )}
         {tabAllowed && tab === 'catalog' && (
           <CatalogTab canEdit={can('catalog.edit')} canManage={can('catalog.manage')} catalog={catalog} businessId={businessId} onUpdate={refresh} firstKind={catalogTitle(profile).startsWith('Menu') ? 'menu_item' : 'service'}
-            commerce={commerceSettings} canStock={can('orders.manage')} posConnections={posConnections} website={profile?.website}
+            commerce={commerceSettings} onCommerce={takeSettings} canStock={can('orders.manage')} posConnections={posConnections} website={profile?.website}
             pageHref={profile?.is_published ? `/b/${business?.username}` : null} payoutsHref={payoutsHref}
             startImport={catalogLink.importLane} readNow={catalogLink.readNow} posReturn={catalogLink.pos} onLinkRead={forgetCatalogLink} />
         )}
@@ -482,7 +482,7 @@ export default function BusinessDashboardPage() {
         {tabAllowed && tab === 'activity' && <ActivityTab businessId={businessId} />}
         {tabAllowed && tab === 'inbox' && <InboxTab businessId={businessId} />}
         {tabAllowed && tab === 'orders' && (
-          <OrdersTab businessId={businessId} username={profile?.is_published ? business?.username : null} settings={commerceSettings} onSettings={takeSettings} live={orders} isOwner={access.isOwner} payoutsHref={payoutsHref}
+          <OrdersTab businessId={businessId} username={profile?.is_published ? business?.username : null} settings={commerceSettings} onSettings={takeSettings} live={orders} isOwner={access.isOwner} canEditItems={can('catalog.edit')} payoutsHref={payoutsHref}
             openOrderId={searchParams.get('order')} openRefunds={searchParams.get('view') === 'refunds'} onOrderClosed={() => router.replace(businessTabHref(businessId, 'orders'))} />
         )}
         {tabAllowed && tab === 'quotes' && <QuotesTab businessId={businessId} canReply={can('inbox.reply')} canQuote={can('quotes.manage')} />}

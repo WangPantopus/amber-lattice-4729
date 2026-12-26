@@ -172,6 +172,11 @@ export interface NeighborhoodReach {
     /** What it costs if every home reads it. */
     max_budget_cents: number;
     max_budget_text: string;
+    /** The least a campaign to this area can be funded with. Absent from a server from before December 26, 2026. */
+    min_budget_cents?: number;
+    min_budget_text?: string;
+    /** The budgets to offer for this area, smallest first. */
+    budget_choices_cents?: number[];
     /** The budget compared: the one sent, else max_budget_cents. */
     budget_cents: number;
     budget_reads: number;

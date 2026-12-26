@@ -50,6 +50,25 @@ async function householdName(userId) {
 const MAIL_TRUSTED_VERIFICATION_STATUSES = ['verified', 'provisional', 'provisional_bootstrap'];
 
 /**
+ * Whether an active occupancy makes somebody part of the household. A request to join keeps an active row
+ * (pending_approval) while it waits and after it was turned down, so `is_active` alone doesn't.
+ */
+function inHousehold(occupancy) {
+  return Boolean(occupancy) && MAIL_TRUSTED_VERIFICATION_STATUSES.includes(occupancy.verification_status)
+    && occupancy.verification_source !== 'probation';
+}
+
+/**
+ * A home's own name ("Maya's home") as this person may read it: for its household and whoever added the home. Anybody
+ * else gets null; the address, which they gave themselves, can stand in for it.
+ */
+function homeNameFor(userId, home, occupancy) {
+  if (!home) return null;
+  const addedIt = Boolean(userId) && String(home.created_by_user_id || '') === String(userId);
+  return inHousehold(occupancy) || addedIt ? home.name || null : null;
+}
+
+/**
  * Home mail opens only once the address is proven (founder decision D1,
  * 2026-10-27: "they cannot get until proven"). A reader's occupancy is
  * 'verified', and its trust rests on proof of the address (a postcard code, an
@@ -648,7 +667,7 @@ async function canSendToMailHome(homeId, userId) {
   return true;
 }
 
-module.exports = { householdOccupancies, availableMailHome, hasVerifiedSenderHome, canSendToMailHome, MAIL_TRUSTED_VERIFICATION_STATUSES, MAIL_PROVEN_SOURCES, getAccessibleHomeIds, trustedHomeIdsOrThrow,
+module.exports = { householdOccupancies, availableMailHome, hasVerifiedSenderHome, canSendToMailHome, inHousehold, homeNameFor, MAIL_TRUSTED_VERIFICATION_STATUSES, MAIL_PROVEN_SOURCES, getAccessibleHomeIds, trustedHomeIdsOrThrow,
   mailReaderIdsOrThrow, householdHomeIds, householdHomeIdsOrThrow, mailHomesOrThrow, mailboxHomesDirect, homeMailNeedsProof, sendMailUnavailable,
   onlyDelivered,
   isDeliveredMail,

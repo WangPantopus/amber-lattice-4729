@@ -372,7 +372,7 @@ export default function ComposeMailModal({
   return (
     <ModalShell
       open
-      title="Compose Mail"
+      title="Mail for one of my homes"
       onClose={() => { void requestClose(); }}
       onCancel={() => { void requestClose(); }}
       cancelLabel="Cancel"
@@ -395,7 +395,7 @@ export default function ComposeMailModal({
 
           {composeMode === 'quick' ? (
             <div className="space-y-3">
-              <p className="text-xs text-app-text-secondary">Address-first compose: deliver to household mail or person-at-home.</p>
+              <p className="text-xs text-app-text-secondary">For the household’s mail at one of your homes, or for one person there.</p>
               <div className="space-y-2">
                 <label className="text-xs font-medium text-app-text-secondary">Step 1 — Destination</label>
                 <select value={quickComposeData.destinationType}

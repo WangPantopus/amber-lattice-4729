@@ -97,6 +97,14 @@ export interface CommerceSettings {
   table_requests_off?: boolean;
   /** Null: no limit. */
   max_orders_per_slot?: number | null;
+  /** While ordering is on: items on the page people can order, and items that could be but aren't switched on. `items_needing_choices`: an import couldn't bring over their sizes or colors. All absent from an older server, or when they couldn't be counted. */
+  orderable_items?: number;
+  items_to_turn_on?: number;
+  items_needing_choices?: number;
+  /** Customers don't see the street: the business works from a home and keeps it private. Absent when unknown or from an older server. */
+  address_private?: boolean;
+  /** What a customer must have confirmed to pay at pickup. Absent from an older server. */
+  pay_at_pickup_needs?: 'home' | 'phone_or_home';
   /** catalog.manage, finance.manage, and orders.manage or catalog.manage: what this person may change. */
   can_edit: boolean;
   can_edit_money: boolean;
@@ -648,6 +656,10 @@ export const refundOrder = (businessId: string, orderId: string, data: {
  */
 export const setItemStock = (businessId: string, itemId: string, data: { in_stock: boolean; stock_quantity?: number | null }) =>
   patch<{ item: StockItem }>(`/api/businesses/${encodeURIComponent(businessId)}/catalog/items/${encodeURIComponent(itemId)}/stock`, data);
+
+/** Lets people order these items (catalog.edit; up to 500). One that can't be ordered as it stands by now stays as it is. */
+export const makeItemsOrderable = (businessId: string, itemIds: string[]) =>
+  post<{ updated: number; commerce_settings: CommerceSettings }>(`/api/businesses/${encodeURIComponent(businessId)}/catalog/items/orderable`, { item_ids: itemIds });
 
 export const getCommerceSettings = (businessId: string) =>
   get<{ commerce_settings: CommerceSettings }>(`/api/businesses/${encodeURIComponent(businessId)}/commerce-settings`);

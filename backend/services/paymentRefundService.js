@@ -228,12 +228,18 @@ async function giveCouponBack(payment) {
   // eslint-disable-next-line global-require
   await require('./coupons/offerRedemptions').giveBackFor(payment);
 }
+// A mail campaign's sales are what its coupons brought in after refunds: a part given back counts too.
+async function countCampaignSale(payment) {
+  if (!payment?.metadata?.offer_redemption_id && !payment?.metadata?.invoice_id) return;
+  // eslint-disable-next-line global-require
+  await require('./coupons/offerRedemptions').saleChanged(payment);
+}
 // What follows a refund once it is recorded, wherever it was made and whenever Stripe settled it: run after every save
 // of receipts (a refund made here, a webhook, the recovery job), so each step changes or says a thing once and can be
 // done again. The money has moved by now, so nothing here fails the refund; a step that failed is done by the next run.
 async function afterRecorded(payment) {
   // eslint-disable-next-line global-require
-  const steps = [settleInvoiceAfterRefund, giveCouponBack, (p) => require('./businessMoney/refunds').onRefundRecorded(p), (p) => tellReturned(p?.id),
+  const steps = [settleInvoiceAfterRefund, giveCouponBack, countCampaignSale, (p) => require('./businessMoney/refunds').onRefundRecorded(p), (p) => tellReturned(p?.id),
     // Last, so that the screens read what the steps before it did.
     (p) => require('./businessCommerce/orderEvents').refundChanged(p)];
   for (const step of steps) {

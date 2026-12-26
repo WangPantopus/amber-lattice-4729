@@ -64,6 +64,8 @@ final class CallCenter {
     @ObservationIgnored var isSystemOutgoing = false
     @ObservationIgnored var relay: CallRelayDTO?
     @ObservationIgnored var connection: CallConnection?
+    /// Answered, and taken from the caller, but the phone hasn't been able to ask for the microphone yet (`CallCenter+Locked`).
+    @ObservationIgnored var waitsForMicrophone = false
     /// The network changed while the socket was away.
     @ObservationIgnored private var waitsForSocket = false
     /// What the other device said before this one was ready to hear it.
@@ -160,6 +162,7 @@ final class CallCenter {
         connection?.close()
         connection = nil
         waitsForSocket = false
+        waitsForMicrophone = false
         relay = nil
         unheard = []
         call = nil

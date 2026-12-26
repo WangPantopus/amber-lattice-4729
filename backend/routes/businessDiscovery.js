@@ -872,9 +872,10 @@ router.get('/search', verifyToken, async (req, res) => {
     const formattedResults = pageResults.map((row) => formatSearchResult(row, searchKThresholdFor(row)));
 
     // 9–10. What each result shows beside itself, read together: its top 2 catalog items, whether its address was
-    // verified, and its endorsements within the viewer's radius (Phase 7; non-critical).
+    // verified, its endorsements within the viewer's radius (Phase 7; non-critical), and whether people can order,
+    // book or ask for a quote there.
     const businessIds = pageResults.map(r => r.business_user_id);
-    const [{ data: catalogItems }, { data: verifiedLocs }, { data: endorseRows }] = businessIds.length > 0 ? await Promise.all([
+    const [{ data: catalogItems }, { data: verifiedLocs }, { data: endorseRows }, takingOrders, bookingPages, quotable] = businessIds.length > 0 ? await Promise.all([
       supabaseAdmin
         .from('BusinessCatalogItem')
         .select('business_user_id, name, price_cents, price_unit, currency, kind')
@@ -897,7 +898,17 @@ router.get('/search', verifyToken, async (req, res) => {
         logger.warn('Batch endorsement count failed (non-critical)', { error: endorseErr.message });
         return { data: null };
       }) : { data: null },
-    ]) : [{ data: null }, { data: null }, { data: null }];
+      storefrontItems.takingOrders(businessIds).catch((err) => {
+        logger.warn('Business search: who takes orders was not read', { error: err.message });
+        return null;
+      }),
+      // Answers none when it can't be read.
+      require('../services/scheduling/serviceBooking').bookingSlugs(businessIds),
+      require('../services/quotes/askForQuote').quotableBusinesses(pageResults).catch((err) => {
+        logger.warn('Business search: who can be asked for a quote was not read', { error: err.message });
+        return null;
+      }),
+    ]) : [{ data: null }, { data: null }, { data: null }, null, new Map(), null];
     let catalogMap = {};
     if (businessIds.length > 0) {
       for (const item of (catalogItems || [])) {
@@ -924,6 +935,11 @@ router.get('/search', verifyToken, async (req, res) => {
     for (const result of formattedResults) {
       result.catalog_preview = catalogMap[result.business_user_id] || [];
       result.address_verified = searchVerifiedSet.has(result.business_user_id);
+      // Left out when they couldn't be read: the apps promise "Order", "Book" and "Ask for a quote" only on a yes.
+      const id = String(result.business_user_id);
+      if (takingOrders) result.takes_orders = takingOrders.has(id);
+      result.booking_slug = bookingPages.get(id) || null;
+      if (quotable) result.can_ask_quote = quotable.has(id);
       if (matchedItems) result.matched_items = matchedItems.get(String(result.business_user_id)) || [];
     }
 

@@ -25,6 +25,7 @@ import { useMailAvailable } from '@/components/place/fastVerify/useVerifyOptions
 import { ownerHref } from '@/components/place/fastVerify/version2';
 import { claimHasDocument, claimOwnerCheck, ownerLabel, ownerStep } from '@/components/place/fastVerify/ownerCheck';
 import OwnerCheckPanel from '@/components/place/fastVerify/OwnerCheckPanel';
+import DocumentInReviewNote from '@/components/homes/DocumentInReviewNote';
 import ClaimApprovalChecklist, { claimStatusLabel, openInfoRequest } from '@/components/homes/ClaimApprovalChecklist';
 import ClaimInfoRequestNote from '@/components/homes/ClaimInfoRequestNote';
 import { EVERYTHING, RECONNECTED, onSyncTopic } from '@/lib/syncSignals';
@@ -547,6 +548,7 @@ export default function HomesPage() {
                               : 'Start with your own tasks while verification is pending.'}</p>}
                           {verification && <p className="mt-2 text-sm text-app-text-secondary">Household access is awaiting verification. Continue your request to see its current status.</p>}
                           {askedRequest ? <ClaimInfoRequestNote request={askedRequest} className="mt-3" /> : null}
+                          <DocumentInReviewNote homeId={h.id} className="mt-3" />
                         </Link>
                         <div className="flex flex-wrap items-center gap-2">
                           {privateSetup && instantClaim && !claimHeld && (
