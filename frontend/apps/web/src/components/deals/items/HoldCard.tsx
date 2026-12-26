@@ -37,7 +37,8 @@ export default function HoldCard({ listingId, offerId, title, rows, pay, warning
   const confirm = useCallback(async () => {
     for (let i = 0; i < 8; i += 1) {
       const offer = await dealItems.getSeenOffers(listingId).then((list) => list.offers.find((one) => one.id === offerId) ?? null, () => null);
-      if (isHeld(offer)) return offer;
+      // The page with the handover comes a moment after the bank's answer: waited for a little, so that nobody sees the step before it once more.
+      if (offer?.reservation?.now?.state === 'held' || (i > 2 && isHeld(offer))) return offer;
       await new Promise((done) => { setTimeout(done, 1500); });
     }
     throw new Error(STILL_CHECKING);

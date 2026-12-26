@@ -58,7 +58,8 @@ function ProblemSheet({ problem, open, busy, onClose, onSend }: { problem: NonNu
             </div>
           ) : null}
           {ready ? <InfoCard tone="plain" title={(hasIt && asks ? problem.has_it.yes_line : problem.has_it.no_line) ?? problem.line} status testId="handover.problem.follows" /> : null}
-          <SheetButtons>
+          {/* What follows is read before it is sent. */}
+          <SheetButtons after>
             {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
             <button type="submit" disabled={!ready || busy || offline} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="handover.problem.send">{busy ? 'Sending…' : 'Send'}</button>
             <button type="button" onClick={onClose} disabled={busy} className={`w-full justify-center ${TEXT_BUTTON}`}>Not now</button>
