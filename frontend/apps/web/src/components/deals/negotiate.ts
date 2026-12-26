@@ -29,7 +29,8 @@ export function negotiateTerms(draft: NegotiateDraft, asked: Asked[], mustNot: s
   const can = tradeable(asked, mustNot);
   const provide = can.provide.filter((item) => draft.provide.includes(item.key));
   return {
-    level: draft.level, target_cents: amount(draft.target), last_cents: amount(draft.last), questions: draft.questions,
+    // With "Handle everything" it negotiates only from a first offer of their own: a last one alone allows nothing, so it isn't sent.
+    level: draft.level, target_cents: amount(draft.target), last_cents: amount(draft.target) || draft.level === 'negotiate' ? amount(draft.last) : null, questions: draft.questions,
     trades: [
       ...can.more.filter((item) => !provide.includes(item)).flatMap((item): deals.Trade[] => { const cents = amount(draft.more[item.key] ?? ''); return cents ? [{ kind: 'include', key: item.key, up_to_cents: cents }] : []; }),
       ...provide.map((item): deals.Trade => ({ kind: 'supply', key: item.key })),
@@ -55,7 +56,7 @@ export function negotiateLines(draft: NegotiateDraft, asked: Asked[], mustNot: s
   const { more, provide } = tradeable(asked, mustNot);
   const say = (typed: string, none: string) => { const cents = amount(typed); return cents ? dollarsOf(cents) : none; };
   return [
-    { label: 'First offer', value: say(draft.target, draft.level === 'handle' ? 'None' : 'Not said') }, { label: 'Last offer', value: say(draft.last, 'None') },
+    { label: 'First offer', value: say(draft.target, draft.level === 'handle' ? 'None' : 'Not said') }, { label: 'Last offer', value: amount(draft.target) || draft.level === 'negotiate' ? say(draft.last, 'None') : 'None' },
     ...more.filter((item) => amount(draft.more[item.key] ?? '')).map((item) => ({ label: `More for ${item.noun ?? shortOf(item).toLowerCase()}`, value: `up to ${say(draft.more[item.key], '')}` })),
     ...(provide.some((item) => draft.provide.includes(item.key)) ? [{ label: 'I can provide', value: provideText(draft, provide) }] : []),
     { label: 'I may ask about', value: draft.questions.length ? capital(listed(QUESTIONS.filter((one) => draft.questions.includes(one.value)).map((one) => one.inside))) : 'Nothing' },

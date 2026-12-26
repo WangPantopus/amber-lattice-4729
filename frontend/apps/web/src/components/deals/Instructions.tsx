@@ -98,10 +98,10 @@ interface FormProps {
 }
 
 /** A price in whole or part dollars. */
-function Dollars({ id, value, onChange, wrong = false, placeholder = 'None', testId }: { id: string; value: string; onChange: (value: string) => void; wrong?: boolean; placeholder?: string; testId: string }) {
+function Dollars({ id, value, onChange, wrong = false, off = false, placeholder = 'None', testId }: { off?: boolean; id: string; value: string; onChange: (value: string) => void; wrong?: boolean; placeholder?: string; testId: string }) {
   return (
     <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span>
-      <input id={id} inputMode="numeric" autoComplete="off" placeholder={placeholder} value={value} aria-invalid={wrong} onChange={(event) => onChange(event.target.value.replace(/[^\d.,]/g, '').slice(0, 9))} className={`w-24 text-right ${FIELD}`} data-testid={testId} /></span>
+      <input id={id} inputMode="numeric" autoComplete="off" disabled={off} placeholder={placeholder} value={off ? '' : value} aria-invalid={wrong} onChange={(event) => onChange(event.target.value.replace(/[^\d.,]/g, '').slice(0, 9))} className={`w-24 text-right ${FIELD}`} data-testid={testId} /></span>
   );
 }
 
@@ -124,6 +124,8 @@ function Form({ id, from, value, onChange, asked, until, goal, latest, start, ye
   // The first offer comes from the typical price, or they say it: then it stands among the rules.
   const first = useFirstOffer(value.target, value.level === 'negotiate' && read && back.settled ? read.suggested?.target_cents ?? null : undefined, value.level === 'handle', (target) => set({ target }));
   const asking = value.level === 'negotiate' && first.asked;
+  /** With "Handle everything" a last offer counts only after a first one of their own. */
+  const noFirst = value.level === 'handle' && !value.target.trim();
   const firstOffer = negotiating ? (
     <FieldRow id={`${id}-aim`} label="First offer" tag={first.from?.label} note={first.from?.line ?? (value.level === 'handle' ? 'It can stay empty: then I don’t negotiate.' : 'What I’d offer first, with fees.')} hint={ownSaid('target_cents') ?? said('target_cents')}>
       {(field) => <Dollars id={field} value={value.target} wrong={!!ownSaid('target_cents')} placeholder={value.level === 'handle' ? 'None' : ''} onChange={(target) => set({ target })} testId="instructions.target" />}
@@ -162,8 +164,8 @@ function Form({ id, from, value, onChange, asked, until, goal, latest, start, ye
           {negotiating ? (
             <>
               {asking ? null : firstOffer}
-              <FieldRow label="Last offer" note="My second and last one. It can stay empty." hint={ownSaid('last_cents') ?? said('last_cents')}>
-                {(field) => <Dollars id={field} value={value.last} wrong={!!ownSaid('last_cents')} onChange={(last) => set({ last })} testId="instructions.last" />}
+              <FieldRow label="Last offer" note={noFirst ? 'Only with a first offer: then I negotiate too.' : 'My second and last one. It can stay empty.'} hint={noFirst ? undefined : ownSaid('last_cents') ?? said('last_cents')}>
+                {(field) => <Dollars id={field} value={value.last} wrong={!!ownSaid('last_cents')} off={noFirst} onChange={(last) => set({ last })} testId="instructions.last" />}
               </FieldRow>
               {asked.length ? (
                 <OpenRow label="Worth more to me" value={moreText(value, more)} hint={ownSaid('trades') ?? said('trades')} testId="instructions.more">
