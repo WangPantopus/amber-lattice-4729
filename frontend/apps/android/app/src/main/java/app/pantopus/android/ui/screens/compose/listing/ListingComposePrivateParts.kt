@@ -14,7 +14,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pantopus.android.data.api.models.deals.AudienceDto
 import app.pantopus.android.data.api.models.deals.DealProblemDto
+import app.pantopus.android.data.api.models.deals.LabeledValueDto
 import app.pantopus.android.data.api.models.deals.PrivatePreviewDto
+import app.pantopus.android.ui.components.CareButton
+import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.screens.deals.AudienceLabel
 import app.pantopus.android.ui.screens.deals.ChoiceKind
@@ -47,6 +50,7 @@ class PrivateHelp(
 private const val HOME = "home"
 private const val PAYOUTS = "payouts"
 private const val CATEGORY = "category"
+private const val PUBLIC = "public"
 
 /** Under the price (38): one choice of two, the public one first and chosen. It opens in place. */
 @Composable
@@ -99,8 +103,13 @@ private fun NotThere(
                 tone = DealTone.Warn,
                 live = true,
             )
+            CareButton(
+                "Review as a public listing",
+                { vm.chooseAudience(false) },
+                Modifier.fillMaxWidth().testTag("listing.audience.public"),
+                kind = CareButtonKind.Outlined,
+            )
             DealNote("Your photos and answers stay here.")
-            CareTextAction("Review as a public listing", { vm.chooseAudience(false) }, Modifier.testTag("listing.audience.public"))
         }
         privately.unread ->
             DealSaid(
@@ -134,9 +143,9 @@ private fun Blocked(
 ) {
     val blocked = state.privately.blocked ?: return
     DealCard(blocked.title, blocked.line, Modifier.testTag("listing.audience.blocked"), tone = DealTone.Warn, live = true)
-    blocked.note?.let { DealNote(it) }
-    blocked.buttons.forEach { button ->
-        CareTextAction(
+    blocked.buttons.forEachIndexed { at, button ->
+        // What keeps it private comes first and is filled (79).
+        CareButton(
             button.label,
             {
                 when (button.kind) {
@@ -146,9 +155,11 @@ private fun Blocked(
                     else -> vm.chooseAudience(false)
                 }
             },
-            Modifier.testTag("listing.audience.${button.kind}"),
+            Modifier.fillMaxWidth().testTag("listing.audience.${button.kind}"),
+            kind = if (at == 0 && button.kind != PUBLIC) CareButtonKind.Filled else CareButtonKind.Outlined,
         )
     }
+    blocked.note?.let { DealNote(it) }
 }
 
 /** What a private match needs beside its price: the least, when it can be collected, and how they get it. Nobody brings one. */
@@ -242,6 +253,7 @@ internal fun PrivateReview(
 }
 
 private const val PHOTO = 150
+private const val PICKUP = "Pickup"
 
 @Composable
 private fun PrivateReading(
@@ -249,7 +261,12 @@ private fun PrivateReading(
     state: ListingComposeUiState,
     vm: ListingComposeWizardViewModel,
 ) {
-    DealRows(read.rows, Modifier.testTag("listing.private.rows"))
+    // What was chosen on the form, beside the server's reading of the rest.
+    val access = LabeledValueDto("How they get it", ACCESS.firstOrNull { it.first == state.privately.access }?.second.orEmpty())
+    DealRows(
+        read.rows.flatMap { row -> if (row.label == PICKUP) listOf(row, access) else listOf(row) },
+        Modifier.testTag("listing.private.rows"),
+    )
     if (read.facts.isNotEmpty()) {
         DealGroup {
             DealLabel("What you confirmed")
