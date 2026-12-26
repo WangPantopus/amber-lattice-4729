@@ -244,11 +244,12 @@ private fun DoneSheet(
     onClose: () -> Unit,
 ) {
     val photos by viewModel.photos.photos.collectAsStateWithLifecycle()
-    var summary by rememberSaveable { mutableStateOf("") }
+    val reading by viewModel.photos.reading.collectAsStateWithLifecycle()
+    val summary by viewModel.summary.collectAsStateWithLifecycle()
     var pressed by rememberSaveable { mutableStateOf(false) }
     val missing =
         when {
-            photos.any { it.sending } -> "Your photos are still being added."
+            reading > 0 || photos.any { it.sending } -> "Your photos are still being added."
             photos.none { it.path != null } -> "Add one to eight photos of the finished work."
             summary.isBlank() -> "Write a short summary of the work."
             else -> null
@@ -258,7 +259,7 @@ private fun DoneSheet(
         CrewDayField(
             label = "What you did here",
             value = summary,
-            onValue = { summary = it },
+            onValue = viewModel::writeSummary,
             placeholder = "Gutters cleared, downspouts flushed, debris hauled away. Back left downspout was packed.",
             hint = "They see this and the photos, and have 24 hours to look before the charge.",
             lines = 3,
@@ -270,7 +271,7 @@ private fun DoneSheet(
             "Report done",
             {
                 pressed = true
-                if (missing == null) viewModel.reportDone(summary)
+                if (missing == null) viewModel.reportDone()
             },
             Modifier.testTag("crewDay.done.send"),
             busy = working,

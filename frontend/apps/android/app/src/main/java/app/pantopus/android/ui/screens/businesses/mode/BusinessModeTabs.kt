@@ -98,6 +98,9 @@ fun BusinessTab.subs(access: NavigationDrawerAccess?): List<BusinessSub> =
         sub.tab == this && sub.rows.any { it.showsIn(access) } && (sub.permission == null || access?.business(sub.permission) == true)
     }
 
+/** The page a tab opens on: its first, except that Crew Days is opened only by asking for it, while there is another. */
+fun List<BusinessSub>.landing(): BusinessSub? = firstOrNull { it != BusinessSub.CrewDays } ?: firstOrNull()
+
 /** The tabs the bar shows: Home always, each other tab while one of its sub-tabs shows. */
 fun businessTabs(access: NavigationDrawerAccess?): List<BusinessTab> =
     BusinessTab.entries.filter { tab -> tab == BusinessTab.Home || tab.subs(access).isNotEmpty() }

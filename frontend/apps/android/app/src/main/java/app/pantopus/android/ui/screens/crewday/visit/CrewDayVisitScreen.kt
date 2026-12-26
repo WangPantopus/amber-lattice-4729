@@ -126,6 +126,7 @@ fun CrewDayVisitScreen(
             done.notice?.let(toast::success)
             // A first price from "Check my price" goes straight to the reservation.
             val priced = done.key == CrewDayVisitViewModel.DETAILS && viewModel.state.value.loaded?.quote != null
+            if (priced) viewModel.forgetCard()
             sheet = CrewDayVisitSheet.Reserve.takeIf { priced }
         }
     }
@@ -264,7 +265,7 @@ private fun Steps(
     busy: String?,
     onStep: (String) -> Unit,
 ) {
-    val steps = visit.actions.filter { it.key in KNOWN && (it.key != "receipt" || visit.receipt != null) }
+    val steps = visit.actions.filter { it.key in KNOWN && (it.key != "receipt" || visit.receipt?.path != null) }
     if (steps.isEmpty()) return
     // Sharing is the one main button while the day is still forming.
     val sharing = visit.day.card != null && visit.day.canShare

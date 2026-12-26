@@ -267,6 +267,8 @@ data class CrewDayKindDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayReceiptDto(
     @Json(name = "invoice_id") val invoiceId: String = "",
+    /** Where this person reads it; null while the visit isn't in an account, and then there is no button. */
+    val path: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

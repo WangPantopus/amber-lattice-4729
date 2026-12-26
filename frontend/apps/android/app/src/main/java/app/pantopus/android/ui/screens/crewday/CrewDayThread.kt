@@ -199,7 +199,8 @@ private fun Composer(
     var typed by rememberSaveable { mutableStateOf("") }
     var seen by rememberSaveable { mutableIntStateOf(writing.sent) }
     LaunchedEffect(writing.sent) {
-        if (writing.sent != seen) typed = ""
+        // Only a message sent just now empties the box; words brought back after the app was closed stay.
+        if (writing.sent > seen) typed = ""
         seen = writing.sent
     }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {

@@ -195,6 +195,7 @@ import app.pantopus.android.ui.screens.businesses.mode.BusinessTabLoading
 import app.pantopus.android.ui.screens.businesses.mode.BusinessTabScaffold
 import app.pantopus.android.ui.screens.businesses.mode.businessTabs
 import app.pantopus.android.ui.screens.businesses.mode.catalogTitle
+import app.pantopus.android.ui.screens.businesses.mode.landing
 import app.pantopus.android.ui.screens.businesses.mode.showsIn
 import app.pantopus.android.ui.screens.businesses.mode.subs
 import app.pantopus.android.ui.screens.businesses.money.BUSINESS_CUSTOMERS_FILTER_KEY
@@ -4476,8 +4477,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             is DeepLinkRouter.Destination.CrewDayBoard -> {
                 // The crew's day, over Business Mode's Orders and Crew Days, then the home the notice is about over it.
                 val inMode = if (fromChat || overPage) null else bizLinks.business(pending.businessId)
-                if (inMode != null) bizLinks.open?.invoke(inMode, BusinessTab.Orders, BusinessSub.CrewDays, null)
-                navController.openCrewDayBoard(pending.businessId, pending.dayId, pending.homeId)
+                navController.openCrewDayBoard(pending.businessId, pending.dayId, pending.homeId) {
+                    if (inMode != null) bizLinks.open?.invoke(inMode, BusinessTab.Orders, BusinessSub.CrewDays, null)
+                }
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.PosConnected -> {
@@ -12384,7 +12386,7 @@ private fun BusinessModeTab(
     val asksRegisters = BusinessSub.Registers in tab.subs(access)
     LaunchedEffect(businessId, asksRegisters) { if (asksRegisters) registers.look(businessId) }
     var picked by rememberSaveable { mutableStateOf(entry.arguments?.getString(ChildRoutes.BIZ_SUB_KEY)) }
-    val sub = BusinessSub.of(tab, picked)?.takeIf { it in subs } ?: subs.firstOrNull()
+    val sub = BusinessSub.of(tab, picked)?.takeIf { it in subs } ?: subs.landing()
     val home: () -> Unit = { onOpenTab(BusinessTab.Home, null) }
     // A tab this person may not open (a link to Money for counter staff): Home, never a page that only says no.
     if (tab != BusinessTab.Home && access != null && subs.isEmpty()) {

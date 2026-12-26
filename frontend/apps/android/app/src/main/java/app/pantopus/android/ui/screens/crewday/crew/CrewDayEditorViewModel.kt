@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 import javax.inject.Inject
@@ -41,8 +43,22 @@ data class CrewDayPriceLine(
 ) {
     val cents: Int? get() = if (needsLook) null else crewCents(typed)
 
+    fun keep(): JSONObject =
+        JSONObject().put("id", id).put("label", label).put("typed", typed).put("look", needsLook).put("usual", usualItemId)
+
     fun option() = CrewDayOptionDto(id = id, label = label, needsLook = needsLook, priceCents = cents, usualItemId = usualItemId)
 }
+
+/** A line [CrewDayPriceLine.keep] wrote. */
+private fun JSONObject.line(key: Int) =
+    CrewDayPriceLine(
+        key = key,
+        id = optString("id").ifEmpty { null },
+        label = optString("label"),
+        typed = optString("typed"),
+        needsLook = optBoolean("look"),
+        usualItemId = optString("usual").ifEmpty { null },
+    )
 
 /** The form as it stands: [form] without its prices and tax, which are kept as they are typed. */
 data class CrewDayEditorUi(
@@ -81,6 +97,36 @@ data class CrewDayEditorUi(
             return ((to - from - taken) / minutes).coerceAtLeast(0)
         }
 }
+
+/** What is typed, to come back to after the app was closed behind the crew. */
+private fun CrewDayEditorUi.keep(): String =
+    JSONObject()
+        .put("form", form.keep())
+        .put("homes", JSONArray(homes.map { it.keep() }))
+        .put("extras", JSONArray(extras.map { it.keep() }))
+        .put("tax", tax)
+        .put("street", street)
+        .put("other_work", otherWork)
+        .toString()
+
+/** The day as the server has it, with what [keep] wrote over it; null when that can't be read. */
+private fun CrewDayEditorUi.typed(
+    saved: String,
+    nextKey: () -> Int,
+): CrewDayEditorUi? =
+    runCatching {
+        val typed = JSONObject(saved)
+
+        fun lines(name: String) = typed.getJSONArray(name).let { list -> List(list.length()) { list.getJSONObject(it).line(nextKey()) } }
+        copy(
+            form = form.kept(typed.getJSONObject("form")),
+            homes = lines("homes"),
+            extras = lines("extras"),
+            tax = typed.getString("tax"),
+            street = typed.getString("street"),
+            otherWork = typed.getBoolean("other_work"),
+        )
+    }.getOrNull()
 
 private fun String.minutes(): Int? =
     runCatching { ChronoUnit.MINUTES.between(LocalTime.MIDNIGHT, LocalTime.parse(this)).toInt() }.getOrNull()
@@ -160,20 +206,20 @@ class CrewDayEditorViewModel
                 day?.let { CrewDayForm.of(it, repeat = dayId == null) }
                     ?: CrewDayForm.blank(list, list.requests.firstOrNull { it.id == requestId })
             val open = dayId != null && (day?.status == "open" || day?.status == "in_progress")
-            _state.value =
-                CrewDayUiState.Loaded(
-                    CrewDayEditorUi(
-                        list = list,
-                        form = form,
-                        homes = form.priceOptions.map(::line),
-                        extras = form.addOns.map(::line),
-                        tax = if (form.taxRateBp > 0) (form.taxRateBp / PERCENT).toString().removeSuffix(".0") else "",
-                        street = if (form.streetLabel.isBlank()) "" else "${form.streetLabel}, ${form.city}",
-                        otherWork = fill || form.busy.isNotEmpty() || form.minutesPerHome != null,
-                        editable = day?.editableFields?.takeIf { open },
-                        opens = dayId == null || day?.can?.open == true,
-                    ),
+            val fresh =
+                CrewDayEditorUi(
+                    list = list,
+                    form = form,
+                    homes = form.priceOptions.map(::line),
+                    extras = form.addOns.map(::line),
+                    tax = if (form.taxRateBp > 0) (form.taxRateBp / PERCENT).toString().removeSuffix(".0") else "",
+                    street = if (form.streetLabel.isBlank()) "" else "${form.streetLabel}, ${form.city}",
+                    otherWork = fill || form.busy.isNotEmpty() || form.minutesPerHome != null,
+                    editable = day?.editableFields?.takeIf { open },
+                    opens = dayId == null || day?.can?.open == true,
                 )
+            val typed = kept.get<String>(TYPED_KEY)?.let { fresh.typed(it) { nextKey++ } }
+            _state.value = CrewDayUiState.Loaded(typed ?: fresh)
             readJobs()
         }
 
@@ -190,6 +236,7 @@ class CrewDayEditorViewModel
 
         private fun ui(edit: (CrewDayEditorUi) -> CrewDayEditorUi) {
             _state.update { now -> now.loaded?.let { CrewDayUiState.Loaded(edit(it)) } ?: now }
+            _state.value.loaded?.let { kept[TYPED_KEY] = it.keep() }
         }
 
         /** Another service brings its own list of what is included, unless the crew already wrote its own. */
@@ -304,6 +351,7 @@ class CrewDayEditorViewModel
             const val PREVIEW = "preview"
             const val SAVE = "save"
             private const val SAVED_KEY = "crewDay.savedDay"
+            private const val TYPED_KEY = "crewDay.typedDay"
             private const val PERCENT = 100.0
             private const val USUAL_MINUTES = 45
         }

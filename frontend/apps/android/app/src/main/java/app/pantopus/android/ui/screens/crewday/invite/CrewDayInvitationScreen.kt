@@ -221,6 +221,8 @@ private fun HowItWorks() {
     }
 }
 
+private val GONE = setOf("cancelled", "fell_through")
+
 @Composable
 private fun OfferActions(
     day: CrewDayOfferDto,
@@ -253,7 +255,8 @@ private fun OfferActions(
             CrewDayQuiet("No card to ask. Pay after the work.", Modifier.fillMaxWidth(), TextAlign.Center)
         }
     }
-    if (crew == null && visit == null) {
+    // A day that is off takes no questions any more.
+    if (crew == null && visit == null && day.availability !in GONE) {
         CrewDayButton(
             "Ask ${day.crew?.name ?: "the crew"}",
             { viewModel.go(CrewDayInviteStep.Ask) },

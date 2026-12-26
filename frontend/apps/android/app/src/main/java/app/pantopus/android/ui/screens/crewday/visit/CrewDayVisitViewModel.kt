@@ -24,6 +24,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -70,10 +71,12 @@ class CrewDayVisitViewModel
         val details = CrewDayHomeDetails(viewModelScope, repository, kept)
 
         /** Photos for a report. */
-        val reportPhotos = CrewDayPhotoTray(viewModelScope, max = 4) { repository.uploadPhoto(id, it, forProblem = true) }
+        val reportPhotos =
+            CrewDayPhotoTray(viewModelScope, kept, "crewDay.report.photos", max = 4) { repository.uploadPhoto(id, it, forProblem = true) }
 
         /** Photos that help the crew price the home; each is on the visit as soon as it is up. */
-        val pricePhotos = CrewDayPhotoTray(viewModelScope, max = PRICE_PHOTOS, keepsSent = false, send = ::addPricePhoto)
+        val pricePhotos =
+            CrewDayPhotoTray(viewModelScope, kept, "crewDay.price.photos", PRICE_PHOTOS, keepsSent = false, send = ::addPricePhoto)
 
         /** Two photos picked together are put on the visit one after the other, so neither drops the other. */
         private val photosTurn = Mutex()
@@ -98,6 +101,12 @@ class CrewDayVisitViewModel
                 if (checked is NetworkResult.Success) return checked
             }
             return repository.visit(id)
+        }
+
+        override fun onCleared() {
+            reportPhotos.clear()
+            pricePhotos.clear()
+            super.onCleared()
         }
 
         // ── Details and photos ──
@@ -125,6 +134,8 @@ class CrewDayVisitViewModel
         private suspend fun addPricePhoto(jpeg: ByteArray): NetworkResult<String> {
             val sent = repository.uploadPhoto(id, jpeg, forProblem = false)
             if (sent !is NetworkResult.Success) return sent
+            // One sent again as the app comes back waits for the visit: the photos it already has are kept.
+            state.first { it.loaded != null }
             return photosTurn.withLock {
                 val paths = visit?.request?.photos.orEmpty().map { it.path } + sent.data
                 when (val saved = repository.setPhotos(id, paths)) {
@@ -276,7 +287,9 @@ class CrewDayVisitViewModel
             say(error.crewDayMessage)
             refresh()
             val lost = error.code.let { it == null || it >= SERVER_FAULT }
-            if (reserving && lost && visit?.agreement != null) {
+            val now = visit ?: return
+            val wentThrough = if (reserving) now.agreement != null else now.actions.none { it.key == "fix_card" }
+            if (lost && wentThrough) {
                 forgetCard()
                 clearProblem()
                 finish(CARD)

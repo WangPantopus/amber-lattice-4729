@@ -78,6 +78,54 @@ data class CrewDayForm(
         }
     }
 
+    /** Every field as it stands, to come back to after the app was closed; [kept] reads it. Prices are kept as typed, elsewhere. */
+    fun keep(): JSONObject =
+        json()
+            .put("conditional", conditional)
+            .put("decide_by", decideBy ?: JSONObject.NULL)
+            .put("show_count", showCount)
+            .put("included", JSONArray(included))
+            .put("excluded", JSONArray(excluded))
+            .put("prep_note", prepNote)
+            .put("street_label", streetLabel)
+
+    /** This form with what [keep] wrote. */
+    fun kept(saved: JSONObject): CrewDayForm {
+        fun words(key: String): String? = if (saved.isNull(key)) null else saved.optString(key)
+
+        fun lines(key: String): List<String> = saved.optJSONArray(key)?.let { list -> List(list.length()) { list.getString(it) } }.orEmpty()
+        val jobs = saved.optJSONArray("busy")
+        return copy(
+            service = words("service").orEmpty(),
+            streetLabel = words("street_label").orEmpty(),
+            city = words("city").orEmpty(),
+            state = words("state").orEmpty(),
+            center = saved.optJSONObject("center")?.let { CrewDayPointDto(it.getDouble("latitude"), it.getDouble("longitude")) },
+            radiusM = saved.optInt("radius_m", radiusM),
+            serviceDate = words("service_date").orEmpty(),
+            windowStart = words("window_start") ?: windowStart,
+            windowEnd = words("window_end") ?: windowEnd,
+            capacity = saved.optInt("capacity", capacity),
+            bookingClosesAt = words("booking_closes_at"),
+            conditional = saved.optBoolean("conditional"),
+            minHomes = saved.optInt("min_homes", minHomes),
+            decideBy = words("decide_by"),
+            showCount = saved.optBoolean("show_count"),
+            discoverable = saved.optBoolean("discoverable"),
+            minutesPerHome = if (saved.isNull("minutes_per_home")) null else saved.optInt("minutes_per_home"),
+            busy =
+                List(jobs?.length() ?: 0) { at ->
+                    val job = jobs?.optJSONObject(at)
+                    CrewDayBusyDto(job?.optString("start").orEmpty(), job?.optString("end").orEmpty())
+                },
+            replyHours = saved.optInt("reply_hours", replyHours),
+            included = lines("included"),
+            excluded = lines("excluded"),
+            outsideOnly = saved.optBoolean("outside_only"),
+            prepNote = words("prep_note").orEmpty(),
+        )
+    }
+
     private fun optionJson(option: CrewDayOptionDto): JSONObject =
         JSONObject()
             .put("label", option.label.trim())

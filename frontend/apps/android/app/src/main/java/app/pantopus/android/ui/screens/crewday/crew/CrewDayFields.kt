@@ -21,6 +21,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -202,6 +203,14 @@ private data class OfferedDate(
     val end: String,
 )
 
+/** Keeps the dates picked so far when the phone turns, folds or closes the app behind it. */
+private val OFFERED =
+    listSaver<List<OfferedDate>, String>(
+        save = { dates -> dates.flatMap { listOf(it.date, it.start, it.end) } },
+        restore = { kept -> kept.chunked(PARTS).map { (date, start, end) -> OfferedDate(date, start, end) } },
+    )
+private const val PARTS = 3
+
 /** New dates to offer: two or three for a whole day, one to three for one home. Each home answers for itself. */
 @Composable
 internal fun CrewDayDatesForm(
@@ -214,7 +223,9 @@ internal fun CrewDayDatesForm(
     problem: String?,
     onSubmit: (CrewDayDatesBody) -> Unit,
 ) {
-    var dates by remember { mutableStateOf(List(min) { OfferedDate("", windowStart, windowEnd) }) }
+    var dates by rememberSaveable(stateSaver = OFFERED) {
+        mutableStateOf(List(min) { OfferedDate("", windowStart, windowEnd) })
+    }
     var note by rememberSaveable { mutableStateOf(words) }
 
     fun set(

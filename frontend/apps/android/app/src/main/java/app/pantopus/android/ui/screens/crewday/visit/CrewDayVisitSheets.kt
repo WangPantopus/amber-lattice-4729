@@ -70,9 +70,12 @@ private fun ReserveSheet(
     onClose: () -> Unit,
 ) {
     val day = visit.day
-    // A changed price is agreed to again.
-    var agreed by rememberSaveable(quote.no, quote.totalCents) { mutableStateOf(false) }
-    var asked by rememberSaveable(quote.no, quote.totalCents) { mutableStateOf(false) }
+    // What was ticked, not that something was: another price, or other words for the hold, is agreed to again.
+    val terms = "${quote.no}|${quote.totalCents}|${quote.consentText}"
+    var agreedTo by rememberSaveable { mutableStateOf<String?>(null) }
+    var askedFor by rememberSaveable { mutableStateOf<String?>(null) }
+    val agreed = agreedTo == terms
+    val asked = askedFor == terms
     val button = "Reserve for ${crewDollars(quote.totalCents)}"
     CrewDaySheet("Review your reservation", onClose, "crewDay.reserve") {
         CrewDayRows(
@@ -95,7 +98,7 @@ private fun ReserveSheet(
         quote.consentText?.let { consent ->
             CrewDayChoice(
                 checked = agreed,
-                onPick = { agreed = !agreed },
+                onPick = { agreedTo = terms.takeUnless { agreed } },
                 title = consent,
                 multiple = true,
                 titleStyle = PantopusTextStyle.small,
@@ -107,7 +110,7 @@ private fun ReserveSheet(
         )
         CrewDayButton(
             button,
-            { if (agreed || quote.consentText == null) viewModel.useCard(quote, button) else asked = true },
+            { if (agreed || quote.consentText == null) viewModel.useCard(quote, button) else askedFor = terms },
             Modifier.testTag("crewDay.reserve.button"),
             busy = busy == CrewDayVisitViewModel.CARD,
         )
@@ -239,6 +242,7 @@ private fun ReportSheet(
 ) {
     val open = visit.problem?.takeIf { it.isOpen }
     val photos by viewModel.reportPhotos.photos.collectAsStateWithLifecycle()
+    val reading by viewModel.reportPhotos.reading.collectAsStateWithLifecycle()
     var kind by rememberSaveable { mutableStateOf(open?.kind.orEmpty()) }
     var note by rememberSaveable { mutableStateOf("") }
     val paid = visit.status == "paid"
@@ -279,7 +283,7 @@ private fun ReportSheet(
             { viewModel.report(kind, note) },
             Modifier.testTag("crewDay.report.send"),
             busy = busy == CrewDayVisitViewModel.REPORT,
-            enabled = note.isNotBlank() && kind.isNotEmpty() && photos.none { it.sending },
+            enabled = note.isNotBlank() && kind.isNotEmpty() && reading == 0 && photos.none { it.sending },
         )
     }
 }

@@ -1,6 +1,7 @@
 package app.pantopus.android.ui.screens.crewday
 
 import android.net.Uri
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -161,13 +162,29 @@ fun NavHostController.openCrewDayVisit(bookingId: String) =
 fun NavHostController.openAskForCrewDay(crewId: String?) =
     openFromLink(CrewDayRoutes.ASK, AskForCrewDayViewModel.CREW_ID_KEY, crewId.orEmpty(), CrewDayRoutes.ask(crewId))
 
-/** The crew's day and, when the notice is about one home, that home over it. */
+private fun NavBackStackEntry?.shows(
+    pattern: String,
+    key: String,
+    value: String,
+): Boolean = this?.destination?.route == pattern && arguments?.getString(key) == value
+
+/**
+ * The crew's day and, when the notice is about one home, that home over it. [enterMode] opens Business Mode's Orders first,
+ * which starts that tab over; so not when the day is already open here, where a report may be half written.
+ */
 fun NavHostController.openCrewDayBoard(
     businessId: String,
     dayId: String,
     homeId: String?,
+    enterMode: () -> Unit,
 ) {
-    openFromLink(CrewDayRoutes.BOARD, CrewDayBoardViewModel.DAY_ID_KEY, dayId, CrewDayRoutes.board(businessId, dayId))
+    val top = currentBackStackEntry
+    val onDay = top.shows(CrewDayRoutes.BOARD, CrewDayBoardViewModel.DAY_ID_KEY, dayId)
+    val onHome = homeId != null && top.shows(CrewDayRoutes.CREW_HOME, CrewDayHomeViewModel.HOME_ID_KEY, homeId)
+    if (onHome || (onDay && homeId == null)) return
+    val under = previousBackStackEntry.shows(CrewDayRoutes.BOARD, CrewDayBoardViewModel.DAY_ID_KEY, dayId)
+    if (!onDay && !under) enterMode()
+    if (!onDay && (!under || homeId == null)) navigate(CrewDayRoutes.board(businessId, dayId))
     homeId?.let { navigate(CrewDayRoutes.crewHome(businessId, it)) }
 }
 

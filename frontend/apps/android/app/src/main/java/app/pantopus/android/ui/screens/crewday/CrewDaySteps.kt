@@ -79,17 +79,33 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         viewModelScope.launch { refresh(quiet = false) }
     }
 
+    /** Reads and steps in the order they were asked: an answer older than the page is dropped. */
+    private var asked = 0
+    private var shown = 0
+
     /** Reads again; [quiet]: a failure leaves the page as it is. */
     suspend fun refresh(quiet: Boolean = true) {
         if (quiet && !mayRefresh) return
+        val turn = ++asked
         when (val result = read()) {
-            is NetworkResult.Success -> if (!quiet || mayRefresh) show(result.data)
+            is NetworkResult.Success -> {
+                // A read that began before a step can't put back the page from before it, nor cut in while one runs.
+                val first = _state.value !is CrewDayUiState.Loaded
+                if (turn > shown && (first || mayRefresh)) put(turn, result.data)
+            }
             is NetworkResult.Failure ->
                 if (_state.value !is CrewDayUiState.Loaded) _state.value = CrewDayUiState.Error(result.error)
         }
     }
 
-    protected fun show(data: T) {
+    /** What a step answered: newer than any read still on its way. */
+    protected fun show(data: T) = put(++asked, data)
+
+    private fun put(
+        turn: Int,
+        data: T,
+    ) {
+        shown = turn
         _state.value = CrewDayUiState.Loaded(data)
     }
 

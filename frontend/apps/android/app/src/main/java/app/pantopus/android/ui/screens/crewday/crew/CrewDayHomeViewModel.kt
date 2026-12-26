@@ -26,11 +26,22 @@ class CrewDayHomeViewModel
     @Inject
     constructor(
         private val repository: CrewDayCrewRepository,
-        kept: SavedStateHandle,
+        private val kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayHomeDto>() {
         private val id: String = kept.get<String>(HOME_ID_KEY).orEmpty()
 
-        val photos = CrewDayPhotoTray(viewModelScope, max = 8) { repository.uploadWorkPhoto(id, it) }
+        /** The report of the work while it is written: its photos and words outlive the app being closed behind the camera. */
+        val photos = CrewDayPhotoTray(viewModelScope, kept, "crewDay.work.photos", max = 8) { repository.uploadWorkPhoto(id, it) }
+        val summary: StateFlow<String> = kept.getStateFlow(SUMMARY, "")
+
+        fun writeSummary(words: String) {
+            kept[SUMMARY] = words
+        }
+
+        override fun onCleared() {
+            photos.clear()
+            super.onCleared()
+        }
 
         private val _writing = MutableStateFlow(CrewDayWritingState())
         val writing: StateFlow<CrewDayWritingState> = _writing.asStateFlow()
@@ -75,8 +86,8 @@ class CrewDayHomeViewModel
 
         fun cantGetIn(note: String) = step("cant_get_in", "We asked the household.") { repository.cantGetIn(id, note.trim()) }
 
-        fun reportDone(summary: String) =
-            step(DONE, "Reported. The household has 24 hours to look.") { repository.reportDone(id, photos.paths, summary.trim()) }
+        fun reportDone() =
+            step(DONE, "Reported. The household has 24 hours to look.") { repository.reportDone(id, photos.paths, summary.value.trim()) }
 
         companion object {
             const val HOME_ID_KEY = "homeId"
@@ -85,6 +96,7 @@ class CrewDayHomeViewModel
             const val STEP_KEY = "step"
             const val DONE = "done"
             const val TOLD = "They know when to expect you."
+            private const val SUMMARY = "crewDay.work.summary"
         }
     }
 

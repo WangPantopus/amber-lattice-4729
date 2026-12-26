@@ -28,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,6 +42,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotoDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.crewDayMessage
@@ -64,47 +65,89 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
-/** One photo picked here: its bytes (already without its place or camera), then the [path] a write names it by. */
+/** One photo picked here: its [file] (already without its place or camera), then the [path] a write names it by. */
 class CrewDayPicked(
     val key: String,
-    val jpeg: ByteArray,
+    val file: File,
     val path: String? = null,
     val problem: String? = null,
 ) {
     val sending: Boolean get() = path == null && problem == null
 
-    fun sent(path: String) = CrewDayPicked(key, jpeg, path)
+    fun sent(path: String) = CrewDayPicked(key, file, path)
 
-    fun failed(why: String) = CrewDayPicked(key, jpeg, problem = why)
+    fun failed(why: String) = CrewDayPicked(key, file, problem = why)
 
-    fun again() = CrewDayPicked(key, jpeg)
+    fun again() = CrewDayPicked(key, file)
 }
 
-/** Photos sent one at a time as they are picked. One that fails says why and is sent again with a tap. */
+/**
+ * Photos sent one at a time as they are picked. One that fails says why and is sent again with a tap. They are [kept]
+ * under [name] while the app is away: the camera often closes the app behind it, and the photos before that one stay.
+ */
+@Suppress("LongParameterList")
 class CrewDayPhotoTray(
     private val scope: CoroutineScope,
+    private val kept: SavedStateHandle,
+    private val name: String,
     val max: Int,
     /** False: a photo that arrived leaves the tray, since the page itself shows it then. */
     private val keepsSent: Boolean = true,
     private val send: suspend (ByteArray) -> NetworkResult<String>,
 ) {
-    private val _photos = MutableStateFlow<List<CrewDayPicked>>(emptyList())
+    private val _photos = MutableStateFlow(restored())
     val photos: StateFlow<List<CrewDayPicked>> = _photos.asStateFlow()
+
+    private val _reading = MutableStateFlow(0)
+
+    /** Photos picked or taken that aren't in the list yet. */
+    val reading: StateFlow<Int> = _reading.asStateFlow()
+
+    private val _unread = MutableStateFlow(false)
+
+    /** One of the last ones couldn't be read. */
+    val unread: StateFlow<Boolean> = _unread.asStateFlow()
 
     val paths: List<String> get() = _photos.value.mapNotNull { it.path }
 
-    fun add(jpegs: List<ByteArray>) {
-        jpegs.take((max - _photos.value.size).coerceAtLeast(0)).forEach { jpeg ->
-            val picked = CrewDayPicked(UUID.randomUUID().toString(), jpeg)
-            _photos.update { it + picked }
-            upload(picked)
+    init {
+        _photos.value.filter { it.sending }.forEach(::upload)
+    }
+
+    /** Reads what was picked, or the camera's own [original], which is deleted once it is read. [stored]: already on the page. */
+    fun take(
+        context: Context,
+        uris: List<Uri>,
+        stored: Int = 0,
+        original: File? = null,
+    ) {
+        if (uris.isEmpty()) return
+        _reading.update { it + 1 }
+        val app = context.applicationContext
+        scope.launch {
+            val files = app.crewDayFiles(uris)
+            original?.delete()
+            _unread.value = files.size < uris.size
+            val room = (max - stored - _photos.value.size).coerceAtLeast(0)
+            files.drop(room).forEach { it.delete() }
+            files.take(room).forEach { file ->
+                val picked = CrewDayPicked(UUID.randomUUID().toString(), file)
+                put(_photos.value + picked)
+                upload(picked)
+            }
+            _reading.update { it - 1 }
         }
     }
 
-    fun remove(key: String) = _photos.update { list -> list.filterNot { it.key == key } }
+    fun remove(key: String) {
+        _photos.value.firstOrNull { it.key == key }?.file?.delete()
+        put(_photos.value.filterNot { it.key == key })
+    }
 
     fun retry(key: String) {
         val picked = _photos.value.firstOrNull { it.key == key && it.problem != null }?.again() ?: return
@@ -113,14 +156,33 @@ class CrewDayPhotoTray(
     }
 
     fun clear() {
-        _photos.value = emptyList()
+        _photos.value.forEach { it.file.delete() }
+        put(emptyList())
+        _unread.value = false
     }
 
-    private fun replace(picked: CrewDayPicked) = _photos.update { list -> list.map { if (it.key == picked.key) picked else it } }
+    private fun replace(picked: CrewDayPicked) = put(_photos.value.map { if (it.key == picked.key) picked else it })
+
+    private fun put(photos: List<CrewDayPicked>) {
+        _photos.value = photos
+        val list = JSONArray(photos.map { JSONObject().put("key", it.key).put("file", it.file.path).put("path", it.path) })
+        kept[name] = list.toString()
+    }
+
+    /** What was here when the app was closed. One that never arrived is sent again, if its file is still there. */
+    private fun restored(): List<CrewDayPicked> =
+        runCatching {
+            val list = JSONArray(kept.get<String>(name) ?: return emptyList())
+            List(list.length()) { list.getJSONObject(it) }
+                .map { CrewDayPicked(it.getString("key"), File(it.getString("file")), it.optString("path").ifEmpty { null }) }
+                .filter { it.path != null || it.file.exists() }
+        }.getOrDefault(emptyList())
 
     private fun upload(picked: CrewDayPicked) {
         scope.launch {
-            when (val result = send(picked.jpeg)) {
+            val jpeg = withContext(Dispatchers.IO) { runCatching { picked.file.readBytes() }.getOrNull() }
+            if (jpeg == null) return@launch replace(picked.failed(UNREADABLE))
+            when (val result = send(jpeg)) {
                 is NetworkResult.Success -> if (keepsSent) replace(picked.sent(result.data)) else remove(picked.key)
                 is NetworkResult.Failure -> replace(picked.failed(result.error.crewDayMessage))
             }
@@ -128,15 +190,18 @@ class CrewDayPhotoTray(
     }
 }
 
-/** Reads what was picked or taken and makes each one an upload: a JPEG 1,600 px at most, without where it was taken. */
-private suspend fun Context.crewDayJpegs(uris: List<Uri>): List<ByteArray> =
+/**
+ * Reads what was picked or taken and makes each one an upload: a JPEG 1,600 px at most, without where it was taken. They
+ * lie beside a post's camera photos, which the app clears at sign-out and at a later launch.
+ */
+private suspend fun Context.crewDayFiles(uris: List<Uri>): List<File> =
     withContext(Dispatchers.IO) {
         uris.mapNotNull { uri ->
             runCatching {
-                contentResolver.openInputStream(
-                    uri,
-                )?.use { it.readBytes() }
-            }.getOrNull()?.let { ListingPhotoProcessor.uploadData(it) }
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                val jpeg = bytes?.let { ListingPhotoProcessor.uploadData(it) }
+                jpeg?.let { PostCameraPhotos.newFile(cacheDir).apply { writeBytes(it) } }
+            }.getOrNull()
         }
     }
 
@@ -154,20 +219,12 @@ fun CrewDayPhotoPicker(
     enabled: Boolean = true,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var unread by remember { mutableStateOf(false) }
-
-    fun take(uris: List<Uri>) {
-        if (uris.isEmpty()) return
-        scope.launch {
-            val jpegs = context.crewDayJpegs(uris)
-            unread = jpegs.size < uris.size
-            tray.add(jpegs.take((tray.max - stored).coerceAtLeast(0)))
-        }
-    }
+    val unread by tray.unread.collectAsStateWithLifecycle()
     val library =
-        rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(tray.max.coerceAtLeast(2)), ::take)
-    val camera = rememberCrewDayCamera { take(listOf(it)) }
+        rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(tray.max.coerceAtLeast(2))) {
+            tray.take(context, it, stored)
+        }
+    val camera = rememberCrewDayCamera { tray.take(context, listOf(Uri.fromFile(it)), stored, original = it) }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         if (photos.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -203,13 +260,14 @@ fun CrewDayPhotoPicker(
 
 /** Opens the phone's camera, asking to use it first where the person hasn't said yes. */
 @Composable
-private fun rememberCrewDayCamera(onTaken: (Uri) -> Unit): () -> Unit {
+private fun rememberCrewDayCamera(onTaken: (File) -> Unit): () -> Unit {
     val context = LocalContext.current
     // Kept through the app being closed behind the camera.
     var waiting by rememberSaveable { mutableStateOf<String?>(null) }
     val camera =
         rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
-            waiting?.let(::File)?.takeIf { taken && it.exists() }?.let { onTaken(Uri.fromFile(it)) }
+            // The camera's own file says where it was taken: it goes once it is read, or at once when nothing was taken.
+            waiting?.let(::File)?.let { if (taken && it.exists()) onTaken(it) else it.delete() }
             waiting = null
         }
 
@@ -217,7 +275,10 @@ private fun rememberCrewDayCamera(onTaken: (Uri) -> Unit): () -> Unit {
         val file = PostCameraPhotos.newFile(context.cacheDir)
         waiting = file.path
         runCatching { camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)) }
-            .onFailure { waiting = null }
+            .onFailure {
+                file.delete()
+                waiting = null
+            }
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) open() }
     return {
@@ -236,7 +297,7 @@ private fun PickedPhoto(
 ) {
     Box(modifier = Modifier.size(PICKED)) {
         AsyncImage(
-            model = photo.jpeg,
+            model = photo.file,
             contentDescription = "Photo $number",
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Radii.lg)),
