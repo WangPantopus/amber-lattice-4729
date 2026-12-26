@@ -132,7 +132,9 @@ final class HoldPermissionModel {
         guard let used = sheet?.hold.used.cents, problem("month_cents") == nil, let cap = DealMoney.cents(typed: month) else { return nil }
         guard cap > used else { return "Nothing is left this month." }
         let left = DealMoney.text(cents: cap - used)
-        guard let one = DealMoney.cents(typed: perPurchase), problem("per_purchase_cents") == nil, cap - used < one else { return "\(left) left" }
+        guard let one = DealMoney.cents(typed: perPurchase), problem("per_purchase_cents") == nil, cap - used < one else {
+            return "\(left) left"
+        }
         return "Only \(left) is left this month."
     }
 
