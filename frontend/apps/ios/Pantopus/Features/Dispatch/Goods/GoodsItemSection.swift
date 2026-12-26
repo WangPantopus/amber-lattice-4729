@@ -322,6 +322,35 @@ struct GoodsItemSection: View {
     }
 }
 
+private extension GoodsItemSection {
+    /// A want: Demand Watch (D2-INV-4: a quiet heads-up, never an empty list).
+    var wantPanel: some View {
+        DispatchPanel(identifier: "goods.want") {
+            let watching = goods?.watch?.state == "watching"
+            DispatchNote(
+                text: watching ? "We'll tell you quietly when one comes up near you." :
+                    "Nothing like that nearby right now. Want a quiet heads-up when one comes up?",
+                icon: .bellRing
+            )
+            if can?.watch == true || goods?.watch != nil {
+                GhostButton(title: watching ? "Stop watching" : "Watch for one", isLoading: actions.working == "watch") {
+                    await actions.watch(!watching)
+                }
+                .accessibilityIdentifier("goods.watch")
+            }
+        }
+    }
+
+    /// The price and the hour the search that found it showed, where the owner still has that hour.
+    func startOffer() {
+        guard can?.offer == true, goods?.myOffer == nil, offerText.isEmpty,
+              let start = PrivateOfferHandover.take(for: dispatch.id) else { return }
+        offerText = DealMoney.typed(cents: start.amountCents)
+        let from = DealTimes.date(start.window?.startAt)
+        window = from.flatMap { from in goods?.slots.first { DealTimes.date($0.startAt) == from } }
+    }
+}
+
 extension GoodsItemSection {
     private var canAsk: Bool {
         can?.offer == true || goods?.myOffer == nil
@@ -386,25 +415,5 @@ extension GoodsItemSection {
             if up { await actions.unpublish() } else { await actions.cancel(relist: nil) }
         }
         .accessibilityIdentifier("goods.end")
-    }
-}
-
-private extension GoodsItemSection {
-    /// A want: Demand Watch (D2-INV-4: a quiet heads-up, never an empty list).
-    var wantPanel: some View {
-        DispatchPanel(identifier: "goods.want") {
-            let watching = goods?.watch?.state == "watching"
-            DispatchNote(
-                text: watching ? "We'll tell you quietly when one comes up near you." :
-                    "Nothing like that nearby right now. Want a quiet heads-up when one comes up?",
-                icon: .bellRing
-            )
-            if can?.watch == true || goods?.watch != nil {
-                GhostButton(title: watching ? "Stop watching" : "Watch for one", isLoading: actions.working == "watch") {
-                    await actions.watch(!watching)
-                }
-                .accessibilityIdentifier("goods.watch")
-            }
-        }
     }
 }
