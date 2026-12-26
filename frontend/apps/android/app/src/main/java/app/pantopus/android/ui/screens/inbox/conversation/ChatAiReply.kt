@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.ai.AIComposerDraft
 import app.pantopus.android.ui.screens.autopilot.ideas.IdeaInChat
 import app.pantopus.android.ui.screens.inbox.conversation.ai.AiActionCard
@@ -103,7 +104,8 @@ internal fun AiReplyBubble(
                     DealStartCard(
                         card = card,
                         onStart = { action -> actions.onAction(draft, ChatAIActionCard.CARD_SCOPE, action) },
-                        onOpenLink = actions.onOpenLink,
+                        // Back from what it opens returns to this chat.
+                        onOpenLink = { link -> if (actions.canOpen(link)) DeepLinkRouter.handleFromChat(link) },
                         canOpen = actions.canOpen,
                     )
                 } else if (card != null) {
