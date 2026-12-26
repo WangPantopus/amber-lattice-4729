@@ -205,7 +205,6 @@ import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Savings
-import androidx.compose.material.icons.filled.Scale
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Science
@@ -1001,12 +1000,12 @@ internal fun PantopusIcon.source(): IconSource =
         PantopusIcon.QrCode -> IconSource.Material(Icons.Filled.QrCode2)
         PantopusIcon.Ticket -> IconSource.Material(Icons.Filled.ConfirmationNumber)
         // Calendarly shared-primitive glyphs. Material lacks 1:1 Lucide
-        // equivalents; each falls back to the closest visually-similar vector:
-        // `Scale` (Lucide scale balance), `FormatListNumbered` (numbered list),
+        // equivalents; each but `scale` (Lucide's own balance scales) falls back
+        // to the closest visually-similar vector: `FormatListNumbered` (numbered list),
         // `Inventory2` (open package — same crate glyph as `Package`, the
         // signal is reinforced by context/state), `PersonOff` (user-x), and
         // `RadioButtonChecked` (concentric ring → the brand mark).
-        PantopusIcon.Scale -> IconSource.Material(Icons.Filled.Scale)
+        PantopusIcon.Scale -> IconSource.Drawable(R.drawable.ic_lucide_scale)
         PantopusIcon.ListOrdered -> IconSource.Material(Icons.Filled.FormatListNumbered)
         PantopusIcon.PackageOpen -> IconSource.Material(Icons.Filled.Inventory2)
         PantopusIcon.UserX -> IconSource.Material(Icons.Filled.PersonOff)

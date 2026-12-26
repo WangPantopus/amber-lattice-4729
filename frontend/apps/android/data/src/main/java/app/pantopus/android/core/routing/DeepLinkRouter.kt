@@ -303,6 +303,9 @@ object DeepLinkRouter {
         /** `pantopus://week` and the web's `/app/today/week`: Your week (`your_week`), over Today. */
         data object YourWeek : Destination
 
+        /** `pantopus://tax-appeal[?home=<id>]`: Tax appeal, for a home of theirs or (null) their default one. */
+        data class TaxAppeal(val homeId: String? = null) : Destination
+
         /** `pantopus://away` — home while the person is away (`home_while_away`). */
         data class HomeWhileAway(
             val tripId: String? = null,
@@ -1401,6 +1404,13 @@ object DeepLinkRouter {
                 segments.getOrNull(1)?.takeIf { segments.size == 2 && MAIL_UUID.matches(it) }?.let { Destination.Table(it.lowercase()) }
                     ?: Destination.Unknown(raw)
             "week" -> if (segments.size == 1 && !scheme.startsWith("http")) Destination.YourWeek else Destination.Unknown(raw)
+            // The app's own address only: the website's page takes a payment's way back, and `/tax-appeal` is its free check.
+            "tax-appeal" ->
+                if (segments.size == 1 && !scheme.startsWith("http")) {
+                    Destination.TaxAppeal(Paths.queryParam(queryPart, "home")?.takeIf { MAIL_UUID.matches(it) })
+                } else {
+                    Destination.Unknown(raw)
+                }
             // The Hub left the apps. Its web addresses open what replaced it: `/app/hub` Your Place (as on the web),
             // `/app/hub/today` the Today tab. `pantopus.com/hub` can be a person's own address ([ProfileWebLink]).
             "hub" ->

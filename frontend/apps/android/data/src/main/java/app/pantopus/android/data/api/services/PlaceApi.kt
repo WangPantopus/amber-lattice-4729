@@ -7,16 +7,20 @@ import app.pantopus.android.data.api.models.place.PlacePreview
 import app.pantopus.android.data.api.models.place.PlaceReadingRequest
 import app.pantopus.android.data.api.models.place.PlaceReadingResponse
 import app.pantopus.android.data.api.models.place.SetPickupDayRequest
+import app.pantopus.android.data.api.models.place.TaxAppealPage
 import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
+import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.Headers
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Streaming
 import retrofit2.http.Tag
 
 /**
@@ -109,4 +113,25 @@ interface PlaceApi {
         @Query("expected_version") expectedVersion: String? = null,
         @Tag dispatchGuard: AuthenticatedDispatchGuard? = null,
     ): AddressCalendarResponse
+
+    // ─── Tax appeal ────────────────────────────────────────────
+
+    /**
+     * "Tax appeal" for a home of the person's: their default one without [homeId]. [noticeDate] is the date to file by on
+     * their own notice, YYYY-MM-DD. Route `backend/routes/taxAppeal.js:20`.
+     */
+    @GET("api/tax-appeal")
+    suspend fun taxAppeal(
+        @Query("home_id") homeId: String?,
+        @Query("notice_date") noticeDate: String?,
+    ): TaxAppealPage
+
+    /** The appeal packet (a PDF) for the person who bought it: that year's, or their latest. Route `backend/routes/home.js:5945`. */
+    @Headers("Cache-Control: no-store")
+    @Streaming
+    @GET("api/homes/{id}/appeal-packet/pdf")
+    suspend fun appealPacketPdf(
+        @Path("id") homeId: String,
+        @Query("value_year") valueYear: Int?,
+    ): ResponseBody
 }
