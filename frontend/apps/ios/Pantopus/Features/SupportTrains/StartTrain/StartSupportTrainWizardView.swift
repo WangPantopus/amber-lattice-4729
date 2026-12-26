@@ -617,7 +617,7 @@ private struct StartSupportTrainReviewStep: View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             HeadlineBlock("Look it over")
             SubcopyBlock(
-                "Here's the calendar — \(viewModel.generatedSlots.count) slots, one per day. " +
+                "Here's the calendar: \(Self.dates(viewModel.generatedSlots.count)). " +
                     "Decide who can see this, then launch."
             )
             summaryCard
@@ -626,20 +626,24 @@ private struct StartSupportTrainReviewStep: View {
         }
     }
 
+    static func dates(_ count: Int) -> String {
+        "\(count) \(count == 1 ? "date" : "dates")"
+    }
+
     private var summaryCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             reviewLine(
-                "Beneficiary",
+                "Recipient",
                 value: viewModel.selectedBeneficiary?.name
                     ?? MadeUpUsername.chosen(viewModel.selectedBeneficiary?.username)
                     ?? viewModel.beneficiaryQuery
             )
             reviewLine("Kind", value: viewModel.kind.title)
             reviewLine("Where", value: viewModel.whereModel.summary ?? "")
-            reviewLine("Slot length", value: viewModel.slotDuration.title)
-            reviewLine("Slots", value: "\(viewModel.generatedSlots.count)")
+            reviewLine("Each lasts", value: viewModel.slotDuration.title)
+            reviewLine("Dates to fill", value: "\(viewModel.generatedSlots.count)")
             if !viewModel.reason.isEmpty {
-                reviewLine("Reason", value: viewModel.reason)
+                reviewLine("Story", value: viewModel.reason)
             }
         }
         .padding(14)
@@ -667,7 +671,7 @@ private struct StartSupportTrainReviewStep: View {
     }
 
     private var slotGridSection: some View {
-        LabeledField("SLOT GRID") {
+        LabeledField("DATES TO FILL") {
             VStack(spacing: Spacing.s0) {
                 if viewModel.generatedSlots.isEmpty {
                     Text("Pick a date range to generate slots.")
@@ -866,6 +870,11 @@ private struct StartSupportTrainReviewStep: View {
 private struct StartSupportTrainSuccessStep: View {
     let viewModel: StartSupportTrainWizardViewModel
 
+    /// The dates the server saved, not the ones the phone made (a passed one is skipped).
+    private var savedDates: Int {
+        viewModel.savedDateCount ?? viewModel.generatedSlots.count
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s4) {
             ZStack {
@@ -878,10 +887,8 @@ private struct StartSupportTrainSuccessStep: View {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
             Text(
-                // The dates the server saved, not the ones the phone made (a passed one is skipped).
-                "\(viewModel.savedDateCount ?? viewModel.generatedSlots.count) slots are open and visible to " +
-                    "\(viewModel.visibility.audience). " +
-                    "Review who signs up from the new train's dashboard."
+                "\(StartSupportTrainReviewStep.dates(savedDates)) \(savedDates == 1 ? "is" : "are") open to " +
+                    "\(viewModel.visibility.audience). Share the link, and manage the train from its page."
             )
             .font(.system(size: 13))
             .foregroundStyle(Theme.Color.appTextSecondary)

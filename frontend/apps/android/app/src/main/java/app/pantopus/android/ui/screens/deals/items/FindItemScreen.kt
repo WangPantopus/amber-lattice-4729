@@ -22,9 +22,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.FactRowDto
 import app.pantopus.android.data.api.models.deals.HouseholdDto
+import app.pantopus.android.data.api.models.deals.SuggestionActionDto
 import app.pantopus.android.data.api.models.listings.ListingCategory
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
@@ -34,6 +34,8 @@ import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.screens.autopilot.DecisionButton
 import app.pantopus.android.ui.screens.autopilot.DecisionSheet
 import app.pantopus.android.ui.screens.autopilot.DecisionUi
+import app.pantopus.android.ui.screens.compose.listing.ComesIntoView
+import app.pantopus.android.ui.screens.deals.AT_THE_SAME_PRICE
 import app.pantopus.android.ui.screens.deals.AdjustRow
 import app.pantopus.android.ui.screens.deals.ChoiceKind
 import app.pantopus.android.ui.screens.deals.ChoiceRow
@@ -63,7 +65,15 @@ import app.pantopus.android.ui.screens.deals.WhatYouAllow
 import app.pantopus.android.ui.screens.deals.WhatYouGet
 import app.pantopus.android.ui.screens.deals.bid.digits
 import app.pantopus.android.ui.screens.deals.bid.otherClock
+import app.pantopus.android.ui.screens.deals.from
 import app.pantopus.android.ui.screens.deals.handle.untilWords
+import app.pantopus.android.ui.screens.deals.learning.RepeatFields
+import app.pantopus.android.ui.screens.deals.learning.RepeatRole
+import app.pantopus.android.ui.screens.deals.learning.SuggestionHere
+import app.pantopus.android.ui.screens.deals.learning.UsedHere
+import app.pantopus.android.ui.screens.deals.learning.answeredWords
+import app.pantopus.android.ui.screens.deals.learning.learningIsOn
+import app.pantopus.android.ui.screens.deals.learning.rememberPreferenceTrip
 import app.pantopus.android.ui.screens.deals.rememberAsksFirst
 import app.pantopus.android.ui.screens.deals.way
 import app.pantopus.android.ui.screens.settings.rules.CarePage
@@ -76,8 +86,12 @@ class FindItemRoutes(
     val onDeal: (dealId: String) -> Unit,
     val onAddHome: () -> Unit,
     val onTakenCareOf: () -> Unit,
+    /** One remembered preference. */
+    val onPreference: (memoryId: String) -> Unit,
     /** A search somebody at home shared. */
     val onHomeSearch: (id: String) -> Unit = {},
+    /** The search's page, and over it what "Handle everything" has to be allowed. */
+    val onHold: (dealId: String) -> Unit = onDeal,
 )
 
 private const val MOST_WORDS = 100
@@ -89,11 +103,16 @@ fun FindItemScreen(
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
-    LaunchedEffect(ui.openDeal) { ui.openDeal?.let(routes.onDeal) }
+    LaunchedEffect(ui.openDeal) { ui.openDeal?.let(if (ui.openHold) routes.onHold else routes.onDeal) }
     LaunchedEffect(ui.openHome) { ui.openHome?.let(routes.onHomeSearch) }
     val there = ui.somebodyLooks?.takeIf { !ui.typing }
     CarePage(
-        title = if (ui.changes) "Change search" else "Buy with Pantopus",
+        title =
+            when {
+                ui.repeats -> "Change what repeats"
+                ui.changes -> "Change search"
+                else -> "Buy with Pantopus"
+            },
         onBack = routes.onBack,
         modifier = Modifier.testTag("findItem.page"),
     ) {
@@ -126,7 +145,7 @@ fun FindItemScreen(
                 )
             else -> {
                 FindFields(ui, viewModel, routes)
-                FindButtons(ui, online, viewModel)
+                FindButtons(ui, online, viewModel, routes)
             }
         }
     }
@@ -138,22 +157,33 @@ private fun FindButtons(
     ui: FindItemUi,
     online: Boolean,
     viewModel: FindItemViewModel,
+    routes: FindItemRoutes,
 ) = DealButtons(
     DealAction(
-        if (ui.changes) "Use these instructions" else "Start looking",
+        when {
+            ui.changes -> "Use these instructions"
+            ui.draft.repeat.on -> "Start repeating"
+            else -> "Start looking"
+        },
         viewModel::start,
         enabled = online && ui.reading.settled && !ui.noHome,
         busy = ui.working,
         tag = "findItem.start",
     ),
     quiet =
-        DealAction(
-            "Save search only",
-            viewModel::saveOnly,
-            enabled = online,
-            busy = ui.saving,
-            tag = "findItem.saveOnly",
-        ).takeIf { !ui.changes },
+        when {
+            ui.changes -> null
+            // An alert doesn't repeat.
+            ui.draft.repeat.on -> DealAction("Not now", routes.onBack, enabled = !ui.working, tag = "findItem.notNow")
+            else ->
+                DealAction(
+                    "Save search only",
+                    viewModel::saveOnly,
+                    enabled = online,
+                    busy = ui.saving,
+                    tag = "findItem.saveOnly",
+                )
+        },
     why =
         when {
             !online -> DealWords.OFFLINE
@@ -170,7 +200,8 @@ private fun FindFields(
     routes: FindItemRoutes,
 ) {
     val (draft, read) = (ui.draft to ui.read)
-    val asksFirst = rememberAsksFirst(ui.reading.settled, draft.negotiates, read?.suggested?.get(AIM))
+    // Without a first offer of their own it can't agree on anything: then it stands with the rules, not under the closed row.
+    val asksFirst = rememberAsksFirst(ui.reading.settled, draft.negotiates, read?.suggested?.get(AIM)) || draft.handles
     if (ui.noHome) {
         DealCard(
             "Add your home to search near it.",
@@ -186,18 +217,58 @@ private fun FindFields(
     FindGoal(ui, viewModel)
     LevelChoices(
         ui.understood?.levels.orEmpty(),
-        if (draft.negotiates) DealLevelDto.NEGOTIATE else DealLevelDto.ASSIST,
-        { viewModel.change(draft.copy(negotiates = it == DealLevelDto.NEGOTIATE)) },
+        draft.level,
+        { viewModel.change(draft.at(it)) },
         "findItem.level",
     )
+    // What the sheet alone doesn't give is said before it is begun.
+    ui.then?.let { DealNote(it.line, Modifier.testTag("findItem.then")) }
     FindRules(ui, asksFirst, viewModel)
-    household?.let { home ->
+    household?.takeIf { !draft.repeat.on }?.let { home ->
         val choice = draft.shareHome?.let { if (it) HouseholdDto.HOME else HouseholdDto.ME } ?: home.choice
         WhoseSearch(home.copy(choice = choice)) { viewModel.change(draft.copy(shareHome = it)) }
     }
-    AdjustRow(read?.adjustLine, ui.wrongInside(asksFirst), "findItem.adjust") { FindAdjust(ui, asksFirst, viewModel) }
+    val learns = learningIsOn()
+    val onPreference = rememberPreferenceTrip(routes.onPreference, viewModel::returned)
+    AdjustRow(
+        listOfNotNull(read?.adjustLine, draft.repeat.words().takeIf { learns }).joinToString(" · "),
+        ui.wrongInside(asksFirst),
+        "findItem.adjust",
+        startsOpen = learns && draft.repeat.on,
+        tries = ui.tries,
+    ) { FindAdjust(ui, asksFirst, learns, viewModel) }
+    if (learns) FindLearning(ui, viewModel, onPreference)
     WhatYouGet(read?.get.orEmpty(), ui.reading.settled)
     FindPermission(ui, viewModel, routes)
+}
+
+/** What a preference decides here (68A), and a suggestion about how they want it (67B). */
+@Composable
+private fun FindLearning(
+    ui: FindItemUi,
+    viewModel: FindItemViewModel,
+    onPreference: ((memoryId: String) -> Unit)?,
+) {
+    val draft = ui.draft
+    val read = ui.read
+    if (draft.way == FindItemDraft.EITHER) UsedHere(read?.uses.orEmpty(), "prefer", onPreference)
+    // What became of it stays in its place while the terms are read again without it.
+    var answered by remember { mutableStateOf<String?>(null) }
+    SuggestionHere(
+        read?.suggestion,
+        answered,
+        onAnswered = { suggestion, answer ->
+            answered = answeredWords(answer)
+            // "Just this time" keeps nothing and sets the field of this sheet.
+            val way = suggestion.id.substringAfterLast(':')
+            if (answer == SuggestionActionDto.ONCE && way in setOf(FindItemDraft.DELIVERY, FindItemDraft.PICKUP)) {
+                viewModel.change(draft.copy(prefer = way, preferSaid = true, learned = "[]"))
+            } else {
+                viewModel.readAgain()
+            }
+        },
+        onStale = viewModel::readAgain,
+    )
 }
 
 private const val AIM = "target_cents"
@@ -211,6 +282,8 @@ private fun FindItemUi.wrongInside(asksFirst: Boolean): Boolean =
         problem("same_day_cents"),
         // One that was just filled in is still missing in the reading before it.
         (draft.aimProblem ?: problem(AIM).takeIf { reading.settled }).takeIf { !asksFirst },
+        draft.repeat.wrong().values.firstOrNull(),
+        read?.problems?.firstOrNull { it.field?.startsWith("repeat.") == true }?.line,
     ).isNotEmpty()
 
 private val PRIORITIES = listOf(FindItemDraft.BEST_VALUE to "Best value", "soonest" to "Soonest", "lowest_cost" to "Lowest cost")
@@ -267,6 +340,7 @@ private fun FindGoal(
                 modifier = Modifier.onFocusChanged { viewModel.typing(it.hasFocus) },
             )
             ui.problem("query")?.let { DealProblem(it) }
+            ui.said.from("query")?.let { DealNote(it) }
             WhatAndWhere(ui, viewModel)
             ui.zone.otherClock()?.let { DealNote("Times are at your home: $it.") }
         }
@@ -276,7 +350,7 @@ private fun FindGoal(
 /** "Within 10 miles, by Sat at 6 PM" */
 private fun FindItemUi.farAndWhen(): String {
     val far = draft.radius.toIntOrNull()?.let { "Within $it ${if (it == 1) "mile" else "miles"}" } ?: "How far and when"
-    return listOfNotNull(far, untilWords(draft.by, zone)?.let { "by $it" }).joinToString(", ")
+    return listOfNotNull(far, untilWords(draft.by, zone)?.takeIf { !draft.repeat.on }?.let { "by $it" }).joinToString(", ")
 }
 
 /** The kind of thing, how far, by when, and until when to look. */
@@ -314,10 +388,13 @@ private fun WhatAndWhere(
                         placeholder = "Miles",
                         problem = draft.radiusProblem,
                         tag = "findItem.radius",
+                        from = ui.said.from("radius_miles"),
                     )
                 }
+                // One that repeats has its end below, and each time a day of its own.
+                if (draft.repeat.on) return@buildList
                 add {
-                    DayAndHourRow("By when", draft.by, ui.zone, "No day", "findItem.by", ui.problem("by")) {
+                    DayAndHourRow("By when", draft.by, ui.zone, "No day", "findItem.by", ui.problem("by"), from = ui.said.from("by")) {
                         viewModel.change(draft.copy(by = it))
                     }
                 }
@@ -346,28 +423,34 @@ private fun FindRules(
     val draft = ui.draft
     var musts by rememberSaveable { mutableStateOf(false) }
     DealLabel("Your rules")
-    DealRowsCard(
-        rows =
-            buildList<@Composable () -> Unit> {
-                add {
-                    DollarsRow(
-                        if (draft.way == FindItemDraft.DELIVERY) "Max total, delivered" else "Max total",
-                        draft.limit,
-                        draft.limitProblem ?: ui.problem("limit_cents"),
-                        "findItem.limit",
-                    ) { viewModel.change(draft.copy(limit = it)) }
-                }
-                if (asksFirst) add { FindFirst(ui, viewModel) }
-                add {
-                    DealRow(
-                        "Must have",
-                        ui.mustWords(),
-                        Modifier.testTag("findItem.must"),
-                        onClick = { musts = true },
-                    )
-                }
-            },
-    )
+    // Pressed at the foot of the page while one of them is missing: they come into view, with why.
+    val missing = ui.tried && listOfNotNull("limit_cents", AIM.takeIf { asksFirst }).any { ui.problem(it) != null }
+    ComesIntoView(there = missing, times = ui.tries) {
+        DealRowsCard(
+            rows =
+                buildList<@Composable () -> Unit> {
+                    add {
+                        DollarsRow(
+                            if (draft.way == FindItemDraft.DELIVERY) "Max total, delivered" else "Max total",
+                            draft.limit,
+                            draft.limitProblem ?: ui.problem("limit_cents"),
+                            "findItem.limit",
+                            from = ui.said.from("limit_cents"),
+                        ) { viewModel.change(draft.copy(limit = it)) }
+                    }
+                    if (asksFirst) add { FindFirst(ui, viewModel) }
+                    add {
+                        DealRow(
+                            "Must have",
+                            ui.mustWords(),
+                            Modifier.testTag("findItem.must"),
+                            onClick = { musts = true },
+                            from = ui.said.from("must"),
+                        )
+                    }
+                },
+        )
+    }
     ui.problem("must")?.let { DealProblem(it) }
     if (musts) MustSheet(ui, onSave = { viewModel.change(draft.copy(must = it)) }) { musts = false }
 }
@@ -459,11 +542,19 @@ private const val MOST_DIGITS = 3
 private val WAYS =
     listOf(FindItemDraft.DELIVERY to "Delivery", FindItemDraft.PICKUP to "Pickup", FindItemDraft.EITHER to "Either")
 
+private val PREFERS =
+    listOf<Pair<String?, String>>(
+        null to "Nothing first",
+        FindItemDraft.DELIVERY to "Delivery first",
+        FindItemDraft.PICKUP to "Pickup first",
+    )
+
 /** What can stay closed: how they get it, in what condition, what counts most, and the offers of its own. */
 @Composable
 private fun FindAdjust(
     ui: FindItemUi,
     asksFirst: Boolean,
+    learns: Boolean,
     viewModel: FindItemViewModel,
 ) {
     val draft = ui.draft
@@ -472,6 +563,13 @@ private fun FindAdjust(
     DealRowsCard(
         rows =
             buildList<@Composable () -> Unit> {
+                if (learns && draft.way == FindItemDraft.EITHER) {
+                    add {
+                        ChoiceRow(AT_THE_SAME_PRICE, PREFERS, draft.preferShown(ui.understood?.terms), "findItem.prefer") {
+                            viewModel.change(draft.copy(prefer = it, preferSaid = true, learned = "[]"))
+                        }
+                    }
+                }
                 add {
                     ChoiceRow("Condition", CONDITIONS, draft.condition, "findItem.condition") {
                         viewModel.change(draft.copy(condition = it))
@@ -507,6 +605,15 @@ private fun FindAdjust(
         Modifier.testTag("findItem.ask"),
         kind = ChoiceKind.Toggle,
     )
+    if (learns && (!ui.changes || ui.repeats)) {
+        RepeatFields(
+            RepeatRole.Buyer,
+            draft.repeat,
+            { viewModel.change(draft.copy(repeat = it)) },
+            ui.read?.problems.orEmpty(),
+            always = ui.repeats,
+        )
+    }
 }
 
 /** What brings one thing before another that costs less: theirs alone, and never an offer. */
@@ -607,7 +714,7 @@ private fun FindPermission(
                 if (existing != null) {
                     DealAction("Open it", { routes.onDeal(existing) }, tag = "findItem.existing")
                 } else {
-                    ui.reading.way(viewModel::readAgain, routes.onTakenCareOf)
+                    ui.reading.way(viewModel::readAgain, routes.onTakenCareOf, viewModel::reload)
                 },
             )
         }

@@ -2,6 +2,7 @@
 
 package app.pantopus.android.data.api.models.deals
 
+import app.pantopus.android.data.api.models.gigs.GigStopFeeDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -30,6 +31,8 @@ data class KeptOfferDto(
     val checkout: KeptCheckoutDto? = null,
     /** With `deal_reserve`; absent without it. */
     val reservation: KeptReservationDto? = null,
+    /** The buyer's own, where Pantopus held their card by itself; it stays when there is no [reservation] any more. */
+    val receipt: HoldReceiptLinkDto? = null,
     val buyer: KeptPersonDto? = null,
     val seller: KeptPersonDto? = null,
 ) {
@@ -75,6 +78,8 @@ data class KeptTermsDto(
 
 @JsonClass(generateAdapter = true)
 data class KeptWindowDto(
+    val start: String? = null,
+    val end: String? = null,
     val zone: String? = null,
 )
 
@@ -176,9 +181,11 @@ data class HandoverNowDto(
     @Json(name = "dont_have") val dontHave: HandoverAskDto? = null,
     @Json(name = "still_have") val stillHave: HandoverAskDto? = null,
     @Json(name = "handed_over") val handedOver: HandoverAskDto? = null,
+    /** Another time, before the agreed one begins. Null: nothing about it is drawn. */
+    val time: HandoverTimeDto? = null,
 ) {
     /** What a step is about: when this is another one, the page has moved on. */
-    val mark: String get() = "$state:$title"
+    val mark: String get() = "$state:$title:${time?.open?.id}"
 
     companion object {
         const val HELD = "held"
@@ -190,6 +197,48 @@ data class HandoverNowDto(
         const val CANCELED = "canceled"
     }
 }
+
+/** A new time both agree on (contract 11.1). Until the other one says yes, the old one stands. */
+@JsonClass(generateAdapter = true)
+data class HandoverTimeDto(
+    /** While this one can suggest one; null beside one that waits. */
+    val suggest: SuggestTimeDto? = null,
+    /** The only one that waits for an answer. */
+    val open: SuggestedTimeDto? = null,
+    /** Why nothing can be suggested any more. */
+    val note: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class SuggestTimeDto(
+    val label: String,
+    val title: String,
+    /** What stands meanwhile, and by when a new one has to be over. */
+    val line: String = "",
+    /** The form takes any hour from here … */
+    val from: String? = null,
+    /** … to here, and offers nothing later. */
+    val until: String? = null,
+    /** The seller's own hours, the nearest first. */
+    val choices: List<ItemHoursDto> = emptyList(),
+    val send: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class SuggestedTimeDto(
+    val id: String,
+    val mine: Boolean = false,
+    val title: String,
+    /** "Sunday · 2–3 PM" */
+    @Json(name = "when") val hours: String = "",
+    val line: String = "",
+    @Json(name = "starts_at") val startsAt: String,
+    @Json(name = "ends_at") val endsAt: String,
+    @Json(name = "expires_at") val expiresAt: String? = null,
+    val yes: String? = null,
+    val no: String? = null,
+    @Json(name = "take_back") val takeBack: String? = null,
+)
 
 /** A button that asks first; without a [title] it doesn't. */
 @JsonClass(generateAdapter = true)
@@ -230,6 +279,8 @@ data class PrivateReasonDto(
     val key: String? = null,
     val label: String,
     val safety: SafetyDto? = null,
+    /** What this reason means for the late fee of a task; null where there is none, or while its switch is off. */
+    val fee: GigStopFeeDto? = null,
 )
 
 /** "In danger? Call 911.", with the ways to block and report that exist. */
@@ -290,6 +341,15 @@ data class HandoverCodeDto(
 @JsonClass(generateAdapter = true)
 data class LetGoBody(
     val reason: String? = null,
+)
+
+/** [what]: `suggest` with its hour; `yes`, `no` or `take_back` with the [id] of the one that waits. */
+@JsonClass(generateAdapter = true)
+data class HandoverTimeBody(
+    val what: String,
+    val id: String? = null,
+    @Json(name = "starts_at") val startsAt: String? = null,
+    @Json(name = "ends_at") val endsAt: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

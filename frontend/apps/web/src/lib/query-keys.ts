@@ -167,6 +167,8 @@ export const queryKeys = {
   supportTrainsMine: (role: string) => ['supportTrains', 'mine', role] as const,
   /** One train, with its signups when you organize it. */
   supportTrain: (id: string) => ['supportTrains', 'train', id] as const,
+  /** The trains open to people around a point. */
+  supportTrainsNearby: (point: string) => ['supportTrains', 'nearby', point] as const,
 
   // ── Audience zone (unified-IA §3.1, §3.6) ─────────────────
   audienceMe: () => ['audience', 'me'] as const,

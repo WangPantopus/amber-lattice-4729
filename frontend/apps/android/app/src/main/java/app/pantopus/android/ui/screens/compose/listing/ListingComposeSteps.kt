@@ -250,6 +250,10 @@ data class ListingComposeFormState(
     val meetPoint: PlacePoint? = null,
     /** While editing: the person chose another place. Until then what the listing has stays. */
     val placeChanged: Boolean = false,
+    /** "Show about where it is on the map": off until the seller turns it on. */
+    val showsArea: Boolean = false,
+    /** While editing: whether the listing shows it now; null: it has no point, or this one is new. */
+    val showedArea: Boolean? = null,
     /** Backend category (LISTING_CATEGORIES member): the "Kind of item"
      *  picked, from the AI draft, or the edited listing's own. Falls back
      *  to the wizard chip's `fallbackBackendCategory` at submit. */
@@ -287,6 +291,9 @@ data class ListingComposeFormState(
         const val TITLE_MAX_LENGTH = 80
         const val DESCRIPTION_MIN_LENGTH = 20
         const val DESCRIPTION_MAX_LENGTH = 2000
+
+        /** Of a private match less is kept (docs/product/deal-agent/08-private-matches-contract.md, section 7). */
+        const val PRIVATE_DESCRIPTION_MAX_LENGTH = 1000
 
         /** The server's limits on `ingredients` (`backend/routes/listings.js`). */
         const val MAX_INGREDIENTS = 50

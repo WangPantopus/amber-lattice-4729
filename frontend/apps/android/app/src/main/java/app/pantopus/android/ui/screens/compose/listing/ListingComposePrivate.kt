@@ -113,6 +113,10 @@ internal val ListingComposeUiState.sentAudience: String?
             else -> null
         }
 
+/** How much of a description is kept, for whoever can see it. */
+internal val ListingComposeUiState.descriptionMost: Int
+    get() = if (isPrivate) ListingComposeFormState.PRIVATE_DESCRIPTION_MAX_LENGTH else ListingComposeFormState.DESCRIPTION_MAX_LENGTH
+
 /** The form's last step goes to a review of its own instead of a public listing. */
 internal val ListingComposeUiState.isPrivate: Boolean get() = privately.chosen
 

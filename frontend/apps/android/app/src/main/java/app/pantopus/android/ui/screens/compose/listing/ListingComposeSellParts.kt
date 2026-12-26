@@ -17,6 +17,9 @@ import app.pantopus.android.ui.screens.deals.DealRows
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.items.SellFields
+import app.pantopus.android.ui.screens.deals.items.SellLearning
+import app.pantopus.android.ui.screens.deals.learning.LocalPreferenceLink
+import app.pantopus.android.ui.screens.deals.learning.rememberPreferenceTrip
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 
 /** Pantopus may say yes to one offer by itself. */
@@ -100,6 +103,10 @@ internal fun SellOverForm(
             starts = "I’ll start when you post the listing.",
             onChange = vm.sell::edit,
             onReadAgain = vm.sell::readAgain,
+            learning = {
+                val toPreference = rememberPreferenceTrip(LocalPreferenceLink.current, vm.sell::readAgain)
+                SellLearning(form, toPreference, vm.sell::edit, vm.sell::readAgain)
+            },
         )
         DealButtons(
             DealAction(

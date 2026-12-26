@@ -32,6 +32,8 @@ internal class ListingComposeFormPersistence(
         handle[KEY_LOCATION_LABEL] = form.locationLabel
         handle[KEY_MEET_POINT] = form.meetPoint?.let { doubleArrayOf(it.latitude, it.longitude) }
         handle[KEY_PLACE_CHANGED] = form.placeChanged
+        handle[KEY_SHOWS_AREA] = form.showsArea
+        handle[KEY_SHOWED_AREA] = form.showedArea
         handle[KEY_BACKEND_CATEGORY] = form.backendCategory
         handle[KEY_INGREDIENTS] = form.ingredients
         handle[KEY_BEST_BY_DAY] = form.bestByDay
@@ -100,6 +102,8 @@ internal class ListingComposeFormPersistence(
             locationLabel = locationLabel,
             meetPoint = restoreMeetPoint(),
             placeChanged = handle.get<Boolean>(KEY_PLACE_CHANGED) == true,
+            showsArea = handle.get<Boolean>(KEY_SHOWS_AREA) == true,
+            showedArea = handle[KEY_SHOWED_AREA],
             backendCategory = backendCategory,
             ingredients = handle.get<String>(KEY_INGREDIENTS).orEmpty(),
             bestByDay = handle[KEY_BEST_BY_DAY],
@@ -149,6 +153,8 @@ internal class ListingComposeFormPersistence(
         const val KEY_LOCATION_LABEL = "listingCompose.locationLabel"
         const val KEY_MEET_POINT = "listingCompose.meetPoint"
         const val KEY_PLACE_CHANGED = "listingCompose.placeChanged"
+        const val KEY_SHOWS_AREA = "listingCompose.showsArea"
+        const val KEY_SHOWED_AREA = "listingCompose.showedArea"
         const val KEY_BACKEND_CATEGORY = "listingCompose.backendCategory"
         const val KEY_INGREDIENTS = "listingCompose.ingredients"
         const val KEY_BEST_BY_DAY = "listingCompose.bestByDay"

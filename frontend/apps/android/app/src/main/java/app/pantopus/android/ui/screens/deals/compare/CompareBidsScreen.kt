@@ -129,13 +129,14 @@ fun CompareBidsScreen(
                 page == null && ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
                 page == null -> CareRowsPlaceholder(rows = 3)
                 page.empty != null -> {
+                    EndedOverBids(page, ui)
                     DealCard(page.empty?.title.orEmpty(), page.empty?.line, Modifier.testTag("compare.empty"))
                     TalksWithoutBid(page, routes)
                     routes.onHandleIt?.let { InstructionsCard(page.deal.runs, it) }
                 }
                 else -> {
                     page.reservation?.let { ReservedCard(it, ui, page, online && ui.takingBack == null, viewModel) }
-                    ui.gone?.let { EndedReservation(it, ui, page) }
+                    EndedOverBids(page, ui)
                     ComparedBids(page, best, best?.reviewed(online, viewModel), ui, routes)
                 }
             }
@@ -169,7 +170,7 @@ private fun ComparedBids(
     val others = page.bids.filter { it.id != best?.id }
     if (others.isNotEmpty()) {
         DealGroup {
-            if (best != null) DealLabel("Also here")
+            if (best != null) DealLabel(if (others.all { it.isComplete && it.review.enabled }) "Also fits" else "Others")
             DealRowsCard(rows = others.map { bid -> { OtherBid(bid, routes) } })
             others.forEach { bid ->
                 bid.talk?.let { talk ->
@@ -210,6 +211,7 @@ private fun BestBid(
                 why = page.recommendation?.line,
             ),
         badge = bid.badge,
+        fees = bid.feesLine,
         lines = listOfNotNull(bid.counterLine, bid.review.why?.takeUnless { bid.review.enabled }),
         modifier = Modifier.testTag("compare.best"),
         who = {

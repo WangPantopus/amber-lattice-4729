@@ -1200,6 +1200,8 @@ export interface ConversationSummary {
   room_ids: string[];
   total_message_count: number;
   total_unread: number;
+  /** False while the reader has muted this chat. */
+  notifications_enabled?: boolean;
   last_message_at: string | null;
   last_message_preview: string | null;
   topics: ConversationTopic[];
@@ -1218,6 +1220,8 @@ export interface GroupRoomSummary {
   home_id?: string;
   total_message_count: number;
   total_unread: number;
+  /** False while the reader has muted this chat. */
+  notifications_enabled?: boolean;
   last_message_at: string | null;
   last_message_preview: string | null;
   topics: ConversationTopic[];
@@ -1366,6 +1370,8 @@ export interface Payment {
   // Worker release is independent of capture/refund status. Older responses
   // omit this projection; clients must not infer release from a status label.
   payee_release_status?: PayeeReleaseStatus;
+  /** Why it can't be said yet, in the server's words; for the payer. */
+  release_note?: string | null;
   wallet_settlement?: PaymentWalletSettlement | null;
   // A poster-fault fee charged from the hold (no-show or late cancel); the rest
   // of the hold was released. Not self-refundable in the app.

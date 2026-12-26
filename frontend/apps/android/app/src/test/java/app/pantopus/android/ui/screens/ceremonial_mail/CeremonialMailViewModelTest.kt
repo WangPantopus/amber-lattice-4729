@@ -3,7 +3,6 @@
 package app.pantopus.android.ui.screens.ceremonial_mail
 
 import app.pantopus.android.data.api.models.mail_compose.MailComposeRecipientsResponse
-import app.pantopus.android.data.api.models.mail_compose.MailHomeContextResponse
 import app.pantopus.android.data.api.models.mail_compose.MailRecipientDto
 import app.pantopus.android.data.api.models.mail_compose.SendMailBody
 import app.pantopus.android.data.api.models.mail_compose.SendMailResponse
@@ -59,19 +58,6 @@ class CeremonialMailViewModelTest {
             NetworkResult.Success(MailComposeRecipientsResponse(recipients = listOf(fakeRecipient())))
     }
 
-    private fun stubHomeContext() {
-        coEvery { repository.homeContext(any()) } returns
-            NetworkResult.Success(
-                MailHomeContextResponse(
-                    homeId = "home_demo",
-                    addressDisplay = "412 Elm St, Portland",
-                    memberCount = 2,
-                    privateDeliveryAvailable = true,
-                    members = emptyList(),
-                ),
-            )
-    }
-
     // MARK: - Step validation
 
     @Test fun initial_state_decide_step_with_disabled_cta() =
@@ -93,36 +79,21 @@ class CeremonialMailViewModelTest {
             assertTrue(vm.chrome.primaryCtaEnabled)
         }
 
-    @Test fun continue_from_decide_advances_to_verify_and_loads_home_context() =
+    @Test fun continue_from_decide_advances_to_the_letter() =
         runTest(dispatcher) {
             stubRecipients()
-            stubHomeContext()
             val vm = CeremonialMailViewModel(repository)
             vm.updateRecipientQuery("maya")
             advanceUntilIdle()
             vm.selectRecipient(vm.recipientResults.value[0])
             vm.onPrimary()
             advanceUntilIdle()
-            assertEquals(CeremonialMailStep.Verify, vm.form.value.step)
-            assertEquals("home_demo", vm.homeContext.value?.homeId)
-        }
-
-    @Test fun verify_continue_requires_address_confirmation() =
-        runTest(dispatcher) {
-            stubRecipients()
-            stubHomeContext()
-            val vm = atVerifyStep()
-            assertTrue(!vm.chrome.primaryCtaEnabled)
-            vm.toggleAddressConfirmed(true)
-            assertTrue(vm.chrome.primaryCtaEnabled)
-            vm.onPrimary()
             assertEquals(CeremonialMailStep.Compose, vm.form.value.step)
         }
 
     @Test fun compose_continue_requires_non_empty_body() =
         runTest(dispatcher) {
             stubRecipients()
-            stubHomeContext()
             val vm = atComposeStep()
             assertTrue(!vm.chrome.primaryCtaEnabled)
             vm.updateBody("Hello!")
@@ -136,7 +107,6 @@ class CeremonialMailViewModelTest {
     @Test fun submit_fires_send_and_stays_on_success_until_done() =
         runTest(dispatcher) {
             stubRecipients()
-            stubHomeContext()
             val captured = slot<SendMailBody>()
             coEvery { repository.send(capture(captured)) } returns
                 NetworkResult.Success(SendMailResponse(message = "ok", mail = SentMailDto(id = "mail_demo")))
@@ -156,7 +126,6 @@ class CeremonialMailViewModelTest {
     @Test fun submit_failure_surfaces_error_and_stays_on_commit() =
         runTest(dispatcher) {
             stubRecipients()
-            stubHomeContext()
             coEvery { repository.send(any()) } returns NetworkResult.Failure(NetworkError.Server(500, null))
             val vm = atCommitStep()
             vm.onPrimary()
@@ -168,7 +137,6 @@ class CeremonialMailViewModelTest {
     @Test fun submit_forwards_voice_postscript_when_uploaded() =
         runTest(dispatcher) {
             stubRecipients()
-            stubHomeContext()
             val captured = slot<SendMailBody>()
             coEvery { repository.send(capture(captured)) } returns
                 NetworkResult.Success(SendMailResponse(mail = SentMailDto(id = "m1")))
@@ -198,13 +166,12 @@ class CeremonialMailViewModelTest {
             assertNull(vm.selectedRecipient.value)
         }
 
-    @Test fun back_from_compose_returns_to_verify() =
+    @Test fun back_from_compose_returns_to_the_first_step() =
         runTest(dispatcher) {
             stubRecipients()
-            stubHomeContext()
             val vm = atComposeStep()
             vm.onLeading()
-            assertEquals(CeremonialMailStep.Verify, vm.form.value.step)
+            assertEquals(CeremonialMailStep.Decide, vm.form.value.step)
         }
 
     @Test fun leading_from_decide_fires_dismiss_event() =
@@ -217,7 +184,6 @@ class CeremonialMailViewModelTest {
     @Test fun stationery_ink_seal_selection_flows_through() =
         runTest(dispatcher) {
             stubRecipients()
-            stubHomeContext()
             val vm = atComposeStep()
             vm.selectStationery(CeremonialMailStationery.Botanical)
             vm.selectInk(CeremonialMailInk.Forest)
@@ -238,7 +204,6 @@ class CeremonialMailViewModelTest {
     @Test fun chrome_progress_advances_per_step() =
         runTest(dispatcher) {
             stubRecipients()
-            stubHomeContext()
             val vm = CeremonialMailViewModel(repository)
             val initial = vm.chrome.progressFraction ?: 0f
             vm.updateRecipientQuery("maya")
@@ -246,14 +211,13 @@ class CeremonialMailViewModelTest {
             vm.selectRecipient(vm.recipientResults.value[0])
             vm.onPrimary()
             advanceUntilIdle()
-            val verifyFraction = vm.chrome.progressFraction ?: 0f
-            assertTrue(verifyFraction > initial)
+            val letterFraction = vm.chrome.progressFraction ?: 0f
+            assertTrue(letterFraction > initial)
         }
 
     @Test fun success_step_hides_progress_bar() =
         runTest(dispatcher) {
             stubRecipients()
-            stubHomeContext()
             coEvery { repository.send(any()) } returns
                 NetworkResult.Success(SendMailResponse(mail = SentMailDto(id = "m1")))
             val vm = atCommitStep()
@@ -264,8 +228,6 @@ class CeremonialMailViewModelTest {
         }
 
     // MARK: - Helpers
-
-    private fun atVerifyStep(): CeremonialMailViewModel = atStep(CeremonialMailStep.Verify)
 
     private fun atComposeStep(): CeremonialMailViewModel = atStep(CeremonialMailStep.Compose)
 
@@ -281,10 +243,6 @@ class CeremonialMailViewModelTest {
     private fun atStep(target: CeremonialMailStep): CeremonialMailViewModel {
         val vm = CeremonialMailViewModel(repository)
         vm.selectRecipient(fakeRecipient())
-        vm.onPrimary() // → verify (home-context load fires async; the
-        //                test advances the dispatcher itself when it cares)
-        if (target == CeremonialMailStep.Verify) return vm
-        vm.toggleAddressConfirmed(true)
         vm.onPrimary() // → compose
         if (target == CeremonialMailStep.Compose) return vm
         vm.updateBody("Hi")
