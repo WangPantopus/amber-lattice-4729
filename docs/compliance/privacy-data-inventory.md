@@ -258,12 +258,13 @@ manifests and are **out of scope** for this file.
 | Apple category | Used by app code? | Evidence | Reason code in manifest |
 |----------------|-------------------|----------|-------------------------|
 | **UserDefaults** (`NSPrivacyAccessedAPICategoryUserDefaults`) | **Yes** | Hub banner-dismissed flag (`Features/Hub/HubViewModel.swift`); per-surface search recents (`Features/Shared/SearchList/SearchListState.swift`, `RecentQueriesStore`); the widget snapshot in the `group.app.pantopus.ios` App Group (`Core/Widgets/GigWidgetSnapshot.swift`, read by the `PantopusWidgets` extension); which account is signed in, in the same App Group (`Core/Auth/PushAccountMarker.swift`, read by the `PantopusNotificationService` extension) | **`CA92.1`** (app only) and **`1C8F.1`** (App Group); each extension's own manifest declares `1C8F.1` |
-| File timestamp (`…FileTimestamp`) | **No** | The only `FileManager.attributesOfItem(atPath:)` call (`Features/Homes/Documents/UploadDocumentFormViewModel.swift:286`) reads **`.size` only** — no `.modificationDate`/`.creationDate`/`stat` timestamp symbol is referenced. Not triggered. | — |
+| File timestamp (`…FileTimestamp`) | **Yes** (declared since 2026-12) | Files in the app's own folders only: the saved pages (`Core/Networking/Store/ScreenStoreDisk.swift`), pictures (`Core/Networking/Images/PantopusImagePipeline.swift`), chats (`Features/Chat/Conversation/ChatLocalStore.swift`), Moment drafts (`Features/Moments/Compose/MomentsDraftFiles.swift`) and review photos (`Features/BusinessReviews/ReviewPhotoOutbox.swift`) read a file's date to clear the oldest. A file somebody picks is asked for its `.size` only. | **`C617.1`** — files inside the app's container |
 | System boot time (`…SystemBootTime`) | **Yes** (since 2026-10) | `ProcessInfo.processInfo.systemUptime` in `Core/Analytics/PilotEvents.swift` measures time between foreground and background for pilot session events. | **`35F9.1`** — time elapsed between in-app events |
 | Disk space (`…DiskSpace`) | **No** | No `volumeAvailableCapacity` / `systemFreeSize` / `statfs`. (`.size` of a single picked file is not the disk-space category.) | — |
 | Active keyboards (`…ActiveKeyboards`) | **No** | No `activeInputModes`. | — |
 
-→ iOS manifest `NSPrivacyAccessedAPITypes` = **UserDefaults `CA92.1` + `1C8F.1`** and **System boot time `35F9.1`**.
+→ iOS manifest `NSPrivacyAccessedAPITypes` = **UserDefaults `CA92.1` + `1C8F.1`**, **System boot time `35F9.1`** and
+**File timestamp `C617.1`**.
 
 > **2026-08 re-check (persistent login).** The new auth code uses
 > `LocalAuthentication` (`LAContext.evaluatePolicy`), `CryptoKit`
