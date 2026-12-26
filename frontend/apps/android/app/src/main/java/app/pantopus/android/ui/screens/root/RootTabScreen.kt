@@ -766,6 +766,12 @@ internal fun listingDetailPattern(): String = ChildRoutes.LISTING_DETAIL
 
 internal fun listingDetailRoute(listingId: String): String = ChildRoutes.listingDetail(listingId)
 
+/** A private match, or anything else on the dispatch engine that is an item. */
+internal fun privateItemRoute(itemId: String): String = ChildRoutes.item(itemId)
+
+/** The form for a new listing. */
+internal fun composeListingRoute(): String = ChildRoutes.COMPOSE_LISTING
+
 /** A seller's offers on an item. */
 internal fun listingOffersRoute(listingId: String): String = ChildRoutes.listingOffers(listingId)
 
@@ -9207,11 +9213,13 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 composable(
                     route = ChildRoutes.ITEM,
                     arguments = listOf(navArgument(ItemViewModel.ITEM_ID_KEY) { type = NavType.StringType }),
-                ) {
+                ) { entry ->
+                    val itemId = entry.arguments?.getString(ItemViewModel.ITEM_ID_KEY).orEmpty()
                     ItemScreen(
                         onBack = { navController.popBackStack() },
                         onOpenItem = { id -> navController.navigate(ChildRoutes.item(id)) },
                         onAskPeople = { words -> navController.navigate(ChildRoutes.dispatchAsk(null, words)) },
+                        privates = rememberPrivateThingRoutes(navController, itemId),
                     )
                 }
                 composable(

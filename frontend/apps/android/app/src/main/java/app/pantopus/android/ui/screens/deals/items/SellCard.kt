@@ -36,18 +36,14 @@ class SellCardViewModel
         private val switches: DealSwitches,
         saved: SavedStateHandle,
     ) : ViewModel() {
-        private val listingId: String = checkNotNull(saved[LISTING_KEY])
+        private val thing = saved.thing()
         val on: StateFlow<Boolean> = switches.itemDealsOn
         private val _inbox = MutableStateFlow<OfferInboxDto?>(null)
         val inbox: StateFlow<OfferInboxDto?> = _inbox.asStateFlow()
 
         fun load() {
             if (!switches.itemDealsOn.value) return
-            viewModelScope.launch { (items.inbox(listingId) as? NetworkResult.Success)?.let { _inbox.value = it.data } }
-        }
-
-        companion object {
-            const val LISTING_KEY = "listingId"
+            viewModelScope.launch { (items.inbox(thing) as? NetworkResult.Success)?.let { _inbox.value = it.data } }
         }
     }
 
@@ -86,7 +82,7 @@ internal fun SellCard(
                 onClick = { routes.onDeal(deal.id) },
             )
         // Something free has no minimum to keep.
-        inbox.status == ACTIVE && inbox.askingLine != null ->
+        inbox.status in TAKING && inbox.askingLine != null ->
             DealCard(
                 "Sell with Pantopus",
                 "Set a private minimum and let me compare offers. You accept.",
@@ -97,5 +93,6 @@ internal fun SellCard(
     }
 }
 
-private const val ACTIVE = "active"
-private val STANDING = setOf(ACTIVE, "pending_pickup")
+/** Offers can still come: a listing, or a private match. */
+private val TAKING = setOf("active", "routing", "offers_ready")
+private val STANDING = TAKING + "pending_pickup"

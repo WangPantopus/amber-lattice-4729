@@ -18,6 +18,7 @@ import androidx.navigation.navArgument
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.deals.DealSwitches.Need
 import app.pantopus.android.ui.screens.contentdetail.ListingItemRoutes
+import app.pantopus.android.ui.screens.deals.items.ChangeFactsScreen
 import app.pantopus.android.ui.screens.deals.items.FindItemRoutes
 import app.pantopus.android.ui.screens.deals.items.FindItemScreen
 import app.pantopus.android.ui.screens.deals.items.FindItemViewModel
@@ -38,13 +39,21 @@ import app.pantopus.android.ui.screens.deals.items.OfferInboxRoutes
 import app.pantopus.android.ui.screens.deals.items.OfferInboxScreen
 import app.pantopus.android.ui.screens.deals.items.OfferInboxViewModel
 import app.pantopus.android.ui.screens.deals.items.OfferPageScreen
+import app.pantopus.android.ui.screens.deals.items.PrivateOfferSheet
+import app.pantopus.android.ui.screens.deals.items.PrivateOfferViewModel
+import app.pantopus.android.ui.screens.deals.items.PrivateThingRoutes
 import app.pantopus.android.ui.screens.deals.items.SellRoutes
 import app.pantopus.android.ui.screens.deals.items.SellScreen
+import app.pantopus.android.ui.screens.deals.items.SellingRoutes
+import app.pantopus.android.ui.screens.deals.items.SellingScreen
+import app.pantopus.android.ui.screens.dispatch.goods.ItemOfferPrefill
+import app.pantopus.android.ui.screens.dispatch.goods.ItemViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** The pages about an item for sale (docs/product/deal-agent/07-items-contract.md), each with an address of its own. */
 object ItemPages {
     private const val LISTING = ItemOfferViewModel.LISTING_KEY
+    private const val THING = ItemViewModel.ITEM_ID_KEY
     private const val OFFER = OfferInboxViewModel.OFFER_KEY
     private const val QUESTION = ItemQuestionsViewModel.QUESTION_KEY
     private const val DEAL = FindItemViewModel.DEAL_KEY
@@ -69,6 +78,29 @@ object ItemPages {
 
     /** "Find it for me", or a search that is changed. */
     const val FIND_ITEM = "deals/find-item?$DEAL={$DEAL}&$SEARCH={$SEARCH}"
+
+    /** Everything this person sells, public and private together. */
+    const val SELLING = "selling"
+
+    /** A private match's own: one offer on it, what somebody asks, its facts and "Sell with Pantopus". */
+    const val PRIVATE_OFFER = "dispatch-item/{$THING}/offers/{$OFFER}"
+    const val PRIVATE_QUESTIONS = "dispatch-item/{$THING}/ask?$QUESTION={$QUESTION}"
+    const val PRIVATE_FACTS = "dispatch-item/{$THING}/facts"
+    const val PRIVATE_SELL = "dispatch-item/{$THING}/sell"
+
+    fun privateOffer(
+        id: String,
+        offerId: String,
+    ) = "dispatch-item/${Uri.encode(id)}/offers/${Uri.encode(offerId)}"
+
+    fun privateQuestions(
+        id: String,
+        key: String,
+    ) = "dispatch-item/${Uri.encode(id)}/ask?$QUESTION=${Uri.encode(key)}"
+
+    fun privateFacts(id: String) = "dispatch-item/${Uri.encode(id)}/facts"
+
+    fun privateSell(id: String) = "dispatch-item/${Uri.encode(id)}/sell"
 
     fun offerForm(listingId: String) = "listings/${Uri.encode(listingId)}/offer"
 
@@ -179,15 +211,21 @@ internal fun ItemGoalPage(nav: NavHostController) {
             ItemGoalRoutes(
                 onBack = { nav.popBackStack() },
                 onListing = { id -> nav.openOnce(listingDetailRoute(id)) },
+                onPrivate = { id, start ->
+                    start?.let { ItemOfferPrefill.handOver(id, it) }
+                    nav.openOnce(privateItemRoute(id))
+                },
                 onOffers = { id -> nav.openOnce(listingOffersRoute(id)) },
-                onOffer = { id, offerId -> nav.openOnce(ItemPages.offer(id, offerId)) },
+                onOffer = { about, offerId ->
+                    nav.openOnce(if (about.isPrivate) ItemPages.privateOffer(about.id, offerId) else ItemPages.offer(about.id, offerId))
+                },
                 onReview = { id, terms ->
                     ItemOfferStart.handOver(id, terms)
                     nav.openOnce(ItemPages.offerForm(id))
                 },
                 onTalk = { id, talkId -> nav.openOnce(ItemPages.talk(id, talkId)) },
                 onEditFind = { dealId -> nav.openOnce(ItemPages.findItem(dealId)) },
-                onEditSell = { id -> nav.openOnce(ItemPages.sell(id)) },
+                onEditSell = { about -> nav.openOnce(if (about.isPrivate) ItemPages.privateSell(about.id) else ItemPages.sell(about.id)) },
                 onFindAnother = { nav.openOnce(ItemPages.findItem()) },
             )
         }
@@ -236,8 +274,85 @@ private fun NavGraphBuilder.itemTalkPage(nav: NavHostController) =
         ItemTalkScreen(routes)
     }
 
+/** The ways from a private match's page to what the deal agent adds to it. */
+@Composable
+internal fun rememberPrivateThingRoutes(
+    nav: NavHostController,
+    id: String,
+): PrivateThingRoutes =
+    remember(nav, id) {
+        PrivateThingRoutes(
+            onQuestion = { key -> nav.openOnce(ItemPages.privateQuestions(id, key)) },
+            onChangeFacts = { nav.openOnce(ItemPages.privateFacts(id)) },
+            sell = SellRoutes(onSell = { nav.openOnce(ItemPages.privateSell(id)) }, onDeal = { deal -> nav.openOnce(DealPages.deal(deal)) }),
+        )
+    }
+
+/** The way to the one inbox; null while private matches are off. */
+@Composable
+internal fun rememberSellingOpener(
+    nav: NavHostController,
+    gate: DealGateViewModel = hiltViewModel(),
+): (() -> Unit)? {
+    val on by gate.on(Need.Private).collectAsStateWithLifecycle()
+    return if (on) ({ nav.openOnce(ItemPages.SELLING) }) else null
+}
+
+private fun NavGraphBuilder.privatePages(nav: NavHostController) {
+    val back: () -> Unit = { nav.popBackStack() }
+    val leave: (String) -> () -> Unit = { page -> { nav.popBackStack(page, inclusive = true) } }
+    val thing = listOf(navArgument(ItemViewModel.ITEM_ID_KEY) { type = NavType.StringType })
+    composable(ItemPages.SELLING) {
+        val routes =
+            remember(nav) {
+                SellingRoutes(
+                    onBack = back,
+                    onThing = { about -> nav.openOnce(if (about.isPrivate) privateItemRoute(about.id) else listingDetailRoute(about.id)) },
+                    onOffer = { about, offerId ->
+                        nav.openOnce(if (about.isPrivate) ItemPages.privateOffer(about.id, offerId) else ItemPages.offer(about.id, offerId))
+                    },
+                    onSellSomething = { nav.openOnce(composeListingRoute()) },
+                )
+            }
+        WhileDealing(Need.Private, onOff = leave(ItemPages.SELLING)) { SellingScreen(routes) }
+    }
+    sheetOver(ItemPages.PRIVATE_OFFER, thing + navArgument(PrivateOfferViewModel.OFFER_KEY) { type = NavType.StringType }) { entry ->
+        val id = entry.arguments?.getString(ItemViewModel.ITEM_ID_KEY).orEmpty()
+        val close = leave(ItemPages.PRIVATE_OFFER)
+        WhileDealing(Need.Private, onOff = close) {
+            PrivateOfferSheet(
+                onClose = close,
+                onOpenThing = {
+                    close()
+                    nav.openOnce(privateItemRoute(id))
+                },
+            )
+        }
+    }
+    composable(
+        ItemPages.PRIVATE_QUESTIONS,
+        thing +
+            navArgument(ItemQuestionsViewModel.QUESTION_KEY) {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            },
+    ) {
+        WhileDealing(Need.Private, onOff = leave(ItemPages.PRIVATE_QUESTIONS)) { ItemQuestionsScreen(onBack = back, onListing = back) }
+    }
+    composable(ItemPages.PRIVATE_FACTS, thing) {
+        WhileDealing(Need.Private, onOff = leave(ItemPages.PRIVATE_FACTS)) { ChangeFactsScreen(onBack = back) }
+    }
+    composable(ItemPages.PRIVATE_SELL, thing) {
+        WhileDealing(Need.Private, onOff = leave(ItemPages.PRIVATE_SELL)) {
+            SellScreen(onBack = back, onDone = { back() }, onTakenCareOf = { nav.openLink("pantopus://settings/rules") })
+        }
+    }
+}
+
 internal fun NavGraphBuilder.itemPages(nav: NavHostController) {
     goalForms(nav)
+    privatePages(nav)
     itemTalkPage(nav)
     val back: () -> Unit = { nav.popBackStack() }
     composable(ItemPages.OFFER_FORM, listingArgument()) {

@@ -4,6 +4,7 @@ package app.pantopus.android.ui.screens.compose.listing
 
 import app.pantopus.android.data.api.models.common.RawJson
 import app.pantopus.android.data.api.models.deals.ItemBlockDto
+import app.pantopus.android.data.api.models.deals.ThingRefDto
 import app.pantopus.android.data.api.models.listings.ListingDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.ItemsRepository
@@ -132,7 +133,7 @@ internal class ListingComposeItem(
         val read = now.form.itemRead?.takeIf { now.asksItem }
         val change = read?.let { now.form.item.changeFrom(it.draft, now.factList, now.form.isFree) } ?: return Saved.Done
         val alone = category == read.category
-        val answer = if (alone) items.saveItem(listingId, change.over(read.version)) else items.item(listingId)
+        val answer = if (alone) items.saveItem(ThingRefDto.listing(listingId), change.over(read.version)) else items.item(ThingRefDto.listing(listingId))
         return when (answer) {
             is NetworkResult.Failure ->
                 if (answer.error.serverCode == ItemsRepository.LISTING_CHANGED) {
@@ -157,7 +158,7 @@ internal class ListingComposeItem(
         listingId: String,
         newest: ItemBlockDto?,
     ): Saved {
-        val now = newest ?: (items.item(listingId) as? NetworkResult.Success)?.data
+        val now = newest ?: (items.item(ThingRefDto.listing(listingId)) as? NetworkResult.Success)?.data
         now?.let { keep(it, state.value.form.itemRead?.category) }
         return Saved.Refused(CHANGED)
     }

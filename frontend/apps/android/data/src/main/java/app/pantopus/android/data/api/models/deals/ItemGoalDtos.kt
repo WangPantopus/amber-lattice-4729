@@ -131,7 +131,13 @@ data class ItemPreviewResponse(
 /** One that fits, or would if its listing said more ([fit] `ask`). */
 @JsonClass(generateAdapter = true)
 data class ItemMatchDto(
-    @Json(name = "listing_id") val listingId: String,
+    /** Null for a private match: [ref] says what it is. */
+    @Json(name = "listing_id") val listingId: String? = null,
+    val ref: ThingRefDto? = null,
+    /** "Private match"; null for a public listing. */
+    @Json(name = "audience_line") val audienceLine: String? = null,
+    /** "From a verified neighbor": who it is isn't said anywhere. */
+    @Json(name = "owner_line") val ownerLine: String? = null,
     val title: String = "",
     val fit: String = "",
     /** "$230 delivered Saturday" */
@@ -149,7 +155,11 @@ data class ItemMatchDto(
     val asked: Boolean = false,
     val why: String? = null,
     val terms: ItemTermsDto? = null,
+    /** A private match's: its offer is made on its own page. */
+    val offer: PrivateStartDto? = null,
 ) {
+    val thing: ThingRefDto? get() = ref ?: listingId?.let(ThingRefDto::listing)
+
     override fun toString(): String = "ItemMatch"
 }
 
@@ -165,7 +175,10 @@ data class ItemProposalDto(
     /** `match`, `suggested` or `settled`. */
     val kind: String = "",
     val badge: DealBadgeDto? = null,
-    @Json(name = "listing_id") val listingId: String,
+    /** Null for a private match. */
+    @Json(name = "listing_id") val listingId: String? = null,
+    val ref: ThingRefDto? = null,
+    @Json(name = "audience_line") val audienceLine: String? = null,
     val card: DealCardDto? = null,
     val title: String = "",
     val name: String = "",
@@ -177,8 +190,11 @@ data class ItemProposalDto(
     val note: String? = null,
     val button: String = "",
     val terms: ItemTermsDto? = null,
+    val offer: PrivateStartDto? = null,
     val talk: ItemTalkRefDto? = null,
 ) {
+    val thing: ThingRefDto? get() = ref ?: listingId?.let(ThingRefDto::listing)
+
     override fun toString(): String = "ItemProposal"
 }
 
@@ -192,11 +208,17 @@ data class ItemTalkRefDto(
 data class GoalOfferDto(
     val id: String,
     @Json(name = "listing_id") val listingId: String? = null,
+    val ref: ThingRefDto? = null,
+    @Json(name = "audience_line") val audienceLine: String? = null,
     val title: String = "",
     val status: String = "",
     val badge: DealBadgeDto? = null,
     val line: String = "",
+    /** "Pay by Sat at 11 AM to book the pickup." */
+    val note: String? = null,
 ) {
+    val thing: ThingRefDto? get() = ref ?: listingId?.let(ThingRefDto::listing)
+
     override fun toString(): String = "GoalOffer($id)"
 }
 
@@ -236,9 +258,12 @@ data class ItemGoalDto(
     val ask: List<ItemMatchDto> = emptyList(),
     @Json(name = "matches_line") val matchesLine: String? = null,
     @Json(name = "matches_note") val matchesNote: String? = null,
+    /** Under the list: that private matches are in it, or what is missing for them. */
+    @Json(name = "private_line") val privateLine: String? = null,
     val offers: List<GoalOfferDto> = emptyList(),
     // A seller's.
     @Json(name = "listing_id") val listingId: String? = null,
+    val ref: ThingRefDto? = null,
     @Json(name = "count_line") val countLine: String? = null,
     val recommendation: OfferPickDto? = null,
     @Json(name = "no_pick") val noPick: String? = null,
@@ -246,6 +271,9 @@ data class ItemGoalDto(
 ) {
     val isBuyer: Boolean get() = role == BUYER
     val isOver: Boolean get() = state == DealPageResponse.OVER
+
+    /** What a seller's is about; null for a search. */
+    val sold: ThingRefDto? get() = ref ?: listingId?.let(ThingRefDto::listing)
 
     override fun toString(): String = "ItemGoal($role, $state)"
 

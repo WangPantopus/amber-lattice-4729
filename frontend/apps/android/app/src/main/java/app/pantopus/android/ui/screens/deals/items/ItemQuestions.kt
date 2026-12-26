@@ -17,6 +17,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.deals.FactRowDto
 import app.pantopus.android.data.api.models.deals.ItemQuestionDto
 import app.pantopus.android.data.api.models.deals.ItemQuestionsDto
+import app.pantopus.android.data.api.models.deals.ThingRefDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealSwitches
@@ -83,7 +84,7 @@ class ItemQuestionsViewModel
         private val saved: SavedStateHandle,
         network: NetworkMonitor,
     ) : ViewModel() {
-        private val listingId: String = checkNotNull(saved[LISTING_KEY])
+        internal val thing: ThingRefDto = saved.thing()
 
         /** The one a notice is about: it comes first. */
         private val first: String? = saved[QUESTION_KEY]
@@ -106,7 +107,7 @@ class ItemQuestionsViewModel
         }
 
         private suspend fun read(): ItemQuestionsDto? =
-            when (val answer = items.questions(listingId)) {
+            when (val answer = items.questions(thing)) {
                 is NetworkResult.Success -> {
                     _ui.update { it.copy(loading = false, failed = false, page = answer.data) }
                     answer.data
@@ -142,10 +143,10 @@ class ItemQuestionsViewModel
         ) {
             val now = _ui.value
             val value = if (now.unsure) UNSURE else now.draft.answerTo(question.asFact) ?: return
-            send(question) { items.answerQuestion(listingId, question.key, value, toAll && !now.unsure, now.page?.factsVersion) }
+            send(question) { items.answerQuestion(thing, question.key, value, toAll && !now.unsure, now.page?.factsVersion) }
         }
 
-        fun skip(question: ItemQuestionDto) = send(question) { items.skipQuestion(listingId, question.key) }
+        fun skip(question: ItemQuestionDto) = send(question) { items.skipQuestion(thing, question.key) }
 
         private fun send(
             question: ItemQuestionDto,
@@ -175,7 +176,6 @@ class ItemQuestionsViewModel
         }
 
         companion object {
-            const val LISTING_KEY = "listingId"
             const val QUESTION_KEY = "question"
             private const val DRAFT = "itemQuestions.draft"
             private const val UNSURE_KEY = "itemQuestions.unsure"
@@ -212,9 +212,9 @@ fun ItemQuestionsScreen(
             page != null ->
                 DealGroup(Modifier.testTag("questions.none")) {
                     DealCard(if (ui.said == null) "Nobody is waiting for an answer." else "Nothing waits here any more.", null)
-                    CareButton("See your listing", onListing, Modifier.fillMaxWidth(), kind = CareButtonKind.Outlined)
+                    CareButton(if (viewModel.thing.isPrivate) "See it" else "See your listing", onListing, Modifier.fillMaxWidth(), kind = CareButtonKind.Outlined)
                 }
-            ui.hidden -> DealCard("This isn’t here.", "It may be someone else’s listing, or it’s gone.")
+            ui.hidden -> DealCard("This isn’t here.", "It may be someone else’s, or it’s gone.")
             ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
             else -> CareRowsPlaceholder(rows = 4)
         }
@@ -290,7 +290,8 @@ private fun PublishChoice(
     )
     val seen = question.publish.whatTheySee?.get(said)
     if (publish && seen != null) DealCard("What they’ll see", seen, Modifier.testTag("question.theySee"), tone = DealTone.Info)
-    DealNote(if (publish) "Answer once instead to share only with the people who asked." else question.once.line)
+    question.publish.ends?.get(said)?.takeIf { publish }?.let { DealSaid(it, Modifier.testTag("question.ends")) }
+    DealNote(if (publish) "Answer once instead to share only with whoever asked." else question.once.line)
 }
 
 @Composable

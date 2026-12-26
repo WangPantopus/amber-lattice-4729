@@ -36,6 +36,7 @@ import javax.inject.Singleton
  *   needs [dealsOn] as well.
  * - [itemsOn] (`deal_items`, 07-items-contract.md): what a seller confirms about an item, when it changes hands, offers with a
  *   day and an hour. [itemDealsOn] and [itemTalksOn] are the two switches above for items: `gig_scope` isn't asked for them.
+ * - [privateOn] (`deal_private`, 08-private-matches-contract.md): private matches beside listings, and one inbox for both.
  */
 @Singleton
 class DealSwitches
@@ -51,6 +52,7 @@ class DealSwitches
             val deals: Boolean = false,
             val talks: Boolean = false,
             val items: Boolean = false,
+            val privates: Boolean = false,
         )
 
         private val prefs: SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -81,6 +83,9 @@ class DealSwitches
         val itemTalksOn: StateFlow<Boolean> =
             said.map { it.items && it.talks }.stateIn(jobs, SharingStarted.Eagerly, false)
 
+        val privateOn: StateFlow<Boolean> =
+            said.map { it.items && it.privates }.stateIn(jobs, SharingStarted.Eagerly, false)
+
         /** A goal's own page: a task's, a search's, a buyer's or a seller's. */
         val anyDealOn: StateFlow<Boolean> =
             combine(dealsOn, itemDealsOn) { tasks, items -> tasks || items }.stateIn(jobs, SharingStarted.Eagerly, false)
@@ -107,6 +112,7 @@ class DealSwitches
                                     deals = kept(DEALS),
                                     talks = kept(TALKS),
                                     items = kept(ITEMS) && LaunchFeatures.marketplace,
+                                    privates = kept(PRIVATES),
                                 )
                             }
                         refresh()
@@ -128,14 +134,18 @@ class DealSwitches
                     val either = (scope ?: said.value.scope) || (items ?: said.value.items)
                     val deals = if (either) read(DEAL_AGENT) else false
                     val talks = if (either) read(DEAL_NEGOTIATION) else false
+                    val privates = if (items ?: said.value.items) read(DEAL_PRIVATE) else false
                     if (userId != id) return@launch
-                    said.update { Said(scope ?: it.scope, deals ?: it.deals, talks ?: it.talks, items ?: it.items) }
+                    said.update {
+                        Said(scope ?: it.scope, deals ?: it.deals, talks ?: it.talks, items ?: it.items, privates ?: it.privates)
+                    }
                     prefs
                         .edit()
                         .putBoolean(id + SCOPE, said.value.scope)
                         .putBoolean(id + DEALS, said.value.deals)
                         .putBoolean(id + TALKS, said.value.talks)
                         .putBoolean(id + ITEMS, said.value.items)
+                        .putBoolean(id + PRIVATES, said.value.privates)
                         .apply()
                 }
         }
@@ -156,6 +166,9 @@ class DealSwitches
             /** The goals about items. */
             ItemDeals,
 
+            /** Private matches beside listings, and the one inbox. */
+            Private,
+
             /** The page of a goal, whatever it is about. */
             AnyDeal,
         }
@@ -169,6 +182,7 @@ class DealSwitches
                 Need.Deals -> now.scope && deals
                 Need.Items -> now.items
                 Need.ItemDeals -> now.items && deals
+                Need.Private -> now.items && now.privates
                 Need.AnyDeal -> (now.scope || now.items) && deals
             }
         }
@@ -179,6 +193,7 @@ class DealSwitches
                 Need.Deals -> dealsOn
                 Need.Items -> itemsOn
                 Need.ItemDeals -> itemDealsOn
+                Need.Private -> privateOn
                 Need.AnyDeal -> anyDealOn
             }
 
@@ -189,7 +204,7 @@ class DealSwitches
         suspend fun checkAgain(need: Need): Boolean {
             refresh()
             reading?.join()
-            if (need != Need.Scope && need != Need.Items) takenCare.saidOn()
+            if (need !in WITHOUT_GOALS) takenCare.saidOn()
             return isOn(need)
         }
 
@@ -199,10 +214,15 @@ class DealSwitches
             private const val DEAL_AGENT = "deal_agent"
             private const val DEAL_NEGOTIATION = "deal_negotiation"
             private const val DEAL_ITEMS = "deal_items"
+            private const val DEAL_PRIVATE = "deal_private"
             private const val SCOPE = ".scope"
             private const val DEALS = ".deals"
             private const val TALKS = ".talks"
             private const val ITEMS = ".items"
+            private const val PRIVATES = ".privates"
+
+            /** These stand without `taken_care_of`. */
+            private val WITHOUT_GOALS = setOf(Need.Scope, Need.Items, Need.Private)
 
             /** [scopeOn] as it is now, for the words of a list's rows ("2 bids" or "2 quotes"). */
             @Volatile var isScopeOn: Boolean = false

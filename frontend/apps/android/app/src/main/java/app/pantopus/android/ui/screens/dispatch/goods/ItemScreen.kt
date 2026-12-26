@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.dispatch.goods
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -27,10 +30,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -59,6 +65,13 @@ import app.pantopus.android.ui.components.StatusChip
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.deals.DealCard
+import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.deals.items.PrivateThingLabel
+import app.pantopus.android.ui.screens.deals.items.PrivateThingNotice
+import app.pantopus.android.ui.screens.deals.items.PrivateThingParts
+import app.pantopus.android.ui.screens.deals.items.PrivateThingRoutes
+import app.pantopus.android.ui.screens.deals.items.privateThingsOn
 import app.pantopus.android.ui.screens.dispatch.AccessChip
 import app.pantopus.android.ui.screens.dispatch.DetailRow
 import app.pantopus.android.ui.screens.dispatch.DispatchPhotoRow
@@ -104,11 +117,15 @@ fun ItemScreen(
     onBack: () -> Unit,
     onOpenItem: (String) -> Unit,
     onAskPeople: ((prompt: String) -> Unit)? = null,
+    /** What the deal agent adds to a private match; nothing of it is drawn while that is off. */
+    privates: PrivateThingRoutes? = null,
     viewModel: ItemViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     val context = LocalContext.current
+    val inPlace = privates != null && privateThingsOn()
+    SideEffect { viewModel.saysRefusalsInPlace = inPlace }
     val paymentSheet = rememberPaymentSheet { result -> viewModel.onCheckoutOutcome(StripePaymentSheets.checkoutOutcome(result)) }
     LifecycleResumeEffect(Unit) {
         viewModel.load()
@@ -159,7 +176,10 @@ fun ItemScreen(
                             if (item.scope?.side == ItemViewModel.SIDE_WANT) {
                                 WantBody(item, ui, viewModel, onOpenItem, onAskPeople)
                             } else {
+                                val own = item.viewerRole == ROLE_OWNER
+                                if (own) PrivateThingNotice(privates)
                                 ItemHeader(item)
+                                PrivateThingParts(privates, own)
                                 when (item.viewerRole) {
                                     ROLE_OWNER -> OwnerBody(item, ui, viewModel)
                                     ROLE_PROSPECT -> ProspectBody(item, ui, viewModel)
@@ -183,6 +203,7 @@ fun ItemScreen(
 private fun ItemHeader(item: ItemDispatchDto) {
     val specs = item.scope?.itemSpecs
     DispatchServerPhotos(specs?.photos.orEmpty())
+    PrivateThingLabel()
     Text(
         specs?.title.orEmpty(),
         fontSize = 22.sp,
@@ -374,7 +395,7 @@ private fun ProspectBody(
         ui.answer?.let {
             Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appText, modifier = Modifier.testTag("item.answer"))
         }
-        SectionTitle("Make an offer")
+        OfferTitle(ui, viewModel)
         if (ui.slots.isNotEmpty()) {
             Text("Pickup time", fontSize = 13.sp, color = PantopusColors.appTextSecondary)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -402,6 +423,15 @@ private fun ProspectBody(
                 }
             }
         }
+        ui.offerProblem?.let {
+            DealCard(
+                it.title,
+                "${it.line} What you typed is still here. Nothing was sent.",
+                Modifier.testTag("item.offer.problem"),
+                tone = DealTone.Warn,
+                live = true,
+            )
+        }
         PrimaryButton(
             title =
                 if (item.routeMode == GoodsRepository.MODE_FREE || item.routeMode == GoodsRepository.MODE_BORROW) {
@@ -416,6 +446,28 @@ private fun ProspectBody(
         PrivacyLine("The owner sees that you're a verified resident and roughly how far away, not your name, until a pickup is booked.")
     }
 }
+
+/** Where the form for an offer begins. From a search the page opens right here. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun OfferTitle(
+    ui: ItemUi,
+    viewModel: ItemViewModel,
+) {
+    val place = remember { BringIntoViewRequester() }
+    LaunchedEffect(ui.startsAtOffer) {
+        if (!ui.startsAtOffer) return@LaunchedEffect
+        // The form's own rows are laid out first, so that it comes up with its button.
+        withFrameNanos {}
+        withFrameNanos {}
+        place.bringIntoView(Rect(0f, 0f, 1f, FORM_HEIGHT))
+        viewModel.atOffer()
+    }
+    Box(Modifier.bringIntoViewRequester(place)) { SectionTitle("Make an offer") }
+}
+
+/** About as tall as the form is, in pixels: what should show below its title. */
+private const val FORM_HEIGHT = 1100f
 
 @Composable
 private fun MyOffer(

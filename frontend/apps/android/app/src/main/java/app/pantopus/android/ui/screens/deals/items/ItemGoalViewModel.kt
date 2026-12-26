@@ -38,7 +38,7 @@ data class ItemGoalUi(
     /** What is being saved: a control's kind, or [ItemGoalViewModel.ASK]. */
     val working: String? = null,
     val said: String? = null,
-    /** What was asked from this page, as `listing:thing`: its button is gone, and the answer comes with a notice. */
+    /** What was asked from this page, as the thing and the key: its button is gone, and the answer comes with a notice. */
     val asked: Set<String> = emptySet(),
 ) {
     override fun toString(): String = "ItemGoalUi"
@@ -112,17 +112,18 @@ class ItemGoalViewModel
             match: ItemMatchDto,
             key: String,
         ) {
+            val thing = match.thing ?: return
             if (_ui.value.working != null) return
             _ui.update { it.copy(working = ASK, said = null) }
             viewModelScope.launch {
-                val answer = items.ask(match.listingId, listOf(key))
+                val answer = items.ask(thing, listOf(key))
                 read()
                 val refused = (answer as? NetworkResult.Failure)?.error?.let(::wordsFor)
                 _ui.update {
                     it.copy(
                         working = null,
                         said = refused,
-                        asked = if (refused == null) it.asked + "${match.listingId}:$key" else it.asked,
+                        asked = if (refused == null) it.asked + "${thing.key}:$key" else it.asked,
                     )
                 }
             }

@@ -129,6 +129,8 @@ interface ItemsApi {
     @GET("api/ai/deals/{id}")
     suspend fun goal(
         @Path("id") id: String,
+        /** This app draws private matches; without it the page has the public ones alone (contract 08, section 3). */
+        @Query("private") withPrivate: Int = 1,
     ): ItemGoalDto
 
     @GET("api/ai/deals/{id}")
