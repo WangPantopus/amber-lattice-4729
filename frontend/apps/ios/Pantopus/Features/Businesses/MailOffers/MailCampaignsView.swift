@@ -362,11 +362,12 @@ private struct MailCampaignCard: View {
         .accessibilityIdentifier("mailOffers.campaign.\(campaign.id)")
     }
 
-    /// "$100.00 · 500 reads"; a customer note is free.
+    /// "$100.00 · up to 500 reads" is what was bought, not what was read; a customer note is free.
     private var budgetText: String {
         if campaign.format == "customer_note" { return "Free" }
         guard campaign.budgetTotalCents > 0 else { return "No budget set yet" }
-        return "\(MailOffersFormat.dollars(cents: campaign.budgetTotalCents)) \u{00B7} \(MailOffersFormat.count(campaign.maxReads)) reads"
+        let reads = MailOffersFormat.count(campaign.maxReads)
+        return "\(MailOffersFormat.dollars(cents: campaign.budgetTotalCents)) \u{00B7} up to \(reads) reads"
     }
 
     private func fact(_ icon: PantopusIcon, _ text: String) -> some View {

@@ -395,8 +395,8 @@ private fun ticketModel(
                 creative.format == "customer_note" -> null
                 offer.isRedeemed -> "Redeemed"
                 offer.isExpired -> "Expired"
-                offer.daysLeft <= 0 -> "Ends today"
-                offer.daysLeft == 1 -> "1 day left"
+                // The server counts today: at 1, this is its last day.
+                offer.daysLeft <= 1 -> "Last day"
                 else -> "${offer.daysLeft} days left"
             },
         code = qr?.manualCode,

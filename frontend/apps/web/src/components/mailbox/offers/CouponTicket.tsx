@@ -106,7 +106,7 @@ export default function CouponTicket({
                 style={{ background: urgent ? '#fef2f2' : '#fff', color: urgent ? '#b91c1c' : '#92400e', border: `1px solid ${urgent ? '#fecaca' : '#fcd34d'}` }}
               >
                 <Clock className="h-[11px] w-[11px]" aria-hidden="true" />
-                {daysLeft <= 0 ? 'Last day' : `${daysLeft}d left`}
+                {daysLeft <= 1 ? 'Last day' : `${daysLeft}d left`}
               </span>
             ) : null}
           </div>

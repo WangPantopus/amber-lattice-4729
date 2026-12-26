@@ -26,11 +26,21 @@ public struct CampaignResultsPageDTO: Decodable, Sendable, Hashable {
         public let meter: Meter?
         /// What the button that ends it says ("End and refund", "End", "End note").
         public let endLabel: String?
+        /// Asked before it is ended for good, with what really goes back to the card.
+        public let endQuestion: Question?
 
         private enum CodingKeys: String, CodingKey {
             case title, sub, status, state, meter
             case endLabel = "end_label"
+            case endQuestion = "end_question"
         }
+    }
+
+    public struct Question: Decodable, Sendable, Hashable {
+        public let title: String
+        public let body: String
+        public let confirm: String
+        public let keep: String
     }
 
     public struct Status: Decodable, Sendable, Hashable {

@@ -78,13 +78,11 @@ struct MailCampaignDashboardView: View {
         }
     }
 
-    /// "End this campaign?", at its button.
-    private func endQuestion(_ place: DialogPlace, isNote: Bool, says endLabel: String) -> MailCampaignEndQuestion {
-        var spent = false
-        if case let .loaded(metrics) = viewModel.state { spent = metrics.budget?.refundableCents == 0 }
-        return MailCampaignEndQuestion(isAsked: $confirmsEnd, isNote: isNote, isSpent: spent, endLabel: endLabel, place: place) {
-            Task { await perform("end") }
-        }
+    /// "End this campaign?", at its button, in the server's words: what homes keep, and what really goes back to the card.
+    private func endQuestion(_ place: DialogPlace) -> MailCampaignEndQuestion {
+        var asked: CampaignResultsPageDTO.Question?
+        if case let .loaded(metrics) = viewModel.state { asked = metrics.page?.head.endQuestion }
+        return MailCampaignEndQuestion(isAsked: $confirmsEnd, asked: asked, place: place) { Task { await perform("end") } }
     }
 
     /// Pause, resume or end, then the list beside it shows the new status.
@@ -321,7 +319,7 @@ struct MailCampaignDashboardView: View {
                 .buttonStyle(.plain)
                 .disabled(viewModel.acting != nil)
                 .accessibilityIdentifier("mailOffers.dashboard.end")
-                .dialogsOpenHere { $0.modifier(endQuestion(.button("end"), isNote: campaign.isNote, says: says)) }
+                .dialogsOpenHere { $0.modifier(endQuestion(.button("end"))) }
             }
         }
     }
@@ -330,30 +328,20 @@ struct MailCampaignDashboardView: View {
 /// Asked before a campaign is ended for good.
 private struct MailCampaignEndQuestion: ViewModifier {
     @Binding var isAsked: Bool
-    /// A free note has no budget: nothing goes back to a card.
-    let isNote: Bool
-    /// Every dollar was read: nothing goes back either.
-    let isSpent: Bool
-    /// The words of the button that asked.
-    let endLabel: String
+    let asked: CampaignResultsPageDTO.Question?
     let place: DialogPlace
     let onEnd: @MainActor () -> Void
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
-            isNote ? "End this note?" : "End this campaign?",
+            asked?.title ?? "End this campaign?",
             isPresented: place.isPresented(isAsked ? "end" : nil) { isAsked = false },
             titleVisibility: .visible
         ) {
-            Button(endLabel, role: .destructive) { onEnd() }
-            Button("Keep it running", role: .cancel) {}
+            Button(asked?.confirm ?? "End", role: .destructive) { onEnd() }
+            Button(asked?.keep ?? "Don\u{2019}t end it", role: .cancel) {}
         } message: {
-            Text(
-                isNote
-                    ? "It leaves everyone\u{2019}s Mail now. This can\u{2019}t be undone."
-                    : "Delivery stops now and can\u{2019}t be started again. "
-                    + (isSpent ? "Nothing is left to go back to your card." : "Every unspent dollar goes back to your card.")
-            )
+            Text(asked?.body ?? "This can\u{2019}t be undone.")
         }
     }
 }

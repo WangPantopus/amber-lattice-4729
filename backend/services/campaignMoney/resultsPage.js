@@ -213,7 +213,8 @@ function stateOf(c) {
 function meterOf({ budget, status, reads }) {
   if (!budget) return null;
   let foot = 'What isn’t spent goes back to your card 48 hours after it ends.';
-  if (budget.refunded_cents > 0) foot = `${cash(budget.refunded_cents)} went back to your card.`;
+  if (status === 'disputed') foot = 'Refunds wait until your bank decides.';
+  else if (budget.refunded_cents > 0) foot = `${cash(budget.refunded_cents)} went back to your card.`;
   else if (budget.refund_note) foot = budget.refund_pending_cents > 0 ? `${cash(budget.refund_pending_cents)} is still owed to you.` : 'What wasn’t spent is still owed to you.';
   else if (budget.refund_pending_cents > 0) foot = `${cash(budget.refund_pending_cents)} is on its way back to your card.`;
   else if (status === 'budget_exhausted') foot = 'All of it was read.';
@@ -225,6 +226,21 @@ function meterOf({ budget, status, reads }) {
     foot,
     fee: budget.cancellation_fee_cents > 0 ? `${cash(budget.cancellation_fee_cents)} fee kept (ended unused)` : null,
   };
+}
+
+/** Asked before it is ended for good: what homes keep, and what really comes back. Null where there is nothing to end. */
+function endQuestionOf(c) {
+  if (!['funded', 'scheduled', 'dispatching', 'active', 'paused', 'budget_exhausted'].includes(c.status)) return null;
+  const last = 'This can’t be undone.';
+  const keep = 'Don’t end it';
+  if (c.note) return { title: 'End this note?', body: `It leaves everyone’s Mail now. ${last}`, confirm: 'End note', keep };
+  const homes = !c.arrived ? 'It won’t be delivered.'
+    : c.coupon ? 'Homes that clipped the coupon keep it until its last day. It leaves everyone else’s Mail now.' : 'It leaves everyone’s Mail now.';
+  const left = leftOver(c.budget);
+  const money = left <= 0 ? 'Nothing is left to go back to your card.'
+    : `About ${cash(left - c.endFee)} goes back to your card 48 hours after it ends.${c.endFee
+      ? ` We keep ${cash(c.endFee)}: it would end within an hour of paying with nothing read, and one such refund in full is free every 30 days.` : ''}`;
+  return { title: 'End this campaign?', body: `${homes} ${money} ${last}`, confirm: left > 0 ? 'End and refund' : 'End', keep };
 }
 
 function headOf(c) {
@@ -243,6 +259,7 @@ function headOf(c) {
     meter: c.arrived ? meterOf(c) : null,
     // What the button that ends it says; whether there is one is the campaign's `can_end`.
     end_label: c.note ? 'End note' : leftOver(c.budget) > 0 ? 'End and refund' : 'End',
+    end_question: endQuestionOf(c),
   };
 }
 
@@ -346,7 +363,7 @@ function nextOf(c, { notesLeft = null, notesAgainOn = null, couponSince = null }
     };
   }
   // Too small to tell.
-  if (shown.delivered && shown.delivered < 50) {
+  if (shown.delivered && shown.delivered < C.ENOUGH_TO_JUDGE) {
     const action = wider(campaign);
     return { title: `This mailing is too small to judge the ${c.coupon ? 'offer' : 'postcard'}.`,
       body: `It reached ${num(shown.delivered)} homes. ${action ? 'Send the next one a little wider and you’ll learn more from it.' : 'With more homes, the next one will tell you more.'}`, action };
@@ -440,7 +457,7 @@ function interestSection(c) {
   } else {
     rows.push(cell('Tapped Directions', shown.directions), cell('Visited your page', shown.profile));
     if (counts.either) rows.push(cell('Either one', shown.either));
-    if (c.campaign.creative_payload?.cta) rows.push(cell('Tapped your website', shown.website));
+    if (c.campaign.creative_payload?.cta) rows.push(cell('Tapped your button', shown.website));
   }
   if (c.counted) rows.push(cell('Shared it at home', shown.shared));
   const two = coupon
@@ -541,7 +558,9 @@ function compareSection(c, others, choices) {
     const third = ranked[2];
     const rest = third && !apart(second.uses, second.reads, third.uses, third.reads)
       ? ` The other two are too close to call: ${plural(Math.max(second.uses, third.uses), 'use')} against ${num(Math.min(second.uses, third.uses))} could be chance.` : '';
-    text = beats ? `${best === c ? 'This one' : best.campaign.name} got the most uses for the money.${rest}` : `They’re too close to call: ${plural(best.uses, 'use')} against ${num(second.uses)} could be chance.`;
+    if (c.early) text = 'It’s too early to say which did best: homes are still opening this one.';
+    else text = beats ? `${best === c ? 'This one' : best.campaign.name} got the most uses for the money.${rest}` : `They’re too close to call: ${plural(best.uses, 'use')} against ${num(second.uses)} could be chance.`;
+    if (c.running && !c.early) text += ' This one is still running, so its numbers can change.';
   }
   return {
     key: 'compare', icon: 'compare', title: 'Compare', intro: null, callout: null, rows: [],
@@ -584,11 +603,11 @@ function expectSection(c) {
 /**
  * The whole page. `compare`: { others: [{ campaign, budget }], choices } from metrics.js; `notes`: what is left of the
  * month's free notes; `around`: the street or name of the place its ring is drawn around; `couponSince`: when a coupon went out
- * after this postcard. Null for a draft, or a campaign that isn't paid for yet.
+ * after this postcard; `endFee`: what Pantopus would keep if it were ended right now (settlement.untouchedRefundTerms). Null for a draft, or a campaign that isn't paid for yet.
  */
-function pageFor(campaign, budget, { compare = null, notes = null, around = null, couponSince = null, now = new Date() } = {}) {
+function pageFor(campaign, budget, { compare = null, notes = null, around = null, couponSince = null, endFee = 0, now = new Date() } = {}) {
   if (['draft', 'funding_pending'].includes(campaign.status) || (!budget && campaign.audience_mode !== 'own_customers')) return null;
-  const c = { ...read(campaign, budget, now), around };
+  const c = { ...read(campaign, budget, now), around, endFee };
   const head = headOf(c);
   if (!c.arrived) {
     const expect = expectSection(c);

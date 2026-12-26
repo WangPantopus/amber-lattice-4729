@@ -525,11 +525,22 @@ async function updateDraft(business, actorUserId, campaignId, changes) {
 
 // What "Draft it wider", "Draft with 30 days" and the rest on a results page change, and the composer's step to open on.
 const ring = (miles) => `${miles} ${miles === 1 ? 'mile' : 'miles'}`;
+
+/** The next ring out with enough homes to judge an offer by, and more than the first one reached: in a small town, one step may add nobody. */
+async function widerRing(businessUserId, input, reached) {
+  const rings = C.RADIUS_MILES.filter((miles) => miles > (input.radius_miles || 0));
+  if (input.audience_mode !== 'radius' || rings.length === 0) return {};
+  const nearest = await targetFor(businessUserId, { ...input, radius_miles: rings[0] });
+  const targets = rings.map((miles) => ({ ...nearest, radius_meters: Math.round(miles * C.METERS_PER_MILE) }));
+  return { radius_miles: rings[await reach.firstWith(targets, Math.max(C.ENOUGH_TO_JUDGE, reached + C.REACH_ROUND))] };
+}
+
 const AGAIN = {
-  wider: { step: 'audience', change: (input) => ({ ...input, budget_total_cents: 0,
-    radius_miles: C.RADIUS_MILES.find((miles) => miles > (input.radius_miles || 0)) || input.radius_miles }),
-  said: ({ before, after }) => (before.radius_miles && after.radius_miles > before.radius_miles
-    ? `The ring was ${ring(before.radius_miles)}. Now it’s ${ring(after.radius_miles)}.` : 'Choose who gets it this time.') },
+  wider: { step: 'audience', change: async (input, from) => ({ ...input, budget_total_cents: 0,
+    ...await widerRing(from.business_user_id, input, Number(from.delivered_count) || 0) }),
+    said: ({ before, after, homes }) => (before.radius_miles && after.radius_miles > before.radius_miles
+      ? `The ring was ${ring(before.radius_miles)}. Now it’s ${ring(after.radius_miles)}${homes ? `, about ${homes.toLocaleString('en-US')} homes` : ''}.`
+      : 'Choose who gets it this time.') },
   '30_days': { step: 'offer', change: (input) => ({ ...input, expires_in_days: 30 }), said: () => 'A copy that runs for 30 days.' },
   words: { step: 'offer', change: (input) => input, said: ({ from }) => `A copy of “${from.name}”. Give it a new headline or photo.` },
   offer: { step: 'offer', change: (input) => input, said: ({ from }) => `A copy of “${from.name}”. Make the offer simpler, or its minimum lower.` },
@@ -546,16 +557,17 @@ async function draftAgain(business, actorUserId, campaignId, change) {
   const { step, change: apply, said } = AGAIN[change];
   // The same answers, delivered on the next round, ending the usual number of days after it.
   const input = { ...inputOf(from), deliver_on: undefined, expires_on: undefined };
-  const words = said({ from, before: input, after: apply(input) });
   const tag = `${from.id}:${change}`;
   const { data: there, error } = await supabaseAdmin.from('AdCampaign').select(CAMPAIGN_COLUMNS)
     .eq('business_user_id', business.id).eq('status', 'draft').eq('creative_payload->>again_of', tag).limit(1);
   if (error) throw new Error(error.message);
-  if (there?.length) return { campaign: view(there[0]), step, said: words };
-  const made = await createDraft(business, actorUserId, apply(input));
-  const { data: row } = await supabaseAdmin.from('AdCampaign').select('creative_payload').eq('id', made.id).maybeSingle();
-  await supabaseAdmin.from('AdCampaign').update({ creative_payload: { ...(row?.creative_payload || {}), again_of: tag } }).eq('id', made.id).eq('status', 'draft');
-  return { campaign: made, step, said: words };
+  const words = (row) => said({ from, before: input, after: inputOf(row), homes: Number(row.k_anon_reach_estimate) || 0 });
+  if (there?.length) return { campaign: view(there[0]), step, said: words(there[0]) };
+  const made = await createDraft(business, actorUserId, await apply(input, from));
+  const { data: row, error: unread } = await supabaseAdmin.from('AdCampaign').select(CAMPAIGN_COLUMNS).eq('id', made.id).single();
+  if (unread) throw new Error(unread.message);
+  await supabaseAdmin.from('AdCampaign').update({ creative_payload: { ...(row.creative_payload || {}), again_of: tag } }).eq('id', made.id).eq('status', 'draft');
+  return { campaign: made, step, said: words(row) };
 }
 
 async function listCampaigns(businessUserId, { limit = 50, offset = 0 } = {}) {

@@ -55,6 +55,7 @@ import app.pantopus.android.data.api.models.mailoffers.CampaignMetricsDto
 import app.pantopus.android.data.api.models.mailoffers.CampaignResultsPageDto
 import app.pantopus.android.data.api.models.mailoffers.MailCampaignDto
 import app.pantopus.android.data.api.models.mailoffers.ResultsActionDto
+import app.pantopus.android.data.api.models.mailoffers.ResultsQuestionDto
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
@@ -223,11 +224,12 @@ private fun CampaignRow(
             )
             StatusPill(campaign.status)
         }
+        val arrived = campaign.deliveredCount > 0 || campaign.deliveredCountHidden
         Text(
             listOfNotNull(
                 formatLabel(campaign.format),
                 campaign.creative.offer?.pill,
-                MoneyText.dayLabel(campaign.deliverAt)?.let { "Goes out $it" },
+                MoneyText.dayLabel(campaign.deliverAt)?.let { if (arrived) "Arrived $it" else "Goes out $it" },
             ).joinToString(" · "),
             color = PantopusColors.appTextSecondary,
             fontSize = 13.sp,
@@ -444,30 +446,14 @@ fun CampaignDashboardScreen(
     if (scanning) ScanCouponSheet(viewModel = scanner, businessName = businessName, onDismiss = { scanning = false })
     OrderingSettingsHost(ordering)
     if (confirmEnd) {
-        val metrics = (state as? CampaignDashboardUiState.Loaded)?.metrics
-        val refundable = metrics?.budget?.refundableCents
-        // A free note has no budget: nothing goes back to a card.
-        val isNote = metrics?.campaign?.format == "customer_note"
+        // The server's words: what homes keep, and what really goes back to the card.
+        val asked =
+            (state as? CampaignDashboardUiState.Loaded)?.metrics?.page?.head?.endQuestion
+                ?: ResultsQuestionDto("End this campaign?", "This can’t be undone.", "End", "Don’t end it")
         AlertDialog(
             onDismissRequest = { confirmEnd = false },
-            title = { Text(if (isNote) "End this note?" else "End this campaign?") },
-            text = {
-                Text(
-                    if (isNote) {
-                        "It leaves everyone's Mail now. This can't be undone."
-                    } else {
-                        "Residents keep the coupons they saved, and no more reads are billed. " +
-                            (
-                                when {
-                                    refundable == null -> "Any unspent budget goes back to your card in about two days."
-                                    refundable > 0 ->
-                                        "About ${MoneyText.money(refundable)} of unspent budget goes back to your card in about two days."
-                                    else -> "Nothing is left to go back to your card."
-                                }
-                            )
-                    },
-                )
-            },
+            title = { Text(asked.title) },
+            text = { Text(asked.body) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -475,9 +461,9 @@ fun CampaignDashboardScreen(
                         viewModel.act("end")
                     },
                     modifier = Modifier.testTag("campaignDashboard.end.confirm"),
-                ) { Text(metrics?.page?.head?.endLabel ?: if (isNote) "End note" else "End and refund", color = PantopusColors.error) }
+                ) { Text(asked.confirm, color = PantopusColors.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("Keep running") } },
+            dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text(asked.keep) } },
         )
     }
 }

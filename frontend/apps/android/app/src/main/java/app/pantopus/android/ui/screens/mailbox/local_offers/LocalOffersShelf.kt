@@ -316,7 +316,7 @@ private fun offerMeta(item: LocalOfferItemDto): String =
         item.distanceMiles?.let { String.format(Locale.US, "%.1f mi", it) },
         when {
             item.kind == "customer_note" -> "A note to you"
-            item.daysLeft <= 0 -> "Ends today"
+            item.daysLeft <= 1 -> "Last day"
             else -> "${item.daysLeft}d left"
         },
         "Clipped".takeIf { item.clipped },

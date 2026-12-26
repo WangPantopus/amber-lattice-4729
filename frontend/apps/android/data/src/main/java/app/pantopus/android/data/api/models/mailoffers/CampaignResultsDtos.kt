@@ -28,6 +28,16 @@ data class ResultsHeadDto(
     val meter: ResultsMeterDto? = null,
     /** What the button that ends it says ("End and refund", "End", "End note"). */
     @Json(name = "end_label") val endLabel: String? = null,
+    /** Asked before it is ended for good, with what really goes back to the card. */
+    @Json(name = "end_question") val endQuestion: ResultsQuestionDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class ResultsQuestionDto(
+    val title: String = "",
+    val body: String = "",
+    val confirm: String = "",
+    val keep: String = "",
 )
 
 @JsonClass(generateAdapter = true)

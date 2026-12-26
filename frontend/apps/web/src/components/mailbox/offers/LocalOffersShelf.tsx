@@ -22,7 +22,8 @@ export function milesText(miles: number | null | undefined): string | null {
 }
 
 export function daysLeftText(days: number): string {
-  return days <= 0 ? 'Last day' : `${days}d left`;
+  // The server counts today: at 1, this is its last day.
+  return days <= 1 ? 'Last day' : `${days}d left`;
 }
 
 function headerLine(shelf: Shelf): string {

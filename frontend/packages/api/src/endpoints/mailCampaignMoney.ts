@@ -230,6 +230,8 @@ export interface CampaignResultsPage {
     meter: { text: string; reads_text: string; fraction: number; foot: string; fee: string | null } | null;
     /** What the button that ends it says; whether there is one is `campaign.can_end`. */
     end_label: string;
+    /** Asked before it is ended for good, with what really goes back to the card. */
+    end_question: { title: string; body: string; confirm: string; keep: string } | null;
   };
   happened: { text: string; note: string | null; tiles: ResultsTile[] } | null;
   worth: { tiles: ResultsTile[]; note: string | null } | null;

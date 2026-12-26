@@ -226,6 +226,13 @@ async function aroundOf(campaign) {
   return street || data?.label || null;
 }
 
+/** What Pantopus would keep of the refund if it were ended right now: $1.00, or nothing (settlement.untouchedRefundTerms). */
+async function feeIfEndedNow(campaign, budget) {
+  const { untouchedRefundTerms } = require('./settlement');
+  const terms = await untouchedRefundTerms({ ...campaign, ends_at: new Date().toISOString() }, budget.refundable_cents, 'campaign_closed');
+  return terms.fee_cents;
+}
+
 /** When the first coupon went out after this postcard; null when none has. */
 async function couponAfter(campaign) {
   const { data } = await supabaseAdmin.from('AdCampaign').select('starts_at').eq('business_user_id', campaign.business_user_id).eq('format', 'coupon')
@@ -241,6 +248,7 @@ async function pageOf(campaign, budget, compare) {
       compare: own || !budget ? null : await comparedWith(campaign, compare), notes: own ? await notesLeftFor(campaign) : null,
       around: budget && !campaign.dispatch_completed_at ? await aroundOf(campaign) : null,
       couponSince: campaign.format === 'postcard' && campaign.starts_at ? await couponAfter(campaign) : null,
+      endFee: budget ? await feeIfEndedNow(campaign, budget) : 0,
     });
   } catch (err) {
     logger.error('campaignMoney.results_page_failed', { campaignId: campaign.id, error: err.message });
