@@ -18,6 +18,7 @@ const { hasPermission } = require('../../utils/businessPermissions');
 const { DealError, dealsOn, itemDealsOn, privateOn, OFF } = require('./switches');
 const store = require('./store');
 const terms = require('./terms');
+const levels = require('./levels');
 const words = require('./words');
 const places = require('./places');
 const compare = require('./compare');
@@ -496,11 +497,11 @@ async function page(user, id, at = new Date(), { all = false } = {}) {
   const yeses = helper ? (await require('./accept').standingYes([row.id])).map((bid) => require('./accept').viewOf(bid, at.getTime())) : [];
   return {
     ...(helper ? { yeses } : {}),
-    id: row.id, role: config.role, level: config.level, talks: discussed.talks, would_offer: discussed.would, state: over ? 'over' : view.state === 'paused' ? 'paused' : store.stateOf(row), revision: row.revision,
+    id: row.id, role: config.role, level: config.level, chosen_level: levels.chosenOf(config), talks: discussed.talks, would_offer: discussed.would, state: over ? 'over' : view.state === 'paused' ? 'paused' : store.stateOf(row), revision: row.revision,
     title: view.title, status_line: over ? 'ENDED' : store.stateOf(row) === 'on' ? (negotiating ? 'NEGOTIATING FOR YOU' : config.plan ? 'PLANNING YOUR WEEKEND' : helper ? 'SEARCH IN PROGRESS' : 'COMPARING BIDS') : 'PAUSED',
     line: view.line, sentence: said ? said.sentence : view.detail.sentence,
     rows: [
-      ...(said ? said.summary.filter((item) => (config.plan ? ['Target after costs', 'Saturday', 'Sunday', 'Distance', 'Minimum net rate', 'Between jobs', 'Maximum jobs'].includes(item.label) : helper ? ['Minimum net rate', 'Say yes for me', 'Aim for', 'Last offer', 'What you do and bring', 'New discussions a day'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
+      ...(said ? said.summary.filter((item) => (config.plan ? ['Target after costs', 'Saturday', 'Sunday', 'Distance', 'Minimum net rate', 'Between jobs', 'Maximum jobs'].includes(item.label) : helper ? ['Minimum net rate', 'Handle everything', 'Aim for', 'Last offer', 'What you do and bring', 'New discussions a day'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
       { label: over ? (helper ? 'Search ended' : 'Compared until') : helper ? 'Search ends' : 'Compare until', value: helper ? until.toFormat('ccc, LLL d') : `${words.shortDay(until, now)} · ${words.hour(until)}` },
     ],
     promise: over ? null : helper ? (config.plan ? 'I ask before each job. You send every bid yourself.' : config.auto ? 'I say yes only inside what you allowed. The poster picks and pays.' : negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : 'You pick and pay.',

@@ -11,6 +11,7 @@ const stripeService = require('../../../stripe/stripeService');
 const supabaseAdmin = require('../../../config/supabaseAdmin');
 const { LISTING_CATEGORIES, LISTING_CONDITIONS } = require('../../../constants/marketplace');
 const { KINDS, kindMeant } = require('../../../config/itemFacts');
+const levels = require('../levels');
 const words = require('../words');
 const places = require('../places');
 const facts = require('./facts');
@@ -43,13 +44,14 @@ const buyerSchema = Joi.object({
   per_day: Joi.number().integer().min(1).max(5).default(3),
 });
 const sellerSchema = Joi.object({
-  level: Joi.string().valid(...LEVELS).default('assist'),
+  // `handle` is stored as a level and `auto` (../levels.js); the price from which it may accept is theirs to say.
+  level: Joi.string().valid(...LEVELS, levels.HANDLE).default('assist'),
   min_net_cents: MONEY.allow(null).default(null), by: Joi.date().iso().allow(null).default(null), loading: Joi.string().valid(...handoff.LOADS).allow(null).default(null),
   strategy: Joi.string().valid('fast', 'balanced', 'top').default('balanced'), until: Joi.date().iso().allow(null).default(null),
   target_cents: MONEY.allow(null).default(null), last_cents: MONEY.allow(null).default(null),
   // "Say yes for me": one offer of at least this much, once, in time and loaded as asked (section 10). Off unless the seller turns it on.
   auto: Joi.object({ from_cents: MONEY.required() }).allow(null).default(null),
-});
+}).custom(levels.read('target_cents', null));
 
 const dayAt = (time, hour) => time.set({ hour, minute: 0, second: 0, millisecond: 0 });
 const whenText = (time, now) => `${words.shortDay(time, now)} · ${words.hour(time)}`;
@@ -113,12 +115,8 @@ function forBuyer(home, given, now, { negotiation = false, saved = null, live = 
     // What they let Pantopus remember (services/deals/learn), for this search only as far as it is read here.
     ...(live ? use().way({ kind, handoff: given.handoff }, given, live) : {}),
   };
-  return { terms, problems, title: buyerTitle(terms), ends: until, local, levels: buyerLevels(negotiation), ...buyerWords(terms, local) };
+  return { terms, problems, title: buyerTitle(terms), ends: until, local, levels: levels.list('buyer', terms, { negotiate: negotiation ? null : OFF_LINE }), ...buyerWords(terms, local) };
 }
-const buyerLevels = (negotiation) => [
-  { id: 'assist', title: 'Find it for me', line: 'I’ll find ones that fit. You make every offer.', offered: true, why: null },
-  { id: 'negotiate', title: 'Negotiate for me', line: 'I can ask about delivery and propose terms. You approve before I buy.', offered: negotiation, why: negotiation ? null : OFF_LINE },
-];
 
 const WAYS = { delivery: 'Delivery', pickup: 'Pickup', either: 'Pickup or delivery' };
 function buyerWords(terms, now) {
@@ -173,6 +171,8 @@ function forSeller(listing, given, now, { negotiation = false, automatic = false
   else if (last && target && last > target) problems.push({ field: 'last_cents', line: 'Your last offer can’t be more than your first.' });
   else if (last && !target) problems.push({ field: 'target_cents', line: 'Say what you’d come down to first.' });
   else if (gross && (last || target) && (last || target) < gross) problems.push({ field: last ? 'last_cents' : 'target_cents', line: `${words.dollars(gross)} is the least that leaves you ${words.dollars(least)} after fees.` });
+  // "Handle everything" without a price it may accept from: that is never guessed.
+  if (given.handle && !given.auto) problems.push({ field: 'auto', line: gross ? `Say from which price I may accept: ${words.dollars(gross)} or more, so that you receive ${words.dollars(least)}.` : 'Say from which price I may accept.' });
   if (given.auto) {
     if (!automatic) problems.push({ field: 'auto', line: OFF_LINE });
     if (gross && given.auto.from_cents < gross) problems.push({ field: 'auto', line: `${words.dollars(gross)} is the least that leaves you ${words.dollars(least)} after fees.` });
@@ -186,13 +186,11 @@ function forSeller(listing, given, now, { negotiation = false, automatic = false
     ...(level === 'negotiate' || given.auto ? { item_key: itemKey(listing) } : {}),
     ...(live ? { learned: filled.learned } : {}),
   };
-  return { terms, problems, title: listing.title, ends: until, local, levels: sellerLevels(negotiation, hidden), automatic: { title: 'Say yes for me', line: 'Accept one offer that is good enough, once. The buyer still pays by hand.', offered: automatic, why: automatic ? null : hidden ? BY_HAND : OFF_LINE }, strategies: Object.entries(STRATEGY).map(([id, one]) => ({ id, ...one })), gross_cents: gross, ...sellerWords(listing, terms, local, { gross }) };
+  return { terms, problems, title: listing.title, ends: until, local, levels: levels.list('seller', { ...terms, handle: given.handle }, { negotiate: negotiation ? null : OFF_LINE, handle: automatic ? null : OFF_LINE, also: terms.auto && level === 'negotiate' && target ? `I also negotiate, starting at ${words.dollars(target)}.` : null,
+    // A private match has no discussions and no yes by itself: there is nothing to choose, and nothing gray (17-founder-review.md, 2.5).
+    without: hidden ? ['negotiate', 'handle'] : [] }), automatic: { title: 'Automatically accept one offer', line: 'One that is good enough, once. The buyer still pays.', offered: automatic, why: automatic ? null : hidden ? BY_HAND : OFF_LINE }, strategies: Object.entries(STRATEGY).map(([id, one]) => ({ id, ...one })), gross_cents: gross, ...sellerWords(listing, terms, local, { gross }) };
 }
 const BY_HAND = 'You answer the offers on a private match yourself.';
-const sellerLevels = (negotiation, hidden = false) => [
-  { id: 'assist', title: 'Compare offers', line: 'I compare offers and answer from what you confirmed. You accept.', offered: true, why: null },
-  { id: 'negotiate', title: 'Negotiate for me', line: 'I answer offers with one of yours, inside your minimum. You accept.', offered: negotiation, why: negotiation ? null : hidden ? BY_HAND : OFF_LINE },
-];
 /** What a seller read the item as when they let Pantopus negotiate. */
 const itemKey = (listing) => `${listing.facts_version ?? 1}`;
 const LOADING = { buyer: 'Buyer handles it', seller: 'You help' };
@@ -207,7 +205,7 @@ function sellerWords(listing, terms, now, { gross = null } = {}) {
       { label: 'Minimum after fees', value: terms.min_net_cents ? words.dollars(terms.min_net_cents) : 'None' }, ...(gross ? [{ label: 'That means', value: `${words.dollars(gross)} or more, paid by card` }] : []),
       { label: 'Collect by', value: by ? whenText(by, now) : 'No day' }, ...(terms.loading ? [{ label: 'Loading', value: LOADING[terms.loading] }] : []), { label: 'Selling strategy', value: STRATEGY[terms.strategy].title },
       ...(negotiate ? [{ label: 'Come down to first', value: terms.target_cents ? words.dollars(terms.target_cents) : 'Not said' }, { label: 'Last offer', value: terms.last_cents ? words.dollars(terms.last_cents) : 'None' }] : []),
-      ...(yes ? [{ label: 'Say yes for me', value: `${words.dollars(terms.auto.from_cents)} or more, once` }] : []),
+      ...(yes ? [{ label: 'Automatically accept one offer', value: `${words.dollars(terms.auto.from_cents)} or more` }] : []),
     ],
     allowed: ['Compare offers and say which I’d accept', ...(yes ? [`Accept ${yes}. Once, and everyone else is told`] : []), 'Answer questions from what you confirmed', ...(negotiate ? [`Make each buyer up to two offers for discussion, starting at ${terms.target_cents ? words.dollars(terms.target_cents) : 'what you’d come down to'}`, 'Settle terms inside your minimum with one of them. That sells nothing: you accept the offer'] : [])],
     never: [yes ? 'Accept anything else, or take a payment' : 'Accept an offer', 'Share your minimum, your address or another buyer’s offer', 'Write anything but these offers and answers'],
