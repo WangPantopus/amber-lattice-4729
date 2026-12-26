@@ -5,10 +5,13 @@ BEGIN;
 -- the other person's side doesn't change.
 --
 -- One column says since when; the chat list leaves the chat out while nothing newer is in it. Hiding also clears its
--- unread count, without a read receipt. The released apps keep working: they get a list without the hidden chats.
+-- unread count, without a read receipt, and a second column keeps it for Undo. The released apps keep working: they get
+-- a list without the hidden chats, and their search finds them.
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE public."ChatParticipant" ADD COLUMN IF NOT EXISTS hidden_at timestamptz;
+ALTER TABLE public."ChatParticipant" ADD COLUMN IF NOT EXISTS hidden_unread integer;
+COMMENT ON COLUMN public."ChatParticipant".hidden_unread IS 'The unread count hiding the chat cleared, for Undo.';
 COMMENT ON COLUMN public."ChatParticipant".hidden_at IS 'When this person hid the chat from their own list; it shows again once a newer message is in it.';
 
 -- As 20261224233000 left it (nothing on dev has changed it since), with the chats this person hid left out.
