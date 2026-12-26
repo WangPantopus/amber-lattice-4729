@@ -196,7 +196,9 @@ async function readState(homeId, actorId, options = {}) {
   const blocked = ['frozen', 'frozen_silent', 'disputed'].includes(home.security_state)
     || ['archived', 'merged'].includes(home.home_status)
     || owners.some(owner => owner.owner_status === 'disputed')
-    || (owners.some(owner => owner.owner_status === 'revoked') && !owners.some(owner => owner.owner_status === 'verified'));
+    // Revoked ownership fences what is left of an owner's access (a stale pointer or role), as home_record_context does.
+    // Somebody who handed the home over and stays as a member, with a member's access, keeps it on their list.
+    || (!(access.hasAccess && !access.isOwner) && owners.some(owner => owner.owner_status === 'revoked') && !owners.some(owner => owner.owner_status === 'verified'));
   let mode = 'denied';
   if (!blocked) {
     if (access.hasAccess && access.permissions.includes('home.view') && context.allowed && !context.private && context.permissions.includes('home.view')) {
