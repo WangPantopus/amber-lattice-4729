@@ -8,8 +8,11 @@
 // Where a business page view came from (BusinessProfileView.source). A client may say one of these; anything else is
 // stored as the reading route's default. 'public_page' is the default the /api/b page reads have always stored.
 // 'global_search' is an item shown in the app's main search; 'search' is business search.
+// 'mail_offer' and 'mail_note' are a visit from an opened Local Offer and from a customer note. They are for counting only: a
+// visit from mail never makes someone a customer Pantopus brought, so neither is in pricing.js's or quotes.js's lists.
 // 'mcp_agent' is a link an outside AI assistant got from Pantopus's MCP server (backend/mcp); every link it returns says so.
-const VIEW_SOURCES = Object.freeze(['business_map', 'business_moment', 'pulse_reply', 'search', 'global_search', 'plan', 'mail_coupon', 'mcp_agent', 'direct_link']);
+const VIEW_SOURCES = Object.freeze(['business_map', 'business_moment', 'pulse_reply', 'search', 'global_search', 'plan', 'mail_coupon', 'mail_offer', 'mail_note',
+  'mcp_agent', 'direct_link']);
 const LEGACY_VIEW_SOURCES = Object.freeze(['public_page']);
 
 // How Insights names each source. A view with any other stored source (none, 'public_page', or something an older
@@ -22,6 +25,8 @@ const VIEW_SOURCE_LABELS = Object.freeze({
   global_search: 'Items in search',
   plan: 'Plans',
   mail_coupon: 'Digital Mail',
+  mail_offer: 'Local Offers',
+  mail_note: 'Your notes',
   mcp_agent: 'AI assistants',
   direct_link: 'Direct & other',
 });

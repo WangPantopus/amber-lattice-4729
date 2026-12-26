@@ -17,9 +17,11 @@ public struct GigMyBidResponse: Decodable, Sendable {
     public let bid: BidDTO?
     /// The viewer has already named another price on this task, in any offer: one each.
     public let priceSuggested: Bool?
+    /// Their poster has two hours to pay; nothing is booked.
+    public var reservation: GigReservedForYou?
 
     enum CodingKeys: String, CodingKey {
-        case bid
+        case bid, reservation
         case priceSuggested = "price_suggested"
     }
 

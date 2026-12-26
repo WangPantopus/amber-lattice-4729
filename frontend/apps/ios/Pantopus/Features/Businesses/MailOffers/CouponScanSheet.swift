@@ -43,7 +43,7 @@ struct CouponScanSheet: View {
             case .entry:
                 entry
             case let .confirming(coupon):
-                CouponScanConfirmView(viewModel: viewModel, coupon: coupon)
+                CouponScanConfirmView(viewModel: viewModel, coupon: coupon, businessName: businessName)
             case let .redeemed(result):
                 CouponScanResultView(
                     style: .success,
@@ -55,15 +55,7 @@ struct CouponScanSheet: View {
                     onDone: { dismiss() }
                 )
             case let .refused(refusal):
-                CouponScanResultView(
-                    style: refusal.tone == .warning ? .warning : .error,
-                    title: refusal.title,
-                    detail: refusal.detail,
-                    primaryTitle: "Try again",
-                    primaryIdentifier: "couponScan.tryAgain",
-                    onPrimary: { viewModel.reset() },
-                    onDone: { dismiss() }
-                )
+                CouponScanRefusedView(refusal: refusal, isBusy: viewModel.isLooking) { await viewModel.goOn(from: refusal) }
             }
         }
         .background(Theme.Color.appBg)

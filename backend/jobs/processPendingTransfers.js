@@ -227,8 +227,10 @@ function isListingPayment(payment) {
 /** The listing a captured payment bought, once its sale is completed (listingOfferService); null: not paid out. */
 async function soldListingOf(payment) {
   const { data: offer, error } = await supabaseAdmin.from('ListingOffer')
-    .select('id, status, buyer_id, seller_id, listing_id, listing:listing_id(id, title)')
+    .select('id, status, buyer_id, seller_id, listing_id, handover, listing:listing_id(id, title)')
     .eq('id', payment.metadata.offer_id).maybeSingle();
+  // The buyer said that something is wrong with it: the money waits until somebody has looked.
+  if (offer?.handover?.problem && !offer.handover.problem.solved_at) return null;
   // The payment itself says its sale was completed, also once the seller has deleted the listing and its offers.
   const sold = payment.metadata.sale_completed_at || (offer?.status === 'completed' && offer.buyer_id === payment.payer_id
     && offer.seller_id === payment.payee_id);

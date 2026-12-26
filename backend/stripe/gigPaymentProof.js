@@ -61,6 +61,16 @@ function publicPayment(payment) {
   }
   return visible;
 }
+// What a sale costs its seller is the seller's alone: the buyer of an item reads what they pay, and nothing of the fee.
+const SELLER_PRIVATE_FIELDS = ['amount_platform_fee', 'amount_to_payee', 'amount_processing_fee', 'fee_pct'];
+/** Whether a payment is for a thing that somebody sold: to anybody, or privately (metadata.item_sale, services/dispatch/payments.js). */
+const isItemSale = (metadata) => metadata?.type === 'listing_offer_checkout' || (metadata?.type === 'dispatch' && metadata.item_sale === 'true');
+function payerPayment(payment) {
+  const visible = publicPayment(payment);
+  if (!isItemSale(visible?.metadata)) return visible;
+  const { fee_rate: _rate, ...metadata } = visible.metadata;
+  return Object.fromEntries(Object.entries({ ...visible, metadata }).filter(([key]) => !SELLER_PRIVATE_FIELDS.includes(key)));
+}
 // The payer's instrument, provider identities and risk review belong to the payer (and anyone
 // acting for them). The payee reads the same payment without them, and without the fee
 // receipt (metadata.gig_fee: the fee's provider charge and request ids); publicGigFee is
@@ -101,5 +111,5 @@ function paymentRowAmounts(p) {
   if (fee) return { payerCents: fee.fee_cents, payeeCents: fee.worker_share_cents };
   return { payerCents: Number(p?.amount_total || 0) || 0, payeeCents: Number(p?.amount_to_payee ?? p?.amount_total ?? 0) || 0 };
 }
-module.exports = { publicPayment, payeePayment, conflict, providerId, payerRefOf, assertPaymentTerms, assertIntentBinding, assertAuthorizedIntent, assertCapturedIntent,
-  capturedFeeCents, feeWorkerShare, publicGigFee, paymentRowAmounts };
+module.exports = { publicPayment, payerPayment, payeePayment, conflict, providerId, payerRefOf, assertPaymentTerms, assertIntentBinding, assertAuthorizedIntent, assertCapturedIntent,
+  capturedFeeCents, feeWorkerShare, publicGigFee, paymentRowAmounts, isItemSale };

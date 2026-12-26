@@ -39,7 +39,8 @@ import { useToPayCount } from '@/components/money/useToPay';
 import { useMyOrdersRow } from '@/components/storefront/useOrders';
 import { useRewardsRow } from '@/components/loyalty/useRewards';
 import { ACTIVITY_PATH, activityHref } from '@/lib/activityHub';
-import { TAKEN_CARE_OF_PATH, useTakenCareOf } from '@/lib/takenCareOf';
+import { dropOthersDrafts } from '@/components/deals/drafts';
+import { TAKEN_CARE_OF_PATH, gigScopeOn, useDealAgent, useTakenCareOf } from '@/lib/takenCareOf';
 import { useTakingCare } from '@/components/takenCareOf/useTakingCare';
 import CreateSheetHost, { openCreateSheet } from '@/components/nav/CreateSheet';
 import { ActiveNowPill, OwnerChip, SeasonalPromo } from '@/components/nav/MenuExtras';
@@ -347,9 +348,12 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   // Today and Pulse (today's; the new Pulse draws its own top, with the + the founder chose): "+" (Create or ask) beside
   // Messages, next to the search that is already in the bar (navigation simplification, spec 2.1).
   const createInBar = (pathname === '/app/today' || pathname === '/app/hub/today' || pathname === '/app/feed') && !mapScreen;
+  // On a phone the quick-actions button lay on the numbers and buttons of a business's Money and Team pages.
+  const roundPlusHere = routeHasFab(pathname) && !(isMobile && isBusinessContext
+    && (['money', 'invoices', 'payments', 'team'].includes(searchParams.get('tab') || '') || /\/team(?:\/|$)/.test(pathname)));
   // The map workspaces use the space left by the actual tab bar, including its safe area.
   const mobileTabPadding =
-    !(showMobileTabs || showBusinessTabs) || isMapWorkspace ? '' : routeHasFab(pathname) ? ' pb-40' : ' pb-20';
+    !(showMobileTabs || showBusinessTabs) || isMapWorkspace ? '' : roundPlusHere ? ' pb-40' : ' pb-20';
 
   const currentTab = searchParams.get('tab') || 'overview';
 
@@ -431,7 +435,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: true });
     };
     // Launch cut #4 (Open Gigs): the open-post task composer is hidden.
-    const openMagicTask = () => { if (launchFeatures.openGigs) appDispatch({ type: 'SET_COMPOSER_OPEN', value: true }); };
+    // With `gig_scope` on, the quick composer's own page: it has what the job includes, the instructions and the review.
+    const openMagicTask = () => { if (gigScopeOn()) router.push('/app/gigs-v2/new'); else if (launchFeatures.openGigs) appDispatch({ type: 'SET_COMPOSER_OPEN', value: true }); };
     window.addEventListener(FEED_COMPOSER_OPEN_EVENT, openComposer);
     window.addEventListener(MAGIC_TASK_OPEN_EVENT, openMagicTask);
     return () => {
@@ -485,6 +490,10 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const activityCount = myOrders.active + rewards.ready;
   // "Taken care of" (founder, 2026-12-24): first in Activity, while `taken_care_of` is on for the person.
   const { on: takenCareOf } = useTakenCareOf(Boolean(user?.id));
+  // The deal agent's switches are read here too, so a link or a button knows them wherever the person starts (only while Gigs is open).
+  useDealAgent(Boolean(user?.id));
+  const signedInAs = user?.id ?? null;
+  useEffect(() => { if (signedInAs) dropOthersDrafts(String(signedInAs)); }, [signedInAs]);
   const takingCare = useTakingCare(takenCareOf && shellReadsReleased, 5 * 60_000).data;
   const takingCareCount = takingCare && !takingCare.paused ? takingCare.count : 0;
   const isPersonalContext = !isBusinessContext && !isHomeContext;
@@ -882,8 +891,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       {/* A page anyone can open (a person's profile) has nothing to create for someone signed out. */}
       {/* The new Pulse has its own + (Pulse, reinvented: it opens the Studio); today's Pulse keeps this one. */}
       {/* The simpler Today keeps only the top bar's +: this one lay over the buttons of what needs the person. */}
-      {(publicPage && !user) || mapScreen || (takenCareOf && createInBar && pathname !== '/app/feed') ? null : (
-        <UnifiedFAB showHireHelp={launchFeatures.openGigs} onHireHelp={() => appDispatch({ type: 'SET_COMPOSER_OPEN', value: true })} hideOnPageFABRoutes />
+      {(publicPage && !user) || mapScreen || !roundPlusHere || (takenCareOf && createInBar && pathname !== '/app/feed') ? null : (
+        <UnifiedFAB showHireHelp={launchFeatures.openGigs} onHireHelp={() => (gigScopeOn() ? router.push('/app/gigs-v2/new') : appDispatch({ type: 'SET_COMPOSER_OPEN', value: true }))} hideOnPageFABRoutes />
       )}
       {!isMapWorkspace && <FloatingChatWidget />}
       {/* Guidance cards for new accounts (founder 2026-11-16; they replaced the older promo pop-ups). */}

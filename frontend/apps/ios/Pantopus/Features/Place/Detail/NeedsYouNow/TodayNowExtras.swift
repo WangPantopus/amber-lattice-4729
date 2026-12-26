@@ -196,6 +196,7 @@ struct TodayNowUpdates: ViewModifier {
     /// Read again when Today shows, for another account or home, and when the switch goes on.
     private var showing: String {
         "\(tabs.selected == .today)|\(isOn)|\(YourWeekFlags.shared.isOn)|\(account ?? "")|\(isKnown)|\(homeId ?? "")"
+            + "|\(GigScopeFlags.shared.isOn)|\(DealAgentFlags.shared.isOn)"
     }
 
     func body(content: Content) -> some View {

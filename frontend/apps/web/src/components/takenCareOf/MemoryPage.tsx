@@ -7,10 +7,13 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bookmark, ChevronDown, Lock } from 'lucide-react';
-import { ai } from '@pantopus/api';
+import { ai, type dealLearning } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
-import { MEMORY_PATH } from '@/lib/takenCareOf';
-import { CouldNotLoad, FILLED_BUTTON, FOCUS, PageFrame, QUIET_BUTTON, RowsWaiting, TEXT_BUTTON, useSwitchedPage } from './parts';
+import TouchedList from '@/components/deals/learn/TouchedList';
+import { LEARNING_PATH, preferencePath } from '@/components/deals/learn/paths';
+import { MEMORY_PATH, useLearning } from '@/lib/takenCareOf';
+import Link from './OnlineLink';
+import { CouldNotLoad, FILLED_BUTTON, FOCUS, PageFrame, QUIET_BUTTON, Row, RowList, RowsWaiting, TEXT_BUTTON, useSwitchedPage } from './parts';
 import { askFirst } from './useSettling';
 
 export const MEMORY_KEY = ['assistant', 'memory'] as const;
@@ -130,10 +133,12 @@ function Fact({ item, open, onToggle, onSaved, onForget, forgetting }: {
 export default function MemoryPage() {
   const allowed = useSwitchedPage(MEMORY_PATH, '/app/profile/settings');
   const client = useQueryClient();
-  const memory = useQuery({ queryKey: MEMORY_KEY, queryFn: () => ai.getMemory(), enabled: allowed, staleTime: 0, refetchOnWindowFocus: true, retry: 1 });
+  const learning = useLearning(allowed).on;
+  const memory = useQuery({ queryKey: [...MEMORY_KEY, learning], queryFn: () => ai.getMemory(learning), enabled: allowed, staleTime: 0, refetchOnWindowFocus: true, retry: 1 });
   const [openId, setOpenId] = useState<string | null>(null);
   const [forgetting, setForgetting] = useState<string | 'all' | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [touched, setTouched] = useState<dealLearning.Touched[]>([]);
   const items = memory.data?.items ?? [];
   const alerts = items.some((item) => item.kind === 'plan_alert');
   const reviewDue = items.length > 0 && !!memory.data?.review_due_at && Date.parse(memory.data.review_due_at) <= Date.now();
@@ -163,17 +168,24 @@ export default function MemoryPage() {
   const forgetAll = async () => {
     const yes = await askFirst({
       title: items.length === 1 ? 'Forget the 1 thing Pantopus remembers?' : `Forget all ${items.length} things?`,
-      description: `${alerts ? 'Your plan alerts stop too. ' : ''}Plans and reminders you set up keep going until you stop them. This can’t be undone.`,
+      description: `${alerts ? 'Your plan alerts stop too. ' : ''}Plans and reminders you set up keep going until you stop them.${learning ? ' A search that was filled in from one of these waits until you’ve read it again. Things you said No thanks to stay on the list, so I don’t ask again.' : ''} This can’t be undone.`,
       confirmLabel: 'Forget everything', variant: 'destructive',
     });
     if (!yes) return;
     setForgetting('all');
     try {
-      await ai.forgetAllMemory();
+      const gone = await ai.forgetAllMemory(learning).catch(async (error) => {
+        // Only its answer may have got lost: what is remembered now decides.
+        const left = isGone(error) ? 0 : (error as { statusCode?: number })?.statusCode ? null : await ai.getMemory(learning).then((now) => now.items.length, () => null);
+        if (left !== 0) throw error;
+        return null;
+      });
+      setTouched(gone?.touched ?? []);
       toast.success('Pantopus forgot everything');
       await readAgain();
     } catch (error) {
       toast.error(wordsFor(error, 'Couldn’t forget them. Try again.'));
+      void readAgain();
     } finally {
       setForgetting(null);
     }
@@ -201,6 +213,8 @@ export default function MemoryPage() {
   return (
     <PageFrame title="What Pantopus remembers" back="/app/taken-care-of" testId="memory.screen">
       {privacy}
+      {learning ? <div className="mb-4"><RowList><Row title="What I can learn from" line="Choose what I may use to suggest a preference" href={LEARNING_PATH} testId="memory.learning" /></RowList></div> : null}
+      {touched.length ? <div role="status" className="mb-4"><TouchedList touched={touched} /></div> : null}
       {!allowed || (memory.isPending && !memory.isError) ? <RowsWaiting rows={4} label="Loading what Pantopus remembers" />
         : memory.data === undefined ? (
           <CouldNotLoad title="Couldn’t load what Pantopus remembers" body="Check your connection and try again. Nothing was changed." trying={memory.isFetching} onRetry={() => { void memory.refetch(); }} testId="memory.error" />
@@ -221,10 +235,17 @@ export default function MemoryPage() {
             ) : null}
             <p className="mb-2 px-1 text-[14px] text-app-text-secondary">Pick one to change it or forget it.</p>
             <ul className="divide-y divide-app-border-subtle overflow-hidden rounded-2xl border border-app-border bg-app-surface" data-testid="memory.list">
-              {items.map((item) => (
+              {items.map((item) => (item.kind === 'preference' && item.preference ? (
+                <li key={item.id}>
+                  <Link href={preferencePath(item.id)} className="flex min-h-[64px] w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500" data-testid={`memory.preference.${item.id}`}>
+                    <span className="min-w-0 flex-1"><span className="block break-words text-[15px] font-semibold leading-5 text-app-text">{item.preference.title}</span><span className={`mt-0.5 block text-[14px] leading-5 ${item.preference.state === 'held' ? 'text-app-warning' : 'text-app-text-secondary'}`}>{item.preference.state_line}</span></span>
+                    <ChevronDown aria-hidden className="h-4 w-4 shrink-0 -rotate-90 text-app-text-muted" strokeWidth={2.25} />
+                  </Link>
+                </li>
+              ) : (
                 <Fact key={item.id} item={item} open={openId === item.id} onToggle={() => setOpenId((was) => (was === item.id ? null : item.id))} onSaved={() => setOpenId((was) => (was === item.id ? null : was))}
                   onForget={() => { void forget(item); }} forgetting={forgetting === item.id || forgetting === 'all'} />
-              ))}
+              )))}
             </ul>
             <div className="mt-4 text-center">
               <button type="button" onClick={() => { void forgetAll(); }} disabled={forgetting !== null} data-testid="memory.forgetAll" className={TEXT_BUTTON}>{forgetting === 'all' ? 'Forgetting…' : 'Forget everything'}</button>

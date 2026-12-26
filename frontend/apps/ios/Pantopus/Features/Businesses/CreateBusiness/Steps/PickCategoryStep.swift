@@ -69,9 +69,9 @@ private struct CustomCategoryField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             HStack(spacing: Spacing.s1) {
-                Icon(.sparkles, size: 11, color: Theme.Color.businessDark)
+                Icon(.sparkles, size: 11, color: Theme.Color.businessInk)
                 Text("Tell us what you do", style: .overline)
-                    .foregroundStyle(Theme.Color.businessDark)
+                    .foregroundStyle(Theme.Color.businessInk)
             }
             TextField("e.g. \"web design\", \"bike repair\"", text: text)
                 .font(Theme.Font.body)
@@ -258,9 +258,9 @@ private struct WhatYouGetStrip: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             HStack(spacing: Spacing.s1) {
-                Icon(.sparkles, size: 11, color: Theme.Color.businessDark)
+                Icon(.sparkles, size: 11, color: Theme.Color.businessInk)
                 Text("What you'll get with \(category.label.lowercased())", style: .overline)
-                    .foregroundStyle(Theme.Color.businessDark)
+                    .foregroundStyle(Theme.Color.businessInk)
             }
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 ForEach(items) { item in

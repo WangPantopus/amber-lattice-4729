@@ -35,6 +35,7 @@ struct PantopusApp: App {
                 .dismissesKeyboardOnTapOutside()
                 // A window opened for a chat, a post or a plan goes straight to it.
                 .opensWindowLink()
+                .modifier(ForgetsUnfinishedTask())
                 // Each window knows its own scene, and which window the person is using (`AppScenes`).
                 .carriesAppScene()
                 .environment(environment)
@@ -414,13 +415,13 @@ struct RootView: View {
     }
 }
 
-/// The signed-in tabs, made once their order is known (founder, 2026-11-30). An account with no Home whose
-/// "Pulse, reinvented" switch this phone has never read (a newcomer's first launch, right after sign-up) shows the
-/// splash until the switch's first answer, at most `RootTabOrder.switchWait`, so the bar is made Pulse first or not
-/// from the start and never moves. Every other launch makes the tabs at once.
+/// The signed-in tabs, made once their order is known (founder, 2026-11-30). An account this phone doesn't know yet
+/// (right after signing up, or signing in here for the first time) shows the splash until its homes and its "Pulse,
+/// reinvented" switch have answered, at most `RootTabOrder.orderWait`, so the bar is made in its order from the start
+/// and never moves. Every other launch makes the tabs at once.
 private struct RootTabsWhenOrdered: View {
     @Environment(AuthManager.self) private var auth
-    @State private var waiting = RootTabOrder.waitsForSwitch()
+    @State private var waiting = RootTabOrder.waitsForOrder()
 
     var body: some View {
         if waiting {
@@ -432,11 +433,11 @@ private struct RootTabsWhenOrdered: View {
                     let account = user.id
                     let (first, done) = AsyncStream<Void>.makeStream()
                     Task { @MainActor in
-                        await PulseReinventedFlags.shared.refresh(account: account)
+                        await RootTabOrder.readOrder(account: account)
                         done.yield()
                     }
                     let deadline = Task {
-                        try? await Task.sleep(for: RootTabOrder.switchWait)
+                        try? await Task.sleep(for: RootTabOrder.orderWait)
                         done.yield()
                     }
                     for await _ in first {
