@@ -282,7 +282,14 @@ private struct PlanWeekendFields: View {
                 identifier: "planWeekend.\(row.field)"
             ) { model.toggle(row) }
             if model.open == row {
-                DealStepper(label: label, value: value, range: range, step: step, identifier: "planWeekend.\(row.field).stepper", text: text)
+                DealStepper(
+                    label: label,
+                    value: value,
+                    range: range,
+                    step: step,
+                    identifier: "planWeekend.\(row.field).stepper",
+                    text: text
+                )
             }
         }
         .id("planWeekend.at.\(row.field)")

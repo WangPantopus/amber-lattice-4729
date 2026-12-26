@@ -86,7 +86,10 @@ struct FindItemLearning: View {
             if model.terms.handoff == "either", model.sameTotal != nil {
                 PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                     Menu {
-                        Picker("At the same price", selection: Binding(get: { model.sameTotal ?? .neither }, set: { model.sameTotal = $0 })) {
+                        Picker("At the same price", selection: Binding(
+                            get: { model.sameTotal ?? .neither },
+                            set: { model.sameTotal = $0 }
+                        )) {
                             ForEach(SameTotal.allCases, id: \.self) { Text($0.label).tag($0) }
                         }
                     } label: {

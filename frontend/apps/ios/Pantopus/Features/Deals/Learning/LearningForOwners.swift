@@ -139,7 +139,8 @@ struct SellLearning: View {
 extension SellModel {
     /// "Just this time" sets the row of this sheet; after "Remember" it stands there from now on as well.
     func took(_ suggestion: LearningSuggestion, _ answer: LearningSuggestion.Answer) {
-        if answer != .no, asksLoading, let who = suggestion.id.split(separator: ":").last.map(String.init), ["buyer", "seller"].contains(who) {
+        if answer != .no, asksLoading, let who = suggestion.id.split(separator: ":").last.map(String.init),
+           ["buyer", "seller"].contains(who) {
             terms.loading = who
         }
         readLearnedAgain()

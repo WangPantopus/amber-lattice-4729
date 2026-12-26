@@ -273,41 +273,7 @@ struct DealPageView: View {
         .padding(.bottom, Spacing.s3)
     }
 
-    @ViewBuilder
-    private func found(_ page: DealPageResponse, _ item: ItemGoalPage) -> some View {
-        if !item.talks.isEmpty {
-            DealOverline(text: "Terms for discussion")
-            ForEach(item.talks) { talk in
-                ItemTalkRow(item: talk) { if let id = talk.listingId { over = .item(.talk(listingId: id, id: talk.id)) } }
-            }
-        }
-        if page.isBuyers {
-            BuyerGoalSections(
-                page: page,
-                item: item,
-                asking: model.askingAbout,
-                onOpen: { over = .item($0) },
-                onReview: { offering = ItemOfferModel(reviewing: $0) },
-                onReviewProposal: { offering = ItemOfferModel(reviewing: $0, among: item.matches) },
-                onAsk: { match in Task { await model.ask(about: match) } }
-            )
-        } else {
-            SellerGoalSections(page: page, item: item) { over = .item($0) }
-        }
-    }
-
     // MARK: Its buttons
-
-    /// The filled one and the quiet one at the bottom: with nothing that fits, changing the search comes first. While it runs there
-    /// is no next step of its own: pausing and changing it stand quietly at the end.
-    private func mainKinds(_ page: DealPageResponse) -> [AITakenCareRowDTO.Control.Kind] {
-        if !page.isKnown { return [.dealPause] }
-        if page.schedule != nil { return [] }
-        if page.repeats != nil { return model.control(.repeatAgain) != nil ? [.repeatAgain] : model.control(.repeatResume) != nil ? [.repeatResume] : [] }
-        if page.none != nil { return [.dealEdit, .dealEnd] }
-        if model.control(.dealResume) != nil { return [.dealResume, .dealEdit] }
-        return page.isHelpers || page.item != nil || model.control(.dealPause) == nil ? [] : [.dealOpen]
-    }
 
     @ViewBuilder
     private func buttons(_ page: DealPageResponse) -> some View {
@@ -329,17 +295,6 @@ struct DealPageView: View {
                 quiet: main.dropFirst().first.map { act($0, label: page.none?.actions?.dropFirst().first) }
             )
         }
-    }
-
-    /// What the bottom bar doesn't hold, in one quiet line at the end of the page: "Change search · Pause · Stop looking".
-    private func otherButtons(_ page: DealPageResponse) -> some View {
-        let main = mainKinds(page)
-        let rest = page.controls.filter { control in
-            guard let kind = control.known, !main.contains(kind) else { return false }
-            // The page it would open is this one, and so are its discussions.
-            return kind != .dealTalk && !(kind == .dealOpen && (page.isHelpers || page.item != nil || page.repeats != nil))
-        }
-        return DealQuietRow(acts: rest.map { act($0, label: nil) }).padding(.top, Spacing.s2)
     }
 
     private func act(_ control: AITakenCareRowDTO.Control, label: String?) -> DealAct {
@@ -364,23 +319,6 @@ struct DealPageView: View {
         }
     }
 
-    private func edit() {
-        guard let page = model.page else { return }
-        if !page.isEditable {
-            reviewing = DealReviewModel(page: page, onlyLooks: true)
-        } else if page.weekend != nil {
-            repeating = RepeatSheet(changing: page)
-        } else if page.isHelpers {
-            changing = FindWorkModel(changing: page)
-        } else if page.isBuyers {
-            finding = FindItemModel(changing: page)
-        } else if page.isSellers {
-            selling = page.item?.ref.map { SellModel(ref: $0, title: page.title) }
-        } else if let gigId = page.gigId {
-            instructing = LetPantopusModel(gigId: gigId, ruleId: page.id)
-        }
-    }
-
     private func run(_ control: AITakenCareRowDTO.Control) {
         Task {
             guard await model.run(control) else { return }
@@ -397,6 +335,68 @@ struct DealPageView: View {
 // MARK: - What the person set
 
 private extension DealPageView {
+    func edit() {
+        guard let page = model.page else { return }
+        if !page.isEditable {
+            reviewing = DealReviewModel(page: page, onlyLooks: true)
+        } else if page.weekend != nil {
+            repeating = RepeatSheet(changing: page)
+        } else if page.isHelpers {
+            changing = FindWorkModel(changing: page)
+        } else if page.isBuyers {
+            finding = FindItemModel(changing: page)
+        } else if page.isSellers {
+            selling = page.item?.ref.map { SellModel(ref: $0, title: page.title) }
+        } else if let gigId = page.gigId {
+            instructing = LetPantopusModel(gigId: gigId, ruleId: page.id)
+        }
+    }
+
+    @ViewBuilder
+    func found(_ page: DealPageResponse, _ item: ItemGoalPage) -> some View {
+        if !item.talks.isEmpty {
+            DealOverline(text: "Terms for discussion")
+            ForEach(item.talks) { talk in
+                ItemTalkRow(item: talk) { if let id = talk.listingId { over = .item(.talk(listingId: id, id: talk.id)) } }
+            }
+        }
+        if page.isBuyers {
+            BuyerGoalSections(
+                page: page,
+                item: item,
+                asking: model.askingAbout,
+                onOpen: { over = .item($0) },
+                onReview: { offering = ItemOfferModel(reviewing: $0) },
+                onReviewProposal: { offering = ItemOfferModel(reviewing: $0, among: item.matches) },
+                onAsk: { match in Task { await model.ask(about: match) } }
+            )
+        } else {
+            SellerGoalSections(page: page, item: item) { over = .item($0) }
+        }
+    }
+
+    /// The filled one and the quiet one at the bottom: with nothing that fits, changing the search comes first. While it runs there
+    /// is no next step of its own: pausing and changing it stand quietly at the end.
+    func mainKinds(_ page: DealPageResponse) -> [AITakenCareRowDTO.Control.Kind] {
+        if !page.isKnown { return [.dealPause] }
+        if page.schedule != nil { return [] }
+        if page.repeats != nil { return [.repeatAgain, .repeatResume].filter { model.control($0) != nil }.prefix(1).map(\.self) }
+        if page.none != nil { return [.dealEdit, .dealEnd] }
+        if model.control(.dealResume) != nil { return [.dealResume, .dealEdit] }
+        return page.isHelpers || page.item != nil || model.control(.dealPause) == nil ? [] : [.dealOpen]
+    }
+
+    /// What the bottom bar doesn't hold, in one quiet line at the end of the page: "Change search · Pause · Stop looking".
+    func otherButtons(_ page: DealPageResponse) -> some View {
+        let main = mainKinds(page)
+        let rest = page.controls.filter { control in
+            guard let kind = control.known, !main.contains(kind) else { return false }
+            // The page it would open is this one, and so are its discussions.
+            return kind != .dealTalk && !(kind == .dealOpen && (page.isHelpers || page.item != nil || page.repeats != nil))
+        }
+        return DealQuietRow(acts: rest.map { act($0, label: nil) }).padding(.top, Spacing.s2)
+    }
+
     /// While it has days with jobs a plan is a schedule.
     func title(_ page: DealPageResponse) -> String {
         page.schedule == nil ? page.title : "Weekend schedule"

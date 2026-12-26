@@ -262,47 +262,6 @@ final class FindWorkModel: Identifiable {
         terms.windows.isEmpty ? "Choose" : terms.windows.map(Self.text).joined(separator: "; ")
     }
 
-    /// "Sat–Sun · 9–5", "Mon, Wed · 6–9 PM": as the server says them.
-    static func text(_ window: HelperTerms.Window) -> String {
-        let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-        let days = window.days.sorted().filter { (1...7).contains($0) }
-        let isRun = days.count > 1 && zip(days, days.dropFirst()).allSatisfy { $1 == $0 + 1 }
-        let said: String = if days.count == 7 {
-            "Every day"
-        } else if isRun, let first = days.first, let last = days.last {
-            "\(names[first - 1])\u{2013}\(names[last - 1])"
-        } else {
-            days.map { names[$0 - 1] }.joined(separator: ", ")
-        }
-        guard let from = clock(window.from), let to = clock(window.to) else { return said }
-        let calendar = Calendar.current
-        let (a, b) = (calendar.component(.hour, from: from), calendar.component(.hour, from: to))
-        let isWhole = calendar.component(.minute, from: from) == 0 && calendar.component(.minute, from: to) == 0
-        // "9–5" is how a working day is said.
-        if isWhole, (6..<12).contains(a), (13...18).contains(b) { return "\(said) · \(a)\u{2013}\(b - 12)" }
-        return "\(said) · \(DealTimes.range(from, to))"
-    }
-
-    /// A clock time today, for a picker.
-    static func clock(_ text: String) -> Date? {
-        let parts = text.split(separator: ":").compactMap { Int($0) }
-        guard parts.count == 2 else { return nil }
-        return Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: Date())
-    }
-
-    static func text(clock date: Date) -> String {
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
-    }
-
-    func toggle(_ category: String) {
-        if terms.categories.contains(category) {
-            terms.categories.removeAll { $0 == category }
-        } else if terms.categories.count < 8 {
-            terms.categories.append(category)
-        }
-    }
-
     // MARK: Saving
 
     /// Reads the terms back and starts the search with them. Its id, once the server said so.
@@ -402,5 +361,49 @@ final class FindWorkModel: Identifiable {
             if problem.code == "payout_onboarding_required" { needsPayouts = true }
         }
         if problems["categories"] != nil { open = .categories } else if problems["covers"] != nil { open = .covers }
+    }
+}
+
+/// Hours as they are said and picked.
+extension FindWorkModel {
+    /// "Sat–Sun · 9–5", "Mon, Wed · 6–9 PM": as the server says them.
+    static func text(_ window: HelperTerms.Window) -> String {
+        let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        let days = window.days.sorted().filter { (1...7).contains($0) }
+        let isRun = days.count > 1 && zip(days, days.dropFirst()).allSatisfy { $1 == $0 + 1 }
+        let said: String = if days.count == 7 {
+            "Every day"
+        } else if isRun, let first = days.first, let last = days.last {
+            "\(names[first - 1])\u{2013}\(names[last - 1])"
+        } else {
+            days.map { names[$0 - 1] }.joined(separator: ", ")
+        }
+        guard let from = clock(window.from), let to = clock(window.to) else { return said }
+        let calendar = Calendar.current
+        let (a, b) = (calendar.component(.hour, from: from), calendar.component(.hour, from: to))
+        let isWhole = calendar.component(.minute, from: from) == 0 && calendar.component(.minute, from: to) == 0
+        // "9–5" is how a working day is said.
+        if isWhole, (6..<12).contains(a), (13...18).contains(b) { return "\(said) · \(a)\u{2013}\(b - 12)" }
+        return "\(said) · \(DealTimes.range(from, to))"
+    }
+
+    /// A clock time today, for a picker.
+    static func clock(_ text: String) -> Date? {
+        let parts = text.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2 else { return nil }
+        return Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: Date())
+    }
+
+    static func text(clock date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+    }
+
+    func toggle(_ category: String) {
+        if terms.categories.contains(category) {
+            terms.categories.removeAll { $0 == category }
+        } else if terms.categories.count < 8 {
+            terms.categories.append(category)
+        }
     }
 }

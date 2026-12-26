@@ -121,7 +121,9 @@ struct LearningView: View {
                 PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                     ForEach(page.preferences) { one in
                         if one.id != page.preferences.first?.id { PlaceRowDivider() }
-                        LearningRow(title: one.title, line: one.stateLine, identifier: "learning.preference") { onOpenPreference(one.memoryId) }
+                        LearningRow(title: one.title, line: one.stateLine, identifier: "learning.preference") {
+                            onOpenPreference(one.memoryId)
+                        }
                     }
                 }
             }

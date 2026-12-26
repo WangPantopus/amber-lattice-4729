@@ -65,7 +65,13 @@ final class RepeatTasksModel: Identifiable {
     }
 
     /// From one task: its kind of work, its limit where there is one, and what matters most. Nothing starts.
-    init(category: String? = nil, gigId: String? = nil, from given: PosterTerms? = nil, clock: RepeatTerms? = nil, api: APIClient = .shared) {
+    init(
+        category: String? = nil,
+        gigId: String? = nil,
+        from given: PosterTerms? = nil,
+        clock: RepeatTerms? = nil,
+        api: APIClient = .shared
+    ) {
         self.api = api
         self.gigId = gigId
         reader = ItemGoalReader(role: "poster", api: api)
@@ -147,7 +153,11 @@ final class RepeatTasksModel: Identifiable {
     }
 
     func toggle(_ category: String) {
-        if categories.contains(category) { categories.removeAll { $0 == category } } else if categories.count < 8 { categories.append(category) }
+        if categories.contains(category) {
+            categories.removeAll { $0 == category }
+        } else if categories.count < 8 {
+            categories.append(category)
+        }
     }
 
     /// Turns on what was read, and nothing else. Its id, once the server said so.
@@ -314,7 +324,10 @@ struct RepeatTasksView: View {
             ForEach(model.windows.indices, id: \.self) { index in
                 HoursFields(
                     window: Binding(
-                        get: { model.windows.indices.contains(index) ? model.windows[index] : .init(days: [6], from: "09:00", to: "12:00") },
+                        get: {
+                            // Gone while its fields still stand there.
+                            model.windows.indices.contains(index) ? model.windows[index] : .init(days: [6], from: "09:00", to: "12:00")
+                        },
                         set: { if model.windows.indices.contains(index) { model.windows[index] = $0 } }
                     ),
                     onRemove: { if model.windows.indices.contains(index) { model.windows.remove(at: index) } },
@@ -363,7 +376,11 @@ struct RepeatTasksView: View {
                 ) {
                     Keyboard.close()
                     Task {
-                        if let id = await model.save() { onStarted(id) } else if model.problem("repeat.categories") != nil { choosesKinds = true }
+                        if let id = await model.save() {
+                            onStarted(id)
+                        } else if model.problem("repeat.categories") != nil {
+                            choosesKinds = true
+                        }
                     }
                 },
                 quiet: DealAct(title: model.isChange ? "Leave it as it is" : "Not now", identifier: "repeatTasks.notNow") { onBack() },

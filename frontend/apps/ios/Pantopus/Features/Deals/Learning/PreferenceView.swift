@@ -105,7 +105,9 @@ struct PreferenceView: View {
                 PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                     ForEach(page.usedIn.rows) { use in
                         if use.id != page.usedIn.rows.first?.id { PlaceRowDivider() }
-                        LearningRow(title: use.title, line: use.line, identifier: "preference.use") { if let link = use.link { open(link) } }
+                        LearningRow(title: use.title, line: use.line, identifier: "preference.use") {
+                            if let link = use.link { open(link) }
+                        }
                     }
                 }
             }

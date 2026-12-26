@@ -17,7 +17,13 @@ public enum MemoryPage: Hashable, Sendable {
 
     /// The last part of `pantopus://settings/memory/…`.
     init?(link part: String) {
-        if part == Self.learningId { self = .learning } else if UUID(uuidString: part) != nil { self = .preference(part.lowercased()) } else { return nil }
+        if part == Self.learningId {
+            self = .learning
+        } else if UUID(uuidString: part) != nil {
+            self = .preference(part.lowercased())
+        } else {
+            return nil
+        }
     }
 
     var memoryId: String {

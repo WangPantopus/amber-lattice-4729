@@ -294,16 +294,6 @@ struct TakenCareOfView: View {
         )
     }
 
-    /// "Going away?", last on the page. The words are always the same, so they tell nobody anything.
-    private func away(_ row: AITakenCareOfResponse.AwayRow) -> some View {
-        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-            TakenCareRow(look: .of("away_ready"), title: row.title, line: row.line, identifier: "takenCare.away") {
-                if !viewModel.hasJustClosed { PagesOver.open(row.link, over: pages, tabs: tabs) }
-            }
-        }
-        .padding(.top, Spacing.s5)
-    }
-
     private func rows(_ rows: [AITakenCareRowDTO], isBeside: Bool, isOff: Bool = false) -> some View {
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
             ForEach(rows) { row in
@@ -331,11 +321,6 @@ struct TakenCareOfView: View {
                 ) { show(page(of: row), isBeside: isBeside) }
             }
         }
-    }
-
-    /// A deal that can't be started again.
-    private func isOver(_ row: AITakenCareRowDTO) -> Bool {
-        row.dealId != nil && !row.buttons.contains { $0.known == .dealResume }
     }
 
     /// A row's own button: one that only opens something ("Open notification settings") opens it, and a deal's terms are read
@@ -388,6 +373,21 @@ struct TakenCareOfView: View {
 }
 
 private extension TakenCareOfView {
+    /// "Going away?", last on the page. The words are always the same, so they tell nobody anything.
+    func away(_ row: AITakenCareOfResponse.AwayRow) -> some View {
+        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+            TakenCareRow(look: .of("away_ready"), title: row.title, line: row.line, identifier: "takenCare.away") {
+                if !viewModel.hasJustClosed { PagesOver.open(row.link, over: pages, tabs: tabs) }
+            }
+        }
+        .padding(.top, Spacing.s5)
+    }
+
+    /// A deal that can't be started again.
+    func isOver(_ row: AITakenCareRowDTO) -> Bool {
+        row.dealId != nil && !row.buttons.contains { $0.known == .dealResume }
+    }
+
     func learning(_ page: AITakenCareOfResponse, _ part: LearningInCare.Part, isBeside: Bool) -> some View {
         LearningInCare(
             block: page.learning,

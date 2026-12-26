@@ -259,18 +259,6 @@ final class FindItemModel: Identifiable {
 
     // MARK: What stands on the sheet
 
-    /// "Within 10 miles, by Sat · 5 PM".
-    var goalLine: String {
-        let by = DealTimes.date(terms.by).map { "by \(DealTimes.moment($0, zone: zone))" }
-        return ["Within \(FindWorkModel.miles(terms.radiusMiles ?? 10))", by].compactMap(\.self).joined(separator: ", ")
-    }
-
-    /// Whether sellers are asked, as the server read it.
-    var asks: Bool {
-        get { terms.ask ?? reader.seen?.terms.ask ?? false }
-        set { terms.ask = newValue }
-    }
-
     /// Where a first offer could come from. Without one it is asked among the rules.
     var suggestedTarget: DealSuggestion? {
         level == .negotiate ? reader.seen?.suggestion("target_cents") : nil
@@ -306,18 +294,9 @@ final class FindItemModel: Identifiable {
         terms.category ?? reader.seen?.terms.category
     }
 
-    var kindText: String {
-        list?.kinds.first { $0.kind == kind }?.label ?? category.flatMap(ListingCategory.init(rawValue:))?.label ?? "Any"
-    }
-
     var facts: [ItemFactList.Fact] {
         guard let list, list.kind == kind else { return [] }
         return list.facts.filter { ["yes_no", "count", "size"].contains($0.type) }
-    }
-
-    /// The category and kind whose list is needed.
-    var neededList: String? {
-        category.map { "\($0)|\(kind ?? "")" }
     }
 
     func readList() async {
@@ -342,19 +321,6 @@ final class FindItemModel: Identifiable {
     }
 
     // MARK: What it must have
-
-    private static func typed(_ musts: [ItemMust]) -> [String: String] {
-        var typed: [String: String] = [:]
-        for must in musts {
-            if let value = must.value { typed[must.key] = value }
-            if let min = must.min { typed[must.key] = "\(min)" }
-            guard let max = must.max else { continue }
-            for (side, value) in zip(ListingItemModel.Side.allCases, [max.wide, max.deep, max.tall]) {
-                if let value { typed["\(must.key).\(side.rawValue)"] = value.formatted(.number.grouping(.never)) }
-            }
-        }
-        return typed
-    }
 
     private func musts() -> [ItemMust] {
         guard !facts.isEmpty else { return terms.must }
@@ -410,7 +376,8 @@ final class FindItemModel: Identifiable {
 
     private func stop() {
         let ofRepeating = (reader.seen?.problems ?? []).compactMap(\.field).filter { $0.hasPrefix("repeat.") }
-        guard let row = (Self.rows + ofRepeating).first(where: { reader.problem($0) != nil }), let words = reader.problem(row) else { return }
+        guard let row = (Self.rows + ofRepeating).first(where: { reader.problem($0) != nil }),
+              let words = reader.problem(row) else { return }
         if row == "must" { open = .must }
         if ["query", "by", "radius_miles", "until"].contains(row) { isGoalOpen = true }
         if ["last_cents", "same_day_cents"].contains(row) || row == "target_cents" && targetPlace == .adjust { isAdjusting = true }
@@ -500,12 +467,6 @@ extension FindItemModel {
         }
     }
 
-    /// 5 PM so many days from now, at their home.
-    func evening(_ days: Int) -> Date {
-        let calendar = DealTimes.calendar(zone)
-        let day = calendar.date(byAdding: .day, value: days, to: Date()) ?? Date()
-        return calendar.date(bySettingHour: 17, minute: 0, second: 0, of: day) ?? day
-    }
 }
 
 /// What stands in its rows.
