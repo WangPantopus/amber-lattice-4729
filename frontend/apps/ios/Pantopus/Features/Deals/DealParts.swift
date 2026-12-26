@@ -73,6 +73,8 @@ struct DealRow: View {
     var isStrong = false
     /// It says so when a row can't be right as it is.
     var problem: String?
+    /// What the value comes to, right under it.
+    var note: String?
     var opens = false
     /// Its editor stands open under it.
     var isOpen = false
@@ -113,6 +115,13 @@ struct DealRow: View {
                     }
                     stacked
                 }
+            }
+            if let note {
+                Text(note)
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .trailing)
             }
             if let problem {
                 Text(problem)
@@ -166,7 +175,7 @@ struct DealRowGroup: View {
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                 if index > 0 { PlaceRowDivider() }
-                DealRow(label: row.label, value: row.value, isStrong: row.strong == true)
+                DealRow(label: row.label, value: row.value, isStrong: row.strong == true, note: row.note)
             }
         }
         .accessibilityElement(children: .contain)
@@ -183,16 +192,26 @@ struct DealCard: View {
     let title: String
     var line: String?
     var tone = Tone.plain
+    /// Where it stands, under the title.
+    var badge: DealBadge?
     var isChosen = false
     /// A green check in its corner: everything asked for is there. Nil: a chosen one has the plain check.
     var isComplete: Bool?
     var opens = false
+    /// It can't be chosen: gray, with its reason as the line.
+    var isOff = false
     var identifier: String?
     /// A box that only says something has none.
     var action: (() -> Void)?
 
     var body: some View {
-        if let action {
+        if isOff {
+            box
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityRespondsToUserInteraction(false)
+                .accessibilityIdentifier(identifier ?? "deal.card")
+        } else if let action {
             Button(action: action) {
                 box
                     .contentShape(shape)
@@ -216,6 +235,7 @@ struct DealCard: View {
                 Text(title)
                     .scaledFont(16, weight: .semibold)
                     .foregroundStyle(ink)
+                DealBadgeLabel(badge: badge).padding(.vertical, 2)
                 if let line, !line.isEmpty {
                     Text(line)
                         .scaledFont(14)
@@ -234,11 +254,12 @@ struct DealCard: View {
                     .accessibilityHidden(true)
             }
         }
-        .dealBox(tone: tone, isChosen: isChosen)
+        .dealBox(tone: tone, isChosen: isChosen, isOff: isOff)
     }
 
     private var ink: Color {
         if isChosen { return Theme.Color.primaryInkStrong }
+        if isOff { return Theme.Color.appTextSecondary }
         return switch tone {
         case .plain: Theme.Color.appText
         case .info: Theme.Color.primaryInkStrong
@@ -254,13 +275,13 @@ struct DealCard: View {
 
 extension View {
     /// The box a card is drawn in.
-    func dealBox(tone: DealCard.Tone = .plain, isChosen: Bool = false) -> some View {
+    func dealBox(tone: DealCard.Tone = .plain, isChosen: Bool = false, isOff: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
         let fill: Color = if isChosen {
             Theme.Color.primary50
         } else {
             switch tone {
-            case .plain: Theme.Color.appSurface
+            case .plain: isOff ? Theme.Color.appSurfaceSunken : Theme.Color.appSurface
             case .info: Theme.Color.primary50
             case .warning: Theme.Color.warningBg
             case .good: Theme.Color.successBg
@@ -308,6 +329,8 @@ struct DealAct {
 struct DealQuietButton: View {
     let act: DealAct
     var rests = false
+    /// As wide as its words, on one line: beside another one.
+    var isTight = false
 
     var body: some View {
         Group {
@@ -333,10 +356,10 @@ struct DealQuietButton: View {
                 .scaledFont(16, weight: .semibold)
                 .foregroundStyle(rests ? Theme.Color.appTextMuted : act.isDestructive ? Theme.Color.error : Theme.Color.primaryInk)
                 .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+                .fixedSize(horizontal: isTight, vertical: true)
         }
         .padding(.horizontal, Spacing.s3)
-        .frame(maxWidth: .infinity, minHeight: 44)
+        .frame(maxWidth: isTight ? nil : .infinity, minHeight: 44)
         .contentShape(Rectangle())
         .pointerHighlight(cornerRadius: Radii.md)
     }
@@ -346,6 +369,8 @@ struct DealQuietButton: View {
 struct DealBottomBar: View {
     var primary: DealAct?
     var quiet: DealAct?
+    /// Beside the quiet one, where both fit: a third answer.
+    var last: DealAct?
     /// Why the filled one is gray.
     var why: String?
     /// The reason is only the next step, nothing that went wrong.
@@ -388,8 +413,21 @@ struct DealBottomBar: View {
                     .padding(.bottom, quiet == nil ? Spacing.s2 : 0)
                     .accessibilityIdentifier("deal.why")
             }
-            if let quiet { DealQuietButton(act: quiet, rests: isOff(quiet, beside: primary)) }
+            if let quiet, let last {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Spacing.s5) { answers(quiet, last, isTight: true) }
+                    VStack(spacing: Spacing.s1) { answers(quiet, last, isTight: false) }
+                }
+            } else if let quiet {
+                DealQuietButton(act: quiet, rests: isOff(quiet, beside: primary))
+            }
         }
+    }
+
+    @ViewBuilder
+    private func answers(_ quiet: DealAct, _ last: DealAct, isTight: Bool) -> some View {
+        DealQuietButton(act: quiet, rests: isOff(quiet, beside: primary) || last.isBusy, isTight: isTight)
+        DealQuietButton(act: last, rests: isOff(last, beside: primary) || quiet.isBusy, isTight: isTight)
     }
 
     /// Off by itself, on its way, or while the other one is.
@@ -453,21 +491,5 @@ extension View {
             }
             .presentationSizingPageOnIPad()
         })
-    }
-}
-
-struct DealSkeleton: View {
-    var rows = 4
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            Shimmer(width: 200, height: 22, cornerRadius: Radii.sm)
-            ForEach(0..<rows, id: \.self) { _ in
-                Shimmer(height: 66, cornerRadius: Radii.xl)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Loading")
-        .accessibilityIdentifier("deal.loading")
     }
 }

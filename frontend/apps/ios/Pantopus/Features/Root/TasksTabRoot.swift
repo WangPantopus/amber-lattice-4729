@@ -499,6 +499,7 @@ public struct TasksTabRoot: View {
                 NeighborhoodDoorStore.shared.pendingSurface = .marketplace
             }
         )
+        .pushedPage(listingId)
     }
 
     private func chatDestination(_ dest: InboxConversationDestination) -> some View {
@@ -549,6 +550,7 @@ public struct TasksTabRoot: View {
                 }
             )
         )
+        .pushedPage(listingId)
     }
 
     private static func chatMode(for mode: InboxConversationDestination.Mode) -> ChatThreadMode {
