@@ -397,6 +397,7 @@ there is none for the new time until the phone was online once.
 
 **Seen** against the server of `claude/deal-time-and-fee`: on the iPhone as the buyer, a yes, a no, one's own, taken back, taken back too late, a yes
 whose answer was lost, the other one first, the note after two changes, and the listing; on the iPad as the seller, the listing, the offers, the page
-and the form, sideways and upright; the listing, the page and the form at the largest text on the iPhone. All existing tests pass.
+and the form, sideways and upright; on the open Duo the page and the form, sideways and upright, and the listing sideways; the listing, the page and
+the form at the largest text on the iPhone. All existing tests pass.
 
-**Not seen:** the open Duo (the page is the same two columns as on the iPad), a refusal said in the form, and a sale by delivery.
+**Not seen:** a refusal said in the form, and a sale by delivery.
