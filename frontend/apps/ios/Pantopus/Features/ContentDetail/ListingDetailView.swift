@@ -25,6 +25,7 @@ public struct ListingDetailView: View {
     /// The toast is "Saved.": it has the way to Saved.
     @State private var toastOpensSaved = false
     @State private var shareSheetVisible = false
+    @State private var insights: InsightsPath?
     /// The seller changes what they confirmed, or when it changes hands (`deal_items`).
     @State private var changingItem: ListingItemEditing?
     /// An offer with its day, hour and loading, and one's own (`deal_items`).
@@ -88,6 +89,7 @@ public struct ListingDetailView: View {
         .buttonDialogs(glass: photoDialogs)
         .leadsWith { offerCards }
         .sendsInChat($sendingInChat)
+        .opensListingInsights($insights, of: { viewModel.rawListing }, onEdit: onEditListing, onOffers: onViewOffers)
         .hearsSaved { viewModel.heard($0) }
         .task { await viewModel.load() }
         .sheet(isPresented: $offerSheetVisible) {
@@ -354,12 +356,11 @@ private extension ListingDetailView {
         }
         guard let onEditListing, viewModel.isOwnedByMe else { return [send] }
         return [
+            ContentDetailOverflowItem(label: "View insights", icon: .barChart3, identifier: "listingDetailInsights") {
+                insights = InsightsPath(path: "listing/\(listing.id)")
+            },
             send,
-            ContentDetailOverflowItem(
-                label: "Edit listing",
-                icon: .pencil,
-                identifier: "listingDetailEditListing"
-            ) {
+            ContentDetailOverflowItem(label: "Edit listing", icon: .pencil, identifier: "listingDetailEditListing") {
                 onEditListing(listing)
             }
         ]

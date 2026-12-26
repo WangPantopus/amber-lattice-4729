@@ -135,10 +135,9 @@ public struct PulseComposeView: View {
         // "Before you ask": an earlier post opens over the composer, so the draft stays.
         .sheet(item: $openedEarlierPost) { opened in
             NavigationStack {
-                PulsePostDetailView(postId: opened.id, currentUserId: signedInUserId) {
-                    openedEarlierPost = nil
-                }
+                PulsePostDetailView(postId: opened.id, currentUserId: signedInUserId) { openedEarlierPost = nil }
             }
+            .environment(\.insightsStack, nil)
             // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
             .presentationSizingPageOnIPad()
         }

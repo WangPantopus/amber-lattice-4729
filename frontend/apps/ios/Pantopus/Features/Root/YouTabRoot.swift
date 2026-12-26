@@ -77,6 +77,8 @@ public enum YouRoute: Hashable {
     case myBids
     /// T5.3.2 — My tasks V2. The "me.gigs" action tile pushes here.
     case myTasks
+    /// "View insights" on something of your own (`opensInsights`).
+    case insights(InsightsPath)
     /// Browse available neighbour gigs.
     case gigsFeed
     /// Search available neighbour gigs.
@@ -561,6 +563,7 @@ public struct YouTabRoot: View {
                     launchScopedDestination(for: route)
                         .readableColumn()
                         .environment(\.openBeside, openBeside(from: route))
+                        .environment(\.insightsStack, InsightsStack { path.append(.insights($0)) })
                         .modifier(OwnHeaderBar(drawsOwnHeader: route.isAvailableAtLaunch && Self.drawsOwnHeader(route)))
                 }
                 .confirmationDialog(
@@ -745,7 +748,7 @@ public struct YouTabRoot: View {
         case .homeRecord, .savePlace, .maintenanceDetail, .billDetail, .pollDetail, .calendarEventDetail, .emergencyItem,
              .documentDetail, .packageDetail, .helpCenter, .publicProfile, .pulsePost,
              .legalContent, .privacySettings, .knownBusinesses, .dataExport, .legal, .settings, .paymentsSettings,
-             .mailItemDetail, .gigDetail, .listingDetail, .businessProfile, .businessItem, .editBusinessPage,
+             .mailItemDetail, .gigDetail, .listingDetail, .businessProfile, .businessItem, .editBusinessPage, .insights,
              .gigsFeed, .marketplace, .searchItems, .findItem, .selling, .audienceProfile, .supportTrainDetail, .manageTrain,
              .chatConversation, .explore, .ceremonialMailOpen, .mailboxMap, .vacationHold,
              .stamps, .mailTask, .mailTaskList, .mailTranslation, .packageGig, .earn,
@@ -1661,6 +1664,8 @@ public struct YouTabRoot: View {
                 onOpenSaved: { path.append(.saved(category: "posts")) },
                 onOpenPost: { id in path.append(.pulsePost(postId: id)) }
             )
+        case let .insights(asked):
+            InsightsPage(asked: asked) { pop() }
         case .myBids:
             MyBidsView(
                 viewModel: MyBidsViewModel(

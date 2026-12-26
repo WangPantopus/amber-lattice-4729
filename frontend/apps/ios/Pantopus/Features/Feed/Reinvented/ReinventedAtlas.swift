@@ -366,6 +366,7 @@ struct ReinventedAtlasItem: View {
     @State private var asking = false
     @State private var busy = false
     @State private var error: String?
+    @State private var insights: InsightsPath?
     /// The sheet's own width, read only where a big screen is possible.
     @State private var width: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -466,16 +467,23 @@ struct ReinventedAtlasItem: View {
                     .accessibilityIdentifier("reinventedAtlas.keep")
             }
         } else {
-            HStack(spacing: Spacing.s3) {
-                Button("Close", action: onClose)
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("reinventedAtlas.close")
-                Button("Delete for good", role: .destructive) { asking = true }
-                    .buttonStyle(.bordered)
-                    .tint(Theme.Color.error)
-                    .accessibilityIdentifier("reinventedAtlas.delete")
+            // One under the other where larger text needs the room.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Spacing.s3) { ways }
+                VStack(alignment: .leading, spacing: Spacing.s3) { ways }
             }
+            .buttonStyle(.bordered)
+            .insightsSheet($insights)
         }
+    }
+
+    @ViewBuilder private var ways: some View {
+        Button("Close", action: onClose).accessibilityIdentifier("reinventedAtlas.close")
+        Button("View insights") { insights = InsightsPath(path: "moment/\(moment.id)") }
+            .accessibilityIdentifier("reinventedAtlas.insights")
+        Button("Delete for good", role: .destructive) { asking = true }
+            .tint(Theme.Color.error)
+            .accessibilityIdentifier("reinventedAtlas.delete")
     }
 
     private func remove() async {

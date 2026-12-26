@@ -96,6 +96,9 @@ enum class NavigationDrawerDestination {
     /** Everything the person has with businesses: orders, bookings, quotes and their receipts. */
     MyOrders,
 
+    /** Your Crew Days: one crew serving several homes on a street, each booked and paid on its own. */
+    CrewDays,
+
     /** Wave D: the person's pickup orders, each with its code. */
     PickupOrders,
 
@@ -170,6 +173,9 @@ enum class NavigationDrawerDestination {
 
     /** Wave D: the business's live order queue, for a person with `orders.manage`. */
     BusinessOrders,
+
+    /** The business's Crew Days, for anyone on its team: the server says what each may do on a day. */
+    BusinessCrewDays,
 
     /** Wave 1: the business's punch card. */
     BusinessPunchCard,
@@ -574,6 +580,7 @@ private val personalSections: List<NavigationDrawerSection> =
                     // First in Activity while `taken_care_of` is on (founder, 2026-12-24).
                     item(PantopusIcon.Sparkles, "Taken care of", NavigationDrawerDestination.TakenCareOf),
                     item(PantopusIcon.ShoppingBag, "Orders, bookings & rewards", NavigationDrawerDestination.MyOrders),
+                    item(PantopusIcon.CalendarDays, "Crew Days", NavigationDrawerDestination.CrewDays),
                 ),
         ),
         NavigationDrawerSection(
