@@ -991,14 +991,14 @@ private fun homeSecurityBanner(
             HomeSecurityBannerContent(
                 state = state,
                 icon = PantopusIcon.Clock,
-                title = "Claim Window Active",
+                title = "A co-owner can still confirm this home",
                 body =
                     if (date != null) {
-                        "Co-owners can verify ownership until $date."
+                        "Somebody who owns it too can show that here until $date."
                     } else {
-                        "Co-owners can verify ownership while the window is open."
+                        "Somebody who owns it too can show that here."
                     },
-                ctaLabel = if (canInviteCoOwner) "Invite Co-Owner" else null,
+                ctaLabel = if (canInviteCoOwner) "Invite a co-owner" else null,
                 action = if (canInviteCoOwner) HomeSecurityBannerAction.InviteCoOwner else HomeSecurityBannerAction.NoAction,
             )
         }
@@ -1006,9 +1006,9 @@ private fun homeSecurityBanner(
             HomeSecurityBannerContent(
                 state = state,
                 icon = PantopusIcon.Shield,
-                title = "Review Required",
-                body = "New owner claims require manual review.",
-                ctaLabel = "Learn Why",
+                title = "A person checks who owns this home",
+                body = "If somebody says that they own it, a reviewer looks at it first.",
+                ctaLabel = "Learn why",
                 action = HomeSecurityBannerAction.OpenSecuritySettings,
             )
         "disputed" ->
@@ -1017,7 +1017,7 @@ private fun homeSecurityBanner(
                 icon = PantopusIcon.AlertTriangle,
                 title = "Verification dispute active",
                 body = "Some sensitive actions are temporarily restricted.",
-                ctaLabel = "View Details",
+                ctaLabel = "View details",
                 action = HomeSecurityBannerAction.OpenSecuritySettings,
             )
         "frozen" ->
@@ -1029,7 +1029,7 @@ private fun homeSecurityBanner(
                 state = state,
                 icon = PantopusIcon.Lock,
                 title = "Home protections enabled",
-                body = "Some actions require support.",
+                body = "For some changes, write to support.",
                 ctaLabel = null,
                 action = HomeSecurityBannerAction.NoAction,
             )

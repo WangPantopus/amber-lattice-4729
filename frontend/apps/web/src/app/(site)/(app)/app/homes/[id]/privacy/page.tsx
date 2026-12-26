@@ -42,8 +42,7 @@ export default function HomePrivacyMirrorPage() {
       </Link>
       <h1 className="mt-3 text-2xl font-extrabold text-app-text leading-tight">What others see</h1>
       <p className="mt-2 text-sm text-app-text-secondary leading-relaxed">
-        This is your address as someone outside your household sees it, rendered by the same code that serves
-        them. If it looks wrong here, it is wrong for them too.
+        This is your address as somebody outside your household sees it, exactly as Pantopus shows it to them.
       </p>
 
       {mirrorQuery.isLoading ? (

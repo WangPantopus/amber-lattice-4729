@@ -147,6 +147,8 @@ export default function CardTablePiece({
   // Write back (Part 3): the server says whether this reader can write back now (can_reply), and their own reply once it's
   // written (reply, or pending_reply while it waits). Writing opens the sheet; written, it opens the joined pair here.
   const [writing, setWriting] = useState(false);
+  // What's written of the answer stays when its sheet is put away, as on the phones.
+  const [answer, setAnswer] = useState('');
   const [showReply, setShowReply] = useState(false);
   const ownReply = !replyPiece && exchange?.reply ? exchange.reply : null;
   // Under the card it reads "You wrote back" without its day (the joined card shows the day); a screen reader hears it.
@@ -375,6 +377,8 @@ export default function CardTablePiece({
               toName={from}
               fromName={recipientName}
               signature={cards?.signature?.saved ?? null}
+              message={answer}
+              onMessage={setAnswer}
               onClose={() => { setWriting(false); void joined.refetch(); }}
             />
           ) : null}
