@@ -13,8 +13,8 @@
 //  tap or a drag (chat's Send and its thread) opt out with
 //  `keepsKeyboardOnTap()`; a list under a search box, or a post while its reply
 //  is typed, takes only the closing tap with `closesKeyboardFirst`. The keyboard's Done closes it whichever field has it
-//  (`Keyboard.close()`). When the keyboard moves (the iPhone Duo folded or
-//  turned while typing), the text being typed scrolls back into view.
+//  (`Keyboard.close()`). A menu, opened or chosen from, leaves the keyboard as it is. When the keyboard moves (the iPhone
+//  Duo folded or turned while typing), the text being typed scrolls back into view.
 //
 
 // UIKit comes in through its gesture-recognizer submodule, which lets `ClosingTap` set its own state.
@@ -255,7 +255,8 @@ final class KeyboardTapDismissal: NSObject, UIGestureRecognizerDelegate {
               let window = tap.view as? UIWindow,
               let editing = FirstResponder.current as? UIView,
               editing is UITextInput,
-              editing.window === window else { return false }
+              editing.window === window,
+              !Self.isInAMenu(touch) else { return false }
         // A text box under the finger: the outermost one, so its own scrolling
         // (a long note, a field's line of text) isn't taken for the page's.
         var textBox: UIView?
@@ -268,7 +269,7 @@ final class KeyboardTapDismissal: NSObject, UIGestureRecognizerDelegate {
         if kept != .tapsAndDrags { armPages(around: textBox ?? touch.view, in: window) }
         // A touch in a text box places the cursor or moves typing to it; one
         // in a field's box types in that field.
-        guard textBox == nil, kept == nil else { return false }
+        guard textBox == nil, kept == nil, !Self.opensAMenu(touch) else { return false }
         tap.editing = editing
         return true
     }
@@ -278,6 +279,23 @@ final class KeyboardTapDismissal: NSObject, UIGestureRecognizerDelegate {
         shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer
     ) -> Bool {
         true
+    }
+
+    // A menu leaves the keyboard as it is. Closed while one is up, the keyboard would leave its Done bar behind: over the
+    // bottom bar of the screen that comes next, where no tab could be pressed any more.
+
+    /// Whether the touch is in an open menu, which lies over every screen and belongs to none.
+    private static func isInAMenu(_ touch: UITouch) -> Bool {
+        !responders(of: touch).contains { $0 is UIViewController }
+    }
+
+    /// Whether a tap here opens a menu.
+    private static func opensAMenu(_ touch: UITouch) -> Bool {
+        responders(of: touch).contains { ($0 as? UIControl)?.showsMenuAsPrimaryAction == true }
+    }
+
+    private static func responders(of touch: UITouch) -> some Sequence<UIResponder> {
+        sequence(first: touch.view as UIResponder?, next: { $0?.next }).lazy.prefix { $0 != nil }.compactMap(\.self)
     }
 
     /// Notes the scroll views around `view`, and follows their drags. A text

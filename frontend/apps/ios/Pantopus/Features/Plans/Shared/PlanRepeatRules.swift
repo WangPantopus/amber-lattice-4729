@@ -194,7 +194,7 @@ enum PlanRepeatRules {
 
     /// "Thu, Feb 4".
     static func dayName(_ day: Date, _ calendar: Calendar) -> String {
-        formatted(day, "EEE, MMM d", calendar)
+        formatted(day, isFarOff(day, calendar) ? "EEE, MMM d, yyyy" : "EEE, MMM d", calendar)
     }
 
     /// "Feb 4", or "Dec 19, 2027" when it is so far off that it would read as the last one gone by (as on Android).
