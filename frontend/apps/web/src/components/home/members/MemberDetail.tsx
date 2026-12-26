@@ -88,7 +88,7 @@ const ROLE_CONFIG: Record<string, { color: string; icon: string; label: string }
   service_provider:  { color: 'bg-app-surface-raised text-app-text-secondary border-app-border', icon: '🔧', label: 'Service provider' },
 };
 
-// What each role gives (supabase/migrations/20261227230000_household_roles.sql). Bills and the calendar are named only where
+// What each role gives (supabase/migrations/20261227234000_household_roles.sql). Bills and the calendar are named only where
 // the website shows them (launch cut #7, Household extras).
 const extras = launchFeatures.householdExtras;
 const ROLE_OPTIONS = [
