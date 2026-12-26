@@ -109,7 +109,9 @@ struct CompareBidsView: View {
 
     /// Once someone is hired there is nothing left to compare.
     private var bids: [GigCompareBid] {
-        model.hired == nil ? model.best.map { [$0] + model.others } ?? model.page?.bids ?? [] : []
+        guard model.hired == nil else { return [] }
+        guard let best = model.best else { return model.page?.bids ?? [] }
+        return [best] + model.others
     }
 
     /// People who suggested terms and have no bid yet.
