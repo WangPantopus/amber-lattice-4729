@@ -20,7 +20,7 @@ final class CrewDaysMineModel {
         } catch is CancellationError {
             return
         } catch {
-            if phase.value == nil { phase = .failed(CrewDayErrors.message(error)) }
+            phase = .after(error, showing: phase)
         }
     }
 

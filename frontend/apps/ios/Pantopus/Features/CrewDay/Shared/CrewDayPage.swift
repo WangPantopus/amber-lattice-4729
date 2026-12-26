@@ -14,7 +14,16 @@ enum CrewDayPhase<Value: Sendable & Equatable>: Equatable {
     case loaded(Value)
     /// It isn't there, or isn't this person's to see.
     case gone
+    /// It is there, and only for others: the server says who, and trying again changes nothing.
+    case kept(String)
     case failed(String)
+
+    /// What a failed read leaves on the page: what was read before stays, unless it is gone.
+    static func after(_ error: any Error, showing: CrewDayPhase) -> CrewDayPhase {
+        if CrewDayErrors.isGone(error) { return .gone }
+        if case .forbidden = error as? APIError { return .kept(CrewDayErrors.message(error)) }
+        return showing.value == nil ? .failed(CrewDayErrors.message(error)) : showing
+    }
 
     var value: Value? {
         if case let .loaded(value) = self { return value }
@@ -79,6 +88,10 @@ struct CrewDayPhaseNote<Value: Sendable & Equatable>: View {
             EmptyState(icon: .calendarX, headline: gone, subcopy: "It may have closed, or it isn't yours to see.")
                 .centeredClearOfFold()
                 .accessibilityIdentifier("crewDay.gone")
+        case let .kept(message):
+            EmptyState(icon: .lock, headline: "Not open to you", subcopy: message)
+                .centeredClearOfFold()
+                .accessibilityIdentifier("crewDay.kept")
         case let .failed(message):
             EmptyState(
                 icon: .cloudOff,

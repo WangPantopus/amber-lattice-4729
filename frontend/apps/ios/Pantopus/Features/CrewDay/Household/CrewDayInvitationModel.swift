@@ -47,7 +47,7 @@ final class CrewDayInvitationModel {
         } catch is CancellationError {
             return
         } catch {
-            if CrewDayErrors.isGone(error) { phase = .gone } else if day == nil { phase = .failed(CrewDayErrors.message(error)) }
+            phase = .after(error, showing: phase)
         }
     }
 

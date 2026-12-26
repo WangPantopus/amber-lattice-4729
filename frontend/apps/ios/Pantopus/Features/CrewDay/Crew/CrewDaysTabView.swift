@@ -26,7 +26,7 @@ final class CrewDaysTabModel {
         } catch is CancellationError {
             return
         } catch {
-            if phase.value == nil { phase = CrewDayErrors.isGone(error) ? .gone : .failed(CrewDayErrors.message(error)) }
+            phase = .after(error, showing: phase)
         }
     }
 
@@ -216,7 +216,7 @@ struct CrewDayDayRow: View {
 
     private var count: String {
         guard day.state.key == "open", let capacity = day.capacity else { return day.state.title }
-        return "\(day.committed) of \(capacity) homes reserved"
+        return "\(day.committed) of \(CrewDayCount.homes(capacity)) reserved"
     }
 
     @ViewBuilder private var chips: some View {

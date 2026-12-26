@@ -56,7 +56,7 @@ final class CrewDayVisitModel {
         } catch is CancellationError {
             return
         } catch {
-            if CrewDayErrors.isGone(error) { phase = .gone } else if visit == nil { phase = .failed(CrewDayErrors.message(error)) }
+            phase = .after(error, showing: phase)
         }
         if opensReview, let visit {
             opensReview = false

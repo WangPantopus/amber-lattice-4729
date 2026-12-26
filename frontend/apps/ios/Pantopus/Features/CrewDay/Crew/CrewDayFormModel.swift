@@ -119,7 +119,7 @@ final class CrewDayFormModel {
         } catch is CancellationError {
             return
         } catch {
-            phase = CrewDayErrors.isGone(error) ? .gone : .failed(CrewDayErrors.message(error))
+            phase = .after(error, showing: phase)
         }
     }
 
