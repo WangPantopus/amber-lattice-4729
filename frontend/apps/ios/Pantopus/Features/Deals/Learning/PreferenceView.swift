@@ -84,16 +84,24 @@ struct PreferenceView: View {
         }
     }
 
+    /// What was forgotten on one side, what that touched and the way on beside it: nothing lies across a fold.
     private var forgotten: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            DealHeading(text: "Forgotten")
-            if let title = model.forgotten { DealCard(title: title, identifier: "preference.what") }
-            if !model.touched.isEmpty {
-                TouchedList(touched: model.touched, onOpen: open)
-            } else if !model.isTouchedUnknown {
-                DealNote(text: "Nothing else changed.")
+        WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                DealHeading(text: "Forgotten")
+                if let title = model.forgotten { DealCard(title: title, identifier: "preference.what") }
             }
-            DealBottomBar(primary: DealAct(title: "Done", identifier: "preference.done", run: onBack), isInline: true)
+            .padding(.bottom, Spacing.s3)
+            .placeColumn(.leading, order: 0)
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                if !model.touched.isEmpty {
+                    TouchedList(touched: model.touched, onOpen: open)
+                } else if !model.isTouchedUnknown {
+                    DealNote(text: "Nothing else changed.")
+                }
+                DealBottomBar(primary: DealAct(title: "Done", identifier: "preference.done", run: onBack), isInline: true)
+            }
+            .placeColumn(.trailing, order: 1)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("preference.forgotten")
