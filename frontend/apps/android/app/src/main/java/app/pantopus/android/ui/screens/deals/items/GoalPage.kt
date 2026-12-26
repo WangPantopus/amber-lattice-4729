@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.ItemsRepository
+import app.pantopus.android.data.deals.LearningSwitch
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
 import app.pantopus.android.ui.screens.settings.rules.CarePage
@@ -24,8 +25,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** Which page a goal has: a task's or an item's. Both share an address, and only the server knows. */
-enum class GoalKind { Unknown, Failed, Task, Item }
+/** Which page a goal has: a task's, an item's, or one that repeats. They share an address, and only the server knows. */
+enum class GoalKind { Unknown, Failed, Task, Item, Repeats }
 
 @HiltViewModel
 class GoalKindViewModel
@@ -33,6 +34,7 @@ class GoalKindViewModel
     constructor(
         private val items: ItemsRepository,
         private val switches: DealSwitches,
+        private val learning: LearningSwitch,
         private val saved: SavedStateHandle,
     ) : ViewModel() {
         private val _kind = MutableStateFlow(saved.get<String>(KIND)?.let(GoalKind::valueOf) ?: GoalKind.Unknown)
@@ -43,12 +45,19 @@ class GoalKindViewModel
         }
 
         fun load() {
-            // Without the items' goals there is only one kind, and nothing to ask.
-            if (!switches.itemDealsOn.value) return settle(GoalKind.Task)
+            // Without the items' goals and what repeats there is only one kind, and nothing to ask.
+            if (!switches.itemDealsOn.value && !learning.on.value) return settle(GoalKind.Task)
             _kind.value = GoalKind.Unknown
             viewModelScope.launch {
-                when (val answer = items.isAboutItem(checkNotNull(saved[ItemGoalViewModel.DEAL_KEY]))) {
-                    is NetworkResult.Success -> settle(if (answer.data) GoalKind.Item else GoalKind.Task)
+                when (val answer = items.goalRole(checkNotNull(saved[ItemGoalViewModel.DEAL_KEY]))) {
+                    is NetworkResult.Success ->
+                        settle(
+                            when {
+                                answer.data.repeats -> GoalKind.Repeats
+                                answer.data.isAboutItem -> GoalKind.Item
+                                else -> GoalKind.Task
+                            },
+                        )
                     // The task's own page says what can't be found.
                     is NetworkResult.Failure -> if (answer.error.code == NOT_FOUND) settle(GoalKind.Task) else _kind.value = GoalKind.Failed
                 }
@@ -71,12 +80,14 @@ fun GoalPage(
     onBack: () -> Unit,
     task: @Composable () -> Unit,
     item: @Composable () -> Unit,
+    repeats: @Composable () -> Unit,
     viewModel: GoalKindViewModel = hiltViewModel(),
 ) {
     val kind by viewModel.kind.collectAsStateWithLifecycle()
     when (kind) {
         GoalKind.Task -> task()
         GoalKind.Item -> item()
+        GoalKind.Repeats -> repeats()
         GoalKind.Unknown, GoalKind.Failed ->
             CarePage(title = "", onBack = onBack, modifier = Modifier.testTag("goal.waiting")) {
                 if (kind == GoalKind.Failed) DealCouldntLoad(viewModel::load) else CareRowsPlaceholder(rows = 4)

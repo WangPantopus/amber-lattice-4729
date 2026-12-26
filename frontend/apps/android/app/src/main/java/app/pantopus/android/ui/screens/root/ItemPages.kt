@@ -69,7 +69,8 @@ object ItemPages {
     const val SELL = "listings/{$LISTING}/sell"
 
     /** "Find it for me", or a search that is changed. */
-    const val FIND_ITEM = "deals/find-item?$DEAL={$DEAL}&$SEARCH={$SEARCH}"
+    private const val REPEAT = FindItemViewModel.REPEAT_KEY
+    const val FIND_ITEM = "deals/find-item?$DEAL={$DEAL}&$SEARCH={$SEARCH}&$REPEAT={$REPEAT}"
 
     fun offerForm(listingId: String) = "listings/${Uri.encode(listingId)}/offer"
 
@@ -83,8 +84,15 @@ object ItemPages {
     fun findItem(
         dealId: String? = null,
         searchId: String? = null,
+        /** With "Repeat this" on. */
+        repeats: Boolean = false,
     ): String {
-        val said = listOfNotNull(dealId?.let { "$DEAL=${Uri.encode(it)}" }, searchId?.let { "$SEARCH=${Uri.encode(it)}" })
+        val said =
+            listOfNotNull(
+                dealId?.let { "$DEAL=${Uri.encode(it)}" },
+                searchId?.let { "$SEARCH=${Uri.encode(it)}" },
+                "$REPEAT=true".takeIf { repeats },
+            )
         return "deals/find-item" + if (said.isEmpty()) "" else said.joinToString("&", prefix = "?")
     }
 
@@ -192,6 +200,7 @@ internal fun ItemGoalPage(nav: NavHostController) {
                 onEditFind = { dealId -> nav.openOnce(ItemPages.findItem(dealId)) },
                 onEditSell = { id -> nav.openOnce(ItemPages.sell(id)) },
                 onFindAnother = { nav.openOnce(ItemPages.findItem()) },
+                onRepeating = { nav.openOnce(DealPages.deal(it)) },
             )
         }
     ItemGoalScreen(routes)
@@ -319,7 +328,12 @@ private fun NavGraphBuilder.goalForms(nav: NavHostController) {
             defaultValue = null
         }
     }
-    composable(ItemPages.FIND_ITEM, listOf(optional(FindItemViewModel.DEAL_KEY), optional(FindItemViewModel.SEARCH_KEY))) {
+    val repeats =
+        navArgument(FindItemViewModel.REPEAT_KEY) {
+            type = NavType.BoolType
+            defaultValue = false
+        }
+    composable(ItemPages.FIND_ITEM, listOf(optional(FindItemViewModel.DEAL_KEY), optional(FindItemViewModel.SEARCH_KEY), repeats)) {
         val routes =
             remember(nav) {
                 FindItemRoutes(
@@ -330,6 +344,7 @@ private fun NavGraphBuilder.goalForms(nav: NavHostController) {
                     },
                     onAddHome = { nav.openOnce(addHomeRoute()) },
                     onTakenCareOf = { nav.openLink("pantopus://settings/rules") },
+                    onPreference = { nav.openOnce(LearningPages.preference(it)) },
                 )
             }
         WhileDealing(Need.ItemDeals, onOff = { nav.popBackStack(ItemPages.FIND_ITEM, inclusive = true) }) { FindItemScreen(routes) }

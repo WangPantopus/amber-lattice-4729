@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.deals.work
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.deals.DealFields
 import app.pantopus.android.data.api.models.deals.DealPageResponse
 import app.pantopus.android.data.api.models.deals.DealPreviewResponse
 import app.pantopus.android.data.api.models.deals.DealTermsDto
@@ -12,6 +13,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealRole
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.DealsRepository
+import app.pantopus.android.data.deals.RepeatsRepository
 import app.pantopus.android.data.deals.standing
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.screens.deals.DealSaved
@@ -21,6 +23,9 @@ import app.pantopus.android.ui.screens.deals.Reading
 import app.pantopus.android.ui.screens.deals.asksOnlyAge
 import app.pantopus.android.ui.screens.deals.found
 import app.pantopus.android.ui.screens.deals.handle.TermsProblem
+import app.pantopus.android.ui.screens.deals.learning.RepeatDraft
+import app.pantopus.android.ui.screens.deals.learning.RepeatHandOver
+import app.pantopus.android.ui.screens.deals.learning.RepeatRole
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,11 +59,13 @@ data class FindWorkUi(
     val reading: Reading = Reading(),
     /** "Find matching jobs" was tapped: now also what is missing is said. */
     val tried: Boolean = false,
+    /** It starts again by itself: what is changed is the one that repeats. */
+    val repeats: Boolean = false,
 ) {
     val negotiates: Boolean get() = canNegotiate && terms.negotiates
 
     /** The permission is read before it is given: the button waits until it is about exactly what is on the screen. */
-    val canFind: Boolean get() = !busy && reading.settled && reading.read != null
+    val canFind: Boolean get() = !busy && reading.settled && reading.read != null && terms.repeat.wrong().isEmpty()
 
     /** After a tap on the button: the first thing that is missing, over it and not only at its own row. */
     val missing: String? get() = if (tried) reading.read?.takeIf { !it.asksOnlyAge }?.found()?.firstOrNull()?.line else null
@@ -86,6 +93,14 @@ data class FindWorkUi(
     }
 }
 
+/** What is read back: the terms, and "Repeat this" beside them. */
+private data class WorkAsk(
+    val terms: DealTermsDto,
+    val repeat: DealFields?,
+) {
+    override fun toString(): String = "WorkAsk"
+}
+
 /**
  * "Find work for me" (09A; docs/product/deal-agent/02-pilot-contract.md, section 9). It opens on the server's own first
  * terms, or on those of a search that is changed. Nothing looks for anything before "Find matching jobs".
@@ -96,6 +111,7 @@ class FindWorkViewModel
     constructor(
         private val deals: DealsRepository,
         private val switches: DealSwitches,
+        private val repeats: RepeatsRepository,
         private val saved: SavedStateHandle,
         network: NetworkMonitor,
     ) : ViewModel() {
@@ -104,10 +120,16 @@ class FindWorkViewModel
 
         /** The search there is, as it was read: an edit changes only what the page shows. */
         private var read: DealTermsDto? = null
+
+        /** For a new one: the kinds of work a preference filled in, and which one that was. */
+        private var filled = DealTermsDto()
+
+        /** The clock of one that repeats, as the server gave it. */
+        private var clock: DealFields? = null
         private val saver = DealSaver(deals)
         private val readBack =
-            ReadBack<DealTermsDto, DealPreviewResponse>(viewModelScope, { it.level to it.auto }) {
-                deals.preview(DealRole.Helper, it, ruleId = dealId, revision = revision, asksAge = false)
+            ReadBack<WorkAsk, DealPreviewResponse>(viewModelScope, { Triple(it.terms.level, it.terms.auto, it.repeat != null) }) {
+                deals.preview(DealRole.Helper, it.terms, ruleId = dealId, revision = revision, asksAge = false, repeat = it.repeat)
             }
 
         val online: StateFlow<Boolean> = network.isOnline
@@ -134,9 +156,16 @@ class FindWorkViewModel
         }
 
         /** The permission is read again a moment after every change. */
-        private fun follow() = readBack.follow(_ui.value.takeIf { !it.loading && !it.failed }?.let(::dto))
+        private fun follow() =
+            readBack.follow(
+                _ui.value.takeIf { !it.loading && !it.failed && it.terms.repeat.wrong().isEmpty() }?.let(::ask),
+            )
 
-        private fun dto(now: FindWorkUi) = now.terms.toDto(read ?: DealTermsDto(), withLevel = now.canNegotiate)
+        private fun ask(now: FindWorkUi) =
+            WorkAsk(
+                now.terms.toDto(read ?: filled, withLevel = now.canNegotiate),
+                now.terms.repeat.takeIf { it.on }?.toFields(clock),
+            )
 
         fun readAgain() = readBack.again()
 
@@ -146,23 +175,32 @@ class FindWorkViewModel
                 val terms: DealTermsDto?
                 var refused: String? = null
                 var over = false
+                var repeat = RepeatDraft()
                 if (dealId != null) {
                     val page = (deals.page(dealId) as? NetworkResult.Success)?.data?.takeIf { it.role == DealPageResponse.ROLE_HELPER }
                     revision = page?.revision
                     over = page?.state == DealPageResponse.OVER
                     read = page?.terms
                     terms = page?.terms
+                    clock = page?.terms?.repeat?.let(::DealFields)
+                    // An end that has passed isn't kept: twelve weeks on, until they say another day.
+                    clock?.let { repeat = RepeatDraft.from(it).let { draft -> if (over) draft.copy(until = null) else draft } }
                 } else {
-                    // Empty terms: the server's own first ones, with "Choose at least one kind of job" which isn't said yet.
-                    val first = deals.preview(DealRole.Helper, DealTermsDto(), asksAge = false)
+                    // Empty terms: the server's own first ones, with "Choose at least one kind of job" which isn't said yet. After
+                    // something that went well they are filled in with what that was.
+                    val handed = RepeatHandOver.take(RepeatRole.Helper).takeIf { saved.get<Boolean>(REPEAT_KEY) == true }
+                    repeat = RepeatDraft.from(handed?.repeat).copy(on = saved.get<Boolean>(REPEAT_KEY) == true)
+                    val first = deals.preview(DealRole.Helper, handed?.let { repeats.asTerms(it.terms) } ?: DealTermsDto(), asksAge = false)
                     terms = (first as? NetworkResult.Success)?.data?.terms
+                    filled = DealTermsDto(categories = terms?.categories, learned = terms?.learned)
                     refused = (first as? NetworkResult.Failure)?.error?.standing
                 }
                 if (terms == null) switches.refresh()
                 _ui.update { ui ->
                     val typed = WorkTerms.fromJson(saved[TERMS])
                     ui.copy(
-                        terms = typed ?: terms?.let { WorkTerms.from(it).starting(over || dealId == null) } ?: ui.terms,
+                        terms = typed ?: terms?.let { WorkTerms.from(it).starting(over || dealId == null).repeating(repeat) } ?: ui.terms,
+                        repeats = clock != null,
                         untilShown = terms?.until,
                         loading = false,
                         failed = terms == null,
@@ -192,8 +230,8 @@ class FindWorkViewModel
             _ui.update { it.copy(busy = true, warning = null, problems = emptyList(), existing = null) }
             viewModelScope.launch {
                 withContext(NonCancellable) {
-                    val terms = dto(now)
-                    when (val result = saver.turnOn(DealRole.Helper, read, terms, ruleId = dealId, revision = revision)) {
+                    val (terms, repeat) = ask(now)
+                    when (val result = saver.turnOn(DealRole.Helper, read, terms, ruleId = dealId, revision = revision, repeat = repeat)) {
                         is DealSaved.Done -> {
                             saved.remove<String>(TERMS)
                             _ui.update { it.copy(busy = false, openDeal = result.dealId) }
@@ -221,6 +259,9 @@ class FindWorkViewModel
 
         companion object {
             const val DEAL_KEY = "dealId"
+
+            /** It opens with "Repeat this" on. */
+            const val REPEAT_KEY = "repeat"
             private const val TERMS = "work.terms"
         }
     }

@@ -278,7 +278,8 @@ private fun SellAdjust(
     DealSegments(
         if (draft.loading == null && said != null) choices else choices + (null to "Leave open"),
         draft.loading ?: said,
-        { onChange(draft.copy(loading = it)) },
+        { onChange(draft.copy(loading = it, learned = SellDraft.NONE)) },
         "sell.loading",
     )
+    form.reading.read?.uses.orEmpty().filter { it.field == "loading" }.forEach { DealNote("${it.title}. ${it.line}") }
 }

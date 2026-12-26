@@ -2,17 +2,10 @@
 
 package app.pantopus.android.ui.screens.deals.learning
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.deals.FieldsPreviewResponse
 import app.pantopus.android.data.api.models.deals.UsedPreferenceDto
 import app.pantopus.android.ui.components.CareButton
@@ -20,16 +13,13 @@ import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealGroup
-import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealNoteAction
-import app.pantopus.android.ui.screens.deals.DealPermission
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
-import app.pantopus.android.ui.theme.PantopusColors
-import app.pantopus.android.ui.theme.PantopusIcon
-import app.pantopus.android.ui.theme.PantopusIconImage
+import app.pantopus.android.ui.screens.deals.WhatYouAllow
+import app.pantopus.android.ui.screens.deals.WhatYouGet
 
 /** What became of a tap on a form's button. */
 data class FormTrouble(
@@ -49,7 +39,6 @@ data class FormTrouble(
 @Composable
 internal fun ReadBackWords(
     reading: FieldsReading,
-    others: String,
     /** Something in the form can't be read as it is typed. */
     unreadable: Boolean,
     onAgain: () -> Unit,
@@ -60,8 +49,7 @@ internal fun ReadBackWords(
     when {
         read != null -> {
             WhatYouGet(read.get, reading.settled)
-            DealPermission(read.words, reading.settled, others)
-            read.endsLine?.let { DealNote(it, Modifier.testTag("form.ends")) }
+            WhatYouAllow(read, reading.settled, read.endsLine)
         }
         reading.failed != null ->
             DealSaid(
@@ -77,33 +65,6 @@ internal fun ReadBackWords(
         else -> DealNote(if (unreadable) "Check the numbers above first." else "Reading it back…")
     }
 }
-
-/** "What you get": three short lines that change with the choices. A summary, never the permission. */
-@Composable
-internal fun WhatYouGet(
-    lines: List<String>,
-    settled: Boolean,
-) {
-    if (lines.isEmpty()) return
-    DealGroup(Modifier.alpha(if (settled) 1f else OLDER).testTag("form.get")) {
-        DealLabel("What you get")
-        lines.forEach { line ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PantopusIconImage(
-                    PantopusIcon.Check,
-                    null,
-                    modifier = Modifier.padding(top = 2.dp),
-                    size = 18.dp,
-                    strokeWidth = 2.6f,
-                    tint = PantopusColors.primary600,
-                )
-                Text(line, fontSize = 15.sp, lineHeight = 21.sp, color = PantopusColors.appText, modifier = Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-private const val OLDER = 0.6f
 
 /** The form's button, after the permission and never pinned over it, with what stands in its way. */
 @Composable

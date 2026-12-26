@@ -105,12 +105,7 @@ internal fun IncludesFields(
                         modifier = Modifier.testTag("gigIncludes.${offer.key}"),
                         kind = ChoiceKind.Toggle,
                         enabled = by != null || !full,
-                        below =
-                            if (by != null && offer.posterLabel != null) {
-                                { SupplierLine(offer, owned) { onChange(picks.supplierChanged(offer)) } }
-                            } else {
-                                null
-                            },
+                        below = offer.below(by, owned) { onChange(picks.supplierChanged(offer)) },
                     )
                 }
                 if (full && offers.size > ui.most) DealNote("Choose up to ${DealWords.number(ui.most)}.")
@@ -121,6 +116,21 @@ internal fun IncludesFields(
                     tone = DealTone.Info,
                 )
             }
+    }
+}
+
+/** Who brings it, or that a remembered preference ticked it (68B). */
+private fun RequirementOfferDto.below(
+    by: String?,
+    owned: Boolean,
+    onSupplier: () -> Unit,
+): (@Composable () -> Unit)? {
+    val memory = fromMemory
+    return when {
+        by == null -> null
+        posterLabel != null -> ({ SupplierLine(this, owned, onSupplier) })
+        memory != null -> ({ DealNote(memory.line, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) })
+        else -> null
     }
 }
 

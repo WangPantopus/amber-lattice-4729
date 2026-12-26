@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.common.RawJson
+import app.pantopus.android.data.api.models.deals.DealFields
 import app.pantopus.android.data.api.models.deals.FactListDto
 import app.pantopus.android.data.api.models.deals.FactRowDto
 import app.pantopus.android.data.api.models.deals.ItemPreviewResponse
@@ -27,6 +28,9 @@ import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.ReadBack
 import app.pantopus.android.ui.screens.deals.ReadingOf
 import app.pantopus.android.ui.screens.deals.bid.dollarsToCents
+import app.pantopus.android.ui.screens.deals.learning.RepeatDraft
+import app.pantopus.android.ui.screens.deals.learning.RepeatHandOver
+import app.pantopus.android.ui.screens.deals.learning.RepeatRole
 import app.pantopus.android.ui.screens.deals.permission
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.NonCancellable
@@ -48,6 +52,8 @@ data class FindItemUi(
     val draft: FindItemDraft = FindItemDraft(),
     /** A search that runs, or is paused, is changed. */
     val changes: Boolean = false,
+    /** It starts again by itself: what is changed is the one that repeats. */
+    val repeats: Boolean = false,
     /** What a thing of the kind the server understood can have. */
     val list: FactListDto? = null,
     val reading: ReadingOf<ItemPreviewResponse> = ReadingOf(),
@@ -120,6 +126,14 @@ data class FindItemUi(
     }
 }
 
+/** What is read back: the terms, and "Repeat this" beside them. */
+private data class FindAsk(
+    val terms: RawJson,
+    val repeat: DealFields?,
+) {
+    override fun toString(): String = "FindAsk"
+}
+
 /** Words that were typed in the Marketplace's search. They are handed over here, never in an address, and only to the page the tap opens. */
 object FindItemWords {
     private var words: Triple<String, String?, Long>? = null
@@ -164,9 +178,12 @@ class FindItemViewModel
         }
 
         private var rule: ItemRule? = null
+
+        /** The clock of one that repeats, as the server gave it. */
+        private var clock: DealFields? = null
         private val readBack =
-            ReadBack<RawJson, ItemPreviewResponse>(viewModelScope, { JSONObject(it.json).opt("level") }) {
-                items.previewFind(it, rule)
+            ReadBack<FindAsk, ItemPreviewResponse>(viewModelScope, { JSONObject(it.terms.json).opt("level") to (it.repeat != null) }) {
+                items.previewFind(it.terms, rule, it.repeat)
             }
 
         val online: StateFlow<Boolean> = network.isOnline
@@ -196,8 +213,12 @@ class FindItemViewModel
             viewModelScope.launch {
                 val own = dealId?.let { (items.goal(it) as? NetworkResult.Success)?.data?.takeIf { goal -> goal.isBuyer } }
                 rule = own?.let { ItemRule(it.id, it.revision) }
+                clock = own?.terms?.repeat?.let(::DealFields)
                 val typed = FindItemDraft.fromJson(saved[DRAFT])
-                val first = if (own == null && dealId == null) items.previewFind(opening(), null) else null
+                // After something that went well it is filled in with what that was.
+                val wantsRepeat = saved.get<Boolean>(REPEAT_KEY) == true
+                val handed = if (wantsRepeat && own == null) RepeatHandOver.take(RepeatRole.Buyer) else null
+                val first = if (own == null && dealId == null) items.previewFind(handed?.terms?.toRaw() ?: opening(), null) else null
                 val terms = own?.terms ?: (first as? NetworkResult.Success)?.data?.terms
                 val error = (first as? NetworkResult.Failure)?.error
                 if (error == NetworkError.NotFound) switches.refresh()
@@ -205,19 +226,33 @@ class FindItemViewModel
                     _ui.update { it.copy(loading = false, failed = true, refused = error?.standing, existing = error?.dealId) }
                     return@launch
                 }
-                val draft = typed ?: FindItemDraft.from(terms, saved = own != null, category = saved[CATEGORY_KEY])
-                _ui.update { it.copy(loading = false, draft = draft, warning = warning) }
+                val repeat =
+                    clock?.let { savedClock(it, over = own?.isOver == true) }
+                        ?: RepeatDraft.from(handed?.repeat).copy(on = wantsRepeat)
+                val draft = typed ?: FindItemDraft.from(terms, saved = own != null, category = saved[CATEGORY_KEY]).copy(repeat = repeat)
+                _ui.update { it.copy(loading = false, draft = draft, warning = warning, repeats = clock != null) }
                 follow()
             }
         }
+
+        /** An end that has passed isn't kept: twelve weeks on, until they say another day. */
+        private fun savedClock(
+            clock: DealFields,
+            over: Boolean,
+        ): RepeatDraft = RepeatDraft.from(clock).let { if (over) it.copy(until = null) else it }
 
         /** What the marketplace was asked for goes along; everything else is the server's to fill in. */
         private fun opening(): RawJson = FindItemDraft.opening(saved[QUERY_KEY], saved[CATEGORY_KEY], saved[SEARCH_KEY])
 
         private fun follow() {
             val now = _ui.value
-            readBack.follow(now.draft.takeIf { !now.waitsForFacts && it.isReadable(now.facts) }?.terms(now.facts))
+            readBack.follow(now.draft.takeIf { !now.waitsForFacts && it.isReadable(now.facts) }?.let { ask(it, now) })
         }
+
+        private fun ask(
+            draft: FindItemDraft,
+            now: FindItemUi,
+        ) = FindAsk(draft.terms(now.facts), draft.repeat.takeIf { it.on }?.toFields(clock))
 
         /** The typical price as the first offer, where the server has one and they haven't typed theirs. */
         private fun fillFirst(now: ReadingOf<ItemPreviewResponse>) {
@@ -280,8 +315,8 @@ class FindItemViewModel
             now: FindItemUi,
             read: ItemPreviewResponse,
         ) {
-            val terms = now.draft.terms(now.facts)
-            val fresh = if (read.isFresh) read else (items.previewFind(terms, rule) as? NetworkResult.Success)?.data
+            val asked = ask(now.draft, now)
+            val fresh = if (read.isFresh) read else (items.previewFind(asked.terms, rule, asked.repeat) as? NetworkResult.Success)?.data
             val card = fresh?.cardId
             if (card == null || fresh.permission != read.permission || fresh.endsLine != read.endsLine) {
                 readBack.again()
@@ -347,6 +382,9 @@ class FindItemViewModel
             const val DEAL_KEY = "dealId"
             const val QUERY_KEY = "query"
             const val CATEGORY_KEY = "category"
+
+            /** It opens with "Repeat this" on. */
+            const val REPEAT_KEY = "repeat"
 
             /** A saved search that Pantopus handles from now on. */
             const val SEARCH_KEY = "search"

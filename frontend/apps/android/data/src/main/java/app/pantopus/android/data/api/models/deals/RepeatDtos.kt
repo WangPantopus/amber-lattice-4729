@@ -4,8 +4,10 @@ package app.pantopus.android.data.api.models.deals
 
 import app.pantopus.android.data.api.models.ai.AICareControlDto
 import app.pantopus.android.data.api.models.ai.AICareRunDto
+import app.pantopus.android.data.api.models.common.RawJson
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
+import org.json.JSONObject
 
 /*
  * "Repeat this" and "Plan my weekend" (docs/product/deal-agent/10-learning-contract.md, sections 8 and 9), behind `deal_learning`.
@@ -38,6 +40,9 @@ class DealFields(private val fields: Map<String, Any?> = emptyMap()) {
 
     fun without(vararg names: String): DealFields = DealFields(fields - names.toSet())
 
+    /** As it stands, `null` included. */
+    fun toRaw(): RawJson = RawJson(JSONObject(fields).toString())
+
     override fun equals(other: Any?): Boolean = other is DealFields && other.fields == fields
 
     override fun hashCode(): Int = fields.hashCode()
@@ -48,7 +53,7 @@ class DealFields(private val fields: Map<String, Any?> = emptyMap()) {
 /** `POST /api/ai/deals/preview` for a form that keeps the terms as they came. It gives no permission. */
 @JsonClass(generateAdapter = true)
 data class FieldsPreviewResponse(
-    @Json(name = "card_id") val cardId: String? = null,
+    @Json(name = "card_id") override val cardId: String? = null,
     @Json(name = "expires_at") val expiresAt: String? = null,
     @Json(name = "rule_id") val ruleId: String? = null,
     val title: String = "",
@@ -56,19 +61,15 @@ data class FieldsPreviewResponse(
     val summary: List<LabeledValueDto> = emptyList(),
     /** "What you get": it changes with the level. */
     val get: List<String> = emptyList(),
-    val allowed: List<String> = emptyList(),
-    val never: List<String> = emptyList(),
-    @Json(name = "others_see") val othersSee: String? = null,
+    override val allowed: List<String> = emptyList(),
+    override val never: List<String> = emptyList(),
+    @Json(name = "others_see") override val othersSee: String? = null,
     @Json(name = "ends_line") val endsLine: String? = null,
-    val problems: List<DealProblemDto> = emptyList(),
+    override val problems: List<DealProblemDto> = emptyList(),
     val uses: List<UsedPreferenceDto> = emptyList(),
     val suggestion: SuggestionDto? = null,
-) {
+) : ReadPermission {
     val terms: DealFields get() = DealFields(rawTerms)
-
-    /** The permission as the shared card draws it. */
-    val words: DealPreviewResponse
-        get() = DealPreviewResponse(allowed = allowed, never = never, othersSee = othersSee, endsLine = endsLine, problems = problems)
 
     override fun toString(): String = "FieldsPreview"
 }

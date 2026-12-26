@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.deals.DealLevelDto
+import app.pantopus.android.data.api.models.deals.SuggestionActionDto
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.screens.deals.AdjustRow
 import app.pantopus.android.ui.screens.deals.DealAction
@@ -34,6 +35,11 @@ import app.pantopus.android.ui.screens.deals.HELPER_LEVELS
 import app.pantopus.android.ui.screens.deals.LevelChoices
 import app.pantopus.android.ui.screens.deals.WhatYouGet
 import app.pantopus.android.ui.screens.deals.bid.digits
+import app.pantopus.android.ui.screens.deals.learning.RepeatFields
+import app.pantopus.android.ui.screens.deals.learning.RepeatRole
+import app.pantopus.android.ui.screens.deals.learning.SuggestionCard
+import app.pantopus.android.ui.screens.deals.learning.UsedHere
+import app.pantopus.android.ui.screens.deals.learning.learningIsOn
 import app.pantopus.android.ui.screens.deals.rememberAsksFirst
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 
@@ -45,6 +51,8 @@ class FindWorkRoutes(
     val onTakenCareOf: () -> Unit,
     /** How they are paid. */
     val onPayouts: () -> Unit,
+    /** One remembered preference. */
+    val onPreference: (memoryId: String) -> Unit,
 )
 
 /** "Find work for me" (09A). */
@@ -59,7 +67,12 @@ fun FindWorkScreen(
     var availability by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(ui.openDeal) { ui.openDeal?.let(routes.onDeal) }
     CarePage(
-        title = if (ui.dealId == null) "Find work with Pantopus" else "Change search",
+        title =
+            when {
+                ui.repeats -> "Change what repeats"
+                ui.dealId == null -> "Find work with Pantopus"
+                else -> "Change search"
+            },
         onBack = routes.onBack,
         modifier = Modifier.testTag("findWork.page"),
     ) {
@@ -105,7 +118,11 @@ private fun FindButtons(
     routes: FindWorkRoutes,
 ) = DealButtons(
     DealAction(
-        if (ui.dealId == null) "Start looking" else "Use these instructions",
+        when {
+            ui.dealId != null -> "Use these instructions"
+            ui.terms.repeat.on -> "Start repeating"
+            else -> "Start looking"
+        },
         viewModel::find,
         enabled = online && ui.canFind,
         busy = ui.busy,
@@ -144,14 +161,54 @@ private fun FindWorkForm(
         DealCard(it, null, Modifier.testTag("findWork.payouts"), tone = DealTone.Warn, onClick = routes.onPayouts, live = true)
     }
     WorkGoal(ui, viewModel, onCategories, onAvailability)
+    val learns = learningIsOn()
+    if (learns) UsedHere(read?.uses.orEmpty(), "categories", routes.onPreference)
     if (ui.canNegotiate) {
-        val levels = ui.reading.understood?.levels.orEmpty().ifEmpty { HELPER_LEVELS }
+        // Such a yes as "Handle everything" is for one search.
+        val levels =
+            ui.reading.understood?.levels.orEmpty().ifEmpty { HELPER_LEVELS }.filterNot {
+                terms.repeat.on && it.id == DealLevelDto.HANDLE
+            }
         LevelChoices(levels, terms.level, { viewModel.change(terms.at(it)) }, tag = "findWork.level")
     }
     WorkRules(ui, asksFirst, viewModel::change)
     AdjustRow(read?.adjustLine, ui.wrongInside(asksFirst), "findWork.adjust") { WorkAdjust(ui, asksFirst, viewModel::change) }
+    if (learns) WorkLearning(ui, viewModel)
     WhatYouGet(read?.get.orEmpty(), ui.reading.settled)
     HelperPermission(ui, viewModel::readAgain, routes.onTakenCareOf)
+}
+
+/** "Repeat this" (69), and what Pantopus may suggest to remember, right in the sheet it is about (67B). */
+@Composable
+private fun WorkLearning(
+    ui: FindWorkUi,
+    viewModel: FindWorkViewModel,
+) {
+    val terms = ui.terms
+    val read = ui.reading.read
+    if (ui.dealId == null || ui.repeats) {
+        RepeatFields(
+            RepeatRole.Helper,
+            terms.repeat,
+            { viewModel.change(terms.repeating(it)) },
+            read?.problems.orEmpty(),
+            always = ui.repeats,
+        )
+    }
+    val suggestion = read?.suggestion ?: return
+    SuggestionCard(
+        suggestion,
+        onAnswered = { answer ->
+            // The kind of work it names, on this sheet too: "just this time" keeps nothing anywhere else.
+            val kind = suggestion.id.substringAfterLast(':')
+            if (answer != SuggestionActionDto.NO && kind !in terms.categories) {
+                viewModel.change(terms.copy(categories = terms.categories + kind))
+            } else {
+                viewModel.readAgain()
+            }
+        },
+        onStale = viewModel::readAgain,
+    )
 }
 
 private const val RADIUS = "radius_miles"

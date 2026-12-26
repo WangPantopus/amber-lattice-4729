@@ -5,6 +5,7 @@ import app.pantopus.android.data.api.models.deals.BidPreviewBody
 import app.pantopus.android.data.api.models.deals.BidPreviewResponse
 import app.pantopus.android.data.api.models.deals.CompareBidsResponse
 import app.pantopus.android.data.api.models.deals.CounterDraftResponse
+import app.pantopus.android.data.api.models.deals.DealFields
 import app.pantopus.android.data.api.models.deals.DealPageResponse
 import app.pantopus.android.data.api.models.deals.DealPreviewBody
 import app.pantopus.android.data.api.models.deals.DealPreviewResponse
@@ -95,6 +96,7 @@ class DealsRepository
         ): NetworkResult<CounterDraftResponse> = safeApiCall { api.counterDraft(gigId, bidId) }
 
         /** How the server understands the terms, with every default filled in. It gives no permission. */
+        @Suppress("LongParameterList")
         suspend fun preview(
             role: DealRole,
             terms: DealTermsDto,
@@ -106,6 +108,8 @@ class DealsRepository
             asksAge: Boolean = true,
             /** In place of a task that is posted: the one that is being written. */
             draft: DealSubjectDto? = null,
+            /** "Repeat this": its clock and its caps, or null for one search. */
+            repeat: DealFields? = null,
         ): NetworkResult<DealPreviewResponse> {
             val body =
                 DealPreviewBody(
@@ -115,6 +119,7 @@ class DealsRepository
                     deviceTimeZone = zone,
                     ruleId = ruleId,
                     revision = revision,
+                    repeat = repeat?.toRaw(),
                 )
             val first = safeApiCall { api.preview(body) }
             val question = (first as? NetworkResult.Success)?.data?.problems?.firstOrNull { it.code == GigAdultAsk.ADULT_CONFIRM_NEEDED }

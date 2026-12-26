@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.deals
 
+import app.pantopus.android.data.api.models.deals.DealFields
 import app.pantopus.android.data.api.models.deals.DealPreviewResponse
 import app.pantopus.android.data.api.models.deals.DealTermsDto
 import app.pantopus.android.data.api.models.deals.ReadPermission
@@ -41,7 +42,7 @@ sealed interface DealSaved {
 class DealSaver(
     private val deals: DealsRepository,
 ) {
-    private var waiting: Pair<DealTermsDto, String>? = null
+    private var waiting: Triple<DealTermsDto, DealFields?, String>? = null
 
     suspend fun save(
         role: DealRole,
@@ -51,17 +52,19 @@ class DealSaver(
         revision: Int? = null,
         /** What Pantopus may do, as it was read before: nothing else is ever turned on. */
         agreed: List<String>? = null,
+        /** "Repeat this", beside the terms. */
+        repeat: DealFields? = null,
     ): DealSaved {
-        val again = waiting?.takeIf { it.first == terms }?.second
+        val again = waiting?.takeIf { it.first == terms && it.second == repeat }?.third
         val card =
-            again ?: when (val preview = deals.preview(role, terms, gigId, ruleId, revision)) {
+            again ?: when (val preview = deals.preview(role, terms, gigId, ruleId, revision, repeat = repeat)) {
                 is NetworkResult.Failure -> return refused(preview.error)
                 is NetworkResult.Success -> {
                     if (agreed != null && agreed != preview.data.permission) return DealSaved.Refused(PERMISSION_CHANGED, changed = true)
                     preview.data.cardId ?: return DealSaved.Problems(preview.data.found())
                 }
             }
-        return turnOn(card, terms)
+        return turnOn(card, terms, repeat)
     }
 
     /** Exactly what was read on the screen: by its card, or after they said that they are 18. */
@@ -72,14 +75,16 @@ class DealSaver(
         gigId: String? = null,
         ruleId: String? = null,
         revision: Int? = null,
+        repeat: DealFields? = null,
     ): DealSaved {
-        val card = read.cardId ?: return save(role, terms, gigId, ruleId, revision, agreed = read.permission)
-        return turnOn(card, terms)
+        val card = read.cardId ?: return save(role, terms, gigId, ruleId, revision, agreed = read.permission, repeat = repeat)
+        return turnOn(card, terms, repeat)
     }
 
     suspend fun turnOn(
         card: String,
         terms: DealTermsDto = DealTermsDto(),
+        repeat: DealFields? = null,
     ): DealSaved =
         when (val saved = deals.save(card)) {
             is NetworkResult.Success -> {
@@ -87,7 +92,7 @@ class DealSaver(
                 DealSaved.Done(saved.data.rule.id)
             }
             is NetworkResult.Failure -> {
-                waiting = (terms to card).takeIf { saved.error.isUnheard }
+                waiting = Triple(terms, repeat, card).takeIf { saved.error.isUnheard }
                 refused(saved.error)
             }
         }

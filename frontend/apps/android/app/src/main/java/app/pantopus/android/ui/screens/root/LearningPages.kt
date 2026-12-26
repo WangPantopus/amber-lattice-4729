@@ -8,22 +8,29 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
-import app.pantopus.android.data.deals.LearningSwitch
+import app.pantopus.android.data.api.models.deals.AgainRepeatDto
+import app.pantopus.android.data.api.models.deals.DealFields
+import app.pantopus.android.data.deals.DealSwitches
+import app.pantopus.android.ui.screens.deals.learning.LearningGateViewModel
 import app.pantopus.android.ui.screens.deals.learning.LearningRoutes
 import app.pantopus.android.ui.screens.deals.learning.LearningScreen
+import app.pantopus.android.ui.screens.deals.learning.PlanWeekendScreen
 import app.pantopus.android.ui.screens.deals.learning.PreferenceScreen
 import app.pantopus.android.ui.screens.deals.learning.PreferenceViewModel
+import app.pantopus.android.ui.screens.deals.learning.RepeatFormRoutes
+import app.pantopus.android.ui.screens.deals.learning.RepeatHandOver
+import app.pantopus.android.ui.screens.deals.learning.RepeatRole
+import app.pantopus.android.ui.screens.deals.learning.RepeatTasksScreen
+import app.pantopus.android.ui.screens.deals.learning.RepeatTasksViewModel
+import app.pantopus.android.ui.screens.deals.learning.RepeatingScreen
+import app.pantopus.android.ui.screens.deals.learning.learningIsOn
 import app.pantopus.android.ui.screens.settings.memory.MemorySettingsViewModel
-import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.StateFlow
-import javax.inject.Inject
 
 /** What Pantopus may learn from, and one remembered preference (docs/product/deal-agent/10-learning-contract.md, section 11). */
 object LearningPages {
@@ -33,18 +40,19 @@ object LearningPages {
     const val PREFERENCE = "settings/memory/preference/{$MEMORY}"
 
     fun preference(memoryId: String) = "settings/memory/preference/${Uri.encode(memoryId)}"
+
+    private const val DEAL = RepeatTasksViewModel.DEAL_KEY
+
+    /** "Repeat for new tasks", or one that repeats already. */
+    const val REPEAT_TASKS = "deals/repeat-tasks?$DEAL={$DEAL}"
+
+    /** "Plan my weekend", or a plan that is changed. */
+    const val PLAN_WEEKEND = "deals/plan-weekend?$DEAL={$DEAL}"
+
+    fun repeatTasks(dealId: String? = null) = "deals/repeat-tasks" + dealId?.let { "?$DEAL=${Uri.encode(it)}" }.orEmpty()
+
+    fun planWeekend(dealId: String? = null) = "deals/plan-weekend" + dealId?.let { "?$DEAL=${Uri.encode(it)}" }.orEmpty()
 }
-
-@HiltViewModel
-class LearningGateViewModel
-    @Inject
-    constructor(
-        private val switch: LearningSwitch,
-    ) : ViewModel() {
-        val on: StateFlow<Boolean> = switch.on
-
-        suspend fun checkAgain(): Boolean = switch.checkAgain()
-    }
 
 /** One of these pages stands only while `deal_learning` is on: off, it is read once more and then left for [onOff]. */
 @Composable
@@ -78,6 +86,94 @@ fun NavGraphBuilder.learningPages(nav: NavHostController) {
         WhileLearning(onOff = { nav.popBackStack(LearningPages.PREFERENCE, inclusive = true) }) {
             PreferenceScreen(remember(nav) { nav.learningRoutes() })
         }
+    }
+}
+
+/** The forms of a poster's tasks that repeat (70C, 70D) and of a weekend (74A): both are about work. */
+fun NavGraphBuilder.repeatForms(nav: NavHostController) {
+    val dealArgument =
+        listOf(
+            navArgument(RepeatTasksViewModel.DEAL_KEY) {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            },
+        )
+    val form: (String, @Composable (RepeatFormRoutes) -> Unit) -> Unit = { address, page ->
+        composable(address, arguments = dealArgument) {
+            val off: () -> Unit = { nav.popBackStack(address, inclusive = true) }
+            val routes =
+                remember(nav) {
+                    RepeatFormRoutes(
+                        onBack = { nav.popBackStack() },
+                        onDeal = { dealId ->
+                            nav.popBackStack(address, inclusive = true)
+                            nav.showDeal(dealId)
+                        },
+                        onPreference = { nav.openOnce(LearningPages.preference(it)) },
+                        onAddHome = { nav.openOnce(addHomeRoute()) },
+                    )
+                }
+            WhileDealing(DealSwitches.Need.Deals, onOff = off) { WhileLearning(onOff = off) { page(routes) } }
+        }
+    }
+    form(LearningPages.REPEAT_TASKS) { RepeatTasksScreen(it) }
+    form(LearningPages.PLAN_WEEKEND) { PlanWeekendScreen(it) }
+}
+
+/** The page of something that repeats, at the address every goal has. */
+@Composable
+internal fun RepeatingPage(nav: NavHostController) =
+    RepeatingScreen(
+        onBack = { nav.popBackStack() },
+        onOpenLink = nav::openLink,
+        onEdit = { role, dealId ->
+            nav.openOnce(
+                when (role) {
+                    RepeatRole.Buyer -> ItemPages.findItem(dealId)
+                    RepeatRole.Helper -> DealPages.findWork(dealId)
+                    RepeatRole.Poster -> LearningPages.repeatTasks(dealId)
+                },
+            )
+        },
+    )
+
+/** The form of something that repeats, filled in with what went well. Its terms go in memory, never in an address. */
+internal fun NavHostController.openRepeat(
+    role: RepeatRole,
+    terms: DealFields,
+    repeat: DealFields,
+) {
+    RepeatHandOver.keep(role, terms, repeat)
+    openOnce(repeatRoute(role))
+}
+
+/** Where "Repeat this" is written, turned on. */
+internal fun repeatRoute(role: RepeatRole): String =
+    when (role) {
+        RepeatRole.Buyer -> ItemPages.findItem(repeats = true)
+        RepeatRole.Helper -> DealPages.findWork(repeats = true)
+        RepeatRole.Poster -> LearningPages.repeatTasks()
+    }
+
+/** "Plan my weekend" from Taken care of; null while it is off. */
+@Composable
+internal fun rememberPlanOpener(
+    nav: NavHostController,
+    gate: DealGateViewModel = hiltViewModel(),
+): (() -> Unit)? {
+    val work by gate.dealsOn.collectAsStateWithLifecycle()
+    return if (work && learningIsOn()) ({ nav.openOnce(LearningPages.planWeekend()) }) else null
+}
+
+/** "Repeat this" after something went well: only for what this phone can repeat now. */
+@Composable
+internal fun rememberRepeatOpener(
+    nav: NavHostController,
+    gate: DealGateViewModel = hiltViewModel(),
+): (AgainRepeatDto) -> Unit {
+    return remember(nav, gate) {
+        { again -> RepeatRole.of(again.role)?.let { nav.openRepeat(it, DealFields(again.terms), DealFields(again.repeat)) } }
     }
 }
 

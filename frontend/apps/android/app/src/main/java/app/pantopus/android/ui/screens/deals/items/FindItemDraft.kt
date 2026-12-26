@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.deals.ItemGoalTermsDto
 import app.pantopus.android.data.api.models.deals.ItemMustDto
 import app.pantopus.android.ui.screens.deals.FirstOffer
 import app.pantopus.android.ui.screens.deals.bid.asTyped
+import app.pantopus.android.ui.screens.deals.learning.RepeatDraft
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -48,6 +49,13 @@ data class FindItemDraft(
     val sameDay: String = "",
     val canLoad: Boolean = false,
     val perDay: Int = PER_DAY,
+    /** "At the same price": what goes first, or none. While it isn't [preferSaid] it is left out, and a preference may stand in. */
+    val prefer: String? = null,
+    val preferSaid: Boolean = false,
+    /** Which fields a preference filled in, as the server gave it: a JSON list. */
+    val learned: String = "[]",
+    /** "Repeat this": the same search again each time, inside caps. */
+    val repeat: RepeatDraft = RepeatDraft(),
 ) {
     val radiusProblem: String? get() = "From 1 to 50 miles.".takeIf { radius.toIntOrNull() !in 1..MOST_MILES }
     val limitProblem: String? get() = amountProblem(limit)
@@ -84,7 +92,8 @@ data class FindItemDraft(
     fun isReadable(facts: List<FactRowDto>): Boolean =
         listOf(radiusProblem, limitProblem, aimProblem, lastProblem, sameDayProblem, worthDeliveryProblem, worthTodayProblem)
             .all { it == null } &&
-            facts.all { mustProblem(it) == null }
+            facts.all { mustProblem(it) == null } &&
+            repeat.wrong().isEmpty()
 
     /** The musts of the kind that is shown: what was said about another kind isn't sent. */
     private fun musts(facts: List<FactRowDto>): JSONArray = JSONArray(facts.mapNotNull(::mustOf))
@@ -118,14 +127,16 @@ data class FindItemDraft(
                 .put("must", musts(facts))
                 .put("condition", condition ?: none)
                 .put("handoff", way)
-                .put("by", by ?: none)
+                // One that repeats has an end of its own, and each time a day.
+                .put("by", by?.takeIf { !repeat.on } ?: none)
                 .put("radius_miles", radius.toIntOrNull() ?: none)
                 .put("limit_cents", amountJson(limit))
                 .put("priority", priority)
-                .put("until", until ?: none)
+                .put("until", until?.takeIf { !repeat.on } ?: none)
                 .put("worth_delivery_cents", if (asksWorthDelivery) amountJson(worthDelivery) else none)
                 .put("worth_today_cents", if (asksWorth) amountJson(worthToday) else none)
         ask?.let { json.put("ask", it) }
+        if (preferSaid) json.put("prefer", prefer?.takeIf { way == EITHER } ?: none).put("learned", JSONArray(learned))
         if (negotiates) {
             json
                 .put("target_cents", amountJson(aim.typed))
@@ -161,6 +172,10 @@ data class FindItemDraft(
             .put("sameDay", sameDay)
             .put("canLoad", canLoad)
             .put("perDay", perDay)
+            .put("prefer", prefer ?: JSONObject.NULL)
+            .put("preferSaid", preferSaid)
+            .put("learned", learned)
+            .put("repeat", repeat.toJson())
             .toString()
 
     override fun toString(): String = "FindItemDraft"
@@ -222,6 +237,10 @@ data class FindItemDraft(
             sameDay = terms.sameDayCents.asTyped(),
             canLoad = terms.canLoad ?: false,
             perDay = terms.perDay ?: PER_DAY,
+            prefer = terms.prefer,
+            // For a new one it stays left out, so that it follows what is remembered until they choose.
+            preferSaid = saved,
+            learned = JSONArray(terms.learned.orEmpty()).toString(),
         )
 
         private fun ItemMustDto.typed(): String = max?.let { ItemDraft.typed(it) } ?: min?.toString() ?: value.orEmpty()
@@ -254,6 +273,10 @@ data class FindItemDraft(
                         sameDay = kept.getString("sameDay"),
                         canLoad = kept.getBoolean("canLoad"),
                         perDay = kept.getInt("perDay"),
+                        prefer = said("prefer"),
+                        preferSaid = kept.optBoolean("preferSaid"),
+                        learned = kept.optString("learned", "[]"),
+                        repeat = RepeatDraft.fromJson(kept.optJSONObject("repeat")),
                     )
                 }.getOrNull()
             }

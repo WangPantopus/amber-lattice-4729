@@ -48,6 +48,8 @@ data class AICareRowDto(
     val line: String? = null,
     /** On a deal that is on: what was really done so far. Its owner's alone. */
     val progress: DealProgressDto? = null,
+    /** On something that repeats: "Every month, until Mar 23". */
+    val often: String? = null,
     /** `on`, `paused` (with everything else) or `off`. */
     val state: String? = null,
     /** On a plan's row: `dry`, `likely` (rain or snow) or null. Its picture goes by this alone, never by the words. */

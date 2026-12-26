@@ -5,20 +5,25 @@ package app.pantopus.android.ui.screens.deals.handle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.deals.DealFields
 import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.DealPageResponse
 import app.pantopus.android.data.api.models.deals.DealPreviewResponse
 import app.pantopus.android.data.api.models.deals.DealTermsDto
+import app.pantopus.android.data.api.models.deals.SuggestionActionDto
 import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealRole
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.DealsRepository
+import app.pantopus.android.data.deals.LearningSwitch
 import app.pantopus.android.data.deals.standing
 import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.data.network.NetworkMonitor
@@ -27,6 +32,7 @@ import app.pantopus.android.ui.screens.autopilot.DecisionButton
 import app.pantopus.android.ui.screens.autopilot.DecisionFact
 import app.pantopus.android.ui.screens.autopilot.DecisionSheet
 import app.pantopus.android.ui.screens.autopilot.DecisionUi
+import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealSaved
 import app.pantopus.android.ui.screens.deals.DealSaver
 import app.pantopus.android.ui.screens.deals.DealWords
@@ -35,6 +41,9 @@ import app.pantopus.android.ui.screens.deals.asksOnlyAge
 import app.pantopus.android.ui.screens.deals.bid.zone
 import app.pantopus.android.ui.screens.deals.bid.zoned
 import app.pantopus.android.ui.screens.deals.isFull
+import app.pantopus.android.ui.screens.deals.learning.SuggestionCard
+import app.pantopus.android.ui.screens.deals.learning.UsedHere
+import app.pantopus.android.ui.screens.deals.learning.learningIsOn
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.NonCancellable
@@ -56,6 +65,8 @@ data class HandleItTaskUi(
     val loading: Boolean = true,
     /** Saved, or nothing to do here any more. */
     val done: Boolean = false,
+    /** The kind of work it is, for "Repeat this". */
+    val category: String? = null,
 )
 
 /** "Let Pantopus handle it" for a task that is posted: its instructions as they run now, or the server's first ones. */
@@ -66,6 +77,7 @@ class HandleItViewModel
         private val deals: DealsRepository,
         private val gigs: GigsRepository,
         private val switches: DealSwitches,
+        private val learning: LearningSwitch,
         private val saved: SavedStateHandle,
         network: NetworkMonitor,
     ) : ViewModel() {
@@ -173,8 +185,10 @@ class HandleItViewModel
                                 problems = opening.problems.filter { one -> one.field == null }.map { one -> TermsProblem(null, one.line) },
                                 warning = warning,
                                 levels = levels,
+                                prefers = learning.on.value,
                             ),
                         loading = false,
+                        category = gig.category,
                     )
                 }
                 follow(_ui.value.sheet)
@@ -186,7 +200,8 @@ class HandleItViewModel
             running: DealPageResponse?,
             first: DealTermsDto,
         ): HandleItTerms {
-            val terms = HandleItTerms.from(running?.terms ?: first)
+            // What runs has its answer already, also when that is none.
+            val terms = HandleItTerms.from(running?.terms ?: first).copy(preferSaid = running != null)
             if (running != null && running.state != DealPageResponse.OVER) return terms
             // One yes by itself was for the instruction that is over: a new one asks for it anew.
             val level = terms.negotiate.level.takeIf { it != DealLevelDto.HANDLE } ?: running?.terms?.level ?: DealLevelDto.ASSIST
@@ -241,6 +256,45 @@ class HandleItViewModel
         }
     }
 
+/** What a preference decides here (68), a suggestion about the time of day (67B), and "Repeat this" for the next tasks (69). */
+@Composable
+private fun HandleItLearning(
+    sheet: HandleItUi,
+    category: String?,
+    viewModel: HandleItViewModel,
+    onPreference: (memoryId: String) -> Unit,
+    onRepeat: (terms: DealFields, repeat: DealFields) -> Unit,
+) {
+    val read = sheet.reading.read
+    UsedHere(read?.uses.orEmpty(), "prefer_time", onPreference)
+    read?.suggestion?.let { suggestion ->
+        SuggestionCard(
+            suggestion,
+            onAnswered = { answer ->
+                val time = suggestion.id.substringAfterLast(':')
+                if (answer == SuggestionActionDto.ONCE && sheet.prefers) {
+                    viewModel.change(sheet.terms.copy(preferTime = time, preferSaid = true))
+                } else {
+                    viewModel.readAgain()
+                }
+            },
+            onStale = viewModel::readAgain,
+        )
+    }
+    if (sheet.editing) return
+    DealCard(
+        "Repeat this",
+        "Use these for each new task you post. You still pick and pay each time.",
+        Modifier.testTag("handleIt.repeat"),
+        onClick = {
+            onRepeat(
+                DealFields(mapOf("limit_cents" to sheet.terms.limitCents, "priority" to sheet.terms.priority.wire)),
+                DealFields(mapOf("categories" to listOfNotNull(category))),
+            )
+        },
+    )
+}
+
 private const val FULL = "full"
 
 /** The sheet over whatever it was opened from. */
@@ -248,6 +302,10 @@ private const val FULL = "full"
 fun HandleItTaskSheet(
     onClose: () -> Unit,
     onTakenCareOf: () -> Unit,
+    /** One remembered preference. */
+    onPreference: (memoryId: String) -> Unit,
+    /** The form of something that repeats, filled in with these. */
+    onRepeat: (terms: DealFields, repeat: DealFields) -> Unit,
     viewModel: HandleItViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -263,6 +321,12 @@ fun HandleItTaskSheet(
             onClose = onClose,
             onAgain = viewModel::readAgain,
             onTakenCareOf = onTakenCareOf,
+            learning =
+                if (learningIsOn()) {
+                    { HandleItLearning(sheet, ui.category, viewModel, onPreference, onRepeat) }
+                } else {
+                    null
+                },
         )
     } else {
         // Its place while it is read, with the way back when it can't be.

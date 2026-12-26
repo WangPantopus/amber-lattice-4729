@@ -54,6 +54,9 @@ internal const val TELL_GROUP = "plan_tell_open"
 /** Letting a held table go can't be taken back: it asks once. */
 internal const val TABLE_LET_GO = "table_let_go"
 
+/** Something that repeats is read again on its form before anything starts. */
+internal val REPEATS = setOf("repeat_resume", "repeat_again")
+
 /** The buttons this build knows how to press (contract section 4.1); one it doesn't is left out. */
 internal val AICareControlDto.isKnown: Boolean
     get() =
@@ -63,7 +66,7 @@ internal val AICareControlDto.isKnown: Boolean
             TELL_GROUP -> planId != null || id != null
             "table_withdraw", TABLE_LET_GO -> id != null
             // On its row in Off; everything else a deal can do is on its own page.
-            DealControls.RESUME -> id != null
+            DealControls.RESUME, in REPEATS -> id != null
             else -> false
         }
 

@@ -50,12 +50,14 @@ import app.pantopus.android.ui.screens.deals.ResultRow
 import app.pantopus.android.ui.screens.deals.ThingPhoto
 import app.pantopus.android.ui.screens.deals.bid.otherClockName
 import app.pantopus.android.ui.screens.deals.cardFrom
+import app.pantopus.android.ui.screens.deals.learning.StartedByRepeat
 import app.pantopus.android.ui.screens.deals.work.DealControls
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
 
 /** The ways from the page of a search or of a sale. */
+@Suppress("LongParameterList")
 class ItemGoalRoutes(
     val onBack: () -> Unit,
     val onListing: (listingId: String) -> Unit,
@@ -69,6 +71,8 @@ class ItemGoalRoutes(
     /** The seller's instructions. */
     val onEditSell: (listingId: String) -> Unit,
     val onFindAnother: () -> Unit,
+    /** The page of what started this one. */
+    val onRepeating: (dealId: String) -> Unit,
 )
 
 /** A search for an item (33), or what Pantopus does for somebody's sale. */
@@ -181,6 +185,7 @@ private fun GoalBody(
         goal.listingId?.takeIf { !goal.isBuyer }?.let { id -> CareTextAction("See the listing", { routes.onListing(id) }) }
         goal.terms.zone.otherClockName()?.let { DealNote("Times are ${if (goal.isBuyer) "at your home" else "where it is"}: $it.") }
     }
+    goal.repeat?.let { StartedByRepeat(it) { _ -> routes.onRepeating(it.dealId) } }
     if (goal.isBuyer) BuyerPart(goal, ui, online, routes, viewModel) else SellerPart(goal, routes)
     if (goal.talks.isNotEmpty()) {
         DealGroup(Modifier.testTag("goal.talks")) {

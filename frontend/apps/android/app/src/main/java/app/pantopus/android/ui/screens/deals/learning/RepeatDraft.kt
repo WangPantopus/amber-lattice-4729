@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.deals.learning
 import app.pantopus.android.data.api.models.deals.DealFields
 import app.pantopus.android.ui.screens.deals.bid.dollarsToCents
 import app.pantopus.android.ui.screens.deals.bid.typedDollars
+import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -109,10 +110,41 @@ data class RepeatDraft(
 
     override fun toString(): String = "RepeatDraft($on)"
 
+    /** For a form's own saved state: what is typed survives the app being put away. */
+    fun toJson(): JSONObject =
+        JSONObject()
+            .put("on", on)
+            .put("every", every)
+            .put("starts", starts?.toString() ?: JSONObject.NULL)
+            .put("until", until?.toString() ?: JSONObject.NULL)
+            .put("mostEach", mostEach)
+            .put("most", most)
+            .put("cap", cap)
+            .put("quiet", quiet)
+            .put("from", from)
+            .put("to", to)
+
     companion object {
         const val WEEK = "week"
         const val TWO_WEEKS = "two_weeks"
         const val MONTH = "month"
+
+        fun fromJson(json: JSONObject?): RepeatDraft {
+            if (json == null) return RepeatDraft()
+            val day: (String) -> LocalDate? = { key -> if (json.isNull(key)) null else LocalDate.parse(json.getString(key)) }
+            return RepeatDraft(
+                on = json.getBoolean("on"),
+                every = json.getString("every"),
+                starts = day("starts"),
+                until = day("until"),
+                mostEach = json.getString("mostEach"),
+                most = json.getString("most"),
+                cap = json.getString("cap"),
+                quiet = json.getBoolean("quiet"),
+                from = json.getString("from"),
+                to = json.getString("to"),
+            )
+        }
 
         fun from(fields: DealFields?): RepeatDraft {
             if (fields == null) return RepeatDraft()
