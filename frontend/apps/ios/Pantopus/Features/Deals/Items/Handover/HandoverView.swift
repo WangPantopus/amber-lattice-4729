@@ -263,6 +263,8 @@ private struct HandoverIsOver: View {
             DealQuietButton(act: DealAct(title: "See the listing", identifier: "handover.listing", run: onLookAgain))
         }
         .padding(.top, Spacing.s4)
+        // One column: on a half folded Duo it keeps to one page.
+        .readableColumnBesideFold()
     }
 }
 
