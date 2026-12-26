@@ -376,7 +376,9 @@ extension LegalDocs {
             "Questions about your record: when someone asks Pantopus AI about your record, the lines they can " +
                 "already see are sent to answer them.",
             "Things you mark in a photo: the first time someone taps a thing you marked, that part of your " +
-                "photo is sent to say what it likely is."
+                "photo and the name you typed for it are sent to say what it likely is.",
+            "Showing where you live: When you send a bill, bank statement or lease to confirm your home, AI reads " +
+                "it for the name, address and date. With Pantopus AI off, a person reads it instead."
         ]),
         .paragraph(
             "Some checks run for everyone's safety, also when Pantopus AI is off in Settings:"
