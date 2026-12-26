@@ -55,6 +55,7 @@ const { isIdentityFirewallEnabled, isPersonaEnabled, isPersonaBroadcastEnabled }
 const hubRoutes = require('./routes/hub');                     // Hub (Mission Control)
 const locationRoutes = require('./routes/location');           // Viewing Location
 const listingRoutes = require('./routes/listings');             // Marketplace Listings
+const listingItemRoutes = require('./routes/listingItems');     // Item facts, handoff and offer terms (switch deal_items)
 const listingOfferRoutes = require('./routes/listingOffers');   // Listing Offers
 const listingTradeRoutes = require('./routes/listingTrades');   // Listing Trades
 const businessDiscoveryRoutes = require('./routes/businessDiscovery'); // Neighbor trust + discovery
@@ -501,6 +502,7 @@ app.use('/api/users', userRoutes);
 app.use('/api/auth', require('./routes/authDevices')); // Persistent login: trusted devices, sessions, resume, step-up
 app.use('/api/gigs', magicTaskRoutes);  // Magic Task routes (must be before gigRoutes for static paths)
 app.use('/api/gigs', require('./routes/gigSavedSearches')); // P6 saved searches (static paths before /:id)
+app.use('/api/gigs', require('./routes/gigTalks')); // Offers for discussion (docs/product/deal-agent)
 app.use('/api/gigs', gigRoutes);
 app.use('/api/gigs', require('./routes/gigsV2'));     // Gigs MVP v2 endpoints (instant-accept, share-status, etc.)
 app.use('/api/v2', require('./routes/offersV2'));      // Offers v2 with scoring & trust capsules
@@ -643,6 +645,8 @@ if (isPersonaBroadcastEnabled()) {
 app.use('/api/professional', professionalRoutes);  // Professional mode
 app.use('/api/hub', hubRoutes);                        // Hub (Mission Control)
 app.use('/api/location', locationRoutes);              // Viewing Location
+app.use('/api/listings', require('./routes/privateItems')); // Everything a person sells in one inbox, private matches included (switch deal_private)
+app.use('/api/listings', listingItemRoutes);            // Item facts, handoff and offer terms, before /:id
 app.use('/api/listings', listingRoutes);                // Marketplace Listings
 app.use('/api/listings', listingOfferRoutes);           // Listing Offers
 app.use('/api/listings', listingTradeRoutes);           // Listing Trades (nested under listings)
@@ -667,6 +671,7 @@ app.use('/api/internal/briefing', require('./routes/internalBriefing')); // Lamb
 app.use('/api/internal', require('./routes/internal'));       // Internal/cron triggers
 app.use('/api/ai/week', require('./routes/week'));           // Your week (404 while `your_week` is off)
 app.use('/api/ai/away', require('./routes/away'));           // Home while you're away (404 while `home_while_away` is off)
+app.use('/api/ai/learning', require('./routes/dealLearning')); // Preferences from one's own choices (404 while `deal_learning` is off)
 app.use('/api/ai', aiRoutes);                                // AI Agent (chat, drafts, place brief)
 app.use('/api/ideas', require('./routes/ideas'));            // Finding things: one idea at a time (404 while `finding_things` is off)
 app.use('/api/activities/support-trains', supportTrainRoutes); // Support Train (activities)

@@ -32,6 +32,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.gigs.ViewerBidStatus
+import app.pantopus.android.data.deals.DealSwitches
+import app.pantopus.android.ui.screens.deals.DealBadge
+import app.pantopus.android.ui.screens.deals.compare.ByPantopus
+import app.pantopus.android.ui.screens.deals.compare.ReservedForMe
 import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -64,7 +69,7 @@ fun GigViewerBidPanel(
     val status = row.status?.lowercase(Locale.US).orEmpty()
     val amount = moneyLabel(row.bidAmount ?: 0.0)
     val counter = moneyLabel(row.counterAmount ?: 0.0)
-    val word = offerWord(viewModel.gigSnapshot()?.priceStyle)
+    val word = offerWord(viewModel.gigSnapshot()?.priceStyle, category = viewModel.gigSnapshot()?.category)
     val hasPendingCounter = viewModel.viewerHasPendingCounter()
     val canEdit = viewModel.viewerCanEditBid()
 
@@ -95,6 +100,7 @@ fun GigViewerBidPanel(
                     .testTag("gigDetail.yourBid.card"),
             verticalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
+            ByPantopus(row.byLine)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -107,8 +113,9 @@ fun GigViewerBidPanel(
                     color = PantopusColors.primary600,
                     modifier = Modifier.testTag("gigDetail.yourBid.amount"),
                 )
-                ViewerBidStatusPill(status = status)
+                if (row.badge != null) DealBadge(row.badge) else ViewerBidStatusPill(status = status)
             }
+            ReservedForMe(row.reservation, "gigDetail.yourBid.reserved")
             row.message?.takeIf { it.isNotEmpty() }?.let { message ->
                 Text(
                     text = message,
@@ -133,6 +140,7 @@ fun GigViewerBidPanel(
                                 .padding(Spacing.s2)
                                 .testTag("gigDetail.yourBid.counterCallout"),
                     )
+                    if (DealSwitches.isScopeOn) CounterAsks(row.counterInclude.orEmpty().map { it.label }, row.counterMessage)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
@@ -157,6 +165,17 @@ fun GigViewerBidPanel(
                         )
                     }
                 }
+                // Reserved: they wait or withdraw (81B). Another price would end it, and nobody would see that coming.
+                canEdit && row.reservation != null ->
+                    ViewerBidButton(
+                        label = "Withdraw offer",
+                        icon = PantopusIcon.Trash2,
+                        primary = false,
+                        enabled = !inFlight,
+                        testTag = "gigDetail.yourBid.withdraw",
+                        onClick = { confirmWithdraw = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 canEdit ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -185,17 +204,14 @@ fun GigViewerBidPanel(
                     // Settled: either the poster accepted (the task details
                     // take over below) or the gig left `open`, which is
                     // exactly when the backend rejects a PUT / DELETE.
-                    Text(
-                        text =
-                            if (status == "accepted") {
-                                "This $word was accepted — the task details are below."
-                            } else {
-                                "This task is no longer taking $word changes."
-                            },
-                        fontSize = 12.sp,
-                        color = PantopusColors.appTextSecondary,
-                        modifier = Modifier.testTag("gigDetail.yourBid.settledNote"),
-                    )
+                    settledNote(status, word, isReserved = row.reservation != null)?.let {
+                        Text(
+                            text = it,
+                            fontSize = 12.sp,
+                            color = PantopusColors.appTextSecondary,
+                            modifier = Modifier.testTag("gigDetail.yourBid.settledNote"),
+                        )
+                    }
             }
         }
     }
@@ -204,7 +220,16 @@ fun GigViewerBidPanel(
         AlertDialog(
             onDismissRequest = { confirmWithdraw = false },
             title = { Text("Withdraw your $word?") },
-            text = { Text("The poster is notified and $amount is removed from this task.") },
+            text = {
+                val reserved = row.reservation?.title?.isNotBlank() == true
+                Text(
+                    if (reserved) {
+                        "It ends the reservation, for free, and the poster is told."
+                    } else {
+                        "The poster is notified and $amount is removed from this task."
+                    },
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -245,6 +270,20 @@ fun GigViewerBidPanel(
     }
 }
 
+/** Why nothing about the bid can change now. A reservation says it itself. */
+private fun settledNote(
+    status: String,
+    word: String,
+    isReserved: Boolean,
+): String? =
+    when (status) {
+        "accepted" -> "This $word was accepted — the task details are below."
+        // The words of the website and the iPhone.
+        ViewerBidStatus.PAYING ->
+            "They’re booking you now. Wait for confirmation before preparing or leaving.".takeUnless { isReserved }
+        else -> "This task is no longer taking $word changes."
+    }
+
 /** Pending / Countered / Accepted chip, tinted like the My Bids rows. */
 @Composable
 private fun ViewerBidStatusPill(status: String) {
@@ -284,7 +323,7 @@ private fun ViewerBidStatusPill(status: String) {
             tint = foreground,
         )
         Text(
-            text = status.replaceFirstChar { it.uppercase() },
+            text = if (status == ViewerBidStatus.PAYING) "Payment started" else status.replaceFirstChar { it.uppercase() },
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             color = foreground,

@@ -763,14 +763,14 @@ extension RootTabView {
              .connections, .beacons, .discoverHub,
              .homeDetail, .homeDashboard, .homeTask, .homeTasks, .homeMemberRequests, .homeResidency,
              .homeMembers, .homeOwners, .homeClaimReview,
-             .homeOwnersTransfer,
+             .homeOwnersTransfer, .gigTalk,
              .verifyLandlord, .postcardVerification, .homeRecord, .homeClaimOwnership, .homeVerifyResidency,
              .notifications, .createBusiness, .businessProfile, .businessListing, .businessPage,
-             .editBusinessPage,
-             .wallet, .paymentsSettings, .securityDevices, .notificationSettings, .assistantMemory, .assistantRules,
+             .editBusinessPage, .findItem, .listingPart, .homeSearch, .dealRecap,
+             .wallet, .paymentsSettings, .securityDevices, .notificationSettings, .assistantMemory, .memoryPage, .assistantRules,
              .businessOwner, .businessOwnerSection, .businessConversation, .viewAs, .waitingRoom, .homeOwnerNotice, .neighborMessage,
              .bookingDetail, .myBookings, .order, .myOrders, .activityHub, .businessOrders,
-             .invoiceDetail, .dispatch, .businessDispatch, .table, .businessTables, .cards:
+             .invoiceDetail, .dispatch, .businessDispatch, .table, .businessTables, .cards, .gigBids, .deal, .findWork, .dealStart:
             model.selected = .place
         // Morning/Evening Briefing push — the Today tab consumes it.
         case .hubToday, .todayTab, .yourWeek, .homeAway, .todayStory:

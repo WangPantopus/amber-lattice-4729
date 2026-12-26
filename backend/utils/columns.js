@@ -141,7 +141,7 @@ const LISTING_LIST = `
   id, user_id, title, description, price, is_free,
   category, subcategory, condition, quantity, status,
   media_urls, media_types, media_thumbnails, location_name,
-  latitude, longitude, visibility_scope, radius_miles,
+  latitude, longitude, location_precision, reveal_policy, visibility_scope, radius_miles,
   meetup_preference, delivery_available, tags,
   view_count, save_count, message_count, active_offer_count,
   layer, listing_type, home_id, is_address_attached,

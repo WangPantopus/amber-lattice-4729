@@ -9,6 +9,8 @@ import { Home } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { gigBidCheckoutUrl } from '@/components/gig-detail/GigBidCheckout';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
+import { By } from '@/components/deals/OfferCard';
+import { bidPath } from '@/components/deals/paths';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { errorText, money, pickBy } from './priceWords';
@@ -20,6 +22,8 @@ interface Offer {
   status: string;
   expires_at?: string | null;
   is_suggested_price?: boolean;
+  /** Pantopus said it for them (contract 09, section 3). */
+  by_pantopus?: boolean;
   bidder_verified_home?: boolean;
   bidder_is_new?: boolean;
   bidder_distance_miles?: number | null;
@@ -31,7 +35,7 @@ interface Offer {
 
 const WAITING = ['pending', 'countered', 'pending_payment'];
 
-export default function OfferPicks({ gigId, gigStatus, refreshKey }: { gigId: string; gigStatus: string; refreshKey?: number }) {
+export default function OfferPicks({ gigId, gigStatus, refreshKey, compare = false }: { gigId: string; gigStatus: string; refreshKey?: number; /** Compare bids is there: an offer opens on it, with what it includes, before it can be booked. */ compare?: boolean }) {
   const router = useRouter();
   const [offers, setOffers] = useState<Offer[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -112,6 +116,7 @@ export default function OfferPicks({ gigId, gigStatus, refreshKey }: { gigId: st
               )}
               <span>{facts.join(' · ')}</span>
             </p>
+            {offer.by_pantopus && <p className="text-sm text-app-text-secondary"><By automatic>Pantopus, for {name.split(' ')[0]}</By></p>}
             {offer.message && <p className="text-sm text-app-text-strong">{offer.message}</p>}
             {offer.status === 'accepted' && <p className="text-sm font-semibold text-green-700">Picked</p>}
             {gigStatus === 'open' && WAITING.includes(offer.status) && (
@@ -120,9 +125,9 @@ export default function OfferPicks({ gigId, gigStatus, refreshKey }: { gigId: st
                   <button type="button" disabled={busy !== null} onClick={() => void pass(offer, name)}
                     className="flex-1 rounded-lg border border-app-border bg-app-surface py-2 text-sm font-medium text-app-text hover:bg-app-hover disabled:opacity-50">Pass</button>
                 )}
-                <button type="button" disabled={busy !== null} onClick={() => router.push(gigBidCheckoutUrl(gigId, offer.id))}
+                <button type="button" disabled={busy !== null} onClick={() => router.push(compare && offer.status !== 'pending_payment' ? bidPath(gigId, offer.id) : gigBidCheckoutUrl(gigId, offer.id))}
                   className="flex-1 rounded-lg bg-primary-600 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
-                  {offer.status === 'pending_payment' ? 'Finish payment' : 'Pick'}
+                  {offer.status === 'pending_payment' ? 'Finish payment' : compare ? 'See this offer' : 'Pick'}
                 </button>
               </div>
             )}

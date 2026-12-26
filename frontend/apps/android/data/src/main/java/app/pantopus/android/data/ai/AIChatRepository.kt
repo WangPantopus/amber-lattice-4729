@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.AIApi
 import app.pantopus.android.data.auth.TokenStorage
+import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.takencare.FindingThingsFeature
 import app.pantopus.android.data.takencare.TakenCareFeature
 import app.pantopus.android.ui.screens.ceremonial_mail.CeremonialMailIntent
@@ -62,9 +63,18 @@ private val AI_CARDS =
 private fun aiCards(
     askBar: Boolean,
     ideas: Boolean,
+    deals: Boolean,
+    itemDeals: Boolean,
 ): List<String> =
     AI_CARDS + AIComposerDraft.cardNames() + listOf(ASK_BAR_CARD).filter { askBar } +
-        listOf(IDEA_CARD, ORDER_CARD).filter { ideas }
+        listOf(IDEA_CARD, ORDER_CARD).filter { ideas } + listOf(DEALS_CARD).filter { deals } +
+        listOf(ITEM_DEALS_CARD).filter { itemDeals } + listOf(AIDealCardParser.NAME).filter { deals || itemDeals }
+
+/** Added while `deal_agent` is on: this app opens "Find work for me", so the assistant can answer with the way to it. */
+private const val DEALS_CARD = "deals"
+
+/** The same for "Find it for me". With either of the two this app also draws the one filled card, [AIDealCardParser.NAME]. */
+private const val ITEM_DEALS_CARD = "item_deals"
 
 /**
  * Added to `cards` while `taken_care_of` is on: Today has the one Ask bar and the Taken care of page, so the assistant
@@ -244,8 +254,15 @@ class AIChatRepository
         // Nullable so tests can construct without it; Hilt always supplies the singleton.
         private val takenCare: TakenCareFeature? = null,
         private val findingThings: FindingThingsFeature? = null,
+        private val deals: DealSwitches? = null,
     ) {
-        private fun aiCards(): List<String> = aiCards(askBar = takenCare?.on?.value == true, ideas = findingThings?.on?.value == true)
+        private fun aiCards(): List<String> =
+            aiCards(
+                askBar = takenCare?.on?.value == true,
+                ideas = findingThings?.on?.value == true,
+                deals = deals?.dealsOn?.value == true,
+                itemDeals = deals?.itemDealsOn?.value == true,
+            )
 
         // HttpLoggingInterceptor at Level.BODY (debug builds) buffers the
         // whole response before returning it to the caller, which turns the

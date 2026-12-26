@@ -695,3 +695,6 @@ module.exports = { hasVerifiedSenderHome, canSendToMailHome, inHousehold, onlyHo
   isDeletedMail, removedMailInfo, homeMailAudience, sendHomeMailRemovedNotice, MAIL_RESTORE_DAYS, restoreWindowOver,
   homeMailVisibilityClauses, homeMailFilter, homesMailFilter, visibleMailFilter, visibleMailIds,
 };
+
+// The deal agent's (services/deals/household.js), on a line of their own.
+Object.assign(module.exports, { householdOccupancies, availableMailHome });
