@@ -63,9 +63,11 @@ async function prepare({actorId,intent}) {
     || !(typeof t.role_base==='string' && ROLES.includes(t.role_base) || t.is_self && t.role_base===null)
     || !(t.verification_status===null || typeof t.verification_status==='string' && t.verification_status.length<=50)
     || ['start_at','end_at','access_start_at','access_end_at'].some(key=>t[key]!==null && !date(t[key]))) throw failure();
+  // Somebody ending their own request to join, waiting or turned down, isn't told the home's own name.
+  const named=!t.is_self || ['verified','provisional_bootstrap'].includes(t.verification_status);
   // Match HomeUserRef's identity boundary. Never expose raw User.name or email.
   return {home_id:r.home_id,target_user_id:r.target_user_id,occupancy_id:r.occupancy_id,action:'remove',decision_token:r.decision_token,
-    home:{id:r.home.id,name:r.home.name},target:Object.fromEntries(['id','name','username','role_base','is_self','is_active',
+    home:{id:r.home.id,name:named ? r.home.name : null},target:Object.fromEntries(['id','name','username','role_base','is_self','is_active',
       'verification_status','start_at','end_at','access_start_at','access_end_at'].map(key=>[key,t[key]]))};
 }
 function project(r) {
