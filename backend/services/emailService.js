@@ -618,7 +618,7 @@ Don’t send me invitations: ${unsubscribeLink}
  * docs/product/plans-holidays/06-screens.md, "The emails"): You're in, one reminder, and a change or cancellation;
  * and, to a guest a move to the host's home makes wait (contract 6.8), the move.
  * Never an address: the guest's own link opens the page that shows it.
- * @param {'in'|'reminder'|'changed'|'moved_home'|'cancelled'} kind
+ * @param {'in'|'reminder'|'changed'|'moved_home'|'removed'|'cancelled'} kind
  * @param {Object} words - { hostFirst, title, icon, when, people, day, openCount, changed, newPlace, cancelNote }
  *   people: "2 adults and 1 kid"; day: 'Today' | 'Tomorrow'; changed: 'time' | 'place' | 'both'.
  */
@@ -726,6 +726,18 @@ function planGuestEmailContent(kind, words) {
       lines: [`${title} is now at ${words.hostFirst}’s home. ${words.hostFirst} lets each guest in. When ${words.hostFirst} says yes, the address comes to this email.`],
       facts: [title, words.when].filter(Boolean),
       button: 'Open your invitation',
+      after: [],
+      footer,
+    };
+  }
+  if (kind === 'removed') {
+    // Taken off the plan, or not let in: the words somebody with an account reads, and no link to the plan.
+    return {
+      subject: `${title}: this one didn’t work out`,
+      heading: 'This one didn’t work out',
+      lines: [`${words.hostFirst} couldn’t fit you this time.`],
+      facts: [title, words.when].filter(Boolean),
+      button: null,
       after: [],
       footer,
     };
