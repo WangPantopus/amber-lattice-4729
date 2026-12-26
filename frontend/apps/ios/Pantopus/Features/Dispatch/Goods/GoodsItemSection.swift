@@ -50,12 +50,6 @@ struct GoodsItemSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
-            if dispatch.isPrivateMatch {
-                VStack(alignment: .leading, spacing: 2) {
-                    PrivateLabel(words: "Private match")
-                    if dispatch.role != "requester" { DealNote(text: "From a verified neighbor") }
-                }
-            }
             if !room.isBeside, let specs = goods?.item?.itemSpecs {
                 GoodsItemPanel(dispatch: dispatch, specs: specs, room: room.width)
             }

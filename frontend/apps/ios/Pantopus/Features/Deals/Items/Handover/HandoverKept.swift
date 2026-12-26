@@ -25,7 +25,9 @@ struct HandoverKept: View {
     /// "$230 · Delivered Saturday": the server's title, with the amount as the largest thing.
     private var price: String {
         guard let title = offer.view?.title else { return model.price }
-        let rest = title.hasPrefix(model.price) ? String(title.dropFirst(model.price.count)).trimmingCharacters(in: .whitespaces) : ""
+        // "$230 delivered Saturday" for a buyer, "$230 · Collected Saturday" for a seller.
+        let rest = title.hasPrefix(model.price)
+            ? title.dropFirst(model.price.count).trimmingCharacters(in: CharacterSet(charactersIn: " \u{00B7}")) : ""
         return rest.isEmpty ? title : "\(model.price) · \(DealWords.capital(rest))"
     }
 

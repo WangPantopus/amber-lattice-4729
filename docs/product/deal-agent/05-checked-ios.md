@@ -318,3 +318,49 @@ thanks" has its space. Different on purpose, because the review or the contract 
 
 - On a big screen a form's button stands in the second column beside its first rows. Whoever has scrolled down to the quiet hours scrolls up to it, as in the other forms of the deal agent.
 - "Would you choose this again?" asks about one thing at a time; the next one comes when the page is read again.
+
+# Everything held against the design and the founder's review
+
+December 26, 2026. 150 pages were photographed as poster, helper, buyer, seller and housemate: on the iPhone, the main ones on the open Duo, the iPad
+and at the largest text. Two readers who had built none of it held them against [17-founder-review.md](./17-founder-review.md), drawings 11 to 64 and
+77 to 86, and the founder's design. Drawings 65 to 76 were compared before (phase 6). They found 75 points; each was checked in the code.
+
+## Repaired
+
+| Where | What was wrong |
+|---|---|
+| 39A, a private match | **With "Minimum after fees" it couldn't be put up at all:** the app read the server's sums in the wrong form. What is left under the price was missing for the same reason |
+| 85B, "Review task" from the chat | The day, the length and "Get bids" were lost on the way to the composer; "Continue" was gray without a word |
+| 80B, Compare bids | The picked bid stands first, "Also fits" or "Others" under it; the others are rows; "Everything you asked for" in place of the whole list; on a big screen the picked one is marked and its reason stands under it |
+| 1.4, badges | A bid's own page has its badge. On a listing "Pickup pending" is gone where the server's word stands, and its seller has a card with it after a yes |
+| 64, the iPad and the Duo | A reservation is two lines in the list and stands whole beside it |
+| 81B, 53B, a helper's task | "Pantopus reserved you for Maya until ..." is the first thing on the page; the hour that was promised; "Withdraw offer", red |
+| 83A, 58B, reserved and not paid | Photo, price, day, the one button, then quiet rows: a message, other ways to pay, the release |
+| 84B, 37C, 48A, 53A, a goal's page | What happened before the rules; "You agreed on one, so I'm not looking for others."; whose search it is before what is looked for; a helper reads what is promised |
+| 80A, 1.5, sums and lines | When in bold, then what is confirmed; a seller reads what they receive under every price in the lists |
+| 77, 78, the sheets | "What I do and bring" written out; "Typical here" once; "New discussions a day"; each level with its line; the thing's photo in the seller's sheet |
+| 86, 43, 40A, 29B, 47, 59, 36, 11, 55A | The look back in tiles; a private match named by its thing, with its label; "Sell something" filled; "View offers (3)" and "Edit"; "Choose one first."; "No reason needed until ..."; what a change does; the words over the ticks; whose receipt it is |
+
+## Left, and why
+
+| Drawing | What differs | Why |
+|---|---|---|
+| 56A, 57B | A page that is opened after a reservation ended doesn't say so | Nothing in the server's answer says it. The lead has it; the page only has to draw it |
+| 84A | No row "Offers I've accepted for you" | There is no list of them on the server. Each goal's page and "Done today" have them |
+| 84B | No large total and no "See the best one" on a goal's page | The best one itself stands there (80A); a poster has "Compare bids" |
+| 84A | "Coming up", not "Working for you" | The page of all standing tasks keeps its names |
+| 77B, 78A | "At the same price" and "Repeat this" stand outside "Adjust negotiation preferences" | Drawings 68 and 69 have them there; so on the website |
+| 80A | The rows under the best one keep "Review offer" as a quiet link | It has the hour that fits already; so on the website |
+| 55A | "Release reservation" asks once more | It ends something for another person |
+| 55B | While one is being paid only the others' own pages say why they wait | The same sentence under each of them said nothing new |
+| 57A | The bid itself stays further down the task's page | The parts that aren't drawn are today's |
+| 39C | "It's up" before the thing's own page | As after a public listing |
+| 26, 51 | Two columns on the open Duo where 51 draws one | The big-screen rules of the app |
+| 38A | "Who can see it" stands before the price, and is a row of the review | The choice decides which price rows there are |
+| 30A | "As long as it can be" in place of an hour | It says what the server does when nothing is chosen |
+
+## Not seen
+
+- A result with "$45 below asking" or a delivery, 63B, 44B and 45B, and a work search without a match: their code was read, no picture was taken.
+- The sheets of the handover (60, 61, 82) were read in the code this time; they were seen in phase 5.
+
