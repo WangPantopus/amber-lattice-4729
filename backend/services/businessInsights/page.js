@@ -239,8 +239,7 @@ function sellersCard(value, finance, place) {
     { kind: 'table', columns: finance ? ['Sold', 'Sales'] : ['Sold'], wide: true,
       rows: top.map((x) => ({ label: x.name, values: [{ text: count(x.sold), private: false },
         finance ? { text: x.kind === 'service' && x.cents === 0 ? '—' : money(x.cents), private: false } : null].filter(Boolean) })) },
-    s.regulars_buy?.name && s.regulars_buy.people >= LEAST ? note(`Regulars buy ${s.regulars_buy.name} most.`) : null,
-    note(`${finance ? 'Most sales first.' : 'Most sold first.'}${unpaid ? ' A dash means nothing was paid for it on Pantopus.' : ''}`),
+    note(`${finance ? 'Most sales first.' : 'Most sold first.'}${s.regulars_buy?.name && s.regulars_buy.people >= LEAST ? ` Regulars buy ${s.regulars_buy.name} most.` : ''}${unpaid ? ' A dash means nothing was paid for it on Pantopus.' : ''}`),
   ]);
 }
 
@@ -437,8 +436,8 @@ function pageOf({ value, period, capabilities: caps, held, finance }) {
     busyCard(value, at(2, 'trailing')),
     customersCard(value, at(2, 'leading')),
     presenceCard(value, caps, at(1, 'leading')),
-    servicesCard(value, caps, at(3, 'trailing')),
-    reviewsCard(value, at(3, 'trailing')),
+    servicesCard(value, caps, at(3, 'leading')),
+    reviewsCard(value, at(3, 'leading')),
     homes,
   ].filter(Boolean);
   return {
