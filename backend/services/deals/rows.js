@@ -152,7 +152,9 @@ async function rowsOf(user, { now, paused }) {
   if (!gigs && !items) return { on: false, coming: [], off: [] };
   // What repeats has one row, which speaks for what it started (services/deals/learn/repeatRows.js). Without that switch each stands by itself.
   const repeating = await learningOn(user) ? await require('./learn/repeatRows').rowsOf(user, { now, paused }) : null;
-  const all = (await store.mine(user.id)).filter((row) => !repeating || !row.config.repeat_id);
+  // One that runs while the one that started it is off stands by itself: its owner started it again by hand, and has to find it, and Pause all with it.
+  const speaks = new Set((repeating || []).filter((one) => one.state !== 'off').map((one) => one.deal_id));
+  const all = (await store.mine(user.id)).filter((row) => !repeating || !row.config.repeat_id || (!speaks.has(row.config.repeat_id) && row.enabled && !store.isOver(row)));
   const rows = gigs ? all.filter((row) => !board.isItemRole(row)) : [];
   const read = rows.length ? await readFor(rows, null, { telling: true }) : null;
   const shown = new Map([...rows.map((row) => view(row, read, { now, paused: Boolean(paused) })), ...(items ? await board.rowsOf(user, all, { now, paused: Boolean(paused) }) : [])].map((one) => [one.deal_id, one]));

@@ -231,8 +231,13 @@ async function settle(userId, row) {
  * nothing is asked again; the sources stay as the person set them.
  */
 async function forgetAll(userId) {
-  for (const one of await mine(userId)) await forget(userId, one.memory_id);
+  const touched = new Map();
+  for (const one of await mine(userId)) {
+    // One that several had a part in is said once: that it waits, if any of them made it wait.
+    for (const row of (await forget(userId, one.memory_id)).touched) if (!touched.has(row.deal_id) || row.state !== 'on') touched.set(row.deal_id, row);
+  }
   await store.dropAnswers(userId);
+  return { touched: [...touched.values()] };
 }
 
 /** Another answer to the same question: "Pickup" where it said "Delivery". Searches that break ties by it follow; what it filled in stays. */
@@ -241,11 +246,13 @@ async function edit(userId, memoryId, value) {
   const kind = PREFERENCES[one.key];
   const wanted = parse(idOf({ ...one, value }));
   if (kind.many || !wanted) throw new DealError(400, 'PREFERENCE_INVALID', 'Choose one of the answers on the screen.');
-  if (value === one.value) return { preference: one, touched: [] };
+  // Their own choice from now on, also of one that was put aside with its source.
+  if (value === one.value) { if (one.held) await keep(userId, memoryId); return { preference: one.held ? await own(userId, memoryId) : one, touched: [] }; }
   const next = { ...wanted, id: idOf(wanted), memory_id: one.memory_id };
   const touched = await takeOut(userId, one, next);
   const at = new Date().toISOString();
-  const { data, error } = await supabaseAdmin.from('AgentMemoryItem').update({ fact: factOf(wanted), structured: { ...one.row.structured, id: next.id, own: true, past: [...new Set([...one.past, one.id])].filter((id) => id !== next.id) }, updated_at: at, reviewed_at: at }).eq('id', one.memory_id).eq('user_id', userId).eq('updated_at', one.row.updated_at).select(FIELDS).maybeSingle();
+  const { held: _held, ...structured } = one.row.structured;
+  const { data, error } = await supabaseAdmin.from('AgentMemoryItem').update({ fact: factOf(wanted), structured: { ...structured, id: next.id, own: true, past: [...new Set([...one.past, one.id])].filter((id) => id !== next.id) }, updated_at: at, reviewed_at: at }).eq('id', one.memory_id).eq('user_id', userId).eq('updated_at', one.row.updated_at).select(FIELDS).maybeSingle();
   if (error) throw new Error(`Preference edit failed: ${error.message}`);
   if (!data) throw new DealError(409, 'PREFERENCE_CHANGED', 'This changed on another device. Look at it again.');
   return { preference: shape(data), touched };
