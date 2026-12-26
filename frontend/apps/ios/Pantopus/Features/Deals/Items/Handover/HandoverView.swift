@@ -257,6 +257,10 @@ private struct HandoverIsOver: View {
                 identifier: "handover.none"
             )
             if let pay = kept?.pay { HandoverHold(model: model, pay: pay) }
+            // What Pantopus did by itself can be read afterwards, too.
+            if !model.isSeller, let offer = model.offer, offer.receipt != nil {
+                PlaceGroupSurface(horizontalPadding: Spacing.s4) { HoldReceiptRow(offer: offer) }
+            }
             if !model.isSeller, let release = kept?.cancel {
                 DealQuietButton(
                     act: DealAct(title: release.label, isDestructive: true, identifier: "handover.release") { model.asksToRelease() },

@@ -134,10 +134,10 @@ struct HoldReceiptSheet: View {
         ["Allowed \(allowed.given)", allowed.verified, allowed.card].compactMap(\.self).joined(separator: " · ")
     }
 
-    /// Money that is only held never reads as paid.
+    /// Money that is only held, or was let go, never reads as paid.
     private func rows(_ receipt: HoldReceipt) -> [DealRowDTO] {
         let isHeld = offer.badge?.key == "held"
-        let price = isHeld ? "Held, not charged" : offer.badge?.key == "paid" ? "Paid" : "Payment total"
+        let price = isHeld ? "Held, not charged" : offer.badge?.key == "paid" ? "Paid" : "Agreed total"
         var rows = [DealRowDTO(label: price, value: receipt.price)]
         if let parts = receipt.parts { rows.append(DealRowDTO(label: "Item + delivery", value: parts)) }
         rows.append(DealRowDTO(label: receipt.month.line, value: receipt.month.text))
