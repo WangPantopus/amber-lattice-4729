@@ -859,13 +859,11 @@ async function reviewOffer({ offerId, buyerId, factsVersion, keep }) {
   if (done.asked) await askSeller(done);
   if (done.left) {
     await giveBack(done.offer);
-    await tellAbout(done.offer, done.offer.seller_id, { type: 'listing_offer_declined', icon: '↩️', title: `${await getUserName(buyerId)} took back their offer`, body: `${done.title} changed after you accepted it.${done.back ? ' It’s on sale again.' : ''}` });
+    await tellAbout(done.offer, done.offer.seller_id, { type: 'listing_offer_declined', icon: '↩️', title: `${await getUserName(buyerId)} withdrew their offer`, body: `${done.title} changed after you accepted it.${done.back ? ' It’s on sale again.' : ''}` });
   }
   return { offer: done.offer };
 }
 
-// Why somebody cancels, from a list; the other one reads which (handover.js has the words).
-const REASONS = { buyer: ['changed_mind', 'found_another', 'cant_make_time'], seller: ['sold_elsewhere', 'cant_make_time', 'broken_or_changed'] };
 /**
  * Either side cancels an item that is held for its buyer, for free (end_item_offer): it is on sale again, a hold on the card goes, and the other one
  * hears it. With a card held, a reason is needed after thirty minutes. From the handover time on a buyer's cancel asks the seller first whether they still
@@ -879,7 +877,8 @@ async function cancelFor(offer, { userId, reason }) {
   const offerId = offer.id;
   const side = offer.buyer_id === userId ? 'buyer' : offer.seller_id === userId ? 'seller' : null;
   if (!side) throw refusal(404, 'OFFER_NOT_FOUND', 'Offer not found');
-  if (reason && !REASONS[side].includes(reason)) throw refusal(400, 'REASON_UNKNOWN', 'Choose one of the reasons.');
+  // From a list: the ones the other side reads, and the private ones, which nobody but Pantopus does (handover.js).
+  if (reason && !require('./handover').REASON_KEYS[side].includes(reason)) throw refusal(400, 'REASON_UNKNOWN', 'Choose one of the reasons.');
   const done = await end(offerId, 'let_go', { by: side, actor: userId, why: reason });
   if (done.error === 'REASON') throw refusal(409, 'REASON_NEEDED', 'Say why you’re canceling.');
   if (done.error === 'CHARGED') throw refusal(409, 'ALREADY_CHARGED', side === 'buyer' ? 'Your card was charged for this, or is being charged right now. Message the seller about giving it back.' : 'It was paid already, or is being paid right now.');
@@ -903,17 +902,22 @@ async function askSeller({ offer, title: item, again = false }) {
   const title = item || 'your item';
   const { by, why, at } = offer.handover.cancel;
   const reason = by === 'buyer' ? require('./handover').reasonLine(why) : null;
-  await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '❓', key: `listing-still-have:${offer.id}:${at}`, title: `Do you still have ${title}?`, body: `${by === 'buyer' ? `${await getUserName(offer.buyer_id)} canceled.${reason ? ` “${reason}”` : ''}` : 'This was canceled.'} Tell us, so that we can release the hold on their card. Don’t hand it over.` });
+  await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '❓', key: `listing-still-have:${offer.id}:${at}`, title: `Do you still have ${title}?`, body: `${reason ? `${await getUserName(offer.buyer_id)} canceled. “${reason}”` : 'This was canceled.'} Tell us, so that we can release the hold on their card. Don’t hand it over.` });
 }
 
-/** The other side of a cancellation hears it, with the reason that was given and never that it was late. */
+/** "This was canceled.", for one of the two: after a block, without a reason and after a private one alike, to the letter, so that none can be told from another. */
+async function tellOver({ offer, title: item, back = false, held = false }, side, { heading = null, why = null } = {}) {
+  const title = item || 'your item';
+  const card = `Your card isn’t charged.${held ? ' We’ve released the hold on it. Your bank may take a few days to show it.' : ''}`;
+  await tellAbout(offer, side === 'seller' ? offer.seller_id : offer.buyer_id, { type: 'listing_offer_declined', icon: '↩️', key: `listing-canceled:${offer.id}:${side}`, title: heading || `Canceled: ${title}`,
+    body: `${why ? `“${why}” ` : 'This was canceled. '}${side === 'seller' ? `Don’t hand it over.${back ? ' It’s back on sale.' : ''}` : card}` });
+}
+/** The other side of a cancellation hears it, with the reason that was given for them and never that it was late. */
 async function tellCanceled(done, { by }) {
   const { offer, title: item } = done;
-  const title = item || 'your item';
-  const why = require('./handover').reasonLine(done.offer.ending_note?.why);
-  if (by === 'buyer') {
-    await tellAbout(offer, offer.seller_id, { type: 'listing_offer_declined', icon: '↩️', key: `listing-canceled:${offer.id}`, title: `${await getUserName(offer.buyer_id)} let it go: ${title}`, body: `${why ? `“${why}” ` : ''}${done.back ? 'It’s back on sale. ' : ''}Nothing was charged. Don’t hand it over.` });
-  } else await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_declined', icon: '↩️', key: `listing-canceled:${offer.id}`, title: `${await getUserName(offer.seller_id)} canceled: ${title}`, body: `${why ? `“${why}” ` : ''}Your card isn’t charged.${done.held ? ' We’ve released the hold on it. Your bank may take a few days to show it.' : ''}` });
+  const why = require('./handover').reasonLine(offer.ending_note?.why);
+  const heading = why && `${await getUserName(by === 'buyer' ? offer.buyer_id : offer.seller_id)} canceled: ${item || 'your item'}`;
+  await tellOver(done, by === 'buyer' ? 'seller' : 'buyer', { heading, why });
 }
 
 /** The seller still has it: what the buyer asked for is done now, and they hear it. A block's other side reads only that it was canceled. */
@@ -958,9 +962,8 @@ async function letGoForBlock(offer) {
   if (done.problem) { await tellProblem(done.offer, done.title, done); return; }
   if (done.asked) { await askSeller(done); return; }
   await giveBack(done.offer);
-  const title = done.title || 'your item';
-  await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_declined', icon: '↩️', key: `listing-canceled:${offer.id}:buyer`, title: `Canceled: ${title}`, body: 'This was canceled. Your card isn’t charged.' });
-  await tellAbout(offer, offer.seller_id, { type: 'listing_offer_declined', icon: '↩️', key: `listing-canceled:${offer.id}:seller`, title: `Canceled: ${title}`, body: `This was canceled. Don’t hand it over.${done.back ? ' It’s back on sale.' : ''}` });
+  await tellOver(done, 'buyer');
+  await tellOver(done, 'seller');
 }
 
 /** Somebody at Pantopus gives a held card back (admin refund of a payment that wasn't charged): the row first. Throws when something else came first. */
@@ -1845,7 +1848,7 @@ module.exports = {
   withdrawOffer,
   completeTransaction,
   // For the handover (handover.js), which stands on the same row.
-  fetchOffer, checkoutPayments, chargeable, sellTo, isUnread, end, termsKey, tellToConfirm, tellAbout, tellProblem, tellCanceled, askSeller, tellLetGo, giveBack,
+  fetchOffer, checkoutPayments, chargeable, sellTo, isUnread, end, termsKey, tellToConfirm, tellAbout, tellProblem, tellCanceled, tellOver, askSeller, tellLetGo, giveBack,
   sellToPayingBuyer,
   settleListingSale,
   soldByBuyer,

@@ -79,14 +79,40 @@ enum DealAgentFlags {
     private static let mirror = OSAllocatedUnfairLock(initialState: false)
 }
 
+/// What a seller confirms about an item, when it changes hands, offers with a day and an hour, and a seller's offers in one list
+/// (`docs/product/deal-agent/07-items-contract.md`, section 2). Like every Marketplace screen it also needs the launch key
+/// `marketplace`; `gig_scope` isn't needed.
+enum DealItemsFlags {
+    @MainActor static let shared = TodaySwitch(name: "deal_items", key: "dealItems", mirror: mirror) { LaunchFeatures.marketplace }
+
+    private static let mirror = OSAllocatedUnfairLock(initialState: false)
+}
+
+/// "Find it for me" and "Sell with Pantopus": the deal agent's own switch, with the needs an item has.
+enum ItemDealsFlags {
+    @MainActor static let shared = TodaySwitch(name: "deal_agent", key: "itemDeals", mirror: mirror) {
+        DealItemsFlags.shared.isOn && TakenCareOfFlags.shared.isOn
+    }
+
+    /// The same answer for code off the main actor (what the assistant is told this app has).
+    static var isOnAnywhere: Bool {
+        mirror.withLock { $0 } && TakenCareOfFlags.isOnAnywhere
+    }
+
+    private static let mirror = OSAllocatedUnfairLock(initialState: false)
+}
+
 @Observable
 @MainActor
 final class TodaySwitch {
     /// Every one there is.
     static let all = [
         FindingThingsFlags.shared, YourWeekFlags.shared, TableRequestsFlags.shared, HomeAwayFlags.shared,
-        GigScopeFlags.shared, DealAgentFlags.shared
+        GigScopeFlags.shared, DealAgentFlags.shared, DealItemsFlags.shared, ItemDealsFlags.shared
     ]
+
+    /// The deal agent needs these two, so they are read before it.
+    private static let first = [GigScopeFlags.shared, DealItemsFlags.shared]
 
     /// The server switch's name (`FeatureFlag.name`).
     let name: String
@@ -125,9 +151,12 @@ final class TodaySwitch {
     /// The first switch turned on or off, the app came back, or another account signed in. One whose own needs are off
     /// isn't even read.
     static func followAll(account: String?) async {
-        // What a job includes comes first: the deal agent needs it.
-        await GigScopeFlags.shared.follow(account: account)
-        let reads = all.filter { $0 !== GigScopeFlags.shared }.map { part in Task { await part.follow(account: account) } }
+        await follow(first, account: account)
+        await follow(all.filter { part in !first.contains { $0 === part } }, account: account)
+    }
+
+    private static func follow(_ parts: [TodaySwitch], account: String?) async {
+        let reads = parts.map { part in Task { await part.follow(account: account) } }
         for read in reads {
             await read.value
         }

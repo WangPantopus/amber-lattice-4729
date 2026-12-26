@@ -1,7 +1,7 @@
 // "Find it for me" while it is written (docs/product/deal-agent/07-items-contract.md, section 7), and what goes out. Whatever isn't touched
 // is left to the server, which says it back: the kind the words mean, and until when to look.
 
-import type { dealItems } from '@pantopus/api';
+import type { dealItems, deals } from '@pantopus/api';
 import { centsOf } from '../parts';
 import { fromField, toField } from '../times';
 import { emptySize, factValue, type SizeText } from './draft';
@@ -31,6 +31,9 @@ export interface FindDraft {
   sameDay: string;
   canLoad: boolean;
   perDay: string;
+  /** At the same total, what goes first. undefined: not touched, and a remembered preference may stand in. */
+  prefer: 'delivery' | 'pickup' | null | undefined;
+  learned: deals.Learned[];
 }
 export const WAY_LABELS = { delivery: 'Delivery', pickup: 'Pickup', either: 'Either' } as const;
 export const CONDITION_CHOICES = [{ value: '', label: 'Any' }, { value: 'new', label: 'New' }, { value: 'like_new', label: 'Like new or better' }, { value: 'good', label: 'Good or better' }, { value: 'fair', label: 'Fair or better' }];
@@ -43,6 +46,7 @@ export function findDraft(terms: dealItems.BuyerTerms, saved: boolean, zone: str
     searchId: terms.saved_search_id ?? null, watchId: terms.watch_id ?? null, query: terms.query ?? '', category: terms.category ?? null, kind: saved ? terms.kind ?? null : null, must: Object.fromEntries((terms.must ?? []).map((one) => [one.key, mustText(one)])), condition: terms.condition ?? '',
     way: terms.handoff ?? 'either', by: toField(terms.by, zone), radius: String(terms.radius_miles ?? 10), limit: dollars(terms.limit_cents), until: saved ? toField(terms.until, zone) : '', priority: terms.priority ?? 'best_value', ask: terms.ask ?? true,
     level: terms.level ?? 'assist', aim: dollars(terms.target_cents), last: dollars(terms.last_cents), sameDay: dollars(terms.same_day_cents), canLoad: terms.can_load ?? false, perDay: String(terms.per_day ?? 3),
+    prefer: saved ? terms.prefer : undefined, learned: saved ? terms.learned ?? [] : [],
   };
 }
 
@@ -77,6 +81,7 @@ export function findTerms(draft: FindDraft, must: dealItems.Must[], zone: string
   return {
     level: draft.level, saved_search_id: draft.searchId, ...(draft.watchId ? { watch_id: draft.watchId } : {}), query: draft.query.trim() || null, category: draft.category, kind: draft.kind, must, condition: draft.condition || null, handoff: draft.way, by: fromField(draft.by, zone)?.toISOString() ?? null,
     radius_miles: Number(draft.radius) || null, limit_cents: money(draft.limit), priority: draft.priority, until: fromField(draft.until, zone)?.toISOString() ?? null, ask: draft.ask,
+    ...(draft.prefer === undefined ? {} : { prefer: draft.way === 'either' ? draft.prefer : null, learned: draft.learned }),
     ...(draft.level === 'negotiate' ? { target_cents: money(draft.aim), last_cents: money(draft.last), same_day_cents: money(draft.sameDay), can_load: draft.canLoad, per_day: Number(draft.perDay) || 3 } : {}),
   };
 }

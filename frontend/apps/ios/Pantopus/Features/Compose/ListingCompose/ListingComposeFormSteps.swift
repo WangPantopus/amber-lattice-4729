@@ -120,6 +120,7 @@ struct ListingComposeConditionDescriptionStep: View {
                 .accessibilityIdentifier("listingCompose_description")
             DescriptionCountLabel(length: viewModel.trimmedDescription.count)
         }
+        if viewModel.asksItem { ListingFactFields(model: viewModel.item) }
     }
 
     private var bodyBinding: Binding<String> {
@@ -193,6 +194,10 @@ struct ListingComposePriceStep: View {
                 )
             }
         }
+        if viewModel.asksItem { ListingHandoffFields(model: viewModel.item) } else { fulfillment }
+    }
+
+    @ViewBuilder private var fulfillment: some View {
         Text("Fulfillment")
             .pantopusTextStyle(.caption)
             .foregroundStyle(Theme.Color.appTextSecondary)

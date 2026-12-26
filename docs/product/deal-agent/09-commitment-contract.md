@@ -6,6 +6,14 @@
 
 ## Changes
 
+- **December 25, 2026, once somebody is booked:** `GET /api/gigs/{id}/compare` has `booked: { bid_id, badge, title: "You booked Jamie", line: "Sat, Jan 2 · 9–10 AM, $80", link, button: "See the booking" }`, or `null`. Draw it where the recommendation stood. `empty` is `null` then, and for a closed task it says that it is closed.
+- **December 25, 2026, private reasons for canceling** ([the founder's review](./17-founder-review.md), 2.4). Beside `cancel.reasons` stands `cancel.private_reasons`, `null` when no reason is asked:
+  `{ line: "Only Pantopus sees this.", choices: [{ key, label, safety }] }`. Show `line` above these choices, before anything is chosen. A choice goes into the same `reason` of `POST …/let-go`.
+  - `safety` is `null`, or for "Safety concern" `{ line: "In danger? Call 911.", block: "Block Maya", report: "Report Maya" }`: the two pages for blocking and reporting that exist already.
+  - Without a reason, with a private one and after a block, the other side reads the same to the letter, on the page, in the notice and in the offer's fields: "This was canceled." Never write "Maya canceled" yourself.
+  - An emergency or a safety concern never counts as late. Who looks at a problem at Pantopus reads the private reason; no answer, notice or log has it.
+  - **Tasks:** `GET /api/gigs/{id}/stop-preview` has `reasons` and `private_reasons` in the same form. There "I’d rather not say" has `key: null`: send no reason, because an installed app refuses one it doesn't know. `cancellation_reason` is only for the two people of the task, and `null` when it was private. **The late fee of a task stays what its policy says, whatever the reason.**
+  - **Private matches** ask for no reason at all.
 - **December 25, 2026, an accepted offer without money** ([the founder's review](./17-founder-review.md), 1.5, drawing 83A). It keeps the item for a week or until a day after the agreed time, whichever is first (`until`). For the buyer `reservation.pay` is the one step that is missing, or `null` when a card is held or there is nothing to pay: `{ title: "Reserved · Payment needed", line: "Hold it on your card before tomorrow at 1 PM.", button: "Hold $230 on my card", note, other: { label: "Other ways to pay", line } }`. `other` is a quiet row that opens its line. `cancel.label` is "Release reservation" while nothing is held.
   - The seller reads "Not paid yet. Don’t set off before this page says Card held.", and "Don’t get it ready before …" when the buyer comes to them.
   - With a card held, `now` has `you_receive_cents` for the seller, and `line` says "You receive $216 when they confirm that they have it."
@@ -64,12 +72,12 @@ The sheet of "Find work for me" (contract 02, section 9, and with "Negotiate for
 
 - The deal's page has `yeses[]`, newest first: `{ gig_id, bid_id, title, line: "$60 · Saturday, January 2, 9–10 AM", state, state_line, link }`. `state` is `waiting` ("They pick by Sat at 11 AM. Nothing is booked yet."), `asked` ("They asked for a change. Answer them yourself.") or `booked`. It stands above the matches, under **"I said yes to"**, also while the search is paused or over. A row opens the task, where today's "Withdraw" takes the yes back, free, until the poster picks.
 - Its `line`: "I said yes to one job. The poster picks." Its `promise`: "I say yes only inside what you allowed. The poster picks and pays."
-- A notice for each: "I said yes to a $60 job" · "Rake leaves, Saturday, January 2, 9–10 AM. Maya still picks and pays. You can take it back until then."; for a settled bid "I sent your $75 bid". A receipt on Taken care of: "Said yes for you: Rake leaves".
+- A notice for each: "I said yes to a $60 job" · "Rake leaves, Saturday, January 2, 9–10 AM. Maya still picks and pays. You can withdraw it until then."; for a settled bid "I sent your $75 bid". A receipt on Taken care of: "Said yes for you: Rake leaves".
 - **Rewritten by the helper** (price, time, answers or message), the bid is theirs: `by_pantopus` and `by_line` are gone, nothing takes it back for them, and it still counts among the jobs they allowed.
 - **It can be picked until two hours before the job at the latest,** also when an ordinary answer would wait longer.
 - **When the poster changes the task** into one that wouldn't get the yes today (its list, day, length, place, price for the time, or something new in its words), the yes is taken back and the helper hears it: "They changed the task after I said yes. Look at it, and answer it yourself if you want it." The task is among their matches again.
-- When its hours are taken by another booking, a yes that still waits is taken back, also in the moment its poster reserves or picks it (`409 BID_CHANGED`: "They can’t make that time any more. Choose someone else."), and both hear it: "I took back my yes: Rake leaves" · "That time is taken now, so I can’t keep it." (`deal_took_back`). A yes on a task that went to somebody else is no longer in `yeses`.
-- When a booked one is called off by either side, or the switch goes off, it stops: "I won’t say yes by myself", with why. `terms.auto` is `null` again.
+- When its hours are taken by another booking, a yes that still waits is taken back, also in the moment its poster reserves or picks it (`409 BID_CHANGED`: "They can’t make that time any more. Choose someone else."), and both hear it: "I withdrew the offer: Rake leaves" · "That time is taken now, so I can’t keep it." (`deal_took_back`). A yes on a task that went to somebody else is no longer in `yeses`.
+- When a booked one is called off by either side, or the switch goes off, it stops: "Automatic acceptance is off", with why. `terms.auto` is `null` again.
 
 **What the poster sees.** The same offer as from anyone, and who wrote it: `by_pantopus: true` on the bid in `GET /api/gigs/{id}/bids` and Compare bids, there also `by_line: "Pantopus, for Alex"`. Draw it under the name. Everything else about picking and paying is today's.
 
@@ -83,7 +91,7 @@ The sheet of "Find work for me" (contract 02, section 9, and with "Negotiate for
 
 - When "Compare until" has come, or sooner when the best bid would run out, it reserves the bid it would recommend for two hours. Only one that confirms everything the task asks for, inside the total.
 - Between 8 AM and 7 PM by the poster's clock. An end outside these hours means 8 AM, if the bid still has two hours then; else it asks.
-- One at a time, never the same bid twice, and after two that ran out unpaid it stops and asks.
+- One at a time, never the same bid twice. After two that ran out unpaid, or when the poster released one, it stops and asks.
 - **It never pays, holds or books.** The poster's own tap does.
 - It stops and says why when the task changed, the switch went off, or no bid fits. `terms.auto` is `null` again.
 

@@ -113,24 +113,24 @@ const isLive = (thread, now) => ['open', 'agreed'].includes(thread.state) && Dat
 /** { label, line } for the top of the page. */
 function standing(gig, thread, steps, { role, name, now, bid, on = true }) {
   const until = (iso) => words.shortWhen(words.at(iso, now.zoneName), now);
-  if (thread.state === 'committed' && !stillBooked(gig, thread, steps)) return { label: 'ENDED', line: 'That booking has ended.' };
-  if (thread.state === 'committed') return { label: 'BOOKED', line: role === 'poster' ? `You booked ${name} on these terms.` : `${name} booked you on these terms.` };
+  if (thread.state === 'committed' && !stillBooked(gig, thread, steps)) return { line: 'That booking has ended.' };
+  if (thread.state === 'committed') return { line: role === 'poster' ? `You booked ${name} on these terms.` : `${name} booked you on these terms.` };
   if (!isLive(thread, now)) {
     const last = steps[steps.length - 1];
-    if (thread.state === 'passed') return { label: 'ENDED', line: last.side === role ? 'You passed.' : `${name} passed.` };
-    return { label: 'ENDED', line: (ENDED[thread.state === 'closed' ? thread.ended_reason : 'expired'] || (() => 'This discussion has ended.'))({ role, name, settled: Boolean(thread.agreed_revision), changed: gig.status === 'open' }) };
+    if (thread.state === 'passed') return { line: last.side === role ? 'You passed.' : `${name} passed.` };
+    return { line: (ENDED[thread.state === 'closed' ? thread.ended_reason : 'expired'] || (() => 'This discussion has ended.'))({ role, name, settled: Boolean(thread.agreed_revision), changed: gig.status === 'open' }) };
   }
   if (thread.state === 'agreed') {
     const price = words.dollars(steps.find((step) => step.revision === thread.agreed_revision).terms.total_cents);
-    if (bid) return { label: 'TERMS SETTLED', line: role === 'poster' ? `${name} sent the ${price} bid. You pick and pay.` : `You sent the ${price} bid. ${name} picks and pays next.` };
-    return { label: 'TERMS SETTLED', line: role === 'poster' ? `You both like these terms. ${name} sends the bid next, by ${until(thread.expires_at)}.` : `You both like these terms. Send your bid by ${until(thread.expires_at)}.` };
+    if (bid) return { line: role === 'poster' ? `${name} sent the ${price} bid. You pick and pay.` : `You sent the ${price} bid. ${name} picks and pays next.` };
+    return { line: role === 'poster' ? `You both like these terms. ${name} sends the bid next, by ${until(thread.expires_at)}.` : `You both like these terms. Send your bid by ${until(thread.expires_at)}.` };
   }
   const last = steps[steps.length - 1];
-  if (lastOffer(steps).facts_version !== (gig.scope_version ?? 1)) return { label: 'FOR DISCUSSION', line: 'The task changed after this offer. It needs a new one.' };
+  if (lastOffer(steps).facts_version !== (gig.scope_version ?? 1)) return { line: 'The task changed after this offer. It needs a new one.' };
   const over = Date.parse(last.expires_at) <= now.toMillis();
-  if (last.side === role) return { label: 'FOR DISCUSSION', line: over ? `${name} hasn’t answered, and the time you gave is up.` : `Waiting for ${name}. Open until ${until(last.expires_at)}.` };
-  if (over) return { label: 'FOR DISCUSSION', line: on && turnsLeft(steps, role) > 0 ? 'This offer’s time is up. You can still send one of your own.' : 'This offer’s time is up.' };
-  return { label: 'FOR DISCUSSION', line: `${on ? 'Your answer. ' : ''}Open until ${until(last.expires_at)}.` };
+  if (last.side === role) return { line: over ? `${name} hasn’t answered, and the time you gave is up.` : `Waiting for ${name}. Open until ${until(last.expires_at)}.` };
+  if (over) return { line: on && turnsLeft(steps, role) > 0 ? 'This offer’s time is up. You can still send one of your own.' : 'This offer’s time is up.' };
+  return { line: `${on ? 'Your answer. ' : ''}Open until ${until(last.expires_at)}.` };
 }
 
 /** What this person can do now, in order; the first one filled. Each is asked again by the server when it is tapped. */
@@ -260,9 +260,10 @@ async function page({ gig, thread, steps, role, userId, agent, why = [], on = tr
   const yours = turn === 'you';
   const { first: _first, ...card } = them;
   const sends = live && role === 'helper' && agreed && !bid;
+  const badge = badgeOf(gig, thread, steps, { role, bid, on, live, at });
   return {
-    id: thread.id, gig_id: gig.id, badge: badgeOf(gig, thread, steps, { role, bid, on, live, at }), title: gig.title, you: role, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision,
-    status: standing(gig, thread, steps, { role, name, now, bid, on }), waiting_on: turn,
+    id: thread.id, gig_id: gig.id, badge, title: gig.title, you: role, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision,
+    status: { label: badge.label, line: standing(gig, thread, steps, { role, name, now, bid, on }).line }, waiting_on: turn,
     answer_by: live ? new Date(thread.state === 'agreed' ? thread.expires_at : steps[steps.length - 1].expires_at).toISOString() : null,
     steps: stepViews(gig, thread, steps, { role, name, now }), on_table: table.revision,
     turns: { yours_left: left, line: thread.state !== 'open' || !live ? null : !on ? OFF : left === 0 ? 'You’ve made both your offers. You can still say yes or pass.' : left === 1 ? 'You can make one more offer.' : 'Each side can make two offers.' },
@@ -273,7 +274,7 @@ async function page({ gig, thread, steps, role, userId, agent, why = [], on = tr
     form: live && on && thread.state === 'open' && left > 0 ? formFor(gig, table.terms, role) : null,
     send: sends ? { bid_id: waiting?.id || null, method: waiting ? 'PUT' : 'POST', path: `/api/gigs/${gig.id}/bids${waiting ? `/${waiting.id}` : ''}`,
       body: { ...packet.asBid(agreed.terms), scope: { version: agreed.facts_version, answers: packet.asBid(agreed.terms).scope.answers.map(({ key, answer }) => ({ key, answer })), extras: packet.asBid(agreed.terms).scope.extras }, talk: { id: thread.id, revision: thread.agreed_revision } } } : null,
-    agent: agent ? { deal_id: agent.rule.id, on: agent.on && live && thread.state === 'open', line: !live ? null : thread.state === 'agreed' ? 'The rest is yours. Pantopus never sends a bid or books.' : agent.on ? 'Pantopus is handling this one inside your instructions.' : manualAt(thread, role) ? 'You’re doing this one by hand.' : 'Pantopus isn’t acting here now.', why } : null,
+    agent: agent ? { deal_id: agent.rule.id, on: agent.on && live && thread.state === 'open', line: !live ? null : thread.state === 'agreed' ? (agent.on && role === 'helper' && agent.rule.config.auto ? 'Pantopus sends this bid for you if it still fits what you allowed. You can send it yourself before that.' : 'The rest is yours. Pantopus won’t send a bid or book here.') : agent.on ? 'Pantopus is handling this one inside your instructions.' : manualAt(thread, role) ? 'You’re doing this one by hand.' : 'Pantopus isn’t acting here now.', why } : null,
     controls: controls(gig, thread, steps, { role, name, now, bid, waiting, agent, on }), link: link(thread), time_zone: zone,
   };
 }

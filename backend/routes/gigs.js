@@ -388,6 +388,8 @@ function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
     if (forBusiness(safe.created_by)) safe.created_by = safe.user_id;
     if (forBusiness(safe.cancelled_by)) safe.cancelled_by = safe.user_id;
   }
+  // An emergency or a safety concern is told to nobody but Pantopus.
+  if (safe.cancellation_reason) safe.cancellation_reason = gigStop.shownReason(safe.cancellation_reason);
   // Share credentials belong only to the explicit share command. Exact helper
   // coordinates belong to the existing consent-gated active-status reader.
   for (const key of ['status_share_token', 'status_share_expires_at', 'helper_last_location']) delete safe[key];
@@ -434,10 +436,10 @@ function sendDealError(res, err) {
 }
 
 // Exact access and hand-off details, the worker's live acknowledgement, delivery proof and who
-// cancelled stay with the poster (and their managers) and the assigned worker.
+// cancelled, and why, stay with the poster (and their managers) and the assigned worker.
 const PRIVATE_TASK_FIELDS = ['access_notes', 'pickup_address', 'dropoff_address', 'pickup_notes', 'dropoff_notes',
   'remote_details', 'worker_ack_status', 'worker_ack_note', 'worker_ack_eta_minutes', 'worker_ack_updated_at',
-  'last_worker_reminder_at', 'delivery_proof_qr', 'delivery_proof_photos', 'cancelled_by'];
+  'last_worker_reminder_at', 'delivery_proof_qr', 'delivery_proof_photos', 'cancelled_by', 'cancellation_reason'];
 // Once a worker is assigned, everyone else learns that someone was and which steps happened:
 // not who, not the arrangement's details, and the day rather than the time.
 const ASSIGNED_TASK_FIELDS = ['care_details', 'special_instructions', 'logistics_details', 'event_details'];
@@ -4649,7 +4651,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
         userId: uid,
         type: 'bid_on_standby',
         title: `Someone else was picked for "${gigTitle}"`,
-        body: 'Your offer still stands until it lapses, in case plans change. You can take it back any time.',
+        body: 'Your offer still stands until it lapses, in case plans change. You can withdraw it any time.',
         icon: '⏳',
         link: `/gigs/${gigId}`,
         metadata: { gig_id: gigId },
@@ -6751,7 +6753,8 @@ router.get('/:gigId/timeline', optionalAuth, async (req, res) => {
       gig_id: gigId,
       status,
       is_cancelled: isCancelled,
-      cancellation_reason: gig.cancellation_reason || null,
+      // Why is for the two people of the task alone, and a private reason for nobody.
+      cancellation_reason: isParticipant ? gigStop.shownReason(gig.cancellation_reason) : null,
       steps,
     });
   } catch (err) {

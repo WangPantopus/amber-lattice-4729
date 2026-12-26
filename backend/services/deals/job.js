@@ -10,6 +10,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const pauses = require('../ai/pauses');
 const standing = require('../ai/rules');
+const progress = require('./progress');
 const store = require('./store');
 const terms = require('./terms');
 const words = require('./words');
@@ -79,10 +80,10 @@ async function begin(row, now) {
 }
 
 async function runHelper(row, now) {
-  const { fits, schedule = null } = await work.matchesFor(row, { now });
+  const { fits, schedule = null, compared = [] } = await work.matchesFor(row, { now });
   // A weekend plan where something fell through: what fits now stands in Needs you again. No notice of its own.
   const again = Boolean(schedule) && weekend.fellThrough(schedule, row.config.booked_ids);
-  const known = schedule ? { booked_ids: weekend.bookedIds(schedule) } : {};
+  const known = { ...(schedule ? { booked_ids: weekend.bookedIds(schedule) } : {}), ...(await progress.noted(row, { ids: compared }, now)) };
   const before = await told(row);
   const fresh = fits.filter((item) => !before.ids.has(item.gig.id));
   const nextMs = Math.min(now + LOOK_MS, Date.parse(row.ends_at));
