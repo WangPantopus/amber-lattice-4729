@@ -172,7 +172,7 @@ struct RepeatFields: View {
         VStack(alignment: .leading, spacing: 0) {
             DealRow(
                 label: label,
-                value: date.wrappedValue.map { DealTimes.day($0, zone: zone) } ?? empty,
+                value: (date.wrappedValue ?? (row == .until ? usualEnd : nil)).map { DealTimes.day($0, zone: zone) } ?? empty,
                 problem: problem,
                 opens: true,
                 isOpen: open == row,
@@ -199,7 +199,7 @@ struct RepeatFields: View {
     }
 
     private func picker(_ label: String, _ date: Binding<Date?>, first: Date, identifier: String) -> some View {
-        let shown = date.wrappedValue ?? (label == "Starts" ? Date() : Date().addingTimeInterval(12 * 7 * 24 * 3600))
+        let shown = date.wrappedValue ?? (label == "Starts" ? Date() : usualEnd ?? Date())
         return DatePicker(
             label,
             selection: Binding(get: { shown }, set: { date.wrappedValue = $0 }),
@@ -213,6 +213,13 @@ struct RepeatFields: View {
         .tint(Theme.Color.primary600)
         .padding(.bottom, Spacing.s3)
         .accessibilityIdentifier("\(identifier).date")
+    }
+
+    /// Until a day is picked: twelve weeks from its first one, as the server counts them.
+    private var usualEnd: Date? {
+        let calendar = DealTimes.calendar(zone)
+        let first = calendar.startOfDay(for: max(draft.starts ?? Date(), Date()))
+        return calendar.date(byAdding: .weekOfYear, value: 12, to: first).flatMap { calendar.date(byAdding: .minute, value: -1, to: $0) }
     }
 
     private func toggle(_ row: Row) {
