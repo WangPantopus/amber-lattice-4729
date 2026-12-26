@@ -136,7 +136,7 @@ struct HoldReceiptSheet: View {
 
     /// Money that is only held, or was let go, never reads as paid.
     private func rows(_ receipt: HoldReceipt) -> [DealRowDTO] {
-        let isHeld = offer.badge?.key == "held"
+        let isHeld = offer.isCardHeld
         let price = isHeld ? "Held, not charged" : offer.badge?.key == "paid" ? "Paid" : "Agreed total"
         var rows = [DealRowDTO(label: price, value: receipt.price)]
         if let parts = receipt.parts { rows.append(DealRowDTO(label: "Item + delivery", value: parts)) }

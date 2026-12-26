@@ -260,7 +260,7 @@ private struct HandoverIsOver: View {
             return ("There\u{2019}s nothing to hand over here.", "It may be someone else\u{2019}s, or it\u{2019}s gone.")
         }
         // The switch may have gone off under it; the hold hasn't.
-        if offer.status == "accepted", offer.checkout?.state == "authorized" || offer.badge?.key == "held" {
+        if offer.isCardHeld {
             return model.isSeller
                 ? ("Their card is held for this.", "You haven\u{2019}t been paid yet. Don\u{2019}t hand it over until it says Paid.")
                 : ("Your card is held for this.", "You\u{2019}re charged only when you confirm that you have it: on the listing.")

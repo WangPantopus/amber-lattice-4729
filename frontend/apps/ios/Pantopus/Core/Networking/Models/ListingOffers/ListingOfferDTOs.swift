@@ -126,6 +126,16 @@ public struct ListingOfferDTO: Decodable, Sendable, Hashable, Identifiable {
     }
 }
 
+public extension ListingOfferDTO {
+    /// Whether money is held on the buyer's card right now, and not charged. The badge alone doesn't say it: while an answer waits it reads
+    /// "Ready for approval", and on the day itself "Ready for pickup", both over a card that is held.
+    var isCardHeld: Bool {
+        if let state = reservation?.now?.state { return ["held", "asked"].contains(state) }
+        guard status == "accepted" else { return false }
+        return checkout?.state == "authorized" || ["held", "approval", "ready"].contains(badge?.key ?? "")
+    }
+}
+
 /// Inlined buyer / seller user card on each listing offer. The server names
 /// each person by their Local Profile, as the listing names its seller
 /// (`displayName`, `avatarUrl`); older servers sent the account columns
