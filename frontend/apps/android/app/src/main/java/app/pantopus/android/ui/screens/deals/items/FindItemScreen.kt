@@ -200,6 +200,22 @@ private val CONDITIONS =
         "fair" to "Fair or better",
     )
 
+/** What it is called once these words were read; till then, and where they can't be, the words themselves. */
+private fun FindItemUi.goalWords(): String =
+    read?.title?.takeIf { reading.settled && it.isNotBlank() }
+        ?: draft.query.trim().replaceFirstChar { it.uppercase() }.ifEmpty { understood?.title.orEmpty() }
+
+/** The server's words for what it must have, or how many things were ticked while they aren't read. */
+private fun FindItemUi.mustWords(): String {
+    val count = draft.must.answers.size
+    val said = read?.summary?.firstOrNull { it.label == "Must have" }?.value
+    return when {
+        reading.settled && said != null -> said
+        count == 0 -> "Nothing in particular"
+        else -> if (count == 1) "One thing" else "${DealWords.number(count).replaceFirstChar { it.uppercase() }} things"
+    }
+}
+
 /** What they look for, and under it how far and by when: one line, which opens what it says. */
 @Composable
 private fun FindGoal(
@@ -212,7 +228,7 @@ private fun FindGoal(
     val wrong = draft.radiusProblem != null || listOf("query", "by", "until").any { ui.problem(it) != null }
     LaunchedEffect(wrong) { if (wrong) open = true }
     DealHeading(
-        ui.understood?.title?.takeIf { !draft.isEmpty && it.isNotBlank() } ?: "What are you looking for?",
+        if (draft.isEmpty) "What are you looking for?" else ui.goalWords(),
         Modifier.testTag("findItem.title"),
     )
     DealNoteAction(null, ui.farAndWhen(), { open = !open }, Modifier.testTag("findItem.goal"), arrow = !open)
@@ -321,7 +337,7 @@ private fun FindRules(
                 add {
                     DealRow(
                         "Must have",
-                        ui.understood?.summary?.firstOrNull { it.label == "Must have" }?.value ?: "Nothing in particular",
+                        ui.mustWords(),
                         Modifier.testTag("findItem.must"),
                         onClick = { musts = true },
                     )

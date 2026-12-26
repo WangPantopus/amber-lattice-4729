@@ -16,21 +16,26 @@ internal class SellerSum(
     private val read: suspend (cents: Int) -> String?,
 ) {
     private var cents: Int? = null
+    private var line: String? = null
     private var job: Job? = null
 
     fun of(
         amount: Int?,
         onLine: (String?) -> Unit,
     ) {
-        if (amount == cents) return
+        // The same amount again, as when its sheet is opened anew: what was read stands, and only what couldn't be is read again.
+        val stands = amount == null || line != null || job?.isActive == true
+        if (amount == cents && stands) return onLine(line)
         cents = amount
+        line = null
         job?.cancel()
         onLine(null)
         if (amount == null) return
         job =
             scope.launch {
                 delay(PAUSE)
-                onLine(read(amount))
+                line = read(amount)
+                onLine(line)
             }
     }
 

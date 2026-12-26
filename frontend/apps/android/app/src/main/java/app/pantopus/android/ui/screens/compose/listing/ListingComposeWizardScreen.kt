@@ -2147,8 +2147,9 @@ private fun SuccessStep(sell: ListingSell) {
         subcopy =
             when (sell.started) {
                 null -> "People near you can find it in Marketplace now. We'll notify you when an offer comes in."
-                true -> "I compare its offers, and ${if (sell.accepts) "accept only what you allowed" else "you accept"}."
-                false -> "“Sell with Pantopus” isn’t on yet. Look at your instructions once more on the listing."
+                SellStart.On -> "I compare its offers, and ${if (sell.accepts) "accept only what you allowed" else "you accept"}."
+                SellStart.Not -> "“Sell with Pantopus” isn’t on yet. Look at your instructions once more on the listing."
+                SellStart.Unheard -> "I couldn’t confirm that “Sell with Pantopus” is on. Look at the listing before you turn it on again."
             },
     )
 }

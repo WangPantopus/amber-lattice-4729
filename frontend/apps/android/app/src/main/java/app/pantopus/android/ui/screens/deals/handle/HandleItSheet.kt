@@ -46,6 +46,7 @@ import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.theme.PantopusIcon
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -170,6 +171,8 @@ data class HandleItUi(
     val untilShown: String?,
     /** The clock at the task: "4 PM" is meant there. */
     val zone: ZoneId = ZoneId.systemDefault(),
+    /** "Leaf cleanup, Saturday, 9 AM–noon": what it is about. */
+    val about: String? = null,
     /** The task is posted already: it starts now, not when it is posted. */
     val posted: Boolean,
     val editing: Boolean = false,
@@ -227,7 +230,7 @@ fun HandleItSheet(
             icon = PantopusIcon.Sparkles,
             tone = CareTone.Sky,
             title = DealWords.HANDLE_IT,
-            subtitle = "What can I do for you?",
+            subtitle = ui.about ?: "What can I do for you?",
             warning =
                 (ui.warning ?: OFFLINE_HERE.takeIf { !ui.online && ui.needsReading } ?: ui.missing)
                     ?.let { DecisionFact(PantopusIcon.AlertCircle, it) },
@@ -464,6 +467,21 @@ internal fun dayWords(
     at: ZonedDateTime,
     now: ZonedDateTime = ZonedDateTime.now(at.zone),
 ): String = at.format(if (ChronoUnit.DAYS.between(now.toLocalDate(), at.toLocalDate()) in 0..6) DAY else DAY_AND_DATE)
+
+private val WHOLE_DAY = DateTimeFormatter.ofPattern("EEEE", Locale.US)
+private val WHOLE_DAY_AND_DATE = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.US)
+
+/** "Leaf cleanup, Saturday, 9 AM–noon": which task the instructions are for. */
+internal fun aboutTask(
+    title: String?,
+    from: ZonedDateTime?,
+    to: ZonedDateTime?,
+): String? {
+    val near = from != null && ChronoUnit.DAYS.between(LocalDate.now(from.zone), from.toLocalDate()) in 0..6
+    val day = from?.format(if (near) WHOLE_DAY else WHOLE_DAY_AND_DATE)
+    val hours = from?.let { start -> to?.takeIf { it > start }?.let { rangeWords(start, it) } ?: hourWords(start) }
+    return listOfNotNull(title?.trim()?.ifEmpty { null }, day, hours).joinToString(", ").ifEmpty { null }
+}
 
 /** "Fri · 4 PM" */
 internal fun untilWords(

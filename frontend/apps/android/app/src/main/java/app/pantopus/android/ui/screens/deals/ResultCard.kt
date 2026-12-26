@@ -186,6 +186,16 @@ fun ResultCard(
     }
 }
 
+/** The same on a page of its own: nothing without a reason. */
+@Composable
+fun WhyThisOne(
+    line: String?,
+    modifier: Modifier = Modifier,
+) {
+    if (line.isNullOrBlank()) return
+    Column(modifier) { WhyThisOne { DealNote(line, Modifier.testTag("result.why.line")) } }
+}
+
 /** "Why I chose this one ›", closed at first; it opens in place. */
 @Composable
 private fun WhyThisOne(content: @Composable ColumnScope.() -> Unit) {

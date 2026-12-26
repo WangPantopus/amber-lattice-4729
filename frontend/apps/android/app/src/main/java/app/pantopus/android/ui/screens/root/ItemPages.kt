@@ -16,6 +16,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.DealSwitches.Need
 import app.pantopus.android.ui.screens.contentdetail.ListingItemRoutes
 import app.pantopus.android.ui.screens.deals.items.ChangeFactsScreen
@@ -135,7 +136,9 @@ object ItemPages {
 /** The page of a link about an item, or null for any other link. */
 internal fun DeepLinkRouter.Destination.itemRoute(): String? =
     when (this) {
-        is DeepLinkRouter.Destination.ListingOffers -> offerId?.let { ItemPages.offer(id, it) } ?: listingOffersRoute(id)
+        // Without `deal_items` such a link opens the listing, as it always did.
+        is DeepLinkRouter.Destination.ListingOffers ->
+            if (DealSwitches.isItemsOn) offerId?.let { ItemPages.offer(id, it) } ?: listingOffersRoute(id) else listingDetailRoute(id)
         is DeepLinkRouter.Destination.ListingQuestions -> ItemPages.questions(id, key)
         is DeepLinkRouter.Destination.ListingTalk -> ItemPages.talk(id, talkId)
         DeepLinkRouter.Destination.FindItem -> ItemPages.findItem()
@@ -438,7 +441,7 @@ private fun NavGraphBuilder.goalForms(nav: NavHostController) {
                     onBack = { nav.popBackStack() },
                     onDeal = { id ->
                         nav.popBackStack(ItemPages.FIND_ITEM, inclusive = true)
-                        if (nav.currentBackStackEntry?.destination?.route != DealPages.DEAL_PAGE) nav.openOnce(DealPages.deal(id))
+                        nav.showDeal(id)
                     },
                     onAddHome = { nav.openOnce(addHomeRoute()) },
                     onTakenCareOf = { nav.openLink("pantopus://settings/rules") },

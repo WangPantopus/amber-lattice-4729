@@ -33,6 +33,7 @@ import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.ReadBack
 import app.pantopus.android.ui.screens.deals.asksOnlyAge
 import app.pantopus.android.ui.screens.deals.bid.zone
+import app.pantopus.android.ui.screens.deals.bid.zoned
 import app.pantopus.android.ui.screens.deals.isFull
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -78,6 +79,7 @@ class HandleItViewModel
         private val readBack =
             ReadBack<DealTermsDto, DealPreviewResponse>(
                 viewModelScope,
+                { it.level to it.auto },
             ) { deals.preview(DealRole.Poster, it, gigId, ruleId, revision, asksAge = false) }
 
         val online: StateFlow<Boolean> = network.isOnline
@@ -126,7 +128,14 @@ class HandleItViewModel
                 if (opening == null || gig == null || unread) {
                     val error = (first as? NetworkResult.Failure)?.error
                     if (error?.code == NOT_FOUND) switches.refresh()
-                    _ui.update { it.copy(loading = false, failed = true, refused = error?.standing, full = error?.isFull == true) }
+                    // With the sheet still there it says why, and it can be closed: a busy one can't.
+                    if (warning != null && _ui.value.sheet != null) {
+                        still { it.copy(warning = warning) }
+                        _ui.update { it.copy(loading = false) }
+                        readBack.again()
+                    } else {
+                        _ui.update { it.copy(loading = false, failed = true, refused = error?.standing, full = error?.isFull == true) }
+                    }
                     return@launch
                 }
                 ruleId = running?.id
@@ -157,6 +166,7 @@ class HandleItViewModel
                                 asked = asked,
                                 untilShown = opening.terms.until,
                                 zone = gig.zone,
+                                about = aboutTask(gig.title, gig.timeWindowStart.zoned(gig.zone), gig.timeWindowEnd.zoned(gig.zone)),
                                 offers = gig.priceStyle == GigPriceStyle.SET_PRICE,
                                 posted = true,
                                 editing = running != null && running.state != DealPageResponse.OVER,

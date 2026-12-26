@@ -105,6 +105,8 @@ data class DealSubjectDto(
     val deadline: String? = null,
     @Json(name = "engagement_mode") val engagementMode: String? = null,
     @Json(name = "pay_type") val payType: String? = null,
+    /** In dollars, where the poster set one. */
+    val price: Double? = null,
     /** Only for the clock there and a typical price. */
     val location: DealPlaceDto? = null,
 ) {
@@ -259,6 +261,8 @@ data class DealPageResponse(
     val promise: String? = null,
     val matches: List<DealMatchDto> = emptyList(),
     @Json(name = "matches_line") val matchesLine: String? = null,
+    /** A helper's: the posted prices Pantopus said yes to, newest first. */
+    val yeses: List<DealYesDto> = emptyList(),
     /** "I'll keep looking until Fri, Jan 8. You choose which bids to send." */
     @Json(name = "matches_note") val matchesNote: String? = null,
     val none: DealNoneDto? = null,
@@ -283,6 +287,21 @@ data class DealPageResponse(
         const val PAUSED = "paused"
         const val OVER = "over"
     }
+}
+
+/** A yes that Pantopus gave for a helper: the poster still picks (09-commitment-contract.md, section 3). */
+@JsonClass(generateAdapter = true)
+data class DealYesDto(
+    @Json(name = "bid_id") val bidId: String,
+    val title: String = "",
+    /** "$60 · Saturday, January 2, 9–10 AM" */
+    val line: String = "",
+    val badge: DealBadgeDto? = null,
+    /** "They pick by Sat at 11 AM. Nothing is booked yet." */
+    @Json(name = "state_line") val stateLine: String = "",
+    val link: String? = null,
+) {
+    override fun toString(): String = "DealYes"
 }
 
 /** "I'd offer Alex $80, what you aim for.": for its owner to look at and send themself. */

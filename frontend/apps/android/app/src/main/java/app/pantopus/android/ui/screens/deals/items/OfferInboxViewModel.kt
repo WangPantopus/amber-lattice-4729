@@ -126,6 +126,8 @@ class OfferInboxViewModel
             )
 
         init {
+            // A price that was being typed when the app was put away.
+            sum.of(_ui.value.counterCents) { line -> _ui.update { it.copy(leaves = line) } }
             viewModelScope.launch { switches.itemDealsOn.collect { on -> _ui.update { it.copy(sells = on) } } }
         }
 

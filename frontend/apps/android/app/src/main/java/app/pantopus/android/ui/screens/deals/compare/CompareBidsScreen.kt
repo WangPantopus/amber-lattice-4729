@@ -77,6 +77,8 @@ import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutPhase
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
 import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
 
 /** On a posted price people say yes or offer another one, and nobody bids: the server counts people there. */
 internal val CompareBidsResponse.isOffers: Boolean get() = countLine?.let { "people" in it || "person" in it } == true
@@ -247,7 +249,10 @@ private fun BestBid(
         badge = bid.badge,
         lines = listOfNotNull(bid.counterLine, bid.review.why?.takeUnless { bid.review.enabled }),
         modifier = Modifier.testTag("compare.best"),
-        who = { BidPerson(bid.person, onClick = bid.userId?.let { id -> { routes.onProfile(id) } }, large = true) },
+        who = {
+            BidPerson(bid.person, onClick = bid.userId?.let { id -> { routes.onProfile(id) } }, large = true)
+            ByPantopus(bid.byLine)
+        },
         action = review,
         why = {
             DealNoteAction(null, "Everything it includes", { routes.onBid(bid.id) }, Modifier.testTag("compare.bidCard"))
@@ -265,6 +270,7 @@ private fun OtherBid(
     lines =
         listOfNotNull(
             listOfNotNull(bid.person.name, bid.person.ratingShort).joinToString(" · "),
+            bid.byLine,
             listOfNotNull(bid.card?.whenLine ?: bid.timeLine, bid.card?.completeLine ?: bid.scopeLine).joinToString(" · "),
             bid.counterLine,
             // What stands in its way is said here too, not only on its own page; a task that changed is in the line above.
@@ -441,5 +447,22 @@ internal fun CompareFrame(
     Box(modifier = Modifier.fillMaxSize()) {
         content()
         ToastHost(controller = controller, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = OVER_THE_BUTTONS.dp))
+    }
+}
+
+/** "Pantopus, for Alex", with its mark: whose words these are. */
+@Composable
+internal fun ByPantopus(
+    line: String?,
+    modifier: Modifier = Modifier,
+) {
+    if (line.isNullOrBlank()) return
+    Row(
+        modifier = modifier.testTag("byPantopus"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        PantopusIconImage(PantopusIcon.Sparkles, null, size = 15.dp, tint = PantopusColors.primary600)
+        Text(line, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.primary700)
     }
 }

@@ -52,6 +52,7 @@ import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealNoteAction
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.deals.WhyThisOne
 import app.pantopus.android.ui.screens.deals.cardFrom
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
@@ -181,9 +182,7 @@ private fun InboxList(
             OfferRow(offer, stands = offer.id == pick?.id || offer.isTaken) { routes.onOffer(offer.id) }
             offer.talk?.let { talk -> ItemTalkLink(talk, named = false) { routes.onTalk(talk.id) } }
             if (offer.id == pick?.id) {
-                inbox.recommendation?.line?.let {
-                    DealCard(inbox.recommendation.title, it, Modifier.testTag("inbox.pick"), tone = DealTone.Info)
-                }
+                WhyThisOne(inbox.recommendation?.line, Modifier.testTag("inbox.pick"))
             }
         }
     }
@@ -207,9 +206,12 @@ internal val InboxOfferDto.standing: String?
         when (status) {
             InboxOfferDto.COUNTERED -> "You asked for ${inDollars(counterCents ?: 0)}. Waiting for $name."
             InboxOfferDto.ACCEPTED -> if (byPantopus) "I accepted this one, as you set it up." else "You accepted this one."
-            InboxOfferDto.COMPLETED -> "Sold to them."
+            // The badge says more while something is open: a problem, a dispute, money that went back.
+            InboxOfferDto.COMPLETED -> "Sold to them.".takeIf { badge == null || badge?.key in DONE }
             else -> null
         }
+
+private val DONE = setOf("completed", "paid")
 
 /** One offer in the list: the one Pantopus would accept has a frame, and nothing is chosen for anyone. */
 @Composable

@@ -91,7 +91,7 @@ class SellViewModel
         private val thing = saved.thing()
         private var rule: ItemRule? = null
         private var offered: Set<String> = SellDraft.LEVELS
-        private val readBack = ReadBack<SellDraft, ItemPreviewResponse>(viewModelScope) { read(it) }
+        private val readBack = ReadBack<SellDraft, ItemPreviewResponse>(viewModelScope, { it.level }) { read(it) }
 
         val online: StateFlow<Boolean> = network.isOnline
         private val _ui = MutableStateFlow(SellUi())

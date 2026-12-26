@@ -159,7 +159,7 @@ open class ListingComposeWizardViewModel
             ListingComposeItem(items, dealSwitches.itemsOn, _state, viewModelScope, isEditMode) { persist() }
 
         /** "Sell with Pantopus", written with the listing; only for a new one. */
-        internal val sell = ListingComposeSell(items, deals, dealSwitches.itemDealsOn, _state, viewModelScope)
+        internal val sell = ListingComposeSell(items, deals, dealSwitches.itemDealsOn, _state, viewModelScope, savedStateHandle)
 
         /** One-shot navigation events the screen reacts to. */
         val pendingEvent = MutableStateFlow<ListingComposeOutboundEvent?>(null)

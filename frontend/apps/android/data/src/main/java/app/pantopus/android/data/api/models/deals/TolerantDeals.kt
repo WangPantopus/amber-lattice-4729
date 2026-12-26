@@ -27,6 +27,7 @@ internal val TolerantDeals =
                 DealProblemDto::class.java,
                 DealPageResponse::class.java,
                 DealMatchDto::class.java,
+                DealYesDto::class.java,
                 PausePreviewResponse::class.java,
                 PauseCardDto::class.java,
                 DealLevelDto::class.java,
