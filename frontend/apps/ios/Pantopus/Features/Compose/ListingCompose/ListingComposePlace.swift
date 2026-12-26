@@ -3,7 +3,7 @@
 //  Pantopus
 //
 //  Where a listing is, so that a search nearby can find it. Its seller's point goes along as `neighborhood_only`: nobody else gets a pin,
-//  a coordinate or an address, only about how far away it is. The home itself is never named: the server gives that back to everybody.
+//  a coordinate, a distance or an address. The home itself is never named: the server gives that back to everybody.
 //
 
 import SwiftUI
@@ -94,9 +94,9 @@ extension ListingComposeWizardViewModel {
         case .savedAddress:
             return homePlace == .missing || homePlace == .unread
                 ? "We\u{2019}ll share it after a buyer commits. \(Self.hardToFind)"
-                : "Buyers see about how far away it is. We\u{2019}ll share your address after a buyer commits."
+                : "Buyers nearby can find it, without seeing where it is. We\u{2019}ll share your address after a buyer commits."
         case .meetPoint:
-            if form.meetPoint != nil { return "Buyers see its name and about how far away it is." }
+            if form.meetPoint != nil { return "Buyers see its name, and those nearby can find it." }
             return form.locationLabel.isEmpty ? kind.subtitle : Self.hardToFind
         }
     }
