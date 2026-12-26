@@ -52,20 +52,24 @@ object GigStopPresentation {
                         bidding -> "This action reopened bidding."
                         else -> "The task is open again."
                     }
-                when (progress.financialStatus) {
-                    "refunded" -> "$task The refund is confirmed; your bank may take additional time to show it."
-                    "released" -> "$task The payment hold release is confirmed."
-                    "fee_charged" -> {
-                        val fee = progress.receipt?.feeCents
-                        val released = progress.receipt?.releasedCents
-                        if (fee != null && released != null) {
-                            "$task Cancellation fee ${money(fee)} charged · ${money(released)} released."
-                        } else {
-                            task
-                        }
-                    }
-                    else -> task
-                }
+                "$task ${moneyMessage(progress).orEmpty()}".trim()
             }
         }
+
+    /** What happened to the money, once the action is complete. */
+    private fun moneyMessage(progress: GigStopProgress): String? {
+        // What became of a fee somebody was asked to look at, in the server's words.
+        progress.feeReview?.line?.takeIf { it.isNotBlank() }?.let { return it }
+        return when (progress.financialStatus) {
+            "fee_review" -> "Somebody looks at the cancellation fee before it is charged."
+            "refunded" -> "The refund is confirmed; your bank may take additional time to show it."
+            "released" -> "The payment hold release is confirmed."
+            "fee_charged" -> {
+                val fee = progress.receipt?.feeCents
+                val released = progress.receipt?.releasedCents
+                if (fee != null && released != null) "Cancellation fee ${money(fee)} charged · ${money(released)} released." else null
+            }
+            else -> null
+        }
+    }
 }

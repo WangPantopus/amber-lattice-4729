@@ -35,6 +35,29 @@ extension LocalOfferDetailViewModel {
         }
     }
 
+    /// "Is this useful?": kept for what this home gets next. "Not for me" takes it off the shelf, so the screen closes
+    /// once it has said so.
+    func say(_ what: String) async {
+        guard !isSaying else { return }
+        isSaying = true
+        defer { isSaying = false }
+        do {
+            let answer: OfferFeedbackResponse = try await api.request(MailOffersEndpoints.feedback(deliveryId: deliveryId, what: what))
+            toast = ToastMessage(text: answer.text, kind: .success)
+            NotificationCenter.default.post(name: .localOffersChanged, object: nil)
+            if answer.removed {
+                try? await Task.sleep(nanoseconds: 1_400_000_000)
+                closed = true
+            } else {
+                await reread()
+            }
+        } catch {
+            toast = ToastMessage(
+                text: (error as? APIError)?.errorDescription ?? "Couldn't save that just now. Try again in a moment.", kind: .error
+            )
+        }
+    }
+
     /// The business's own page, over the offer: the visit says it came from here.
     func openBusinessPage() {
         guard let offer else { return }

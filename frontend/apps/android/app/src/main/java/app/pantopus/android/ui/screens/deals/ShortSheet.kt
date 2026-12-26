@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.deals
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -22,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,6 +45,7 @@ import app.pantopus.android.data.api.models.deals.ReadPermission
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
+import kotlinx.coroutines.delay
 
 /*
  * The short sheet of an instruction (docs/product/deal-agent/17-founder-review.md, 2.1; drawings 77 and 78): the goal in one
@@ -50,6 +55,9 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 
 private val CARD = RoundedCornerShape(14.dp)
 private const val NOT_OFFERED = 0.55f
+
+/** Until the row has opened. */
+private const val OPENS = 350L
 
 /** While newer terms are read back, what was read before stays, paler. */
 private const val OLDER = 0.6f
@@ -81,8 +89,12 @@ fun LevelChoices(
     }
 }
 
-/** The rest of the rules on one row, which says what is in it and opens in place. A mistake in there opens it. */
+/**
+ * The rest of the rules on one row, which says what is in it and opens in place. A mistake in there opens it, and every press of the
+ * button leads to it again.
+ */
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 fun AdjustRow(
     line: String?,
     wrong: Boolean,
@@ -90,11 +102,20 @@ fun AdjustRow(
     title: String = "Adjust negotiation preferences",
     /** The sheet was opened for something in there: "Repeat this". */
     startsOpen: Boolean = false,
+    /** How often they tried to go on. */
+    tries: Int = 0,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var open by rememberSaveable { mutableStateOf(startsOpen) }
+    val here = remember { BringIntoViewRequester() }
     LaunchedEffect(wrong) { if (wrong) open = true }
-    DealGroup {
+    LaunchedEffect(tries) {
+        if (tries == 0 || !wrong) return@LaunchedEffect
+        open = true
+        delay(OPENS)
+        here.bringIntoView()
+    }
+    DealGroup(Modifier.bringIntoViewRequester(here)) {
         Row(
             modifier =
                 Modifier

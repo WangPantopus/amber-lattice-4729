@@ -475,12 +475,17 @@ private extension PaymentsView {
             Text(transaction.amount)
                 .font(.system(size: 15, weight: .semibold))
                 .monospacedDigit()
-                .foregroundStyle(transaction.isOutgoing ? Theme.Color.error : Theme.Color.success)
+                .foregroundStyle(amountColor(transaction))
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, 14)
         .frame(minHeight: 48)
         .accessibilityIdentifier("paymentsTransaction_\(transaction.id)")
+    }
+
+    private func amountColor(_ transaction: PaymentsTransaction) -> Color {
+        if transaction.kind == .notCharged { return Theme.Color.appTextSecondary }
+        return transaction.isOutgoing ? Theme.Color.error : Theme.Color.success
     }
 
     private func transactionIcon(_ kind: PaymentsTransaction.Kind) -> PantopusIcon {
@@ -489,6 +494,7 @@ private extension PaymentsView {
         case .payout: .arrowUp
         case .sent: .arrowUp
         case .received: .arrowDown
+        case .notCharged: .minus
         }
     }
 
@@ -498,6 +504,7 @@ private extension PaymentsView {
         case .payout: Theme.Color.primary600
         case .sent: Theme.Color.error
         case .received: Theme.Color.success
+        case .notCharged: Theme.Color.appTextSecondary
         }
     }
 

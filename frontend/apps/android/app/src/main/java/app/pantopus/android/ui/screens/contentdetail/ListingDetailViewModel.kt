@@ -17,7 +17,9 @@ import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.listing_offers.ListingOffersRepository
 import app.pantopus.android.data.listings.ListingsRepository
+import app.pantopus.android.data.listings.PlacePoint
 import app.pantopus.android.data.payments.PaymentsRepository
+import app.pantopus.android.ui.screens.compose.listing.showsArea
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.marketplace.ListingGradient
 import app.pantopus.android.ui.screens.saved.SavedDoor
@@ -95,6 +97,23 @@ class ListingDetailViewModel
             val me = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id ?: return false
             return owner == me
         }
+
+        /** Whether the seller's page has the server's badge for whom it is kept; null until that was asked. */
+        private var sellersBadge: Boolean? = null
+
+        fun onSellersBadge(isShown: Boolean) {
+            if (sellersBadge == isShown) return
+            sellersBadge = isShown
+            if (_state.value is ContentDetailUiState.Loaded) rebuild()
+        }
+
+        /** Where the server's badge says how it stands, the page adds no word of its own ("Pickup pending" beside "Reserved"). */
+        private fun hasBadge(): Boolean =
+            when {
+                rawListing?.item == null -> false
+                isOwnedByMe() -> sellersBadge != false
+                else -> acceptedOffer?.badge != null
+            }
 
         /** True when the loaded listing is sold; its dock then offers "Find similar" instead of an offer. */
         fun isSold(): Boolean = rawListing?.let { Projection.isSold(it) } == true
@@ -245,7 +264,7 @@ class ListingDetailViewModel
         private fun rebuild() {
             val listing = rawListing ?: return
             val confirm = confirmSnapshot()
-            val shown = Projection.project(listing, isOwnedByMe(), checkoutButton(), myOffer)
+            val shown = Projection.project(listing, isOwnedByMe(), checkoutButton(), myOffer, hasBadge())
             _state.value =
                 ContentDetailUiState.Loaded(
                     if (confirm == null || isSold()) shown else shown.copy(dock = shown.dock.copy(note = confirm.body)),
@@ -436,6 +455,7 @@ class ListingDetailViewModel
                 isViewerOwner: Boolean = false,
                 checkoutButton: ContentDetailDockButton? = null,
                 myOffer: ListingOfferDto? = null,
+                hasBadge: Boolean = false,
             ): ContentDetailContent {
                 val isFree = listing.isFree ?: false
                 val sold = isSold(listing)
@@ -487,6 +507,7 @@ class ListingDetailViewModel
                                 listing.locationName?.takeIf { it.isNotEmpty() }?.let {
                                     add(ContentDetailModule.DetailsGrid.Row("Location", it))
                                 }
+                                pinRow(listing).takeIf { isViewerOwner }?.let(::add)
                             }
                         if (detailRows.isNotEmpty()) {
                             add(
@@ -498,12 +519,14 @@ class ListingDetailViewModel
                                 ),
                             )
                         }
+                        // The seller's own page would have their home itself: what buyers see is said there instead.
+                        aboutWhere(listing).takeIf { !isViewerOwner }?.let(::add)
                     }
                 val dock = dock(sold, onHold, isViewerOwner, checkoutButton, myOffer)
                 return ContentDetailContent(
                     kind = ContentDetailKind.Listing,
                     cover = cover,
-                    statusPill = statusPill(sold = sold, onHold = onHold),
+                    statusPill = statusPill(sold = sold, onHold = onHold && !hasBadge),
                     hero =
                         ContentDetailHero(
                             title = listing.title ?: "Listing",
@@ -518,6 +541,31 @@ class ListingDetailViewModel
                     dock = dock,
                 )
             }
+
+            /** About where it is, where the seller shows it: the server's own point near it, in a circle that has the place in it. */
+            private fun aboutWhere(listing: ListingDto): ContentDetailModule.LocationMap? =
+                PlacePoint.of(listing.latitude, listing.longitude)?.takeUnless { isSold(listing) }?.let {
+                    ContentDetailModule.LocationMap(
+                        latitude = it.latitude,
+                        longitude = it.longitude,
+                        isApproximate = true,
+                        footnote =
+                            if (listing.listingType == "wanted_request") {
+                                ABOUT_WHERE
+                            } else {
+                                "$ABOUT_WHERE The seller shares the address after saying yes."
+                            },
+                        radiusMeters = AS_FAR_AS_IT_IS_MOVED,
+                    )
+                }
+
+            private fun pinRow(listing: ListingDto): ContentDetailModule.DetailsGrid.Row? =
+                ContentDetailModule.DetailsGrid.Row("On the map", "Buyers see a pin near it").takeIf { listing.showsArea == true }
+
+            private const val ABOUT_WHERE = "About where it is, not the exact spot."
+
+            /** `approx_area` moves a point by less than 0.008 degrees each way (backend/utils/locationPrivacy.js): the farthest that is, in meters. */
+            private const val AS_FAR_AS_IT_IS_MOVED = 1_250.0
 
             private fun dock(
                 sold: Boolean,

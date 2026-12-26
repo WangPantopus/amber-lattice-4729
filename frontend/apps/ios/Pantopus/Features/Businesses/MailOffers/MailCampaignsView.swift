@@ -19,6 +19,8 @@ struct MailCampaignsView: View {
     @State private var openedBeside: String?
     @State private var scansCoupon = false
     @State private var setsOrdering = false
+    /// The 90-day totals are open, over the list.
+    @State private var showsTotals = false
 
     private let businessName: String
     private let access: MailOffersAccess
@@ -26,6 +28,8 @@ struct MailCampaignsView: View {
     private let onBack: @MainActor () -> Void
     /// A new one of this kind to start with ("Write them a free note"), once.
     @State private var starts: String?
+    /// Opens the punch card, where this screen has a way to it.
+    private let onPunchCard: (@MainActor () -> Void)?
 
     init(
         businessId: String,
@@ -33,19 +37,26 @@ struct MailCampaignsView: View {
         businessName: String,
         access: MailOffersAccess,
         isVerified: Bool,
+        onPunchCard: (@MainActor () -> Void)? = nil,
         onBack: @escaping @MainActor () -> Void
     ) {
         _viewModel = State(initialValue: MailCampaignsViewModel(businessId: businessId))
         _starts = State(initialValue: starts)
         self.businessName = businessName
+        var access = access
+        access.setsPunchCard = onPunchCard != nil && access.manages
         self.access = access
         self.isVerified = isVerified
+        self.onPunchCard = onPunchCard
         self.onBack = onBack
     }
 
     var body: some View {
         Group {
-            if let opened {
+            if showsTotals {
+                MailTotalsView(businessId: viewModel.businessId, onNewDraft: startsCoupon) { showsTotals = false }
+                    .transition(.opacity)
+            } else if let opened {
                 MailCampaignDashboardView(
                     businessId: viewModel.businessId,
                     campaignId: opened.id,
@@ -63,6 +74,7 @@ struct MailCampaignsView: View {
             }
         }
         .animation(.easeInOut(duration: 0.18), value: opened?.id)
+        .animation(.easeInOut(duration: 0.18), value: showsTotals)
         // No `.offlineBanner` here: this frame always renders inside `BusinessOwnerView`, which carries it.
         .background(Theme.Color.appBg)
         .sheet(isPresented: Binding(
@@ -85,12 +97,20 @@ struct MailCampaignsView: View {
         }
     }
 
+    /// "Try a free item next": a new coupon of that kind, for someone who may write one.
+    private var startsCoupon: (@MainActor (String) -> Void)? {
+        guard access.manages, isVerified else { return nil }
+        return { kind in openComposer(draft: nil, startsWith: kind) }
+    }
+
     /// Where a results page's suggestion leads.
     private func open(_ destination: MailResultsDestination) {
         switch destination {
         case let .draft(draft, step, said): openComposer(draft: draft, on: step, said: said)
         case .scanner: scansCoupon = true
         case .orderingSettings: setsOrdering = true
+        case .totals: showsTotals = true
+        case .punchCard: onPunchCard?()
         }
     }
 
@@ -116,7 +136,7 @@ struct MailCampaignsView: View {
         .accessibilityIdentifier("mailOffers.screen")
         .task {
             await viewModel.load()
-            guard let kind = starts, isVerified, composer == nil else { return }
+            guard let kind = starts, access.manages, isVerified, composer == nil else { return }
             starts = nil
             openComposer(draft: nil, startsAs: kind)
         }
@@ -127,6 +147,7 @@ struct MailCampaignsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 sendCard
+                if let summary = viewModel.summary { MailSummaryCardView(summary: summary) { showsTotals = true } }
                 stateBody(beside: beside)
             }
             .padding(.horizontal, Spacing.s4)
@@ -230,7 +251,15 @@ struct MailCampaignsView: View {
         if closing.isUnavailable { onBack() }
     }
 
-    private func openComposer(draft: MailCampaignDTO?, on step: MailComposerStep? = nil, said: String? = nil, startsAs: String? = nil) {
+    /// `startsAs`: the kind of mail a new one is, when the button that opened it was for that. `startsWith`: the kind of
+    /// discount a new coupon starts with, when the totals suggested one.
+    private func openComposer(
+        draft: MailCampaignDTO?,
+        on step: MailComposerStep? = nil,
+        said: String? = nil,
+        startsAs: String? = nil,
+        startsWith: String? = nil
+    ) {
         composer = MailCampaignComposerViewModel(
             businessId: viewModel.businessId,
             businessName: businessName,
@@ -240,6 +269,8 @@ struct MailCampaignsView: View {
             opensOn: step
         )
         if let said, let step { composer?.madeFrom = (said, step) }
+        if let startsWith { composer?.start(with: startsWith) }
+        composer?.setsOrdering = access.setsOrdering
     }
 
     // MARK: - States
@@ -345,9 +376,17 @@ private struct MailCampaignCard: View {
                         fact(.clock, morning)
                     }
                     fact(.wallet, budgetText)
-                    if let reach = campaign.reachEstimate {
+                    // Once it has results, how many homes it could reach is no news.
+                    if let reach = campaign.reachEstimate, campaign.results?.result == nil {
                         fact(.home, "~\(MailOffersFormat.count(reach)) verified homes")
                     }
+                }
+                if let result = campaign.results?.result {
+                    Text(result)
+                        .scaledFont(14, weight: .bold)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if campaign.status == "draft" || campaign.status == "funding_pending" {
                     Text(campaign.status == "draft" ? "Tap to keep editing" : "Tap to finish paying")
@@ -375,6 +414,7 @@ private struct MailCampaignCard: View {
     /// "$100.00 · up to 500 reads" is what was bought, not what was read; a customer note is free.
     private var budgetText: String {
         if campaign.format == "customer_note" { return "Free" }
+        if let money = campaign.results?.money { return money }
         guard campaign.budgetTotalCents > 0 else { return "No budget set yet" }
         let reads = MailOffersFormat.count(campaign.maxReads)
         return "\(MailOffersFormat.dollars(cents: campaign.budgetTotalCents)) \u{00B7} up to \(reads) reads"

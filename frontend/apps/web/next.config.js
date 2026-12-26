@@ -298,6 +298,15 @@ const createNextConfig = (phase) => ({
           { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],
       },
+      // One home's Crew Day visit: the link is its key.
+      {
+        source: '/crew-day/visit/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-store' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
       // An order's page (Wave D): a guest's receipt link is its key.
       {
         source: '/order/:path*',
@@ -334,6 +343,7 @@ const createNextConfig = (phase) => ({
         '/shared/:path*',
         '/session/:path*',
         '/unlisted',
+        '/crew-day/:path+', // the invitations; /crew-day itself is a public page
         '/plan-link/:path*',
         '/plan-invitation/:path*',
         '/plans/unsubscribe',

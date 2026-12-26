@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,8 +24,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,13 +32,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.pantopus.android.data.api.models.mail_compose.MailHomeContextResponse
 import app.pantopus.android.data.api.models.mail_compose.MailRecipientDto
 import app.pantopus.android.ui.components.SearchFailedLine
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
@@ -61,7 +56,6 @@ fun CeremonialMailWizardScreen(
     val form by viewModel.form.collectAsStateWithLifecycle()
     val recipientResults by viewModel.recipientResults.collectAsStateWithLifecycle()
     val selectedRecipient by viewModel.selectedRecipient.collectAsStateWithLifecycle()
-    val homeContext by viewModel.homeContext.collectAsStateWithLifecycle()
     val isSearching by viewModel.isSearching.collectAsStateWithLifecycle()
     val recipientSearch by viewModel.recipientSearch.collectAsStateWithLifecycle()
     val voiceStatus by viewModel.voiceStatus.collectAsStateWithLifecycle()
@@ -93,13 +87,6 @@ fun CeremonialMailWizardScreen(
                     onSelectIntent = viewModel::selectIntent,
                     searchAnswer = recipientSearch,
                     onRetrySearch = viewModel::retryRecipientSearch,
-                )
-            CeremonialMailStep.Verify ->
-                VerifyStep(
-                    form = form,
-                    selected = selectedRecipient,
-                    homeContext = homeContext,
-                    onAddressConfirmed = viewModel::toggleAddressConfirmed,
                 )
             CeremonialMailStep.Compose ->
                 ComposeStep(
@@ -374,99 +361,7 @@ private fun Overline(text: String) {
     )
 }
 
-// MARK: - Step 2: verify
-
-@Composable
-internal fun VerifyStep(
-    form: CeremonialMailFormState,
-    selected: MailRecipientDto?,
-    homeContext: MailHomeContextResponse?,
-    onAddressConfirmed: (Boolean) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
-        Text(text = "Address it", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
-        Text(
-            text = "Your letter goes to this person's digital mailbox. Review the recipient before continuing.",
-            fontSize = 13.sp,
-            color = PantopusColors.appTextSecondary,
-        )
-        selected?.let { SelectedRecipientCard(it) }
-        val display = homeContext?.addressDisplay ?: selected?.homeAddress
-        if (display != null) {
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(Radii.lg))
-                        .background(PantopusColors.appSurface)
-                        .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
-                        .padding(14.dp)
-                        .testTag("ceremonialAddressCard"),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Overline("DESTINATION")
-                Text(text = display, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-                homeContext?.memberCount?.takeIf { it > 0 }?.let {
-                    Text(
-                        text = "$it household member${if (it == 1) "" else "s"}",
-                        fontSize = 12.sp,
-                        color = PantopusColors.appTextSecondary,
-                    )
-                }
-            }
-        }
-        AckRow(
-            title = "Yes, send to this recipient",
-            subtitle = null,
-            isOn = form.addressConfirmed,
-            testTag = "ceremonialAddressConfirmed",
-            onChange = onAddressConfirmed,
-        )
-        Text(text = "Your home address is not included.", fontSize = 13.sp, color = PantopusColors.appTextSecondary)
-    }
-}
-
-@Composable
-private fun AckRow(
-    title: String,
-    subtitle: String?,
-    isOn: Boolean,
-    testTag: String,
-    onChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(PantopusColors.appSurface)
-                .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(10.dp))
-                // The words switch it too, not the switch alone.
-                .toggleable(value = isOn, role = Role.Switch, onValueChange = onChange)
-                .padding(Spacing.s3)
-                .testTag(testTag),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(text = title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-            subtitle?.let {
-                Text(text = it, fontSize = 12.sp, color = PantopusColors.appTextSecondary)
-            }
-        }
-        Switch(
-            checked = isOn,
-            onCheckedChange = null,
-            colors =
-                SwitchDefaults.colors(
-                    checkedTrackColor = PantopusColors.primary600,
-                    checkedThumbColor = PantopusColors.appTextInverse,
-                ),
-        )
-    }
-}
-
-// MARK: - Step 3: compose
+// MARK: - Step 2: compose
 
 @Composable
 internal fun ComposeStep(
@@ -673,7 +568,7 @@ private fun VoiceChip(
     }
 }
 
-// MARK: - Step 4: commit
+// MARK: - Step 3: commit
 
 @Composable
 internal fun CommitStep(
@@ -689,6 +584,8 @@ internal fun CommitStep(
             fontSize = 13.sp,
             color = PantopusColors.appTextSecondary,
         )
+        // Whom it goes to, before it goes.
+        selected?.let { SelectedRecipientCard(it) }
         Column(
             modifier =
                 Modifier
@@ -700,7 +597,6 @@ internal fun CommitStep(
                     .testTag("ceremonialReviewCard"),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            ReviewLine("To", selected?.name ?: selected?.username ?: "—")
             ReviewLine("Intent", form.intent.title)
             ReviewLine("Stationery", form.stationery.title)
             ReviewLine("Ink", form.ink.title)

@@ -20,6 +20,7 @@ import app.pantopus.android.data.auth.OAuthBrowserCommand
 import app.pantopus.android.data.auth.OAuthProvider
 import app.pantopus.android.data.auth.OAuthSessionStore
 import app.pantopus.android.ui.screens.auth.AuthValidation
+import app.pantopus.android.ui.screens.shared.form.PhoneAsTyped
 import app.pantopus.android.ui.screens.token_accept.parkedInvitation
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -493,7 +494,7 @@ class SignUpViewModel
                     authRepository.signUp(
                         email = snapshot.email.trim().lowercase(),
                         password = snapshot.password,
-                        phoneNumber = snapshot.phoneNumber.ifBlank { null },
+                        phoneNumber = PhoneAsTyped.stored(snapshot.phoneNumber),
                         username = snapshot.username.trim().lowercase().ifBlank { null },
                         firstName = snapshot.firstName.trim().ifBlank { null },
                         middleName = snapshot.middleName.ifBlank { null }?.trim(),

@@ -39,6 +39,7 @@ import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.bid.BidPurpose
 import app.pantopus.android.ui.screens.deals.compare.ByPantopus
+import app.pantopus.android.ui.screens.deals.compare.EndedReservationCard
 import app.pantopus.android.ui.screens.deals.compare.ReservedForMe
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.gigs.gigMoney
@@ -188,9 +189,13 @@ private fun OfferRow(
             color = PantopusColors.appText,
             modifier = Modifier.testTag("$tag.price"),
         )
+        DealBadge(offer.badge)
         offer.message?.takeIf { it.isNotBlank() }?.let { Text(text = it, fontSize = 13.sp, color = PantopusColors.appTextSecondary) }
         when (offer.status?.lowercase(Locale.US)) {
-            "accepted" -> Text("Picked", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.success)
+            "accepted" ->
+                if (offer.badge == null) {
+                    Text("Picked", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.success)
+                }
             "pending_payment" ->
                 BidActionButton(
                     label = "Finish payment",
@@ -201,13 +206,16 @@ private fun OfferRow(
                 )
             else ->
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                    BidActionButton(
-                        label = "Pass",
-                        prominent = false,
-                        enabled = !busy,
-                        modifier = Modifier.weight(1f).testTag("$tag.reject"),
-                        onClick = onPass,
-                    )
+                    // Reserved by Pantopus: releasing is on Compare helpers.
+                    if (!offer.isReserved) {
+                        BidActionButton(
+                            label = "Pass",
+                            prominent = false,
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f).testTag("$tag.reject"),
+                            onClick = onPass,
+                        )
+                    }
                     BidActionButton(
                         label = "Pick",
                         prominent = true,
@@ -249,6 +257,7 @@ internal fun GigMyOfferPanel(
     if (!mine.isWaiting && !passed) return
 
     PriceSection(title = "Your offer", testTag = "gigDetail.yourOffer") {
+        EndedReservationCard(mine.endedReservation.takeIf { mine.reservation == null }, "gigDetail.yourOffer.ended")
         PriceCard(testTag = "gigDetail.yourOffer.card") {
             val until = pickByLabel(mine.expiresAt)?.let { " They have until $it to pick." }.orEmpty()
             // "Pantopus, for you": then the yes is Pantopus's, as they allowed, and the words say so.
@@ -286,7 +295,7 @@ internal fun GigMyOfferPanel(
                     )
                 }
                 BidActionButton(
-                    label = if (reserved || mine.byLine != null) "Withdraw offer" else "Take it back",
+                    label = "Withdraw offer",
                     prominent = false,
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth().testTag("gigDetail.yourOffer.takeBack"),

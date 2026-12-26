@@ -28,6 +28,9 @@ object MailOffersRoutes {
         homeId: String?,
     ): String = "mailbox/offers/$deliveryId" + homeId?.let { "?${LocalOfferViewModel.HOME_ID_KEY}=${Uri.encode(it)}" }.orEmpty()
 
+    /** "Your savings": what the person saved this year with offers, rewards and group deals. Theirs alone. */
+    const val SAVINGS = "mailbox/savings"
+
     const val BUSINESS_ID_KEY = "businessId"
     const val BUSINESS_NAME_KEY = "businessName"
     const val CAMPAIGN_ID_KEY = "campaignId"
@@ -60,6 +63,14 @@ object MailOffersRoutes {
     ): String =
         "businesses/$businessId/mail-offers?$BUSINESS_NAME_KEY=${Uri.encode(businessName)}" +
             starts?.let { "&$STARTS_KEY=${Uri.encode(it)}" }.orEmpty()
+
+    /** Its mail added up, for 90 days and all time; the arguments are [businessMailOffersArguments]. */
+    const val BUSINESS_MAIL_TOTALS = "businesses/{$BUSINESS_ID_KEY}/mail-totals?$BUSINESS_NAME_KEY={$BUSINESS_NAME_KEY}"
+
+    fun businessMailTotals(
+        businessId: String,
+        businessName: String,
+    ): String = "businesses/$businessId/mail-totals?$BUSINESS_NAME_KEY=${Uri.encode(businessName)}"
 
     /** One campaign's page: its results, or how to pay for it. */
     const val BUSINESS_CAMPAIGN =

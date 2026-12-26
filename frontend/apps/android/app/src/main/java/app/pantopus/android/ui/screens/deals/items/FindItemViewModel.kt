@@ -7,9 +7,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.common.RawJson
 import app.pantopus.android.data.api.models.deals.DealFields
+import app.pantopus.android.data.api.models.deals.DealLevelDto
+import app.pantopus.android.data.api.models.deals.DealLevelThenDto
 import app.pantopus.android.data.api.models.deals.FactListDto
 import app.pantopus.android.data.api.models.deals.FactRowDto
 import app.pantopus.android.data.api.models.deals.HomeSearchThereDto
+import app.pantopus.android.data.api.models.deals.ItemGoalDto
 import app.pantopus.android.data.api.models.deals.ItemPreviewResponse
 import app.pantopus.android.data.api.models.listings.ItemSearchFiltersDto
 import app.pantopus.android.data.api.models.listings.SaveItemSearchBody
@@ -36,6 +39,7 @@ import app.pantopus.android.ui.screens.deals.learning.RepeatDraft
 import app.pantopus.android.ui.screens.deals.learning.RepeatHandOver
 import app.pantopus.android.ui.screens.deals.learning.RepeatRole
 import app.pantopus.android.ui.screens.deals.permission
+import app.pantopus.android.ui.screens.deals.without
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,10 +61,12 @@ data class FindItemUi(
     val changes: Boolean = false,
     /** It starts again by itself: what is changed is the one that repeats. */
     val repeats: Boolean = false,
+    /** The fields that still have what they said in the chat. */
+    val said: List<String> = emptyList(),
     /** What a thing of the kind the server understood can have. */
     val list: FactListDto? = null,
     val reading: ReadingOf<ItemPreviewResponse> = ReadingOf(),
-    val tried: Boolean = false,
+    val tries: Int = 0,
     val working: Boolean = false,
     /** "Save search only" is on its way. */
     val saving: Boolean = false,
@@ -69,6 +75,8 @@ data class FindItemUi(
     val existing: String? = null,
     /** On, as the server said: its own page. */
     val openDeal: String? = null,
+    /** With "Handle everything" the page where that is allowed comes over it. */
+    val openHold: Boolean = false,
     /** Kept as an alert, and nothing else: the page says this. */
     val savedOnly: String? = null,
     /** The category and the kind that [list] was read for. */
@@ -84,6 +92,7 @@ data class FindItemUi(
     /** They joined: the page of that search. */
     val openHome: String? = null,
 ) {
+    val tried: Boolean get() = tries > 0
     val read: ItemPreviewResponse? get() = reading.read
 
     /** Somebody at home shared a search for the same thing: asked once, when the words are said, and only for a new one. */
@@ -107,6 +116,9 @@ data class FindItemUi(
 
     /** The switch as they moved it, or as the level sets it. */
     val asks: Boolean get() = draft.ask ?: understood?.terms?.ask ?: false
+
+    /** What comes after this sheet, for the level that is chosen; null: nothing does. */
+    val then: DealLevelThenDto? get() = understood?.levels?.firstOrNull { it.id == draft.level }?.then
 
     /** Without a home there is nowhere to count the distance from. */
     val noHome: Boolean get() = read?.problems.orEmpty().any { it.field == RADIUS }
@@ -150,7 +162,8 @@ private data class FindAsk(
     val repeat: DealFields?,
     /** Whose search it is, only once they chose. */
     val shareHome: Boolean?,
-    val negotiates: Boolean,
+    /** How much Pantopus does by them. */
+    val level: String,
 ) {
     override fun toString(): String = "FindAsk"
 }
@@ -204,19 +217,19 @@ class FindItemViewModel
             }
         }
 
-        private val said: List<String>? = saved.get<ArrayList<String>>(SAID)
+        private var said: List<String> = saved.get<ArrayList<String>>(SAID).orEmpty()
 
         private var rule: ItemRule? = null
 
         /** The clock of one that repeats, as the server gave it. */
         private var clock: DealFields? = null
         private val readBack =
-            ReadBack<FindAsk, ItemPreviewResponse>(viewModelScope, { it.negotiates to (it.repeat != null) }) {
-                items.previewFind(it.terms, rule, it.repeat, it.shareHome, said)
+            ReadBack<FindAsk, ItemPreviewResponse>(viewModelScope, { it.level to (it.repeat != null) }) {
+                items.previewFind(it.terms, rule, it.repeat, it.shareHome, said.ifEmpty { null })
             }
 
         val online: StateFlow<Boolean> = network.isOnline
-        private val _ui = MutableStateFlow(FindItemUi(changes = dealId != null, keptSeparate = saved[SEPARATE] ?: false))
+        private val _ui = MutableStateFlow(FindItemUi(changes = dealId != null, keptSeparate = saved[SEPARATE] ?: false, said = said))
         val ui: StateFlow<FindItemUi> = _ui.asStateFlow()
 
         init {
@@ -280,11 +293,17 @@ class FindItemViewModel
                 val known = own != null || handed != null
                 val start = FindItemDraft.from(terms, saved = known, category = saved[CATEGORY_KEY])
                 // Only a search that is there said what goes first; a new one follows what is remembered until they choose.
-                val draft = typed ?: start.copy(repeat = repeat, preferSaid = own != null)
+                val draft = typed ?: start.copy(repeat = repeat, preferSaid = own != null).leveledAs(own)
                 _ui.update { it.copy(loading = false, draft = draft, warning = warning, repeats = clock != null) }
+                // A must of a search that is changed waits for this list, and nothing else asks for it before something is typed.
+                readFacts()
                 readBack.anew(readable())
             }
         }
+
+        /** While a permission stands "Handle everything" is what they chose, whichever of the two others it is saved as. */
+        private fun FindItemDraft.leveledAs(own: ItemGoalDto?): FindItemDraft =
+            if (own?.chosenLevel == DealLevelDto.HANDLE) copy(level = DealLevelDto.HANDLE) else this
 
         /** What the marketplace was asked for goes along; everything else is the server's to fill in. */
         private fun opening(): RawJson = FindItemDraft.opening(saved[QUERY_KEY], saved[CATEGORY_KEY], saved[SEARCH_KEY], saved[WATCH_KEY])
@@ -339,14 +358,15 @@ class FindItemViewModel
         ): FindAsk {
             val repeat = draft.repeat.takeIf { it.on }?.toFields(clock)
             // One that repeats is theirs alone: it isn't shared with the home.
-            return FindAsk(draft.terms(now.facts), repeat, draft.shareHome.takeIf { repeat == null }, draft.negotiates)
+            return FindAsk(draft.terms(now.facts), repeat, draft.shareHome.takeIf { repeat == null }, draft.level)
         }
 
         /** The typical price as the first offer, where the server has one and they haven't typed theirs. */
         private fun fillFirst(now: ReadingOf<ItemPreviewResponse>) {
             val draft = _ui.value.draft
             val suggested = now.read?.suggested?.get("target_cents")
-            val filled = if (now.settled && draft.negotiates) draft.copy(aim = draft.aim.following(suggested)) else draft
+            val fills = now.settled && draft.level == DealLevelDto.NEGOTIATE
+            val filled = if (fills) draft.copy(aim = draft.aim.following(suggested)) else draft
             if (filled != draft) change(filled)
         }
 
@@ -378,8 +398,18 @@ class FindItemViewModel
         }
 
         fun change(draft: FindItemDraft) {
+            val before = _ui.value.draft
+            said =
+                said.without(
+                    "query" to (draft.query != before.query),
+                    "by" to (draft.by != before.by),
+                    "radius_miles" to (draft.radius != before.radius),
+                    "limit_cents" to (draft.limit != before.limit),
+                    "must" to (draft.must != before.must),
+                )
+            saved[SAID] = ArrayList(said)
             saved[DRAFT] = draft.toJson()
-            _ui.update { it.copy(draft = draft, warning = null, existing = null) }
+            _ui.update { it.copy(draft = draft, said = said, warning = null, existing = null) }
             readFacts()
             follow()
         }
@@ -394,7 +424,7 @@ class FindItemViewModel
             // Somebody at home looks for the same: that is asked first.
             if (now.somebodyLooks != null) return _ui.update { it.copy(typing = false) }
             if (!now.reading.settled || read?.cardId == null) {
-                _ui.update { it.copy(tried = true) }
+                _ui.update { it.copy(tries = it.tries + 1) }
                 return
             }
             _ui.update { it.copy(working = true, warning = null, existing = null) }
@@ -402,7 +432,7 @@ class FindItemViewModel
         }
 
         private suspend fun readNow(asked: FindAsk) =
-            (items.previewFind(asked.terms, rule, asked.repeat, asked.shareHome, said) as? NetworkResult.Success)?.data
+            (items.previewFind(asked.terms, rule, asked.repeat, asked.shareHome, said.ifEmpty { null }) as? NetworkResult.Success)?.data
 
         private suspend fun turnOn(
             now: FindItemUi,
@@ -421,7 +451,9 @@ class FindItemViewModel
                     saved.remove<String>(DRAFT)
                     val rule = answer.data.rule
                     if (asked.shareHome == true && rule.homeShared == false) GoalSaid.handOver(rule.id, ONLY_YOURS)
-                    _ui.update { it.copy(working = false, openDeal = rule.id) }
+                    // It is for one search: what repeats has a page of its own.
+                    val asksNext = asked.repeat == null && now.then?.kind == DealLevelThenDto.HOLD_PERMISSION
+                    _ui.update { it.copy(working = false, openDeal = rule.id, openHold = asksNext) }
                 }
                 is NetworkResult.Failure -> {
                     val words = answer.error.standing ?: DealWords.UNHEARD
@@ -442,7 +474,7 @@ class FindItemViewModel
             val now = _ui.value
             if (now.saving || now.working) return
             if (now.draft.isEmpty) {
-                _ui.update { it.copy(tried = true, warning = "Say what you’re looking for.") }
+                _ui.update { it.copy(tries = it.tries + 1, warning = "Say what you’re looking for.") }
                 return
             }
             if (now.draft.watchId != null) {
