@@ -153,7 +153,7 @@ data class DealPreviewResponse(
     override fun toString(): String = "DealPreviewAnswer"
 }
 
-/** "Assist me" or "Negotiate for me". */
+/** How much Pantopus does: "Assist me", "Negotiate for me" or "Handle everything". */
 @JsonClass(generateAdapter = true)
 data class DealLevelDto(
     val id: String,
@@ -161,10 +161,13 @@ data class DealLevelDto(
     val line: String? = null,
     val offered: Boolean = true,
     val why: String? = null,
+    /** A second line under the chosen one: "I also negotiate, starting at $45 an hour." */
+    val also: String? = null,
 ) {
     companion object {
         const val ASSIST = "assist"
         const val NEGOTIATE = "negotiate"
+        const val HANDLE = "handle"
     }
 }
 

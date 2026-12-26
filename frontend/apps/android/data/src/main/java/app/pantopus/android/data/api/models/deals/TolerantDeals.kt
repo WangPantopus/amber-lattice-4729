@@ -62,7 +62,8 @@ internal val TolerantDeals =
                 QuestionPublishDto::class.java,
                 QuestionDoneDto::class.java,
                 ItemPreviewResponse::class.java,
-                AutomaticYesDto::class.java,
+                DealBadgeDto::class.java,
+                SuggestedDto::class.java,
                 ItemGoalDto::class.java,
                 ItemMatchDto::class.java,
                 MatchMissingDto::class.java,
@@ -89,6 +90,8 @@ internal val TolerantDeals =
                 ItemTalkRefDto::class.java,
                 ItemTalkStartDto::class.java,
                 ItemTalkProposeDto::class.java,
+                DealBadgeDto::class.java,
+                SuggestedDto::class.java,
                 // Today's offers stand without what `deal_items` says about them.
                 ListingOfferViewDto::class.java,
                 ListingConfirmDto::class.java,

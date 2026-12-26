@@ -2,13 +2,11 @@
 
 package app.pantopus.android.ui.screens.deals.items
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,9 +17,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -32,25 +27,26 @@ import app.pantopus.android.data.api.models.listings.ListingCategory
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareRowsPlaceholder
-import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.screens.autopilot.DecisionButton
 import app.pantopus.android.ui.screens.autopilot.DecisionSheet
 import app.pantopus.android.ui.screens.autopilot.DecisionUi
+import app.pantopus.android.ui.screens.deals.AdjustRow
 import app.pantopus.android.ui.screens.deals.ChoiceKind
+import app.pantopus.android.ui.screens.deals.ChoiceRow
+import app.pantopus.android.ui.screens.deals.DayAndHourRow
 import app.pantopus.android.ui.screens.deals.DealAction
+import app.pantopus.android.ui.screens.deals.DealButtons
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealChoice
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
-import app.pantopus.android.ui.screens.deals.DealFooter
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealHeading
 import app.pantopus.android.ui.screens.deals.DealLabel
-import app.pantopus.android.ui.screens.deals.DealLevels
 import app.pantopus.android.ui.screens.deals.DealNote
+import app.pantopus.android.ui.screens.deals.DealNoteAction
 import app.pantopus.android.ui.screens.deals.DealNumberRow
-import app.pantopus.android.ui.screens.deals.DealPermission
 import app.pantopus.android.ui.screens.deals.DealProblem
 import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealRowsCard
@@ -58,9 +54,15 @@ import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealSegments
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
-import app.pantopus.android.ui.screens.deals.bid.cleanDollars
+import app.pantopus.android.ui.screens.deals.DollarsRow
+import app.pantopus.android.ui.screens.deals.FirstOfferRow
+import app.pantopus.android.ui.screens.deals.LevelChoices
+import app.pantopus.android.ui.screens.deals.WhatYouAllow
+import app.pantopus.android.ui.screens.deals.WhatYouGet
 import app.pantopus.android.ui.screens.deals.bid.digits
 import app.pantopus.android.ui.screens.deals.bid.otherClock
+import app.pantopus.android.ui.screens.deals.handle.untilWords
+import app.pantopus.android.ui.screens.deals.rememberAsksFirst
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -84,10 +86,9 @@ fun FindItemScreen(
     val online by viewModel.online.collectAsStateWithLifecycle()
     LaunchedEffect(ui.openDeal) { ui.openDeal?.let(routes.onDeal) }
     CarePage(
-        title = if (ui.changes) "Change search" else "Find it for me",
+        title = if (ui.changes) "Change search" else "Buy with Pantopus",
         onBack = routes.onBack,
         modifier = Modifier.testTag("findItem.page"),
-        footer = if (ui.loading || ui.failed || ui.savedOnly != null) null else ({ FindFooter(ui, online, viewModel) }),
     ) {
         when {
             ui.savedOnly != null ->
@@ -106,17 +107,21 @@ fun FindItemScreen(
             }
             ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
             ui.loading -> CareRowsPlaceholder(rows = 6)
-            else -> FindFields(ui, viewModel, routes)
+            else -> {
+                FindFields(ui, viewModel, routes)
+                FindButtons(ui, online, viewModel)
+            }
         }
     }
 }
 
+/** After the permission, never over it. */
 @Composable
-private fun FindFooter(
+private fun FindButtons(
     ui: FindItemUi,
     online: Boolean,
     viewModel: FindItemViewModel,
-) = DealFooter(
+) = DealButtons(
     DealAction(
         if (ui.changes) "Use these instructions" else "Start looking",
         viewModel::start,
@@ -124,27 +129,31 @@ private fun FindFooter(
         busy = ui.working,
         tag = "findItem.start",
     ),
-    DealAction(
-        "Save search only",
-        viewModel::saveOnly,
-        enabled = online,
-        busy = ui.saving,
-        tag = "findItem.saveOnly",
-    ).takeIf { !ui.changes },
-    when {
-        !online -> DealWords.OFFLINE
-        ui.tried && ui.reading.settled -> ui.read?.problems?.firstOrNull()?.line
-        else -> null
-    },
+    quiet =
+        DealAction(
+            "Save search only",
+            viewModel::saveOnly,
+            enabled = online,
+            busy = ui.saving,
+            tag = "findItem.saveOnly",
+        ).takeIf { !ui.changes },
+    why =
+        when {
+            !online -> DealWords.OFFLINE
+            ui.tried && ui.reading.settled -> ui.read?.problems?.firstOrNull()?.line
+            else -> null
+        },
 )
 
+/** The short sheet of a buyer (78A): what, how much Pantopus does, a few rules, the rest on one row, and the whole permission. */
 @Composable
 private fun FindFields(
     ui: FindItemUi,
     viewModel: FindItemViewModel,
     routes: FindItemRoutes,
 ) {
-    val draft = ui.draft
+    val (draft, read) = (ui.draft to ui.read)
+    val asksFirst = rememberAsksFirst(ui.reading.settled, draft.negotiates, read?.suggested?.get(AIM))
     if (ui.noHome) {
         DealCard(
             "Add your home to search near it.",
@@ -154,38 +163,30 @@ private fun FindFields(
             onClick = routes.onAddHome,
         )
     }
-    DealGroup {
-        DealHeading(
-            ui.read?.title?.takeIf { !draft.isEmpty && it.isNotBlank() } ?: "What are you looking for?",
-            Modifier.testTag("findItem.title"),
-        )
-        PantopusTextField(
-            label = "One of these",
-            value = draft.query,
-            onValueChange = { viewModel.change(draft.copy(query = it.take(MOST_WORDS))) },
-            placeholder = "Standing desk",
-            fieldTestTag = "findItem.query",
-            namesTheField = true,
-        )
-        ui.problem("query")?.let { DealProblem(it) }
-    }
-    WhatItIs(ui, viewModel)
-    WhereAndWhen(ui, viewModel)
-    DealGroup {
-        DealLabel("Priority")
-        DealSegments(PRIORITIES, draft.priority, { viewModel.change(draft.copy(priority = it)) }, "findItem.priority")
-    }
-    if (ui.canNegotiate || draft.negotiates) Negotiating(ui, viewModel)
-    DealChoice(
-        "Ask sellers what their listing doesn’t say",
-        "A seller reads the question, never who asked it.",
-        draft.ask,
-        { viewModel.change(draft.copy(ask = !draft.ask)) },
-        Modifier.testTag("findItem.ask"),
-        kind = ChoiceKind.Toggle,
+    FindGoal(ui, viewModel)
+    LevelChoices(
+        ui.understood?.levels.orEmpty(),
+        if (draft.negotiates) DealLevelDto.NEGOTIATE else DealLevelDto.ASSIST,
+        { viewModel.change(draft.copy(negotiates = it == DealLevelDto.NEGOTIATE)) },
+        "findItem.level",
     )
+    FindRules(ui, asksFirst, viewModel)
+    AdjustRow(read?.adjustLine, ui.wrongInside(asksFirst), "findItem.adjust") { FindAdjust(ui, asksFirst, viewModel) }
+    WhatYouGet(read?.get.orEmpty(), ui.reading.settled)
     FindPermission(ui, viewModel, routes)
 }
+
+private const val AIM = "target_cents"
+
+/** Something under the closed row isn't right: it opens. */
+private fun FindItemUi.wrongInside(asksFirst: Boolean): Boolean =
+    listOfNotNull(
+        draft.lastProblem,
+        problem("last_cents"),
+        draft.sameDayProblem,
+        problem("same_day_cents"),
+        (draft.aimProblem ?: problem(AIM)).takeIf { !asksFirst },
+    ).isNotEmpty()
 
 private val PRIORITIES = listOf("best_value" to "Best value", "soonest" to "Soonest", "lowest_cost" to "Lowest cost")
 private val CONDITIONS =
@@ -197,14 +198,52 @@ private val CONDITIONS =
         "fair" to "Fair or better",
     )
 
-/** The kind of thing, what it must have, and in what condition. */
+/** What they look for, and under it how far and by when: one line, which opens what it says. */
 @Composable
-private fun WhatItIs(
+private fun FindGoal(
     ui: FindItemUi,
     viewModel: FindItemViewModel,
 ) = DealGroup {
     val draft = ui.draft
-    var musts by rememberSaveable { mutableStateOf(false) }
+    // With nothing said yet, saying it is the first thing to do.
+    var open by rememberSaveable { mutableStateOf(draft.isEmpty) }
+    val wrong = draft.radiusProblem != null || listOf("query", "by", "until").any { ui.problem(it) != null }
+    LaunchedEffect(wrong) { if (wrong) open = true }
+    DealHeading(
+        ui.understood?.title?.takeIf { !draft.isEmpty && it.isNotBlank() } ?: "What are you looking for?",
+        Modifier.testTag("findItem.title"),
+    )
+    DealNoteAction(null, ui.farAndWhen(), { open = !open }, Modifier.testTag("findItem.goal"), arrow = !open)
+    AnimatedVisibility(open) {
+        DealGroup {
+            PantopusTextField(
+                label = "One of these",
+                value = draft.query,
+                onValueChange = { viewModel.change(draft.copy(query = it.take(MOST_WORDS))) },
+                placeholder = "Standing desk",
+                fieldTestTag = "findItem.query",
+                namesTheField = true,
+            )
+            ui.problem("query")?.let { DealProblem(it) }
+            WhatAndWhere(ui, viewModel)
+            ui.zone.otherClock()?.let { DealNote("Times are at your home: $it.") }
+        }
+    }
+}
+
+/** "Within 10 miles, by Sat at 6 PM" */
+private fun FindItemUi.farAndWhen(): String {
+    val far = draft.radius.toIntOrNull()?.let { "Within $it ${if (it == 1) "mile" else "miles"}" } ?: "How far and when"
+    return listOfNotNull(far, untilWords(draft.by, zone)?.let { "by $it" }).joinToString(", ")
+}
+
+/** The kind of thing, how far, by when, and until when to look. */
+@Composable
+private fun WhatAndWhere(
+    ui: FindItemUi,
+    viewModel: FindItemViewModel,
+) {
+    val draft = ui.draft
     val kinds = ui.list?.takeIf { it.category == ui.category }?.kinds.orEmpty()
     DealRowsCard(
         rows =
@@ -225,17 +264,65 @@ private fun WhatItIs(
                     }
                 }
                 add {
-                    DealRow(
-                        "Must have",
-                        ui.read?.summary?.firstOrNull { it.label == "Must have" }?.value ?: "Nothing in particular",
-                        Modifier.testTag("findItem.must"),
-                        onClick = { musts = true },
+                    DealNumberRow(
+                        "Search within",
+                        draft.radius,
+                        { viewModel.change(draft.copy(radius = it.digits(2))) },
+                        after = "miles",
+                        placeholder = "Miles",
+                        problem = draft.radiusProblem,
+                        tag = "findItem.radius",
                     )
                 }
                 add {
-                    ChoiceRow("Condition", CONDITIONS, draft.condition, "findItem.condition") {
-                        viewModel.change(draft.copy(condition = it))
+                    DayAndHourRow("By when", draft.by, ui.zone, "No day", "findItem.by", ui.problem("by")) {
+                        viewModel.change(draft.copy(by = it))
                     }
+                }
+                add {
+                    DayAndHourRow(
+                        "Stop looking",
+                        draft.until ?: ui.understood?.terms?.until,
+                        ui.zone,
+                        "Choose",
+                        "findItem.until",
+                        ui.problem("until"),
+                        canClear = false,
+                    ) { viewModel.change(draft.copy(until = it)) }
+                }
+            },
+    )
+}
+
+/** "Your rules": the most it may cost in all, what it must have, and a first offer where none could be suggested. */
+@Composable
+private fun FindRules(
+    ui: FindItemUi,
+    asksFirst: Boolean,
+    viewModel: FindItemViewModel,
+) = DealGroup {
+    val draft = ui.draft
+    var musts by rememberSaveable { mutableStateOf(false) }
+    DealLabel("Your rules")
+    DealRowsCard(
+        rows =
+            buildList<@Composable () -> Unit> {
+                add {
+                    DollarsRow(
+                        if (draft.way == FindItemDraft.DELIVERY) "Max total, delivered" else "Max total",
+                        draft.limit,
+                        draft.limitProblem ?: ui.problem("limit_cents"),
+                        "findItem.limit",
+                    ) { viewModel.change(draft.copy(limit = it)) }
+                }
+                if (asksFirst) add { FindFirst(ui, viewModel) }
+                add {
+                    DealRow(
+                        "Must have",
+                        ui.understood?.summary?.firstOrNull { it.label == "Must have" }?.value ?: "Nothing in particular",
+                        Modifier.testTag("findItem.must"),
+                        onClick = { musts = true },
+                    )
                 }
             },
     )
@@ -243,44 +330,12 @@ private fun WhatItIs(
     if (musts) MustSheet(ui, onSave = { viewModel.change(draft.copy(must = it)) }) { musts = false }
 }
 
-/** One of a few, from a menu under its row. */
 @Composable
-private fun <T> ChoiceRow(
-    label: String,
-    options: List<Pair<T, String>>,
-    chosen: T,
-    tag: String,
-    onChoose: (T) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        DealRow(
-            label,
-            options.firstOrNull { it.first == chosen }?.second ?: "Any",
-            Modifier.testTag(tag),
-            onClick = { open = true },
-        )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = PantopusColors.appSurface) {
-            options.forEach { (option, words) ->
-                val on = option == chosen
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            words,
-                            fontSize = 16.sp,
-                            fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                            color = PantopusColors.appText,
-                        )
-                    },
-                    onClick = {
-                        open = false
-                        onChoose(option)
-                    },
-                    modifier = Modifier.testTag("$tag.$option").semantics { selected = on },
-                )
-            }
-        }
-    }
+private fun FindFirst(
+    ui: FindItemUi,
+    viewModel: FindItemViewModel,
+) = FirstOfferRow(ui.draft.aim, ui.draft.aimProblem ?: ui.problem(AIM), "findItem.aim") {
+    viewModel.change(ui.draft.copy(aim = it))
 }
 
 /** What it must have. Only what a seller confirmed counts. */
@@ -359,121 +414,39 @@ private fun MustField(
 
 private const val MOST_DIGITS = 3
 
-/** How they get it, by when, how far, the most it may cost, and until when to look. */
+private val WAYS =
+    listOf(FindItemDraft.DELIVERY to "Delivery", FindItemDraft.PICKUP to "Pickup", FindItemDraft.EITHER to "Either")
+
+/** What can stay closed: how they get it, in what condition, what counts most, and the offers of its own. */
 @Composable
-private fun WhereAndWhen(
+private fun FindAdjust(
     ui: FindItemUi,
+    asksFirst: Boolean,
     viewModel: FindItemViewModel,
-) = DealGroup {
+) {
     val draft = ui.draft
-    val zone = ui.zone
-    val way = WAYS.first { it.first == draft.way }.second
     DealLabel("How do you want it?")
     DealSegments(WAYS, draft.way, { viewModel.change(draft.copy(way = it)) }, "findItem.way")
     DealRowsCard(
         rows =
-            listOf(
-                {
-                    val by = "${if (draft.way == FindItemDraft.EITHER) "Pickup or delivery" else way} by"
-                    DayAndHourRow(by, draft.by, zone, "No day", "findItem.by", ui.problem("by")) { viewModel.change(draft.copy(by = it)) }
-                },
-                {
-                    DealNumberRow(
-                        "Search within",
-                        draft.radius,
-                        { viewModel.change(draft.copy(radius = it.digits(2))) },
-                        after = "miles",
-                        placeholder = "Miles",
-                        problem = draft.radiusProblem,
-                        tag = "findItem.radius",
-                    )
-                },
-                {
-                    DealNumberRow(
-                        "Max total",
-                        draft.limit,
-                        { viewModel.change(draft.copy(limit = cleanDollars(it))) },
-                        before = "$",
-                        decimal = true,
-                        problem = draft.limitProblem ?: ui.problem("limit_cents"),
-                        tag = "findItem.limit",
-                    )
-                },
-                {
-                    DayAndHourRow(
-                        "Stop looking",
-                        draft.until ?: ui.read?.terms?.until,
-                        zone,
-                        "Choose",
-                        "findItem.until",
-                        ui.problem("until"),
-                        canClear = false,
-                    ) { viewModel.change(draft.copy(until = it)) }
-                },
-            ),
+            buildList<@Composable () -> Unit> {
+                add {
+                    ChoiceRow("Condition", CONDITIONS, draft.condition, "findItem.condition") {
+                        viewModel.change(draft.copy(condition = it))
+                    }
+                }
+                add {
+                    ChoiceRow("What matters most", PRIORITIES, draft.priority, "findItem.priority") {
+                        viewModel.change(draft.copy(priority = it))
+                    }
+                }
+                if (draft.negotiates) {
+                    if (!asksFirst) add { FindFirst(ui, viewModel) }
+                    addAll(offersOfItsOwn(ui, viewModel))
+                }
+            },
     )
-    DealNote("The total is with delivery. Only you see it.")
-    zone.otherClock()?.let { DealNote("Times are at your home: $it.") }
-}
-
-private val WAYS =
-    listOf(FindItemDraft.DELIVERY to "Delivery", FindItemDraft.PICKUP to "Pickup", FindItemDraft.EITHER to "Either")
-
-@Composable
-private fun Negotiating(
-    ui: FindItemUi,
-    viewModel: FindItemViewModel,
-) {
-    val draft = ui.draft
-    DealGroup {
-        DealLabel("What can I do for you?")
-        DealLevels(
-            ui.read?.levels.orEmpty(),
-            if (draft.negotiates) DealLevelDto.NEGOTIATE else DealLevelDto.ASSIST,
-            { viewModel.change(draft.copy(negotiates = it == DealLevelDto.NEGOTIATE)) },
-            "findItem.level",
-        )
-    }
-    if (!draft.negotiates) return
-    val amount: @Composable (String, String, String?, String, (String) -> Unit) -> Unit = { label, value, problem, tag, set ->
-        DealNumberRow(label, value, { set(cleanDollars(it)) }, before = "$", decimal = true, problem = problem, tag = tag)
-    }
-    DealGroup {
-        DealLabel("How I negotiate")
-        DealRowsCard(
-            rows =
-                listOf(
-                    {
-                        amount("Aim for", draft.aim, draft.aimProblem ?: ui.problem("target_cents"), "findItem.aim") {
-                            viewModel.change(draft.copy(aim = it))
-                        }
-                    },
-                    {
-                        amount("Last offer", draft.last, draft.lastProblem ?: ui.problem("last_cents"), "findItem.last") {
-                            viewModel.change(draft.copy(last = it))
-                        }
-                    },
-                    {
-                        amount(
-                            "More for the same day",
-                            draft.sameDay,
-                            draft.sameDayProblem ?: ui.problem("same_day_cents"),
-                            "findItem.sameDay",
-                        ) {
-                            viewModel.change(draft.copy(sameDay = it))
-                        }
-                    },
-                    {
-                        ChoiceRow(
-                            "Sellers a day, at most",
-                            (1..FindItemDraft.MOST_PER_DAY).map { it to "$it" },
-                            draft.perDay,
-                            "findItem.perDay",
-                        ) { viewModel.change(draft.copy(perDay = it)) }
-                    },
-                ),
-        )
-        DealNote("The first is my first offer, with delivery. The second is my last one. Both of the others can stay empty.")
+    if (draft.negotiates) {
         DealChoice(
             "I can load it",
             "Then I may offer that, too.",
@@ -483,6 +456,48 @@ private fun Negotiating(
             kind = ChoiceKind.Toggle,
         )
     }
+    DealChoice(
+        "Ask sellers what their listing doesn’t say",
+        "A seller reads the question, never who asked it.",
+        draft.ask,
+        { viewModel.change(draft.copy(ask = !draft.ask)) },
+        Modifier.testTag("findItem.ask"),
+        kind = ChoiceKind.Toggle,
+    )
+}
+
+private fun offersOfItsOwn(
+    ui: FindItemUi,
+    viewModel: FindItemViewModel,
+): List<@Composable () -> Unit> {
+    val draft = ui.draft
+    return listOf(
+        {
+            DollarsRow(
+                "Last offer",
+                draft.last,
+                draft.lastProblem ?: ui.problem("last_cents"),
+                "findItem.last",
+                note = "It can stay empty.",
+            ) { viewModel.change(draft.copy(last = it)) }
+        },
+        {
+            DollarsRow(
+                "More for the same day",
+                draft.sameDay,
+                draft.sameDayProblem ?: ui.problem("same_day_cents"),
+                "findItem.sameDay",
+            ) { viewModel.change(draft.copy(sameDay = it)) }
+        },
+        {
+            ChoiceRow(
+                "Sellers a day, at most",
+                (1..FindItemDraft.MOST_PER_DAY).map { it to "$it" },
+                draft.perDay,
+                "findItem.perDay",
+            ) { viewModel.change(draft.copy(perDay = it)) }
+        },
+    )
 }
 
 /** What Pantopus may do and never does, whole, before the button that allows it. */
@@ -494,22 +509,20 @@ private fun FindPermission(
 ) {
     val read = ui.read
     when {
-        read != null -> DealPermission(read, ui.reading.settled, "What sellers see")
-        ui.reading.failed != null ->
-            DealCard(ui.reading.failed, null, Modifier.testTag("findItem.unread"), tone = DealTone.Warn, live = true) {
-                CareTextAction(DealWords.TRY_AGAIN, viewModel::readAgain)
-            }
-        else -> DealNote("Reading it back…")
-    }
-    DealGroup {
-        read?.linkedLine?.let { DealNote(it) }
-        read?.endsLine?.let {
-            DealNote(
-                "$it ${if (ui.draft.negotiates) "You approve before I buy." else "You make every offer."}",
-                Modifier.testTag("findItem.ends"),
+        read != null -> WhatYouAllow(read, ui.reading.settled, listOfNotNull(read.linkedLine, read.endsLine).joinToString(" "))
+        ui.reading.failed != null -> {
+            val existing = ui.reading.existing
+            DealSaid(
+                ui.reading.failed,
+                Modifier.testTag("findItem.unread"),
+                if (existing != null) {
+                    DealAction("Open it", { routes.onDeal(existing) }, tag = "findItem.existing")
+                } else {
+                    DealAction(DealWords.TRY_AGAIN, viewModel::readAgain, tag = "findItem.again")
+                },
             )
         }
-        DealNote(DealWords.PROMISE)
+        else -> DealNote("Reading it back…")
     }
     read?.problems.orEmpty().filter { FindItemUi.isElsewhere(it.field) && it.field != "limit_cents" }.forEach { DealSaid(it.line) }
     ui.warning?.let { words ->

@@ -265,6 +265,8 @@ fun DealChoice(
     modifier: Modifier = Modifier,
     kind: ChoiceKind = ChoiceKind.OneOf,
     enabled: Boolean = true,
+    /** A circle, filled when it is the chosen one, in place of the tick. */
+    radio: Boolean = false,
     /** Under the words, with taps of its own: "I have them". */
     below: (@Composable () -> Unit)? = null,
 ) {
@@ -300,11 +302,28 @@ fun DealChoice(
                 )
                 line?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary) }
             }
-            if (chosen) PantopusIconImage(PantopusIcon.Check, null, size = 20.dp, strokeWidth = 2.6f, tint = PantopusColors.primary600)
+            if (radio) {
+                RadioMark(chosen)
+            } else if (chosen) {
+                PantopusIconImage(PantopusIcon.Check, null, size = 20.dp, strokeWidth = 2.6f, tint = PantopusColors.primary600)
+            }
         }
         below?.invoke()
     }
 }
+
+/** Which of a few is chosen; the row itself says so to a screen reader. */
+@Composable
+private fun RadioMark(chosen: Boolean) =
+    Box(
+        modifier =
+            Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(if (chosen) PantopusColors.primary600 else Color.Transparent)
+                .border(1.5.dp, if (chosen) PantopusColors.primary600 else PantopusColors.appTextMuted, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { if (chosen) Box(Modifier.size(8.dp).clip(CircleShape).background(PantopusColors.appSurface)) }
 
 /** A name and its value: beside each other, or one under the other at the largest text. */
 @Composable
@@ -584,9 +603,11 @@ data class DealAction(
     val tag: String = "",
 )
 
-/** The bar under a page: one filled button, one quiet one, and why the first can't be pressed just now. */
+/**
+ * The bar under a page: one filled button, the ways beside it, and why the first can't be pressed just now. A page that gives a
+ * permission has [DealButtons] at its end instead, so that nobody allows what they haven't scrolled past.
+ */
 @Composable
-@Suppress("LongMethod")
 fun DealFooter(
     primary: DealAction?,
     quiet: DealAction? = null,
@@ -599,56 +620,73 @@ fun DealFooter(
     if (primary == null && quiet == null && second == null) return
     Column(modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface)) {
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder))
-        Column(
-            modifier =
-                Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .widthIn(max = PAGE_WIDTH.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            primary?.let { action ->
-                CareButton(
-                    action.label,
-                    action.onClick,
-                    Modifier.fillMaxWidth().testTag(action.tag),
-                    kind = CareButtonKind.Filled,
-                    enabled = action.enabled,
-                    busy = action.busy,
-                )
-            }
-            why?.let {
-                Text(
-                    it,
-                    fontSize = 14.sp,
-                    lineHeight = 19.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = PantopusColors.warning,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
-            second?.let { action ->
-                CareButton(
-                    action.label,
-                    action.onClick,
-                    Modifier.fillMaxWidth().padding(top = 6.dp).testTag(action.tag),
-                    kind = if (secondEnds) CareButtonKind.Destructive else CareButtonKind.Outlined,
-                    enabled = action.enabled,
-                    busy = action.busy,
-                )
-            }
-            quiet?.let { action ->
-                CareTextAction(
-                    action.label,
-                    action.onClick,
-                    Modifier.fillMaxWidth().testTag(action.tag),
-                    enabled = action.enabled && !action.busy,
-                )
-            }
-        }
+        DealButtons(
+            primary,
+            Modifier
+                .align(Alignment.CenterHorizontally)
+                .widthIn(max = PAGE_WIDTH.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            quiet,
+            why,
+            second,
+            secondEnds,
+        )
+    }
+}
+
+/** The same buttons as the last thing on a page. */
+@Composable
+@Suppress("LongParameterList")
+fun DealButtons(
+    primary: DealAction?,
+    modifier: Modifier = Modifier,
+    quiet: DealAction? = null,
+    why: String? = null,
+    second: DealAction? = null,
+    secondEnds: Boolean = false,
+) = Column(
+    modifier = modifier.fillMaxWidth(),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(2.dp),
+) {
+    primary?.let { action ->
+        CareButton(
+            action.label,
+            action.onClick,
+            Modifier.fillMaxWidth().testTag(action.tag),
+            kind = CareButtonKind.Filled,
+            enabled = action.enabled,
+            busy = action.busy,
+        )
+    }
+    why?.let {
+        Text(
+            it,
+            fontSize = 14.sp,
+            lineHeight = 19.sp,
+            fontWeight = FontWeight.Medium,
+            color = PantopusColors.warning,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+    second?.let { action ->
+        CareButton(
+            action.label,
+            action.onClick,
+            Modifier.fillMaxWidth().padding(top = 6.dp).testTag(action.tag),
+            kind = if (secondEnds) CareButtonKind.Destructive else CareButtonKind.Outlined,
+            enabled = action.enabled,
+            busy = action.busy,
+        )
+    }
+    quiet?.let { action ->
+        CareTextAction(
+            action.label,
+            action.onClick,
+            Modifier.fillMaxWidth().testTag(action.tag),
+            enabled = action.enabled && !action.busy,
+        )
     }
 }
 

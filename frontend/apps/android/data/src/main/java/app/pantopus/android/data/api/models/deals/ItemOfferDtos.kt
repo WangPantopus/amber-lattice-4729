@@ -220,6 +220,7 @@ data class OfferBuyerDto(
 data class InboxOfferDto(
     val id: String,
     val status: String,
+    val badge: DealBadgeDto? = null,
     val buyer: OfferBuyerDto? = null,
     val message: String? = null,
     @Json(name = "counter_cents") val counterCents: Int? = null,

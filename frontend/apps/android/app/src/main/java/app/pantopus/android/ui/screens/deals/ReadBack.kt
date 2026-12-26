@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.deals
 import app.pantopus.android.data.api.models.deals.DealPreviewResponse
 import app.pantopus.android.data.api.models.deals.ReadPermission
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.deals.dealId
 import app.pantopus.android.data.deals.standing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -23,6 +24,10 @@ data class ReadingOf<out P : ReadPermission>(
     val settled: Boolean = false,
     /** It couldn't be read: why. */
     val failed: String? = null,
+    /** The instructions there are already, where that is why. */
+    val existing: String? = null,
+    /** What was understood last, also after a reading that failed: what the words mean and what can be chosen, never a permission. */
+    val understood: P? = null,
 ) {
     override fun toString(): String = "Reading"
 }
@@ -54,7 +59,7 @@ class ReadBack<T : Any, P : ReadPermission>(
         of = terms
         job?.cancel()
         if (terms == null) {
-            _reading.value = ReadingOf()
+            _reading.update { ReadingOf(understood = it.understood) }
             return
         }
         // What was read before is about other terms: it goes when these can't be read.
@@ -64,13 +69,23 @@ class ReadBack<T : Any, P : ReadPermission>(
                 if (!first && !atOnce) delay(PAUSE)
                 _reading.value =
                     when (val result = read(terms)) {
-                        is NetworkResult.Success -> ReadingOf(result.data, settled = true)
-                        is NetworkResult.Failure -> ReadingOf(failed = result.error.standing ?: DealWords.COULDNT_LOAD)
+                        is NetworkResult.Success -> ReadingOf(result.data, settled = true, understood = result.data)
+                        is NetworkResult.Failure ->
+                            ReadingOf(
+                                failed = result.error.standing ?: DealWords.COULDNT_LOAD,
+                                existing = result.error.dealId,
+                                understood = _reading.value.understood,
+                            )
                     }
             }
     }
 
     fun again() = follow(of, atOnce = true)
+
+    /** The phone is online again: what couldn't be read is read now. */
+    fun afterOffline() {
+        if (_reading.value.failed != null) again()
+    }
 
     private companion object {
         /** The pause in typing before the terms are read back. */

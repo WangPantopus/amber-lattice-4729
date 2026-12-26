@@ -19,6 +19,7 @@ import app.pantopus.android.data.api.models.deals.ItemTalkStartDto
 import app.pantopus.android.data.api.models.deals.OfferOutdatedDto
 import app.pantopus.android.data.api.models.listing_offers.ListingOfferDto
 import app.pantopus.android.ui.screens.compose.listing.ListingComposeStep
+import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.items.ItemAskPart
@@ -109,22 +110,20 @@ private fun OwnOfferCard(
                 Modifier.testTag("listingDetail.lookAgain"),
                 tone = DealTone.Warn,
                 onClick = onOpen,
-            )
+            ) { DealBadge(offer.badge) }
         offer.isAccepted ->
             DealCard(
                 price?.let { "You agreed on $it" } ?: "The seller said yes",
                 "See the day, the hour and what comes next.",
                 Modifier.testTag("listingDetail.agreed"),
-                tone = DealTone.Good,
                 onClick = onOpen,
-            )
+            ) { DealBadge(offer.badge) }
         offer.status == "completed" ->
             DealCard(
                 "It’s yours",
                 price?.let { "You agreed on $it. This sale is done." } ?: "This one is done.",
                 Modifier.testTag("listingDetail.bought"),
-                tone = DealTone.Good,
-            )
+            ) { DealBadge(offer.badge) }
         !offer.stands && offer.status != "withdrawn" && offer.isRecent -> EndedOfferCard(offer, forSale)
     }
 }
@@ -142,7 +141,7 @@ private fun EndedOfferCard(
             forSale -> "The seller passed on your ${which}offer."
             else -> "This one went to someone else."
         }
-    DealCard(words, "You can make a new one.".takeIf { forSale }, Modifier.testTag("listingDetail.offerEnded"))
+    DealCard(words, "You can make a new one.".takeIf { forSale }, Modifier.testTag("listingDetail.offerEnded")) { DealBadge(offer.badge) }
 }
 
 private fun ListingOfferDto.correctedLine(outdated: OfferOutdatedDto): String =

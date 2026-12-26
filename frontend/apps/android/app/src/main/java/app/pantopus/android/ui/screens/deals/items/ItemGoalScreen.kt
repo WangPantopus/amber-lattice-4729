@@ -2,7 +2,9 @@
 
 package app.pantopus.android.ui.screens.deals.items
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -11,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -27,6 +30,7 @@ import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.screens.deals.DealAction
+import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
 import app.pantopus.android.ui.screens.deals.DealFooter
@@ -34,12 +38,15 @@ import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealHeading
 import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
+import app.pantopus.android.ui.screens.deals.DealNoteAction
 import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealRows
 import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
-import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.ResultCard
+import app.pantopus.android.ui.screens.deals.ResultRow
+import app.pantopus.android.ui.screens.deals.ThingPhoto
 import app.pantopus.android.ui.screens.deals.bid.otherClockName
 import app.pantopus.android.ui.screens.deals.work.DealControls
 import app.pantopus.android.ui.screens.settings.rules.CarePage
@@ -121,7 +128,7 @@ private fun ItemGoalRoutes.edit(goal: ItemGoalDto) {
     if (goal.isBuyer) onEditFind(goal.id) else goal.listingId?.let(onEditSell)
 }
 
-/** Its first button is what helps most now: the review of what fits, or another search while nothing does (33A, 33B). */
+/** Under the page: to change it, or to look for something else once it is over (33B, 80A). */
 @Composable
 private fun GoalFooter(
     goal: ItemGoalDto,
@@ -131,21 +138,14 @@ private fun GoalFooter(
     press: (AICareControlDto) -> Unit,
 ) {
     val edit = goal.controls.firstOrNull { it.kind == DealControls.EDIT }
-    val proposal = goal.proposal
-    val best = goal.best
-    val main =
-        when {
-            proposal != null -> routes.opening(proposal)?.let { DealAction(proposal.button, it, tag = "goal.review") }
-            best != null && goal.listingId != null ->
-                DealAction("Review ${best.price} offer", { routes.onOffer(goal.listingId, best.id) }, tag = "goal.review")
-            goal.isOver && goal.isBuyer -> DealAction("Find it for me", routes.onFindAnother, tag = "goal.again")
-            else -> null
-        }
+    // The filled button of something that fits stands on its card.
+    val shown = goal.proposal?.let { routes.opening(it) } != null || goal.best != null
+    val again = DealAction("Find it for me", routes.onFindAnother, tag = "goal.again").takeIf { goal.isOver && goal.isBuyer }
     val change =
         edit?.let { DealAction(it.label, { press(it) }, enabled = ui.working == null && online, tag = "goal.${it.kind}") }
     DealFooter(
-        main ?: change,
-        change.takeIf { main != null },
+        again ?: change.takeIf { !shown },
+        change.takeIf { again != null || shown },
         "You’re offline. This can’t be changed right now.".takeIf { !online },
     )
 }
@@ -178,13 +178,13 @@ private fun GoalBody(
         goal.listingId?.takeIf { !goal.isBuyer }?.let { id -> CareTextAction("See the listing", { routes.onListing(id) }) }
         goal.terms.zone.otherClockName()?.let { DealNote("Times are ${if (goal.isBuyer) "at your home" else "where it is"}: $it.") }
     }
+    if (goal.isBuyer) BuyerPart(goal, ui, online, routes, viewModel) else SellerPart(goal, routes)
     if (goal.talks.isNotEmpty()) {
         DealGroup(Modifier.testTag("goal.talks")) {
-            DealLabel(DealWords.FOR_DISCUSSION)
+            DealLabel("Discussions")
             goal.talks.forEach { talk -> ItemTalkLink(talk, named = true) { routes.onTalk(talk.listingId, talk.id) } }
         }
     }
-    if (goal.isBuyer) BuyerPart(goal, ui, online, routes, viewModel) else SellerPart(goal, routes)
     DealGroup {
         DealLabel(if (goal.isBuyer) "What I’m looking for" else "Your instructions")
         DealRows(goal.summary.ifEmpty { goal.rows }, Modifier.testTag("goal.summary"))
@@ -224,7 +224,7 @@ private fun GoalControls(
 
 /** What stands in the frame isn't repeated under it. */
 private val ItemGoalDto.others: List<ItemMatchDto>
-    get() = matches.filterNot { proposal?.kind == "match" && it.listingId == proposal?.listingId }
+    get() = matches.filterNot { it.listingId == proposal?.listingId }
 
 @Composable
 private fun BuyerPart(
@@ -234,7 +234,7 @@ private fun BuyerPart(
     routes: ItemGoalRoutes,
     viewModel: ItemGoalViewModel,
 ) {
-    goal.proposal?.let { ProposalPart(it) { routes.onListing(it.listingId) } }
+    goal.proposal?.let { ProposalPart(it, routes) }
     goal.none?.let { none ->
         DealGroup(Modifier.testTag("goal.none")) {
             DealHeading(none.title)
@@ -246,17 +246,20 @@ private fun BuyerPart(
     val delivery = goal.terms.handoff == FindItemDraft.DELIVERY
     if (others.isNotEmpty()) {
         DealGroup(Modifier.testTag("goal.others")) {
-            DealLabel(if (goal.proposal?.kind == "match") "Compare others" else goal.matchesLine ?: "What fits")
-            others.forEach { match -> MatchPart(match, delivery, routes, null) }
+            DealLabel(if (goal.proposal != null) "Also fits" else goal.matchesLine ?: "What fits")
+            DealRowsCard(rows = others.map { match -> { MatchPart(match, delivery, routes, null) } })
         }
     }
     if (goal.ask.isNotEmpty()) {
         DealGroup(Modifier.testTag("goal.ask")) {
             DealLabel("Would fit, but it isn’t said")
-            goal.ask.forEach { match ->
-                val canAsk = online && ui.working == null && match.missing.isNotEmpty() && !match.asked
-                MatchPart(match, delivery, routes, if (canAsk) ({ viewModel.ask(match) }) else null)
-            }
+            DealRowsCard(
+                rows =
+                    goal.ask.map { match ->
+                        val canAsk = online && ui.working == null && match.missing.isNotEmpty() && !match.asked
+                        { MatchPart(match, delivery, routes, if (canAsk) ({ viewModel.ask(match) }) else null) }
+                    },
+            )
         }
     }
     goal.matchesNote?.let { DealNote(it, Modifier.testTag("goal.matchesNote")) }
@@ -278,41 +281,39 @@ private fun OwnOffers(
 private fun OwnOffer(
     offer: GoalOfferDto,
     routes: ItemGoalRoutes,
-) {
-    val stands =
-        when (offer.status) {
-            "pending" -> "Waiting for the seller."
-            "countered" -> "They asked for another price."
-            "accepted" -> "They said yes."
-            "completed" -> "Yours."
-            else -> null
-        }
-    DealCard(
-        offer.title,
-        listOfNotNull("${offer.line}.", stands).joinToString(" "),
-        onClick =
-            offer.listingId?.let {
-                    id ->
-                { routes.onListing(id) }
-            },
-    )
-}
+) = DealCard(
+    offer.title,
+    offer.line,
+    Modifier.testTag("goal.offer.${offer.id}"),
+    onClick = offer.listingId?.let { id -> { routes.onListing(id) } },
+) { DealBadge(offer.badge) }
 
-/** The one to look at first (03B): in the server's words, with everything it would cost. */
+/** The one to look at first (80A): its photo, the price large, when, and closed under it everything it would cost and why. */
 @Composable
 private fun ProposalPart(
     proposal: ItemProposalDto,
-    onListing: () -> Unit,
-) = DealGroup(Modifier.testTag("goal.proposal")) {
-    CareTextAction(proposal.name, onListing)
-    DealHeading(proposal.title)
-    // "Not all you asked for" isn't good news.
+    routes: ItemGoalRoutes,
+) {
+    // "Not all you asked for" isn't good news: it stands on the card, not under a closed row.
     val matches = proposal.needsTitle.startsWith("Matches")
-    DealCard(proposal.needsTitle, proposal.needsLine, tone = if (matches) DealTone.Good else DealTone.Warn)
-    DealRows(proposal.rows, Modifier.testTag("goal.proposal.rows"))
-    proposal.why?.takeIf { it.isNotBlank() }?.let { DealCard(proposal.whyTitle, it) }
-    proposal.note?.let { DealNote(it) }
+    ResultCard(
+        price = proposal.title,
+        badge = proposal.badge,
+        lines = listOfNotNull(proposal.needsTitle.takeIf { !matches }, proposal.needsLine),
+        modifier = Modifier.testTag("goal.proposal"),
+        photo = proposal.photoUrl?.let { url -> { ThingPhoto(url, Modifier.fillMaxWidth().height(PHOTO.dp)) } },
+        who = { DealNoteAction(null, proposal.name, { routes.onListing(proposal.listingId) }, Modifier.testTag("goal.proposal.item")) },
+        action = routes.opening(proposal)?.let { DealAction(proposal.button, it, tag = "goal.review") },
+        why = {
+            DealRows(proposal.rows, Modifier.testTag("goal.proposal.rows"))
+            proposal.why?.takeIf { it.isNotBlank() }?.let { DealNote(it) }
+            proposal.note?.let { DealNote(it) }
+        },
+    )
 }
+
+private const val PHOTO = 170
+private const val FACE = 56
 
 /** One that fits, or might: everything it would cost, and why it is here. */
 @Composable
@@ -332,22 +333,26 @@ private fun MatchPart(
             match.headline != null -> match.headline + if (delivery) ", before delivery" else ""
             else -> "No price yet"
         }
-    DealCard(
-        if (fits) match.headline ?: match.title else match.title,
-        listOfNotNull(if (fits) match.title else cost, match.placeLine).joinToString(" · "),
-        Modifier.testTag("goal.match.${match.listingId}"),
-        onClick = { routes.onListing(match.listingId) },
-    ) {
-        val terms = match.terms
-        listOfNotNull(match.whenLine, match.condition).joinToString(" · ").ifEmpty { null }?.let { DealNote(it) }
-        match.has.forEach { DealNote(it.line) }
-        match.why?.let { DealNote(it) }
-        if (match.wordsMissing.isNotEmpty()) DealNote("Not in the listing: ${match.wordsMissing.joinToString(", ")}")
-        if (fits && terms != null) {
-            CareTextAction("Review offer", { routes.onReview(match.listingId, terms) }, Modifier.testTag("goal.match.review"))
-        }
-        onAsk?.let { CareTextAction("Ask the seller", it, Modifier.testTag("goal.match.ask")) }
-    }
+    ResultRow(
+        price = if (fits) match.headline ?: match.title else match.title,
+        lines =
+            listOfNotNull(
+                listOfNotNull(if (fits) match.title else cost, match.placeLine).joinToString(" · "),
+                listOfNotNull(match.whenLine, match.condition).joinToString(" · "),
+                match.has.joinToString(". ") { it.line },
+                match.why,
+                match.wordsMissing.takeIf { it.isNotEmpty() }?.let { "Not in the listing: ${it.joinToString(", ")}" },
+            ),
+        onOpen = { routes.onListing(match.listingId) },
+        modifier = Modifier.testTag("goal.match.${match.listingId}"),
+        more = {
+            val terms = match.terms
+            if (fits && terms != null) {
+                CareTextAction("Review offer", { routes.onReview(match.listingId, terms) }, Modifier.testTag("goal.match.review"))
+            }
+            onAsk?.let { CareTextAction("Ask the seller", it, Modifier.testTag("goal.match.ask")) }
+        },
+    ) { ThingPhoto(match.photoUrl, Modifier.fillMaxSize()) }
 }
 
 @Composable
@@ -357,11 +362,25 @@ private fun SellerPart(
 ) {
     val listingId = goal.listingId
     goal.best?.let { best ->
-        DealGroup(Modifier.testTag("goal.best")) {
-            OfferPerson(best, size = 36)
-            DealHeading(best.title)
-            goal.recommendation?.line?.let { DealCard(goal.recommendation.title, it, tone = DealTone.Info) }
-        }
+        ResultCard(
+            price = best.title,
+            badge = best.badge,
+            lines = listOfNotNull(best.line, best.lead),
+            modifier = Modifier.testTag("goal.best"),
+            who = { OfferPerson(best, size = FACE) },
+            action =
+                listingId?.let {
+                        id ->
+                    DealAction("Review ${best.price} offer", { routes.onOffer(id, best.id) }, tag = "goal.review")
+                },
+            why =
+                goal.recommendation?.line?.let { line ->
+                    {
+                        DealNote(line)
+                        best.money?.let { DealRows(it.rows) }
+                    }
+                },
+        )
     }
     goal.noPick?.let { DealCard(it, null, Modifier.testTag("goal.noPick"), tone = DealTone.Warn) }
     goal.none?.let { DealCard(it.title, it.line, Modifier.testTag("goal.none")) }

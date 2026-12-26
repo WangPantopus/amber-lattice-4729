@@ -25,6 +25,7 @@ import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.screens.deals.DealAction
+import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
 import app.pantopus.android.ui.screens.deals.DealFooter
@@ -116,6 +117,7 @@ private fun MyOfferBody(
     val outdated = offer.view?.outdated
     DealGroup {
         DealHeading(offer.heading(), Modifier.testTag("myOffer.heading"))
+        DealBadge(offer.badge)
         listing.title?.let { DealNote(it) }
     }
     outdated?.let { WhatWasCorrected(offer, it) }
@@ -132,9 +134,9 @@ private fun MyOfferBody(
     if (outdated != null) {
         DealNote(
             if (offer.isAccepted) {
-                "Keep it, and you go on as agreed. Until then your card isn’t charged. Take it back, and the item is on sale again."
+                "Keep it, and you go on as agreed. Until then your card isn’t charged. Withdraw it, and the item is on sale again."
             } else {
-                "Keep it and it stays as it is, with this day and hour. Take it back and it’s gone; you can make a new one."
+                "Keep it and it stays as it is, with this day and hour. Withdraw it and it’s gone; you can make a new one."
             },
         )
     } else if (offer.isAccepted) {
@@ -207,7 +209,7 @@ private fun MyOfferFooter(
     val step = { label: String, what: MyOfferStep, tag: String, does: () -> Unit ->
         DealAction(label, does, enabled = can, busy = ui.busy == what, tag = tag)
     }
-    val back = step("Take it back", MyOfferStep.TakeBack, "myOffer.back") { viewModel.ask(MyOfferStep.TakeBack) }
+    val back = step("Withdraw offer", MyOfferStep.TakeBack, "myOffer.back") { viewModel.ask(MyOfferStep.TakeBack) }
     val message = DealAction("Message the seller", { routes.onMessage(listing) }, tag = "myOffer.chat")
     when {
         offer.view?.outdated != null ->
@@ -259,13 +261,13 @@ private fun ListingOfferDto.haveItQuestion(): Question =
 
 private fun ListingOfferDto.takeBackQuestion(): Question =
     when {
-        isAccepted -> Question("Leave this sale?", "The item goes back on sale, and the seller is told.", "Take it back", "Keep it")
+        isAccepted -> Question("Leave this sale?", "The item goes back on sale, and the seller is told.", "Withdraw offer", "Keep it")
         isCountered && view?.outdated == null ->
             Question(
                 "Say no to $counterPrice?",
-                "Your own ${price?.let { "$it " }.orEmpty()}offer is taken back with it. You can make a new one.",
+                "Your own ${price?.let { "$it " }.orEmpty()}offer is withdrawn with it. You can make a new one.",
                 "Say no",
             )
         else ->
-            Question("Take your offer back?", "The seller can’t accept it any more. You can make a new one.", "Take it back", "Keep it")
+            Question("Withdraw your offer?", "The seller can’t accept it any more. You can make a new one.", "Withdraw offer", "Keep it")
     }

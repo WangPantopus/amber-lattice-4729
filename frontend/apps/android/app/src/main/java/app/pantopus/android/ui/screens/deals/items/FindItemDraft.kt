@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.FactRowDto
 import app.pantopus.android.data.api.models.deals.ItemGoalTermsDto
 import app.pantopus.android.data.api.models.deals.ItemMustDto
+import app.pantopus.android.ui.screens.deals.FirstOffer
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -35,7 +36,7 @@ data class FindItemDraft(
     /** Sellers are asked what their listing doesn't say. */
     val ask: Boolean = true,
     val negotiates: Boolean = false,
-    val aim: String = "",
+    val aim: FirstOffer = FirstOffer(),
     val last: String = "",
     /** This much more to have it today. */
     val sameDay: String = "",
@@ -44,7 +45,7 @@ data class FindItemDraft(
 ) {
     val radiusProblem: String? get() = "From 1 to 50 miles.".takeIf { radius.toIntOrNull() !in 1..MOST_MILES }
     val limitProblem: String? get() = amountProblem(limit)
-    val aimProblem: String? get() = amountProblem(aim).takeIf { negotiates }
+    val aimProblem: String? get() = amountProblem(aim.typed).takeIf { negotiates }
     val lastProblem: String? get() = amountProblem(last).takeIf { negotiates }
     val sameDayProblem: String? get() = amountProblem(sameDay).takeIf { negotiates }
 
@@ -108,7 +109,7 @@ data class FindItemDraft(
                 .put("ask", ask)
         if (negotiates) {
             json
-                .put("target_cents", amountJson(aim))
+                .put("target_cents", amountJson(aim.typed))
                 .put("last_cents", amountJson(last))
                 .put("same_day_cents", amountJson(sameDay))
                 .put("can_load", canLoad)
@@ -133,7 +134,7 @@ data class FindItemDraft(
             .put("priority", priority)
             .put("ask", ask)
             .put("negotiates", negotiates)
-            .put("aim", aim)
+            .put("aim", aim.toJson())
             .put("last", last)
             .put("sameDay", sameDay)
             .put("canLoad", canLoad)
@@ -186,7 +187,7 @@ data class FindItemDraft(
             priority = terms.priority ?: "best_value",
             ask = terms.ask ?: true,
             negotiates = terms.level == DealLevelDto.NEGOTIATE,
-            aim = terms.targetCents.asTyped(),
+            aim = FirstOffer.saved(terms.targetCents),
             last = terms.lastCents.asTyped(),
             sameDay = terms.sameDayCents.asTyped(),
             canLoad = terms.canLoad ?: false,
@@ -215,7 +216,7 @@ data class FindItemDraft(
                         priority = kept.getString("priority"),
                         ask = kept.getBoolean("ask"),
                         negotiates = kept.getBoolean("negotiates"),
-                        aim = kept.getString("aim"),
+                        aim = FirstOffer.fromJson(kept.getJSONObject("aim")),
                         last = kept.getString("last"),
                         sameDay = kept.getString("sameDay"),
                         canLoad = kept.getBoolean("canLoad"),

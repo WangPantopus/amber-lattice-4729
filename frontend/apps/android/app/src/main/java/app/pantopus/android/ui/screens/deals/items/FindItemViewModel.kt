@@ -6,7 +6,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.common.RawJson
-import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.FactListDto
 import app.pantopus.android.data.api.models.deals.FactRowDto
 import app.pantopus.android.data.api.models.deals.ItemPreviewResponse
@@ -64,13 +63,15 @@ data class FindItemUi(
     val savedOnly: String? = null,
 ) {
     val read: ItemPreviewResponse? get() = reading.read
-    val zone: ZoneId get() = read?.terms?.zone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
+
+    /** What the words mean, also while the terms can't be read: a must isn't forgotten because the phone was offline. */
+    val understood: ItemPreviewResponse? get() = reading.understood
+    val zone: ZoneId get() = understood?.terms?.zone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
 
     /** The kind and the category it is about: as chosen, or as the words were understood. */
-    val kind: String? get() = draft.kind ?: read?.terms?.kind
-    val category: String? get() = draft.category ?: read?.terms?.category
+    val kind: String? get() = draft.kind ?: understood?.terms?.kind
+    val category: String? get() = draft.category ?: understood?.terms?.category
     val facts: List<FactRowDto> get() = list?.takeIf { it.kind == kind }?.facts.orEmpty()
-    val canNegotiate: Boolean get() = read?.levels.orEmpty().any { it.id == DealLevelDto.NEGOTIATE && it.offered }
 
     /** Without a home there is nowhere to count the distance from. */
     val noHome: Boolean get() = read?.problems.orEmpty().any { it.field == RADIUS }
@@ -80,7 +81,7 @@ data class FindItemUi(
         val typed =
             when (field) {
                 "query" -> false
-                "target_cents" -> draft.aim.isNotBlank()
+                "target_cents" -> draft.aim.typed.isNotBlank()
                 else -> true
             }
         return read?.problems?.firstOrNull { it.field == field }?.line?.takeIf { tried || typed }
@@ -149,10 +150,12 @@ class FindItemViewModel
 
         init {
             load()
+            viewModelScope.launch { online.collect { if (it) readBack.afterOffline() } }
             viewModelScope.launch {
                 readBack.reading.collect { now ->
                     _ui.update { it.copy(reading = now) }
                     readFacts()
+                    fillFirst(now)
                 }
             }
         }
@@ -183,6 +186,14 @@ class FindItemViewModel
         private fun follow() {
             val now = _ui.value
             readBack.follow(now.draft.takeIf { it.isReadable(now.facts) }?.terms(now.facts))
+        }
+
+        /** The typical price as the first offer, where the server has one and they haven't typed theirs. */
+        private fun fillFirst(now: ReadingOf<ItemPreviewResponse>) {
+            val draft = _ui.value.draft
+            val suggested = now.read?.suggested?.get("target_cents")
+            val filled = if (now.settled && draft.negotiates) draft.copy(aim = draft.aim.following(suggested)) else draft
+            if (filled != draft) change(filled)
         }
 
         /** What a thing of this kind can have, once the server says which kind the words mean. */

@@ -71,7 +71,7 @@ fun DealPermission(
 private const val OLDER = 0.6f
 
 @Composable
-private fun PermissionLine(
+internal fun PermissionLine(
     line: String,
     may: Boolean,
     stands: Boolean = false,

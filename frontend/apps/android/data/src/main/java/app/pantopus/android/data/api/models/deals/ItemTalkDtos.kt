@@ -81,6 +81,7 @@ data class ItemTalkReviewDto(
 data class ItemTalkDto(
     val id: String,
     @Json(name = "listing_id") val listingId: String,
+    val badge: DealBadgeDto? = null,
     val title: String = "",
     /** `buyer` or `seller`. */
     val you: String = "",
@@ -118,6 +119,7 @@ data class ItemTalkItemDto(
     val title: String? = null,
     val with: ComparedPersonDto = ComparedPersonDto(),
     val state: String = "",
+    val badge: DealBadgeDto? = null,
     val line: String = "",
     @Json(name = "status_line") val statusLine: String? = null,
 ) {

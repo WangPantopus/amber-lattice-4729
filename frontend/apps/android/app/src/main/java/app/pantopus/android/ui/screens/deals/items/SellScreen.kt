@@ -12,7 +12,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.ItemPreviewResponse
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
@@ -22,15 +21,17 @@ import app.pantopus.android.data.deals.ItemRule
 import app.pantopus.android.data.deals.ItemsRepository
 import app.pantopus.android.data.deals.dealCode
 import app.pantopus.android.data.deals.standing
+import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.screens.deals.DealAction
+import app.pantopus.android.ui.screens.deals.DealButtons
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
-import app.pantopus.android.ui.screens.deals.DealFooter
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.ReadBack
+import app.pantopus.android.ui.screens.deals.ReadingOf
 import app.pantopus.android.ui.screens.deals.permission
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -80,14 +81,14 @@ class SellViewModel
     constructor(
         private val items: ItemsRepository,
         private val deals: DealsRepository,
+        private val listings: ListingsRepository,
         private val switches: DealSwitches,
         private val saved: SavedStateHandle,
         network: NetworkMonitor,
     ) : ViewModel() {
         private val listingId: String = checkNotNull(saved[LISTING_KEY])
         private var rule: ItemRule? = null
-        private var canNegotiate = true
-        private var canAccept = true
+        private var offered: Set<String> = SellDraft.LEVELS
         private val readBack = ReadBack<SellDraft, ItemPreviewResponse>(viewModelScope) { read(it) }
 
         val online: StateFlow<Boolean> = network.isOnline
@@ -96,11 +97,28 @@ class SellViewModel
 
         init {
             load()
-            viewModelScope.launch { readBack.reading.collect { now -> _ui.update { it.copy(form = it.form.copy(reading = now)) } } }
+            viewModelScope.launch { online.collect { if (it) readBack.afterOffline() } }
+            viewModelScope.launch {
+                readBack.reading.collect { now ->
+                    _ui.update { it.copy(form = it.form.copy(reading = now)) }
+                    fillFirst(now)
+                }
+            }
+            viewModelScope.launch {
+                val photo = (listings.detail(listingId) as? NetworkResult.Success)?.data?.listing?.mediaUrls?.firstOrNull()
+                _ui.update { it.copy(form = it.form.copy(photo = photo)) }
+            }
+        }
+
+        /** The typical price as the first offer, where the server has one and they haven't typed theirs. */
+        private fun fillFirst(now: ReadingOf<ItemPreviewResponse>) {
+            val draft = _ui.value.form.draft
+            val filled = draft.withFirst(now)
+            if (filled != draft) change(filled)
         }
 
         private suspend fun read(draft: SellDraft): NetworkResult<ItemPreviewResponse> =
-            items.previewSell(listingId, draft.terms(canNegotiate, canAccept), rule)
+            items.previewSell(listingId, draft.terms(offered), rule)
 
         fun load() {
             _ui.update { it.copy(loading = true, failed = false, refused = null) }
@@ -117,8 +135,7 @@ class SellViewModel
                     return@launch
                 }
                 rule = own?.let { ItemRule(it.id, it.revision) }
-                canNegotiate = opening?.levels.orEmpty().any { it.id == DealLevelDto.NEGOTIATE && it.offered }
-                canAccept = opening?.automatic?.offered == true
+                offered = opening.offeredLevels
                 val draft =
                     SellDraft.fromJson(saved[DRAFT])
                         ?: SellHandOver.take(listingId)
@@ -208,24 +225,6 @@ fun SellScreen(
         title = "Sell with Pantopus",
         onBack = onBack,
         modifier = Modifier.testTag("sell.page"),
-        footer =
-            if (ui.loading || ui.failed) {
-                null
-            } else {
-                {
-                    DealFooter(
-                        DealAction(
-                            "Use these instructions",
-                            viewModel::turnOn,
-                            enabled = online && ui.form.reading.settled && ui.form.draft.isReadable,
-                            busy = ui.working,
-                            tag = "sell.yes",
-                        ),
-                        DealAction(if (ui.changes) "Leave it as it is" else "Not now", onBack, tag = "sell.no"),
-                        if (online) ui.form.missing else DealWords.OFFLINE,
-                    )
-                }
-            },
     ) {
         when {
             ui.refused != null ->
@@ -240,12 +239,22 @@ fun SellScreen(
             else -> {
                 SellFields(
                     ui.form,
-                    photos = null,
                     starts = if (ui.changes) "I’ll use the new instructions from now on." else "I’ll start now.",
                     onChange = viewModel::change,
                     onReadAgain = viewModel::readAgain,
                 )
                 ui.warning?.let { DealSaid(it, Modifier.testTag("sell.warning")) }
+                DealButtons(
+                    DealAction(
+                        "Use these instructions",
+                        viewModel::turnOn,
+                        enabled = online && ui.form.reading.settled && ui.form.draft.isReadable,
+                        busy = ui.working,
+                        tag = "sell.yes",
+                    ),
+                    quiet = DealAction(if (ui.changes) "Leave it as it is" else "Not now", onBack, tag = "sell.no"),
+                    why = if (online) ui.form.missing else DealWords.OFFLINE,
+                )
             }
         }
     }

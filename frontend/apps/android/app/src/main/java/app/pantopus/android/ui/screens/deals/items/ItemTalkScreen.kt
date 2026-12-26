@@ -48,6 +48,7 @@ import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
+import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
 import app.pantopus.android.ui.screens.deals.DealGroup
@@ -129,7 +130,7 @@ internal fun ItemMoney(money: ItemTalkMoneyDto) =
         }
     }
 
-/** The way to a discussion: "For discussion", and where it stands. */
+/** The way to a discussion: with whom, what is on the table and where it stands. */
 @Composable
 internal fun ItemTalkLink(
     item: ItemTalkItemDto,
@@ -137,17 +138,11 @@ internal fun ItemTalkLink(
     named: Boolean,
     onOpen: () -> Unit,
 ) = DealCard(
-    if (named) {
-        item.with.name
-    } else if (item.isLive) {
-        DealWords.FOR_DISCUSSION
-    } else {
-        "The discussion"
-    },
+    if (named) item.with.name else "The discussion",
     listOfNotNull(item.line, item.statusLine).filter { it.isNotBlank() }.joinToString(" · "),
     Modifier.testTag("talk.item.${item.id}"),
     onClick = onOpen,
-)
+) { DealBadge(item.badge) }
 
 @Composable
 fun ItemTalkScreen(
@@ -182,7 +177,7 @@ fun ItemTalkScreen(
     }
     Box(modifier = Modifier.fillMaxSize()) {
         CarePage(
-            title = talk?.title?.ifBlank { null } ?: DealWords.FOR_DISCUSSION,
+            title = talk?.title?.ifBlank { null } ?: "The discussion",
             onBack = routes.onBack,
             modifier = Modifier.testTag("talk.page"),
             pull = rememberCarePull(ui.loading, viewModel::retry),
@@ -245,7 +240,7 @@ private fun ItemTalkBody(
             modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("talk.status"),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            DealLabel(talk.status.label.lowercase().replaceFirstChar { it.uppercase() })
+            DealBadge(talk.badge, Modifier.padding(bottom = 3.dp))
             Text(
                 talk.status.line,
                 fontSize = 16.sp,

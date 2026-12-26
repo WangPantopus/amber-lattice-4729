@@ -106,7 +106,7 @@ class ItemAskViewModel
         }
     }
 
-/** "What it doesn’t say" for a buyer (29A): nothing is ticked at first, and an answer stands in place of its question. */
+/** "Unanswered questions" for a buyer (29A): nothing is ticked at first, and an answer stands in place of its question. */
 @Composable
 internal fun ItemAskPart(
     item: ItemBlockDto,
@@ -117,7 +117,7 @@ internal fun ItemAskPart(
     val online by viewModel.online.collectAsStateWithLifecycle()
     val ticked = item.missing.map { it.key }.filter { it in ui.ticked }
     DealGroup(Modifier.testTag("item.ask")) {
-        DealLabel("What it doesn’t say")
+        DealLabel("Unanswered questions")
         item.missing.forEach { one ->
             val state = ui.told[one.key]?.state ?: one.asked
             if (state == null) {

@@ -7,8 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import app.pantopus.android.ui.screens.deals.DealAction
+import app.pantopus.android.ui.screens.deals.DealButtons
 import app.pantopus.android.ui.screens.deals.DealCard
-import app.pantopus.android.ui.screens.deals.DealFooter
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
@@ -82,25 +82,22 @@ internal fun SellOverForm(
         title = "Sell with Pantopus",
         onBack = vm.sell::close,
         modifier = Modifier.testTag("sell.page"),
-        footer = {
-            DealFooter(
-                DealAction(
-                    "Review listing",
-                    vm.sell::choose,
-                    enabled = form.reading.settled && form.draft.isReadable,
-                    tag = "sell.yes",
-                ),
-                DealAction("Save draft", vm::saveDraft, tag = "sell.no"),
-                form.missing,
-            )
-        },
     ) {
         SellFields(
             form,
-            photos = state.form.condition?.let { "${it.label} condition" }?.takeIf { state.aiDraftApplied },
             starts = "I’ll start when you post the listing.",
             onChange = vm.sell::edit,
             onReadAgain = vm.sell::readAgain,
+        )
+        DealButtons(
+            DealAction(
+                "Review listing",
+                vm.sell::choose,
+                enabled = form.reading.settled && form.draft.isReadable,
+                tag = "sell.yes",
+            ),
+            quiet = DealAction("Save draft", vm::saveDraft, tag = "sell.no"),
+            why = form.missing,
         )
     }
 }

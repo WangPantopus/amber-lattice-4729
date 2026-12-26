@@ -12,11 +12,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.data.api.models.deals.InboxOfferDto
 import app.pantopus.android.data.api.models.deals.OfferControlDto
+import app.pantopus.android.ui.screens.deals.BigPrice
 import app.pantopus.android.ui.screens.deals.DealAction
+import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealFooter
 import app.pantopus.android.ui.screens.deals.DealGroup
-import app.pantopus.android.ui.screens.deals.DealHeading
 import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealNoteAction
@@ -57,7 +58,7 @@ fun OfferPageScreen(
                     val taken = inbox.offers.firstOrNull { it.isTaken }
                     val why =
                         taken?.let { "${if (it.byPantopus) "I" else "You"} accepted ${it.name}’s." }
-                            ?: "It ran out, was taken back, or you passed on it."
+                            ?: "It ran out, was withdrawn, or you passed on it."
                     DealCard("This offer isn’t here any more.", why, Modifier.testTag("offer.gone"), live = true)
                 }
             }
@@ -81,14 +82,15 @@ private fun OfferBody(
     routes: OfferInboxRoutes,
 ) {
     DealGroup {
-        DealHeading(offer.title, Modifier.testTag("offer.title"))
-        OfferPerson(offer, size = 40)
+        OfferPerson(offer, size = 56)
+        BigPrice(offer.title, Modifier.testTag("offer.title"))
+        DealBadge(offer.badge)
         offer.buyer?.handle?.let { handle ->
             DealNoteAction(null, "View profile", { routes.onProfile(handle) }, Modifier.testTag("offer.profile"))
         }
     }
     offer.standing?.let {
-        DealCard(it, null, Modifier.testTag("offer.standing"), tone = if (offer.isTaken) DealTone.Good else DealTone.Plain)
+        DealCard(it, null, Modifier.testTag("offer.standing"))
     }
     HowAndWhen(offer)
     offer.outdated?.let { outdated ->

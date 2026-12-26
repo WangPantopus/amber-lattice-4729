@@ -55,6 +55,7 @@ data class ItemGoalTermsDto(
     @Json(name = "can_load") val canLoad: Boolean? = null,
     @Json(name = "per_day") val perDay: Int? = null,
     // A seller's.
+    @Json(name = "ask_cents") val askCents: Int? = null,
     @Json(name = "min_net_cents") val minNetCents: Int? = null,
     val loading: String? = null,
     /** `fast`, `balanced` or `top`. */
@@ -106,7 +107,12 @@ data class ItemPreviewResponse(
     val strategies: List<DealLevelDto> = emptyList(),
     /** What the minimum after fees means for the price, paid by card. */
     @Json(name = "gross_cents") val grossCents: Int? = null,
-    val automatic: AutomaticYesDto? = null,
+    /** By the name of a term; null for one the sheet has to ask. */
+    val suggested: Map<String, SuggestedDto?> = emptyMap(),
+    /** What is in the closed row "Adjust negotiation preferences". */
+    @Json(name = "adjust_line") val adjustLine: String? = null,
+    /** "What you get": a summary, never the permission. */
+    val get: List<String> = emptyList(),
     @Json(name = "private_line") val privateLine: String? = null,
     @Json(name = "linked_line") val linkedLine: String? = null,
 ) : ReadPermission {
@@ -117,14 +123,6 @@ data class ItemPreviewResponse(
     override fun toString(): String = "ItemPreviewAnswer"
 }
 
-/** "Say yes for me": there only where it is [offered]. */
-@JsonClass(generateAdapter = true)
-data class AutomaticYesDto(
-    val title: String = "",
-    val line: String? = null,
-    val offered: Boolean = false,
-)
-
 /** One that fits, or would if its listing said more ([fit] `ask`). */
 @JsonClass(generateAdapter = true)
 data class ItemMatchDto(
@@ -133,6 +131,7 @@ data class ItemMatchDto(
     val fit: String = "",
     /** "$230 delivered Saturday" */
     val headline: String? = null,
+    @Json(name = "photo_url") val photoUrl: String? = null,
     @Json(name = "total_cents") val totalCents: Int? = null,
     val condition: String? = null,
     @Json(name = "when_line") val whenLine: String? = null,
@@ -160,7 +159,9 @@ data class MatchMissingDto(
 data class ItemProposalDto(
     /** `match`, `suggested` or `settled`. */
     val kind: String = "",
+    val badge: DealBadgeDto? = null,
     @Json(name = "listing_id") val listingId: String,
+    @Json(name = "photo_url") val photoUrl: String? = null,
     val title: String = "",
     val name: String = "",
     @Json(name = "needs_title") val needsTitle: String = "",
@@ -188,6 +189,7 @@ data class GoalOfferDto(
     @Json(name = "listing_id") val listingId: String? = null,
     val title: String = "",
     val status: String = "",
+    val badge: DealBadgeDto? = null,
     val line: String = "",
 )
 

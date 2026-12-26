@@ -38,7 +38,9 @@ import app.pantopus.android.data.api.models.deals.OfferInboxDto
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
+import app.pantopus.android.ui.screens.deals.BigPrice
 import app.pantopus.android.ui.screens.deals.DealAction
+import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
 import app.pantopus.android.ui.screens.deals.DealFace
@@ -50,7 +52,6 @@ import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealNoteAction
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
-import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
 import app.pantopus.android.ui.theme.PantopusColors
@@ -156,7 +157,7 @@ internal fun InboxWaiting(
 /** "You accepted $365", "Three offers" */
 internal val OfferInboxDto.heading: String
     get() {
-        val taken = offers.firstOrNull { it.isTaken } ?: return countLine ?: "Offers"
+        val taken = offers.firstOrNull { it.isTaken } ?: return countLine ?: "No offers yet"
         val who = if (taken.byPantopus) "I" else "You"
         return if (taken.totalCents > 0) "$who accepted ${taken.price}" else "You gave it to ${taken.name}"
     }
@@ -186,11 +187,11 @@ private fun InboxList(
     }
     if (inbox.talks.isNotEmpty()) {
         DealGroup(Modifier.testTag("inbox.talks")) {
-            DealLabel(DealWords.FOR_DISCUSSION)
+            DealLabel("Discussions")
             inbox.talks.forEach { talk -> ItemTalkLink(talk, named = true) { routes.onTalk(talk.id) } }
         }
     }
-    inbox.evidence?.line?.takeIf { inbox.askingLine != null }?.let {
+    inbox.evidence?.line?.takeIf { inbox.askingLine != null && inbox.offers.none { offer -> offer.isTaken } }?.let {
         DealGroup(Modifier.testTag("inbox.evidence")) {
             DealLabel("Prices around here")
             DealNote(it)
@@ -228,13 +229,14 @@ private fun OfferRow(
             .testTag("inbox.offer.${offer.id}"),
     verticalArrangement = Arrangement.spacedBy(5.dp),
 ) {
-    OfferPerson(offer, size = 36)
-    Text(offer.title, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
+    OfferPerson(offer, size = 44)
+    BigPrice(offer.title)
+    DealBadge(offer.badge)
     listOfNotNull(offer.line, offer.lead).filter { it.isNotBlank() }.forEach { Quiet(it) }
     offer.message?.takeIf { it.isNotBlank() }?.let { Quiet("“$it”", maxLines = 1) }
     offer.noteLine?.let { Said(it, PantopusColors.warning) }
     if (offer.outdated != null) Said("They have to look at what you corrected first.", PantopusColors.warning)
-    offer.standing?.let { Said(it, if (offer.isTaken) PantopusColors.success else PantopusColors.appTextStrong) }
+    offer.standing?.let { Said(it, PantopusColors.appTextStrong) }
 }
 
 @Composable

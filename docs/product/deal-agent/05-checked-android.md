@@ -97,3 +97,27 @@ text; and the real TalkBack on a discussion (who, what changed, the total, the r
 - Not checked: a push over Google's service, a physical phone, tablets and folding phones, and dark mode, which this app doesn't have.
 - The refusal "Pantopus can handle 5 at a time" has no button to where one can be stopped.
 - A sheet that is swiped away loses what was typed; only the app being ended keeps it.
+
+# Phase 4A on Android: buying and selling items
+
+From [the contract](./07-items-contract.md), [the eight screens](./12-eight-screens.html) and [the founder's review](./17-founder-review.md), seen in
+the emulator on December 25, 2026, with four people against a local backend, the jobs that act for Pantopus run by hand and a
+stand-in for Stripe. Behind `deal_items`, with `deal_agent`, `deal_negotiation` and `deal_auto_accept` for their parts, all off.
+
+| Line | Where on Android | Seen |
+|---|---|---|
+| 05.1, 05.2 | "Find it for me" from the Marketplace, a saved search and Taken care of; "Start looking" and "Save search only" | ✓ |
+| 05.3, 80A | The search's page: "$220 delivered tomorrow" large, "Electric and working, confirmed by the seller", its button on the card, and closed under "Why I chose this one" what it costs | ✓ (no photo and no "below asking": the server doesn't send them yet) |
+| 05.4, 05.8 | A saved search starts nothing. Nothing offers to raise the total or the distance; "Change search" is the only way | ✓ |
+| 05.5, 05.6 | "Nothing fits yet." and what would fit if its listing said more | ✓ |
+| 05.7 | The listing changed while the offer was written: nothing was sent, both hours side by side, the time chosen again | ✓ |
+| 06.1, 78B | "Sell with Pantopus" on a posted listing: the three levels, "At least $150, so that you receive $140", "Accept from", what you get and what you allow, and the button after it | ✓ |
+| 06.2 | Suggestions beside their questions, never chosen | ✓ |
+| 06.3, 06.4 | "Two people want to know", the box unchecked, "What they'll see", "Answer once", "Unsure", "Skip" | ✓ |
+| 06.5, 07.1 | The offer form, its review, and "Look at your offer again" with what changed | ✓ |
+| 07.2, 07.3 | The seller's list and one offer: who, the price, where it stands, what they receive | ✓ |
+| 07.4 | After a yes: whether it is paid, what they receive, until when it is held, what comes next. "I have it. Pay $365": too early, then charged at 4:30 | ✓ (a stand-in for the bank) |
+| 07.5 | No address in the form, the hours, an offer or a discussion | ✓ |
+| 16.4 | "Prices around here" in the server's words | ✓ ("Not enough local evidence.") |
+| 20.4 | "Handle everything": one yes by the job, not at once and not over terms settled with somebody else; "I accepted $205", "Reserved · Payment needed" | ✓ |
+| 31.1 to 31.3 | Discussions by hand from both sides, from an offer and before one, settled, sent and accepted; and Pantopus beginning one for a buyer, marked for both, its reason for one | ✓ |

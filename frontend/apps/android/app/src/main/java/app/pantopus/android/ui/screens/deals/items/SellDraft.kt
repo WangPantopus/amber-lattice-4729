@@ -5,6 +5,9 @@ package app.pantopus.android.ui.screens.deals.items
 import app.pantopus.android.data.api.models.common.RawJson
 import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.ItemGoalTermsDto
+import app.pantopus.android.data.api.models.deals.ItemPreviewResponse
+import app.pantopus.android.ui.screens.deals.FirstOffer
+import app.pantopus.android.ui.screens.deals.ReadingOf
 import app.pantopus.android.ui.screens.deals.bid.dollarsToCents
 import app.pantopus.android.ui.screens.deals.bid.typedDollars
 import org.json.JSONObject
@@ -36,46 +39,53 @@ data class SellDraft(
     val strategy: String = BALANCED,
     /** "Compare until"; null is as the server fills it in. */
     val until: String? = null,
-    val negotiates: Boolean = false,
-    /** What to come down to first, and the second and last one. */
-    val aim: String = "",
+    /** How much Pantopus does. "Handle everything" is never chosen at first, and off again for every new permission. */
+    val level: String = DealLevelDto.ASSIST,
+    /** The first answer to a buyer, and the second and last one. */
+    val aim: FirstOffer = FirstOffer(),
     val last: String = "",
-    /** One automatic yes: off for every new permission. */
-    val auto: Boolean = false,
+    /** With "Handle everything": the least for the item that it may accept once. */
     val autoFrom: String = "",
 ) {
+    /** It may answer with offers of its own; with "Handle everything" only once a first one is named. */
+    val negotiates: Boolean get() = level != DealLevelDto.ASSIST
+    val handles: Boolean get() = level == DealLevelDto.HANDLE
     val minProblem: String? get() = amountProblem(min)
-    val aimProblem: String? get() = amountProblem(aim).takeIf { negotiates }
+    val aimProblem: String? get() = amountProblem(aim.typed).takeIf { negotiates }
     val lastProblem: String? get() = amountProblem(last).takeIf { negotiates }
-    val autoProblem: String?
-        get() =
-            when {
-                !auto -> null
-                autoFrom.isBlank() -> "Say from which price."
-                else -> amountProblem(autoFrom)
-            }
+    val autoProblem: String? get() = amountProblem(autoFrom).takeIf { handles }
 
     /** What is typed can be read back. */
-    val isReadable: Boolean get() = minProblem == null && aimProblem == null && lastProblem == null
+    val isReadable: Boolean get() = listOf(minProblem, aimProblem, lastProblem, autoProblem).all { it == null }
+
+    /** Another level. A first offer that wasn't typed is never carried into "Handle everything". */
+    fun at(level: String): SellDraft = copy(level = level, aim = if (aim.own) aim else FirstOffer())
 
     /** Everything is said, `null` included: what is left out would stay as it was. */
     fun terms(
-        canNegotiate: Boolean,
-        canAccept: Boolean,
+        /** The levels that are offered now. */
+        offered: Set<String>,
     ): RawJson {
-        val negotiating = canNegotiate && negotiates
+        val now = level.takeIf { it in offered } ?: DealLevelDto.ASSIST
         val json =
             JSONObject()
-                .put("level", if (negotiating) DealLevelDto.NEGOTIATE else DealLevelDto.ASSIST)
+                .put("level", now)
                 .put("min_net_cents", amountJson(min))
                 .put("by", by ?: JSONObject.NULL)
                 .put("loading", loading ?: JSONObject.NULL)
                 .put("strategy", strategy)
                 .put("until", until ?: JSONObject.NULL)
-        if (negotiating) json.put("target_cents", amountJson(aim)).put("last_cents", amountJson(last))
-        val from = dollarsToCents(autoFrom)?.takeIf { canAccept && auto && it >= LEAST_CENTS }
+        if (now != DealLevelDto.ASSIST) json.put("target_cents", amountJson(aim.typed)).put("last_cents", amountJson(last))
+        val from = dollarsToCents(autoFrom)?.takeIf { now == DealLevelDto.HANDLE && it >= LEAST_CENTS }
         json.put("auto", from?.let { JSONObject().put("from_cents", it) } ?: JSONObject.NULL)
         return RawJson(json.toString())
+    }
+
+    /** With the first offer the server suggests, while they negotiate and haven't typed their own. */
+    fun withFirst(now: ReadingOf<ItemPreviewResponse>): SellDraft {
+        val read = now.read
+        if (!now.settled || read == null || level != DealLevelDto.NEGOTIATE) return this
+        return copy(aim = aim.following(read.suggested[SellForm.AIM]))
     }
 
     fun toJson(): String =
@@ -85,10 +95,9 @@ data class SellDraft(
             .put("loading", loading ?: JSONObject.NULL)
             .put("strategy", strategy)
             .put("until", until ?: JSONObject.NULL)
-            .put("negotiates", negotiates)
-            .put("aim", aim)
+            .put("level", level)
+            .put("aim", aim.toJson())
             .put("last", last)
-            .put("auto", auto)
             .put("autoFrom", autoFrom)
             .toString()
 
@@ -98,6 +107,8 @@ data class SellDraft(
         const val FAST = "fast"
         const val BALANCED = "balanced"
         const val TOP = "top"
+
+        val LEVELS = setOf(DealLevelDto.ASSIST, DealLevelDto.NEGOTIATE, DealLevelDto.HANDLE)
 
         /** Nothing said yet: the server's own first terms. */
         val NOTHING = RawJson("{}")
@@ -112,10 +123,9 @@ data class SellDraft(
             loading = terms.loading,
             strategy = terms.strategy ?: BALANCED,
             until = terms.until.takeIf { saved },
-            negotiates = terms.level == DealLevelDto.NEGOTIATE,
-            aim = terms.targetCents.asTyped(),
+            level = if (saved && terms.auto != null) DealLevelDto.HANDLE else terms.level ?: DealLevelDto.ASSIST,
+            aim = FirstOffer.saved(terms.targetCents),
             last = terms.lastCents.asTyped(),
-            auto = saved && terms.auto != null,
             autoFrom = terms.auto?.fromCents.takeIf { saved }.asTyped(),
         )
 
@@ -130,13 +140,16 @@ data class SellDraft(
                         loading = said("loading"),
                         strategy = kept.getString("strategy"),
                         until = said("until"),
-                        negotiates = kept.getBoolean("negotiates"),
-                        aim = kept.getString("aim"),
+                        level = kept.getString("level"),
+                        aim = FirstOffer.fromJson(kept.getJSONObject("aim")),
                         last = kept.getString("last"),
-                        auto = kept.getBoolean("auto"),
                         autoFrom = kept.getString("autoFrom"),
                     )
                 }.getOrNull()
             }
     }
 }
+
+/** What can be chosen now, as the server says it. */
+internal val ItemPreviewResponse?.offeredLevels: Set<String>
+    get() = this?.levels.orEmpty().filter { it.offered }.map { it.id }.toSet()

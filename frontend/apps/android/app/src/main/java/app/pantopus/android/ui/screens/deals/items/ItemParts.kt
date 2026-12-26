@@ -42,14 +42,14 @@ internal fun ItemFactsPart(
 ) {
     if (item.facts.isNotEmpty()) {
         DealGroup(Modifier.testTag("item.facts")) {
-            DealLabel(if (own) "What you confirmed" else "About this item")
+            DealLabel("Confirmed details")
             item.facts.forEach { TickRow(it.text) }
             item.factsNote?.takeIf { !own }?.let { DealNote(it) }
         }
     }
     if (own && item.missing.isNotEmpty()) {
         DealGroup(Modifier.testTag("item.missing")) {
-            DealLabel("What it doesn’t say")
+            DealLabel("Unanswered questions")
             DealRowsCard(
                 rows =
                     item.missing.map { one ->

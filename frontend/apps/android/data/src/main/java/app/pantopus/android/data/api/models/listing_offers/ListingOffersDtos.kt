@@ -2,6 +2,7 @@
 
 package app.pantopus.android.data.api.models.listing_offers
 
+import app.pantopus.android.data.api.models.deals.DealBadgeDto
 import app.pantopus.android.data.api.models.deals.LabeledValueDto
 import app.pantopus.android.data.api.models.deals.OfferOutdatedDto
 import app.pantopus.android.data.api.models.deals.OfferTermsSeenDto
@@ -53,6 +54,7 @@ data class ListingOfferDto(
     val checkout: ListingCheckoutSummaryDto? = null,
     /** How the offer reads and what a yes to it is about, from a server that knows (`deal_items`). */
     val view: ListingOfferViewDto? = null,
+    val badge: DealBadgeDto? = null,
     /** An accepted one holds the item until then. */
     @Json(name = "accepted_until") val acceptedUntil: String? = null,
 )

@@ -3,7 +3,6 @@
 package app.pantopus.android.ui.screens.compose.listing
 
 import app.pantopus.android.data.api.models.common.RawJson
-import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.ItemPreviewResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealsRepository
@@ -12,6 +11,7 @@ import app.pantopus.android.ui.screens.deals.ReadBack
 import app.pantopus.android.ui.screens.deals.items.SellDraft
 import app.pantopus.android.ui.screens.deals.items.SellForm
 import app.pantopus.android.ui.screens.deals.items.SellHandOver
+import app.pantopus.android.ui.screens.deals.items.offeredLevels
 import app.pantopus.android.ui.screens.deals.permission
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +21,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+
+/** What was just taken, or the address of one that is there already. */
+private val ListingComposeFormState.firstPhoto: Any?
+    get() = photos.firstOrNull()?.let { photo -> photo.localImageData ?: photo.token.takeIf { photo.isRemote } }
 
 /** "Sell with Pantopus" over the form of a listing that isn't posted yet. */
 data class ListingSell(
@@ -55,8 +59,7 @@ internal class ListingComposeSell(
         val terms: RawJson,
     )
 
-    private var canNegotiate = true
-    private var canAccept = true
+    private var offered: Set<String> = SellDraft.LEVELS
     private val readBack =
         ReadBack<Asked, ItemPreviewResponse>(scope) { items.previewSellDraft(JSONObject(it.listing), it.terms) }
 
@@ -70,10 +73,7 @@ internal class ListingComposeSell(
         }
         scope.launch {
             readBack.reading.collect { now ->
-                now.read?.let { read ->
-                    canNegotiate = read.levels.any { it.id == DealLevelDto.NEGOTIATE && it.offered }
-                    canAccept = read.automatic?.offered == true
-                }
+                now.read?.let { offered = it.offeredLevels }
                 // Chosen before, the terms follow the listing: what is turned on is what its last step shows.
                 val again = now.read?.takeIf { now.settled && it.problems.isEmpty() }
                 change {
@@ -82,6 +82,9 @@ internal class ListingComposeSell(
                         chosen = if (it.chosen == null || !now.settled) it.chosen else again,
                     )
                 }
+                // Only on the open sheet: what was chosen already stays as it was read.
+                val open = state.value.sell.takeIf { it.isOpen }?.form?.draft
+                open?.withFirst(now)?.takeIf { it != open }?.let(::edit)
             }
         }
     }
@@ -93,7 +96,10 @@ internal class ListingComposeSell(
         change {
             // Who loads was said on the form already.
             val draft = it.form.draft.let { now -> if (now.loading == null) now.copy(loading = form.item.loading) else now }
-            it.copy(isOpen = true, form = it.form.copy(title = form.title.trim(), draft = draft, tried = false))
+            it.copy(
+                isOpen = true,
+                form = it.form.copy(title = form.title.trim(), photo = form.firstPhoto, draft = draft, tried = false),
+            )
         }
         follow()
     }
@@ -117,7 +123,7 @@ internal class ListingComposeSell(
 
     private fun follow() {
         val draft = state.value.sell.form.draft
-        readBack.follow(if (draft.isReadable) Asked(listingJson(), draft.terms(canNegotiate, canAccept)) else null)
+        readBack.follow(if (draft.isReadable) Asked(listingJson(), draft.terms(offered)) else null)
     }
 
     /** "Review listing": back to the form's last step, which shows both what everyone sees and what only the seller does. */
@@ -144,7 +150,7 @@ internal class ListingComposeSell(
     suspend fun start(listingId: String) {
         val shown = state.value.sell.chosen ?: return
         val draft = state.value.sell.form.draft
-        val now = (items.previewSell(listingId, draft.terms(canNegotiate, canAccept), null) as? NetworkResult.Success)?.data
+        val now = (items.previewSell(listingId, draft.terms(offered), null) as? NetworkResult.Success)?.data
         val card = now?.cardId?.takeIf { now.permission == shown.permission }
         val isOn = card != null && deals.save(card) is NetworkResult.Success
         if (!isOn) SellHandOver.give(listingId, draft)
