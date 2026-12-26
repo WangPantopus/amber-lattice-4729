@@ -45,7 +45,7 @@ function MailCheck({ homeId, address, busy, onMail }: { homeId: string; address:
         <p className="text-lg font-semibold text-app-text">{address.line1}{address.line2 ? `, ${address.line2}` : ''}</p>
         <p className="text-sm text-app-text-secondary">{address.city}, {address.state} {address.postal_code}</p>
       </div>
-      <Link className="inline-block min-h-11 py-2 text-sm font-semibold text-app-text underline-offset-2 hover:underline" href={`/app/homes/new?joinHome=${homeId}`}>This address is wrong</Link>
+      <Link className="inline-block min-h-11 py-2 text-sm font-semibold text-app-text underline-offset-2 hover:underline" href={`/app/homes/new?joinHome=${homeId}`}>Wrong address? Change it</Link>
     </div>
     <ol className={panel}>
       {steps.map((step, i) => <li key={step.title} className="flex items-start gap-3">

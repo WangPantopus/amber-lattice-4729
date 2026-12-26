@@ -99,7 +99,7 @@ export default function PlanPreview({
       <h4 className="text-xl font-bold">{draft.title}</h4>
       {draft.about && <p>{draft.about}</p>}
       <p>
-        {draft.date_options ? 'Picking a date' : new Date(draft.starts_at).toLocaleString()} · {location} ·{' '}
+        {draft.date_options ? 'Picking a date' : new Date(draft.starts_at).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · {location} ·{' '}
         {draft.spots} spots
       </p>
       {'repeat' in draft && draft.repeat && <p>{repeatWords(draft.repeat)}</p>}
