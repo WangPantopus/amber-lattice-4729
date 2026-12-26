@@ -179,7 +179,7 @@ private struct HandoverTimeSheet: View {
         .background(Theme.Color.appBg)
         .keepsTypedWords(false, isBusy: model.busy == .time)
         .closesOnEscape(enabled: model.busy == nil, perform: onClose)
-        .cardIdealHeight(620)
+        .cardIdealHeight(chosen?.isEmpty == true ? 680 : 560)
         .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("handover.time.sheet")
