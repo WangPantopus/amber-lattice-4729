@@ -106,7 +106,7 @@ struct HandoverKept: View {
                 // "Mark it done" and "Withdraw acceptance" stand there.
                 HandoverRow(
                     title: "See the offer", why: "Mark it done, or withdraw your yes.", rests: false, identifier: "handover.offer"
-                ) { onSeeOffer() }
+                ) { onSeeOffer(offer.id) }
                 PlaceRowDivider()
             }
             HandoverRow(title: "See the listing", rests: false, identifier: "handover.listing") { places.onLookAgain() }
