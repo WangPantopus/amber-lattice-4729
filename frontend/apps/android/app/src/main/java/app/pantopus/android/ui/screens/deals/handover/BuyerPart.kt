@@ -274,7 +274,8 @@ private fun BeforeTheHold(
     onMessage: (() -> Unit)?,
 ) {
     var asks by rememberSaveable { mutableStateOf<String?>(null) }
-    kept.pay?.let { HoldStep(ui, it, kept.beforeHold, free, viewModel::holdCard) }
+    // Nobody pays over a correction they haven't looked at: that comes first.
+    kept.pay?.takeIf { ui.offer?.view?.outdated == null }?.let { HoldStep(ui, it, kept.beforeHold, free, viewModel::holdCard) }
     kept.whatHappens?.takeIf { kept.pay == null }?.let { DealCard(it.title, it.line) }
     OtherWays(ui, kept, free, onMessage) { asks = it }
     when (asks) {
