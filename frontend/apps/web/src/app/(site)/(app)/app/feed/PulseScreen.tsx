@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect, useRef } from 'react';
+import { askToDiscard, POST_WORDS } from '@/lib/unsaved';
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import dynamic from 'next/dynamic';
@@ -139,6 +140,12 @@ export default function FeedPage() {
   const searchParams = useSearchParams();
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
   const [showCompose, setShowCompose] = useState(false);
+  // Words in the Post window that aren't sent: closing it asks first.
+  const composeUnsent = useRef(false);
+  const closeCompose = async () => {
+    if (composeUnsent.current && !(await askToDiscard(POST_WORDS))) return;
+    setShowCompose(false);
+  };
   const [toast, setToast] = useState<{ message: string; action?: FeedToastAction } | null>(null);
   const [detailPostId, setDetailPostId] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -909,7 +916,7 @@ export default function FeedPage() {
           <div
             data-covers-shell
             className="fixed inset-0 z-[60] bg-black/30 backdrop-blur-[2px] flex items-center justify-center p-4"
-            onClick={() => setShowCompose(false)}
+            onClick={() => void closeCompose()}
           />
           <div
             className="fixed left-1/2 top-1/2 z-[60] w-full max-w-lg max-h-[85vh] -translate-x-1/2 -translate-y-1/2 bg-surface rounded-2xl border border-app shadow-2xl overflow-y-auto"
@@ -918,7 +925,7 @@ export default function FeedPage() {
             <div className="flex items-center justify-between px-5 py-3 border-b border-app">
               <h3 className="text-sm font-bold text-app">New Post</h3>
               <button aria-label="Close"
-                onClick={() => setShowCompose(false)}
+                onClick={() => void closeCompose()}
                 className="p-1.5 text-app-muted hover:text-app hover-bg-app rounded-lg transition"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
@@ -928,6 +935,7 @@ export default function FeedPage() {
             </div>
             <div className="p-4">
               <PostComposer
+                unsentRef={composeUnsent}
                 onPost={async (data) => {
                   const saved = await feed.handleCreatePost(data);
                   if (saved) setShowCompose(false);

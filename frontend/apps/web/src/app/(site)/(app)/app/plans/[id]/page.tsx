@@ -743,6 +743,15 @@ function JoinRequests({ plan, busy, run }: ParticipationProps) {
     refetchOnWindowFocus: 'always',
     refetchInterval: 30_000,
   });
+  // Somebody who asks through the shared link, without an account, is on the invitation list; they ask the same thing.
+  const invites = useQuery({
+    queryKey: ['plans', 'invites', id],
+    queryFn: () => plans.invitations(id),
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+    refetchInterval: 30_000,
+  });
+  const asking = (invites.data?.invites ?? []).filter((row) => row.can_ok);
   return (
     <section ref={section} id="requests" className="space-y-2 border-t border-app pt-4">
       <h3 className="font-semibold">Join requests</h3>
@@ -754,9 +763,37 @@ function JoinRequests({ plan, busy, run }: ParticipationProps) {
         <p role="status">Loading requests…</p>
       ) : (
         <>
-          {requests.data?.pending.length === 0 && (
+          {requests.data?.pending.length === 0 && asking.length === 0 && (
             <p className="text-sm text-app-muted">No pending requests.</p>
           )}
+          {asking.map((row) => {
+            const name = row.guest?.name || row.person?.display_name || row.known_name || row.email || 'A guest';
+            const party = row.guest || row.party;
+            return (
+              <div key={row.id} className="space-y-2 rounded-xl border border-app p-3">
+                <p className="font-semibold">{name}</p>
+                <p className="text-sm">
+                  From your shared link
+                  {party ? ` · ${party.adults} adult${party.adults === 1 ? '' : 's'}${party.kids ? ` · ${party.kids} kid${party.kids === 1 ? '' : 's'}` : ''}` : ''}
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    disabled={busy}
+                    className={buttonClass}
+                    onClick={() => {
+                      if (!home || window.confirm('Accept and share your home address and meeting note with this guest?'))
+                        run(() => plans.approveInvite(id, row.id, home));
+                    }}
+                  >
+                    Approve
+                  </button>
+                  <button disabled={busy} className={secondaryClass} onClick={() => run(() => plans.revokeInvite(id, row.id))}>
+                    Decline
+                  </button>
+                </div>
+              </div>
+            );
+          })}
           {requests.data?.pending.map((request) => (
             <div key={request.id} className="space-y-2 rounded-xl border border-app p-3">
               <p className="font-semibold">{request.user.display_name}</p>

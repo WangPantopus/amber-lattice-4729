@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { PLAN_WORDS, useAskBeforeLeaving } from '@/lib/unsaved';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -256,6 +257,8 @@ function PlanEditor({
   });
   const dirty = useRef(new Set<string>(askedTime ? ['times'] : []));
   const [error, setError] = useState('');
+  // Something typed and not posted or saved: leaving asks first.
+  const [touched, setTouched] = useState(false);
   const myHomes = useQuery({
     queryKey: ['plans', 'host-homes'],
     queryFn: homes.getMyHomes,
@@ -291,6 +294,7 @@ function PlanEditor({
       );
     },
   });
+  useAskBeforeLeaving(touched && !save.isSuccess, PLAN_WORDS);
   /** Until it is known what came of the last change, that is the only thing to find out. */
   const unsure = save.error instanceof Unsure ? save.error.changes : null;
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -448,6 +452,7 @@ function PlanEditor({
             field instanceof HTMLTextAreaElement
           )
             dirty.current.add(field.name);
+          setTouched(true);
         }}
       >
         {!initial && (
