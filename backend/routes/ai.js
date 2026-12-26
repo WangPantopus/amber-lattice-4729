@@ -737,7 +737,9 @@ router.delete('/memory/:id', verifyToken, memoryRoute(async (req, res) => {
 }));
 
 router.delete('/memory', verifyToken, memoryRoute(async (req, res) => {
-  res.json(await memory.forgetAll(req.user.id));
+  const { deleted, touched } = await memory.forgetAll(req.user.id);
+  // As with one: installed apps know the answer without it.
+  res.json(req.query.touched === 'true' ? { deleted, touched } : { deleted });
 }));
 
 // ─── Needs you ──────────────────────────────────────────────────────────────

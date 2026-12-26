@@ -8,11 +8,12 @@ import { useState } from 'react';
 import { dealItems, privateItems } from '@pantopus/api';
 import AgeLine from '@/components/takenCareOf/AgeLine';
 import Link from '@/components/takenCareOf/OnlineLink';
-import { FILLED_BUTTON, FOCUS, QUIET_BUTTON, Row, RowList, Section, TEXT_BUTTON } from '@/components/takenCareOf/parts';
+import { FILLED_BUTTON, FOCUS, QUIET_BUTTON, Row, RowList, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { useBeside } from '@/components/takenCareOf/useTwoColumns';
 import { toast } from '@/components/ui/toast-store';
-import { webPathForAppLink } from '@/lib/appLinks';
 import { TAKEN_CARE_OF_PATH } from '@/lib/takenCareOf';
+import Badge from '../Badge';
+import ResultCard, { Picture, WhyThisOne, priceOf } from '../ResultCard';
 import ClockNote from '../ClockNote';
 import DealControls, { useDealsChanged } from '../DealControls';
 import HomeShare from '../home/HomeShare';
@@ -24,6 +25,7 @@ import { Face } from '../TalkView';
 import { NOT_CONFIRMED, isRefusal, reasonOf } from '../words';
 import ItemOffer from './ItemOffer';
 import { itemTalkPath, listingPath, offerPath, offersPath } from './paths';
+import Trail, { ProgressLine, StartedBy } from '../Trail';
 
 interface Reviewing { listingId: string; terms: dealItems.ItemTerms; known: Record<string, string> }
 const BOX = 'rounded-xl border border-app-border bg-app-surface px-3.5 py-3';
@@ -35,13 +37,16 @@ function Match({ match, delivery, onReview, onAsk, asking }: { match: dealItems.
   const price = match.total_cents != null ? `${match.total_cents ? dollarsOf(match.total_cents) : 'Free'}${match.total_cents ? ' total' : ''}` : match.headline ? `${match.headline}${delivery ? ', before delivery' : ''}` : 'No price yet';
   return (
     <li className={BOX} data-testid={`deal.item.${match.fit}`}>
-      <Link href={listingPath(match.listing_id)} className={`block rounded-lg ${FOCUS}`}>
-        <span className="block break-words text-[16px] font-bold leading-6 text-app-text">{fits ? match.headline ?? match.title : match.title}<span aria-hidden> ›</span></span>
-        <span className="block break-words text-[14px] font-semibold leading-5 text-app-text">{fits ? match.title : price} · {match.place_line}</span>
-        <span className="block break-words text-[14px] leading-5 text-app-text-secondary">{[match.when_line, match.condition].filter(Boolean).join(' · ')}</span>
-        {match.has.map((one) => <span key={one.key} className="block text-[14px] leading-5 text-app-text-secondary">{one.line}</span>)}
-        {match.why ? <span className="block text-[14px] leading-5 text-app-text-secondary">{match.why}</span> : null}
-        {match.words_missing?.length ? <span className="block break-words text-[14px] leading-5 text-app-text-secondary">Not in the listing: {match.words_missing.join(', ')}</span> : null}
+      <Link href={listingPath(match.listing_id)} className={`flex items-start gap-3 rounded-lg ${FOCUS}`}>
+        <Picture url={match.card?.photo_url ?? match.photos?.[0]?.url} thing={match.card?.thing} />
+        <span className="min-w-0 flex-1">
+          <span className="block break-words text-[16px] font-bold leading-6 text-app-text">{fits ? match.headline ?? match.title : match.title}<span aria-hidden> ›</span></span>
+          <span className="block break-words text-[14px] font-semibold leading-5 text-app-text">{fits ? match.title : price} · {match.place_line}</span>
+          <span className="block break-words text-[14px] leading-5 text-app-text-secondary">{[match.when_line, match.condition].filter(Boolean).join(' · ')}</span>
+          {match.has.map((one) => <span key={one.key} className="block text-[14px] leading-5 text-app-text-secondary">{one.line}</span>)}
+          {match.why ? <span className="block text-[14px] leading-5 text-app-text-secondary">{match.why}</span> : null}
+          {match.words_missing?.length ? <span className="block break-words text-[14px] leading-5 text-app-text-secondary">Not in the listing: {match.words_missing.join(', ')}</span> : null}
+        </span>
       </Link>
       {fits && match.terms ? <button type="button" onClick={() => onReview(match)} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.item.review">Review offer<span className="sr-only">: {match.title}</span></button> : null}
       {!fits && match.missing.length && !match.asked ? <button type="button" onClick={() => onAsk(match)} disabled={asking !== null} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.item.ask">{asking === match.listing_id ? 'Sending…' : 'Ask the seller'}<span className="sr-only">: {match.missing.map((one) => one.question).join(' ')}</span></button> : null}
@@ -49,22 +54,15 @@ function Match({ match, delivery, onReview, onAsk, asking }: { match: dealItems.
   );
 }
 
-/** The one Pantopus would look at first: the seller's own price, or terms from a discussion (03B). */
+/** The one Pantopus would look at first: the seller's own price, or terms from a discussion (drawing 80A). */
 function ProposalCard({ proposal, onReview }: { proposal: dealItems.Proposal; onReview: () => void }) {
   const talk = proposal.talk ? itemTalkPath(proposal.listing_id, proposal.talk.id) : null;
   return (
-    <section aria-labelledby="deal-proposal" className="space-y-3 rounded-2xl border-2 border-primary-600 bg-app-surface p-4" data-testid="deal.proposal" data-kind={proposal.kind}>
-      <div>
-        <Link href={listingPath(proposal.listing_id)} className={`break-words text-[15px] font-semibold leading-5 text-primary-600 hover:underline ${FOCUS}`}>{proposal.name}</Link>
-        <h3 id="deal-proposal" className="mt-0.5 break-words text-[24px] font-bold leading-8 tracking-tight text-app-text">{proposal.title}</h3>
-      </div>
-      <InfoCard tone="good" title={proposal.needs_title} line={proposal.needs_line || undefined} />
-      <Lines rows={proposal.rows} testId="deal.proposal.rows" />
-      {proposal.why ? <InfoCard tone="plain" title={proposal.why_title} line={proposal.why} testId="deal.proposal.why" /> : null}
-      <Note testId="deal.proposal.note">{proposal.note}</Note>
+    <ResultCard kind={proposal.kind} card={proposal.card} name={proposal.name} href={listingPath(proposal.listing_id)} title={proposal.title} badge={proposal.badge}
+      more={<>{proposal.card ? null : <p>{proposal.why}</p>}<Lines rows={proposal.rows} testId="deal.proposal.rows" /><p className="text-app-text-secondary" data-testid="deal.proposal.note">{proposal.note}</p></>}>
       {talk ? <Link href={talk} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="deal.proposal.go">{proposal.button}</Link>
         : proposal.terms ? <button type="button" onClick={onReview} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="deal.proposal.go">{proposal.button}</button> : null}
-    </section>
+    </ResultCard>
   );
 }
 
@@ -76,7 +74,7 @@ export function ItemTalks({ talks, seller }: { talks: dealItems.ItemTalkItem[]; 
       <Caption>For discussion</Caption>
       <RowList>
         {talks.map((talk) => <Row key={talk.id} lead={<Face person={talk.with} size={40} />} title={seller ? talk.with.name : `${talk.title} · ${talk.with.name}`} href={itemTalkPath(talk.listing_id, talk.id)} testId="deal.talk"
-          line={<><span className="font-semibold text-app-text">{talk.line}</span><br />{talk.status_line}</>} />)}
+          line={<><span className="font-semibold text-app-text">{talk.line}</span><br />{talk.status_line}<Badge badge={talk.badge} className="mt-1 !flex" /></>} />)}
       </RowList>
     </section>
   );
@@ -156,9 +154,10 @@ function SellerPart({ deal }: { deal: dealItems.SellerDeal }) {
         <section aria-labelledby="deal-best" className="space-y-3 rounded-2xl border-2 border-primary-600 bg-app-surface p-4" data-testid="deal.best">
           <div>
             <p className="text-[15px] leading-5 text-app-text-secondary">{best.buyer?.displayName ?? (hidden ? (best as { who_line?: string }).who_line : null) ?? 'Someone'}</p>
-            <h3 id="deal-best" className="mt-0.5 break-words text-[24px] font-bold leading-8 tracking-tight text-app-text">{best.title}</h3>
+            <h3 id="deal-best" className="break-words text-[34px] font-bold leading-10 tracking-tight text-app-text">{priceOf(best.title)[0]}<span className="text-[16px] font-semibold tracking-normal text-app-text-secondary"> {priceOf(best.title)[1]}</span></h3>
+            <Badge badge={best.badge} className="mt-1" />
           </div>
-          {deal.recommendation?.line ? <InfoCard title={deal.recommendation.title} line={deal.recommendation.line} /> : null}
+          {deal.recommendation?.line ? <WhyThisOne testId="deal.best.why"><p>{deal.recommendation.line}</p></WhyThisOne> : null}
           <Link href={hidden ?? offerPath(deal.listing_id, best.id)} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="deal.best.go">Review {best.total_cents ? `${dollarsOf(best.total_cents)} ` : 'the '}offer</Link>
         </section>
       ) : null}
@@ -193,7 +192,7 @@ export default function ItemDealView({ deal, titled, busy, readAt, updating, onG
       {deal.role === 'buyer' && deal.household && !over ? <HomeShare dealId={deal.id} household={deal.household} onChanged={changed} /> : null}
       <div className="flex flex-wrap gap-2.5">
         <DealControls controls={deal.controls} dealId={deal.id} revision={deal.revision} about={deal.title} role={deal.role} skipOpen first={buyer && deal.none ? 'deal_edit' : null} busy={busy} onGone={onGone} listingId={buyer ? null : deal.listing_id} />
-        {over && buyer ? <Link href={FIND_ITEM_PATH} className={`flex-1 basis-40 text-center ${FILLED_BUTTON}`} data-testid="deal.again">Find it for me</Link> : null}
+        {over && buyer ? <Link href={FIND_ITEM_PATH} className={`flex-1 basis-40 text-center ${FILLED_BUTTON}`} data-testid="deal.again">Buy with Pantopus</Link> : null}
         {onForget && forgetting ? <button type="button" onClick={onForget} disabled={busy} className={`flex-1 basis-40 ${QUIET_BUTTON} border-red-300 text-red-600`} data-testid="deal.delete">{forgetting.label}</button> : null}
       </div>
     </>
@@ -209,9 +208,11 @@ export default function ItemDealView({ deal, titled, busy, readAt, updating, onG
         {listing ? <Link href={listing} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.listing">{deal.role === 'seller' && deal.ref ? 'See the private match' : 'See the listing'}</Link> : null}
         {withAll ? <Link href={TAKEN_CARE_OF_PATH} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.resumeAll">Resume in Taken care of</Link> : null}
       </div>
+      <StartedBy repeatId={(deal.terms as { repeat_id?: string | null }).repeat_id} />
+      <ProgressLine progress={deal.progress} />
       <ClockNote zone={deal.terms.zone} where={buyer ? 'at your home' : 'where it is'} />
       {wide && !buyer ? <>{terms}{now}</> : <>{now}{terms}</>}
-      {deal.history.length ? <Section title="What I did"><RowList>{deal.history.map((run) => <Row key={run.at} title={run.day} line={run.line} />)}</RowList></Section> : null}
+      <Trail history={deal.history} />
     </div>
   );
 }

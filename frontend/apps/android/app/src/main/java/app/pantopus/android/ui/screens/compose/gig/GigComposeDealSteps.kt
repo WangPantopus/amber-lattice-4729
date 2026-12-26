@@ -12,7 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.sp
-import app.pantopus.android.data.api.models.deals.RequirementPickDto
+import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.TimeOnlyPickerDialog
 import app.pantopus.android.ui.screens.deals.DealAction
@@ -27,6 +27,7 @@ import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.POSTER_LEVELS
 import app.pantopus.android.ui.screens.deals.bid.rangeWords
 import app.pantopus.android.ui.screens.deals.handle.DealPriority
 import app.pantopus.android.ui.screens.deals.handle.HandleItSheet
@@ -36,6 +37,7 @@ import app.pantopus.android.ui.screens.deals.handle.MustRow
 import app.pantopus.android.ui.screens.deals.handle.dayWords
 import app.pantopus.android.ui.screens.deals.handle.hourWords
 import app.pantopus.android.ui.screens.deals.handle.mustWords
+import app.pantopus.android.ui.screens.deals.handle.tradeable
 import app.pantopus.android.ui.screens.deals.handle.untilForNewTask
 import app.pantopus.android.ui.screens.deals.handle.untilWords
 import app.pantopus.android.ui.screens.gigs.gigInstant
@@ -162,11 +164,8 @@ internal fun PriceStepTask(
     )
 }
 
-private fun GigComposeUiState.asked(): List<MustRow> {
-    val listed = includes?.asked(form.includes).orEmpty()
-    // The list isn't here yet, as after a restart: the keys still count.
-    return listed.ifEmpty { form.includes.orEmpty().filterValues { it == RequirementPickDto.BY_HELPER }.keys.map { MustRow(it, it) } }
-}
+/** The way that was chosen, where there is a second one. */
+private fun GigComposeUiState.negotiates(terms: HandleItTerms): Boolean = terms.negotiate.on && offersToNegotiate
 
 private fun GigComposeFormState.untilShown(): String =
     untilForNewTask(
@@ -188,7 +187,7 @@ internal fun HandleItEntry(
             DealWords.HANDLE_IT_LINE
         } else {
             listOfNotNull(
-                DealWords.ASSIST,
+                if (state.negotiates(terms)) DealWords.NEGOTIATE else DealWords.ASSIST,
                 terms.limit.takeIf { it.isNotEmpty() }?.let { "limit $$it" },
                 untilWords(terms.until ?: state.form.untilShown())?.let { "until $it" },
             ).joinToString(" · ")
@@ -205,15 +204,19 @@ internal fun ComposerHandleItSheet(
     ui =
         HandleItUi(
             terms = terms,
-            asked = state.asked(),
+            asked = state.askedOfHelpers(),
             untilShown = state.form.untilShown(),
             posted = false,
             offers = state.form.way.asksPrice,
+            levels = POSTER_LEVELS.takeIf { state.offersToNegotiate }.orEmpty(),
+            reading = state.reading,
+            tried = state.handleItTried,
         ),
     onTerms = vm::changeHandleIt,
     onUse = vm::useHandleIt,
     onManual = vm::keepManual,
     onClose = vm::closeHandleIt,
+    onAgain = vm::readInstructionsAgain,
 )
 
 /** "Review task" (13): the task as everyone will see it, then what only the poster sees. */
@@ -310,15 +313,16 @@ private fun OnlyYouSeeThis(
     val terms = form.handleIt.takeIf { state.offersHandleIt && form.way != GigEngagementMode.InstantAccept }
     DealLabel("Only you see this")
     if (terms != null) {
+        val way = POSTER_LEVELS.first { (it.id == DealLevelDto.NEGOTIATE) == state.negotiates(terms) }
         DealCard(
-            DealWords.ASSIST,
-            DealWords.assistLine(form.way.asksPrice),
+            way.title,
+            if (state.negotiates(terms)) way.line else DealWords.assistLine(form.way.asksPrice),
             Modifier.testTag("gigReview.assist"),
             tone = DealTone.Info,
             onClick = vm::openHandleIt,
         )
     }
-    val asked = state.asked()
+    val asked = state.askedOfHelpers()
     val rows: List<Pair<String, String>?> =
         if (terms == null) {
             emptyList()
@@ -328,7 +332,7 @@ private fun OnlyYouSeeThis(
                 ("Must include" to mustWords(asked, terms.must)).takeIf { asked.isNotEmpty() },
                 "Compare until" to untilWords(terms.until ?: form.untilShown()).orEmpty(),
                 ("What matters most" to terms.priority.label).takeIf { terms.priority != DealPriority.BestValue },
-            )
+            ) + if (state.negotiates(terms)) negotiateLines(terms, asked) else emptyList()
         }
     val address = ("Address" to locationSummary(form)).takeIf { form.locationMode != GigComposeLocationMode.Virtual }
     val shown = (rows + address).filterNotNull()
@@ -342,6 +346,22 @@ private fun OnlyYouSeeThis(
     DealNote("Nothing is posted until you tap Post task. Helpers see your area, never your address, until $until.")
 }
 
+/** What Pantopus may offer and ask, on "Review task". */
+private fun negotiateLines(
+    terms: HandleItTerms,
+    asked: List<MustRow>,
+): List<Pair<String, String>?> {
+    val negotiate = terms.negotiate
+    val more = asked.tradeable(terms.must)
+    return listOf(
+        "Aim for" to "$${negotiate.aim}",
+        "Last offer" to if (negotiate.last.isEmpty()) "None" else "$${negotiate.last}",
+        ("Worth more to me" to negotiate.moreWords(more)).takeIf { (_, said) -> said != "None" },
+        ("I can provide" to negotiate.provideWords(asked)).takeIf { negotiate.provide.isNotEmpty() },
+        "I may ask about" to negotiate.questionWords(),
+    )
+}
+
 /** After the post: whether the instructions are saved too. The task itself is up either way. */
 @Composable
 internal fun PostedInstructionsNote(
@@ -353,7 +373,11 @@ internal fun PostedInstructionsNote(
         PostedInstructions.Saving -> DealCard("Saving your instructions…", null, Modifier.testTag("gigCompose.instructions.saving"))
         PostedInstructions.Saved ->
             DealCard(
-                if (state.form.way.asksPrice) "I’ll compare the people who say yes." else "I’ll compare the bids for you.",
+                when {
+                    state.form.way.asksPrice -> "I’ll compare the people who say yes."
+                    state.form.handleIt?.let(state::negotiates) == true -> "I’ll compare the bids and negotiate for you."
+                    else -> "I’ll compare the bids for you."
+                },
                 "You’ll pick and pay. See or change it in Taken care of.",
                 Modifier.fillMaxWidth().testTag("gigCompose.instructions.saved"),
                 tone = DealTone.Good,

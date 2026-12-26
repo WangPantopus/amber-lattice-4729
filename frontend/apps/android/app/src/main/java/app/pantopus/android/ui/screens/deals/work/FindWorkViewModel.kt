@@ -15,6 +15,9 @@ import app.pantopus.android.data.deals.standing
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.screens.deals.DealSaved
 import app.pantopus.android.ui.screens.deals.DealSaver
+import app.pantopus.android.ui.screens.deals.ReadBack
+import app.pantopus.android.ui.screens.deals.Reading
+import app.pantopus.android.ui.screens.deals.found
 import app.pantopus.android.ui.screens.deals.handle.TermsProblem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.NonCancellable
@@ -43,8 +46,31 @@ data class FindWorkUi(
     val existing: String? = null,
     /** On, as the server said: its own page. */
     val openDeal: String? = null,
+    /** "Negotiate for me" can be chosen (`deal_negotiation`). */
+    val canNegotiate: Boolean = false,
+    /** With it: the permission, as the server reads the terms on the screen. */
+    val reading: Reading = Reading(),
+    /** "Find matching jobs" was tapped: now also what is missing is said. */
+    val tried: Boolean = false,
 ) {
-    fun problem(field: String): String? = problems.firstOrNull { it.field == field }?.line
+    val negotiates: Boolean get() = canNegotiate && terms.negotiates
+
+    /** The permission is read before it is given: the button waits until it is about exactly what is on the screen. */
+    val canFind: Boolean get() = !busy && (!negotiates || (reading.settled && reading.read != null))
+
+    /** After a tap on the button: the first thing that is missing, over it and not only at its own row. */
+    val missing: String? get() = if (tried && negotiates) reading.read?.found()?.firstOrNull()?.line else null
+
+    fun problem(field: String): String? {
+        val typed =
+            when (field) {
+                "target_cents_per_hour" -> terms.aim.isNotBlank()
+                "last_cents_per_hour" -> terms.last.isNotBlank()
+                else -> false
+            }
+        val read = reading.read?.takeIf { negotiates && (tried || typed) }?.found().orEmpty()
+        return (problems + read).firstOrNull { it.field == field }?.line
+    }
 
     val until: String? get() = terms.until ?: untilShown
 }
@@ -68,6 +94,8 @@ class FindWorkViewModel
         /** The search there is, as it was read: an edit changes only what the page shows. */
         private var read: DealTermsDto? = null
         private val saver = DealSaver(deals)
+        private val readBack =
+            ReadBack(viewModelScope) { deals.preview(DealRole.Helper, it, ruleId = dealId, revision = revision, asksAge = false) }
 
         val online: StateFlow<Boolean> = network.isOnline
         private val _ui = MutableStateFlow(FindWorkUi(dealId = dealId))
@@ -75,7 +103,21 @@ class FindWorkViewModel
 
         init {
             load()
+            viewModelScope.launch {
+                switches.talksOn.collect { on ->
+                    _ui.update { it.copy(canNegotiate = on) }
+                    follow()
+                }
+            }
+            viewModelScope.launch { readBack.reading.collect { now -> _ui.update { it.copy(reading = now) } } }
         }
+
+        /** With "Negotiate for me" the permission is read again a moment after every change. */
+        private fun follow() = readBack.follow(_ui.value.takeIf { it.negotiates && !it.loading }?.let(::dto))
+
+        private fun dto(now: FindWorkUi) = now.terms.toDto(read ?: DealTermsDto(), withLevel = now.canNegotiate)
+
+        fun readAgain() = readBack.again()
 
         fun load(warning: String? = null) {
             _ui.update { it.copy(loading = true, failed = false) }
@@ -105,22 +147,36 @@ class FindWorkViewModel
                         warning = warning,
                     )
                 }
+                follow()
             }
         }
 
         fun change(terms: WorkTerms) {
             _ui.update { it.copy(terms = terms, problems = emptyList(), warning = null, existing = null) }
             saved[TERMS] = terms.toJson()
+            follow()
         }
 
         fun find() {
             val now = _ui.value
             if (now.busy) return
+            // What was read is what is turned on, and nothing else.
+            val card = now.reading.read?.cardId.takeIf { now.reading.settled }
+            if (now.negotiates && card == null) {
+                _ui.update { it.copy(tried = true, problems = it.reading.read?.found().orEmpty()) }
+                return
+            }
             _ui.update { it.copy(busy = true, warning = null, problems = emptyList(), existing = null) }
             viewModelScope.launch {
                 withContext(NonCancellable) {
-                    val terms = now.terms.toDto(read ?: DealTermsDto())
-                    when (val result = saver.save(DealRole.Helper, terms, ruleId = dealId, revision = revision)) {
+                    val terms = dto(now)
+                    val result =
+                        if (now.negotiates && card != null) {
+                            saver.turnOn(card, terms)
+                        } else {
+                            saver.save(DealRole.Helper, terms, ruleId = dealId, revision = revision)
+                        }
+                    when (result) {
                         is DealSaved.Done -> {
                             saved.remove<String>(TERMS)
                             _ui.update { it.copy(busy = false, openDeal = result.dealId) }

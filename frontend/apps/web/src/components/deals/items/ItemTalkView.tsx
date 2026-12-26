@@ -15,6 +15,7 @@ import { askFirst } from '@/components/takenCareOf/useSettling';
 import { toast } from '@/components/ui/toast-store';
 import { useHydrated } from '@/hooks/useHydrated';
 import { useDealItems, useItemDeals } from '@/lib/takenCareOf';
+import Badge from '../Badge';
 import ClockNote from '../ClockNote';
 import { Caption, InfoCard, Note } from '../parts';
 import { dealPath } from '../paths';
@@ -120,7 +121,7 @@ function ItemTalkView({ talk, back }: { talk: dealItems.ItemTalk; back: { href: 
         {talk.with.handle ? <Link href={`/${encodeURIComponent(talk.with.handle)}`} className={TEXT_BUTTON}>View profile</Link> : null}
       </div>
       <div ref={top} tabIndex={-1} className="scroll-mt-20 rounded-lg outline-none" role="status" data-testid="talk.status">
-        <p className="text-[13px] font-bold uppercase tracking-wide text-app-text-secondary">{talk.status.label}</p>
+        {talk.badge ? <Badge badge={talk.badge} className="mb-1" /> : <p className="text-[13px] font-bold uppercase tracking-wide text-app-text-secondary">{talk.status.label}</p>}
         <p className="break-words text-[16px] leading-6 text-app-text">{talk.status.line}</p>
       </div>
       <ClockNote zone={talk.time_zone} where="where it is" />

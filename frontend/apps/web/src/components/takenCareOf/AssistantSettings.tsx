@@ -12,10 +12,10 @@ const ROWS = [
 /** With `deal_agent` on: what it may do for them now, and where to stop it. */
 const DEAL_ROW = { ...ROWS[0], line: 'Searches, comparisons, plans and reminders: see, change, pause or stop them' };
 const WORK_ROWS = [
-  { href: FIND_WORK_PATH, icon: Wrench, title: 'Find work for me', line: 'Pantopus looks for jobs that fit. It never sends a bid. Only you see your minimum', testId: 'settings-find-work' },
+  { href: FIND_WORK_PATH, icon: Wrench, title: 'Find work with Pantopus', line: 'Pantopus looks for jobs that fit. It never sends a bid. Only you see your minimum', testId: 'settings-find-work' },
 ];
 const ITEM_ROWS = [
-  { href: FIND_ITEM_PATH, icon: Search, title: 'Find it for me', line: 'Pantopus looks for one item that fits. It never buys. Only you see your limit', testId: 'settings-find-item' },
+  { href: FIND_ITEM_PATH, icon: Search, title: 'Buy with Pantopus', line: 'Pantopus looks for one item that fits. It never buys. Only you see your limit', testId: 'settings-find-item' },
 ];
 
 /** Settings' way to the assistant's two pages, by the names the phone apps' Settings use. */

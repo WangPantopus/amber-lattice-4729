@@ -48,7 +48,10 @@ const priceLine = (cents, free) => (free ? 'Free' : cents ? `You ask ${words.dol
 const write = (method, path, body = {}) => ({ method, path, body });
 const base = (row) => `/api/dispatch/goods/${row.id}/offers`;
 
-/** One private offer in the shape of a public one, for the thing's owner. `view`: Dispatch's own reading of it (views.offerForOwner). */
+/**
+ * One private offer in the shape of a public one, for the thing's owner. `view`: Dispatch's own reading of it (views.offerForOwner). While another one was
+ * said yes to it can't be accepted, so no decision is missing and it has no badge.
+ */
 function offerView(row, invite, view, now) {
   const window = invite.proposed_window;
   const free = !isPaid(row.route_mode);
@@ -59,7 +62,7 @@ function offerView(row, invite, view, now) {
   const price = words.dollars(total);
   const until = words.at(waiting ? invite.expires_at : view.pay_by || invite.expires_at, zoneOf(row));
   return {
-    card: cards.ofThing(asItem(row), { cents: total, handoff: 'pickup', from: at?.[0], to: at?.[1], now }), id: invite.id, audience: 'private', status: waiting ? 'pending' : 'accepted', badge: badges.forPrivate(waiting ? 'waiting' : 'promised', { owner: true, free }), accepted_by: waiting ? null : YES_BY, buyer: null, who_line: `A verified neighbor${view.from.distance_text ? ` · ${view.from.distance_text}` : ''}`, message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: view.made_at,
+    card: cards.ofThing(asItem(row), { cents: total, handoff: 'pickup', from: at?.[0], to: at?.[1], now }), id: invite.id, audience: 'private', status: waiting ? 'pending' : 'accepted', badge: waiting && !view.can.approve ? null : badges.forPrivate(waiting ? 'waiting' : 'promised', { owner: true, free }), accepted_by: waiting ? null : YES_BY, buyer: null, who_line: `A verified neighbor${view.from.distance_text ? ` · ${view.from.distance_text}` : ''}`, message: null, counter_cents: null, accepted_until: null, held_line: null, updated_at: view.made_at,
     title: offers.sellerTitle(terms, now), total_cents: total, terms, facts_version: null, terms_key: null,
     rows: [{ label: 'Payment total', value: free ? 'Free' : price, strong: true }, { label: 'Pickup', value: offers.whenText(terms, now) }, ...(waiting ? [{ label: 'Offer expires', value: `${words.nearDay(until, now)} · ${words.hour(until)}` }] : [])],
     outdated: null, lead: null, line: at ? `Pickup ${offers.dayIn(at[0], now)} ${words.fromTo(at[0], at[1])}.` : null,
@@ -110,8 +113,10 @@ const UP = 'Up. Pantopus tells you when someone wants it.';
 const statusLine = (row, list, text) => (!WAITING.includes(row.status) || row.scope_packet.deal ? text : list.some((one) => one.view.status === 'pending') ? 'Only people it fits can see it.' : UP);
 /** The offers in the order of this owner's instruction, while it runs, and why it would take one. */
 async function inOrder(user, row, list, now) {
+  // While one was said yes to no other can be accepted, so none is recommended.
+  const promised = list.some((one) => one.view.status !== 'pending');
   const deal = await require('../board').dealForPrivate(user, row.id);
-  return { deal: deal && { id: deal.id, state: deal.state, revision: deal.revision }, ...require('./goal').ranked(row, list, deal?.state === 'on' ? deal.terms : null, now) };
+  return { deal: deal && { id: deal.id, state: deal.state, revision: deal.revision }, ...require('./goal').ranked(row, list, deal?.state === 'on' && !promised ? deal.terms : null, now) };
 }
 const countLine = (count) => (count ? `${words.numberWord(count)} ${words.plural(count, 'offer')}` : null);
 
@@ -146,13 +151,13 @@ async function ownListings(userId) {
 }
 
 /** A public offer's buttons with where each answer goes, so that one screen can hold both kinds. */
-const withSend = (listing) => (offer) => ({ ...offer, audience: 'public', who_line: offer.buyer?.name || null, controls: offer.controls.map((one) => ({ ...one, send: write('POST', `/api/listings/${listing.id}/offers/${offer.id}/${{ offer_accept: 'accept', offer_decline: 'decline' }[one.kind]}`) })) });
+const withSend = (listing) => (offer) => ({ ...offer, audience: 'public', who_line: offer.buyer?.displayName || null, controls: offer.controls.map((one) => ({ ...one, send: write('POST', `/api/listings/${listing.id}/offers/${offer.id}/${{ offer_accept: 'accept', offer_decline: 'decline' }[one.kind]}`) })) });
 
 function entry({ about, audience, title, photo, asking, line, list, deal = null, recommendation = null, no_pick: noPick = null, to, inboxPath, at, came }) {
   const waiting = list.filter((offer) => offer.status === 'pending');
   const promised = list.some((offer) => offer.status === 'accepted');
   // Of the thing as a whole: the one that waits for an answer, else the one that was promised. Nothing yet has none.
-  const said = (waiting[0] || list.find((offer) => offer.status === 'accepted'))?.badge || null;
+  const said = (waiting.find((offer) => offer.badge) || list.find((offer) => offer.status === 'accepted'))?.badge || null;
   return {
     badge: said,
     ref: about, audience, audience_line: LABEL[audience], title, photo: photo || null, asking_line: asking, status_line: line, state: waiting.length ? 'offers' : promised ? 'promised' : 'open', count: waiting.length, count_line: countLine(waiting.length),

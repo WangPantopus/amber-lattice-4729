@@ -28,20 +28,16 @@ export default function SellDraftSheet({ open, listing, photos, lines, descripti
   const offline = !useOnlineStatus().isOnline;
   const [draft, setDraft] = useState<SellDraft>(NO_SELL);
   const [view, setView] = useState<'form' | 'review'>('form');
-  const [known, setKnown] = useState<{ zone: string | null; negotiable: boolean; automatic: boolean }>({ zone: null, negotiable: true, automatic: true });
+  const [zone, setZone] = useState<string | null>(null);
   const held = useHeld(view);
   const loading = listing.handoff?.loading ?? null;
   // Who loads was said on the form already.
   useEffect(() => { if (open) { setView('form'); setDraft((now) => (now.loading === 'open' && loading ? { ...now, loading } : now)); } }, [open, loading]);
-  const terms = sellTerms(draft, known.zone, known);
-  const readable = !Object.keys(sellWrong(draft)).some((key) => key !== 'autoFrom');
+  const terms = sellTerms(draft, zone);
+  const readable = !Object.keys(sellWrong(draft)).length;
   const back = useReadBack(open && readable ? JSON.stringify([listing, terms]) : null, () => dealItems.previewSellDraft(listing, terms));
   const { read } = back;
-  useEffect(() => {
-    if (!read) return;
-    const next = { zone: read.terms.zone ?? null, negotiable: read.levels.some((level) => level.id === 'negotiate' && level.offered), automatic: read.automatic?.offered ?? false };
-    setKnown((now) => (now.zone === next.zone && now.negotiable === next.negotiable && now.automatic === next.automatic ? now : next));
-  }, [read]);
+  useEffect(() => { if (read) setZone(read.terms.zone ?? null); }, [read]);
   const review = (id: string) => (read ? (
     <div className="space-y-4" data-testid="sellReview">
       <div>
@@ -54,7 +50,7 @@ export default function SellDraftSheet({ open, listing, photos, lines, descripti
       <Caption>Only you see this</Caption>
       <Lines rows={read.summary.filter((row) => !['Who can see it', 'Asking price'].includes(row.label))} testId="sellReview.private" />
       <Note>{read.others_see}</Note>
-      <InfoCard title={read.terms.auto ? 'I accept only what you allowed.' : 'You accept.'} line={`I’ll start when you post it. ${read.ends_line}`} />
+      <InfoCard title={read.levels.find((level) => level.id === draft.level)?.title ?? 'Assist me'} line={`I’ll start when you post it. ${read.ends_line}`} />
       <SheetButtons>
         {blocked ? <InfoCard tone="warn" title={blocked} status testId="sellReview.blocked" /> : null}
         {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}

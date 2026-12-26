@@ -57,9 +57,13 @@ import app.pantopus.android.ui.screens.deals.DealFace
 import app.pantopus.android.ui.screens.deals.DealFooter
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealHeading
+import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.talk.TalkLink
+import app.pantopus.android.ui.screens.deals.talk.TalkPersonCard
+import app.pantopus.android.ui.screens.deals.talk.TalkWriterSheets
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutHost
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutPhase
 import app.pantopus.android.ui.screens.settings.rules.CarePage
@@ -79,6 +83,9 @@ class CompareRoutes(
     val onBid: (bidId: String) -> Unit,
     val onAskForChange: (bidId: String) -> Unit,
     val onProfile: (userId: String) -> Unit,
+    /** Offers for discussion, about a bid or before there is one. */
+    val onTalk: (talkId: String) -> Unit,
+    val onPayouts: () -> Unit,
     /** The one sheet, for this task: null while the deal agent is off. */
     val onHandleIt: (() -> Unit)?,
 )
@@ -126,6 +133,7 @@ fun CompareBidsScreen(
                 page == null -> CareRowsPlaceholder(rows = 3)
                 page.empty != null -> {
                     DealCard(page.empty?.title.orEmpty(), page.empty?.line, Modifier.testTag("compare.empty"))
+                    TalksWithoutBid(page, routes)
                     routes.onHandleIt?.let { InstructionsCard(page.deal.runs, it) }
                 }
                 else -> ComparedBids(page, best, ui.clock, routes)
@@ -149,6 +157,7 @@ private fun ComparedBids(
         DealGroup(Modifier.testTag("compare.bid")) {
             BidPerson(bid.person, onClick = bid.userId?.let { id -> { routes.onProfile(id) } })
             BidCard(bid, isPick = bid.id == best?.id) { routes.onBid(bid.id) }
+            bid.talk?.let { TalkLink(it.isLive, it.line, { routes.onTalk(it.id) }, Modifier.testTag("compare.talk")) }
         }
     }
     DealGroup {
@@ -157,6 +166,20 @@ private fun ComparedBids(
         page.reviewLine?.let { DealNote(it, Modifier.testTag("compare.reviewBy")) }
         clock?.let { DealNote(DealWords.atTheTask(it), Modifier.testTag("compare.clock")) }
         routes.onHandleIt?.let { InstructionsCard(page.deal.runs, it) }
+    }
+    TalksWithoutBid(page, routes)
+}
+
+/** People who suggested terms and have no bid yet, under the bids. */
+@Composable
+private fun TalksWithoutBid(
+    page: CompareBidsResponse,
+    routes: CompareRoutes,
+) {
+    if (page.talks.isEmpty()) return
+    DealGroup(Modifier.testTag("compare.talks")) {
+        DealLabel(DealWords.FOR_DISCUSSION)
+        page.talks.forEach { item -> TalkPersonCard(item, { routes.onTalk(item.id) }) }
     }
 }
 
@@ -336,6 +359,13 @@ internal fun ComparePageLife(
     val online by viewModel.online.collectAsStateWithLifecycle()
     ui.reviewing?.let { ReviewBookingSheet(it, online, onPay = viewModel::pay, onClose = viewModel::closeReview) }
     LaunchedEffect(checkout.phase) { if (checkout.phase == GigBidCheckoutPhase.Idle) viewModel.checkoutClosed() }
+    LaunchedEffect(ui.openTalk) {
+        ui.openTalk?.let {
+            viewModel.talkOpened()
+            routes.onTalk(it)
+        }
+    }
+    TalkWriterSheets(viewModel.beginner.writer, online, onPayouts = routes.onPayouts)
     LaunchedEffect(ui.leave, ui.hired) { if (ui.leave || ui.hired) routes.onTask() }
 }
 
