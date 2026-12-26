@@ -10,6 +10,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
+const { lookAs } = require('../utils/shownNames');
 const badgeService = require('./badgeService');
 const pushService = require('./pushService');
 const { readableNotifications } = require('./pulse/notificationAccess');
@@ -661,8 +662,8 @@ async function homeTaskPushText({ homeId, taskId, recipientId, actorId, action }
     const { records } = await require('./homeRecordService').list({ homeId, actorId: recipientId, kind: 'task', recordId: taskId });
     const task = String(records[0]?.title || '').trim();
     if (!task) return null;
-    const names = actorId ? await require('../utils/identityProfiles').localDisplayNames([actorId]) : new Map();
-    return { title: `${names.get(String(actorId)) || 'A household member'} ${action}`, body: task };
+    const name = actorId ? await lookAs(recipientId, async () => (await require('../utils/identityProfiles').localDisplayNames([actorId])).get(String(actorId))) : null;
+    return { title: `${name || 'A household member'} ${action}`, body: task };
   } catch {
     return null;
   }

@@ -1270,7 +1270,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
 
               <p className="flex items-start gap-2 text-[13px] text-app-text-secondary">
                 <Lock size={15} strokeWidth={2} aria-hidden className="mt-0.5 shrink-0" />
-                <span>Only you see the address you type, others see your first name, never your address</span>
+                <span>Only you see the address you type, others see your first name and last initial, never your address</span>
               </p>
 
               <button type="button" onClick={() => void continueShort()} disabled={!normalized || validatingAddress || addressRefused} className={primaryButton}>

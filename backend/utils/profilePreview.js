@@ -7,6 +7,7 @@
  */
 
 const supabaseAdmin = require('../config/supabaseAdmin');
+const { seeingWhole } = require('./shownNames');
 
 const PREVIEW_AUDIENCES = ['anyone', 'neighbors', 'connections'];
 
@@ -62,4 +63,14 @@ async function previewProfileAccess(audience, userData, localProfileRouteMatch) 
   return { canOpen, seesArea };
 }
 
-module.exports = { PREVIEW_AUDIENCES, PREVIEW_VIEWER_ID, previewAudience, previewProfileAccess };
+/**
+ * Middleware, after optionalAuth or verifyToken: a preview (`?as=`, which only the owner may ask for) names people as that
+ * audience reads them, the owner whole for a connection and as "Lena H." for anybody else (utils/shownNames.js).
+ */
+function namesAsPreviewed(req, res, next) {
+  const as = req.query?.as;
+  if (as === undefined || !req.user?.id) return next();
+  return seeingWhole(['connection', 'connections'].includes(as) ? [req.user.id] : [], next);
+}
+
+module.exports = { namesAsPreviewed, PREVIEW_AUDIENCES, PREVIEW_VIEWER_ID, previewAudience, previewProfileAccess };

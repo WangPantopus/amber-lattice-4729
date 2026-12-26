@@ -28,6 +28,8 @@ const {
   hydrateTaskPeople,
   serializeTaskPerson,
 } = require('../utils/listingCreatorIdentity');
+const { namingFor } = require('../utils/shownNames');
+const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
 const {
   AREA_SEARCH_CANDIDATE_LIMIT,
   applyMuteAndBlockFilters,
@@ -2329,7 +2331,7 @@ router.post('/:listingId/questions', verifyToken, async (req, res) => {
     // Notify listing seller, naming the asker as the question does
     await hydrateTaskPeople([q], ['asker']);
     if (String(listing.user_id) !== String(userId)) {
-      const askerName = serializeTaskPerson(q.asker)?.displayName || 'Someone';
+      const askerName = await namingFor(listing.user_id, userId, () => serializeTaskPerson(q.asker)?.displayName || 'Someone');
 
       createNotification({
         userId: listing.user_id,
@@ -2792,13 +2794,14 @@ router.get('/:id/address-grants', verifyToken, async (req, res) => {
       `)
       .eq('listing_id', listingId)
       .order('granted_at', { ascending: false });
+    const people = await loadChatPeople((grants || []).map((grant) => grant.grantee?.id));
 
     if (grantsErr) {
       logger.error('Error fetching address grants', { error: grantsErr.message, listingId });
       return res.status(500).json({ error: 'Failed to fetch address grants' });
     }
 
-    res.json({ grants: grants || [] });
+    res.json({ grants: (grants || []).map((grant) => ({ ...grant, grantee: chatPersonRow(grant.grantee, people) })) });
   } catch (err) {
     logger.error('Fetch address grants error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch address grants' });

@@ -3573,8 +3573,6 @@ router.post(
         });
       }
 
-      const people = await loadChatPeople([authenticatedUserId]);
-
       const { data: reservation, error: resErr } = await supabaseAdmin
         .from('SupportTrainReservation')
         .insert({
@@ -3637,7 +3635,8 @@ router.post(
           slot_id: slotId,
           slot_label: slot.slot_label,
           slot_date: slot.slot_date,
-          helper_name: people.get(String(authenticatedUserId))?.displayName || body.guest_name,
+          // Whoever is signed in is named for the people who are told (supportTrainNotifications).
+          helper_name: authenticatedUserId ? null : body.guest_name,
         },
       });
 

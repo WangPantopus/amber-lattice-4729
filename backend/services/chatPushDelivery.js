@@ -1,7 +1,7 @@
 /** Transactional chat push outbox. Content and device tokens are read only at delivery. */
 const db = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
-const { loadChatPeople } = require('./chatPeople');
+const { loadChatPeople, asEachReads } = require('./chatPeople');
 const pushService = require('./pushService');
 const notificationService = require('./notificationService');
 const { withoutLink } = require('./chatItems');
@@ -28,7 +28,8 @@ function namesFor(message, job) {
   const known = names.get(key);
   if (known && Date.now() - known.at < NAMES_MS) return known.value;
   const value = Promise.all([
-    loadChatPeople(job.business_notice ? [message.user_id, job.identity_user_id] : [message.user_id]),
+    loadChatPeople(job.business_notice ? [message.user_id, job.identity_user_id] : [message.user_id])
+      .then(async (people) => ({ people, asRead: await asEachReads([people.get(String(message.user_id))]) })),
     job.business_notice ? null : conversationName(message.room_id),
   ]);
   names.set(key, { at: Date.now(), value });
@@ -104,8 +105,9 @@ async function conversationName(roomId) {
 }
 
 async function chatPush(message, job) {
-  const [people, conversation] = await namesFor(message, job);
-  const senderName = people.get(String(message.user_id))?.displayName || 'Someone';
+  const [{ people, asRead }, conversation] = await namesFor(message, job);
+  // Whole for the sender's connections and household, "Lena H." for anybody else (utils/shownNames.js).
+  const senderName = asRead(people.get(String(message.user_id)), job.recipient_user_id)?.displayName || 'Someone';
   const preview = messagePreview(message);
   return { people, senderName, preview, payload: {
     title: conversation || senderName,

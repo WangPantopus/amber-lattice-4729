@@ -30,8 +30,8 @@ test('accept binds exact invitation, ignoring an untrusted old snapshot and avoi
  expect(rpc).toHaveBeenCalledTimes(1);
  expect(rpc).toHaveBeenCalledWith('mutate_home_claim_invitation',{p_home_id:'home',p_claim_id:'claim',p_actor_id:'actor',
   p_action:'accept',p_invitation_id:'invite',p_token:null,p_note:null,p_validity_days:365});
- // The only table it touches is the accepter's name read (with its Local Profile) for the inviter's notice.
- expect(from.mock.calls.map(([table])=>table)).toEqual(['User']);from.mockRestore();
+ // The only tables it touches are for the inviter's notice: whom the accepter knows, and their name (with its Local Profile).
+ expect(from.mock.calls.map(([table])=>table)).toEqual(['HomeOccupancy','Relationship','User']);from.mockRestore();
 });
 test.each([
  null,{}, {ok:true}, {...accepted,homeId:'other'}, {...accepted,claimId:'other'},

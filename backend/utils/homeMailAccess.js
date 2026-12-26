@@ -19,6 +19,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const directDb = require('../config/directDb');
 const logger = require('./logger');
 const { localDisplayNames } = require('./identityProfiles');
+const { namingFor } = require('./shownNames');
 const { currentOccupancy, resolveHomeRole, NON_RESIDENT_ROLES, UNPROVEN_SOURCES, notEndedYet } = require('./homeAccessPolicy');
 
 // The member who deleted or dismissed a Home letter, by the name they show their household (their Local Profile's),
@@ -607,7 +608,7 @@ async function sendHomeMailRemovedNotice(mail, actorId, action) {
     if (!userIds.length) return;
     const [{ data: letter }, actorName] = await Promise.all([
       supabaseAdmin.from('Mail').select('display_title, subject').eq('id', mail.id).maybeSingle(),
-      householdName(actorId),
+      namingFor(userIds, actorId, () => householdName(actorId)),
     ]);
     // Loaded here rather than at the top so this access module stays free of
     // service dependencies.

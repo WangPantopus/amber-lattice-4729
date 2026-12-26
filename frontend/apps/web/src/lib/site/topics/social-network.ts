@@ -86,7 +86,7 @@ export const socialNetwork: TopicPage = {
     {
       h2: 'What do others see about you?',
       blocks: [
-        { p: 'Only you see the address you type, others see your first name, never your address' },
+        { p: 'Only you see the address you type, others see your first name and last initial, never your address' },
         {
           ul: [
             'Your address is never sold and never used for ads.',
@@ -102,7 +102,7 @@ export const socialNetwork: TopicPage = {
     { q: 'Is Pantopus a social network?', a: 'Yes. Pantopus is a social network of real people at real homes, with Pulse, Moments, Plans, Mail and chat for the people around you and the people you know.' },
     { q: 'How is Pantopus different from other social media?', a: 'There is no main feed. What you see starts at a real place, people can verify the home they live in, and crime and suspicious-person posts aren’t allowed.' },
     { q: 'Do I have to verify my home to join?', a: 'No. You can make an account without an address. Verifying your home adds the Verified mark, messages to the homes on your block and mail for your home.' },
-    { q: 'Who can see my address?', a: 'Only you see the address you type, others see your first name, never your address' },
+    { q: 'Who can see my address?', a: 'Only you see the address you type, others see your first name and last initial, never your address' },
     { q: 'Can businesses post in Pulse?', a: 'No. Pulse is for people. A deal in Pulse is a person sharing a local offer.' },
     { q: 'Is Pantopus free?', a: 'Yes, Pantopus is free on iPhone and Android, and on the web. A Christmas card you send by its link is free too. When we deliver it, cards beyond your first seven take stamps, sold in books.' },
     { q: 'Do Moments disappear?', a: 'Yes. A moment lasts 1, 6, 24 or 48 hours, whichever you choose when you post it.' },

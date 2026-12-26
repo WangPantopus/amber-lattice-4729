@@ -347,7 +347,7 @@ async function chargeNoShowFee({ payment, actorId }) {
 // path (webhook, scheduled replay) send the same notice at most once.
 async function notifyPosterNoShow({ gigId, posterId, workerId, gigTitle = null, feeCharge = null, incidentId = null }) {
   const [reporterName, { data: gig }] = await Promise.all([
-    loadTaskPersonName(workerId, 'The other party'),
+    loadTaskPersonName(workerId, 'The other party', posterId),
     gigTitle ? Promise.resolve({ data: { title: gigTitle } }) : db.from('Gig').select('title').eq('id', gigId).maybeSingle(),
   ]);
   const chargedCents = feeCharge?.status === 'charged' ? feeCharge.feeCents : 0;

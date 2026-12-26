@@ -101,9 +101,8 @@ async function admitOnProbation(claim) {
   }
   try {
     const notifications = require('../services/notificationService');
-    const [people, home] = await Promise.all([require('../services/chatPeople').loadChatPeople([claim.user_id]),
+    const [name, home] = await Promise.all([require('../services/chatPeople').nameFor(reviewers, claim.user_id, 'Someone', { because: 'askingForAHome' }),
       supabaseAdmin.from('Home').select('name, address').eq('id', claim.home_id).maybeSingle()]);
-    const name = people.get(String(claim.user_id))?.displayName || 'Someone';
     const homeName = home?.data?.name || home?.data?.address || 'your home';
     // How long the request has waited, from when it was saved (it can be up to 30 days).
     const days = Math.floor((Date.now() - Date.parse(result.request_saved_at)) / 86400000);

@@ -261,7 +261,7 @@ async function read({ homeId, actorId, includeHealthScore = false }) {
       ...(person && { handle: person.handle || member.user.username, avatar_url: person.avatarUrl || null,
         profile_picture_url: person.avatarUrl || null }) };
     return { user_id: member.user_id, role: member.role, role_base: member.role_base, is_active: member.is_active,
-      access_end_at: homeAccessExpiresAt(member), user: serializeUserAsLocalIdentity(user),
+      access_end_at: homeAccessExpiresAt(member), user: serializeUserAsLocalIdentity(user, { asGiven: true }),
       display_role: ({ verified: 'owner', pending: 'pending_owner', disputed: 'disputed_owner' })[owner?.owner_status] || member.role,
       ownership_status: owner?.owner_status || null, verification_tier: owner?.verification_tier || null };
   });

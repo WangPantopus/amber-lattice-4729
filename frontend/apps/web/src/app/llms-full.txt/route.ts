@@ -29,7 +29,7 @@ function body(): string {
     '## Verification & Privacy Rules',
     '',
     '- Four ways to verify a home: a code on a mailed postcard, a utility bill or lease, landlord confirmation, or a fast check (phone number, being at home, or an on-the-spot bill check).',
-    '- Others see a first name and a street, at most. House numbers and unit numbers are never publicly displayed.',
+    '- Others see a first name, a last initial and a street, at most. House numbers and unit numbers are never publicly displayed.',
     '- Addresses are never sold and never used for ads.',
     '- Looking up any U.S. address on /start or /tax-check requires no account and notifies nobody at that address.',
     '- Pulse refuses crime and suspicious-person alerts by rule.',

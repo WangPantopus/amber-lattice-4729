@@ -25,6 +25,7 @@
 const express = require('express');
 const verifyToken = require('../middleware/verifyToken');
 const optionalAuth = require('../middleware/optionalAuth');
+const { namesAsPreviewed } = require('../utils/profilePreview');
 const { previewLimiter } = require('../middleware/rateLimiter');
 const logger = require('../utils/logger');
 const { profileSourcesEnabled, profileLinksEnabled, profileTiesEnabled, profileKnownForEnabled } = require('../utils/featureFlags');
@@ -66,7 +67,7 @@ function handle(label, run, status = 200) {
 
 // Signed-out reads (the page is listed by search engines) share the public previews' budget: 60 a minute per visitor
 // (middleware/rateLimiter.js previewLimiter; the web's server forwards the visitor's address with EDGE_PROXY_SECRET).
-const publicRead = [optionalAuth, (req, res, next) => (req.user ? next() : previewLimiter(req, res, next))];
+const publicRead = [optionalAuth, namesAsPreviewed, (req, res, next) => (req.user ? next() : previewLimiter(req, res, next))];
 
 // The owner's own share settings (before /:username, so "me" is never read as a username).
 router.get('/me/share', verifyToken, handle('share', (req) => profilePage.shareBody(req)));
