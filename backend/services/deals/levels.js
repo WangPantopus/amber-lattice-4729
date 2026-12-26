@@ -36,12 +36,13 @@ const read = (first, auto) => (value) => (value.level === HANDLE ? { ...value, l
 
 /**
  * `levels` for a sheet: [{ id, title, line, also, chosen, offered, why }]. `why`: for each one that isn't offered, by its id. `also`: what it does besides, for
- * this person. One with `null` as its reason's place isn't shown at all.
+ * this person. A gray one says what somebody can do about it (17-founder-review.md, 2.1), so one whose switch is off isn't there at all, unless it is the one
+ * that is chosen: then the sheet has to say why it stopped.
  */
 function list(role, terms, { negotiate = null, handle = null, assist = null, also = null, without = [] } = {}) {
   const chosen = chosenOf(terms);
   const why = { assist, negotiate, handle };
-  return Object.entries(LINES[role]).filter(([id]) => !without.includes(id)).map(([id, [title, line]]) => ({
+  return Object.entries(LINES[role]).filter(([id]) => !without.includes(id) && (why[id] !== OFF_LINE || id === chosen)).map(([id, [title, line]]) => ({
     id, title, line, also: id === HANDLE && chosen === HANDLE ? also : null, chosen: id === chosen, offered: !why[id], why: why[id] || null,
   }));
 }
