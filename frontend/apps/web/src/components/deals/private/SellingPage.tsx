@@ -66,9 +66,10 @@ function Item({ item, onOpen }: { item: privateItems.SellingItem; onOpen: (offer
   const href = isPrivate(item) ? privatePath(item.ref.id) : item.count || item.state === 'promised' ? offersPath(item.ref.id) : listingPath(item.ref.id);
   return (
     <li className="space-y-2.5 rounded-2xl border border-app-border bg-app-surface p-3.5" data-testid="selling.item" data-kind={item.ref.type}>
-      <Link href={href} className={`flex items-start gap-3 rounded-lg ${FOCUS}`}>
+      {/* With large text or in a narrow window the words stand under the picture. */}
+      <Link href={href} className={`flex flex-wrap items-start gap-x-3 gap-y-2 rounded-lg ${FOCUS}`}>
         <Picture url={item.photo} thing={item.offers[0]?.card?.thing} />
-        <span className="min-w-0 flex-1">
+        <span className="min-w-0 flex-1 basis-40">
           {isPrivate(item) ? <PrivateLabel>{item.audience_line}</PrivateLabel> : <span className="mb-1 inline-block rounded-full bg-app-surface-sunken px-2 py-0.5 text-[13px] font-semibold leading-5 text-app-text-secondary">{item.audience_line}</span>}
           <span className="block break-words text-[17px] font-bold leading-6 text-app-text">{item.title}<span aria-hidden> ›</span></span>
           <span className="block break-words text-[14px] leading-5 text-app-text-secondary">{[item.asking_line, item.status_line].filter(Boolean).join(' · ')}</span>
