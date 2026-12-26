@@ -60,7 +60,7 @@ const PRIORITY_WORDS = { best_value: 'Best value', soonest: 'Soonest', lowest_co
 const STRATEGY = {
   fast: { title: 'Sell fast', line: 'The offer that takes it away first, above your minimum.' }, balanced: { title: 'Balanced', line: 'The most money from someone who collects in time and loads as you asked.' }, top: { title: 'Top price', line: 'The most money, as long as it’s gone in time.' },
 };
-const OFF_LINE = 'This isn’t available right now.';
+const { OFF_LINE } = levels;
 const HOLD_NEXT = { kind: 'hold_permission', line: 'Next you choose how much, and which card. Nothing is held before you allow it there.' };
 
 // ─── Buying ────────────────────────────────────────────────────────────────
@@ -117,7 +117,7 @@ function forBuyer(home, given, now, { negotiation = false, saved = null, live = 
     // What they let Pantopus remember (services/deals/learn), for this search only as far as it is read here.
     ...(live ? use().way({ kind, handoff: given.handoff }, given, live) : {}),
   };
-  return { terms, problems, title: buyerTitle(terms), ends: until, local, levels: levels.list('buyer', { ...terms, handle: given.handle }, { negotiate: negotiation ? null : OFF_LINE, without: holding ? [] : ['handle'],
+  return { terms, problems, title: buyerTitle(terms), ends: until, local, levels: levels.list('buyer', { ...terms, handle: given.handle }, { negotiate: negotiation ? null : OFF_LINE, handle: holding ? null : OFF_LINE,
     also: level === 'negotiate' && target ? `I also negotiate, starting at ${words.dollars(target)}.` : null, then: HOLD_NEXT }), ...buyerWords(terms, local) };
 }
 
