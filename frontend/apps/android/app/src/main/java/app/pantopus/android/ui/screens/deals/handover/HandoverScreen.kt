@@ -65,7 +65,7 @@ class HandoverRoutes(
     /** Where a buyer looks at what the seller corrected; without it, the item's own page. */
     val onLookAgain: () -> Unit = onListing,
     /** What the buyer allowed, and what happened, where Pantopus held their card by itself. */
-    val onReceipt: () -> Unit = {},
+    val onReceipt: (offerId: String) -> Unit = {},
 )
 
 /**
@@ -154,7 +154,7 @@ private fun Kept(
     if (ui.isSeller) {
         SellerPart(ui, online, viewModel)
     } else {
-        BuyerPart(ui, online, viewModel, BuyerRoutes(routes.onLookAgain, onCode, onMessage, routes.onReceipt))
+        BuyerPart(ui, online, viewModel, BuyerRoutes(routes.onLookAgain, onCode, onMessage) { routes.onReceipt(offer.id) })
     }
     if (onMessage != null && (ui.isSeller || !ui.isBeforeTheHold)) {
         CareTextAction(
