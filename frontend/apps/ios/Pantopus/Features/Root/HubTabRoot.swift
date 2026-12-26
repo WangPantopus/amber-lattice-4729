@@ -591,6 +591,7 @@ public enum HubRoute: Hashable {
     case gigTalk(gigId: String, talkId: String)
     case deal(id: String)
     case homeSearch(id: String)
+    case dealRecap(DealRecapPeriod)
     case findWork
     /// "Find it for me", and a part of an item's page (`pantopus://listings/:id/offers`).
     case findItem(FindItemStart)
@@ -1515,7 +1516,7 @@ public struct HubTabRoot: View {
              .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
              .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .businessMailOffers, .viewAs,
              .businessOrders, .order, .businessPunchCard, .dispatchDetail, .table, .businessTables,
-             .compareBids, .gigTalk, .deal, .homeSearch, .findWork, .findItem, .listingPart,
+             .compareBids, .gigTalk, .deal, .homeSearch, .dealRecap, .findWork, .findItem, .listingPart,
              .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
              .homeClaimReview, .christmasCards, .cardSheet, .cardPage, .mailSentCard, .businessMap, .businessMapAt:
@@ -2312,6 +2313,9 @@ public struct HubTabRoot: View {
             _ = router.consume()
         case let .homeSearch(id):
             path.append(.homeSearch(id: id))
+            _ = router.consume()
+        case let .dealRecap(period):
+            path.append(.dealRecap(period))
             _ = router.consume()
         case let .deal(id):
             path.append(.deal(id: id))
@@ -4890,6 +4894,8 @@ public struct HubTabRoot: View {
             DealPageView(id: id) { pop() }.id(id).pushedPage(id)
         case let .homeSearch(id):
             HomeSearchPage(id: id) { pop() }.id(id).pushedPage(id)
+        case let .dealRecap(period):
+            DealRecapView(period) { pop() }.pushedPage(period)
         case .findWork:
             FindWorkScreen { pop() }.pushedPage("work")
         case let .findItem(start):

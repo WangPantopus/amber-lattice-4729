@@ -278,14 +278,11 @@ struct TakenCareOfView: View {
             rows(page.off, isBeside: isBeside, isOff: true)
         }
         if page.deals { findWork.padding(.top, page.off.isEmpty ? 0 : Spacing.s4) }
-        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-            TakenCareRow(
-                look: NeedsYouLook(.bookmark, Theme.Color.appTextSecondary, Color.clear),
-                title: TakenCareSentences.remembers,
-                identifier: "takenCare.memory"
-            ) { if !viewModel.hasJustClosed { memory = OpenedPage() } }
-        }
-        .padding(.top, Spacing.s5)
+        TakenCareLast(
+            recap: page.recap,
+            onRecap: { link in if !viewModel.hasJustClosed { PagesOver.open(link, over: pages, tabs: tabs) } },
+            onMemory: { if !viewModel.hasJustClosed { memory = OpenedPage() } }
+        )
     }
 
     /// "Going away?", last on the page. The words are always the same, so they tell nobody anything.
@@ -373,6 +370,33 @@ struct TakenCareOfView: View {
             TakenCareWideButton(title: TakenCareSentences.earlier, identifier: "takenCare.earlier", action: earlier.run)
                 .padding(.top, Spacing.s3)
         }
+    }
+}
+
+/// Last on the page: a look back in the month after, and what Pantopus remembers. Both are quiet.
+private struct TakenCareLast: View {
+    let recap: DealRecapRow?
+    let onRecap: (String) -> Void
+    let onMemory: () -> Void
+
+    var body: some View {
+        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+            if let recap {
+                TakenCareRow(
+                    look: NeedsYouLook(.calendar, Theme.Color.appTextSecondary, Color.clear),
+                    title: recap.title,
+                    identifier: "takenCare.recap"
+                ) { onRecap(recap.link) }
+                TakenCareDivider()
+            }
+            TakenCareRow(
+                look: NeedsYouLook(.bookmark, Theme.Color.appTextSecondary, Color.clear),
+                title: TakenCareSentences.remembers,
+                identifier: "takenCare.memory",
+                onOpen: onMemory
+            )
+        }
+        .padding(.top, Spacing.s5)
     }
 }
 

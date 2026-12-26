@@ -35,9 +35,11 @@ public struct AITakenCareOfResponse: Decodable, Sendable, Hashable {
     public let awayRow: AwayRow?
     /// The person has the deal agent: Pause all then says first what it stops.
     public let deals: Bool
+    /// "Your December", in the month after, when something was completed in it.
+    public let recap: DealRecapRow?
 
     fileprivate enum CodingKeys: String, CodingKey {
-        case paused, count, empty, off, deals
+        case paused, count, empty, off, deals, recap
         case comingUp = "coming_up"
         case doneToday = "done_today"
         case doneProblem = "done_problem"
@@ -59,6 +61,7 @@ public extension AITakenCareOfResponse {
         off = try container.decodeIfPresent([AITakenCareRowDTO].self, forKey: .off) ?? []
         awayRow = container.lenient(AwayRow.self, forKey: .awayRow)
         deals = (try? container.decodeIfPresent(Bool.self, forKey: .deals)) ?? false
+        recap = container.lenient(DealRecapRow.self, forKey: .recap)
     }
 }
 

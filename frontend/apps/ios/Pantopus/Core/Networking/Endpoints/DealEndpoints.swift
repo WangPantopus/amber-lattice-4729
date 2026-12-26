@@ -129,6 +129,11 @@ public enum DealEndpoints {
         Endpoint(method: .get, path: "/api/ai/deals/\(id)", query: withPrivate ? ["private": "1"] : [:])
     }
 
+    /// `GET /api/ai/deals/recap` — what was completed in a week or a month, for the person who asks. Route `backend/routes/ai.js:932`.
+    public static func recap(period: String, day: String?) -> Endpoint {
+        Endpoint(method: .get, path: "/api/ai/deals/recap", query: ["period": period, "of": day].compactMapValues { $0 })
+    }
+
     /// `PUT /api/ai/deals/:id/home` — a buyer's search shared with their home, or taken back, at once.
     /// Route `backend/routes/ai.js`.
     public static func shareAtHome(id: String, shared: Bool) -> Endpoint {

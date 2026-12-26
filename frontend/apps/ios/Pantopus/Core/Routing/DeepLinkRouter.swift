@@ -275,6 +275,8 @@ final class DeepLinkRouter {
         case deal(id: String)
         /// A search of the home that this person joined.
         case homeSearch(id: String)
+        /// What was completed with Pantopus in a week or a month (`pantopus://taken-care-of/recap`).
+        case dealRecap(DealRecapPeriod)
         /// `pantopus://deals/new?role=helper` (web `/app/deals/find-work`): "Find work for me".
         case findWork
         /// `pantopus://deals/new?role=buyer` (web `/app/deals/find-item`): "Find it for me".
@@ -871,6 +873,10 @@ final class DeepLinkRouter {
             }
             guard UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
             return .deal(id: segments[1].lowercased())
+        case "taken-care-of":
+            guard segments == ["taken-care-of", "recap"] else { return .unknown(url) }
+            let period = queryValue("period", in: comps) == "week" ? "week" : "month"
+            return .dealRecap(DealRecapPeriod(period: period, day: queryValue("of", in: comps)))
         case "home-searches":
             guard segments.count == 2, UUID(uuidString: segments[1]) != nil else { return .unknown(url) }
             return .homeSearch(id: segments[1].lowercased())
