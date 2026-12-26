@@ -529,7 +529,7 @@ async function page(user, id, at = new Date(), { all = false } = {}) {
       ...(said ? said.summary.filter((item) => (config.plan ? ['Target after costs', 'Saturday', 'Sunday', 'Distance', 'Minimum net rate', 'Between jobs', 'Maximum jobs'].includes(item.label) : helper ? ['Minimum net rate', 'Handle everything', 'Aim for', 'Last offer', 'What you do and bring', 'New discussions a day'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
       { label: over ? (helper ? 'Search ended' : 'Compared until') : helper ? 'Search ends' : 'Compare until', value: over ? `${words.shortDay(ended, now)} · ${words.hour(ended)}` : helper ? until.toFormat('ccc, LLL d') : `${words.shortDay(until, now)} · ${words.hour(until)}` },
     ],
-    promise: over ? null : helper ? (config.plan ? 'I ask before each job. You send every bid yourself.' : config.auto ? 'I say yes only inside what you allowed. The poster picks and pays.' : negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : 'You pick and pay.',
+    promise: over ? null : helper ? (config.plan ? 'I ask before each job. You send every bid yourself.' : config.auto ? 'I say yes only inside what you allowed. The poster picks and pays.' : negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : config.auto ? 'I reserve one helper inside your limit. You pay to book.' : 'You pick and pay.',
     matches: found ? [...found.fits, ...found.ask].map((item) => work.matchView(item, config, now)) : [],
     matches_line: found && count ? `${words.numberWord(count)} ${words.plural(count, 'job fits', 'jobs fit')}` : null,
     // Under the list, whether or not something fits yet.
@@ -555,7 +555,7 @@ async function forTask(user, gigId) {
   if (!row) return { terms: null, deal: null, discussing, prefer: null };
   const ended = Date.parse(row.ends_at) <= Date.now();
   const runs = row.enabled && !ended && !(await pauses.isPaused(user.id));
-  return { discussing, terms: runs ? row.config : null, prefer: runs ? await learn().use.tieOf(row, 'task_time') : null, deal: { id: row.id, state: runs ? 'on' : store.isOver(row) || ended ? 'over' : 'paused', level: row.config.level, revision: row.revision } };
+  return { discussing, terms: runs ? row.config : null, prefer: runs ? await learn().use.tieOf(row, 'task_time') : null, deal: { id: row.id, state: runs ? 'on' : store.isOver(row) || ended ? 'over' : 'paused', level: row.config.level, chosen_level: levels.chosenOf(row.config), revision: row.revision } };
 }
 
 /** One of this person's, of either kind, for the routes of standing rules. */
