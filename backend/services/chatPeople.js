@@ -16,7 +16,8 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
-const { localDisplayNamesFrom } = require('../utils/identityProfiles');
+const { localDisplayNamesFrom, localProfileFollowsAccount } = require('../utils/identityProfiles');
+const { shownName, seesWhole } = require('../utils/shownNames');
 const {
   serializeLocalProfileForViewer,
   serializeUserAsLocalIdentity,
@@ -29,16 +30,18 @@ const localProfilePeople = new WeakSet();
  * The people with these account ids, by id, each as a local identity. People it can't read are
  * left out (a read error leaves them all out), and callers name them as before. With `required`, a read error is
  * thrown instead: a conversation is read again rather than showing the account names a Local Profile hides.
+ * `because` names one of shownNames.WHOLE_ANYWAY, where somebody who is neither a connection nor household reads the
+ * whole name all the same.
  *
  * @param {string[]} userIds
  * @returns {Promise<Map<string, object>>} user id → identity
  */
-async function loadChatPeople(userIds, { required = false } = {}) {
+async function loadChatPeople(userIds, { required = false, because = null } = {}) {
   const ids = [...new Set((userIds || []).filter(Boolean).map(String))];
   if (ids.length === 0) return new Map();
   try {
     const { users, profiles } = await readPeople(ids);
-    return chatPeopleFrom(users, profiles);
+    return chatPeopleFrom(users, profiles, { because });
   } catch (error) {
     logger.warn('chat.people_lookup_error', { error: error.message });
     if (required) throw error;
@@ -84,7 +87,7 @@ async function readPeople(ids) {
   return { users, profiles };
 }
 
-function chatPeopleFrom(users, profiles) {
+function chatPeopleFrom(users, profiles, { because = null } = {}) {
   const profilesByUserId = new Map();
   for (const profile of profiles) profilesByUserId.set(String(profile.user_id), profile);
   const people = new Map();
@@ -101,16 +104,26 @@ function chatPeopleFrom(users, profiles) {
       })
       : serializeUserAsLocalIdentity(user);
     if (profile) localProfilePeople.add(person);
+    // Whole for their connections, their household and themself; "Lena H." for anybody else (utils/shownNames.js).
+    if (user.account_type !== 'business') {
+      person.displayName = shownName(user.id, person.displayName, {
+        chosen: Boolean(profile) && !localProfileFollowsAccount(profile, user).display_name, because,
+      });
+    }
     people.set(String(user.id), person);
   }
   return people;
 }
 
+// The last name of the account beside a shown name, only for whoever may read the whole one.
+const lastNamesFor = (user) => (user.account_type === 'business' || seesWhole(user.id) ? {}
+  : Object.fromEntries(['middle_name', 'last_name'].filter((key) => user[key]).map((key) => [key, null])));
+
 /** A person as a raw row (id, username, name, profile_picture_url), named the same way. */
 function chatPersonRow(user, people) {
   const person = user?.id ? people.get(String(user.id)) : null;
   if (!person) return user;
-  return { ...user, username: person.handle || null, name: person.displayName, profile_picture_url: person.avatarUrl || null };
+  return { ...user, ...lastNamesFor(user), username: person.handle || null, name: person.displayName, profile_picture_url: person.avatarUrl || null };
 }
 
 /**
@@ -121,7 +134,9 @@ function chatPersonRow(user, people) {
  */
 function reviewerRow(user, people) {
   const person = user?.id ? people.get(String(user.id)) : null;
-  if (!person || !localProfilePeople.has(person)) return user;
+  if (!person) return user;
+  // Without a Local Profile the account's row stands, its name by the same rule.
+  if (!localProfilePeople.has(person)) return user.account_type === 'business' ? user : { ...user, ...lastNamesFor(user), ...(user.name ? { name: person.displayName } : {}) };
   return {
     ...user,
     username: person.handle || null,
