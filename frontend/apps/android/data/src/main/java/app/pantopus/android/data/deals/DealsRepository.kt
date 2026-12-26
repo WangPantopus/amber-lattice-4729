@@ -60,6 +60,11 @@ private val NetworkError.unread: String?
 
 private val UNREAD = setOf("HOME_UNREAD", "BLOCK_CHECK_UNAVAILABLE")
 
+/** The server said no, and nothing of it happened. */
+val NetworkError.isNo: Boolean get() = code in REFUSED
+
+private val REFUSED = 400..499
+
 /** No answer came back: what was asked may have happened. Anything the server said is known. */
 val NetworkError.isUnheard: Boolean get() = code == null
 

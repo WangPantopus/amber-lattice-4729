@@ -57,20 +57,20 @@ internal fun WhoCanSeeIt(
 ) {
     val privately = state.privately
     val audiences = privately.audiences
-    if (audiences == null) {
-        if (privately.chosen) GoneMeanwhile(vm)
+    if (privately.off || audiences == null) {
+        if (privately.chosen) NotThere(privately, vm)
         return
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.private.lookAgain() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.privately.lookAgain() }
     DealGroup(Modifier.testTag("listing.audience")) {
         DealLabel(audiences.title.ifBlank { "Who can see it" })
         audiences.audiences.forEach { one ->
-            val isPrivate = one == audiences.private
+            val isPrivate = one == audiences.privateOne
             DealChoice(
                 one.label,
                 one.line,
                 chosen = privately.chosen == isPrivate,
-                onChoose = { vm.private.choose(isPrivate) },
+                onChoose = { vm.chooseAudience(isPrivate) },
                 modifier = Modifier.testTag("listing.audience.${one.value}"),
                 enabled = one.offered || privately.chosen == isPrivate,
                 radio = true,
@@ -83,20 +83,34 @@ internal fun WhoCanSeeIt(
     if (privately.chosen && privately.blocked == null) PrivateTerms(state, vm)
 }
 
-/** Chosen, and private matches were switched off meanwhile: only a tap makes it a public listing. */
+/** Chosen, and what can be chosen isn't known: private matches were switched off, or it couldn't be read. Only a tap makes it public. */
 @Composable
-private fun GoneMeanwhile(vm: ListingComposeWizardViewModel) =
-    DealGroup(Modifier.testTag("listing.audience")) {
-        DealLabel("Who can see it")
-        DealCard(
-            "Private matches aren’t available right now.",
-            "Nothing was posted, and it isn’t public. Your photos and answers stay here.",
-            Modifier.testTag("listing.audience.blocked"),
-            tone = DealTone.Warn,
-            live = true,
-        )
-        CareTextAction("Review as a public listing", { vm.privately.choose(false) }, Modifier.testTag("listing.audience.public"))
+private fun NotThere(
+    privately: ListingPrivate,
+    vm: ListingComposeWizardViewModel,
+) = DealGroup(Modifier.testTag("listing.audience")) {
+    DealLabel("Who can see it")
+    when {
+        privately.off -> {
+            DealCard(
+                "Private matches are off right now",
+                "Nothing was posted, and it isn’t public.",
+                Modifier.testTag("listing.audience.blocked"),
+                tone = DealTone.Warn,
+                live = true,
+            )
+            DealNote("Your photos and answers stay here.")
+            CareTextAction("Review as a public listing", { vm.chooseAudience(false) }, Modifier.testTag("listing.audience.public"))
+        }
+        privately.unread ->
+            DealSaid(
+                DealWords.COULDNT_LOAD,
+                Modifier.testTag("listing.audience.unread"),
+                DealAction(DealWords.TRY_AGAIN, vm.privately::lookAgain, tag = "listing.audience.readAgain"),
+            )
+        else -> DealNote("One moment…")
     }
+}
 
 /** Gray, with the server's reason; a way only where something can be done. */
 @Composable
@@ -128,8 +142,8 @@ private fun Blocked(
                 when (button.kind) {
                     HOME -> help.onVerifyHome()
                     PAYOUTS -> help.onPayouts()
-                    CATEGORY -> vm.toStep(ListingComposeStep.TitleCategory)
-                    else -> vm.private.choose(false)
+                    CATEGORY -> vm.toCategory()
+                    else -> vm.chooseAudience(false)
                 }
             },
             Modifier.testTag("listing.audience.${button.kind}"),
@@ -155,7 +169,7 @@ private fun PrivateTerms(
                             privately.least,
                             read?.problems?.firstOrNull { it.field == "min_net_cents" }?.line,
                             "listing.private.leastAmount",
-                            vm.private::setLeast,
+                            vm.privately::setLeast,
                         )
                         read?.sums?.get("least")?.line?.let { SumLine(it, privately.reading.settled) }
                     },
@@ -168,13 +182,13 @@ private fun PrivateTerms(
     DealRowsCard(
         rows =
             listOf {
-                ChoiceRow("How they get it", ACCESS, privately.access, "listing.private.access", vm.private::setAccess)
+                ChoiceRow("How they get it", ACCESS, privately.access, "listing.private.access", vm.privately::setAccess)
             },
     )
     DealNote("A private match is collected. Delivery and loading aren’t part of it.")
 }
 
-private val ACCESS = listOf(ListingPrivate.PORCH to "Left on the porch", ListingPrivate.PERSON to "I’ll be home")
+private val ACCESS = listOf(ListingPrivate.PORCH to "Left on the porch", ListingPrivate.PERSON to "I’ll hand it over")
 
 /** The review of a private match (39), in place of the listing's own: every row is the server's reading of the form. */
 @Composable
@@ -184,6 +198,7 @@ internal fun PrivateReview(
 ) {
     val privately = state.privately
     val read = privately.reading.read
+    if (privately.off) return NotThere(privately, vm)
     DealGroup(Modifier.testTag("listing.private.review")) {
         state.form.photos.firstOrNull()?.localImageData?.let {
             ThingPhoto(it, Modifier.fillMaxWidth().height(PHOTO.dp).clip(RoundedCornerShape(14.dp)))
@@ -192,28 +207,38 @@ internal fun PrivateReview(
         AudienceLabel("Private match")
     }
     when {
+        privately.checking -> DealNote("Checking what went up…", Modifier.testTag("listing.private.checking"))
+        privately.unsure ->
+            DealSaid(
+                "Until I know whether it went up, nothing else is sent.",
+                Modifier.testTag("listing.private.unsure"),
+                DealAction("Check again", vm.privately::review, tag = "listing.private.check"),
+            )
         privately.adding -> DealNote("Adding your photos…", Modifier.testTag("listing.private.adding"))
+        privately.photosGone ->
+            DealSaid(
+                "The app was closed, and your photos are gone from this form.",
+                Modifier.testTag("listing.private.photosGone"),
+                DealAction("Add them again", vm::photosAgain, tag = "listing.private.photosAgain"),
+            )
         privately.unadded > 0 ->
             DealSaid(
-                if (privately.unadded == 1) {
-                    "One photo couldn’t be added."
-                } else {
-                    "${DealWords.numberFirst(
-                        privately.unadded,
-                    )} photos couldn’t be added."
-                },
+                if (privately.unadded == 1) "One photo couldn’t be added." else "Some photos couldn’t be added.",
                 Modifier.testTag("listing.private.unadded"),
-                DealAction(DealWords.TRY_AGAIN, vm.private::review, tag = "listing.private.addAgain"),
+                DealAction(DealWords.TRY_AGAIN, vm.privately::review, tag = "listing.private.addAgain"),
             )
         privately.reading.failed != null ->
             DealSaid(
                 privately.reading.failed,
                 Modifier.testTag("listing.private.unread"),
-                DealAction(DealWords.TRY_AGAIN, vm.private::readAgain, tag = "listing.private.readAgain"),
+                DealAction(DealWords.TRY_AGAIN, vm.privately::readAgain, tag = "listing.private.readAgain"),
             )
         read == null -> DealNote("One moment…")
     }
-    if (read != null) PrivateReading(read, state, vm)
+    if (read != null && privately.isKnown) PrivateReading(read, state, vm)
+    if (state.form.photos.size > ListingComposePrivate.MOST_PHOTOS) {
+        DealNote("A private match has up to six photos. The others are left out.", Modifier.testTag("listing.private.mostPhotos"))
+    }
 }
 
 private const val PHOTO = 150
@@ -235,7 +260,7 @@ private fun PrivateReading(
         "Someone nearby may collect it for the buyer",
         read.runnerNote ?: "As a favor, without pay, when the buyer asks for it.",
         chosen = state.privately.runner,
-        onChoose = { vm.private.setRunner(!state.privately.runner) },
+        onChoose = { vm.privately.setRunner(!state.privately.runner) },
         modifier = Modifier.testTag("listing.private.runner"),
         kind = ChoiceKind.Toggle,
     )

@@ -22,6 +22,7 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -46,6 +47,7 @@ import app.pantopus.android.data.deals.ItemsRepository
 import app.pantopus.android.ui.components.CareRowDivider
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.screens.deals.AudienceLabel
+import app.pantopus.android.ui.screens.deals.BigPrice
 import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
@@ -54,6 +56,8 @@ import app.pantopus.android.ui.screens.deals.DealFooter
 import app.pantopus.android.ui.screens.deals.DealHeading
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.ThingPhoto
+import app.pantopus.android.ui.screens.deals.WhyThisOne
+import app.pantopus.android.ui.screens.deals.cardFrom
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
 import app.pantopus.android.ui.theme.PantopusColors
@@ -163,13 +167,12 @@ private fun SellingItem(
             .testTag("selling.item.${item.ref.id}"),
 ) {
     ThingRow(item) { routes.onThing(item.ref) }
-    item.recommendation?.let { pick ->
-        pick.line?.let { DealCard(pick.title, it, Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp), tone = DealTone.Info) }
-    }
     item.noPick?.let { DealCard(it, null, Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp), tone = DealTone.Warn) }
     item.offers.forEach { offer ->
         CareRowDivider(startsAtWords = false)
-        SellingOffer(offer, stands = offer.id == item.recommendation?.offerId) { routes.onOffer(item.ref, offer.id) }
+        val stands = offer.id == item.recommendation?.offerId
+        SellingOffer(offer, stands) { routes.onOffer(item.ref, offer.id) }
+        if (stands) WhyThisOne(item.recommendation?.line, Modifier.padding(horizontal = 14.dp).testTag("selling.why"))
     }
 }
 
@@ -225,15 +228,30 @@ private fun SellingOffer(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
 ) {
-    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(offer.title, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
+    // The price first, then where it stands, when, and who (17-founder-review.md, 2.2).
+    val card = offer.card ?: cardFrom(offer.title, offer.line)
+    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        BigPrice(card.price, card.priceNote)
+        card.difference?.let { Said(it, PantopusColors.success, bold = true) }
+        // The price above is theirs; what was asked back stands beside where that is.
+        offer.counterCents?.takeIf { offer.status == InboxOfferDto.COUNTERED }?.let {
+            Said("You asked for ${inDollars(it)}.", PantopusColors.appText, bold = true)
+        }
+        DealBadge(offer.badge)
+        (card.whenLine ?: offer.line)?.let { Said(it, PantopusColors.appText) }
+        card.completeLine?.takeIf { it != offer.line }?.let { Said(it) }
         Said(offer.whoLine ?: offer.buyer?.name ?: "Someone")
         offer.leaves?.let { Said(it) }
-        offer.note?.takeIf { offer.isTaken && offer.isPrivate }?.let { Said(it) }
-        DealBadge(offer.badge, Modifier.padding(top = 3.dp))
+        if (offer.outdated != null) Said("They have to look at what you corrected first.", PantopusColors.warning, bold = true)
+        offer.noteLine?.let { Said(it, PantopusColors.warning, bold = true) }
+        (offer.note ?: offer.heldLine)?.takeIf { offer.isTaken }?.let { Said(it) }
     }
     PantopusIconImage(PantopusIcon.ChevronRight, null, size = 18.dp, tint = PantopusColors.appTextMuted)
 }
 
 @Composable
-private fun Said(text: String) = Text(text, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary)
+private fun Said(
+    text: String,
+    color: Color = PantopusColors.appTextSecondary,
+    bold: Boolean = false,
+) = Text(text, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = if (bold) FontWeight.SemiBold else null, color = color)

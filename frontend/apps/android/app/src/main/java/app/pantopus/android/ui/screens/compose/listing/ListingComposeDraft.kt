@@ -13,7 +13,11 @@ internal object ListingComposeDraft {
     /** Its name in the store that keeps what was put aside. */
     const val KEY = "listing"
 
-    fun write(form: ListingComposeFormState): String =
+    fun write(
+        form: ListingComposeFormState,
+        /** How somebody gets it, where it was written for a private match; null for a public listing. */
+        privateAccess: String? = null,
+    ): String =
         JSONObject()
             .put("title", form.title)
             .put("category", form.category?.name ?: JSONObject.NULL)
@@ -27,7 +31,12 @@ internal object ListingComposeDraft {
             .put("ingredients", form.ingredients)
             .put("bestBy", form.bestByDay ?: JSONObject.NULL)
             .put("item", form.item.toJson())
+            .put("privateAccess", privateAccess ?: JSONObject.NULL)
             .toString()
+
+    /** Set where it was put aside as a private match. */
+    fun privateAccess(text: String?): String? =
+        text?.let { runCatching { JSONObject(it).run { if (isNull("privateAccess")) null else getString("privateAccess") } }.getOrNull() }
 
     /** The form as it was, on its first step: the photos are added again. */
     fun read(text: String?): ListingComposeFormState? =

@@ -4,11 +4,14 @@ package app.pantopus.android.ui.screens.deals.items
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.SavedStateHandle
@@ -44,7 +47,9 @@ import app.pantopus.android.ui.screens.deals.DealNoteAction
 import app.pantopus.android.ui.screens.deals.DealRows
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.WhyThisOne
 import app.pantopus.android.ui.screens.deals.cardFrom
+import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.NonCancellable
@@ -123,7 +128,8 @@ class PrivateOfferViewModel
                 status,
                 totalCents,
                 updatedAt,
-                controls.map { it.send?.body },
+                // What a yes would agree to is in here: other terms are another offer.
+                controls.map { it.send?.body?.json },
             ).joinToString("|")
 
         fun ask(control: OfferControlDto) {
@@ -157,13 +163,7 @@ class PrivateOfferViewModel
                     // Only the answer may have been lost: the list as it is now decides.
                     val went = if (kind == OfferControlDto.ACCEPT) after?.isTaken == true else after?.status != before.status
                     val done = answer is NetworkResult.Success || (error?.isUnheard == true && now != null && went)
-                    val said =
-                        when {
-                            !done -> null
-                            kind == OfferControlDto.ACCEPT -> "You said yes."
-                            before.isTaken -> "Taken back. They’re told."
-                            else -> "Passed."
-                        }
+                    val said = if (done) didWhat(kind, before) else null
                     val problem = if (done) null else error?.takeUnless { it.isUnheard }?.message ?: DealWords.UNHEARD
                     _ui.update { it.copy(working = null, held = true, said = said, problem = problem) }
                     delay(HOLD)
@@ -171,6 +171,17 @@ class PrivateOfferViewModel
                 }
             }
         }
+
+        private fun didWhat(
+            kind: String,
+            before: InboxOfferDto,
+        ): String =
+            when {
+                kind == OfferControlDto.ACCEPT && before.totalCents > 0 -> "Accepted. They have a day to pay."
+                kind == OfferControlDto.ACCEPT -> "Done. The pickup is booked."
+                before.isTaken -> "Acceptance withdrawn."
+                else -> "Passed."
+            }
 
         companion object {
             const val OFFER_KEY = "offerId"
@@ -194,6 +205,8 @@ fun PrivateOfferSheet(
     val accept = offer?.controls?.firstOrNull { it.kind == OfferControlDto.ACCEPT }
     val decline = offer?.controls?.firstOrNull { it.kind == OfferControlDto.DECLINE }
     val free = !ui.held && ui.working == null && online
+    // Nothing is answered here any more: the rest is on the thing's own page.
+    val booked = offer?.isBooked == true
     DecisionSheet(
         ui =
             DecisionUi(
@@ -208,7 +221,9 @@ fun PrivateOfferSheet(
                             it,
                         )
                     },
-                primary = accept?.let { DecisionButton(it.label, it.kind, busy = ui.working == it.kind, enabled = free && it.enabled) },
+                primary =
+                    accept?.let { DecisionButton(it.label, it.kind, busy = ui.working == it.kind, enabled = free && it.enabled) }
+                        ?: DecisionButton("See the pickup", PICKUP).takeIf { booked },
                 quiet =
                     listOf(
                         decline?.let { DecisionButton(it.label, it.kind, busy = ui.working == it.kind, enabled = free) }
@@ -216,7 +231,10 @@ fun PrivateOfferSheet(
                     ),
             ),
         onButton = { button ->
-            offer?.controls?.firstOrNull { it.kind == button.key }?.let(viewModel::ask) ?: onClose()
+            when (button.key) {
+                PICKUP -> onOpenThing(viewModel.thing.id)
+                else -> offer?.controls?.firstOrNull { it.kind == button.key }?.let(viewModel::ask) ?: onClose()
+            }
         },
         onClose = onClose,
         picture = { PrivateOfferBody(ui, offer, viewModel) { onOpenThing(viewModel.thing.id) } },
@@ -232,6 +250,10 @@ fun PrivateOfferSheet(
 }
 
 private const val CLOSE = "close"
+private const val PICKUP = "pickup"
+
+/** Its pickup is booked. */
+private val InboxOfferDto.isBooked: Boolean get() = !isWaiting && controls.isEmpty()
 
 private fun questionAbout(
     control: OfferControlDto,
@@ -250,8 +272,8 @@ private fun questionAbout(
             Question("Accept the ${offer.price} offer?", "They have a day to pay.$rest", control.label, "Not yet")
         control.kind == OfferControlDto.ACCEPT -> Question("Give it to them?", "That books the pickup.", control.label, "Not yet")
         offer.isTaken ->
-            Question("Take back your yes?", "They’re told, and can’t pay for it any more. Nothing was charged.", control.label, "Keep it")
-        else -> Question("Pass on this offer?", "They’re told that you passed, not why.", control.label, "Not yet")
+            Question("Withdraw acceptance?", "They’re told, and can’t pay for it any more. Nothing was charged.", control.label, "Keep it")
+        else -> Question("Pass on this offer?", "They’re told that you passed, not why.", control.label, "Keep it")
     }
 }
 
@@ -282,9 +304,20 @@ private fun PrivateOfferFacts(
         AudienceLabel("Private match")
         BigPrice(card.price, card.priceNote, Modifier.testTag("privateOffer.price"))
         DealBadge(offer.badge)
+        card.whenLine?.let {
+            Text(
+                it,
+                fontSize = 16.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.appText,
+            )
+        }
         offer.whoLine?.let { DealNote(it, Modifier.testTag("privateOffer.who")) }
     }
-    DealRows(offer.rows.filterNot { it.strong }, Modifier.testTag("privateOffer.rows"))
+    // What the card says large isn't repeated in small.
+    val rows = offer.rows.filterNot { it.strong || (offer.card != null && it.label in ON_THE_CARD) }
+    if (rows.isNotEmpty()) DealRows(rows, Modifier.testTag("privateOffer.rows"))
     offer.money?.let { money ->
         DealGroup {
             DealLabel(DealWords.ONLY_YOU)
@@ -292,8 +325,16 @@ private fun PrivateOfferFacts(
         }
     }
     offer.payment?.let { DealCard(it.line, null, tone = if (it.confirmed) DealTone.Info else DealTone.Warn, live = true) }
-    offer.why?.let { DealCard("Why I’d accept", it, tone = DealTone.Info) }
+    WhyThisOne(offer.why, Modifier.testTag("privateOffer.why"))
     offer.noteLine?.let { DealCard(it, null, tone = DealTone.Warn) }
+    // Once it is booked this says how it stands ("They asked for another pickup time."). Before that it only repeats the hour.
+    offer.line?.takeIf {
+        offer.isBooked || card.whenLine == null
+    }?.let { DealCard(it, null, Modifier.testTag("privateOffer.line"), live = true) }
     offer.note?.let { DealNote(it, Modifier.testTag("privateOffer.note")) }
-    DealNoteAction("A note for the pickup is added on its own page.", "Open it", onOpenThing, Modifier.testTag("privateOffer.open"))
+    if (!offer.isBooked) {
+        DealNoteAction("A note for the pickup is added on its own page.", "Open it", onOpenThing, Modifier.testTag("privateOffer.open"))
+    }
 }
+
+private val ON_THE_CARD = setOf("Payment total", "Pickup", "Offer expires")

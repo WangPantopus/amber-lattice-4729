@@ -94,6 +94,9 @@ internal fun FactFields(
         KindRow(list) { onChange(draft.copy(kind = it)) }
         if (list.facts.isNotEmpty()) {
             list.note?.let { DealNote(it, Modifier.testTag("facts.note")) }
+            if (draft.proposed.any { (key, _) -> key !in draft.answers && list.facts.any { it.key == key } }) {
+                DealNote("You confirmed these for a private match. Confirm them again for everyone.", Modifier.testTag("facts.again"))
+            }
             DealRowsCard(rows = list.facts.map { fact -> { FactField(fact, draft, onChange) } })
             DealNote("Leave out what you don’t know. Buyers can ask, and you’ll get each question once.")
         }
@@ -152,7 +155,7 @@ private fun FactField(
 ) {
     Text(fact.question, fontSize = 16.sp, lineHeight = 22.sp, color = PantopusColors.appText)
     val said = draft.answers[fact.key]
-    val suggested = ItemDraft.typed(fact.suggested)
+    val suggested = draft.proposed[fact.key] ?: ItemDraft.typed(fact.suggested)
     val answer: (String?) -> Unit = { onChange(draft.answered(fact.key, it)) }
     when (fact.type) {
         FactRowDto.YES_NO -> {
@@ -182,7 +185,18 @@ private fun FactField(
                 )
             }
         }
-        FactRowDto.SIZE -> SizeFields(fact, draft, onChange)
+        FactRowDto.SIZE -> {
+            SizeFields(fact, draft, onChange)
+            if (said == null && suggested != null) {
+                DealNoteAction(
+                    "Suggested: ${ItemDraft.sidesInWords(suggested)}",
+                    "Use it",
+                    { answer(suggested) },
+                    Modifier.testTag("facts.${fact.key}.use"),
+                    arrow = false,
+                )
+            }
+        }
     }
     draft.problemOf(fact)?.let { DealProblem(it) }
 }
@@ -275,22 +289,14 @@ internal fun HandoffFields(
     if (draft.pickup || draft.delivery) DealNote("Your exact address isn’t here. You share it yourself after you say yes to an offer.")
 }
 
-/** The same for something that is only ever collected: at least one time, and nobody brings it. */
+/** The same for something that is only ever collected: at least one time, so there is nothing to switch on. */
 @Composable
 internal fun PickupFields(
     draft: ItemDraft,
     onChange: (ItemDraft) -> Unit,
 ) = DealGroup(Modifier.testTag("handoff")) {
-    DealLabel("Pickup")
-    OnOffCard(
-        "Pickup",
-        "Say when people can come by.",
-        draft.pickup,
-        { onChange(draft.copy(pickup = it)) },
-        "handoff.pickup",
-    ) {
-        WindowFields(draft.pickupTimes, { onChange(draft.copy(pickupTimes = it)) }, ItemDraft.ANOTHER, "handoff.pickup")
-    }
+    DealLabel("When people can come by")
+    WindowFields(draft.pickupTimes, { onChange(draft.copy(pickupTimes = it)) }, ItemDraft.ANOTHER, "handoff.pickup")
 }
 
 @Composable
