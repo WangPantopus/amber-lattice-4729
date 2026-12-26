@@ -92,7 +92,7 @@ import { hubTodayQuery } from '@/lib/hubToday';
 import { doorwayHref } from '@/lib/doorway';
 import { useChristmasMail, useMenuCardRow, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
 import type { CSSProperties } from 'react';
-import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, Sparkles, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, Scale, HelpCircle, MoreHorizontal, ChevronDown, HandHeart, type LucideIcon } from 'lucide-react';
+import { CalendarDays, Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, Sparkles, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, Scale, HelpCircle, MoreHorizontal, ChevronDown, HandHeart, type LucideIcon } from 'lucide-react';
 import MessagesGlyph from '@/components/MessagesGlyph';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { useOfflineSaid } from '@/components/takenCareOf/offlineSaid';
@@ -1252,6 +1252,7 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
       <SidebarSectionLabel label="Activity" showLabel={showLabels} />
       {rows.takenCareOf && <SidebarItem icon={Sparkles} label="Taken care of" active={currentPath === TAKEN_CARE_OF_PATH || currentPath.startsWith(`${TAKEN_CARE_OF_PATH}/`)} onClick={() => go(TAKEN_CARE_OF_PATH)} onPrefetch={() => router.prefetch(TAKEN_CARE_OF_PATH, { kind: 'full' })} showLabel={showLabels} count={rows.takingCareCount} countLabel="things" quietCount testId="menu-taken-care-of" />}
       <SidebarItem icon={NavIcons.myOrders} label="Orders, bookings & rewards" wrap active={rows.isActivityRoute} onClick={() => go(activityHref())} onPrefetch={() => router.prefetch(activityHref(), { kind: 'full' })} showLabel={showLabels} count={rows.activityCount} countLabel="active" testId="menu-activity" />
+      <SidebarItem icon={CalendarDays} label="Crew Days" active={currentPath === '/app/crew-days' || currentPath.startsWith('/app/crew-days/')} onClick={() => go('/app/crew-days')} onPrefetch={() => router.prefetch('/app/crew-days', { kind: 'full' })} showLabel={showLabels} testId="menu-crew-days" />
 
       <SidebarSectionLabel label="My places" showLabel={showLabels} />
       <SidebarItem icon={House} label={noHome ? 'Add your home' : 'My Homes'} active={onHomes} onClick={() => go(noHome ? '/app/homes/new' : '/app/homes')} showLabel={showLabels} testId="menu-my-homes" />

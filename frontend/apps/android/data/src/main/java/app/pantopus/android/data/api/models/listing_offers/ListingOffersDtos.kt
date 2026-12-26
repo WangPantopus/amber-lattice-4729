@@ -3,6 +3,7 @@
 package app.pantopus.android.data.api.models.listing_offers
 
 import app.pantopus.android.data.api.models.deals.DealBadgeDto
+import app.pantopus.android.data.api.models.deals.HoldReceiptLinkDto
 import app.pantopus.android.data.api.models.deals.KeptReservationDto
 import app.pantopus.android.data.api.models.deals.LabeledValueDto
 import app.pantopus.android.data.api.models.deals.OfferOutdatedDto
@@ -60,6 +61,8 @@ data class ListingOfferDto(
     @Json(name = "accepted_until") val acceptedUntil: String? = null,
     /** With `deal_reserve`: paying and handing over have a page of their own, also for two days after it ended. */
     val reservation: KeptReservationDto? = null,
+    /** Where Pantopus held their card by itself: the way to what they had allowed. */
+    val receipt: HoldReceiptLinkDto? = null,
 )
 
 @JsonClass(generateAdapter = true)

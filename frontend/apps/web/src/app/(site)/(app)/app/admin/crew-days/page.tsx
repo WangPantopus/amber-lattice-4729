@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Search, ShieldAlert } from 'lucide-react';
 import * as api from '@pantopus/api';
+import AdminCrewDays from '@/components/crew-day/AdminCrewDays';
 import { getAuthToken } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
@@ -129,8 +130,9 @@ export default function AdminCrewDaysPage() {
           </div>
         ) : (
           <>
+            <AdminCrewDays />
             <section className="rounded-xl border border-app-border bg-app-surface p-4">
-              <h2 className="text-base font-semibold text-app-text">The crew</h2>
+              <h2 className="text-base font-semibold text-app-text">Days arranged by hand: the crew</h2>
               <p className="text-sm text-app-text-secondary mt-1">Type the username of the crew&rsquo;s business page.</p>
               <form onSubmit={find} className="mt-3 flex gap-2">
                 <input

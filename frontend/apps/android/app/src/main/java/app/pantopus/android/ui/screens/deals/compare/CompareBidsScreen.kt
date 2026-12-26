@@ -129,13 +129,14 @@ fun CompareBidsScreen(
                 page == null && ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
                 page == null -> CareRowsPlaceholder(rows = 3)
                 page.empty != null -> {
+                    EndedOverBids(page, ui)
                     DealCard(page.empty?.title.orEmpty(), page.empty?.line, Modifier.testTag("compare.empty"))
                     TalksWithoutBid(page, routes)
                     routes.onHandleIt?.let { InstructionsCard(page.deal.runs, it) }
                 }
                 else -> {
                     page.reservation?.let { ReservedCard(it, ui, page, online && ui.takingBack == null, viewModel) }
-                    ui.gone?.let { EndedReservation(it, ui, page) }
+                    EndedOverBids(page, ui)
                     ComparedBids(page, best, best?.reviewed(online, viewModel), ui, routes)
                 }
             }

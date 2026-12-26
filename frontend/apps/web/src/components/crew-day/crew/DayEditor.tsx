@@ -1,0 +1,66 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { ArrowLeft } from 'lucide-react';
+import { crewDays } from '@pantopus/api';
+import { apiError } from '@/components/money/money';
+import { businessTabHref } from '@/components/business/workspaceTabs';
+import { quietButton, secondaryButton } from '../parts';
+import DayForm, { blankForm } from './DayForm';
+
+/** A day's saved form, to edit it or to start another like it (a repeat takes a new date and its hours, not its old jobs). */
+const formOf = (day: crewDays.CrewDayDetail, repeat: boolean): crewDays.CrewDayForm => ({
+  service: day.service, street_label: day.street_label, city: day.city, state: day.region, center: day.center, radius_m: day.radius_m, service_date: repeat ? '' : day.service_date, window_start: day.window_start, window_end: day.window_end,
+  capacity: day.capacity, commitment: day.commitment, min_homes: day.min_homes ?? 3, show_count: day.show_count || day.commitment === 'guaranteed', discoverable: day.discoverable, minutes_per_home: day.minutes_per_home, busy: repeat ? [] : day.busy,
+  reply_hours: day.reply_hours, tax_rate_bp: day.tax_rate_bp, included: day.included, excluded: day.excluded, outside_only: day.outside_only, prep_note: day.prep_note ?? '',
+  price_options: day.price_options.map((o) => (repeat ? { ...o, id: undefined } : o)), add_ons: day.add_ons.map((o) => (repeat ? { ...o, id: undefined } : o)),
+  ...(repeat ? {} : { decide_by: day.decide_by, booking_closes_at: day.booking_closes_at }),
+});
+
+/** New day (blank, for a request, a repeat, or what's left of a day), or a saved one to change. */
+export default function DayEditor({ businessId, dayId = null }: { businessId: string; dayId?: string | null }) {
+  const router = useRouter();
+  const params = useSearchParams();
+  const [repeat, request, fill] = [params.get('repeat'), params.get('request'), params.get('fill') === '1'];
+  const [list, setList] = useState<crewDays.CrewDayList | null>(null);
+  const [start, setStart] = useState<crewDays.CrewDayForm | null>(null);
+  const [day, setDay] = useState<crewDays.CrewDayDetail | null>(null);
+  const [problem, setProblem] = useState('');
+  useEffect(() => {
+    const from = dayId ?? repeat;
+    Promise.all([crewDays.crewList(businessId), from ? crewDays.readDay(from) : null]).then(([found, saved]) => {
+      setList(found);
+      if (saved) { setDay(dayId ? saved : null); setStart(formOf(saved, !dayId)); return; }
+      const asked = found.requests.find((r) => r.id === request);
+      const service = asked?.service ?? found.services[0].key;
+      const blank = blankForm(service, found.services.find((s) => s.key === service)?.included ?? []);
+      setStart(asked ? { ...blank, street_label: asked.street_label, city: asked.city, state: asked.state, center: asked.center } : blank);
+    }).catch((error) => setProblem(apiError(error).message));
+  }, [businessId, dayId, repeat, request]);
+  const back = dayId ? `/app/businesses/${businessId}/crew-days/d/${dayId}` : businessTabHref(businessId, 'crew-days');
+  const isOpen = day?.status === 'open' || day?.status === 'in_progress';
+  return (
+    <div className="mx-auto max-w-2xl px-4 py-4">
+      <Link href={back} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />{dayId ? 'Back to the day' : 'Crew Days'}</Link>
+      <h1 className="mb-1 mt-1 text-2xl font-bold tracking-tight text-app-text">{dayId ? 'Edit this Crew Day' : fill ? 'Fill my remaining schedule' : repeat ? 'Repeat this route' : 'Create a Crew Day'}</h1>
+      <p className="mb-5 text-sm leading-5 text-app-text-secondary">{isOpen ? 'The street, date and hours stay as homes agreed to them. To move the day, use Move for rain. Homes that reserved keep their prices.' : fill ? 'Offer nearby homes the time you have left that day. Your existing customer stays private.' : 'One street, one date, one invitation. Homes see the offer; each one books privately.'}</p>
+      {problem && !start && <div className="space-y-3"><p role="alert" className="text-sm text-app-text">{problem}</p><Link href={back} className={secondaryButton}>Go back</Link></div>}
+      {!start && !problem && <p role="status" className="text-sm text-app-text-secondary">Loading…</p>}
+      {start && list && (
+        <DayForm businessId={businessId} start={start} list={list} editable={isOpen ? day?.editable_fields : null} fill={fill} submitLabel={dayId ? 'Save changes' : 'Open for booking'} draftLabel={dayId ? undefined : 'Save as a draft'} preview={!dayId}
+          onSubmit={async (form, open) => {
+            if (dayId && day) {
+              const keys = Object.keys(form) as (keyof crewDays.CrewDayForm)[];
+              await crewDays.editDay(dayId, Object.fromEntries(keys.filter((key) => day.editable_fields.includes(key === 'center' ? 'center' : key)).map((key) => [key, form[key]])));
+              router.replace(back);
+              return;
+            }
+            const made = await crewDays.createDay({ ...form, business_id: businessId, open, ...(repeat ? { repeat_of: repeat } : {}), ...(request ? { request_id: request } : {}) });
+            router.replace(`/app/businesses/${businessId}/crew-days/d/${made.id}`);
+          }} />
+      )}
+    </div>
+  );
+}
