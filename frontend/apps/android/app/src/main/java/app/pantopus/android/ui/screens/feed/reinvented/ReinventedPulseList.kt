@@ -183,7 +183,9 @@ private fun LoadedRows(
         contentPadding = PaddingValues(bottom = LIST_END + more),
     ) {
         state.sections().forEach { section ->
-            item(key = section.key) { Box(Modifier.gapUnlessEmpty()) { SectionRow(section, state, actions, top) } }
+            item(key = section.key) {
+                Box(Modifier.gapUnlessEmpty(first = section == ReinventedSection.Top)) { SectionRow(section, state, actions, top) }
+            }
         }
         items(lines, key = { it.key }) { line -> Box(Modifier.gapUnlessEmpty()) { LineRow(line, hooks, actions) } }
         // After the last placed item: the reader's people's posts and Moments without a place (2026-11-29).
@@ -198,11 +200,21 @@ private fun LoadedRows(
     }
 }
 
-/** The room under a row; none under a part that draws nothing just now, so that no hole is left above the posts. */
-private fun Modifier.gapUnlessEmpty(): Modifier =
+/**
+ * The room under a row; none under a part that draws nothing just now, so that no hole is left above the posts. The list
+ * takes a row without any height at its top for one it has scrolled past, and what comes there later would grow above
+ * the edge, unseen: the [first] row keeps one pixel, and the parts after it come in place.
+ */
+private fun Modifier.gapUnlessEmpty(first: Boolean = false): Modifier =
     layout { measurable, constraints ->
         val row = measurable.measure(constraints)
-        layout(row.width, if (row.height > 0) row.height + Spacing.s3.roundToPx() else 0) { row.place(0, 0) }
+        val height =
+            when {
+                row.height > 0 -> row.height + Spacing.s3.roundToPx()
+                first -> 1
+                else -> 0
+            }
+        layout(row.width, height) { row.place(0, 0) }
     }
 
 @Composable
@@ -236,6 +248,9 @@ internal enum class ReinventedSection(
      * instead of landing above the row the list keeps in view.
      */
     Top("top"),
+
+    /** A Moment that couldn't be sent before the app was closed ([UnsentMomentCard]). */
+    Unsent("unsent"),
     NearMe("nearMe"),
 
     /** Eyes on near you (CONTRACT 8f): only once Questions is selected, never beside what opens the tab. */
@@ -264,7 +279,7 @@ internal fun ReinventedPulseState.sections(): List<ReinventedSection> {
     val around = reach == ReinventedPulseViewModel.AROUND
     return ReinventedSection.entries.filter { section ->
         when (section) {
-            ReinventedSection.Top -> true
+            ReinventedSection.Top, ReinventedSection.Unsent -> true
             ReinventedSection.NearMe -> around
             ReinventedSection.EyesOn -> hasKindFilter(ASK_CHIP)
             ReinventedSection.Relics -> hasKindFilter(SPOTS_CHIP)
@@ -287,6 +302,7 @@ private fun SectionRow(
 ) {
     when (section) {
         ReinventedSection.Top -> top?.invoke()
+        ReinventedSection.Unsent -> UnsentMomentCard()
         // "See what's near me" (2026-11-30), on Around me only: no Home and no location shared yet; asked on a tap.
         ReinventedSection.NearMe -> ReinventedNearMeChip(actions.onNearMe)
         ReinventedSection.EyesOn -> EyesOnNearSection(actions.viewer)
