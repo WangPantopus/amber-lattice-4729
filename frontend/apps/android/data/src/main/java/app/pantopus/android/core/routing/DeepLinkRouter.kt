@@ -342,6 +342,15 @@ object DeepLinkRouter {
         /** `pantopus://deals/new?role=…&repeat=1`: the sheet for a `buyer`, a `helper` or a `poster`, with "Repeat this" on. */
         data class RepeatThis(val role: String) : Destination
 
+        /** "Let Pantopus handle it", over a task of theirs. */
+        data class HandleIt(val gigId: String) : Destination
+
+        /** "Sell with Pantopus", for a listing of theirs. */
+        data class SellWith(val listingId: String) : Destination
+
+        /** `pantopus://taken-care-of/recap`: what was completed in a week or a month; [of] is any day in it. */
+        data class DealRecap(val period: String? = null, val of: String? = null) : Destination
+
         /** `pantopus://away` — home while the person is away (`home_while_away`). */
         data class HomeWhileAway(
             val tripId: String? = null,
@@ -979,6 +988,9 @@ object DeepLinkRouter {
     private val dealFeature: Set<LaunchFeature>
         get() = setOf(if (LaunchFeatures.openGigs) LaunchFeature.OPEN_GIGS else LaunchFeature.MARKETPLACE)
 
+    /** The task or the listing a sheet is for, by its id alone. */
+    private fun about(queryPart: String): String? = Paths.queryParam(queryPart, "about")?.takeIf { MAIL_UUID.matches(it) }
+
     /** A listing, or what stands under it: `/offers`, `/offers/:offer`, `/ask`, `/ask/:key`, `/talks/:talk`. */
     private fun aboutListing(
         id: String,
@@ -1011,6 +1023,9 @@ object DeepLinkRouter {
             repeats && role in setOf("buyer", "helper", "poster") -> Destination.RepeatThis(role.orEmpty())
             role == "helper" -> Destination.FindWork
             role == "buyer" -> Destination.FindItem
+            // Over something of theirs that is up already.
+            role == "poster" -> about(query)?.let(Destination::HandleIt) ?: Destination.Unknown(raw)
+            role == "seller" -> about(query)?.let(Destination::SellWith) ?: Destination.Unknown(raw)
             else -> Destination.Unknown(raw)
         }
     }
@@ -1032,14 +1047,16 @@ object DeepLinkRouter {
                 setOf(LaunchFeature.BEACON, LaunchFeature.PERSONAS)
             Destination.ViewAs -> setOf(LaunchFeature.PERSONAS)
             is Destination.Listing, is Destination.ListingOffers, is Destination.ListingQuestions, is Destination.ListingTalk,
-            Destination.FindItem,
+            Destination.FindItem, is Destination.SellWith,
             -> setOf(LaunchFeature.MARKETPLACE)
             // `/gigs/new` is the public composer; a gig's detail stays for the task lifecycle.
             is Destination.Gig -> if (destination.id == "new") setOf(LaunchFeature.OPEN_GIGS) else emptySet()
-            is Destination.GigBids, is Destination.GigBid, is Destination.GigTalk, Destination.FindWork, Destination.PlanWeekend ->
+            is Destination.GigBids, is Destination.GigBid, is Destination.GigTalk, Destination.FindWork, Destination.PlanWeekend,
+            is Destination.HandleIt,
+            ->
                 setOf(LaunchFeature.OPEN_GIGS)
             // About a task or about an item: one of the two is enough, and its page says which it is.
-            is Destination.Deal, is Destination.RepeatThis -> dealFeature
+            is Destination.Deal, is Destination.DealRecap, is Destination.RepeatThis -> dealFeature
             // The Discover hub (#6) is a rail of open tasks (#4), listings (#3) and posts.
             Destination.DiscoverHub ->
                 setOf(LaunchFeature.BUSINESS_DIRECTORY, LaunchFeature.OPEN_GIGS, LaunchFeature.MARKETPLACE)
@@ -1622,6 +1639,12 @@ object DeepLinkRouter {
                     else -> Destination.Gig(id)
                 }
             }
+            "taken-care-of" ->
+                if (segments.size == 2 && segments[1] == "recap") {
+                    Destination.DealRecap(Paths.queryParam(queryPart, "period"), Paths.queryParam(queryPart, "of"))
+                } else {
+                    Destination.Unknown(raw)
+                }
             "deals" -> {
                 val id = segments.getOrNull(1)
                 when {

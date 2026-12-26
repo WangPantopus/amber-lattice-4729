@@ -94,6 +94,8 @@ data class ItemPreviewBody(
     @Json(name = "device_time_zone") val deviceTimeZone: String,
     /** "Repeat this", as it stands. */
     val repeat: RawJson? = null,
+    /** The names of the terms that a card of the assistant's filled in from what they said. */
+    val said: List<String>? = null,
 ) {
     override fun toString(): String = "ItemPreviewBody($role)"
 }

@@ -132,7 +132,9 @@ class ItemsRepository
             rule: ItemRule?,
             /** "Repeat this": its clock and its caps, or null for one search. */
             repeat: DealFields? = null,
-        ): NetworkResult<ItemPreviewResponse> = preview(ItemGoalDto.BUYER, null, terms, rule, repeat)
+            /** What a card of the assistant's filled in from their words, by name. */
+            said: List<String>? = null,
+        ): NetworkResult<ItemPreviewResponse> = preview(ItemGoalDto.BUYER, null, terms, rule, repeat, said)
 
         /** A seller's instructions for an item that is posted. */
         suspend fun previewSell(
@@ -154,6 +156,7 @@ class ItemsRepository
             terms: RawJson,
             rule: ItemRule?,
             repeat: DealFields? = null,
+            said: List<String>? = null,
         ): NetworkResult<ItemPreviewResponse> =
             safeApiCall {
                 api.previewGoal(
@@ -165,6 +168,7 @@ class ItemsRepository
                         revision = rule?.revision,
                         deviceTimeZone = ZoneId.systemDefault().id,
                         repeat = repeat?.toRaw(),
+                        said = said?.ifEmpty { null },
                     ),
                 )
             }

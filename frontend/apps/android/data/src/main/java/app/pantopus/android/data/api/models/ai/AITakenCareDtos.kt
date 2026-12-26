@@ -3,8 +3,10 @@
 package app.pantopus.android.data.api.models.ai
 
 import app.pantopus.android.data.api.models.away.AwayRowLinkDto
+import app.pantopus.android.data.api.models.deals.DealBadgeDto
 import app.pantopus.android.data.api.models.deals.DealProgressDto
 import app.pantopus.android.data.api.models.deals.LearningBlockDto
+import app.pantopus.android.data.api.models.deals.RecapRowDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -30,6 +32,8 @@ data class AITakenCareResponse(
     val deals: Boolean? = null,
     /** With `deal_learning`: a question, a suggestion and the week behind, each of them or null. */
     val learning: LearningBlockDto? = null,
+    /** "Your December", in the month after, when something was completed in it. */
+    val recap: RecapRowDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -50,6 +54,8 @@ data class AICareRowDto(
     val progress: DealProgressDto? = null,
     /** On something that repeats: "Every month, until Mar 23". */
     val often: String? = null,
+    /** Only on a deal that waits for this person's own decision: "Ready for approval". */
+    val badge: DealBadgeDto? = null,
     /** `on`, `paused` (with everything else) or `off`. */
     val state: String? = null,
     /** On a plan's row: `dry`, `likely` (rain or snow) or null. Its picture goes by this alone, never by the words. */

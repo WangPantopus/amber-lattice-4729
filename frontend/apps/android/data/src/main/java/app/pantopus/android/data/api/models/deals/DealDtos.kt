@@ -151,6 +151,8 @@ data class DealPreviewBody(
     val revision: Int? = null,
     /** "Repeat this", as it stands: no quiet hours are `null`, and said. */
     val repeat: RawJson? = null,
+    /** The names of the terms that a card of the assistant's filled in from what they said. */
+    val said: List<String>? = null,
 ) {
     override fun toString(): String = "DealPreview($role)"
 }

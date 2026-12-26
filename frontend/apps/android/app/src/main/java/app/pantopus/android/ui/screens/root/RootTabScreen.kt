@@ -4051,7 +4051,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             // The deal agent's pages open over the tasks; each leaves by itself when its switch is off.
             is DeepLinkRouter.Destination.GigBids, is DeepLinkRouter.Destination.GigBid, is DeepLinkRouter.Destination.GigTalk,
             is DeepLinkRouter.Destination.Deal, DeepLinkRouter.Destination.FindWork, DeepLinkRouter.Destination.PlanWeekend,
-            is DeepLinkRouter.Destination.RepeatThis,
+            is DeepLinkRouter.Destination.RepeatThis, is DeepLinkRouter.Destination.HandleIt,
+            is DeepLinkRouter.Destination.DealRecap,
             -> {
                 if (LaunchFeatures.openGigs) tabFirst(PantopusRoute.Tasks)
                 pending.dealRoute()?.let(navController::openOnce)
@@ -4059,7 +4060,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             // About an item: each page leaves by itself when its switch is off.
             is DeepLinkRouter.Destination.ListingOffers, is DeepLinkRouter.Destination.ListingQuestions,
-            is DeepLinkRouter.Destination.ListingTalk, DeepLinkRouter.Destination.FindItem,
+            is DeepLinkRouter.Destination.ListingTalk, DeepLinkRouter.Destination.FindItem, is DeepLinkRouter.Destination.SellWith,
             -> {
                 tabFirst(PantopusRoute.Marketplace)
                 pending.itemRoute()?.let(navController::openOnce)

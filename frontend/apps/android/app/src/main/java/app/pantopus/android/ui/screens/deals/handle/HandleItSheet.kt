@@ -214,9 +214,6 @@ data class HandleItUi(
         get() = terms.negotiate.level.takeIf { chosen -> levels.any { it.id == chosen && it.offered } } ?: DealLevelDto.ASSIST
     val negotiates: Boolean get() = level != DealLevelDto.ASSIST
 
-    /** Nothing is turned on that wasn't read back first. Before the post there is only something to read back while it negotiates. */
-    val needsReading: Boolean get() = posted || negotiates
-
     /** What has to be right about the numbers, before the server is asked. */
     val wrong: List<TermsProblem>
         get() = if (negotiates) terms.negotiate.problems(asked, terms.must, terms.limitCents) else emptyList()
@@ -254,7 +251,7 @@ fun HandleItSheet(
             title = DealWords.HANDLE_IT,
             subtitle = ui.about ?: "What can I do for you?",
             warning =
-                (ui.warning ?: OFFLINE_HERE.takeIf { !ui.online && ui.needsReading } ?: ui.missing)
+                (ui.warning ?: OFFLINE_HERE.takeIf { !ui.online } ?: ui.missing)
                     ?.let { DecisionFact(PantopusIcon.AlertCircle, it) },
             primary = DecisionButton("Use these instructions", USE, busy = ui.busy, enabled = ui.canUse),
             quiet = listOf(DecisionButton(if (ui.editing) "Not now" else "Keep it manual", MANUAL, enabled = !ui.busy)),
@@ -414,12 +411,12 @@ private fun UntilRow(
 
 /** After a tap on the button: the first thing that is missing, in sight over it and not only at its own row. */
 private val HandleItUi.missing: String?
-    get() = if (tried && needsReading) (wrong + reading.read?.found().orEmpty()).firstOrNull()?.line else null
+    get() = if (tried) (wrong + reading.read?.found().orEmpty()).firstOrNull()?.line else null
 
 /** Once "Use these instructions" is tapped, and before that for what is typed already. */
 internal fun HandleItUi.problemOf(field: String?): String? {
     val own = wrong.filter { tried || it.field != NegotiateTerms.AIM || terms.negotiate.aim.typed.isNotBlank() }
-    val said = own + problems + reading.takeIf { needsReading && tried }?.read?.found().orEmpty()
+    val said = own + problems + reading.takeIf { tried }?.read?.found().orEmpty()
     val amounts = setOf(NegotiateTerms.AIM, NegotiateTerms.LAST, NegotiateTerms.TRADES)
     val placed = setOf("until", "limit_cents") + if (negotiates) amounts else emptySet()
     return said.firstOrNull { if (field != null) it.field == field else it.field !in placed }?.line
@@ -427,9 +424,9 @@ internal fun HandleItUi.problemOf(field: String?): String? {
 
 /** The permission is read before it is given: the button waits until it is about exactly what is on the screen. */
 private val HandleItUi.canUse: Boolean
-    get() = !busy && (!needsReading || (online && (wrong.isNotEmpty() || (reading.settled && reading.read != null))))
+    get() = !busy && online && (wrong.isNotEmpty() || (reading.settled && reading.read != null))
 
-/** What they get and what they allow, the server's words, whole. A task that isn't posted yet may do without while nothing is negotiated. */
+/** What they get and what they allow, the server's words, whole; or why they can't be read, also before the task is posted. */
 @Composable
 private fun HandleItPermission(
     ui: HandleItUi,
@@ -444,7 +441,6 @@ private fun HandleItPermission(
             WhatYouGet(read.get, reading.settled)
             WhatYouAllow(read, reading.settled, listOfNotNull(starts, read.endsLine).joinToString(" "))
         }
-        !ui.needsReading -> DealNote("Only you see this limit. Helpers see the task and the time window. You’ll pick and pay. $starts")
         reading.failed != null -> DealSaid(reading.failed, Modifier.testTag("handleIt.unread"), reading.way(onAgain, onTakenCareOf))
         else -> DealNote("One moment…")
     }

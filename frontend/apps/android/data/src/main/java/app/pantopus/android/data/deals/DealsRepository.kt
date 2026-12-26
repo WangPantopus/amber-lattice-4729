@@ -1,6 +1,8 @@
 package app.pantopus.android.data.deals
 
 import app.pantopus.android.data.api.models.ai.AIRuleChangeBody
+import app.pantopus.android.data.api.models.deals.BehindItemCardDto
+import app.pantopus.android.data.api.models.deals.BehindTaskCardDto
 import app.pantopus.android.data.api.models.deals.BidPreviewBody
 import app.pantopus.android.data.api.models.deals.BidPreviewResponse
 import app.pantopus.android.data.api.models.deals.CompareBidsResponse
@@ -9,6 +11,7 @@ import app.pantopus.android.data.api.models.deals.DealFields
 import app.pantopus.android.data.api.models.deals.DealPageResponse
 import app.pantopus.android.data.api.models.deals.DealPreviewBody
 import app.pantopus.android.data.api.models.deals.DealPreviewResponse
+import app.pantopus.android.data.api.models.deals.DealRecapResponse
 import app.pantopus.android.data.api.models.deals.DealSaveBody
 import app.pantopus.android.data.api.models.deals.DealSaveResponse
 import app.pantopus.android.data.api.models.deals.DealSubjectDto
@@ -96,7 +99,7 @@ class DealsRepository
         ): NetworkResult<CounterDraftResponse> = safeApiCall { api.counterDraft(gigId, bidId) }
 
         /** How the server understands the terms, with every default filled in. It gives no permission. */
-        @Suppress("LongParameterList")
+        @Suppress("LongParameterList") // Each is a field of the one body.
         suspend fun preview(
             role: DealRole,
             terms: DealTermsDto,
@@ -110,6 +113,8 @@ class DealsRepository
             draft: DealSubjectDto? = null,
             /** "Repeat this": its clock and its caps, or null for one search. */
             repeat: DealFields? = null,
+            /** What a card of the assistant's filled in from their words, by name. */
+            said: List<String>? = null,
         ): NetworkResult<DealPreviewResponse> {
             val body =
                 DealPreviewBody(
@@ -120,6 +125,7 @@ class DealsRepository
                     ruleId = ruleId,
                     revision = revision,
                     repeat = repeat?.toRaw(),
+                    said = said?.ifEmpty { null },
                 )
             val first = safeApiCall { api.preview(body) }
             val question = (first as? NetworkResult.Success)?.data?.problems?.firstOrNull { it.code == GigAdultAsk.ADULT_CONFIRM_NEEDED }
@@ -137,6 +143,17 @@ class DealsRepository
         suspend fun end(id: String): NetworkResult<DealSaveResponse> = safeApiCall { api.end(id) }
 
         suspend fun delete(id: String): NetworkResult<Unit> = safeApiCall { ai.deleteRule(id) }
+
+        /** What was completed in a week or a month, read anew each time. */
+        suspend fun recap(
+            period: String,
+            of: String?,
+        ): NetworkResult<DealRecapResponse> = safeApiCall { api.recap(period, of) }
+
+        /** What a card of the assistant's was filled with, for the sheet that "Adjust preferences" opens. */
+        suspend fun behindTaskCard(cardId: String): NetworkResult<BehindTaskCardDto> = safeApiCall { api.behindTaskCard(cardId) }
+
+        suspend fun behindItemCard(cardId: String): NetworkResult<BehindItemCardDto> = safeApiCall { api.behindItemCard(cardId) }
 
         suspend fun pausePreview(): NetworkResult<PausePreviewResponse> = safeApiCall { api.pausePreview(zone) }
 

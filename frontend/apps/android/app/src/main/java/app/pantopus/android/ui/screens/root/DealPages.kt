@@ -33,6 +33,8 @@ import app.pantopus.android.ui.screens.deals.handle.HandleItTaskSheet
 import app.pantopus.android.ui.screens.deals.handle.HandleItViewModel
 import app.pantopus.android.ui.screens.deals.items.GoalPage
 import app.pantopus.android.ui.screens.deals.learning.RepeatRole
+import app.pantopus.android.ui.screens.deals.recap.RecapScreen
+import app.pantopus.android.ui.screens.deals.recap.RecapViewModel
 import app.pantopus.android.ui.screens.deals.talk.TalkRoutes
 import app.pantopus.android.ui.screens.deals.talk.TalkScreen
 import app.pantopus.android.ui.screens.deals.talk.TalkViewModel
@@ -55,6 +57,8 @@ object DealPages {
     private const val DEAL = DealViewModel.DEAL_KEY
     private const val PURPOSE = BidFormViewModel.PURPOSE_KEY
     private const val REVIEW = DealViewModel.REVIEW_KEY
+    private const val PERIOD = RecapViewModel.PERIOD_KEY
+    private const val OF = RecapViewModel.OF_KEY
 
     const val COMPARE = "gigs/{$GIG}/bids"
     const val BID_PAGE = "gigs/{$GIG}/bids/{$BID}"
@@ -65,6 +69,7 @@ object DealPages {
     const val DEAL_PAGE = "deals/{$DEAL}?$REVIEW={$REVIEW}"
     private const val REPEAT = FindWorkViewModel.REPEAT_KEY
     const val FIND_WORK = "deals/find-work?$DEAL={$DEAL}&$REPEAT={$REPEAT}"
+    const val RECAP = "taken-care-of/recap?$PERIOD={$PERIOD}&$OF={$OF}"
 
     /** Compare bids and what opens over it: all are left at once when somebody is hired. */
     internal val COMPARING = setOf(COMPARE, BID_PAGE, ASK, TALK_PAGE)
@@ -97,6 +102,14 @@ object DealPages {
         id: String,
         review: Boolean = false,
     ) = "deals/${Uri.encode(id)}?$REVIEW=$review"
+
+    fun recap(
+        period: String? = null,
+        of: String? = null,
+    ): String {
+        val said = listOfNotNull(period?.let { "$PERIOD=${Uri.encode(it)}" }, of?.let { "$OF=${Uri.encode(it)}" })
+        return "taken-care-of/recap" + if (said.isEmpty()) "" else said.joinToString("&", prefix = "?")
+    }
 
     /** [repeats]: with "Repeat this" on. */
     fun findWork(
@@ -219,6 +232,8 @@ internal fun DeepLinkRouter.Destination.dealRoute(): String? =
         is DeepLinkRouter.Destination.MemoryPreference -> LearningPages.preference(id)
         DeepLinkRouter.Destination.PlanWeekend -> LearningPages.planWeekend()
         is DeepLinkRouter.Destination.RepeatThis -> RepeatRole.of(role)?.let(::repeatRoute)
+        is DeepLinkRouter.Destination.HandleIt -> DealPages.handleIt(gigId)
+        is DeepLinkRouter.Destination.DealRecap -> DealPages.recap(period, of)
         else -> null
     }
 
@@ -303,7 +318,26 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
     }
     findWorkPage(nav)
     repeatForms(nav)
+    recapPage(nav)
 }
+
+/** What was completed in a week or a month, for this person alone. */
+private fun NavGraphBuilder.recapPage(nav: NavHostController) =
+    composable(
+        route = DealPages.RECAP,
+        arguments =
+            listOf(RecapViewModel.PERIOD_KEY, RecapViewModel.OF_KEY).map { key ->
+                navArgument(key) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            },
+    ) {
+        WhileDealing(Need.AnyDeal, onOff = { nav.popBackStack(DealPages.RECAP, inclusive = true) }) {
+            RecapScreen(onBack = { nav.popBackStack() }, onOpenLink = nav::openLink)
+        }
+    }
 
 private fun NavGraphBuilder.findWorkPage(nav: NavHostController) {
     composable(

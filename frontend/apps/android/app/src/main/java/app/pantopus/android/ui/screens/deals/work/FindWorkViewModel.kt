@@ -16,6 +16,7 @@ import app.pantopus.android.data.deals.DealsRepository
 import app.pantopus.android.data.deals.RepeatsRepository
 import app.pantopus.android.data.deals.standing
 import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.ui.screens.deals.AskedInChat
 import app.pantopus.android.ui.screens.deals.DealSaved
 import app.pantopus.android.ui.screens.deals.DealSaver
 import app.pantopus.android.ui.screens.deals.ReadBack
@@ -118,6 +119,16 @@ class FindWorkViewModel
         private val dealId: String? = saved[DEAL_KEY]
         private var revision: Int? = null
 
+        init {
+            // "Adjust preferences" on a card of the assistant's: everything it had is kept.
+            AskedInChat.work(AskedInChat.FIND_WORK)?.takeIf { dealId == null }?.let { asked ->
+                saved[TERMS] = WorkTerms.from(asked.terms).starting(anew = true).toJson()
+                saved[SAID] = ArrayList(asked.said)
+            }
+        }
+
+        private val said: List<String>? = saved.get<ArrayList<String>>(SAID)
+
         /** The search there is, as it was read: an edit changes only what the page shows. */
         private var read: DealTermsDto? = null
 
@@ -129,7 +140,15 @@ class FindWorkViewModel
         private val saver = DealSaver(deals)
         private val readBack =
             ReadBack<WorkAsk, DealPreviewResponse>(viewModelScope, { Triple(it.terms.level, it.terms.auto, it.repeat != null) }) {
-                deals.preview(DealRole.Helper, it.terms, ruleId = dealId, revision = revision, asksAge = false, repeat = it.repeat)
+                deals.preview(
+                    DealRole.Helper,
+                    it.terms,
+                    ruleId = dealId,
+                    revision = revision,
+                    asksAge = false,
+                    repeat = it.repeat,
+                    said = said,
+                )
             }
 
         val online: StateFlow<Boolean> = network.isOnline
@@ -156,10 +175,9 @@ class FindWorkViewModel
         }
 
         /** The permission is read again a moment after every change. */
-        private fun follow() =
-            readBack.follow(
-                _ui.value.takeIf { !it.loading && !it.failed && it.terms.repeat.wrong().isEmpty() }?.let(::ask),
-            )
+        private fun follow() = readBack.follow(readable())
+
+        private fun readable(): WorkAsk? = _ui.value.takeIf { !it.loading && !it.failed && it.terms.repeat.wrong().isEmpty() }?.let(::ask)
 
         private fun ask(now: FindWorkUi) =
             WorkAsk(
@@ -209,7 +227,7 @@ class FindWorkViewModel
                         warning = warning,
                     )
                 }
-                follow()
+                readBack.anew(readable())
             }
         }
 
@@ -264,5 +282,6 @@ class FindWorkViewModel
             /** It opens with "Repeat this" on. */
             const val REPEAT_KEY = "repeat"
             private const val TERMS = "work.terms"
+            private const val SAID = "work.said"
         }
     }

@@ -38,11 +38,10 @@ import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealHeading
 import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
-import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealRows
-import app.pantopus.android.ui.screens.deals.DealRowsCard
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.deals.DealTrail
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.work.DealControls
 import app.pantopus.android.ui.screens.deals.work.DealViewModel
@@ -183,7 +182,7 @@ fun RepeatingScreen(
                         else -> viewModel.run(control)
                     }
                 }
-                Lately(page)
+                DealTrail(page.history, Modifier.testTag("deal.history"))
             }
             ui.gone ->
                 DealGroup {
@@ -273,15 +272,6 @@ private fun RepeatingControls(
             )
         }
         if (!online) DealCard("You’re offline. This can’t be changed right now.", null, tone = DealTone.Warn, live = true)
-    }
-}
-
-@Composable
-private fun Lately(page: RepeatPageResponse) {
-    if (page.history.isEmpty()) return
-    DealGroup {
-        DealLabel("What happened")
-        DealRowsCard(Modifier.testTag("deal.history"), page.history.map { run -> { DealRow(run.day, run.line.orEmpty()) } })
     }
 }
 

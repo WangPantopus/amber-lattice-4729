@@ -112,11 +112,14 @@ class DealSaver(
         }
     }
 
-    private companion object {
-        const val ELSEWHERE = "DEAL_CHANGED"
+    internal companion object {
+        private const val ELSEWHERE = "DEAL_CHANGED"
         val CHANGED = setOf(ELSEWHERE, "CARD_EXPIRED", "TERMS_CHANGED")
     }
 }
+
+/** The card doesn't hold any more, or something was changed on another device: only another reading helps. */
+internal val NetworkError.asksToReadAgain: Boolean get() = dealCode in DealSaver.CHANGED
 
 private const val PERMISSION_CHANGED = "What I may do has changed. Read it once more."
 

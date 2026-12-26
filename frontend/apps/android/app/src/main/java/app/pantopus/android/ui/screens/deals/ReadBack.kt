@@ -91,6 +91,12 @@ class ReadBack<T : Any, P : ReadPermission>(
 
     fun again() = follow(of, atOnce = true)
 
+    /**
+     * [terms] stand on a page that was read anew. They are read back even when they are the same as before: the card they had may
+     * have run out, or belong to an older version, and the button would be refused with it for ever.
+     */
+    fun anew(terms: T?) = follow(terms, atOnce = true)
+
     /** The phone is online again: what couldn't be read is read now. */
     fun afterOffline() {
         if (_reading.value.failed != null) again()
