@@ -27,6 +27,9 @@ struct GigViewerOfferPanel: View {
 
     var body: some View {
         GigNoteCard(title: "Your offer", text: words, identifier: "gigDetail.yourOffer") {
+            WrittenByPantopus(line: viewModel.viewerBid?.byLine)
+            DealBadgeLabel(badge: viewModel.viewerBid?.badge)
+            GigNotBooked(viewModel: viewModel)
             if viewModel.viewerBidIsOutdated, let onAnswer {
                 GigNoteButton(title: "Check your offer", identifier: "gigDetail.yourOffer.check") {
                     onAnswer(viewModel.viewerBid?.isSuggestedPrice == true ? .suggest : .yes)
@@ -45,6 +48,7 @@ struct GigViewerOfferPanel: View {
             }
         }
         .disabled(viewModel.viewerBidActionInFlight)
+        .task { await GigRoom.hearReservations { await viewModel.refreshSilently() } }
         .confirmationDialog("Take back your offer?", isPresented: $confirmsTakingBack, titleVisibility: .visible) {
             Button("Take it back", role: .destructive) { takeBack() }
             Button("Keep it", role: .cancel) {}

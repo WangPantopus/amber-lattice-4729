@@ -40,6 +40,7 @@ enum GigRoom {
                     }
                 }
             }
+            group.addTask { await hearReservations(onChange: onChange) }
             let states = socket.connectionStates()
             group.addTask {
                 var was: Bool?
@@ -52,6 +53,14 @@ enum GigRoom {
                     was = now
                 }
             }
+        }
+    }
+
+    /// Pantopus reserved somebody, or that is over: the notice about it is all that says so, and the task's room stays quiet.
+    static func hearReservations(onChange: @escaping @MainActor () async -> Void) async {
+        let notices = SocketClient.shared.events(named: "notification:new", as: NotificationSignal.self)
+        for await notice in notices where notice.type == "bid_reserved" {
+            await onChange()
         }
     }
 

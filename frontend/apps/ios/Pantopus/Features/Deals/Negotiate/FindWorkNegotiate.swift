@@ -43,6 +43,7 @@ struct FindWorkJobs: View {
                     set: { model.terms.auto = HelperTerms.Automatic(mostJobs: $0) }
                 ),
                 range: 1...model.mostJobs,
+                saysName: true,
                 identifier: "findWork.jobs"
             ) { "\($0)" }
             if let words = model.problems["auto"] { FindItemHint(words: words) }

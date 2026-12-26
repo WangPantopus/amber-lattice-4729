@@ -119,9 +119,14 @@ final class CompareBidsModel {
         await GigRoom.listen(gigId) { [weak self] in await self?.read() }
     }
 
-    /// Reads again right after the moment a bid lapses or "Compare until" passes.
+    /// What the page waits for next: that a bid lapses, "Compare until" passes, or the time to pay for a reserved helper is over.
+    var nextDue: Date? {
+        [page?.reviewBy, page?.reservation?.until].compactMap { DealTimes.date($0) }.filter { $0 > .now }.min()
+    }
+
+    /// Reads again right after that moment.
     func readWhenDue() async {
-        guard let due = DealTimes.date(page?.reviewBy) else { return }
+        guard let due = nextDue else { return }
         let wait = due.timeIntervalSinceNow + 1
         guard wait > 0, wait < 24 * 3600 else { return }
         try? await Task.sleep(for: .seconds(wait))
@@ -152,8 +157,8 @@ final class CompareBidsModel {
             words = DealWords.words(for: error)
         }
         await read()
-        // Only the answer may have got lost: the page as it is now says whether it went.
-        if let words, page?.reservation != nil {
+        // Only the answer may have got lost: the page as it is now says whether it went. Paid on another device, it's a booking.
+        if let words, page?.reservation != nil || page?.booked != nil {
             toast = ToastMessage(text: words, kind: .error)
         } else {
             toast = ToastMessage(text: "Released. Nothing was charged.", kind: .success)

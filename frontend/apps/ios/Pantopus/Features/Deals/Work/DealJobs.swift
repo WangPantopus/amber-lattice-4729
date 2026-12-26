@@ -18,9 +18,13 @@ struct DealYeses: View {
         ForEach(yeses) { yes in
             Button { onOpen(yes.gigId) } label: {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(yes.title)
-                        .scaledFont(16, weight: .semibold)
-                        .foregroundStyle(Theme.Color.appText)
+                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                        Text(yes.title)
+                            .scaledFont(16, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Icon(.chevronRight, size: 16, strokeWidth: 2.25, color: Theme.Color.appTextMuted).accessibilityHidden(true)
+                    }
                     Text(yes.line)
                         .scaledFont(14)
                         .foregroundStyle(Theme.Color.appTextSecondary)

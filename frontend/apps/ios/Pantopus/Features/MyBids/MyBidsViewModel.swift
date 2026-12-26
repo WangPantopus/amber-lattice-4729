@@ -977,9 +977,9 @@ public final class MyBidsViewModel: ListOfRowsDataSource {
         let budget = formatBudgetSublabel(dto.gig?.price)
         let title = dto.gig?.title?.isEmpty == false ? (dto.gig?.title ?? "Bid") : "Bid"
         let chip = RowChip(
-            text: projection.status.label,
-            icon: projection.status.icon,
-            tint: .status(projection.status.chipVariant)
+            text: dto.badge?.label ?? projection.status.label,
+            icon: dto.badge == nil ? projection.status.icon : nil,
+            tint: .status(dto.badge?.chipVariant ?? projection.status.chipVariant)
         )
 
         return RowModel(

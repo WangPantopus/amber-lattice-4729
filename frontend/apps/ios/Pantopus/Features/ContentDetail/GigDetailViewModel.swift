@@ -81,6 +81,8 @@ public final class GigDetailViewModel {
     private var viewerHasSuggested = false
     /// Pantopus reserved them for this task's poster, who hasn't paid yet.
     private(set) var viewerReservation: GigReservedForYou?
+    /// The bid that was reserved while this page was open, and isn't any more.
+    private(set) var endedReservation: String?
 
     /// `paymentHeld` from the viewer's own Need now accept, for a refresh that
     /// didn't arrive.
@@ -275,7 +277,7 @@ public final class GigDetailViewModel {
         if let waitingButton {
             return .loaded(content.replacing(dock: ContentDetailDock(secondary: content.dock.secondary, primary: waitingButton)))
         }
-        if let dock = talkDock(content.dock) { return .loaded(content.replacing(dock: dock)) }
+        if let dock = reservedDock(content.dock) ?? talkDock(content.dock) { return .loaded(content.replacing(dock: dock)) }
         guard hasTipOriginal, content.dock.primary == Self.tipDock.primary else { return state }
         return .loaded(content.replacing(dock: ContentDetailDock(
             secondary: content.dock.secondary,
@@ -645,6 +647,9 @@ public final class GigDetailViewModel {
         guard whileCurrent() else { return }
         viewerBid = bid
         viewerHasSuggested = suggested
+        // Unread, what was said of it stays until the next answer.
+        guard resolved else { return }
+        if viewerReservation != nil, reservation == nil { endedReservation = bid?.id }
         viewerReservation = reservation
     }
 
@@ -683,7 +688,7 @@ public final class GigDetailViewModel {
     /// the active-task panel owns that surface (mirrors RN's `!isWorker`
     /// guard, BidPanel.tsx:540).
     public var showViewerBidPanel: Bool {
-        !viewerIsOwner && !viewerIsWorker && viewerHasActiveBid
+        !viewerIsOwner && !viewerIsWorker && (viewerHasActiveBid || viewerIsBeingPaidFor)
     }
 
     /// Conditional follow-up fetches: either party's no-show eligibility
@@ -2534,7 +2539,8 @@ extension GigDetailViewModel {
         case .setPrice:
             if let offer {
                 let mine = GigOwnerBidsPanel.amountLabel(offer.bidAmount ?? 0)
-                let said = offer.isSuggestedPrice ? "You suggested \(mine)" : "You said yes to \(mine)"
+                let yes = offer.byLine == nil ? "You said yes to \(mine)" : "Yes to \(mine) sent"
+                let said = offer.isSuggestedPrice ? "You suggested \(mine)" : yes
                 return ContentDetailDock(
                     secondary: message,
                     primary: ContentDetailDockButton(label: said, icon: .check, enabled: false)

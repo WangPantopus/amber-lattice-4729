@@ -66,6 +66,22 @@ extension GigDetailViewModel {
         )
     }
 
+    /// The poster picked them and is on the payment step: nothing is booked, and nobody can change the bid meanwhile.
+    var viewerIsBeingPaidFor: Bool {
+        usesScope && !viewerIsOwner && viewerBid?.status?.lowercased() == "pending_payment"
+    }
+
+    /// Pantopus reserved them until a moment ago, and their bid stands as before.
+    var viewerWasReserved: Bool {
+        endedReservation != nil && endedReservation == viewerBid?.id && viewerCanEditBid
+    }
+
+    /// Changing a bid that is reserved would end that, so the bar only writes to the poster. "Withdraw" stands with the bid.
+    func reservedDock(_ dock: ContentDetailDock) -> ContentDetailDock? {
+        guard viewerReservation != nil || viewerIsBeingPaidFor, let message = dock.secondary else { return nil }
+        return ContentDetailDock(only: message)
+    }
+
     /// This task's bids answer what it includes. One from before the list works as it did.
     var usesScope: Bool {
         GigScopeFlags.shared.isOn && rawGig?.requirements != nil
@@ -181,6 +197,7 @@ extension BidDTO {
             counterMessage: counterMessage ?? other.counterMessage
         )
         bid.byLine = byLine ?? other.byLine
+        bid.badge = badge ?? other.badge
         return bid
     }
 }

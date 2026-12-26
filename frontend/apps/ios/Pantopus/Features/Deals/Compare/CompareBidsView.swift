@@ -144,7 +144,7 @@ struct CompareBidsView: View {
         // Whichever read brings the bids: one that a newer read overtook brings none.
         .onChange(of: bids.map(\.id), initial: true) { openAsked() }
         .modifier(CompareBidsFollower(model: model))
-        .modifier(AsksToRelease(model: model))
+        .modifier(AsksToRelease(model: model, asked: Binding(get: { model.asksToRelease }, set: { model.asksToRelease = $0 })))
         // It is said once: opened again from its row, nothing was just sent.
         .onChange(of: opened) { before, _ in if before != nil { begun = nil } }
         .onChange(of: pushed) { _, now in if now == nil { begun = nil } }
@@ -413,7 +413,12 @@ private extension CompareBidsView {
             ReservedHelperCard(model: model, reservation: reservation, bid: model.bid(reservation.bidId))
         } else if let released = model.released {
             VStack(alignment: .leading, spacing: Spacing.s1) {
-                DealCard(title: "This reservation is over.", line: released.whatHappens.line, identifier: "compareBids.released")
+                let stands = model.bid(released.bidId)?.review.enabled == true
+                DealCard(
+                    title: "This reservation is over.",
+                    line: stands ? "Nothing was charged. Their bid is still open." : "Nothing was charged.",
+                    identifier: "compareBids.released"
+                )
                 ReservationReceiptRow(gigId: model.gigId, bidId: released.bidId)
             }
         }

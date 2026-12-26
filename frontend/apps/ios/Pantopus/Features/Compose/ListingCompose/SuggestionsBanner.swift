@@ -604,13 +604,15 @@ private struct PickupDeliveryPanel: View {
                         }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(locationTitle)
-                                .font(.system(size: 13, weight: .semibold))
+                                .scaledFont(13, weight: .semibold)
                                 .foregroundStyle(Theme.Color.appText)
                             Text(viewModel.placeWords(viewModel.form.locationKind ?? .savedAddress))
-                                .font(.system(size: 11))
+                                .scaledFont(11)
                                 .foregroundStyle(Theme.Color.appTextSecondary)
                         }
-                        Spacer()
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: Spacing.s0)
                         Icon(.chevronRight, size: 14, color: Theme.Color.appTextMuted)
                     }
                     .padding(Spacing.s3)

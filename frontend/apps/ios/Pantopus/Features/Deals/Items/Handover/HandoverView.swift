@@ -143,7 +143,10 @@ struct HandoverStanding: View {
             Text(now.title)
                 .scaledFont(21, weight: .bold)
                 .accessibilityAddTraits(.isHeader)
-            DealBadgeLabel(badge: badge)
+            // "Paid $38" needs no "Paid" under it.
+            if badge.map({ $0.line != nil || !now.title.hasPrefix($0.label) }) == true {
+                DealBadgeLabel(badge: badge, on: Self.tone(now, isSeller: isSeller))
+            }
             Text(now.line).scaledFont(16)
             if let note = now.note {
                 Text(note)

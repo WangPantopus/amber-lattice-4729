@@ -237,7 +237,7 @@ struct DealCard: View {
                 Text(title)
                     .scaledFont(16, weight: .semibold)
                     .foregroundStyle(ink)
-                DealBadgeLabel(badge: badge).padding(.vertical, 2)
+                DealBadgeLabel(badge: badge, on: tone).padding(.vertical, 2)
                 if let line, !line.isEmpty {
                     Text(line)
                         .scaledFont(14)

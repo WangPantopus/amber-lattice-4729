@@ -97,15 +97,66 @@ struct ReservedHelperCard: View {
     }
 }
 
+/// Under a helper's own bid: that somebody has two hours to pay for them, that they're paying, that it is over, or that a yes from
+/// Pantopus is no booking yet. Nothing here may look like one.
+struct GigNotBooked: View {
+    let viewModel: GigDetailViewModel
+
+    var body: some View {
+        card
+            .task(id: viewModel.viewerReservation?.until) { await readWhenOver() }
+    }
+
+    @ViewBuilder private var card: some View {
+        if let reserved = viewModel.viewerReservation {
+            DealCard(
+                title: reserved.title,
+                line: [viewModel.viewerBid?.proposedTime, reserved.line].compactMap(\.self).joined(separator: "\n"),
+                tone: .warning,
+                identifier: "gigDetail.reserved"
+            )
+        } else if viewModel.viewerIsBeingPaidFor {
+            DealCard(
+                title: "They\u{2019}re booking you now.",
+                line: "Wait for confirmation before preparing or leaving.",
+                tone: .warning,
+                identifier: "gigDetail.reserved"
+            )
+        } else if viewModel.viewerWasReserved {
+            DealCard(
+                title: "You aren\u{2019}t reserved any more.",
+                line: "Your offer still stands.",
+                identifier: "gigDetail.wasReserved"
+            )
+        } else if viewModel.viewerBid?.byLine != nil, viewModel.viewerCanEditBid {
+            DealCard(
+                title: "Nothing is booked yet",
+                line: "The poster still picks and pays. You can withdraw it until then.",
+                identifier: "gigDetail.notBooked"
+            )
+        }
+    }
+
+    private func readWhenOver() async {
+        guard let end = DealTimes.date(viewModel.viewerReservation?.until) else { return }
+        let wait = end.timeIntervalSinceNow + 1
+        guard wait > 0, wait < 24 * 3600 else { return }
+        try? await Task.sleep(for: .seconds(wait))
+        if !Task.isCancelled { await viewModel.refreshSilently() }
+    }
+}
+
 /// "Release this reservation?": it costs nothing, and the helper is told.
 struct AsksToRelease: ViewModifier {
-    @Bindable var model: CompareBidsModel
+    let model: CompareBidsModel
+    /// The list and one bid's page each ask for themselves: on a phone one lies over the other.
+    @Binding var asked: GigReservation?
 
     func body(content: Content) -> some View {
         content.alert(
             "Release this reservation?",
-            isPresented: Binding(get: { model.asksToRelease != nil }, set: { if !$0 { model.asksToRelease = nil } }),
-            presenting: model.asksToRelease
+            isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } }),
+            presenting: asked
         ) { reservation in
             Button(reservation.cancel?.label ?? "Release reservation", role: .destructive) { Task { await model.release(reservation) } }
             Button("Keep it", role: .cancel) {}
