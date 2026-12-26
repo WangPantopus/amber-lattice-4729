@@ -104,7 +104,10 @@ fun ItemGoalScreen(
         pull = rememberCarePull(ui.loading, viewModel::load),
         footer = goal?.let { { GoalFooter(it, ui, online, routes, press) } },
     ) {
-        ui.said?.let { DealSaid(it, Modifier.testTag("goal.said")) }
+        ui.said?.let {
+            val place = Modifier.testTag("goal.said")
+            if (it == JUST_YOURS) DealCard(it, null, place, tone = DealTone.Good, live = true) else DealSaid(it, place)
+        }
         when {
             goal != null -> GoalBody(goal, ui, online, routes, viewModel, press)
             ui.gone ->
