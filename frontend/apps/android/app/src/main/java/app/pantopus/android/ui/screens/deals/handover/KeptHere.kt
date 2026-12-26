@@ -48,7 +48,10 @@ fun HandoverOr(
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     var looks by rememberSaveable { mutableStateOf(false) }
-    val mine = remember(routes) { HandoverRoutes(routes.onBack, routes.onListing, routes.onMessage, onLookAgain = { looks = true }) }
+    val mine =
+        remember(routes) {
+            HandoverRoutes(routes.onBack, routes.onListing, routes.onMessage, onLookAgain = { looks = true }, onReceipt = routes.onReceipt)
+        }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
     val looked = {
         looks = false
