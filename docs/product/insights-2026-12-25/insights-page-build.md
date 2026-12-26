@@ -56,6 +56,10 @@ page: {
 - **The "NEW" marks on the drawings** say which cards are new to the design. They aren't in the apps.
 - **A tap keeps where its page was opened from** (AI assistants included). Before, every tap said "the page itself".
 - **An offer is never suggested for hours when orders were turned away.**
+- **"First payments from customers Pantopus brought"** counts what the fee rule counts: a customer's first card payment only. It used to
+  read "From customers Pantopus brought", which looked like everything those people ever spent.
+- **The revenue card adds up in order:** paid by card, refunds, fees, then what is left.
+- **The letter names its dates.** Its week is Monday to Sunday, and the page's 7 days end today, so the two rarely match.
 - **The free note goes to every customer and follower,** and the card says so: there is no way yet to send one to quiet regulars only.
 
 ## Times people wanted and couldn't have (4b)
