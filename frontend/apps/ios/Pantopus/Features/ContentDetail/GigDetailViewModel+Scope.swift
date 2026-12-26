@@ -82,6 +82,9 @@ extension GigDetailViewModel {
         if let reserved = viewerReservation {
             return .standing(ContentDetailStanding(title: reserved.title, line: reserved.line, waits: true))
         }
+        if let endedWords, viewerCanEditBid {
+            return .standing(ContentDetailStanding(title: endedWords.title, line: endedWords.line ?? "", waits: false))
+        }
         guard viewerWasReserved else { return nil }
         return .standing(ContentDetailStanding(
             title: "You aren\u{2019}t reserved any more.", line: "Your offer still stands.", waits: false
