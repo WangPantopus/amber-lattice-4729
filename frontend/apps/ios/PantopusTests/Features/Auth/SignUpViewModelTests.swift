@@ -121,7 +121,7 @@ final class SignUpViewModelTests: XCTestCase {
         vm.phoneNumber = "555-1234"
         XCTAssertEqual(
             vm.validate(.phoneNumber),
-            "Phone must be in E.164 format, e.g. +15555550123."
+            "Enter the number with its area code, like 360 555 0123."
         )
         vm.phoneNumber = "+15555550123"
         XCTAssertNil(vm.validate(.phoneNumber))

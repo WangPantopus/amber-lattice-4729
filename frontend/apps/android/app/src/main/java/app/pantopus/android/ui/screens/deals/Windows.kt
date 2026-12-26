@@ -98,11 +98,7 @@ internal fun WindowFields(
     val set: (Int, DealWindowDto) -> Unit = { at, changed -> onChange(windows.mapIndexed { i, one -> if (i == at) changed else one }) }
     windows.forEachIndexed { index, window ->
         DayChips(window.days, "$tag.$index") { set(index, window.copy(days = it)) }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            HourBox("From", window.from, "$tag.$index.from", Modifier.weight(1f)) { picking = "$index$FROM" }
-            Text("to", fontSize = 15.sp, color = PantopusColors.appTextSecondary)
-            HourBox("Until", window.to, "$tag.$index.to", Modifier.weight(1f)) { picking = "$index$TO" }
-        }
+        HourBoxes(window.from, window.to, "$tag.$index") { starts -> picking = "$index${if (starts) FROM else TO}" }
         windowsProblem(listOf(window), NO_DAY)?.let { DealProblem(it) }
         if (windows.size > 1) {
             CareTextAction(
@@ -127,6 +123,20 @@ internal fun WindowFields(
             onDismiss = { picking = null },
         )
     }
+}
+
+/** "9 AM to 7 PM", each a box that opens the clock. */
+@Composable
+internal fun HourBoxes(
+    from: String,
+    to: String,
+    tag: String,
+    /** The clock for the beginning, or for the end. */
+    onPick: (starts: Boolean) -> Unit,
+) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    HourBox("From", from, "$tag.from", Modifier.weight(1f)) { onPick(true) }
+    Text("to", fontSize = 15.sp, color = PantopusColors.appTextSecondary)
+    HourBox("Until", to, "$tag.to", Modifier.weight(1f)) { onPick(false) }
 }
 
 @Composable

@@ -7,8 +7,9 @@ import { RefreshCw, Hand, DollarSign, Siren, Calendar, XCircle, AlertTriangle, M
 import { stopActionLabel, stopProgressMessage } from './gigStopRecovery';
 import { useGigStopRequest, type GigStopOptions } from './useGigStopRequest';
 import SafetyWays from '@/components/deals/SafetyWays';
+import { toast } from '@/components/ui/toast-store';
 
-interface Props extends GigStopOptions { isOwner: boolean; onClose: () => void; initialReason?: GigStopReason }
+interface Props extends GigStopOptions { isOwner: boolean; onClose: () => void }
 const ownerReasons: [GigStopReason, string][] = [['changed_plans', 'Changed my plans'],
   ['found_someone_else', 'Found someone else'], ['too_expensive', 'Bids too expensive'],
   ['emergency', 'Emergency'], ['other', 'Other']];
@@ -28,17 +29,33 @@ export default function GigStopDialog(props: Props) {
   const action = state.attempt?.action ?? props.action;
   const title = stopActionLabel(action);
   const requiresReason = action === 'cancel';
-  const terms = state.attempt?.terms ?? state.preview?.terms;
+  /** The terms for the chosen reason: a private one can waive the late fee. */
+  const chosen = state.chosen;
+  const terms = state.attempt?.terms ?? (chosen ?? state.preview)?.terms;
   const hidden = state.preview?.private_reasons;
-  const safety = hidden?.choices.find((one) => one.key === reason)?.safety ?? null;
+  // In the words of the reading that would be sent: a waiver can be used up since the first one.
+  const mine = (chosen ?? state.preview)?.private_reasons?.choices.find((one) => one.key === reason);
+  const safety = mine?.safety ?? null;
+  const fee = mine?.fee ?? null;
+  /** Only its fee stands in the way of canceling, and a private reason waives that. */
+  const onlyWaived = state.preview?.eligible === false && state.preview.unavailableReason === 'FEE_POLICY_REVIEW' && !!hidden?.choices.some((one) => one.fee?.waived);
+  const choose = (value: GigStopReason | typeof NOT_SAID) => { setReason(value); void state.chooseReason(value === NOT_SAID ? null : value); };
   const otherId = props.isOwner ? terms?.workerId : terms?.ownerId;
   const completed = state.progress?.status === 'completed';
-  const financial = state.attempt?.financialAction ?? state.preview?.financialAction;
+  const financial = state.attempt?.financialAction ?? (chosen ?? state.preview)?.financialAction;
+  const eligible = (chosen ?? state.preview)?.eligible;
   // The stop rules send every started task to review. On a $0 task there is no fee to
   // review, so say what the person can do instead of talking about charges.
   const startedFree = !state.attempt && state.preview?.eligible === false
     && state.preview.unavailableReason === 'STARTED_POLICY_REVIEW' && terms?.amountCents === 0;
+  // The page closes this dialog once the task is canceled: by when there is an answer about the fee has to outlive it.
+  const looking = completed && state.progress?.feeReview?.state === 'open' ? state.progress.feeReview.line : null;
+  useEffect(() => { if (looking) toast.info(looking); }, [looking]);
   const dialog = useRef<HTMLElement>(null);
+  // What the reason means for the fee stands under it, and is brought into view.
+  const feeBox = useRef<HTMLDivElement>(null);
+  const feeLine = fee?.line ?? null;
+  useEffect(() => { if (feeLine) feeBox.current?.scrollIntoView({ block: 'nearest' }); }, [feeLine]);
   const close = useRef(props.onClose); close.current = props.onClose;
 
   useEffect(() => {
@@ -93,17 +110,18 @@ export default function GigStopDialog(props: Props) {
                 ? "A started task can't be cancelled here. Message your helper to sort it out; when they mark it delivered, you can confirm it."
                 : "A started task can't be cancelled here. Message the poster to sort it out, and mark it delivered when you're done."}
             </p>
-          </div> : <div className={`rounded-lg p-4 ${terms.policyFeeCents > 0 || state.preview?.eligible === false ? 'bg-red-50 border border-red-200' : 'bg-green-50 border border-green-200'}`}>
-            <p className={`text-sm font-medium ${terms.policyFeeCents > 0 || state.preview?.eligible === false ? 'text-red-900' : 'text-green-900'}`}>
+          </div> : <div className={`rounded-lg p-4 ${terms.policyFeeCents > 0 || eligible === false ? 'bg-red-50 border border-red-200' : 'bg-green-50 border border-green-200'}`}>
+            <p className={`text-sm font-medium ${terms.policyFeeCents > 0 || eligible === false ? 'text-red-900' : 'text-green-900'}`}>
               {terms.policyFeeCents > 0 ? `Current policy fee: $${(terms.policyFeeCents / 100).toFixed(2)} USD`
-                : state.preview?.eligible === false ? 'Cancellation details need review' : 'No cancellation fee'}
+                : eligible === false ? 'Cancellation details need review' : 'No cancellation fee'}
             </p>
-            <p className={`text-xs mt-1 ${terms.policyFeeCents > 0 || state.preview?.eligible === false ? 'text-red-700' : 'text-green-700'}`}>
-              {financial === 'fee' && state.preview?.eligible !== false
+            <p className={`text-xs mt-1 ${terms.policyFeeCents > 0 || eligible === false ? 'text-red-700' : 'text-green-700'}`}>
+              {state.attempt?.askAboutFee ? 'Nothing is charged before somebody has looked at it.'
+                : financial === 'fee' && eligible !== false
                 ? 'This fee is charged from the payment hold. The rest of the hold is released.'
-                : terms.policyFeeCents > 0 || state.preview?.eligible === false
+                : terms.policyFeeCents > 0 || eligible === false
                   ? 'This action requires review. No fee has been confirmed as charged.'
-                  : 'This policy does not charge a fee at this stage.'}
+                  : fee?.waived ? 'It is waived for this reason.' : 'This policy does not charge a fee at this stage.'}
             </p>
           </div>}
           <p className="text-sm text-app-text-secondary">Task amount: ${(terms.amountCents / 100).toFixed(2)} USD.</p>
@@ -111,7 +129,7 @@ export default function GigStopDialog(props: Props) {
         {state.progress ? <p role="status">{stopProgressMessage(state.progress)}</p>
           : state.attempt ? <p role="status">This request is not confirmed yet. Check its status before starting another action.</p>
           : state.preview ? <>
-            {!state.preview.eligible ? !startedFree && <p role="status">This action needs review before it can continue. No completed cancellation or fee charge has been confirmed.</p>
+            {!eligible ? !startedFree && (!onlyWaived || (!!chosen && chosen !== state.preview)) && <p role="status">This action needs review before it can continue. No completed cancellation or fee charge has been confirmed.</p>
               : <p>{action === 'reopen_bidding' || action === 'worker_release'
                 ? 'This will remove the current assignment and reopen the task for offers once any payment operation is confirmed.'
                 : 'The task will be cancelled once any payment operation is confirmed.'}</p>}
@@ -120,21 +138,26 @@ export default function GigStopDialog(props: Props) {
             {financial === 'refund' && <p className="text-sm">A refund of the remaining captured payment must be confirmed before this action completes.</p>}
           </> : !state.error && <p role="status">Loading current task action details…</p>}
         {state.error && <p role="alert" className="text-sm text-red-700">{state.error}</p>}
-        {!state.attempt && state.preview?.eligible && requiresReason && <div>
+        {!state.attempt && (state.preview?.eligible || onlyWaived) && requiresReason && <div>
           <p className="text-sm font-medium text-app-text-strong mb-2">What happened?</p>
           {/* What the other person reads, and what only Pantopus does, as the server lists them; an older server has one list. */}
-          {[{ title: hidden ? `The ${props.isOwner ? 'helper' : 'poster'} reads this` : null, list: hidden && state.preview.reasons ? state.preview.reasons.map((one): [GigStopReason, string] => [one.key, one.label]) : props.isOwner ? ownerReasons : workerReasons },
+          {[{ title: hidden ? `The ${props.isOwner ? 'helper' : 'poster'} reads this` : null, list: onlyWaived ? [] : hidden && state.preview?.reasons ? state.preview.reasons.map((one): [GigStopReason, string] => [one.key, one.label]) : props.isOwner ? ownerReasons : workerReasons },
             { title: hidden?.line ?? null, list: hidden?.choices.map((one): [GigStopReason | typeof NOT_SAID, string] => [one.key ?? NOT_SAID, one.label]) ?? [] }].map((group, at) => group.list.length > 0 && <div key={at} className="space-y-1.5 mb-3">
             {group.title && <p className="text-sm text-app-text-secondary">{group.title}</p>}
             {group.list.map(([value, label]) => {
               const Icon = value === NOT_SAID ? MessageCircle : reasonIcons[value] ?? MessageCircle;
-              return <button key={value} type="button" disabled={state.busy} aria-pressed={reason === value}
-                onClick={() => setReason(value)}
+              return <div key={value}><button type="button" disabled={state.busy} aria-pressed={reason === value}
+                onClick={() => choose(value)}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border-2 text-left transition text-sm disabled:opacity-50 ${
                   reason === value ? 'border-red-400 bg-red-50' : 'border-app-border hover:border-app-border'}`}>
                 <span><Icon className="w-4 h-4" /></span>
                 <span className="font-medium text-app-text">{label}</span>
-              </button>;
+              </button>
+              {reason === value && fee && <div ref={feeBox} role="status" className={`mt-1.5 rounded-lg border px-3 py-2.5 text-sm ${fee.waived ? 'border-green-200 bg-green-50 text-green-900' : 'border-amber-300 bg-amber-50 text-app-warning'}`} data-testid="stop.fee"><p className="font-semibold">{fee.line}</p>
+            {fee.ask && <div className="mt-2.5 space-y-2"><p className="text-app-text" data-testid="stop.askLine">{fee.ask.line}</p>
+              <button type="button" disabled={state.busy || !chosen?.eligible || financial !== 'fee'} onClick={() => void state.submit(reason === NOT_SAID ? null : reason || null, undefined, true)}
+                className="min-h-[44px] w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 font-semibold text-app-text transition hover:bg-app-hover disabled:opacity-50" data-testid="stop.askAboutFee">{fee.ask.label}</button></div>}</div>}
+              </div>;
             })}
           </div>)}
           {safety && <div role="status" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm font-semibold text-app-warning">{safety.line}<SafetyWays safety={safety} personId={otherId ?? null} /></div>}
@@ -156,8 +179,8 @@ export default function GigStopDialog(props: Props) {
         <div className="flex gap-3 justify-end">
           <button type="button" onClick={props.onClose}
             className="px-4 py-2 text-app-text-strong hover:bg-app-hover rounded-lg font-medium text-sm">{requiresReason && !state.attempt && !state.retired && !state.over ? 'Keep Gig' : 'Close'}</button>
-          {!state.retired && !state.attempt && state.preview?.eligible && !state.preview.activeRequestId && <button type="button"
-            disabled={state.busy || (requiresReason && (!reason || (reason === 'other' && !customReason.trim())))}
+          {!state.retired && !state.attempt && (state.preview?.eligible || onlyWaived) && !state.preview?.activeRequestId && <button type="button"
+            disabled={state.busy || !chosen?.eligible || (requiresReason && (!reason || (reason === 'other' && !customReason.trim())))}
             onClick={() => void state.submit(reason === NOT_SAID ? null : reason || null, reason === 'other' ? customReason : undefined)}
             className="px-5 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed">{title}</button>}
         </div>

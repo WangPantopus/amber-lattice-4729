@@ -60,6 +60,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -1068,7 +1069,10 @@ private fun SnapReviewStep(
     SuggestedPriceField(state = state, vm = vm)
     SuggestedConditionControl(state = state, vm = vm)
     // A private match is collected at its owner's verified home: there is no place to say.
-    if (state.asksItem && !state.isPrivate) ChosenPlace(state, vm)
+    if (state.asksItem && !state.isPrivate) {
+        ChosenPlace(state, vm)
+        ShowAreaRow(state, vm)
+    }
     if (state.asksItem) ItemFacts(state, vm)
     if (state.asksItem || state.isPrivate) WhoCanSeeIt(state, vm, privateHelp)
     when {
@@ -1077,7 +1081,10 @@ private fun SnapReviewStep(
             ItemHandoff(state, vm)
             SellWithPantopus(state, vm)
         }
-        else -> PickupDeliveryPanel(state = state, vm = vm)
+        else -> {
+            PickupDeliveryPanel(state = state, vm = vm)
+            ShowAreaRow(state, vm)
+        }
     }
 }
 
@@ -1700,6 +1707,9 @@ private val ListingComposeCondition.shortLabel: String
             ListingComposeCondition.ForParts -> "Parts"
         }
 
+/** A sum about the amount before, until the new one is there. */
+private const val OLDER_SUM = 0.6f
+
 @Composable
 private fun PickupDeliveryPanel(
     state: ListingComposeUiState,
@@ -1798,7 +1808,7 @@ private fun FulfillmentToggleRow(
 }
 
 @Composable
-private fun TogglePill(isOn: Boolean) {
+internal fun TogglePill(isOn: Boolean) {
     Box(
         modifier =
             Modifier
@@ -1970,7 +1980,7 @@ private fun ConditionDescriptionStep(
         when {
             descLength == 0 -> PantopusColors.appBorder
             descLength < ListingComposeFormState.DESCRIPTION_MIN_LENGTH -> PantopusColors.error
-            descLength > ListingComposeFormState.DESCRIPTION_MAX_LENGTH -> PantopusColors.error
+            descLength > state.descriptionMost -> PantopusColors.error
             else -> PantopusColors.appBorder
         }
     BasicTextField(
@@ -2004,11 +2014,12 @@ private fun ConditionDescriptionStep(
         }
         Box(modifier = Modifier.weight(1f))
         Text(
-            text = "$descLength/${ListingComposeFormState.DESCRIPTION_MAX_LENGTH}",
+            text = "$descLength/${state.descriptionMost}",
             style = PantopusTextStyle.caption,
-            color = PantopusColors.appTextSecondary,
+            color = if (descLength > state.descriptionMost) PantopusColors.error else PantopusColors.appTextSecondary,
         )
     }
+    TooLongForPrivate(state, vm)
     if (state.asksItem) ItemFacts(state, vm)
 }
 
@@ -2054,7 +2065,7 @@ private fun PriceStep(
             keyboardType = KeyboardType.Decimal,
             fieldTestTag = "listingCompose_priceAmount",
         )
-        state.leaves?.let { DealNote(it, Modifier.testTag("listingCompose.leaves")) }
+        state.leaves?.let { DealNote(it.line, Modifier.alpha(if (it.settled) 1f else OLDER_SUM).testTag("listingCompose.leaves")) }
     }
     // Chosen as a private match it stays one, also with a category that can't be: that is said here.
     if (state.asksItem || state.isPrivate) {
@@ -2098,6 +2109,7 @@ private fun LocationStep(
         }
     }
     if (state.form.locationKind == ListingComposeLocationKind.MeetPoint) MeetPointFields(state, vm)
+    ShowAreaRow(state, vm)
 }
 
 // MARK: - Step 6: Review
@@ -2145,7 +2157,7 @@ private fun buildReviewRows(state: ListingComposeUiState): List<ReviewSummaryRow
     } else {
         rows += ReviewSummaryRow("Fulfillment", state.form.fulfillment.label)
     }
-    rows += ReviewSummaryRow("Location", locationSummary(state.form))
+    rows += ReviewSummaryRow("Location", locationSummary(state))
     return rows
 }
 
@@ -2170,13 +2182,16 @@ private fun priceSummary(form: ListingComposeFormState): String {
     }
 }
 
-private fun locationSummary(form: ListingComposeFormState): String {
+private fun locationSummary(state: ListingComposeUiState): String {
+    val form = state.form
     val kind = form.locationKind ?: return "—"
-    return when (kind) {
-        ListingComposeLocationKind.SavedAddress -> kind.label
-        ListingComposeLocationKind.MeetPoint ->
-            if (form.locationLabel.isEmpty()) kind.label else "${kind.label} · ${form.locationLabel}"
-    }
+    val place =
+        when (kind) {
+            ListingComposeLocationKind.SavedAddress -> kind.label
+            ListingComposeLocationKind.MeetPoint ->
+                if (form.locationLabel.isEmpty()) kind.label else "${kind.label} · ${form.locationLabel}"
+        }
+    return if (state.canShowArea && form.showsArea) "$place · on the map" else place
 }
 
 // MARK: - Success

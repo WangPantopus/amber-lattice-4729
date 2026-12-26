@@ -98,6 +98,8 @@ const stopCommandSchema = Joi.object({
   reasonNote: Joi.when('reason', { is: 'other', then: Joi.string().min(1).max(1000).allow(null), otherwise: Joi.valid(null) }),
   reasonNoteHash: Joi.when('reason', { is: 'other', then: Joi.string().pattern(/^[a-f0-9]{64}$/).allow(null), otherwise: Joi.valid(null) }),
   rollbackMode: Joi.string().valid('payment_setup_aborted').allow(null).default(null),
+  // A person looks at the late fee before it is charged (docs/product/deal-agent/09-commitment-contract.md, section 11.2).
+  askAboutFee: Joi.boolean().default(false),
 });
 function stopError(res, error) {
   return res.status(error.statusCode || 503).json({ code: error.code || 'STOP_UNKNOWN',
@@ -120,7 +122,7 @@ function stopCommand(routeAction = null) {
     try {
       const scope = getRequestSessionScope(req);
       const progress = await gigStop.execute({ gigId: req.params.gigId || req.params.id,
-        actorId: scope.actor_id, sessionScope: scope.session_scope, ...parsed.value });
+        actorId: scope.actor_id, sessionScope: scope.session_scope, user: req.user, ...parsed.value });
       if (progress.status === 'completed') emitGigUpdate(req, req.params.gigId || req.params.id, 'status-change');
       return res.status(progress.status === 'completed' ? 200 : 202).json({ ...progress, actorId: scope.actor_id, sessionScope: scope.session_scope });
     } catch (error) { return stopError(res, error); }
@@ -1122,7 +1124,7 @@ router.get('/:gigId/stop-preview', verifyToken, async (req, res) => {
   if (!stopActions.includes(req.query.action)) return res.status(400).json({ code: 'STOP_ACTION_REQUIRED', error: 'Choose the stop action to preview.' });
   try {
     const scope = getRequestSessionScope(req);
-    const result = await gigStop.preview({ gigId: req.params.gigId, actorId: scope.actor_id, action: req.query.action });
+    const result = await gigStop.preview({ gigId: req.params.gigId, actorId: scope.actor_id, action: req.query.action, reason: req.query.reason, user: req.user });
     return res.json({ ...result, actorId: scope.actor_id, sessionScope: scope.session_scope });
   } catch (error) { return stopError(res, error); }
 });
@@ -8250,17 +8252,17 @@ router.get('/:gigId/payment', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'Your permission to view this payment changed.' });
     }
 
-    const stateInfo = payment?.payment_status
-      ? getPaymentStateInfo(payment.payment_status)
-      : null;
-
     // Don't expose the payer's instrument, provider ids, risk review or fee receipt to the worker
     const workerView = isWorker && !isPoster;
+    const forWorker = workerView ? payeePayment(payment) : null;
+    const shownStatus = (forWorker || payment)?.payment_status;
+    const stateInfo = shownStatus ? getPaymentStateInfo(shownStatus) : null;
+
     // Whoever paid, and nobody who manages the task for them, reads when their bank sent a refund back. The amounts and the status stay: the apps check them against the refunds.
     const returnedRefunds = require('../services/returnedRefunds');
     const returned = isPoster && payment?.refunded_amount > 0 ? (await returnedRefunds.shownFor([payment.id])).get(payment.id) : null;
     const note = returned ? returnedRefunds.payerReads(payment.refunded_amount, returned).note : null;
-    res.json({ payment: (workerView ? payeePayment(payment) : { ...publicPayment(payment), ...(note ? { refund_note: `${note}.` } : {}) }) || null,
+    res.json({ payment: (workerView ? forWorker : { ...publicPayment(payment), ...(note ? { refund_note: `${note}.` } : {}) }) || null,
       stateInfo: note && stateInfo ? { ...stateInfo, description: `${note}.` } : stateInfo });
   } catch (err) {
     logger.error('Get gig payment error', { error: err.message });

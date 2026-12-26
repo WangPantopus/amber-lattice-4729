@@ -734,6 +734,7 @@ private fun TransactionRow(transaction: PaymentsTransaction) {
             PaymentsTransaction.Kind.Payout -> PantopusColors.primary600
             PaymentsTransaction.Kind.Sent -> PantopusColors.error
             PaymentsTransaction.Kind.Received -> PantopusColors.success
+            PaymentsTransaction.Kind.NotCharged -> PantopusColors.appTextSecondary
         }
     val icon =
         when (transaction.kind) {
@@ -741,6 +742,7 @@ private fun TransactionRow(transaction: PaymentsTransaction) {
             PaymentsTransaction.Kind.Payout -> PantopusIcon.ArrowUp
             PaymentsTransaction.Kind.Sent -> PantopusIcon.ArrowUp
             PaymentsTransaction.Kind.Received -> PantopusIcon.ArrowDown
+            PaymentsTransaction.Kind.NotCharged -> PantopusIcon.Minus
         }
     Column(
         modifier =
@@ -801,7 +803,12 @@ private fun TransactionLine(
         }
         Text(
             text = transaction.amount,
-            color = if (transaction.isOutgoing) PantopusColors.error else PantopusColors.success,
+            color =
+                when {
+                    transaction.kind == PaymentsTransaction.Kind.NotCharged -> PantopusColors.appTextSecondary
+                    transaction.isOutgoing -> PantopusColors.error
+                    else -> PantopusColors.success
+                },
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
         )

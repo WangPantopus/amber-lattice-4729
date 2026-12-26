@@ -240,7 +240,7 @@ async function paidScreen(invoice, business = null) {
     business_name: biz?.name || 'the business',
     method_text: payment?.metadata?.method_text || 'Card',
     lines: priced.lines,
-    show_staff_text: invoicePayments.isCrewDay(invoice) ? 'Show this to the crew' : 'Show this to your staff',
+    show_staff_text: invoicePayments.isCrewDay(invoice) ? 'Show this to the crew' : 'Show this to the staff',
     receipt: isLaunchFeatureEnabled('mailbox') && !guest ? { text: 'Receipt saved in Pantopus Mail', link: receiptId ? `/app/mailbox/${receiptId}` : null } : null,
     ...(review ? { review } : {}),
     ...(back.cents || back.note ? { refunded_cents: back.cents,
