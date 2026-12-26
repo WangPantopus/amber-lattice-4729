@@ -110,7 +110,7 @@ class FindATimeSetupViewModel
             viewModelScope.launch {
                 val home =
                     when (val r = homes.myHomes()) {
-                        is NetworkResult.Success -> r.data.homes.firstOrNull()
+                        is NetworkResult.Success -> r.data.livingIn
                         is NetworkResult.Failure -> null
                     }
                 if (home == null) {

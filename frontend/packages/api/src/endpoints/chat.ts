@@ -527,6 +527,14 @@ export async function getUnifiedConversations(params?: {
 }
 
 /**
+ * Take a chat with one person out of your own list ("Hide this chat"), or put it back. It comes back by itself with a
+ * new message; the other person isn't told.
+ */
+export async function setConversationHidden(otherUserId: string, hidden: boolean): Promise<{ hidden: boolean }> {
+  return put<{ hidden: boolean }>(`/api/chat/conversations/${otherUserId}/hidden`, { hidden });
+}
+
+/**
  * Find or create a topic for a person-pair conversation
  */
 export async function findOrCreateTopic(

@@ -625,7 +625,7 @@ private fun EditProfileSections(
         TextRow(
             field = EditProfileField.PhoneNumber,
             label = "Phone (optional)",
-            placeholder = "+15555550123",
+            placeholder = "360 555 0123",
             keyboardType = KeyboardType.Phone,
             fields = fields,
             onUpdate = onUpdate,
@@ -1103,6 +1103,11 @@ private fun ReadOnlyEmailRow(
                 )
             }
         }
+        Text(
+            text = "To change it, write to support@pantopus.com from this address.",
+            style = PantopusTextStyle.caption,
+            color = PantopusColors.appTextSecondary,
+        )
     }
 }
 

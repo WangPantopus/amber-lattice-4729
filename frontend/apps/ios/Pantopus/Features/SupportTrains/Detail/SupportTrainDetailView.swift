@@ -512,8 +512,10 @@ public struct SupportTrainDetailView: View {
         }
     }
 
+    /// The person's letters, also in "Meals for Ana Vale", as the app names a train.
     private static func initials(from name: String) -> String {
-        let letters = name.split(separator: " ").prefix(2).compactMap { $0.first.map(String.init) }
+        let words = SupportTrainDetailViewModel.personNamed(in: name).split(separator: " ").prefix(2)
+        let letters = words.compactMap { $0.first.map(String.init) }
         let joined = letters.joined().uppercased()
         return joined.isEmpty ? "?" : joined
     }

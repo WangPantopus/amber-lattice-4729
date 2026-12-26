@@ -62,7 +62,7 @@ const { guestShortName } = require('../services/guestCheckout');
 const { couponFrom } = require('../services/coupons/savedCoupons');
 const { hasPermission, canReplyInInbox } = require('../utils/businessPermissions');
 
-const { knownInvoiceRecipients, subtotalOf, MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW, NOT_AN_UNPAID_DEPOSIT } = invoiceSending;
+const { knownInvoiceRecipients, subtotalOf, MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW, NOT_AN_UNPAID_DEPOSIT, NOT_AN_UNCHARGED_VISIT } = invoiceSending;
 
 const router = express.Router();
 
@@ -472,6 +472,7 @@ router.get('/:businessId/invoices', verifyToken, async (req, res) => {
       .is('plan_post_id', null)
       .or(NOT_AN_UNPAID_COUNTER_ROW)
       .or(NOT_AN_UNPAID_DEPOSIT)
+      .or(NOT_AN_UNCHARGED_VISIT)
       .order('created_at', { ascending: false })
       .range((page - 1) * pageSize, page * pageSize - 1);
     // Refunded in full, an invoice is void with when it was paid kept: 'refunded' lists those, 'voided' the ones called

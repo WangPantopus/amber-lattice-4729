@@ -187,6 +187,7 @@ fun ChatConversationScreen(
     val isSelectionMode by viewModel.isSelectionMode.collectAsStateWithLifecycle()
     val selectedMessageIds by viewModel.selectedMessageIds.collectAsStateWithLifecycle()
     val isBlocking by viewModel.isBlocking.collectAsStateWithLifecycle()
+    val isHidingChat by viewModel.isHidingChat.collectAsStateWithLifecycle()
     val isReporting by viewModel.isReporting.collectAsStateWithLifecycle()
     val reportNotice by viewModel.reportNotice.collectAsStateWithLifecycle()
     val actionFailure by viewModel.actionFailure.collectAsStateWithLifecycle()
@@ -273,6 +274,7 @@ fun ChatConversationScreen(
     var showEmojiPanel by remember { mutableStateOf(false) }
     var showBlockConfirm by remember { mutableStateOf(false) }
     var showBlockFailed by remember { mutableStateOf(false) }
+    var showHideFailed by remember { mutableStateOf(false) }
     var showReportSheet by remember { mutableStateOf(false) }
     var showReportFailed by remember { mutableStateOf(false) }
     var showBulkDeleteConfirm by remember { mutableStateOf(false) }
@@ -1056,6 +1058,13 @@ fun ChatConversationScreen(
                     // Launch cut #3 (Marketplace): listing topics are hidden.
                     topics = topics.filter { isTopicLaunchAvailable(it.topicType) },
                     isBlocking = isBlocking,
+                    isHiding = isHidingChat,
+                    onHide = {
+                        viewModel.hideChat(onFailed = { showHideFailed = true }) {
+                            showDetailsSheet = false
+                            onBack()
+                        }
+                    },
                     onDismiss = { showDetailsSheet = false },
                     onReport = { showReportSheet = true },
                     onBlock = { showBlockConfirm = true },
@@ -1107,6 +1116,17 @@ fun ChatConversationScreen(
             }
             // Failures surface as dialogs: the details / report sheets stay open
             // (keeping the typed report) and would cover the snackbar. iOS copy.
+            if (showHideFailed) {
+                AlertDialog(
+                    onDismissRequest = { showHideFailed = false },
+                    containerColor = PantopusColors.appSurface,
+                    title = { Text(text = "Couldn't hide this chat") },
+                    text = { Text(text = "Please try again.") },
+                    confirmButton = {
+                        TextButton(onClick = { showHideFailed = false }) { Text(text = "OK") }
+                    },
+                )
+            }
             if (showBlockFailed) {
                 AlertDialog(
                     onDismissRequest = { showBlockFailed = false },

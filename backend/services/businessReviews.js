@@ -189,8 +189,8 @@ async function notifyReceived({ review, gigId = null, reviewerId }) {
     await require('./notificationService').createNotification({
       userId: review.reviewee_id,
       type: 'review_received',
-      title: 'New Review',
-      body: `${reviewerName} left you a ${review.rating}-star review`,
+      title: `${reviewerName} left you a review`,
+      body: `${review.rating} ${review.rating === 1 ? 'star' : 'stars'}. See what they said.`,
       link: `/gigs/${gigId}`,
       metadata: { gig_id: gigId, review_id: review.id },
     });

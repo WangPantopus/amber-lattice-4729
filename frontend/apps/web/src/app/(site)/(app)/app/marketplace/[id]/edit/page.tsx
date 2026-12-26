@@ -23,10 +23,10 @@ import { dealItems } from '@pantopus/api';
 type LocationMode = 'meetup' | 'neighborhood' | 'none' | 'exact';
 
 const LOCATION_OPTIONS: { key: LocationMode; label: string; description: string; icon: typeof MapPin; precision: string }[] = [
-  { key: 'meetup', label: 'Meetup area', description: 'Show an approximate pickup area', icon: MapPin, precision: 'approx_area' },
+  { key: 'meetup', label: 'Meetup area', description: 'Buyers see a pin near it, not at it. Never your address.', icon: MapPin, precision: 'approx_area' },
   { key: 'neighborhood', label: 'Area only', description: 'Show your area name, no pin', icon: Navigation, precision: 'neighborhood_only' },
   { key: 'none', label: 'Remote / Ship only', description: 'No location shown', icon: Globe, precision: 'none' },
-  { key: 'exact', label: 'Exact address', description: 'Your exact location will be visible', icon: AlertTriangle, precision: 'exact_place' },
+  { key: 'exact', label: 'Exact address', description: 'Buyers see a pin near it. You share the address yourself, after you say yes.', icon: AlertTriangle, precision: 'exact_place' },
 ];
 
 function precisionToLocationMode(precision: string | undefined): LocationMode {

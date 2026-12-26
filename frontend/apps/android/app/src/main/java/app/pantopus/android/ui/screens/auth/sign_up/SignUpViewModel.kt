@@ -49,7 +49,6 @@ enum class SignUpField {
     MiddleName,
     LastName,
     DateOfBirth,
-    PhoneNumber,
     Address,
     City,
     State,
@@ -94,7 +93,6 @@ class SignUpViewModel
             val middleName: String = "",
             val lastName: String = "",
             val dateOfBirth: LocalDate? = null,
-            val phoneNumber: String = "",
             val address: String = "",
             val city: String = "",
             val state: String = "",
@@ -138,7 +136,6 @@ class SignUpViewModel
                     firstName,
                     middleName,
                     lastName,
-                    phoneNumber,
                     inviteCode.takeIf { it != suggestedInviteCode }.orEmpty(),
                 )
                     .any { it.isNotEmpty() } || dateOfBirth != null || agreedToTerms
@@ -161,7 +158,6 @@ class SignUpViewModel
                     // so the form has no username field; anything set is still checked.
                     SignUpField.Username -> AuthValidation.usernameOptional(username)
                     SignUpField.DateOfBirth -> AuthValidation.dateOfBirthOptional(dateOfBirth)
-                    SignUpField.PhoneNumber -> AuthValidation.phoneOptional(phoneNumber)
                     SignUpField.Address -> {
                         val trimmed = address.trim()
                         if (trimmed.isEmpty() || trimmed.length >= 5) null else "Address must be at least 5 characters."
@@ -306,8 +302,6 @@ class SignUpViewModel
                     fieldErrors = it.fieldErrors - SignUpField.DateOfBirth,
                 )
             }
-
-        fun onPhoneChange(value: String) = update { it.copy(phoneNumber = value, fieldErrors = it.fieldErrors - SignUpField.PhoneNumber) }
 
         fun onAddressChange(value: String) = update { it.copy(address = value, fieldErrors = it.fieldErrors - SignUpField.Address) }
 
@@ -493,7 +487,8 @@ class SignUpViewModel
                     authRepository.signUp(
                         email = snapshot.email.trim().lowercase(),
                         password = snapshot.password,
-                        phoneNumber = snapshot.phoneNumber.ifBlank { null },
+                        // Not asked for here; Edit Profile takes one.
+                        phoneNumber = null,
                         username = snapshot.username.trim().lowercase().ifBlank { null },
                         firstName = snapshot.firstName.trim().ifBlank { null },
                         middleName = snapshot.middleName.ifBlank { null }?.trim(),

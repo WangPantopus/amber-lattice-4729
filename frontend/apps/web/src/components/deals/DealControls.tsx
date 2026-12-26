@@ -150,9 +150,9 @@ export default function DealControls({ controls, dealId, revision, about, role, 
     if (control.kind === 'deal_edit') { await edit(); return; }
     // Something that repeats is changed, and started again, only on the form that reads all of it back.
     if (control.kind.startsWith('repeat_')) { router.push(`${dealPath(dealId)}/edit`); return; }
-    if (control.confirm && !(await askFirst({ title: control.confirm.title, description: control.confirm.body, confirmLabel: control.confirm.yes, cancelLabel: control.confirm.no, variant: 'destructive' }))) return;
-    setWorking(control.kind);
     const pausing = control.kind === 'deal_pause';
+    if (control.confirm && !(await askFirst({ title: control.confirm.title, description: control.confirm.body, confirmLabel: control.confirm.yes, cancelLabel: control.confirm.no, ...(pausing ? {} : { variant: 'destructive' as const }) }))) return;
+    setWorking(control.kind);
     const said = pausing ? 'Paused.' : 'Stopped.';
     try {
       await (pausing ? ai.changeRule(dealId, { enabled: false }) : deals.endDeal(dealId));

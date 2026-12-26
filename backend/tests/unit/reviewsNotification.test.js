@@ -65,8 +65,8 @@ describe('POST /api/reviews notifications', () => {
     expect(notificationService.createNotification).toHaveBeenCalledWith({
       userId: OWNER_ID,
       type: 'review_received',
-      title: 'New Review',
-      body: 'Worker B. left you a 5-star review',
+      title: 'Worker B. left you a review',
+      body: '5 stars. See what they said.',
       link: `/gigs/${GIG_ID}`,
       metadata: {
         gig_id: GIG_ID,

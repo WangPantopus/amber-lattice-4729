@@ -196,6 +196,8 @@ public enum YouRoute: Hashable {
     /// Universal search on its Beacons tab: "Discover beacons" from Beacon
     /// Updates and Following, as in the Hub stack.
     case beaconSearch
+    /// The search of people, businesses and homes ("Find people" in Connections).
+    case peopleSearch
     /// BLOCK 2E — "Saved places": the places the user has bookmarked from
     /// Explore. Reached from the Me profile "Saved places" Activity row.
     case savedPlaces
@@ -1805,7 +1807,9 @@ public struct YouTabRoot: View {
                             )))
                         }
                     },
-                    onFindPeople: { showFindPeople = true },
+                    // The search of people, as on Android and the website; the contacts are for inviting somebody.
+                    onFindPeople: { Task { @MainActor in path.append(.peopleSearch) } },
+                    onInvite: { showFindPeople = true },
                     onOpenProfile: { userId in
                         Task { @MainActor in path.append(.publicProfile(userId: userId)) }
                     },
@@ -2046,9 +2050,9 @@ public struct YouTabRoot: View {
                     }
                 )
             )
-        case .beaconSearch:
+        case .beaconSearch, .peopleSearch:
             UniversalSearchView(
-                viewModel: UniversalSearchViewModel(initialTab: .beacons),
+                viewModel: UniversalSearchViewModel(initialTab: route == .beaconSearch ? .beacons : .all),
                 onOpen: { destination in
                     Task { @MainActor in path.append(Self.route(forUniversalSearch: destination)) }
                 },
@@ -3299,7 +3303,7 @@ extension YouRoute {
         switch self {
         case .mailboxRoot, .mailboxMap, .mailDay, .mailItemDetail, .mailboxSearch, .vacationHold, .mailTask, .mailTaskList,
              .mailTranslation, .unboxing, .packageGig, .communityMail, .ceremonialMail, .ceremonialMailOpen, .mailRoutingQueue,
-             .mailSentCard, .mailParty, .christmasCards, .stamps, .homeRecords, .earn:
+             .mailSentCard, .mailParty, .stamps, .homeRecords, .earn:
             true
         default:
             false

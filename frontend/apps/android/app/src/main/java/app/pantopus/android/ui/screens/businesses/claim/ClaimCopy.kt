@@ -146,7 +146,7 @@ internal object ClaimCopy {
                 "To prove it's yours, we'll email a code to an address at ${picked.websiteDomain ?: "your website's domain"}."
             ClaimProof.DnsTxt -> "To prove it's yours, you'll add a short line to ${picked.websiteDomain ?: "your website"}."
             ClaimProof.MailCode -> "To prove it's yours, we'll mail a code to the business's address. It takes about a week."
-            ClaimProof.Document, null -> "To prove it's yours, upload your licence or registration. A person at Pantopus checks it."
+            ClaimProof.Document, null -> "To prove it's yours, upload your license or registration. A person at Pantopus checks it."
         }
     }
 
@@ -234,7 +234,7 @@ internal object ClaimCopy {
             ClaimProof.DnsTxt ->
                 "Add a short line to ${domain ?: "your website"}'s DNS or home page. For sites without email at the domain."
             ClaimProof.MailCode -> "A postcard with a code goes to your business address. About a week."
-            ClaimProof.Document -> "Upload your licence or registration. A person at Pantopus checks it."
+            ClaimProof.Document -> "Upload your license or registration. A person at Pantopus checks it."
         }
     }
 

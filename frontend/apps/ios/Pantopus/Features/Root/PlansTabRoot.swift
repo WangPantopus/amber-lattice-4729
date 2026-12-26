@@ -189,8 +189,8 @@ public struct PlansTabRoot: View {
         .onChange(of: rootTabs.selected) { _, selected in
             // Another tab (a link's, Messages): the plan a new account opened on stays here as any plan would.
             if selected != .plans { PlanFirstOpen.shared.forget() }
-            consumePlansHandOff()
         }
+        .onChange(of: rootTabs.restingTab) { _, _ in consumePlansHandOff() }
         .task { consumePlansHandOff() }
         .onAppear { consumePlansHandOff() }
     }
@@ -398,7 +398,7 @@ public struct PlansTabRoot: View {
 
     /// A plan link, a push or a Today card asked for a Plans screen.
     private func consumePlansHandOff() {
-        guard rootTabs.selected == .plans, plansFlags.plans else { return }
+        guard rootTabs.restingTab == .plans, plansFlags.plans else { return }
         // Not under the composer: it waits until the composer is gone. Nor before the first screen is showing.
         if let route = AppScenes.shared.waiting(plans.pending, in: rootTabs.sceneID), hostRequest == nil, rootHasShown {
             plans.pending = nil

@@ -6580,6 +6580,9 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       });
     }
 
+    // Street visits they reserved: the crew hears, and their address and gate code go before the account does.
+    await require('../services/crewDay/bookings').forgetHousehold(userId);
+
     // ── 1c. Homes the person created or lives in ────────────────
     // retireHomeForDeletedAccount (Stream 3) decides for each one:
     //   - 'deleted': it goes through the product's "delete my home" (a home still in

@@ -363,6 +363,8 @@ async function history(businessId, userId) {
       .eq('business_user_id', businessId).eq('recipient_user_id', userId).in('status', ['sent', 'viewed', 'overdue']).is('plan_post_id', null)
       // A counter payment the customer started and left is nothing the business asked for: never an open item.
       .or('way_in.is.null,way_in.neq.counter_qr')
+      // Nor is a Crew Day's card hold.
+      .is('crew_day_booking_id', null)
       // Nor is a quote's deposit, until it is paid.
       .or('quote_part.is.null,quote_part.neq.deposit').limit(100),
     supabaseAdmin.from('Booking').select('id, start_at, status, payment_id, created_at').eq('owner_type', 'business')

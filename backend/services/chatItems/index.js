@@ -25,6 +25,7 @@ const { kindOf, allKinds } = require('./kinds');
 const { firstLink, refFromLink, withIds, isRef } = require('./links');
 const { askOf, checkedFields, menuFor, homesOf, refuse } = require('./asks');
 const { directRoom, say } = require('./send');
+const { isFeatureEnabled } = require('../featureFlagService');
 
 const siteUrl = () => (process.env.APP_URL || 'https://www.pantopus.com').replace(/\/$/, '');
 const same = (a, b) => Boolean(a) && Boolean(b) && String(a).toLowerCase() === String(b).toLowerCase();
@@ -78,6 +79,23 @@ async function cardsForRefs(refs, viewer) {
 /** How a request stands: one that had a time to be answered by is closed from that moment, also before the job writes it. */
 const stateOf = (ask) => (ask.state === 'open' && ask.answer_by && !(Date.parse(ask.answer_by) > Date.now()) ? 'closed' : ask.state);
 
+/** Whether this person can open the plan made of a time: whoever made it, and the other once they are invited. */
+async function opensPlan(planId, userId) {
+  const plan = { kind: 'plan', id: String(planId) };
+  return Boolean((await cardsForRefs([plan], viewerFor(userId))).get(keyOf(plan))?.available);
+}
+
+/**
+ * What a time two people agreed on leads to (founder 2026-12-26): "Make it a plan" while it is still ahead and nobody made
+ * one, and the plan itself once one of them did. For whoever has Plans.
+ */
+async function onwards(message, ask, identityUserId) {
+  if (ask.type !== 'time') return null;
+  if (!await isFeatureEnabled('plans', { id: identityUserId }).catch(() => false)) return null;
+  if (ask.plan_id) return await opensPlan(ask.plan_id, identityUserId) ? { href: `/app/plans/${ask.plan_id}`, action_label: 'Open the plan' } : null;
+  return Date.parse(ask.starts_at) > Date.now() ? { href: `/app/plans/new?agreed=${message.id}`, action_label: 'Make it a plan' } : null;
+}
+
 /** A request's card: the question, how it stands for this reader, and the answers they may give. */
 async function askCard(message, ask, identityUserId, people) {
   const kind = askOf(ask.type);
@@ -102,6 +120,7 @@ async function askCard(message, ask, identityUserId, people) {
     kind: 'ask', id: message.id, available: true, label, icon: kind.icon,
     title: kind.title(ask).replace(/^./, (first) => first.toUpperCase()), detail: (open && kind.detail?.(ask)) || null, note, tone: state === 'accepted' ? 'good' : open && turn ? 'warn' : 'neutral',
     image_url: null, starts_at: ask.starts_at || null, href: null, action_label: null,
+    ...(state === 'accepted' ? await onwards(message, ask, identityUserId) : null),
     actions: open && turn ? kind.actions(ask) : open && mine ? [{ id: 'cancel', label: 'Take it back', style: 'plain' }]
       : state === 'accepted' && byThem && kind.later ? await kind.later({ ask, messageId: String(message.id), other }) : [],
   };
@@ -366,6 +385,33 @@ async function save(message, before, changes) {
   if (!data?.length) throw refuse(409, 'ALREADY_ANSWERED', 'This was already answered.');
 }
 
+// ─── A time they agreed on, made into a plan ─────────────────────────────────
+
+/** The time two people agreed on, for the plan form: { id, title, starts_at, time_zone, with: { id, name }, plan_id, can_open }. */
+async function agreedTime({ message, identityUserId }) {
+  const ask = askIn(message);
+  if (ask?.type !== 'time' || ask.state !== 'accepted' || ![message.user_id, ask.asked].some((id) => same(id, identityUserId))) {
+    throw refuse(404, 'NOT_FOUND', "This time isn't agreed on any more.");
+  }
+  const otherId = String(same(message.user_id, identityUserId) ? ask.asked : message.user_id);
+  const other = (await loadChatPeople([otherId])).get(otherId);
+  // The title as the card in the chat says it. `can_open`: the plan one of them made, for this person.
+  return { id: String(message.id), title: String(ask.what || '').replace(/^./, (first) => first.toUpperCase()), starts_at: ask.starts_at, time_zone: ask.time_zone || null,
+    with: { id: otherId, name: other?.displayName || 'Someone' }, plan_id: ask.plan_id || null,
+    can_open: ask.plan_id ? await opensPlan(ask.plan_id, identityUserId) : false };
+}
+
+/** One of the two made the plan (`planId`, which they host): the card leads to it for both. The first one made stays. */
+async function madeIntoPlan({ message, identityUserId, planId }) {
+  const agreed = await agreedTime({ message, identityUserId });
+  if (agreed.plan_id) return agreed;
+  const { data: plan, error } = await supabaseAdmin.from('Plan').select('post_id').eq('post_id', planId).eq('host_user_id', identityUserId).maybeSingle();
+  if (error) throw error;
+  if (!plan) throw refuse(404, 'NOT_FOUND', "This plan isn't available.");
+  await save(message, message.metadata.ask, { plan_id: String(plan.post_id) });
+  return { ...agreed, plan_id: String(plan.post_id), can_open: true };
+}
+
 // ─── The + menu ─────────────────────────────────────────────────────────────
 
 const firstName = async (id) => (await loadChatPeople([id])).get(String(id))?.displayName?.split(/\s+/)[0] || 'They';
@@ -434,4 +480,4 @@ async function check({ ref, actorUserId, memberIds }) {
   return { card, cannot_see: await whoCantSee(wanted, memberIds.filter((id) => !same(id, actorUserId))) };
 }
 
-module.exports = { withoutLink, hasCard, cardsForMessages, admit, ask, act, askNow, waitingFor, settle, stateOf, menu, mine, check, homesOf, isUuid: (value) => UUID.test(String(value || '')) };
+module.exports = { withoutLink, hasCard, cardsForMessages, admit, ask, act, agreedTime, madeIntoPlan, askNow, waitingFor, settle, stateOf, menu, mine, check, homesOf, isUuid: (value) => UUID.test(String(value || '')) };

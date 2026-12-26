@@ -789,7 +789,7 @@ private struct BusinessProfileSections: View {
                 EmptyBlock(
                     icon: .image,
                     title: "No photos yet",
-                    message: "Work photos will appear here after the first few jobs."
+                    message: "Photos will show here once it adds some."
                 )
             } else {
                 GalleryStrip(tiles: content.gallery.map(galleryTile))
@@ -870,10 +870,9 @@ private struct BusinessProfileSections: View {
                 EmptyBlock(
                     icon: .messageSquarePlus,
                     title: "No reviews yet",
-                    message: "Be the first to hire \(content.header.displayName). Your review helps "
-                        + "the next person decide.",
+                    message: "Be its first customer. Your review helps the next person decide.",
                     cta: EmptyBlock.CTA(
-                        label: "Hire to review",
+                        label: "Contact them",
                         icon: .pencil,
                         identifier: "businessProfile.reviews.cta",
                         action: onContact
@@ -991,7 +990,7 @@ private extension BusinessProfileSections {
 
         // P1 (fast business onboarding): the official record's lines, only when the server sends any.
         if !content.trustLines.isEmpty {
-            BizSectionHeader(title: "Licence, bond and insurance")
+            BizSectionHeader(title: "License, bond and insurance")
             BusinessTrustCard(
                 lines: content.trustLines,
                 source: content.trustSource,
@@ -1083,8 +1082,8 @@ private struct JustOpenedNote: View {
                     .font(.system(size: 12.5, weight: .bold))
                     .tracking(-0.1)
                     .foregroundStyle(Theme.Color.businessInk)
-                Text((isVerified ? "Address and business identity are verified." : "Verification pending.")
-                    + " Reviews and photos build up after the first few jobs — early customers set the tone.")
+                Text((isVerified ? "This business is verified." : "This business is not verified.")
+                    + " Reviews and photos come with its first customers.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.Color.appTextStrong)
                     .lineSpacing(2)

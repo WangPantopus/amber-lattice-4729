@@ -2,7 +2,7 @@
 //  CeremonialMailViewModelTests.swift
 //  PantopusTests
 //
-//  Covers step validation, recipient search, address loading, body
+//  Covers step validation, recipient search, body
 //  validation, and the final POST. Voice-postscript upload is
 //  exercised separately to verify it lands on the SendMail payload.
 //
@@ -46,12 +46,6 @@ final class CeremonialMailViewModelTests: XCTestCase {
     ]}
     """
 
-    private static let homeContextJSON = """
-    {"homeId":"home_demo","addressDisplay":"412 Elm St, Portland",
-     "memberCount":2,"privateDeliveryAvailable":true,
-     "members":[{"userId":"u_maya","name":"Maya K.","role":"co_owner"}]}
-    """
-
     private static let sendSuccessJSON = """
     {"message":"Letter sent","mail":{"id":"mail_demo","subject":"A note from a friend","created_at":"2026-05-15T12:00:00Z"}}
     """
@@ -77,32 +71,14 @@ final class CeremonialMailViewModelTests: XCTestCase {
         XCTAssertEqual(vm.selectedRecipient?.userId, "u_maya")
     }
 
-    func testContinueFromDecideAdvancesToVerify() async {
-        SequencedURLProtocol.sequence = [
-            .status(200, body: Self.recipientsJSON),
-            .status(200, body: Self.homeContextJSON)
-        ]
-        let vm = CeremonialMailViewModel(api: makeAPI())
-        vm.updateRecipientQuery("maya")
-        await waitFor("recipient search results") { !vm.recipientResults.isEmpty }
-        vm.selectRecipient(vm.recipientResults[0])
-        vm.primaryTapped()
-        XCTAssertEqual(vm.step, .verify)
-        await waitFor("home context") { vm.homeContext?.homeId == "home_demo" }
-        XCTAssertEqual(vm.homeContext?.homeId, "home_demo")
-    }
-
-    func testVerifyContinueRequiresAddressConfirmation() {
-        let vm = vmAtVerifyStep()
-        XCTAssertFalse(vm.chrome.primaryCTAEnabled)
-        vm.toggleAddressConfirmed(true)
-        XCTAssertTrue(vm.chrome.primaryCTAEnabled)
-        vm.primaryTapped()
+    func testContinueFromDecideAdvancesToTheLetter() {
+        let vm = vmAtComposeStep()
         XCTAssertEqual(vm.step, .compose)
+        XCTAssertEqual(vm.chrome.progressLabel, .stepOf(current: 2, total: 3))
     }
 
-    func testComposeContinueRequiresNonEmptyBody() async {
-        let vm = await vmAtComposeStep()
+    func testComposeContinueRequiresNonEmptyBody() {
+        let vm = vmAtComposeStep()
         XCTAssertFalse(vm.chrome.primaryCTAEnabled)
         vm.updateBody("Hello!")
         XCTAssertTrue(vm.chrome.primaryCTAEnabled)
@@ -115,16 +91,12 @@ final class CeremonialMailViewModelTests: XCTestCase {
     func testSubmitFiresSendAndTransitionsToSuccess() async {
         SequencedURLProtocol.sequence = [
             .status(200, body: Self.recipientsJSON),
-            .status(200, body: Self.homeContextJSON),
             .status(200, body: Self.sendSuccessJSON)
         ]
         let vm = CeremonialMailViewModel(api: makeAPI())
         vm.updateRecipientQuery("maya")
         await waitFor("recipient search results") { !vm.recipientResults.isEmpty }
         vm.selectRecipient(vm.recipientResults[0])
-        vm.primaryTapped() // → verify (fires home context fetch)
-        await waitFor("home context") { vm.homeContext?.homeId == "home_demo" }
-        vm.toggleAddressConfirmed(true)
         vm.primaryTapped() // → compose
         vm.updateBody("Dear Maya, thinking of you.")
         vm.selectStationery(.midnightBlue)
@@ -142,16 +114,12 @@ final class CeremonialMailViewModelTests: XCTestCase {
     func testSubmitFailureSurfacesError() async {
         SequencedURLProtocol.sequence = [
             .status(200, body: Self.recipientsJSON),
-            .status(200, body: Self.homeContextJSON),
             .status(500, body: "{}")
         ]
         let vm = CeremonialMailViewModel(api: makeAPI())
         vm.updateRecipientQuery("maya")
         await waitFor("recipient search results") { !vm.recipientResults.isEmpty }
         vm.selectRecipient(vm.recipientResults[0])
-        vm.primaryTapped()
-        await waitFor("home context") { vm.homeContext?.homeId == "home_demo" }
-        vm.toggleAddressConfirmed(true)
         vm.primaryTapped()
         vm.updateBody("Hello")
         vm.primaryTapped()
@@ -174,10 +142,10 @@ final class CeremonialMailViewModelTests: XCTestCase {
         XCTAssertNil(vm.selectedRecipient)
     }
 
-    func testBackFromComposeReturnsToVerifyStep() async {
-        let vm = await vmAtComposeStep()
+    func testBackFromComposeReturnsToTheFirstStep() {
+        let vm = vmAtComposeStep()
         vm.leadingTapped()
-        XCTAssertEqual(vm.step, .verify)
+        XCTAssertEqual(vm.step, .decide)
     }
 
     func testLeadingFromDecideFiresDismissEvent() {
@@ -186,18 +154,17 @@ final class CeremonialMailViewModelTests: XCTestCase {
         XCTAssertEqual(vm.pendingEvent, .dismiss)
     }
 
-    func testIntentSelectionPersistsAcrossSteps() async {
-        let vm = await vmAtComposeStep()
+    func testIntentSelectionPersistsAcrossSteps() {
+        let vm = vmAtComposeStep()
         XCTAssertEqual(vm.intent, .sayHello)
         // Move back to step 1 and pick a different intent.
-        vm.leadingTapped() // → verify
         vm.leadingTapped() // → decide
         vm.selectIntent(.condolences)
         XCTAssertEqual(vm.intent, .condolences)
     }
 
-    func testStationeryAndInkSelectionFlowsThrough() async {
-        let vm = await vmAtComposeStep()
+    func testStationeryAndInkSelectionFlowsThrough() {
+        let vm = vmAtComposeStep()
         vm.selectStationery(.botanical)
         vm.selectInk(.forest)
         vm.selectSeal(.waxBlack)
@@ -211,8 +178,8 @@ final class CeremonialMailViewModelTests: XCTestCase {
         XCTAssertEqual(vm.sendTiming, .now)
     }
 
-    func testChromeProgressFractionAdvancesPerStep() async {
-        let vm = await vmAtComposeStep()
+    func testChromeProgressFractionAdvancesPerStep() {
+        let vm = vmAtComposeStep()
         let fraction = vm.chrome.progressFraction ?? 0
         XCTAssertGreaterThan(fraction, 0.5)
     }
@@ -220,16 +187,12 @@ final class CeremonialMailViewModelTests: XCTestCase {
     func testSuccessStepHidesProgressBar() async {
         SequencedURLProtocol.sequence = [
             .status(200, body: Self.recipientsJSON),
-            .status(200, body: Self.homeContextJSON),
             .status(200, body: Self.sendSuccessJSON)
         ]
         let vm = CeremonialMailViewModel(api: makeAPI())
         vm.updateRecipientQuery("maya")
         await waitFor("recipient search results") { !vm.recipientResults.isEmpty }
         vm.selectRecipient(vm.recipientResults[0])
-        vm.primaryTapped()
-        await waitFor("home context") { vm.homeContext?.homeId == "home_demo" }
-        vm.toggleAddressConfirmed(true)
         vm.primaryTapped()
         vm.updateBody("Hello")
         vm.primaryTapped()
@@ -241,8 +204,7 @@ final class CeremonialMailViewModelTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func vmAtVerifyStep() -> CeremonialMailViewModel {
-        SequencedURLProtocol.sequence = [.status(200, body: Self.recipientsJSON)]
+    private func vmAtComposeStep() -> CeremonialMailViewModel {
         let vm = CeremonialMailViewModel(api: makeAPI())
         // Simulate a recipient already selected without waiting for
         // the search debounce.
@@ -257,15 +219,6 @@ final class CeremonialMailViewModelTests: XCTestCase {
             isOnPantopus: true
         )
         vm.selectRecipient(recipient)
-        vm.primaryTapped() // → verify
-        return vm
-    }
-
-    private func vmAtComposeStep() async -> CeremonialMailViewModel {
-        SequencedURLProtocol.sequence = [.status(200, body: Self.homeContextJSON)]
-        let vm = vmAtVerifyStep()
-        try? await Task.sleep(nanoseconds: 100_000_000)
-        vm.toggleAddressConfirmed(true)
         vm.primaryTapped() // → compose
         return vm
     }

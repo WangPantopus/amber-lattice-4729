@@ -15,6 +15,7 @@ import Badge from '../Badge';
 import ClockNote from '../ClockNote';
 import { Caption, FIELDS, InfoCard, Lines, Note, OpenRow, SheetButtons, dollarsOf } from '../parts';
 import { momentText } from '../times';
+import PurchaseReceipt from '../hold/PurchaseReceipt';
 import { useHeld } from '../useHeld';
 import { NOT_CONFIRMED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from '../words';
 import { HandoverCard } from './HandoverPage';
@@ -25,12 +26,14 @@ const RED = 'border-red-300 text-red-600';
 class NotNow extends Error {}
 /** Paid, or on its way: there is nothing to pay any more. */
 const PAID: Record<string, string> = { authorized: 'Your card is held. It’s charged only when you confirm that you have it.', paid: 'Paid.', processing: 'Your payment is going through.', refund_pending: 'Your payment is being given back.', refunded: 'Your payment was given back.' };
+/** With an hour agreed: when Pantopus holds the card by itself, or why it doesn’t. Without one the server's sentence is a caution about the hour, read before the hold. */
+const cardWords = (offer: dealItems.SeenOffer) => (offer.view?.terms?.window ? offer.reservation?.before_hold ?? null : null);
 export const wholeCents = (amount: number | null | undefined) => Math.round(Number(amount ?? 0) * 100);
 
 /** Over the listing: it changed under their offer, and only they can say what now; or the seller said yes. */
 export function LookAgainCard({ offer, onPress }: { offer: dealItems.SeenOffer; onPress: () => void }) {
   // Accepted: the listing itself is off the shelf now, and this is where the buyer goes on.
-  if (!offer.view?.outdated && offer.status === 'accepted') return <div className="mb-6"><InfoCard title={offer.view?.total_cents ? `You agreed on ${dollarsOf(offer.view.total_cents)}` : 'The seller said yes'} line={offer.reservation?.pay?.line ?? 'See the day, the hour and what comes next.'} onPress={onPress} badge={offer.badge} testId="myOffer.agreed" /></div>;
+  if (!offer.view?.outdated && offer.status === 'accepted') return <div className="mb-6"><InfoCard title={offer.view?.total_cents ? `You agreed on ${dollarsOf(offer.view.total_cents)}` : 'The seller said yes'} line={cardWords(offer) ?? offer.reservation?.pay?.line ?? 'See the day, the hour and what comes next.'} onPress={onPress} badge={offer.badge} testId="myOffer.agreed" /></div>;
   if (!offer.view?.outdated) return null;
   return <div className="mb-6"><InfoCard tone="warn" title="Look at your offer again" line={`${offer.status === 'accepted' ? `The seller said yes${offer.view.total_cents ? ` to ${dollarsOf(offer.view.total_cents)}` : ''}. ` : ''}${offer.view.outdated.line} ${offer.view.outdated.changes.map((one) => one.line).join('. ')}.`} onPress={onPress} testId="myOffer.lookAgain" /></div>;
 }
@@ -51,9 +54,9 @@ export function EndedOffer({ offer, forSale, sellerId }: { offer: dealItems.Seen
     <div className="mb-6">
       {bought ? (
         <InfoCard tone="good" title="It’s yours" line={total ? `You agreed on ${total}. This sale is done.` : 'This one is done.'} testId="myOffer.bought">
-          {sellerId ? <Link href={`/app/chat/conversation/${encodeURIComponent(sellerId)}`} className={TEXT_BUTTON}>Message the seller</Link> : null}
+          <span className="flex flex-wrap gap-x-3">{sellerId ? <Link href={`/app/chat/conversation/${encodeURIComponent(sellerId)}`} className={TEXT_BUTTON}>Message the seller</Link> : null}<PurchaseReceipt offer={offer} /></span>
         </InfoCard>
-      ) : <InfoCard tone="plain" title={endedWords(offer, forSale)} line={forSale ? 'You can make a new one.' : undefined} testId="myOffer.ended" />}
+      ) : <InfoCard tone="plain" title={endedWords(offer, forSale)} line={forSale ? 'You can make a new one.' : undefined} testId="myOffer.ended">{offer.receipt ? <PurchaseReceipt offer={offer} /> : null}</InfoCard>}
     </div>
   );
 }
@@ -121,6 +124,7 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
   const holdEnded = handover?.state === 'hold_ended' ? handover : null;
   /** The one step that is missing (drawing 83A). */
   const pay = handover && !holdEnded ? null : kept?.pay ?? null;
+  const byItself = kept ? cardWords(offer) : null;
   const [holding, setHolding] = useState(false);
   const letGo = async () => {
     if (!(await askFirst({ title: 'Release this reservation?', description: 'It’s on sale again, and the seller is told. Nothing was charged.', confirmLabel: kept?.cancel?.label ?? 'Release reservation', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
@@ -150,8 +154,9 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
           {pay ? (
             <div className="space-y-2.5" data-testid="myOffer.payStep">
               {holdEnded ? <InfoCard tone="warn" title={holdEnded.title} line={holdEnded.line} testId="myOffer.holdEnded" /> : null}
+              {byItself ? <InfoCard tone="plain" title={byItself} testId="myOffer.byItself" /> : null}
               <p className="px-1 text-[16px] leading-6 text-app-text">{offer.badge ? null : <><strong className="font-bold">{pay.title}</strong><br /></>}{pay.line}</p>
-              {kept?.before_hold ? <Note testId="myOffer.beforeHold">{kept.before_hold}</Note> : null}
+              {kept?.before_hold && !byItself ? <Note testId="myOffer.beforeHold">{kept.before_hold}</Note> : null}
               {offer.checkout?.can_continue === false ? <InfoCard tone="plain" title={PAID[offer.checkout.state] ?? 'We can’t open the card form right now. Try again in a moment.'} status testId="myOffer.pay" />
                 : <button type="button" onClick={() => setHolding(true)} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.hold">{pay.button}</button>}
               <p className="px-1 text-center text-[14px] leading-5 text-app-text-secondary">{pay.note}</p>
@@ -198,7 +203,7 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
         </div>
       ),
     }} />
-    {pay ? <HoldCard listingId={listingId} offerId={offer.id} title={title} rows={view?.rows ?? []} pay={pay} warning={kept?.before_hold} open={open && holding} onClose={() => setHolding(false)} onHeld={() => { toast.success(`${price ?? 'It'} is held on your card. Nothing was charged.`); void onChanged(); }}
+    {pay ? <HoldCard listingId={listingId} offerId={offer.id} title={title} rows={view?.rows ?? []} pay={pay} warning={byItself ? null : kept?.before_hold} open={open && holding} onClose={() => setHolding(false)} onHeld={() => { toast.success(`${price ?? 'It'} is held on your card. Nothing was charged.`); void onChanged(); }}
       onOver={(words) => { toast.info(words); setHolding(false); onClose(); void onChanged(); }} /> : null}
     </>
   );
