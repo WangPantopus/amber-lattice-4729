@@ -129,6 +129,8 @@ private fun Step(
     val blocked = sheet.blocked
     when {
         blocked != null -> {
+            // What stands can be read, also when nothing new can be allowed: a seller has said yes, for one.
+            Given(sheet.given)
             DealCard(blocked.line, null, Modifier.testTag("hold.blocked"), tone = DealTone.Warn, live = true)
             DealButtons(
                 DealAction("Change search", { routes.onEdit(viewModel.dealId) }, tag = "hold.edit").takeIf { blocked.code in SAY_IT_FIRST },
