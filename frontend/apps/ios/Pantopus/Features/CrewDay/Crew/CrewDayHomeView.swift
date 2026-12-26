@@ -59,7 +59,10 @@ struct CrewDayHomeView: View {
             }
             .crewDaySection(.leading, 2)
         }
-        if let price = home.priceCents { self.price(home, price, net: page.netCents).crewDaySection(.leading, 3) }
+        if let price = home.priceCents {
+            // A home that left or was released earns nothing.
+            self.price(home, price, net: home.state.group == "ended" ? nil : page.netCents).crewDaySection(.leading, 3)
+        }
         if let problem = home.problem {
             CrewDayPanel(title: "What they reported") {
                 Text(problem.kindLabel).scaledFont(14.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
