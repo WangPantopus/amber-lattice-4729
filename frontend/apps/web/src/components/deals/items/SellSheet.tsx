@@ -54,6 +54,8 @@ export default function SellSheet({ listingId, hidden = false, open, ruleId = nu
   const terms = first && draft ? sellTerms(draft, first.zone) : null;
   const readable = !!draft && !Object.keys(sellWrong(draft)).length;
   const back = useReadBack(open && terms && readable ? JSON.stringify([terms, first?.rule]) : null, () => preview(terms as dealItems.SellerTerms, first?.rule));
+  /** Changed on another device: what is saved now, and the page behind says so too. */
+  const showSaved = () => { void client.invalidateQueries({ queryKey: DEAL_KEY }); void client.invalidateQueries({ queryKey: INBOX_KEY }); setRound((n) => n + 1); };
   const save = async () => {
     if (!terms || !back.read?.card_id || !back.settled || working) return;
     setWorking(true); setFailure(null);
@@ -71,7 +73,7 @@ export default function SellSheet({ listingId, hidden = false, open, ruleId = nu
     } catch (error) {
       setFailure({ words: isRefusal(error) ? reasonOf(error) : NOT_CONFIRMED, paused: ['PAUSED_ALL', 'DEAL_LIMIT'].includes(codeOf(error) ?? '') });
       // Ran out: read once more, with everything that was typed. Changed elsewhere: what is saved now.
-      if (hasRunOut(error)) back.again(); else if (codeOf(error) === 'DEAL_CHANGED') setRound((n) => n + 1);
+      if (hasRunOut(error)) back.again(); else if (codeOf(error) === 'DEAL_CHANGED') showSaved();
     } finally {
       setWorking(false);
     }
@@ -80,7 +82,7 @@ export default function SellSheet({ listingId, hidden = false, open, ruleId = nu
     <DecisionSheet onClose={() => { if (!working) onClose(); }} opened={!open ? null : {
       kind: 'other', name: first && draft ? 'sell' : 'loading', body: (id) => (first && draft ? (
         <SellForm id={id} title={first.title} hidden={hidden} draft={draft} onChange={(part) => { setFailure(null); setDraft((now) => (now ? { ...now, ...part } : now)); }} back={back} yes="Use these instructions" no={first.rule ? 'Leave it as it is' : 'Not now'}
-          start={first.rule ? 'I’ll use the new instructions from now on.' : 'I’ll start now.'} working={working} failure={failure} onYes={() => { void save(); }} onNo={onClose} />
+          start={first.rule ? 'I’ll use the new instructions from now on.' : 'I’ll start now.'} working={working} failure={failure} onReload={showSaved} onYes={() => { void save(); }} onNo={onClose} />
       ) : (
         <div className="space-y-4 py-2">
           <h2 id={id} tabIndex={-1} className="pr-10 text-[21px] font-bold leading-7 text-app-text outline-none">Sell with Pantopus</h2>

@@ -30,7 +30,7 @@ export const wholeCents = (amount: number | null | undefined) => Math.round(Numb
 /** Over the listing: it changed under their offer, and only they can say what now; or the seller said yes. */
 export function LookAgainCard({ offer, onPress }: { offer: dealItems.SeenOffer; onPress: () => void }) {
   // Accepted: the listing itself is off the shelf now, and this is where the buyer goes on.
-  if (!offer.view?.outdated && offer.status === 'accepted') return <div className="mb-6"><InfoCard tone="good" title={offer.view?.total_cents ? `You agreed on ${dollarsOf(offer.view.total_cents)}` : 'The seller said yes'} line="See the day, the hour and what comes next." onPress={onPress} testId="myOffer.agreed" /></div>;
+  if (!offer.view?.outdated && offer.status === 'accepted') return <div className="mb-6"><InfoCard title={offer.view?.total_cents ? `You agreed on ${dollarsOf(offer.view.total_cents)}` : 'The seller said yes'} line={offer.reservation?.pay?.line ?? 'See the day, the hour and what comes next.'} onPress={onPress} badge={offer.badge} testId="myOffer.agreed" /></div>;
   if (!offer.view?.outdated) return null;
   return <div className="mb-6"><InfoCard tone="warn" title="Look at your offer again" line={`${offer.status === 'accepted' ? `The seller said yes${offer.view.total_cents ? ` to ${dollarsOf(offer.view.total_cents)}` : ''}. ` : ''}${offer.view.outdated.line} ${offer.view.outdated.changes.map((one) => one.line).join('. ')}.`} onPress={onPress} testId="myOffer.lookAgain" /></div>;
 }
@@ -138,7 +138,7 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
           </div>
           {outdated ? (
             <>
-              {accepted ? <InfoCard tone="good" title={price ? `You agreed on ${price}` : 'The seller said yes'} testId="myOffer.agreedBefore" /> : null}
+              {accepted ? <InfoCard tone="plain" title={price ? `You agreed on ${price}` : 'The seller said yes'} testId="myOffer.agreedBefore" /> : null}
               <InfoCard tone="warn" title={outdated.line} />
               <Caption>What changed</Caption>
               <ul className="space-y-2" data-testid="myOffer.changes">{outdated.changes.map((one) => <li key={one.key} className="break-words rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[15px] font-semibold leading-5 text-app-warning">{one.line}</li>)}</ul>
@@ -153,7 +153,7 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
                 : <button type="button" onClick={() => setHolding(true)} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.hold">{pay.button}</button>}
               <p className="px-1 text-center text-[14px] leading-5 text-app-text-secondary">{pay.note}</p>
             </div>
-          ) : handover ? <HandoverCard listingId={listingId} offer={offer} seller={false} /> : kept?.lead ? <InfoCard tone="good" title={kept.lead} line={kept.line} testId="myOffer.kept" /> : null}
+          ) : handover ? <HandoverCard listingId={listingId} offer={offer} seller={false} /> : kept?.lead ? <InfoCard tone="plain" title={kept.lead} line={kept.line} testId="myOffer.kept" /> : null}
           <Caption>Your offer</Caption>
           <Lines rows={view?.rows ?? [{ label: 'Payment total', value: price ?? 'Free' }]} testId="myOffer.rows" />
           <ClockNote zone={zone} where="where it is" />
@@ -195,7 +195,8 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
         </div>
       ),
     }} />
-    {pay ? <HoldCard listingId={listingId} offerId={offer.id} title={title} rows={view?.rows ?? []} pay={pay} warning={kept?.before_hold} open={open && holding} onClose={() => setHolding(false)} onHeld={() => { toast.success(`${price ?? 'It'} is held on your card. Nothing was charged.`); void onChanged(); }} /> : null}
+    {pay ? <HoldCard listingId={listingId} offerId={offer.id} title={title} rows={view?.rows ?? []} pay={pay} warning={kept?.before_hold} open={open && holding} onClose={() => setHolding(false)} onHeld={() => { toast.success(`${price ?? 'It'} is held on your card. Nothing was charged.`); void onChanged(); }}
+      onOver={(words) => { toast.info(words); setHolding(false); onClose(); void onChanged(); }} /> : null}
     </>
   );
 }

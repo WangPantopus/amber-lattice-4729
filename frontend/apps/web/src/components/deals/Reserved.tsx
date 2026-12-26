@@ -120,5 +120,5 @@ export function EndedReservation({ gigId, ended, stands = () => false }: { gigId
 
 /** On a wide page the list says it in two lines, and opens it beside itself. */
 export function ReservedLines({ reservation }: { reservation: deals.Reservation }) {
-  return <><Caption>Reserved</Caption><span className="block break-words text-[16px] font-bold leading-6 text-app-text">{reservation.title}</span><span className="block text-[14px] font-semibold leading-5 text-app-success">{reservation.lead}</span></>;
+  return <><Caption>Reserved</Caption><span className="block break-words text-[16px] font-bold leading-6 text-app-text">{reservation.title}</span><span className="block text-[14px] font-semibold leading-5 text-app-text-secondary">{reservation.lead}</span></>;
 }

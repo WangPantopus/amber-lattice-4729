@@ -22,7 +22,7 @@ import ClockNote from '../ClockNote';
 import AlreadyLooking, { JoinedAlready } from '../home/AlreadyLooking';
 import WhoseSearch from '../home/WhoseSearch';
 import { DEAL_KEY } from '../keys';
-import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OneOf, OpenRow, centsOf } from '../parts';
+import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Note, OneOf, OpenRow, centsOf, toProblem } from '../parts';
 import { dealPath, homeSearchPath } from '../paths';
 import Permission, { Levels, samePermission, useReadBack } from '../Permission';
 import { takeAsked } from '../asked';
@@ -107,7 +107,7 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
   const others = problems.filter((problem) => !shownFields.includes(problem.field ?? '') && !(repeating && /^repeat\./.test(problem.field ?? '')));
   const negotiating = draft.level === 'negotiate';
   // The first offer comes from what such things were sold for, or they say it: then it stands among the rules.
-  const first = useFirstOffer(draft.aim, negotiating && back.read && back.settled ? back.read.suggested?.target_cents ?? null : undefined, (aim) => change({ aim }));
+  const first = useFirstOffer(draft.aim, negotiating && back.read && back.settled ? back.read.suggested?.target_cents ?? null : undefined, false, (aim) => change({ aim }));
   const openOffer = negotiating && first.asked;
   /** What, by when and how far: closed once it says what. */
   const [goal, setGoal] = useState(!start.query && !start.kind && !start.searchId && !start.category);
@@ -122,7 +122,7 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
     if (existing) { askNow(); return; }
     if (!back.read.card_id) {
       if (problems.some((problem) => ['query', 'by', 'until', 'radius_miles'].includes(problem.field ?? ''))) setGoal(true);
-      setTimeout(() => document.querySelector('[data-testid="findItem"] [data-problem]')?.scrollIntoView({ block: 'center' }), 0);
+      toProblem('findItem');
       return;
     }
     setWorking('start'); setFailure(null);
@@ -221,7 +221,7 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
         </OpenRow>
         {openOffer ? firstOffer : null}
       </div>
-      <Adjust title={negotiating ? undefined : 'Adjust preferences'} line={back.read?.adjust_line} wrong={insideWrong}>
+      <Adjust title={negotiating ? undefined : 'Adjust preferences'} line={back.read?.adjust_line} wrong={(back.settled || !readable) && insideWrong}>
         <OneOf label="How do you want it?" options={(['delivery', 'pickup', 'either'] as const).map((value) => ({ value, label: WAY_LABELS[value] }))} value={draft.way} onChange={(way) => change({ way })} testId="findItem.way" />
         {learning && draft.way === 'either' ? (
           <FieldRow label="At the same price">
