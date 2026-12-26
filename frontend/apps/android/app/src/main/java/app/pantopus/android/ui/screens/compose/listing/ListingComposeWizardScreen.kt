@@ -2152,7 +2152,7 @@ private fun buildReviewRows(state: ListingComposeUiState): List<ReviewSummaryRow
     } else {
         rows += ReviewSummaryRow("Fulfillment", state.form.fulfillment.label)
     }
-    rows += ReviewSummaryRow("Location", locationSummary(state.form))
+    rows += ReviewSummaryRow("Location", locationSummary(state))
     return rows
 }
 
@@ -2177,13 +2177,16 @@ private fun priceSummary(form: ListingComposeFormState): String {
     }
 }
 
-private fun locationSummary(form: ListingComposeFormState): String {
+private fun locationSummary(state: ListingComposeUiState): String {
+    val form = state.form
     val kind = form.locationKind ?: return "—"
-    return when (kind) {
-        ListingComposeLocationKind.SavedAddress -> kind.label
-        ListingComposeLocationKind.MeetPoint ->
-            if (form.locationLabel.isEmpty()) kind.label else "${kind.label} · ${form.locationLabel}"
-    }
+    val place =
+        when (kind) {
+            ListingComposeLocationKind.SavedAddress -> kind.label
+            ListingComposeLocationKind.MeetPoint ->
+                if (form.locationLabel.isEmpty()) kind.label else "${kind.label} · ${form.locationLabel}"
+        }
+    return if (state.canShowArea && form.showsArea) "$place · on the map" else place
 }
 
 // MARK: - Success

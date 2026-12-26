@@ -98,7 +98,9 @@ internal fun ShowAreaRow(
 
 /** An edited listing's own place may be neither: it can have gone up on the website, from wherever they were. */
 private val ListingComposeUiState.areaWords: String
-    get() {
-        val isHome = form.locationKind == ListingComposeLocationKind.SavedAddress && (form.showedArea == null || form.placeChanged)
-        return if (isHome) "Buyers see a pin near your home, not at it. Never your address." else "Buyers see a pin near it, not at it."
-    }
+    get() =
+        when (form.locationKind.takeIf { form.showedArea == null || form.placeChanged }) {
+            ListingComposeLocationKind.SavedAddress -> "Buyers see a pin near your home, not at it. Never your address."
+            ListingComposeLocationKind.MeetPoint -> "Buyers see a pin near the meet point, not at it."
+            null -> "Buyers see a pin near it, not at it."
+        }
