@@ -15,7 +15,7 @@ const KINDS = ['letter', 'bill', 'notice', 'postcard', 'booklet', 'parcel', 'bun
 // sender's own extractedData never sets them (the send route strips them).
 const SERVER_EXTRACTED_KEYS = ['summary', 'summary_source', 'summary_at', 'ai_summary', 'from_pantopus', 'postmark_town',
   'enclosures', 'pantopus_letter', 'invoice_bill', 'vacation_hold_id', 'natural_delivered_at', 'vacation_bundle_hold_id',
-  'card', 'card_reply', 'reports'];
+  'card', 'card_reply', 'reports', 'letter_actions'];
 
 /** A sender's extractedData without the keys only the server writes. */
 function withoutServerKeys(extracted) {
@@ -64,6 +64,15 @@ function localOfferOf(mail) {
   if (mail.type === 'coupon') return { kind: 'coupon', label: 'Coupon', delivery_id: mail.campaign_delivery_id };
   if (mail.type === 'receipt') return { kind: 'receipt', label: 'Receipt', delivery_id: mail.campaign_delivery_id };
   return null;
+}
+
+/** The buttons under a letter Pantopus wrote ({ label, href }, each an address in the app); null on anything else. */
+function letterActions(mail) {
+  if (!fromPantopus(mail) || !Array.isArray(mail.mail_extracted.letter_actions)) return null;
+  const actions = mail.mail_extracted.letter_actions
+    .filter((a) => typeof a?.label === 'string' && typeof a?.href === 'string' && a.href.startsWith('/app/'))
+    .map((a) => ({ label: a.label.slice(0, 60), href: a.href }));
+  return actions.length ? actions : null;
 }
 
 /** On the Counter: waiting in the box (delivered or opened, not archived) and due, or put there by someone. */
@@ -132,6 +141,8 @@ function present(mail, { timeZone = FALLBACK_TIME_ZONE } = {}) {
     // A saved coupon or a coupon order's receipt (Wave E): what to call it and the offer it came from. The key is
     // there only on such a piece, so every other piece reads exactly as before.
     ...(localOfferOf(mail) ? { local_offer: localOfferOf(mail) } : {}),
+    // The buttons under Pantopus's own letter (the owner's week); the key is there only on such a piece.
+    ...(letterActions(mail) ? { letter_actions: letterActions(mail) } : {}),
     // A Christmas card: its picture, caption and year, and whether it's still sealed (services/holidayCards).
     card: holidayCards.cardView(mail),
     // A reply to one (card_replies): the card it answers, drawn on the same picture; null on anything else.

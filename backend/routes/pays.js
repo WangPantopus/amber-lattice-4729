@@ -891,6 +891,7 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
           payee_id,
           amount_total,
           amount_to_payee,
+          refunded_amount,
           currency,
           payment_status,
           payment_type,

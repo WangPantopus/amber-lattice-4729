@@ -87,6 +87,12 @@ class LearningViewModel
                 }
             }
 
+        /** Back from another page: what became of the last answer may not be true any more, it can be forgotten there. */
+        fun returned() {
+            _ui.update { it.copy(answered = null) }
+            load()
+        }
+
         /** The suggestion was answered: the server has none now. */
         fun answered(choice: String) {
             _ui.update { it.copy(answered = answeredWords(choice), problem = null, said = null) }

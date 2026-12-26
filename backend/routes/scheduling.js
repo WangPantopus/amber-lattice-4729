@@ -1576,6 +1576,8 @@ const unpaidDeposit = (invoice) => invoice.quote_part === 'deposit' && !invoice.
 // A counter payment or a person's Pay that the payer started and left is nobody's invoice either, as on the Money
 // screens (NOT_AN_UNPAID_COUNTER_ROW).
 const unpaidCounterRow = (invoice) => ['counter_qr', 'person_pay'].includes(invoice.way_in) && !invoice.paid_at;
+// A home on a street day (services/crewDay) is nobody's invoice until it is charged: its card hold is shown on the visit.
+const unchargedVisit = (invoice) => Boolean(invoice.crew_day_booking_id) && !invoice.paid_at;
 // A read that failed is an error, never "no invoices" or "no such invoice". An id that is no id (the database's 22P02)
 // is no invoice.
 const invoiceReadFailed = (error) => Object.assign(new Error(error.message || 'Invoice read failed'), { statusCode: 503, status: 503 });
@@ -1585,14 +1587,14 @@ router.get('/invoices', withOwner('finance.view'), asyncHandler(async (req, res)
   // A check at a plan (Plans for the holidays B5) is on the plan's guest list, never an invoice here. It and the
   // counter rows are left out in the read, so they take no place among the 200.
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('business_user_id', req.scheduling.ownerId)
-    .is('plan_post_id', null).or(NOT_AN_UNPAID_COUNTER_ROW).order('created_at', { ascending: false }).limit(200);
+    .is('plan_post_id', null).or(NOT_AN_UNPAID_COUNTER_ROW).or('crew_day_booking_id.is.null,paid_at.not.is.null').order('created_at', { ascending: false }).limit(200);
   if (error) throw invoiceReadFailed(error);
   res.json({ invoices: (data || []).filter((invoice) => !invoice.plan_post_id && !unpaidDeposit(invoice)).map(invoiceRow) });
 }));
 router.get('/invoices/:id', withOwner('finance.view'), asyncHandler(async (req, res) => {
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.id).maybeSingle();
   if (error && !notAnId(error)) throw invoiceReadFailed(error);
-  if (!data || data.business_user_id !== req.scheduling.ownerId || data.plan_post_id || unpaidDeposit(data) || unpaidCounterRow(data)) {
+  if (!data || data.business_user_id !== req.scheduling.ownerId || data.plan_post_id || unpaidDeposit(data) || unpaidCounterRow(data) || unchargedVisit(data)) {
     return res.status(404).json({ error: 'NOT_FOUND' });
   }
   res.json({ invoice: invoiceRow(data) });
@@ -1613,7 +1615,7 @@ router.post('/invoices/:id/send', validate(invoiceSendSchema), withOwner('financ
   const { data: inv, error: readError } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.id).maybeSingle();
   if (readError && !notAnId(readError)) throw invoiceReadFailed(readError);
   // A check at a plan (B5) is never sent as an invoice (it would deliver a bill to Mail).
-  if (!inv || inv.business_user_id !== req.scheduling.ownerId || inv.plan_post_id || unpaidDeposit(inv)) return res.status(404).json({ error: 'NOT_FOUND' });
+  if (!inv || inv.business_user_id !== req.scheduling.ownerId || inv.plan_post_id || unpaidDeposit(inv) || unchargedVisit(inv)) return res.status(404).json({ error: 'NOT_FOUND' });
   const why = whyNotSendable(inv);
   if (why) return res.status(409).json({ error: 'INVOICE_NOT_SENDABLE', message: why });
   // Same rule as creating the invoice: someone who has blocked the business
