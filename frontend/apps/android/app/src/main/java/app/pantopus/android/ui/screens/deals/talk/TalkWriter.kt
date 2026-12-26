@@ -96,15 +96,20 @@ internal class TalkWriter(
     private val send: suspend (Writing, TalkStep) -> TalkWent,
     private val onSent: (Writing, TalkWent) -> Unit,
     private val onStale: (String) -> Unit,
+    /** Whether the page behind the sheet is still the one it was opened on, and the words when it isn't. */
+    private val outdated: () -> String? = { null },
 ) {
     private val _ui = MutableStateFlow(WriterUi())
     val ui: StateFlow<WriterUi> = _ui.asStateFlow()
+
+    /** What was typed into a sheet that was put away by hand: it is there again while this page is open, for the same [Writing.key]. */
+    private var away: ArrayList<String>? = null
 
     /** What was being written when the app was put away, by its [Writing.key]; null when nothing was. */
     val waiting: String? get() = saved.get<ArrayList<String>>(SAVED)?.firstOrNull()
 
     fun open(writing: Writing) {
-        val kept = saved.get<ArrayList<String>>(SAVED)?.takeIf { it.firstOrNull() == writing.key }
+        val kept = listOfNotNull(saved.get<ArrayList<String>>(SAVED), away).firstOrNull { it.firstOrNull() == writing.key }
         val draft =
             OfferDraft.fromJson(kept?.getOrNull(1))
                 ?: when (writing) {
@@ -117,7 +122,14 @@ internal class TalkWriter(
 
     fun close() {
         if (_ui.value.working) return
+        away = saved[SAVED]
         forget()
+    }
+
+    /** The page has moved on: the sheet goes, and nothing of it is sent. */
+    private fun leave(words: String) {
+        forget()
+        onStale(words)
     }
 
     private fun forget() {
@@ -156,12 +168,15 @@ internal class TalkWriter(
         val terms = now.draft.terms(writing.form)
         _ui.update { it.copy(working = true, problem = null) }
         scope.launch {
-            when (val result = talks.preview(gigId(), terms, writing.talkId, writing.bidId)) {
-                is NetworkResult.Success -> _ui.update { it.copy(working = false, seen = Seen(terms, result.data)) }
-                is NetworkResult.Failure ->
+            val result = talks.preview(gigId(), terms, writing.talkId, writing.bidId)
+            val moved = outdated()
+            when {
+                // A newer page came under the sheet meanwhile: this offer would answer something nobody has read.
+                moved != null -> leave(moved)
+                result is NetworkResult.Success -> _ui.update { it.copy(working = false, seen = Seen(terms, result.data)) }
+                result is NetworkResult.Failure ->
                     if (result.error.code == CONFLICT) {
-                        forget()
-                        onStale(result.error.message)
+                        leave(result.error.message)
                     } else {
                         _ui.update { it.copy(working = false, problem = result.error.checked) }
                     }
@@ -202,13 +217,11 @@ internal class TalkWriter(
     ) {
         when {
             went.sent || went.other != null -> {
+                away = null
                 forget()
                 onSent(writing, went)
             }
-            went.stale -> {
-                forget()
-                onStale(went.said)
-            }
+            went.stale -> leave(went.said)
             else ->
                 _ui.update {
                     it.copy(

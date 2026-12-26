@@ -101,9 +101,10 @@ class TalkViewModel
                 talks,
                 saved,
                 viewModelScope,
-                send = { _, step -> go(step) },
+                send = { _, step -> outdatedSheet()?.let { TalkWent(TalkWent.Outcome.NotSent, words = it, stale = true) } ?: go(step) },
                 onSent = { _, went -> say("Sent to ${went.talk?.with?.firstName ?: "them"}.") },
                 onStale = { words -> notice(words) },
+                outdated = ::outdatedSheet,
             )
 
         init {
@@ -132,15 +133,30 @@ class TalkViewModel
             followTime(talk)
             val waiting = writer.waiting
             when {
-                writer.ui.value.writing != null -> if (openedOn != talk.revision && !writer.ui.value.working) outdated()
+                // While a sheet is being read back or sent, it notices by itself when that comes back.
+                writer.ui.value.writing != null ->
+                    if (!writer.ui.value.working) {
+                        outdatedSheet()?.let { words ->
+                            writer.close()
+                            notice(words)
+                        }
+                    }
                 // The app was put away with a sheet open: it opens again, on the same page only.
                 waiting != null -> if (!reopen(talk, waiting)) writer.close()
             }
         }
 
-        private fun outdated() {
-            writer.close()
-            notice("There’s a newer answer. Look at it first.")
+        /**
+         * A step from a sheet is about the page the sheet was opened on, and never about a newer one that nobody has read: why it
+         * can't go any more, or null while the page is still the same.
+         */
+        private fun outdatedSheet(): String? {
+            val now = _ui.value.talk ?: return null
+            return when {
+                now.revision == openedOn -> null
+                now.isLive -> "There’s a newer answer. Look at it first."
+                else -> "Nothing was sent: this has ended."
+            }
         }
 
         /** No button answers for a moment, so a second press on a yes never sends a bid. */
