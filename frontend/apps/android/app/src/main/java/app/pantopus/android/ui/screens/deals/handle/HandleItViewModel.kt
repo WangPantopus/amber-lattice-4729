@@ -189,7 +189,7 @@ class HandleItViewModel
                         loading = false,
                     )
                 }
-                follow(_ui.value.sheet)
+                readBack.anew(_ui.value.sheet?.let(::dto))
             }
         }
 

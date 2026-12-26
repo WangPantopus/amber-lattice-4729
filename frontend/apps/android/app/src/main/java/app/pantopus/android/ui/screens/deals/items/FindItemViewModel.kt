@@ -27,6 +27,7 @@ import app.pantopus.android.ui.screens.deals.AskedInChat
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.ReadBack
 import app.pantopus.android.ui.screens.deals.ReadingOf
+import app.pantopus.android.ui.screens.deals.asksToReadAgain
 import app.pantopus.android.ui.screens.deals.bid.dollarsToCents
 import app.pantopus.android.ui.screens.deals.permission
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -215,16 +216,18 @@ class FindItemViewModel
                 }
                 val draft = typed ?: FindItemDraft.from(terms, saved = own != null, category = saved[CATEGORY_KEY])
                 _ui.update { it.copy(loading = false, draft = draft, warning = warning) }
-                follow()
+                readBack.anew(readable())
             }
         }
 
         /** What the marketplace was asked for goes along; everything else is the server's to fill in. */
         private fun opening(): RawJson = FindItemDraft.opening(saved[QUERY_KEY], saved[CATEGORY_KEY], saved[SEARCH_KEY])
 
-        private fun follow() {
+        private fun follow() = readBack.follow(readable())
+
+        private fun readable(): RawJson? {
             val now = _ui.value
-            readBack.follow(now.draft.takeIf { !now.waitsForFacts && it.isReadable(now.facts) }?.terms(now.facts))
+            return now.draft.takeIf { !now.waitsForFacts && it.isReadable(now.facts) }?.terms(now.facts)
         }
 
         /** The typical price as the first offer, where the server has one and they haven't typed theirs. */
@@ -308,6 +311,8 @@ class FindItemViewModel
                         // Changed on another device: what was typed was about the older search.
                         saved.remove<String>(DRAFT)
                         load(words)
+                    } else if (answer.error.asksToReadAgain) {
+                        readBack.again()
                     }
                 }
             }

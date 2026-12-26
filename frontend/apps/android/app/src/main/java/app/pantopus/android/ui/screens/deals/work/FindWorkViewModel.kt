@@ -181,7 +181,7 @@ class FindWorkViewModel
                         warning = warning,
                     )
                 }
-                follow()
+                readBack.anew(_ui.value.takeIf { !it.failed }?.let(::dto))
             }
         }
 
