@@ -251,4 +251,6 @@ public struct HoldReceipt: Decodable, Sendable, Hashable {
 public struct HoldReceiptLink: Decodable, Sendable, Hashable {
     /// "See permission and receipt".
     public let label: String
+    /// "This month, with this one": "$410 of $500".
+    public let month: HoldReceipt.Month?
 }

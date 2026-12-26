@@ -120,7 +120,9 @@ struct HandoverView: View {
 
     private func rows(_ offer: ListingOfferDTO) -> [DealRowDTO] {
         guard let rows = offer.view?.rows, !rows.isEmpty else { return [DealRowDTO(label: "Payment total", value: model.price)] }
-        return rows
+        // What Pantopus held by itself says how much of the month it takes.
+        guard let month = offer.receipt?.month, offer.reservation?.now?.state == "held" else { return rows }
+        return rows + [DealRowDTO(label: month.line, value: month.text)]
     }
 }
 

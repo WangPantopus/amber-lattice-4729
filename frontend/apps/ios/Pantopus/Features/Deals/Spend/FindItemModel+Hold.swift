@@ -33,6 +33,8 @@ extension FindItemModel {
 
     /// Before the button: "Next you choose how much, and which card. Nothing is held before you allow it there."
     var nextLine: String? {
-        asksForHold ? handle?.then?.line : nil
+        let next = asksForHold ? handle?.then?.line : nil
+        guard start.isAllowed else { return next }
+        return ["A change ends what you allowed.", next].compactMap(\.self).joined(separator: " ")
     }
 }

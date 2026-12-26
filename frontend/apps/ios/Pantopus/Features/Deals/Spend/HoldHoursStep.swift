@@ -105,11 +105,11 @@ struct HoldHoursStep: View {
         }
     }
 
-    /// In quarters of an hour, and only those that can be.
+    /// In half hours, and only those that can be. One that was saved between two of them stays.
     private func clock(_ label: String, _ time: Binding<String>, _ range: ClosedRange<Int>, _ name: String) -> some View {
         Menu {
             Picker(label, selection: time) {
-                ForEach(Array(stride(from: range.lowerBound, through: range.upperBound, by: 15)), id: \.self) { minutes in
+                ForEach(range.filter { $0 % 30 == 0 || $0 == HoldClock.minutes(time.wrappedValue) }, id: \.self) { minutes in
                     let text = HoldClock.text(minutes)
                     Text(HoldClock.words(text)).tag(text)
                 }

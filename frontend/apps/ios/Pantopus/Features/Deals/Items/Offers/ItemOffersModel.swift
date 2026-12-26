@@ -135,6 +135,18 @@ final class ItemOffersModel {
         guard let answer: ListingOffersResponse = try? await api.request(list), read == number else { return }
         kept = Dictionary(answer.offers.compactMap { offer in offer.reservation.map { (offer.id, $0) } }) { first, _ in first }
         handover = HandoverModel.underWay(in: answer.offers)
+        // A card can be held within a second of the yes, between these two answers: the list is asked once more, so both say the same.
+        let isBehind = page?.offers.contains { kept[$0.id]?.now?.state == "held" && $0.view.payment?.state != "authorized" } == true
+        guard isBehind, let fresh: ItemInbox = try? await api.request(ListingItemEndpoints.inbox(listingId: listingId)) else { return }
+        if read == number { page = fresh }
+    }
+
+    /// Where the buyer allowed it, their card is held a few seconds after the yes. The list shows that by itself, not a minute later.
+    private func readSoon() {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            await self?.read()
+        }
     }
 
     /// Reads again every minute, for as long as the page is shown: an offer that ran out leaves the list.
@@ -216,7 +228,10 @@ final class ItemOffersModel {
             return false
         }
         busy = (offer.id, step)
-        defer { busy = nil }
+        defer {
+            busy = nil
+            if step == .accept { readSoon() }
+        }
         // Before the list is read again: after a yes nobody else waits in it.
         let done = done(step, offer)
         do {
