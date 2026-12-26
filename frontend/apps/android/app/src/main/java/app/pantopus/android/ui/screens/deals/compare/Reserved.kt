@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.data.api.models.deals.CompareBidsResponse
 import app.pantopus.android.data.api.models.deals.DealCardDto
+import app.pantopus.android.data.api.models.deals.HelperReservedDto
 import app.pantopus.android.data.api.models.deals.ReservationDto
 import app.pantopus.android.data.api.models.deals.ReservationReceiptDto
 import app.pantopus.android.ui.components.CareTextAction
@@ -29,7 +30,9 @@ import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealHeading
 import app.pantopus.android.ui.screens.deals.DealNote
+import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealRows
+import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.ResultCard
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
@@ -109,6 +112,17 @@ internal fun ReservedCard(
         onNo = { asks = false },
         destructive = true,
     )
+}
+
+/** What a reserved helper reads on their own offer (81B): amber and never green, because nobody is booked. */
+@Composable
+internal fun ReservedForMe(
+    reserved: HelperReservedDto?,
+    tag: String,
+) {
+    if (reserved == null || reserved.title.isBlank()) return
+    DealCard(reserved.title, reserved.line, Modifier.testTag(tag), tone = DealTone.Warn)
+    reserved.rows.forEach { DealRow(it.label, it.value) }
 }
 
 /** For whoever looks while it ends (56A): the card goes, and this says why. Nothing is said before the server has said it. */

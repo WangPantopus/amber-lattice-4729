@@ -263,7 +263,9 @@ class HandoverViewModel
             following =
                 viewModelScope.launch {
                     while (isActive) {
-                        delay(_ui.value.nextLook())
+                        // Asked again each second: how soon is known only once the page is read, and a step can change it.
+                        val since = Instant.now()
+                        while (Instant.now() < since.plusMillis(_ui.value.nextLook(since))) delay(SECOND)
                         if (_ui.value.busy != null) continue
                         if (online.value) read() else _ui.update { it.copy(ticks = it.ticks + 1) }
                     }
@@ -453,6 +455,7 @@ internal val KeptOfferDto?.mark: String?
 private val KeptCheckoutDto?.waitsStill: Boolean
     get() = this != null && canContinue && state != "retry"
 
+private const val SECOND = 1_000L
 private const val SECONDS_CHECKING = 4_000L
 private const val SECONDS_AT_DOOR = 6_000L
 private const val MINUTE = 60_000L
