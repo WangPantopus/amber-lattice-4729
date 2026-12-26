@@ -66,14 +66,14 @@ public struct AIChatStreamRequest: Encodable, Sendable {
     /// one order to look at, the same way. `deals`: this app opens "Find work for me" (`deal_agent`); `item_deals`:
     /// "Find it for me".
     public static var supportedCards: [String] {
-        ["pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch", "new_menu"]
-            + (LaunchFeatures.mailbox && LaunchFeatures.holidayCards ? ["card_sheet"] : [])
-            + (TakenCareOfFlags.isOnAnywhere ? ["ask_bar"] : [])
-            + (FindingThingsFlags.isOnAnywhere ? ["idea", "order"] : [])
-            + (DealAgentFlags.isOnAnywhere ? ["deals"] : [])
-            + (ItemDealsFlags.isOnAnywhere ? ["item_deals"] : [])
-            + (DealAgentFlags.isOnAnywhere || ItemDealsFlags.isOnAnywhere ? ["deal_card"] : [])
-            + AIComposerDraft.cardNames
+        var cards = ["pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch", "new_menu"]
+        if LaunchFeatures.mailbox, LaunchFeatures.holidayCards { cards.append("card_sheet") }
+        if TakenCareOfFlags.isOnAnywhere { cards.append("ask_bar") }
+        if FindingThingsFlags.isOnAnywhere { cards += ["idea", "order"] }
+        if DealAgentFlags.isOnAnywhere { cards.append("deals") }
+        if ItemDealsFlags.isOnAnywhere { cards.append("item_deals") }
+        if DealAgentFlags.isOnAnywhere || ItemDealsFlags.isOnAnywhere { cards.append("deal_card") }
+        return cards + AIComposerDraft.cardNames
     }
 
     /// Added to `cards` when this phone's identity check for Mail and the

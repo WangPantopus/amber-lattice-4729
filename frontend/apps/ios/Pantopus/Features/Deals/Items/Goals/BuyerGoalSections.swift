@@ -251,10 +251,13 @@ private struct ItemMatchCard: View {
     }
 
     private var lines: [String] {
-        [[match.whenLine, match.condition].compactMap(\.self).joined(separator: " \u{00B7} ")].filter { !$0.isEmpty }
-            + match.has.map(\.line)
-            + [match.why, match.wordsMissing.isEmpty ? nil : "Not in the listing: \(match.wordsMissing.joined(separator: ", "))"]
-            .compactMap(\.self)
+        var lines = [String]()
+        let first = [match.whenLine, match.condition].compactMap(\.self).joined(separator: " \u{00B7} ")
+        if !first.isEmpty { lines.append(first) }
+        lines += match.has.map(\.line)
+        if let why = match.why { lines.append(why) }
+        if !match.wordsMissing.isEmpty { lines.append("Not in the listing: \(match.wordsMissing.joined(separator: ", "))") }
+        return lines
     }
 
     var body: some View {
