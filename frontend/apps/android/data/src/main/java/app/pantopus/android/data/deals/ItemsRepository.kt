@@ -218,7 +218,8 @@ class ItemsRepository
             val thing =
                 when (val now = goods.item(id)) {
                     is NetworkResult.Success -> now.data
-                    is NetworkResult.Failure -> return if (now.error == NetworkError.NotFound) NetworkResult.Success(null) else now
+                    // Also when it isn't found: that says nothing about whether it went up.
+                    is NetworkResult.Failure -> return now
                 }
             return when (thing?.status) {
                 null, GONE -> NetworkResult.Success(null)
