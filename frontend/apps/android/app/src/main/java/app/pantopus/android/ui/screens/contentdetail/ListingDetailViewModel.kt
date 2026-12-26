@@ -17,6 +17,7 @@ import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.listing_offers.ListingOffersRepository
 import app.pantopus.android.data.listings.ListingsRepository
+import app.pantopus.android.data.listings.PlacePoint
 import app.pantopus.android.data.payments.PaymentsRepository
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.marketplace.ListingGradient
@@ -498,6 +499,8 @@ class ListingDetailViewModel
                                 ),
                             )
                         }
+                        // The seller's own page would have their home itself: it isn't drawn there.
+                        if (!isViewerOwner) aboutWhere(listing)?.let(::add)
                     }
                 val dock = dock(sold, onHold, isViewerOwner, checkoutButton, myOffer)
                 return ContentDetailContent(
@@ -518,6 +521,21 @@ class ListingDetailViewModel
                     dock = dock,
                 )
             }
+
+            /** About where it is, where the seller shows it: the server's own point near it, in a circle that has the place in it. */
+            private fun aboutWhere(listing: ListingDto): ContentDetailModule.LocationMap? =
+                PlacePoint.of(listing.latitude, listing.longitude)?.let {
+                    ContentDetailModule.LocationMap(
+                        latitude = it.latitude,
+                        longitude = it.longitude,
+                        isApproximate = true,
+                        footnote = "It’s somewhere in this circle. The address isn’t shown. Tap to look around.",
+                        radiusMeters = AS_FAR_AS_IT_IS_MOVED,
+                    )
+                }
+
+            /** `approx_area` moves a point by up to 0.0075 degrees each way (backend/utils/locationPrivacy.js): in meters, with a little over. */
+            private const val AS_FAR_AS_IT_IS_MOVED = 1_200.0
 
             private fun dock(
                 sold: Boolean,

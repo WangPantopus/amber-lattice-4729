@@ -1068,7 +1068,10 @@ private fun SnapReviewStep(
     SuggestedPriceField(state = state, vm = vm)
     SuggestedConditionControl(state = state, vm = vm)
     // A private match is collected at its owner's verified home: there is no place to say.
-    if (state.asksItem && !state.isPrivate) ChosenPlace(state, vm)
+    if (state.asksItem && !state.isPrivate) {
+        ChosenPlace(state, vm)
+        ShowAreaRow(state, vm)
+    }
     if (state.asksItem) ItemFacts(state, vm)
     if (state.asksItem || state.isPrivate) WhoCanSeeIt(state, vm, privateHelp)
     when {
@@ -1077,7 +1080,10 @@ private fun SnapReviewStep(
             ItemHandoff(state, vm)
             SellWithPantopus(state, vm)
         }
-        else -> PickupDeliveryPanel(state = state, vm = vm)
+        else -> {
+            PickupDeliveryPanel(state = state, vm = vm)
+            ShowAreaRow(state, vm)
+        }
     }
 }
 
@@ -1798,7 +1804,7 @@ private fun FulfillmentToggleRow(
 }
 
 @Composable
-private fun TogglePill(isOn: Boolean) {
+internal fun TogglePill(isOn: Boolean) {
     Box(
         modifier =
             Modifier
@@ -2098,6 +2104,7 @@ private fun LocationStep(
         }
     }
     if (state.form.locationKind == ListingComposeLocationKind.MeetPoint) MeetPointFields(state, vm)
+    ShowAreaRow(state, vm)
 }
 
 // MARK: - Step 6: Review
