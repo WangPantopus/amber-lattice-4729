@@ -51,6 +51,7 @@ import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.ToastMessage
+import app.pantopus.android.ui.screens.deals.learning.asExtras
 import app.pantopus.android.ui.screens.deals.work.DealControls
 import app.pantopus.android.ui.screens.place.today.AfterAQuestion
 import app.pantopus.android.ui.screens.place.today.TellAsk
@@ -163,6 +164,7 @@ fun TakenCareScreen(
                             onMemory = routes.onMemory,
                             onOpenLink = routes.onOpenLink,
                         ),
+                        data.learning?.asExtras(routes.onOpenLink, viewModel::load) ?: CareExtras(),
                     )
             }
             if (data != null) onFindItem?.let { FindItemEntry(it) }

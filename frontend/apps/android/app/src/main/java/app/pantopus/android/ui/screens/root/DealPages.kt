@@ -224,6 +224,8 @@ internal fun DeepLinkRouter.Destination.dealRoute(): String? =
         DeepLinkRouter.Destination.FindWork -> DealPages.findWork()
         is DeepLinkRouter.Destination.HandleIt -> DealPages.handleIt(gigId)
         is DeepLinkRouter.Destination.DealRecap -> DealPages.recap(period, of)
+        DeepLinkRouter.Destination.MemoryLearning -> LearningPages.LEARNING
+        is DeepLinkRouter.Destination.MemoryPreference -> LearningPages.preference(id)
         else -> null
     }
 

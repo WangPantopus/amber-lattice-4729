@@ -24,7 +24,7 @@ data class AIMemoryItemDto(
     val fact: String,
     /** `you`, `household`, `home`, `plans`, `nearby` or `other`. */
     val topic: String? = null,
-    /** `fact` (its words can be edited) or `plan_alert`. */
+    /** `fact` (its words can be edited), `plan_alert`, or `preference`, which has a page of its own. */
     val kind: String? = null,
     /** Health, children, money and the like: used only when a question is about it. */
     val sensitive: Boolean? = null,
@@ -35,7 +35,18 @@ data class AIMemoryItemDto(
     val from: AIMemorySourceDto? = null,
     @Json(name = "created_at") val createdAt: String? = null,
     @Json(name = "updated_at") val updatedAt: String? = null,
+    val preference: AIMemoryPreferenceDto? = null,
 )
+
+/** What a remembered preference is, where the list was asked to say so. */
+@JsonClass(generateAdapter = true)
+data class AIMemoryPreferenceDto(
+    val title: String = "",
+    val state: String? = null,
+    @Json(name = "state_line") val stateLine: String? = null,
+) {
+    override fun toString(): String = "MemoryPreference"
+}
 
 /** The home an item is about: its name, else its city. */
 @JsonClass(generateAdapter = true)

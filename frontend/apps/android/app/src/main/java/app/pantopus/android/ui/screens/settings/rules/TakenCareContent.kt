@@ -73,6 +73,12 @@ data class TakenCareUi(
     val recap: RecapRowDto? = null,
 )
 
+/** More that belongs on the page and draws itself (`deal_learning`): under "Coming up", and at the end of "Done today". */
+class CareExtras(
+    val afterComingUp: (@Composable () -> Unit)? = null,
+    val afterDone: (@Composable () -> Unit)? = null,
+)
+
 /** What the page's rows do. */
 class TakenCareActions(
     val onOpen: (CareRowUi) -> Unit,
@@ -86,14 +92,17 @@ class TakenCareActions(
 fun TakenCareList(
     ui: TakenCareUi,
     actions: TakenCareActions,
+    extras: CareExtras = CareExtras(),
 ) {
     ui.updating?.let { UpdatingLine(it, turning = ui.online) }
     ui.paused?.let { CareNote(PantopusIcon.Pause, it, Modifier.testTag("takenCare.paused")) }
     if (ui.comingUp.isNotEmpty()) {
         CareSection("Coming up") { CareUiRows(ui.comingUp, actions, "takenCare.comingUp") }
     }
+    extras.afterComingUp?.invoke()
     val earlierBeside = ui.hasEarlier && !ui.deals
-    if (ui.doneToday.isNotEmpty() || earlierBeside || ui.doneProblem != null) {
+    val anythingDone = ui.doneToday.isNotEmpty() || ui.doneProblem != null
+    if (anythingDone || earlierBeside || extras.afterDone != null) {
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             CareSectionTitle(
                 "Done today",
@@ -112,6 +121,7 @@ fun TakenCareList(
             } else {
                 CareUiRows(ui.doneToday, actions, "takenCare.done")
             }
+            extras.afterDone?.invoke()
         }
     }
     if (ui.off.isNotEmpty()) CareSection("Off") { CareUiRows(ui.off, actions, "takenCare.off") }

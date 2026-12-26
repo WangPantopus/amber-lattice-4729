@@ -274,6 +274,12 @@ data class DealPageResponse(
     val history: List<AICareRunDto> = emptyList(),
     /** A poster's: Compare bids. */
     val link: String? = null,
+    /** It repeats: its page is [RepeatPageResponse] (`deal_learning`). */
+    val repeats: Boolean = false,
+    /** Something repeating started this one. */
+    val repeat: StartedByRepeatDto? = null,
+    /** A weekend plan's, null while it is paused or over. */
+    val schedule: WeekendScheduleDto? = null,
 ) {
     val isHelper: Boolean get() = role == ROLE_HELPER
 
