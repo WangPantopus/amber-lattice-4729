@@ -272,7 +272,8 @@ internal fun GigMyOfferPanel(
             )
             ReservedForMe(mine.reservation, "gigDetail.yourOffer.reserved")
             if (open && viewModel.viewerCanEditBid()) {
-                if (suggested) {
+                val reserved = mine.reservation != null
+                if (suggested && !reserved) {
                     BidActionButton(
                         label = "Do it for $price instead",
                         prominent = true,
@@ -285,7 +286,7 @@ internal fun GigMyOfferPanel(
                     )
                 }
                 BidActionButton(
-                    label = if (mine.byLine != null) "Withdraw offer" else "Take it back",
+                    label = if (reserved || mine.byLine != null) "Withdraw offer" else "Take it back",
                     prominent = false,
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth().testTag("gigDetail.yourOffer.takeBack"),

@@ -48,7 +48,7 @@ internal fun setPriceDock(
     )
 }
 
-/** While the poster pays for this helper's bid: another one couldn't be sent, and this one can't be changed. */
+/** While this helper is reserved, or the poster pays for their bid: it is the payment that is waited for, and nothing is to be sent. */
 internal fun payingDock(): ContentDetailDock =
     ContentDetailDock(
         secondary = ContentDetailDockButton(label = "Message", icon = PantopusIcon.Send),

@@ -1086,7 +1086,7 @@ class GigDetailViewModel
             _state.value = ContentDetailUiState.Loaded(holdStart(viewerDock(content, gig)))
         }
 
-        /** On a set price the dock answers for this helper: say yes, or which offer of theirs is waiting. Elsewhere it waits while the poster pays. */
+        /** On a set price the dock answers for this helper: say yes, or which offer of theirs is waiting. Elsewhere it waits while they are reserved or paid for. */
         private fun viewerDock(
             content: ContentDetailContent,
             gig: GigDto,
@@ -1096,7 +1096,7 @@ class GigDetailViewModel
             return when {
                 !answers -> content
                 gig.priceStyle == GigPriceStyle.SET_PRICE -> content.copy(dock = setPriceDock(gig, bid, priceSuggested))
-                bid?.status?.lowercase() == ViewerBidStatus.PAYING -> content.copy(dock = payingDock())
+                bid?.reservation != null || bid?.status?.lowercase() == ViewerBidStatus.PAYING -> content.copy(dock = payingDock())
                 else -> content
             }
         }
