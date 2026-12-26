@@ -46,7 +46,8 @@ struct DealRecapView: View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             DealSegments(
                 choices: ["week", "month"],
-                chosen: Binding(get: { shown.period }, set: { shown = DealRecapPeriod(period: $0) }),
+                // Another month than this one, opened from its row: neither of the two.
+                chosen: Binding(get: { shown.day == nil ? shown.period : "" }, set: { shown = DealRecapPeriod(period: $0) }),
                 identifier: "dealRecap.period",
                 about: "Which time"
             ) { $0 == "week" ? "This week" : "This month" }

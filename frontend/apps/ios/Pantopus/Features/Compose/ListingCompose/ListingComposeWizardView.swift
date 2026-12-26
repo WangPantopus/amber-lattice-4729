@@ -74,6 +74,7 @@ public struct ListingComposeWizardView: View {
         }
         .bringsProblemIntoSight(viewModel.item.stoppedAt)
         .bringsRefusalIntoSight(viewModel.privately.problem)
+        .bringsSumsIntoSight()
         .task(id: viewModel.itemKey) { await viewModel.readItem() }
         .task(id: viewModel.sumsBody) { await viewModel.privately.readSums(of: viewModel.sumsBody) }
         // Photos dragged in from another app, on the steps with a photo button. The next step waits until they're in.

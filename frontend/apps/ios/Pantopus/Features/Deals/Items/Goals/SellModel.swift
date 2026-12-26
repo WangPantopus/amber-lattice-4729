@@ -193,7 +193,8 @@ final class SellModel: Identifiable {
 
     /// "You ask $450".
     var askingLine: String? {
-        reader.seen?.summary.first { $0.label == "Asking price" }.map { "You ask \($0.value)" }
+        guard let price = reader.seen?.summary.first(where: { $0.label == "Asking price" })?.value else { return nil }
+        return ["You ask \(price)", sum(\.ask)].compactMap(\.self).joined(separator: ". ")
     }
 
     /// The clock where the item is.

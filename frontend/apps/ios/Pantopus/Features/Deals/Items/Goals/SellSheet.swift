@@ -48,6 +48,7 @@ struct SellSheet: View {
             .scrollDismissesKeyboard(.interactively)
             .bringsRefusalIntoSight(model.reader.refusal)
             .bringsProblemIntoSight(model.stoppedAt)
+            .bringsSumsIntoSight()
         }
         .background(Theme.Color.appBg)
         .task { await model.read() }
@@ -68,7 +69,6 @@ struct SellSheet: View {
                 DealCard(title: changed, tone: .warning, identifier: "sell.changed").id(DealProblemPlace.changedElsewhere)
             }
             DealGoal(title: model.title.isEmpty ? "Your item" : model.title, line: model.askingLine, identifier: "sell.goal")
-            if let line = model.reader.seen?.sums?.ask?.line { DealNote(text: line).accessibilityIdentifier("sell.ask.sum") }
             if let photos = model.photos {
                 DealCard(title: "From your photos", line: "\(photos). Check the details before posting.", identifier: "sell.photos")
             }
@@ -322,7 +322,11 @@ private struct SellAmount: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             DealAmountRow(label: label, placeholder: placeholder, text: $text, problem: model.problem(field), identifier: "sell.\(field)")
-            if let hint { FindItemHint(words: hint).opacity(isFresh ? 1 : 0.45) }
+            if let hint {
+                FindItemHint(words: hint)
+                    .opacity(isFresh ? 1 : 0.45)
+                    .isSum(hint, id: "sell.sum.\(field)")
+            }
         }
         .id("sell.at.\(field)")
     }

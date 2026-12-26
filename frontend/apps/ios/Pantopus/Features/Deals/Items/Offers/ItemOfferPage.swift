@@ -365,6 +365,7 @@ private struct ItemCounterSheet: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .bringsRefusalIntoSight(model.problems[offer.id])
+            .bringsSumsIntoSight()
             DealBottomBar(
                 primary: DealAct(
                     title: cents.map { "Ask for \(DealMoney.text(cents: $0))" } ?? "Ask for a price",

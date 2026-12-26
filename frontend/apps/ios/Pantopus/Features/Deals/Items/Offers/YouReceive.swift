@@ -24,6 +24,7 @@ struct YouReceive: View {
                     .accessibilityIdentifier(identifier)
             }
         }
+        .isSum(said?.line, id: identifier)
         .task(id: cents) {
             guard let cents, cents > 0, said?.cents != cents else { return }
             try? await Task.sleep(for: .milliseconds(500))

@@ -136,6 +136,7 @@ struct PrivateSum: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .opacity(isSettled ? 1 : 0.5)
                 .accessibilityIdentifier(identifier)
+                .isSum(words, id: identifier)
         }
     }
 }

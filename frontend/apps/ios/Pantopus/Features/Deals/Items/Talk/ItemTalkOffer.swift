@@ -179,6 +179,7 @@ struct ItemTalkOfferSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .bringsRefusalIntoSight(model.path.isEmpty ? model.refusal : nil)
+            .bringsSumsIntoSight()
             DealBottomBar(
                 primary: DealAct(
                     title: "See what changes",
