@@ -21,12 +21,14 @@ public extension DealEndpoints {
 
     /// `POST …/hold-permission`: their yes, with a proof that is good once.
     static func allowHold(dealId: String, body: HoldPermissionBody, stepUpToken: String) -> Endpoint {
-        Endpoint(
+        var endpoint = Endpoint(
             method: .post,
             path: "/api/ai/deals/\(dealId)/hold-permission",
             body: body,
             headers: [APIClient.stepUpHeader: stepUpToken]
         )
+        endpoint.asksForProofAgain = false
+        return endpoint
     }
 
     /// `DELETE …/hold-permission`: taken back at once, also while the bank is being asked.

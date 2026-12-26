@@ -210,13 +210,27 @@ final class HoldPermissionModel {
             await read()
             return nil
         }
-        guard DealWords.refused(error) == nil else {
+        // A proof is good once. When a lost request is sent twice on its way, the second one is refused although the first counted.
+        let isAboutProof = DealWords.refused(error) == .person
+        guard DealWords.refused(error) == nil || isAboutProof else {
             await refused(error)
             return nil
         }
+        let before = sheet?.given
         let fresh: HoldPermissionSheet? = try? await api.request(DealEndpoints.holdPermission(dealId: dealId))
-        if let given = fresh?.given { return given }
-        refusal = fresh == nil ? DealWords.unsure : "That didn\u{2019}t go through. Nothing is allowed yet. Try again."
+        guard let fresh else {
+            refusal = DealWords.unsure
+            return nil
+        }
+        if let given = fresh.given, given != before { return given }
+        refusal = if isAboutProof {
+            "I couldn\u{2019}t tell that it\u{2019}s you. Try again."
+        } else if before == nil {
+            "That didn\u{2019}t go through. Nothing is allowed yet. Try again."
+        } else {
+            // The same words as before: it can be the old one, or a new one with other hours.
+            "I can\u{2019}t tell whether that went through. Try again: only the last one counts."
+        }
         return nil
     }
 

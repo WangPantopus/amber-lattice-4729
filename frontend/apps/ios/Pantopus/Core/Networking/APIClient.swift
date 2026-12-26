@@ -349,7 +349,7 @@ final class APIClient: @unchecked Sendable {
                 return response
             } catch let signal as StepUpRequiredSignal {
                 try checkSession()
-                guard endpoint.authenticated, !didAttemptStepUp else { throw APIError.forbidden() }
+                guard endpoint.authenticated, endpoint.asksForProofAgain, !didAttemptStepUp else { throw APIError.forbidden() }
                 didAttemptStepUp = true
                 let token = await sessionOwner.obtainStepUpToken(purpose: signal.purpose, methods: signal.methods)
                 try checkSession()
@@ -705,6 +705,9 @@ public struct Endpoint: Sendable {
     /// Off for a quick check that must answer within its own budget (one try, no retry after a blip): the Around you
     /// check of a `/posts/<id>` link (AYM contract §3.6) opens the post page instead.
     public let retries: Bool
+    /// False where the request brings a proof that is good once, and the caller looks first whether it counted already. Otherwise a refused
+    /// proof is asked for again right here.
+    public var asksForProofAgain = true
     /// Off, with `authenticated` off, for a plain count that says neither who sent it nor from which phone.
     public let namesDevice: Bool
 
