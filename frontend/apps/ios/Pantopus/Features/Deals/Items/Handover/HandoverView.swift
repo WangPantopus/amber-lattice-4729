@@ -63,6 +63,12 @@ struct HandoverView: View {
                 .onChange(of: model.now?.state) { before, _ in
                     if before != nil { withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(HandoverStanding.place, anchor: .top) } }
                 }
+                // So is another time that was suggested, or answered.
+                .onChange(of: model.now?.time?.open?.id) { _, open in
+                    guard model.said == nil else { return }
+                    let place = open == nil ? HandoverStanding.place : HandoverTimeOpen.place
+                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(place, anchor: .top) }
+                }
                 .onChange(of: model.said) { _, said in
                     guard let said else { return }
                     withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(HandoverSaid.place, anchor: .center) }
@@ -121,7 +127,7 @@ struct HandoverView: View {
     private func top(_ offer: ListingOfferDTO, _ now: HandoverNow) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             // It waits for an answer: above everything else.
-            if let open = now.time?.open { HandoverTimeOpen(model: model, open: open) }
+            if let open = now.time?.open { HandoverTimeOpen(model: model, open: open).id(HandoverTimeOpen.place) }
             HandoverStanding(now: now, badge: offer.badge, isSeller: model.isSeller).id(HandoverStanding.place)
             if !model.isSeller { HoldFreeUntil(offer: offer) }
             if let warning = now.warning { DealCard(title: warning, tone: .warning, identifier: "handover.warning") }
@@ -218,8 +224,7 @@ struct HandoverCard: View {
             if let open = now.time?.open, !open.mine {
                 DealCard(
                     title: open.title,
-                    line: open.line.dotsStay,
-                    strong: open.when.dotsStay,
+                    line: "\(open.when). \(open.line)".dotsStay,
                     tone: .info,
                     opens: true,
                     identifier: "handover.card.time",

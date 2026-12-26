@@ -11,7 +11,12 @@ import SwiftUI
 extension HandoverModel {
     /// Sent again after a lost answer it is the same suggestion: the server tells nobody twice.
     func suggest(from starts: Date, to ends: Date) async -> Bool {
-        await sendTime(HandoverTimeBody(what: .suggest, startsAt: DealTimes.iso(starts), endsAt: DealTimes.iso(ends)))
+        let body = HandoverTimeBody(what: .suggest, startsAt: DealTimes.iso(starts), endsAt: DealTimes.iso(ends))
+        guard await sendTime(body) else { return false }
+        if let open = now?.time?.open, !open.mine {
+            said = Said(step: .time, words: "\(partnerName ?? "They") suggested another time first. Yours wasn\u{2019}t sent.")
+        }
+        return true
     }
 
     /// The suggestion is gone after either answer, whoever was first: only the agreed hour says which time counts now.
@@ -36,6 +41,8 @@ extension HandoverModel {
 
 /// The suggestion that waits: to be answered, or one's own.
 struct HandoverTimeOpen: View {
+    static let place = "handover.time"
+
     let model: HandoverModel
     let open: HandoverTime.Open
 
