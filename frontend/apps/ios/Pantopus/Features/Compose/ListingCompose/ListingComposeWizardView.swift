@@ -58,7 +58,7 @@ public struct ListingComposeWizardView: View {
             } else {
                 stepContent
                 if let error = viewModel.errorMessage {
-                    ListingComposeErrorBanner(message: error)
+                    ListingComposeErrorBanner(message: error).id(ListingComposeErrorBanner.place)
                 }
             }
         }
@@ -73,6 +73,7 @@ public struct ListingComposeWizardView: View {
             )
         }
         .bringsProblemIntoSight(viewModel.item.stoppedAt)
+        .bringsProblemIntoSight(viewModel.refused)
         .bringsRefusalIntoSight(viewModel.privately.problem)
         .bringsSumsIntoSight()
         .task(id: viewModel.itemKey) { await viewModel.readItem() }
@@ -300,7 +301,8 @@ private struct ListingComposeLoadingBlock: View {
     }
 }
 
-private struct ListingComposeErrorBanner: View {
+struct ListingComposeErrorBanner: View {
+    static let place = "listingCompose.error"
     let message: String
 
     var body: some View {
