@@ -363,11 +363,7 @@ private extension ListingDetailView {
                 insights = InsightsPath(path: "listing/\(listing.id)")
             },
             send,
-            ContentDetailOverflowItem(
-                label: "Edit listing",
-                icon: .pencil,
-                identifier: "listingDetailEditListing"
-            ) {
+            ContentDetailOverflowItem(label: "Edit listing", icon: .pencil, identifier: "listingDetailEditListing") {
                 onEditListing(listing)
             }
         ]

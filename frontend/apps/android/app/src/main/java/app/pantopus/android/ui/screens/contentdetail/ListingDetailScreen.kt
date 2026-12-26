@@ -150,9 +150,7 @@ fun ListingDetailScreen(
     val overflowItems =
         viewModel.listingSnapshot()?.let { listing ->
             listOfNotNull(
-                ContentDetailOverflowItem(label = "View insights", testTag = "listingDetailInsights") {
-                    OwnInsights.open("listing/${listing.id}")
-                }.takeIf { LaunchFeatures.marketplace && viewModel.isOwnedByMe() },
+                insightsItem(listing.id)?.takeIf { viewModel.isOwnedByMe() },
                 ContentDetailOverflowItem(label = "Send in a chat", testTag = "listingDetail.sendInChat") {
                     SendInChat.open("listing", listing.id)
                 }.takeIf { LaunchFeatures.marketplace },
@@ -277,6 +275,11 @@ fun ListingDetailScreen(
         }
     }
 }
+
+/** "View insights" on the seller's own listing, while listings are on. */
+private fun insightsItem(listingId: String): ContentDetailOverflowItem? =
+    ContentDetailOverflowItem(label = "View insights", testTag = "listingDetailInsights") { OwnInsights.open("listing/$listingId") }
+        .takeIf { LaunchFeatures.marketplace }
 
 /** What the offer's form left to say once it closed. */
 @Composable
