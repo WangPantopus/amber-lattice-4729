@@ -6720,6 +6720,10 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       return stopDeletion('booking_addresses', 'Booking', err);
     }
 
+    // Whom the last email goes to, once the account is gone (4c).
+    const authNotify = require('../services/authNotifyService');
+    const lastRecipient = await authNotify.loadRecipient(userId);
+
     // ── 4. Delete User row ───────────────────────────────────────
     // This triggers ON DELETE CASCADE for ~70+ tables (Posts, Gigs,
     // Wallet, Listings, Notifications, Chat participants, etc.)
@@ -6755,6 +6759,10 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       accessToken: accessTokenFromRequest(req),
       req,
     }));
+
+    // ── 4c. The last email: the account was deleted ──────────────
+    // For whoever didn't do this themselves. The answer doesn't wait for it, and it never fails the deletion.
+    authNotify.accountDeleted({ recipient: lastRecipient }).catch(() => {});
 
     // ── 5. Delete Supabase Auth user ─────────────────────────────
     try {

@@ -219,6 +219,8 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
 
   // Step 3 — Your Setup
   const [isOwner, setIsOwner] = useState(true);
+  // The two-step form: nothing is chosen for "How do you live here?" until the person chooses it.
+  const [rolePicked, setRolePicked] = useState(false);
   const [residencyRole, setResidencyRole] = useState<'renter' | 'household'>('renter');
   const [moveInDate, setMoveInDate] = useState('');
   const [wifiName, setWifiName] = useState('');
@@ -585,7 +587,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
     if (original.version === 2) {
       const input = JSON.parse(original.request_json) as HomeResidencyInput;
       setAddressText(buildAddressLabel(input.address.line1, input.address.city, input.address.state, input.address.postal_code));
-      setUnit(input.address.line2); setNormalized(null); resetAddressValidation(); setIsOwner(false); setResidencyRole(input.claimed_role);
+      setUnit(input.address.line2); setNormalized(null); resetAddressValidation(); setIsOwner(false); setResidencyRole(input.claimed_role); setRolePicked(true);
       setError('Check and select the original address again before continuing.'); setFieldErrors({}); setStep(1); return;
     }
     const input = JSON.parse(original.request_json) as HomeCreationInput;
@@ -597,7 +599,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
     setBathrooms(input.bathrooms?.toString() || ''); setSqft(input.sq_ft?.toString() || '');
     setLotSqft(input.lot_sq_ft?.toString() || ''); setYearBuilt(input.year_built?.toString() || '');
     setDescription(input.description || ''); setAmenities(input.amenities || {});
-    setIsOwner(input.role === 'owner');
+    setIsOwner(input.role === 'owner'); setRolePicked(true);
     setMoveInDate(input.move_in_date || ''); setWifiName(input.wifi_name || ''); setWifiPassword(input.wifi_password || '');
     setShowWifiPassword(false); setEntryInstructions(input.entry_instructions || ''); setParkingInstructions(input.parking_instructions || '');
     setError(''); setFieldErrors({}); setStep(1);
@@ -619,6 +621,8 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
   const totalSteps = visibleSteps.length;
   const displayStep = Math.max(1, visibleSteps.findIndex((s) => s.id === step) + 1);
 
+  // The two-step form says what is wrong right under the address; nothing there is highlighted.
+  const refusedLine = shortAdd || rental ? '' : 'Please fix the highlighted fields.';
   const verifyAddress = async (opts?: { attestNoUnit?: boolean }) => {
     if (!normalized) return false;
     const current = beginAddressOperation();
@@ -693,22 +697,22 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
         case 'BUSINESS':
           setValidatedAddressId(null);
           setFieldErrors({ address: 'This looks like a business or office address, not a home.' });
-          setError('Please fix the highlighted fields.');
+          setError(refusedLine);
           return false;
         case 'UNDELIVERABLE':
           setValidatedAddressId(null);
           setFieldErrors({ address: 'This address could not be verified as deliverable.' });
-          setError('Please fix the highlighted fields.');
+          setError(refusedLine);
           return false;
         case 'LOW_CONFIDENCE':
           setValidatedAddressId(null);
           setFieldErrors({ address: 'We could not verify this address with enough confidence.' });
-          setError('Please fix the highlighted fields.');
+          setError(refusedLine);
           return false;
         case 'MULTIPLE_MATCHES':
           setValidatedAddressId(null);
           setFieldErrors({ address: 'This address matched multiple locations. Please be more specific.' });
-          setError('Please fix the highlighted fields.');
+          setError(refusedLine);
           return false;
         case 'CONFLICT': {
           const resolvedLine1 = resolved?.line1 || normalized.address;
@@ -741,19 +745,19 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
           setFieldErrors({
             address: 'A PO Box can’t be used as a home address. Please enter the street address where you live.',
           });
-          setError('Please fix the highlighted fields.');
+          setError(refusedLine);
           return false;
         case 'MISSING_STREET_NUMBER':
           setValidatedAddressId(null);
           setFieldErrors({ address: 'This address is missing a street number.' });
-          setError('Please fix the highlighted fields.');
+          setError(refusedLine);
           return false;
         case 'UNVERIFIED_STREET_NUMBER':
           setValidatedAddressId(null);
           setFieldErrors({
             address: 'We couldn’t confirm that street number on this street. Please double-check it.',
           });
-          setError('Please fix the highlighted fields.');
+          setError(refusedLine);
           return false;
         case 'MIXED_USE':
           // Deliberately NOT refused here. The server allows MIXED_USE
@@ -1084,8 +1088,11 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
       { id: 'renter', label: 'I rent it', sub: "The lease is in your name or a housemate's." },
       { id: 'household', label: 'I live here with family or friends', sub: 'Someone else owns or rents it.' },
     ] as const;
-    const roleNow = isOwner ? 'owner' : residencyRole;
+    const roleNow = !rolePicked ? null : isOwner ? 'owner' : residencyRole;
+    // The address was refused: another one is needed, and the words beside it say why.
+    const addressRefused = !!fieldErrors.address;
     const pickRole = (id: (typeof ROLES)[number]['id']) => {
+      setRolePicked(true);
       if (id === 'owner') setIsOwner(true);
       else { setIsOwner(false); setResidencyRole(id); }
     };
@@ -1154,9 +1161,9 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
               {fieldErrors.address ? <p id="err-address" role="alert" className="text-xs text-red-600">{fieldErrors.address}</p> : null}
 
               {normalized ? (
-                <section aria-label="Checked address" className="rounded-2xl border border-app-border bg-app-surface p-4 shadow-sm">
+                <section aria-label={addressConfirmed ? 'Checked address' : 'Your address'} className="rounded-2xl border border-app-border bg-app-surface p-4 shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-app-text-muted">Checked address</span>
+                    <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-app-text-muted">{addressConfirmed ? 'Checked address' : 'Your address'}</span>
                     {validatingAddress ? (
                       <span role="status" className="text-xs text-app-text-secondary">Checking…</span>
                     ) : addressConfirmed ? (
@@ -1232,7 +1239,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
                 <span>Only you see the address you type, others see your first name, never your address</span>
               </p>
 
-              <button type="button" onClick={() => void continueShort()} disabled={!normalized || validatingAddress} className={primaryButton}>
+              <button type="button" onClick={() => void continueShort()} disabled={!normalized || validatingAddress || addressRefused} className={primaryButton}>
                 {validatingAddress ? 'Checking…' : rental ? 'Use this property' : 'This is my home'}
               </button>
             </>
@@ -1290,7 +1297,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
                   <span>We fill in your home&apos;s type, size and year built from the county record. Check them anytime in Place.</span>
                 </p>
               )}
-              <button type="button" onClick={() => void submit()} disabled={loading || !normalized} className={primaryButton}>
+              <button type="button" onClick={() => void submit()} disabled={loading || !normalized || !rolePicked} className={primaryButton}>
                 {loading ? 'Adding…' : 'Add home'}
               </button>
             </>

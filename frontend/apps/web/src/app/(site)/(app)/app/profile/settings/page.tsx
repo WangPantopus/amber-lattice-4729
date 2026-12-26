@@ -404,6 +404,25 @@ export default function SettingsPage() {
           {/* Storage & data: what this browser keeps (contract §7) */}
           <StorageDataSection />
 
+          {/* A copy of what Pantopus keeps about the person, as both phones offer it */}
+          <div className="bg-surface rounded-xl border border-app p-6">
+            <h2 className="text-lg font-semibold text-app mb-2">Your data</h2>
+            <p className="text-sm text-app-secondary mb-4">Ask for a copy of what Pantopus keeps about you.</p>
+            <button
+              onClick={() => router.push('/app/profile/settings/data')}
+              data-testid="settings-data"
+              className="w-full flex items-center justify-between px-4 py-3 border border-app rounded-lg hover-bg-app transition group"
+            >
+              <div className="flex items-center gap-3">
+                <span className="text-xl">📦</span>
+                <span className="font-medium text-app group-hover:text-primary-600">Get a copy of your data</span>
+              </div>
+              <svg className="w-5 h-5 text-app-muted group-hover:text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          </div>
+
           {/* Legal */}
           <div className="bg-surface rounded-xl border border-app p-6">
             <h2 className="text-lg font-semibold text-app mb-4">Legal</h2>

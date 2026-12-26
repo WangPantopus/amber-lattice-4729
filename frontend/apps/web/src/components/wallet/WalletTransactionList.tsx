@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { ArrowUp, ArrowDown, Wallet, Star, Undo2, Settings, X, BarChart3 } from 'lucide-react';
 import { wallet as walletApi } from '@pantopus/api';
@@ -120,8 +121,9 @@ export default function WalletTransactionList({ refreshKey = 0 }: { refreshKey?:
           <div className="flex justify-center mb-3 text-app-text-muted"><BarChart3 className="w-10 h-10" /></div>
           <p className="font-medium text-app-text-strong">No transactions yet</p>
           <p className="text-sm text-app-text-secondary mt-1">
-            {filter ? 'No transactions match this filter.' : 'Your transaction history will appear here.'}
+            {filter ? 'No transactions match this filter.' : 'What goes in and out of your wallet appears here.'}
           </p>
+          {!filter && <Link href="/app/settings/payments?tab=history" className="mt-3 inline-block text-sm font-semibold text-app-text underline">What you paid by card</Link>}
         </div>
       ) : (
         <>

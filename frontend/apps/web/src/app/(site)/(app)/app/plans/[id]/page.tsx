@@ -407,7 +407,7 @@ export default function PlanPage() {
       )}
       {isHost && plan.headcount && (
         <p className="text-sm font-medium">
-          {plan.headcount.adults} adults · {plan.headcount.kids} kids
+          {plan.headcount.adults} {plan.headcount.adults === 1 ? 'adult' : 'adults'} · {plan.headcount.kids} {plan.headcount.kids === 1 ? 'kid' : 'kids'}
           {plan.answers
             ? ' · ' + plan.answers.maybe + ' maybe · ' + plan.answers.no_answer + ' unanswered'
             : ''}
