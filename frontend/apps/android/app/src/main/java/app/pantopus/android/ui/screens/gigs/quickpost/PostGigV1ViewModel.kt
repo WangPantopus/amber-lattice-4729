@@ -27,6 +27,8 @@ import app.pantopus.android.ui.screens.compose.gig.GigTaskLength
 import app.pantopus.android.ui.screens.compose.gig.GigTypicalPrice
 import app.pantopus.android.ui.screens.compose.gig.Includes
 import app.pantopus.android.ui.screens.compose.gig.IncludesUi
+import app.pantopus.android.ui.screens.compose.gig.changedFrom
+import app.pantopus.android.ui.screens.compose.gig.following
 import app.pantopus.android.ui.screens.compose.gig.toPicks
 import app.pantopus.android.ui.screens.compose.gig.typicalPrice
 import app.pantopus.android.ui.screens.gigs.GigsCategory
@@ -326,6 +328,9 @@ class PostGigV1ViewModel
         private var includesJob: Job? = null
         private var choseIncludes = false
 
+        /** The rows that were tapped here; the others follow the task's words. */
+        private val ownRows = mutableSetOf<String>()
+
         /** The kind of work whose list is on show: it stays while the same kind is read again for newer words. */
         private var includesOf: String? = null
 
@@ -349,7 +354,12 @@ class PostGigV1ViewModel
                         val known = reply.items.map { it.key }.toSet()
                         val now = content.form.includes
                         // An edited task from before the list isn't given one unless its owner chooses it.
-                        val picks = if (choseIncludes || isEditMode) now?.filterKeys { it in known } else list.named
+                        val picks =
+                            when {
+                                isEditMode -> now?.filterKeys { it in known }
+                                choseIncludes -> now.orEmpty().following(list, ownRows)
+                                else -> list.named
+                            }
                         content.copy(includes = list, form = content.form.copy(includes = picks))
                     }
                 }
@@ -357,6 +367,7 @@ class PostGigV1ViewModel
 
         fun updateIncludes(picks: Includes) {
             choseIncludes = true
+            ownRows += picks.changedFrom((_state.value as? PostGigV1UiState.Content)?.form?.includes.orEmpty())
             updateForm { it.copy(includes = picks) }
         }
 
@@ -393,9 +404,9 @@ class PostGigV1ViewModel
             updateForm { it.copy(title = title) }
         }
 
-        /** The words are written: rows they name are ticked, unless somebody has chosen themself. */
+        /** The words are written: rows they name are ticked, but for those that somebody has tapped. */
         fun wordsWritten() {
-            if (!choseIncludes && !isEditMode) loadIncludes()
+            if (!isEditMode) loadIncludes()
         }
 
         fun updateDescription(description: String) {

@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import app.pantopus.android.data.api.models.common.RawJson
 import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.DealTermsDto
 import app.pantopus.android.ui.components.CareTone
@@ -19,6 +20,7 @@ import app.pantopus.android.ui.screens.autopilot.DecisionButton
 import app.pantopus.android.ui.screens.autopilot.DecisionFact
 import app.pantopus.android.ui.screens.autopilot.DecisionSheet
 import app.pantopus.android.ui.screens.autopilot.DecisionUi
+import app.pantopus.android.ui.screens.deals.AT_THE_SAME_PRICE
 import app.pantopus.android.ui.screens.deals.AdjustRow
 import app.pantopus.android.ui.screens.deals.ChoiceKind
 import app.pantopus.android.ui.screens.deals.ChoiceRow
@@ -95,6 +97,9 @@ data class HandleItTerms(
     val priority: DealPriority = DealPriority.BestValue,
     /** "Negotiate for me", never chosen at first. */
     val negotiate: NegotiateTerms = NegotiateTerms(),
+    /** "At the same price": which part of the day goes first, or none. While it isn't [preferSaid] a preference may stand in. */
+    val preferTime: String? = null,
+    val preferSaid: Boolean = false,
 ) {
     val limitCents: Int? get() = limit.toIntOrNull()?.takeIf { it > 0 }?.times(100)
 
@@ -113,6 +118,9 @@ data class HandleItTerms(
                 mustAll = must == null,
                 until = until,
                 priority = priority.wire,
+                preferTime = if (preferSaid) RawJson(preferTime?.let { "\"$it\"" } ?: "null") else null,
+                // One that was chosen here is their own word, not a preference's.
+                learned = over.learned?.takeIf { over.preferTime.word() == preferTime },
             )
         return if (withLevel) negotiate.over(shared, asked, must) else shared
     }
@@ -126,22 +134,27 @@ data class HandleItTerms(
             until.orEmpty(),
             priority.wire,
             must?.joinToString(",") ?: ALL,
+            if (preferSaid) preferTime ?: NOTHING else "",
             negotiate.toJson(),
         )
 
     companion object {
         private const val ALL = "*"
-        private const val PARTS = 5
+        private const val NOTHING = "none"
+        private const val PARTS = 6
 
         fun fromWords(words: List<String>?): HandleItTerms? =
             words?.takeIf { it.size == PARTS }?.let { (limit, until, priority) ->
                 val must = words[3]
+                val prefer = words[4]
                 HandleItTerms(
                     limit = limit,
                     must = must.takeUnless { it == ALL }?.split(",")?.filter { it.isNotEmpty() }?.toSet(),
                     until = until.ifEmpty { null },
                     priority = DealPriority.of(priority),
                     negotiate = NegotiateTerms.fromJson(words.last()) ?: NegotiateTerms(),
+                    preferTime = prefer.takeUnless { it.isEmpty() || it == NOTHING },
+                    preferSaid = prefer.isNotEmpty(),
                 )
             }
 
@@ -152,9 +165,13 @@ data class HandleItTerms(
                 until = terms.until,
                 priority = DealPriority.of(terms.priority),
                 negotiate = NegotiateTerms.from(terms),
+                preferTime = terms.preferTime.word(),
             )
     }
 }
+
+/** `"morning"` as a word. */
+internal fun RawJson?.word(): String? = this?.json?.trim('"')?.takeUnless { it == "null" || it.isEmpty() }
 
 /** A problem the server found, by the field it is about. */
 data class TermsProblem(
@@ -190,7 +207,19 @@ data class HandleItUi(
     val reading: Reading = Reading(),
     /** "Use these instructions" was tapped: now also what is missing is said. */
     val tried: Boolean = false,
+    /** "At the same price" can be chosen (`deal_learning`). */
+    val prefers: Boolean = false,
+    /** The time of day a preference had filled in when these were turned on: whether it still counts is the server's to say. */
+    val learnedTime: String? = null,
 ) {
+    /** What goes first at the same price: their own word, or what the server reads where a preference decides. */
+    val preferShown: String?
+        get() {
+            val read = reading.understood?.terms
+            val own = terms.preferSaid && (learnedTime == null || learnedTime != terms.preferTime)
+            return if (own || read == null) terms.preferTime else read.preferTime.word()
+        }
+
     /** The level that counts: one that isn't offered here is the first one. */
     val level: String
         get() = terms.negotiate.level.takeIf { chosen -> levels.any { it.id == chosen && it.offered } } ?: DealLevelDto.ASSIST
@@ -212,6 +241,7 @@ private const val MOST_LIMIT = 6
  * all of that.
  */
 @Composable
+@Suppress("LongParameterList")
 fun HandleItSheet(
     ui: HandleItUi,
     onTerms: (HandleItTerms) -> Unit,
@@ -222,6 +252,10 @@ fun HandleItSheet(
     onAgain: () -> Unit = {},
     /** Where one of five can be stopped; null in the composer. */
     onTakenCareOf: (() -> Unit)? = null,
+    /** What is saved now, after it was changed elsewhere; null where nothing runs yet. */
+    onReload: (() -> Unit)? = null,
+    /** What was learned, and "Repeat this" (`deal_learning`). */
+    learning: (@Composable () -> Unit)? = null,
 ) = DecisionSheet(
     ui =
         DecisionUi(
@@ -244,11 +278,20 @@ fun HandleItSheet(
             if (ui.levels.size < 2) DealNote(DealWords.assistLine(ui.offers))
             LevelChoices(ui.levels, ui.level, { onTerms(ui.terms.copy(negotiate = ui.terms.negotiate.at(it))) }, tag = "handleIt")
             HandleItRules(ui, onTerms)
-            HandleItPermission(ui, onAgain, onTakenCareOf)
+            learning?.invoke()
+            HandleItPermission(ui, onAgain, onTakenCareOf, onReload)
             ui.problemOf(null)?.let { DealProblem(it) }
         }
     },
 )
+
+internal val TIMES =
+    listOf<Pair<String?, String>>(
+        null to "Nothing first",
+        "morning" to "Mornings first",
+        "afternoon" to "Afternoons first",
+        "evening" to "Evenings first",
+    )
 
 /** "Your rules", and under them the row for the rest. */
 @Composable
@@ -283,6 +326,11 @@ private fun HandleItRules(
                     "handleIt.priority",
                 ) { onTerms(ui.terms.copy(priority = it)) }
             },
+            SheetRow {
+                ChoiceRow(AT_THE_SAME_PRICE, TIMES, ui.preferShown, "handleIt.preferTime") {
+                    onTerms(ui.terms.copy(preferTime = it, preferSaid = true))
+                }
+            }.takeIf { ui.prefers },
         )
     DealLabel("Your rules", Modifier.padding(top = 4.dp))
     OpeningRows(rows, open) { MustChoices(ui, onTerms) }
@@ -396,6 +444,7 @@ private fun HandleItPermission(
     ui: HandleItUi,
     onAgain: () -> Unit,
     onTakenCareOf: (() -> Unit)?,
+    onReload: (() -> Unit)?,
 ) {
     val reading = ui.reading
     val read = reading.read
@@ -405,7 +454,12 @@ private fun HandleItPermission(
             WhatYouGet(read.get, reading.settled)
             WhatYouAllow(read, reading.settled, listOfNotNull(starts, read.endsLine).joinToString(" "))
         }
-        reading.failed != null -> DealSaid(reading.failed, Modifier.testTag("handleIt.unread"), reading.way(onAgain, onTakenCareOf))
+        reading.failed != null ->
+            DealSaid(
+                reading.failed,
+                Modifier.testTag("handleIt.unread"),
+                reading.way(onAgain, onTakenCareOf, onReload),
+            )
         else -> DealNote("One moment…")
     }
 }
