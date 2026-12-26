@@ -236,7 +236,7 @@ public struct ListingItemBlock: Decodable, Sendable, Hashable {
 
     /// What it says now, by the key a later change is named with.
     public var said: [String: String] {
-        var said = Dictionary(facts.map { ($0.key, $0.text) }, uniquingKeysWith: { first, _ in first })
+        var said = Dictionary(facts.map { ($0.key, $0.text) }) { first, _ in first }
         let ways = [handoff?.pickup?.line, handoff?.delivery.map { "\($0.line), \($0.when)" }].compactMap(\.self)
         if !ways.isEmpty { said["handoff"] = ways.joined(separator: "; ") }
         return said
