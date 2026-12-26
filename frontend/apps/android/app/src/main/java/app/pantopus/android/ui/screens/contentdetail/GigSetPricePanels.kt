@@ -36,7 +36,10 @@ import app.pantopus.android.data.api.models.gigs.GigBidDto
 import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.bid.BidPurpose
+import app.pantopus.android.ui.screens.deals.compare.ByPantopus
+import app.pantopus.android.ui.screens.deals.compare.ReservedForMe
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.gigs.pickByLabel
@@ -248,10 +251,18 @@ internal fun GigMyOfferPanel(
     PriceSection(title = "Your offer", testTag = "gigDetail.yourOffer") {
         PriceCard(testTag = "gigDetail.yourOffer.card") {
             val until = pickByLabel(mine.expiresAt)?.let { " They have until $it to pick." }.orEmpty()
+            // "Pantopus, for you": then the yes is Pantopus's, as they allowed, and the words say so.
+            ByPantopus(mine.byLine)
+            DealBadge(mine.badge)
             Text(
                 text =
                     when {
                         passed -> "They passed on ${gigMoney(mine.bidAmount ?: 0.0)}. You can still do it for $price."
+                        // Then it's until when they are reserved that counts, and that is said below.
+                        open && mine.reservation != null ->
+                            if (mine.byLine != null) "I said yes to ${gigMoney(mine.bidAmount ?: 0.0)} for you." else "${offerLine(mine)}."
+                        open && mine.byLine != null ->
+                            "I said yes to ${gigMoney(mine.bidAmount ?: 0.0)} for you.$until Nothing is booked yet."
                         open -> "${offerLine(mine)}.$until"
                         else -> "Someone else was picked for this one."
                     },
@@ -259,6 +270,7 @@ internal fun GigMyOfferPanel(
                 color = PantopusColors.appText,
                 modifier = Modifier.testTag("gigDetail.yourOffer.line"),
             )
+            ReservedForMe(mine.reservation, "gigDetail.yourOffer.reserved")
             if (open && viewModel.viewerCanEditBid()) {
                 if (suggested) {
                     BidActionButton(
@@ -273,7 +285,7 @@ internal fun GigMyOfferPanel(
                     )
                 }
                 BidActionButton(
-                    label = "Take it back",
+                    label = if (mine.byLine != null) "Withdraw offer" else "Take it back",
                     prominent = false,
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth().testTag("gigDetail.yourOffer.takeBack"),

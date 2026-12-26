@@ -130,7 +130,12 @@ data class KeptReservationDto(
     @Json(name = "others_see") val othersSee: TitledLineDto? = null,
     /** With a card held, and for two days after it ended. */
     val now: HandoverNowDto? = null,
-)
+) {
+    companion object {
+        /** Nothing is held, and nobody is asked about it. */
+        const val RESERVED = "reserved"
+    }
+}
 
 @JsonClass(generateAdapter = true)
 data class KeptPayDto(

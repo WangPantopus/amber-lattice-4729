@@ -18,6 +18,7 @@ import app.pantopus.android.data.api.models.deals.DealTermsDto
 import app.pantopus.android.data.api.models.deals.PausePreviewResponse
 import app.pantopus.android.data.api.models.deals.RequirementsBody
 import app.pantopus.android.data.api.models.deals.RequirementsResponse
+import app.pantopus.android.data.api.models.deals.ReservationReceiptDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
@@ -91,6 +92,12 @@ class DealsRepository
             gigId: String,
             bidId: String,
         ): NetworkResult<Unit> = safeApiCall { api.release(gigId, bidId).close() }
+
+        /** What became of a reservation. Null when there never was one, or it couldn't be read. */
+        suspend fun reservationReceipt(
+            gigId: String,
+            bidId: String,
+        ): ReservationReceiptDto? = (safeApiCall { api.reservationReceipt(gigId, bidId) } as? NetworkResult.Success)?.data?.receipt
 
         suspend fun counterDraft(
             gigId: String,
