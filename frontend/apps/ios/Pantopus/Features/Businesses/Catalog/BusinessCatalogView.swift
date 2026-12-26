@@ -57,6 +57,8 @@ public struct BusinessCatalogView: View {
     @State private var pendingDelete: BusinessCatalogItemRow?
     @State private var isImporting = false
     @State var filter = BusinessCatalogFilter()
+    /// The item something else asked for (Insights' "Update … stock"): its editor opens over the list, once.
+    @State private var asked: String?
 
     private let onBack: @MainActor () -> Void
     /// Where the address and hours are, and payouts: what an import can find still missing.
@@ -71,6 +73,7 @@ public struct BusinessCatalogView: View {
 
     init(
         businessId: String,
+        itemId: String? = nil,
         onBack: @escaping @MainActor () -> Void,
         onOpenLocations: (@MainActor () -> Void)? = nil,
         onOpenPayments: (@MainActor () -> Void)? = nil,
@@ -79,6 +82,7 @@ public struct BusinessCatalogView: View {
         changes: Int = 0
     ) {
         _viewModel = State(initialValue: BusinessCatalogViewModel(businessId: businessId))
+        _asked = State(initialValue: itemId)
         self.onBack = onBack
         self.onOpenLocations = onOpenLocations
         self.onOpenPayments = onOpenPayments
@@ -128,7 +132,12 @@ public struct BusinessCatalogView: View {
         }
         .overlay(alignment: .bottom) { toastOverlay }
         .accessibilityIdentifier("businessCatalog")
-        .task { await viewModel.load() }
+        .task {
+            await viewModel.load()
+            guard let id = asked, rights.edits, let row = viewModel.state.items.first(where: { $0.id == id }) else { return }
+            asked = nil
+            editorTarget = .edit(row)
+        }
         .onChange(of: changes) { _, _ in Task { await viewModel.refresh() } }
         .onChange(of: filter.show) { _, show in if show == .archived { Task { await viewModel.loadArchived() } } }
         // The role was changed while an item was open: nothing left here to save.

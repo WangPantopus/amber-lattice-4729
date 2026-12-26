@@ -143,7 +143,7 @@ final class InsightsDashboardViewModel {
     }
 
     var dayBars: [DayBar] {
-        InsightsMath.dailyBars(sparkline: summary?.sparkline, maxBars: 14)
+        InsightsMath.dailyBars(sparkline: summary?.sparkline)
     }
 
     /// True once there are enough bookings to read a trend (suppress otherwise).

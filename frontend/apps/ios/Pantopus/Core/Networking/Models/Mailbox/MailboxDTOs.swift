@@ -93,6 +93,8 @@ public struct MailItem: Decodable, Sendable, Hashable, Identifiable {
     /// The files enclosed (detail answers only; `[]` elsewhere). Each opens
     /// through a short-lived link fetched when it's tapped.
     public let enclosures: [MailEnclosure]
+    /// Buttons under Pantopus's own letter (the owner's week); empty on any other piece.
+    public let letterActions: [MailLetterWay]
     /// The Vault folder it's filed in, if any.
     public let vaultFolderId: String?
     /// When someone first opened it (opened is shared by the household).
@@ -155,6 +157,7 @@ public struct MailItem: Decodable, Sendable, Hashable, Identifiable {
         case bundleItemCount = "bundle_item_count"
         case bundleId = "bundle_id"
         case enclosures
+        case letterActions = "letter_actions"
         case vaultFolderId = "vault_folder_id"
         case firstOpenedAt = "first_opened_at"
         case drawer
@@ -219,6 +222,7 @@ public struct MailItem: Decodable, Sendable, Hashable, Identifiable {
         bundleItemCount = (count ?? 0) > 0 ? count : nil
         bundleId = try? c.decodeIfPresent(String.self, forKey: .bundleId)
         enclosures = (try? c.decodeIfPresent([MailEnclosure].self, forKey: .enclosures)) ?? []
+        letterActions = (try? c.decodeIfPresent([MailLetterWay].self, forKey: .letterActions)) ?? []
         vaultFolderId = try? c.decodeIfPresent(String.self, forKey: .vaultFolderId)
         firstOpenedAt = try? c.decodeIfPresent(String.self, forKey: .firstOpenedAt)
         drawer = try? c.decodeIfPresent(String.self, forKey: .drawer)
@@ -240,6 +244,12 @@ public struct MailEnclosure: Decodable, Sendable, Hashable, Identifiable {
         case mimeType = "mime_type"
         case sizeBytes = "size_bytes"
     }
+}
+
+/// A button under Pantopus's own letter: its words, and an address in the app (`/app/…`).
+public struct MailLetterWay: Decodable, Sendable, Hashable {
+    public let label: String
+    public let href: String
 }
 
 /// `GET /api/mailbox/:id/enclosures/:enclosure_id`: a link signed for a few

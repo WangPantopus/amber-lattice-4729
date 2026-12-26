@@ -39,6 +39,17 @@ public enum BusinessInsightsEndpoints {
         )
     }
 
+    /// `GET /api/businesses/:businessId/owner-letter` — how often the letter about the business comes to its owner's Mail,
+    /// and whether this person is that owner (`insights.view`). Route `backend/routes/businesses.js` (`/:businessId/owner-letter`).
+    public static func ownerLetter(businessId: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/businesses/\(businessId)/owner-letter", cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// `PATCH /api/businesses/:businessId/owner-letter` — `weekly`, `monthly` or `off`; only the owner it comes to. Same route file.
+    public static func setOwnerLetter(businessId: String, choice: String) -> Endpoint {
+        Endpoint(method: .patch, path: "/api/businesses/\(businessId)/owner-letter", body: ["owner_letter": choice])
+    }
+
     /// `PATCH /api/businesses/:businessId/customers/:userId/meta` — the team's private tags (at most five) and note
     /// (at most 500 characters) on one customer. A nil field is left as it is; an empty note clears it. 404 once the
     /// person hid themselves or a block stands. Route `backend/routes/businessMoney.js`

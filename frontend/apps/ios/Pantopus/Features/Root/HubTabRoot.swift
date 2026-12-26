@@ -575,7 +575,7 @@ public enum HubRoute: Hashable {
     case businessQuotes(businessId: String)
     /// C2 — the catalog manager, from the side menu's Catalog row (the owner
     /// screen draws the same view in place).
-    case businessCatalog(businessId: String)
+    case businessCatalog(businessId: String, itemId: String? = nil)
     /// The storefront's order queue (Wave D), at one order when a notice names it. `pantopus://business/:id/orders/:id`.
     case businessOrders(businessId: String, orderId: String?)
     /// A storefront order's pass, for its buyer (Wave D). `pantopus://order/:id`.
@@ -596,8 +596,8 @@ public enum HubRoute: Hashable {
     /// draws the same view in place).
     case businessInbox(businessId: String, section: BusinessInboxSection = .messages)
     /// Business Mode's Mail & Offers, a screen of its own over Loyalty & Offers or Insights (the owner view draws the
-    /// same one in place).
-    case businessMailOffers(businessId: String)
+    /// same one in place). `starts`: a new one of that kind opens over it ("coupon", "customer_note").
+    case businessMailOffers(businessId: String, starts: String? = nil)
     /// A18.5 — "View as" identity preview. `pantopus://identity/preview`.
     case viewAs
     /// A18.4 — Persistent "waiting for approval" room.
@@ -4720,9 +4720,10 @@ public struct HubTabRoot: View {
             businessOwnerScreen(businessId: businessId, push: push)
         case let .businessOwnerAt(businessId, opening):
             businessOwnerScreen(businessId: businessId, opening: opening, push: push)
-        case let .businessMailOffers(businessId):
+        case let .businessMailOffers(businessId, starts):
             MailCampaignsView(
                 businessId: businessId,
+                starts: starts,
                 businessName: rootTabs.businessMode?.name ?? "",
                 access: MailOffersAccess { rootTabs.businessMode?.access?.business($0) == true },
                 isVerified: rootTabs.businessMode?.isVerified == true,
@@ -4804,9 +4805,10 @@ public struct HubTabRoot: View {
                 onOpenChat: { push(.chatConversation($0)) },
                 onOpenRequest: { push(.dispatchDetail(id: $0, businessId: businessId)) }
             )
-        case let .businessCatalog(businessId):
+        case let .businessCatalog(businessId, itemId):
             BusinessCatalogView(
                 businessId: businessId,
+                itemId: itemId,
                 onBack: { pop() },
                 onOpenLocations: { push(.businessLocations(businessId: businessId)) },
                 onOpenPayments: { push(.businessPaymentsOwner(businessId: businessId)) }

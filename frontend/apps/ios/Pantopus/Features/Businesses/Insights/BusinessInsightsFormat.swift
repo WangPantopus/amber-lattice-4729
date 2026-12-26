@@ -148,20 +148,4 @@ enum BusinessInsightsFormat {
         let hours = minutes / 60
         return hours < 24 ? "Updated \(hours) hr ago" : "Updated \(date.formatted(date: .abbreviated, time: .shortened))"
     }
-
-    /// The words for where a page view came from, when the server sent none.
-    static func sourceLabel(_ source: String) -> String {
-        switch source {
-        case "business_map": "Business Map"
-        case "business_moment": "Business Moments"
-        case "pulse_reply": "Pulse replies"
-        case "search": "Search"
-        case "plan": "Plans"
-        case "mail_coupon": "Digital Mail"
-        case "mail_offer": "Local Offers"
-        case "mail_note": "Your notes"
-        case "direct_link", "public_page": "Direct link"
-        default: source.replacingOccurrences(of: "_", with: " ").capitalized
-        }
-    }
 }
