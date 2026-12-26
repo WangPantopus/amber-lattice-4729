@@ -55,7 +55,7 @@ final class NavigationDrawerViewModelTests: XCTestCase {
         ])
         XCTAssertEqual(vm.moreItems.map(\.slug), [
             "beacon-updates", "search", "discover-people",
-            "my-beacon", "my-listings", "my-pulse", "support-trains", "my-tasks", "my-bids",
+            "my-beacon", "my-listings", "scheduling", "my-pulse", "support-trains", "my-tasks", "my-bids",
             "offers-and-bids", "post-task"
         ])
     }

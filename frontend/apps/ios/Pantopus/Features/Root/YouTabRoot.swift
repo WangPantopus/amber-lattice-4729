@@ -490,8 +490,6 @@ public struct YouTabRoot: View {
     @State private var showsEditProfile = false
     /// P6.6 — share system sheet driven by "Share train".
     @State private var systemSheet: SystemSheetRequest?
-    /// P6.6 — "Find people" → contacts picker → invite share.
-    @State private var showFindPeople = false
     #if DEBUG
     @State private var debugToolsMenu = false
     @State private var debugProfileSheet = false
@@ -576,7 +574,6 @@ public struct YouTabRoot: View {
                     }
                 }
                 .systemSheet($systemSheet)
-                .findPeopleSheet(isPresented: $showFindPeople)
                 .overlay(alignment: .topLeading) { debugTapTarget }
             #if DEBUG
                 // Debug builds: the developer rows the Me screen used to list,
@@ -916,6 +913,12 @@ public struct YouTabRoot: View {
         Task { @MainActor in
             if !path.isEmpty { path.removeLast() }
         }
+    }
+
+    /// Pay & Wallet, where payouts are set up: it opens in the Place stack, and Back from it is this profile.
+    private func openWallet() {
+        rootTabs?.openPayAndWallet()
+        onClose?()
     }
 
     /// A pushed page's own Back takes that page, with what is open beside it, as the bar's Back does. The Back of a
@@ -1282,6 +1285,7 @@ public struct YouTabRoot: View {
                 onClose: { Task { @MainActor in pop() } },
                 onEditProfile: { showsEditProfile = true },
                 onOpenVerificationHomes: { Task { @MainActor in path.append(.myHomes) } },
+                onOpenWallet: openWallet,
                 onOpenAudienceProfile: { Task { @MainActor in path.append(.audienceProfile) } },
                 onSignedOut: { Task { @MainActor in pop() } }
             )
@@ -1291,6 +1295,7 @@ public struct YouTabRoot: View {
                 onClose: { Task { @MainActor in pop() } },
                 onEditProfile: { showsEditProfile = true },
                 onOpenVerificationHomes: { Task { @MainActor in path.append(.myHomes) } },
+                onOpenWallet: openWallet,
                 onOpenAudienceProfile: { Task { @MainActor in path.append(.audienceProfile) } },
                 onSignedOut: { Task { @MainActor in pop() } }
             )
@@ -1796,7 +1801,10 @@ public struct YouTabRoot: View {
                             )))
                         }
                     },
-                    onFindPeople: { showFindPeople = true },
+                    onFindPeople: {
+                        rootTabs?.openPeopleSearch()
+                        onClose?()
+                    },
                     onOpenProfile: { userId in
                         Task { @MainActor in path.append(.publicProfile(userId: userId)) }
                     },
@@ -2584,9 +2592,8 @@ public struct YouTabRoot: View {
             MyBusinessesView(
                 viewModel: MyBusinessesViewModel(
                     onOpenBusiness: { businessId in
-                        // B3.2 — an owned business opens its owner dashboard
-                        // (A10.7), not the public profile.
-                        Task { @MainActor in path.append(.businessOwner(businessId: businessId)) }
+                        // One front page for a business: Business Mode, as from the side menu.
+                        Task { @MainActor in rootTabs?.openBusinessMode(businessId) }
                     },
                     onRegister: {
                         Task { @MainActor in path.append(.createBusiness) }
@@ -2629,10 +2636,10 @@ public struct YouTabRoot: View {
                 claimCandidateId: candidateId,
                 onClose: { Task { @MainActor in pop() } },
                 onOpenBusiness: { businessId in
-                    // The claimed business's dashboard in the wizard's place: Back returns to the map.
+                    // The wizard goes (the map stays under it), and the claimed business opens in Business Mode.
                     Task { @MainActor in
                         pop()
-                        path.append(.businessOwner(businessId: businessId))
+                        rootTabs?.openBusinessMode(businessId)
                     }
                 },
                 onOpenDocumentUpload: { businessId in
@@ -2648,15 +2655,14 @@ public struct YouTabRoot: View {
             CreateBusinessWizardView(
                 onClose: { Task { @MainActor in pop() } },
                 onOpenBusiness: { businessId in
-                    // Replace the wizard with the owner dashboard so Back
-                    // returns to My Businesses, not the success step.
+                    // The wizard goes, and the business opens in Business Mode, where its orders, catalog and money are.
                     path.removeAll { route in
                         switch route {
                         case .createBusiness, .businessWaitlist: true
                         default: false
                         }
                     }
-                    path.append(.businessOwner(businessId: businessId))
+                    rootTabs?.openBusinessMode(businessId)
                 },
                 onOpenDocumentUpload: { businessId in
                     // The draft's dashboard, then its document upload (Legal & verification) over it.

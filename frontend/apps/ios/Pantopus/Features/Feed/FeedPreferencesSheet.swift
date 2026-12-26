@@ -213,7 +213,7 @@ public struct FeedPreferencesSheet: View {
 
     private var header: some View {
         HStack {
-            Text("Pulse Preferences")
+            Text("What Pulse leaves out")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)

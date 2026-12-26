@@ -191,7 +191,7 @@ enum GuidanceCatalog {
         case .tipMessages:
             GuidancePointerCard(id: id, title: "Messages", sentence: "Your chats with people and groups open here.")
         case .tipMenu:
-            GuidancePointerCard(id: id, title: "Menu", sentence: "Your homes, your profile, settings and help are here.")
+            GuidancePointerCard(id: id, title: "Menu", sentence: "Your homes, your orders, your wallet, settings and help are here.")
         case .tipVerify:
             GuidancePointerCard(
                 id: id,
@@ -297,8 +297,11 @@ enum GuidanceCatalog {
         title: "Pulse",
         rows: [
             GuidanceRow(icon: .activity, text: "Pulse is where people near you post: questions, recommendations, events and more."),
-            GuidanceRow(icon: .map, text: "“List” shows the posts. “Map” shows the same posts on a map."),
-            GuidanceRow(icon: .users, text: "“Nearby” is everyone near you. “Connections” is only the people you are connected with.")
+            GuidanceRow(icon: .map, text: "The map shows where each post is. The list lies over it: pull it up to read."),
+            GuidanceRow(
+                icon: .users,
+                text: "The name at the top left chooses whose posts you see: people you are connected with, around you, or everywhere."
+            )
         ],
         button: "Got it"
     )

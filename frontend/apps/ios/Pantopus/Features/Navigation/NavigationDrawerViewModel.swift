@@ -3,8 +3,7 @@
 //  Pantopus
 //
 //  §1C-b — Context-aware navigation drawer (LAUNCHER variant / Option A).
-//  Design: docs/design/new/Navigation Drawer - Launcher.html
-//          (+ nav-drawer-launcher-frames.jsx)
+//  Design: docs/design/new/Navigation Drawer - Launcher.html (+ nav-drawer-launcher-frames.jsx)
 //
 //  The drawer is a thin launcher: its context pill drops down the switcher
 //  (founder, 2026-12-03, the original design's "Switcher expanded" frame in
@@ -483,6 +482,7 @@ extension NavigationDrawerViewModel {
             NavigationDrawerSection(id: "your-stuff", overline: "Your Stuff", items: [
                 item(.radio, "My Beacon", .myBeacon),
                 item(.tag, "My Listings", .myListings),
+                item(.calendarClock, "Scheduling", .scheduling),
                 item(.fileText, "My Pulse", .myPulse),
                 item(.utensils, "Support Trains", .supportTrains),
                 item(.listChecks, "My Tasks", .myTasks),
