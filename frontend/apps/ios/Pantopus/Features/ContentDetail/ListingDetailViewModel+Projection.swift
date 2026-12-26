@@ -7,13 +7,46 @@
 
 import Foundation
 
+/// What the deal agent changes on the page: nothing with its switch off.
+struct ListingDealLook {
+    /// The viewer's own card says where it stands, in the server's one word: the app adds none of its own.
+    var hasBadge = false
+    /// The seller's: how many offers wait for them.
+    var waiting: Int?
+    /// Both like the terms, and the buyer's offer is the next step.
+    var isSettled = false
+    /// "Suggest terms first".
+    var start: ItemTalkList.Start?
+}
+
 extension ListingDetailViewModel {
+    var dealLook: ListingDealLook {
+        guard DealItemsFlags.shared.isOn else { return ListingDealLook(start: talks?.start) }
+        return ListingDealLook(
+            hasBadge: (acceptedOffer ?? sold)?.badge != nil,
+            waiting: isOwnedByMe ? received.filter { ["pending", "countered"].contains($0.status ?? "") }.count : nil,
+            isSettled: settledTalk != nil,
+            start: talks?.start
+        )
+    }
+
+    /// The seller said yes to this one, and it isn't over.
+    var sold: ListingOfferDTO? {
+        received.first { $0.status == "accepted" }
+    }
+
+    /// Terms both like, that this buyer hasn't sent yet.
+    var settledTalk: String? {
+        guard ownOffer == nil, let talk = talks?.talks.first, talk.isLive, talk.state == "agreed" else { return nil }
+        return talk.id
+    }
+
     static func project(
         _ listing: ListingDTO,
         viewerUserId: String? = nil,
         checkoutButton: ContentDetailDockButton? = nil,
         myOffer: ListingOfferDTO? = nil,
-        talkStart: ItemTalkList.Start? = nil
+        deal: ListingDealLook = ListingDealLook()
     ) -> ContentDetailContent {
         let isViewerOwner: Bool = {
             guard let owner = listing.userId, !owner.isEmpty,
@@ -29,7 +62,7 @@ extension ListingDetailViewModel {
             cover: cover(for: listing, sold: sold),
             statusPill: sold
                 ? ContentDetailPill(label: "Sold", icon: .alertCircle, tone: .error)
-                : onHold ? ContentDetailPill(label: "Pickup pending", icon: .clock, tone: .warning) : nil,
+                : onHold && !deal.hasBadge ? ContentDetailPill(label: "Pickup pending", icon: .clock, tone: .warning) : nil,
             hero: ContentDetailHero(
                 title: listing.title ?? "Listing",
                 categoryChip: nil,
@@ -48,7 +81,7 @@ extension ListingDetailViewModel {
                 onHold: onHold,
                 checkoutButton: checkoutButton,
                 myOffer: myOffer,
-                talkStart: talkStart
+                deal: deal
             )
         )
     }
@@ -69,7 +102,10 @@ extension ListingDetailViewModel {
         } else if listing.isFree ?? false {
             pills.append(ContentDetailPill(label: "Free", icon: .heart, tone: .success))
         } else {
-            pills.append(ContentDetailPill(label: "Pickup", icon: .hand, tone: .neutral))
+            // What the listing says of it, where it says it.
+            let handoff = listing.item?.handoff
+            if handoff == nil || handoff?.pickup != nil { pills.append(ContentDetailPill(label: "Pickup", icon: .hand, tone: .neutral)) }
+            if handoff?.delivery != nil { pills.append(ContentDetailPill(label: "Delivery", icon: .truck, tone: .neutral)) }
         }
         if let distance = distanceLabel(listing.distanceMeters) {
             pills.append(ContentDetailPill(label: distance, icon: nil, tone: .neutral))
@@ -171,7 +207,7 @@ extension ListingDetailViewModel {
         onHold: Bool,
         checkoutButton: ContentDetailDockButton?,
         myOffer: ListingOfferDTO?,
-        talkStart: ItemTalkList.Start?
+        deal: ListingDealLook
     ) -> ContentDetailDock {
         if !isViewerOwner, let checkoutButton {
             return ContentDetailDock(
@@ -188,7 +224,9 @@ extension ListingDetailViewModel {
         }
         // The buyer's open offer replaces "Make offer": "Your offer $20" (free-listing interest has no amount).
         let primaryLabel: String = if isViewerOwner {
-            "View offers"
+            deal.waiting.map { $0 > 0 ? "View offers (\($0))" : "View offers" } ?? "View offers"
+        } else if deal.isSettled {
+            "See the settled terms"
         } else if let amount = myOffer?.amount, amount > 0 {
             "Your offer \(usd(amount))"
         } else if myOffer != nil {
@@ -197,11 +235,12 @@ extension ListingDetailViewModel {
             "Make offer"
         }
         return ContentDetailDock(
-            secondary: ContentDetailDockButton(label: "Message", icon: .send),
+            secondary: deal.waiting == nil
+                ? ContentDetailDockButton(label: "Message", icon: .send) : ContentDetailDockButton(label: "Edit", icon: .pencil),
             primary: ContentDetailDockButton(label: primaryLabel, icon: nil),
             // "Suggest terms first": a discussion before any offer.
-            quiet: isViewerOwner || myOffer != nil ? nil : talkStart.map { ContentDetailDockButton(label: $0.label, icon: nil) },
-            quietNote: isViewerOwner || myOffer != nil ? nil : talkStart?.line
+            quiet: isViewerOwner || myOffer != nil ? nil : deal.start.map { ContentDetailDockButton(label: $0.label, icon: nil) },
+            quietNote: isViewerOwner || myOffer != nil ? nil : deal.start?.line
         )
     }
 

@@ -12,12 +12,23 @@ struct DealPageHead: View {
     /// Beside its list the page names itself; elsewhere its bar does.
     let title: String?
 
+    /// It does more than look: what it is at now stands first.
+    private var isDoing: Bool {
+        page.state == "on" && ([.negotiate, .handle].contains(page.level) || !page.yeses.isEmpty)
+    }
+
+    /// About a thing the server's own line says how it stands, "You bought one" as well; what it was asked to do would be wrong by then.
+    private var sentence: String? {
+        guard let item = page.item, item.best == nil, let line = page.line else { return page.sentence }
+        return isDoing || page.state != "on" ? nil : line
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
             if let status = page.statusLine { DealOverline(text: status, isHeader: false).accessibilityIdentifier("deal.status") }
             if let title { DealHeading(text: title) }
             if let weekend = page.weekend { DealNote(text: weekend).accessibilityIdentifier("deal.weekend") }
-            if page.state == "on", [.negotiate, .handle].contains(page.level) || !page.yeses.isEmpty, let line = page.line {
+            if isDoing, let line = page.line {
                 Text(line)
                     .scaledFont(16, weight: .semibold)
                     .foregroundStyle(Theme.Color.appText)
@@ -37,7 +48,7 @@ struct DealPageHead: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("deal.sentence")
                 }
-            } else if page.schedule == nil, let sentence = page.sentence {
+            } else if page.schedule == nil, let sentence {
                 Text(sentence.dotsStay)
                     .scaledFont(16)
                     .foregroundStyle(Theme.Color.appTextStrong)
