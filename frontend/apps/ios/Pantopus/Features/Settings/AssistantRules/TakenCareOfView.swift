@@ -31,6 +31,8 @@ struct TakenCareOfView: View {
         case thing(String)
         /// A table's own page, by its request.
         case table(String)
+        /// A search of the home they joined, by its id.
+        case homeSearch(String)
         case earlier
     }
 
@@ -45,8 +47,8 @@ struct TakenCareOfView: View {
     /// stands beside the list by itself.
     @State private var over: Page?
     @State private var memory: OpenedPage?
-    /// "Find work for me".
-    @State private var work: OpenedPage?
+    /// "Find work for me", or "Find it for me".
+    @State private var work: TakenCareBeginning?
     /// A deal's terms, read once more before it starts again.
     @State private var reviewing: DealReviewModel?
     @State private var askTopic: AIAskTopic?
@@ -143,7 +145,7 @@ struct TakenCareOfView: View {
     }
 
     private func page(of row: AITakenCareRowDTO) -> Page {
-        row.tableId.map(Page.table) ?? .thing(row.id)
+        row.tableId.map(Page.table) ?? row.homeSearchId.map(Page.homeSearch) ?? .thing(row.id)
     }
 
     private func open(_ page: Page?) {
@@ -168,6 +170,7 @@ struct TakenCareOfView: View {
                 TakenCareThingView(viewModel: viewModel, id: id, onBack: onBack)
             }
         case let .table(id): TablePage(id: id, onBack: onBack).id(id)
+        case let .homeSearch(id): HomeSearchPage(id: id, onBack: onBack) { Task { await viewModel.load() } }.id(id)
         case .earlier: TakenCareEarlierView(viewModel: viewModel, onBack: onBack)
         }
     }
@@ -230,7 +233,7 @@ struct TakenCareOfView: View {
     }
 
     private var findWork: some View {
-        TakenCareFindWork { if !viewModel.hasJustClosed { work = OpenedPage() } }
+        TakenCareFindWork { if !viewModel.hasJustClosed { work = $0 } }
     }
 
     /// The first thing opens beside the list by itself; the one a row on Today was about, on any screen.
@@ -275,14 +278,11 @@ struct TakenCareOfView: View {
             rows(page.off, isBeside: isBeside, isOff: true)
         }
         if page.deals { findWork.padding(.top, page.off.isEmpty ? 0 : Spacing.s4) }
-        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-            TakenCareRow(
-                look: NeedsYouLook(.bookmark, Theme.Color.appTextSecondary, Color.clear),
-                title: TakenCareSentences.remembers,
-                identifier: "takenCare.memory"
-            ) { if !viewModel.hasJustClosed { memory = OpenedPage() } }
-        }
-        .padding(.top, Spacing.s5)
+        TakenCareLast(
+            recap: page.recap,
+            onRecap: { link in if !viewModel.hasJustClosed { PagesOver.open(link, over: pages, tabs: tabs) } },
+            onMemory: { if !viewModel.hasJustClosed { memory = OpenedPage() } }
+        )
     }
 
     /// "Going away?", last on the page. The words are always the same, so they tell nobody anything.
@@ -304,8 +304,10 @@ struct TakenCareOfView: View {
                 let onRow = isBesideIt ? nil : isOff ? row.ownButton : row.settledButton
                 TakenCareRow(
                     look: isOff ? (isOver(row) ? .over : .off) : .of(row),
-                    title: row.title,
-                    line: row.line,
+                    // What it really did, as the server says it; without that, what happens next.
+                    title: row.progress?.headline ?? row.title,
+                    line: [row.progress.map { $0.facts.isEmpty ? row.line : $0.line } ?? row.line, row.homeLine]
+                        .compactMap(\.self).joined(separator: " \u{00B7} ").dotsStay,
                     isOpen: isBeside && openPage == page(of: row),
                     button: onRow.map { control in
                         TakenCareRow.RowButton(
@@ -368,6 +370,33 @@ struct TakenCareOfView: View {
             TakenCareWideButton(title: TakenCareSentences.earlier, identifier: "takenCare.earlier", action: earlier.run)
                 .padding(.top, Spacing.s3)
         }
+    }
+}
+
+/// Last on the page: a look back in the month after, and what Pantopus remembers. Both are quiet.
+private struct TakenCareLast: View {
+    let recap: DealRecapRow?
+    let onRecap: (String) -> Void
+    let onMemory: () -> Void
+
+    var body: some View {
+        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+            if let recap {
+                TakenCareRow(
+                    look: NeedsYouLook(.calendar, Theme.Color.appTextSecondary, Color.clear),
+                    title: recap.title,
+                    identifier: "takenCare.recap"
+                ) { onRecap(recap.link) }
+                TakenCareDivider()
+            }
+            TakenCareRow(
+                look: NeedsYouLook(.bookmark, Theme.Color.appTextSecondary, Color.clear),
+                title: TakenCareSentences.remembers,
+                identifier: "takenCare.memory",
+                onOpen: onMemory
+            )
+        }
+        .padding(.top, Spacing.s5)
     }
 }
 

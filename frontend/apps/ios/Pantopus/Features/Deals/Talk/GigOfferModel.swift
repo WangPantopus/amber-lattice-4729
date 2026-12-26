@@ -159,7 +159,7 @@ final class GigOfferModel: Identifiable {
         case .first: break
         }
         do {
-            let seen: GigTalkPreview = try await api.request(GigTalkEndpoints.preview(gigId: gigId, body: body))
+            let seen: GigTalkPreview = try await api.request(GigTalkEndpoints.preview(on: .gig(gigId), body: body))
             preview = seen
             read = terms
             path = [.preview]

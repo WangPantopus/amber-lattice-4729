@@ -27,19 +27,21 @@ final class GigTalkModel {
 
     enum Sheet: Identifiable {
         case offer(GigOfferModel)
+        case item(ItemTalkOfferModel)
         case ask([GigTalkPoint])
         case answer(GigTalkPage.Question, GigTalkForm.Window?)
 
         var id: String {
             switch self {
             case .offer: "offer"
+            case .item: "item"
             case .ask: "ask"
             case .answer: "answer"
             }
         }
     }
 
-    let gigId: String
+    let subject: TalkSubject
     let talkId: String
     private(set) var stage = Stage.reading
     private(set) var page: GigTalkPage?
@@ -67,12 +69,16 @@ final class GigTalkModel {
     static let holdTime: Duration = .milliseconds(1500)
 
     /// `toast`: what was just sent, where that opened it.
-    init(gigId: String, talkId: String, toast: ToastMessage? = nil, api: APIClient = .shared) {
-        self.gigId = gigId
+    init(about subject: TalkSubject, talkId: String, toast: ToastMessage? = nil, api: APIClient = .shared) {
+        self.subject = subject
         self.talkId = talkId
         self.toast = toast
         self.api = api
         steps = GigTalkSteps(api: api)
+    }
+
+    var isItem: Bool {
+        if case .listing = subject { true } else { false }
     }
 
     // MARK: Reading
@@ -93,7 +99,7 @@ final class GigTalkModel {
     }
 
     private func lookUp() async throws -> GigTalkPage {
-        try await api.request(GigTalkEndpoints.page(gigId: gigId, talkId: talkId))
+        try await api.request(GigTalkEndpoints.page(on: subject, talkId: talkId))
     }
 
     private func take(_ fresh: GigTalkPage) {
@@ -127,7 +133,15 @@ final class GigTalkModel {
     }
 
     func follow() async {
-        await GigRoom.listen(gigId) { [weak self] in await self?.read() }
+        if case let .gig(id) = subject {
+            await GigRoom.listen(id) { [weak self] in await self?.read() }
+            return
+        }
+        // A listing has no room of its own: it is read again every minute, for as long as it is shown.
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(60))
+            if !Task.isCancelled { await read() }
+        }
     }
 
     /// Reads again right after the time to answer has passed.
@@ -154,7 +168,19 @@ final class GigTalkModel {
     func tap(_ control: Control) {
         guard mayTap(control) else { return }
         openedOn = page?.revision ?? 0
-        if control.confirm == nil { run(control) } else { asking = control }
+        if question(for: control) == nil { run(control) } else { asking = control }
+    }
+
+    /// Asked before a step: the server's, or, for a seller's yes, the one every yes has.
+    func question(for control: Control) -> AITakenCareRowDTO.Confirm? {
+        if let confirm = control.confirm { return confirm }
+        guard control.known == .accept, let name = page?.with.first else { return nil }
+        return AITakenCareRowDTO.Confirm(
+            title: "\(control.label.replacingOccurrences(of: "Accept ", with: "Accept \(name)\u{2019}s "))?",
+            body: "Everyone else is told. \(name) still has to pay.",
+            yes: "Accept",
+            no: "Not yet"
+        )
     }
 
     func run(_ control: Control) {
@@ -165,8 +191,9 @@ final class GigTalkModel {
         case .agree: Task { await settle(.agree, as: .agree) }
         case .pass: Task { await settle(.pass, as: .pass) }
         case .takeOver: Task { await takeOver() }
-        case .sendBid: Task { await sendBid() }
-        case .edit: if let form = page.form { sheet = .offer(offer(form, on: page)) }
+        case .sendBid, .sendOffer: Task { await sendSettled(control) }
+        case .accept: Task { await accept(control) }
+        case .edit: edit(page)
         case .ask: if let points = page.canAsk, !points.isEmpty { sheet = .ask(points) }
         case .answer: if let question = page.question { Task { await answer(question, on: page) } }
         case .book, nil: break
@@ -178,7 +205,7 @@ final class GigTalkModel {
         var window = page.form?.window
         if window == nil, question.asksTime {
             busy = .answer
-            let detail: GigDetailResponse? = try? await api.request(GigsEndpoints.detail(id: gigId))
+            let detail: GigDetailResponse? = try? await api.request(GigsEndpoints.detail(id: page.gigId))
             busy = nil
             window = detail.map { answer in
                 GigTalkForm.Window(opensAt: answer.gig.timeWindowStart ?? answer.gig.scheduledStart, closesAt: answer.gig.timeWindowEnd)
@@ -188,13 +215,27 @@ final class GigTalkModel {
         sheet = .answer(question, window)
     }
 
+    private func edit(_ page: GigTalkPage) {
+        if let form = page.form { sheet = .offer(offer(form, on: page)) }
+        guard let form = page.itemForm, let listingId = page.listingId else { return }
+        sheet = .item(ItemTalkOfferModel(
+            listingId: listingId,
+            about: .talk(talkId),
+            form: form,
+            heading: "Suggest a change to \(page.with.first)",
+            table: table?.offer.map { DealRowDTO(label: "On the table", value: $0.priceLine) },
+            isBuyer: !page.isSellers,
+            api: api
+        ))
+    }
+
     private func offer(_ form: GigTalkForm, on page: GigTalkPage) -> GigOfferModel {
         let offer = table?.offer
         // "$85 · 10–11 AM".
         let price = offer?.priceLine.replacingOccurrences(of: " total", with: "")
         let hours = offer?.timeLine?.components(separatedBy: " · ").last
         return GigOfferModel(
-            gigId: gigId,
+            gigId: page.gigId,
             about: .talk(talkId),
             form: form,
             heading: "Suggest a change to \(page.with.first)",
@@ -222,7 +263,7 @@ final class GigTalkModel {
         number += 1
         let went = await steps.send(
             body,
-            to: { GigTalkEndpoints.say(step, gigId: self.gigId, talkId: self.talkId, body: $0) },
+            to: { GigTalkEndpoints.say(step, on: self.subject, talkId: self.talkId, body: $0) },
             lookUp: { try await self.lookUp() }
         )
         isUnsure = went.words == DealWords.unsure
@@ -261,7 +302,7 @@ final class GigTalkModel {
         defer { busy = nil }
         number += 1
         do {
-            let fresh: GigTalkPage = try await api.request(GigTalkEndpoints.takeOver(gigId: gigId, talkId: talkId))
+            let fresh: GigTalkPage = try await api.request(GigTalkEndpoints.takeOver(on: subject, talkId: talkId))
             take(fresh)
         } catch {
             let now = try? await lookUp()
@@ -274,30 +315,53 @@ final class GigTalkModel {
         toast = ToastMessage(text: "It\u{2019}s yours now. Pantopus sends nothing more here.", kind: .success)
     }
 
-    /// "Send $85 bid": the settled terms, exactly as the server wrote them, on today's route for bids. Then the page is read again.
-    private func sendBid() async {
-        guard busy == nil, let send = page?.send, let endpoint = GigTalkEndpoints.bid(gigId: gigId, send) else { return }
-        busy = .sendBid
+    /// "Send $85 bid", "Send $385 offer": the settled terms, exactly as the server wrote them, on today's own route. Then the page is
+    /// read again.
+    private func sendSettled(_ control: Control) async {
+        guard busy == nil, let send = page?.send, let endpoint = GigTalkEndpoints.send(on: subject, send) else { return }
+        busy = control.known
         defer { busy = nil }
         number += 1
         do {
-            let _: PlaceBidResponse = try await GigAdultAsk.send(endpoint, api: api)
+            _ = try await GigAdultAsk.send(endpoint, api: api, as: JSONValue.self)
             if let now = try? await lookUp() { take(now) } else { Task { await read() } }
         } catch {
-            let now = try? await lookUp()
-            if let now { take(now) }
-            // Settled, and nothing left to send: the bid is there, and only the answer was lost.
-            guard DealWords.refused(error) == nil, let now, now.state == "agreed", now.send == nil else {
-                let isKnown = DealWords.refused(error) != nil
-                notice = Notice(
-                    words: isKnown ? DealWords.words(for: error) : now == nil ? DealWords.unsure : DealWords.notSent,
-                    needsPayouts: DealWords.code(of: error) == "payout_onboarding_required"
-                )
-                return
-            }
+            // Settled, and nothing left to send: it is there, and only the answer was lost.
+            guard await went(error, if: { $0.state == "agreed" && $0.send == nil }) else { return }
         }
-        BidDraftStore.remove(for: gigId)
+        if case let .gig(id) = subject { BidDraftStore.remove(for: id) }
         stepped += 1
-        toast = ToastMessage(text: "Bid sent.", kind: .success)
+        toast = ToastMessage(text: control.known == .sendBid ? "Bid sent." : "Offer sent.", kind: .success)
+    }
+
+    /// The seller's yes, to the offer that stands on this page and no other.
+    private func accept(_ control: Control) async {
+        guard busy == nil, case let .listing(id) = subject, let offerId = control.offerId else { return }
+        busy = .accept
+        defer { busy = nil }
+        number += 1
+        do {
+            let _: ListingOfferResponse = try await GigAdultAsk.send(
+                ListingOffersEndpoints.accept(listingId: id, offerId: offerId, termsKey: control.termsKey), api: api
+            )
+            if let now = try? await lookUp() { take(now) } else { Task { await read() } }
+        } catch {
+            guard await went(error, if: { $0.state == "committed" }) else { return }
+        }
+        stepped += 1
+        toast = ToastMessage(text: "Accepted. Everyone else is told.", kind: .success)
+    }
+
+    /// What the page says after a step that isn't one of its own. True when it went, and only the answer was lost.
+    private func went(_ error: any Error, if isDone: (GigTalkPage) -> Bool) async -> Bool {
+        let now = try? await lookUp()
+        if let now { take(now) }
+        let isKnown = DealWords.refused(error) != nil
+        if !isKnown, let now, isDone(now) { return true }
+        notice = Notice(
+            words: isKnown ? DealWords.words(for: error) : now == nil ? DealWords.unsure : DealWords.notSent,
+            needsPayouts: DealWords.code(of: error) == "payout_onboarding_required"
+        )
+        return false
     }
 }

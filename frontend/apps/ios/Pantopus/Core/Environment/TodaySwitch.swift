@@ -102,13 +102,24 @@ enum ItemDealsFlags {
     private static let mirror = OSAllocatedUnfairLock(initialState: false)
 }
 
+/// Private matches beside public listings (`docs/product/deal-agent/08-private-matches-contract.md`, section 2). What two people agreed
+/// on privately goes on at its own page whatever this says.
+enum DealPrivateFlags {
+    @MainActor static let shared = TodaySwitch(name: "deal_private", key: "dealPrivate", mirror: mirror) {
+        DealItemsFlags.shared.isOn && DispatchFlags.shared.isOn
+    }
+
+    private static let mirror = OSAllocatedUnfairLock(initialState: false)
+}
+
 @Observable
 @MainActor
 final class TodaySwitch {
     /// Every one there is.
     static let all = [
         FindingThingsFlags.shared, YourWeekFlags.shared, TableRequestsFlags.shared, HomeAwayFlags.shared,
-        GigScopeFlags.shared, DealAgentFlags.shared, DealItemsFlags.shared, ItemDealsFlags.shared
+        GigScopeFlags.shared, DealAgentFlags.shared, DealItemsFlags.shared, ItemDealsFlags.shared,
+        DealPrivateFlags.shared
     ]
 
     /// The deal agent needs these two, so they are read before it.

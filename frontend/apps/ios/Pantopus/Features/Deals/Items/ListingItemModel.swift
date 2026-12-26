@@ -31,9 +31,13 @@ struct ListingItemDraft: Codable, Equatable {
     /// As typed; empty is free.
     var price = ""
     var loading: String?
+    /// A private match alone: the least they want to be left with, as typed, and whether they hand it over themselves.
+    var least: String?
+    var handsOver: Bool?
 
     var isEmpty: Bool {
         kind == nil && choices.isEmpty && typed.values.allSatisfy(\.isEmpty) && !picksUp && !delivers && loading == nil
+            && (least ?? "").isEmpty && handsOver == nil && pickup.map(\.window) == ListingItemDraft().pickup.map(\.window)
     }
 }
 
@@ -69,6 +73,10 @@ final class ListingItemModel {
 
     /// Something free can't have a price for delivery.
     var isFree = false
+    /// Only people it fits will see it: it is collected, and its hours have to be there.
+    var isPrivate = false
+    /// What was confirmed while it was a private match, once it isn't one any more: proposed again, never taken along.
+    private var carried: [String: ItemFactValue] = [:]
 
     private(set) var list: ItemFactList?
     /// The list couldn't be read: the listing can still go out without it.
@@ -186,6 +194,27 @@ final class ListingItemModel {
         }
     }
 
+    func suggested(for fact: ItemFactList.Fact) -> ItemFactValue? {
+        carried[fact.key] ?? fact.suggested
+    }
+
+    func use(_ value: ItemFactValue, for fact: ItemFactList.Fact) {
+        switch value {
+        case let .choice(choice): draft.choices[fact.key] = choice
+        case let .count(number): draft.typed[fact.key] = "\(number)"
+        case let .size(size):
+            draft.typed["\(fact.key).w"] = Self.typed(size.wide)
+            draft.typed["\(fact.key).d"] = Self.typed(size.deep)
+            draft.typed["\(fact.key).h"] = Self.typed(size.tall)
+        }
+    }
+
+    func proposeAgain() {
+        carried.merge(answers) { _, now in now }
+        draft.choices = [:]
+        draft.typed = [:]
+    }
+
     func takeBack(_ fact: ItemFactList.Fact) {
         draft.choices[fact.key] = nil
         draft.typed[fact.key] = nil
@@ -201,18 +230,29 @@ final class ListingItemModel {
         case "yes_no":
             return .success(draft.choices[fact.key].map(ItemFactValue.choice))
         case "count":
-            let (least, most) = (fact.min ?? 1, fact.max ?? 999)
-            guard let number = Int(draft.typed[fact.key] ?? ""), number >= least, number <= most else {
-                return .failure(ItemFactProblem(words: "From \(least) to \(most)."))
-            }
-            return .success(.count(number))
+            return Self.number(draft.typed[fact.key] ?? "", least: fact.min ?? 1, most: fact.max ?? 999).map(Optional.some)
         default:
-            let most = Double(fact.max ?? 240)
-            let sides = Side.allCases.compactMap { Double(draft.typed["\(fact.key).\($0.rawValue)"] ?? "") }.filter { $0 > 0 && $0 <= most }
-            guard sides.count == 3 else { return .failure(ItemFactProblem(words: "Fill in all three, up to \(Int(most)) inches each.")) }
-            let tenths = sides.map { ($0 * 10).rounded() / 10 }
-            return .success(.size(ItemSize(wide: tenths[0], deep: tenths[1], tall: tenths[2])))
+            let sides = Side.allCases.map { draft.typed["\(fact.key).\($0.rawValue)"] ?? "" }
+            return Self.size(sides, most: Double(fact.max ?? 240)).map(Optional.some)
         }
+    }
+
+    static func number(_ typed: String, least: Int, most: Int) -> Result<ItemFactValue, ItemFactProblem> {
+        guard let number = Int(typed), number >= least, number <= most else {
+            return .failure(ItemFactProblem(words: "From \(least) to \(most)."))
+        }
+        return .success(.count(number))
+    }
+
+    /// Wide, deep and tall, to a tenth of an inch.
+    static func size(_ typed: [String], most: Double) -> Result<ItemFactValue, ItemFactProblem> {
+        var sides: [Double] = []
+        for text in typed {
+            guard let side = Double(text), side > 0, side <= most else { continue }
+            sides.append((side * 10).rounded() / 10)
+        }
+        guard sides.count == 3 else { return .failure(ItemFactProblem(words: "Fill in all three, up to \(Int(most)) inches each.")) }
+        return .success(.size(ItemSize(wide: sides[0], deep: sides[1], tall: sides[2])))
     }
 
     /// True when it can go out. What is wrong stands at its row; `isTrying`: and the first of them comes into sight.
@@ -222,10 +262,10 @@ final class ListingItemModel {
         for fact in facts {
             if case let .failure(problem) = value(of: fact) { found.append((fact.key, problem.words)) }
         }
-        if draft.picksUp, let words = Self.problem(in: draft.pickup, none: "Say when it can be picked up.") {
+        if draft.picksUp || isPrivate, let words = Self.problem(in: draft.pickup, none: "Say when it can be picked up.") {
             found.append(("pickup", words))
         }
-        if draft.delivers {
+        if draft.delivers, !isPrivate {
             if let words = Self.problem(in: draft.delivery, none: "Say when you can bring it.") { found.append(("delivery", words)) }
             if !isFree, (DealMoney.cents(typed: draft.price) ?? 0) > 100_000 { found.append(("price", "Up to $1,000.")) }
         }
@@ -294,6 +334,18 @@ final class ListingItemModel {
         let item = facts.isEmpty && kind == nil ? nil : ItemFactsBody(kind: kind ?? opened.kind, facts: facts)
         guard item != nil || handoff != opened.handoff else { return nil }
         return ItemChangesBody(item: item, handoff: handoff == opened.handoff ? .same : .now(handoff), factsVersion: opened.version)
+    }
+
+    /// All of a private thing's facts, as they are sent for one.
+    var privateBody: PrivateFactsBody? {
+        (list?.kind ?? opened?.kind).map { PrivateFactsBody(kind: $0, facts: answers) }
+    }
+
+    /// Something said before is said otherwise now, or taken back: that changes what people offered on.
+    var isCorrection: Bool {
+        guard let opened else { return false }
+        let now = answers
+        return list?.kind != opened.kind && !opened.facts.isEmpty || opened.facts.contains { now[$0.key] != $0.value }
     }
 
     static func typed(_ inches: Double) -> String {

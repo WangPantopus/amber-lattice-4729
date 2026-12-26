@@ -31,21 +31,31 @@ struct TakenCareOverview: View {
     }
 }
 
-/// "Find work for me", under what runs.
+/// What can be begun here.
+enum TakenCareBeginning: Hashable {
+    case work, item
+}
+
+/// "Find work for me" and "Find it for me", under what runs.
 struct TakenCareFindWork: View {
-    let onOpen: () -> Void
+    let onOpen: (TakenCareBeginning) -> Void
 
     var body: some View {
         PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-            TakenCareRow(
-                // A way to begin, not one that runs: those have the wrench.
-                look: NeedsYouLook(.plus, Theme.Color.primaryInk, Theme.Color.primary100),
-                title: TakenCareSentences.findWork,
-                identifier: "takenCare.findWork",
-                onOpen: onOpen
-            )
+            if DealAgentFlags.shared.isOn { row(TakenCareSentences.findWork, "takenCare.findWork", .work) }
+            if DealAgentFlags.shared.isOn, ItemDealsFlags.shared.isOn { PlaceRowDivider() }
+            if ItemDealsFlags.shared.isOn { row(TakenCareSentences.findItem, "takenCare.findItem", .item) }
         }
         .padding(.top, Spacing.s5)
+    }
+
+    private func row(_ title: String, _ identifier: String, _ begins: TakenCareBeginning) -> some View {
+        TakenCareRow(
+            // A way to begin, not one that runs: those have pictures of their own.
+            look: NeedsYouLook(.plus, Theme.Color.primaryInk, Theme.Color.primary100),
+            title: title,
+            identifier: identifier
+        ) { onOpen(begins) }
     }
 }
 
@@ -53,7 +63,7 @@ extension AITakenCareRowDTO {
     /// The button on a row that is off. A deal of a kind this version doesn't know isn't started again from here: its page
     /// says what can be done.
     var ownButton: Control? {
-        let isKnown = ["deal_work", "deal_bids"].contains(kind)
+        let isKnown = ["deal_work", "deal_bids", "deal_buy", "deal_sell"].contains(kind)
         return buttons.first { $0.onRow == true && $0.known != .dealTalk && ($0.known != .dealResume || isKnown) }
     }
 }
@@ -68,18 +78,23 @@ extension AITakenCareRowDTO {
 /// "Find work for me" over the list, and a deal's terms read once more before it starts again.
 struct TakenCareDealPages: ViewModifier {
     let viewModel: TakenCareOfViewModel
-    @Binding var work: OpenedPage?
+    @Binding var work: TakenCareBeginning?
     @Binding var reviewing: DealReviewModel?
     /// Its terms are to be changed: the row whose page does that.
     let onChange: (String) -> Void
 
     func body(content: Content) -> some View {
         content
-            .navigationDestination(item: $work) { _ in
-                FindWorkScreen { work = nil }
-                    .readableColumn()
-                    .toolbar(.hidden, for: .navigationBar)
-                    .pushedPage("work")
+            .navigationDestination(item: $work) { begins in
+                Group {
+                    switch begins {
+                    case .work: FindWorkScreen { work = nil }
+                    case .item: FindItemScreen(start: FindItemStart()) { work = nil }
+                    }
+                }
+                .readableColumn()
+                .toolbar(.hidden, for: .navigationBar)
+                .pushedPage(begins)
             }
             .onChange(of: work) { before, after in if before != nil, after == nil { Task { await viewModel.load() } } }
             .sheet(item: $reviewing) { model in
