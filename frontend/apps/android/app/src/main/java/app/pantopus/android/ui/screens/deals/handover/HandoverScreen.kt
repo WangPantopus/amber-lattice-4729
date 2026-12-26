@@ -89,6 +89,8 @@ fun HandoverScreen(
             showsCode = false
         }
     }
+    // Connected again: the page is read at once, not in a minute.
+    LaunchedEffect(online) { if (online) viewModel.load() }
     LaunchedEffect(ui.turns) { if (ui.turns > 0) scroll.animateScrollTo(0) }
     LaunchedEffect(ui.said) { if (ui.said != null && ui.said?.what != CODE) scroll.animateScrollTo(0) }
     CardForm(viewModel)
@@ -234,7 +236,8 @@ private fun Top(
                 .testTag("handover.top"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        DealBadge(offer.badge)
+        // "Checking payment" is said once.
+        DealBadge(offer.badge?.takeIf { it.label != title })
         Text(
             title.orEmpty(),
             fontSize = 21.sp,
@@ -247,7 +250,7 @@ private fun Top(
         if (line.isNotBlank()) {
             Text(line, fontSize = 16.sp, lineHeight = 22.sp, color = PantopusColors.appText, modifier = Modifier.testTag("handover.line"))
         }
-        now?.note?.let { DealNote(it) }
+        now?.note?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = PantopusColors.appTextSecondary) }
     }
     now?.warning?.let { DealCard(it, null, Modifier.testTag("handover.warning"), tone = DealTone.Warn) }
 }

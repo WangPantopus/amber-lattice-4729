@@ -74,6 +74,8 @@ data class HandoverUi(
     val looksForCode: Boolean = false,
     /** The card was given to the bank, and its answer isn't here yet. */
     val waitsForBank: Boolean = false,
+    /** What the buyer has looked at, for the terms their yes would be about. It is never sent. */
+    val ticked: Set<String> = emptySet(),
     /** Counts the moments a button's time came without a connection: the page is drawn again. */
     val ticks: Int = 0,
 ) {
@@ -214,6 +216,11 @@ class HandoverViewModel
                     clock = offer?.view?.terms?.window?.zone.otherClockName(),
                     waitsForBank = waiting,
                     code = it.code.takeIf { offer.codeKey == codeFor },
+                    ticked =
+                        it.ticked.takeIf {
+                                _ ->
+                            offer?.checkout?.confirm?.termsKey == before.offer?.checkout?.confirm?.termsKey
+                        }.orEmpty(),
                 )
             }
             if (before.isRead && before.offer.mark != offer.mark) turned()
@@ -304,6 +311,8 @@ class HandoverViewModel
             }
         }
 
+        fun tick(key: String) = _ui.update { it.copy(ticked = if (key in it.ticked) it.ticked - key else it.ticked + key) }
+
         fun saidRead() = _ui.update { it.copy(said = null) }
 
         // ---- The buyer's code ----
@@ -391,7 +400,7 @@ class HandoverViewModel
                             null
                         }
                         CheckoutOutcome.Canceled -> null
-                        is CheckoutOutcome.Declined -> outcome.message ?: "The card didn’t go through."
+                        is CheckoutOutcome.Declined -> outcome.message?.trim()?.trimEnd('.')?.plus(".") ?: "The card didn’t go through."
                     }
                 val now = if (outcome != CheckoutOutcome.Paid) read() else null
                 // That nothing is held is the server's to say, not the form's.

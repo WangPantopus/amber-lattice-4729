@@ -2,16 +2,22 @@
 
 package app.pantopus.android.ui.screens.deals.handover
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,7 +25,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -131,6 +140,7 @@ private fun Opened(
 }
 
 /** The small way beside the buyer's own yes: their six digits, typed here. The bold line stands over it all the time. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CodeField(
     ui: HandoverUi,
@@ -152,7 +162,13 @@ private fun CodeField(
             digits = ""
         }
     }
-    DealGroup(Modifier.testTag("handover.codeForm")) {
+    val focus = remember { FocusRequester() }
+    val sight = remember { BringIntoViewRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    // The keyboard would cover the button that sends it.
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(keyboard) { if (keyboard > 0) sight.bringIntoView() }
+    DealGroup(Modifier.bringIntoViewRequester(sight).testTag("handover.codeForm")) {
         DealLabel("The buyer’s six digits")
         BasicTextField(
             value = digits,
@@ -173,6 +189,7 @@ private fun CodeField(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .focusRequester(focus)
                     .clip(FIELD)
                     .background(PantopusColors.appSurface)
                     .border(1.dp, PantopusColors.appBorderStrong, FIELD)
