@@ -37,7 +37,7 @@ import TrustLinesList from './claim/TrustLines';
 import { AskForQuoteButton, ServiceAction, businessBookPath } from './public/AskForQuote';
 import BusinessReviews from './reviews/BusinessReviews';
 import type { TrustLine } from './claim/claimApi';
-import { ctaEventOf, takePageSource, trackBusinessTap } from './public/publicEvents';
+import { ctaEventOf, takePageSource, tapSourceOf, trackBusinessTap } from './public/publicEvents';
 import StorefrontProvider, { useStorefront } from '@/components/storefront/Storefront';
 import { queryKeys } from '@/lib/query-keys';
 import MenuFilters, { useMenu } from '@/components/storefront/MenuFilters';
@@ -443,7 +443,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       // (never who tapped), on its way to where the button goes. Its own team's taps aren't counted.
       onClickCapture={(e) => {
         const event = ctaEventOf(e.target);
-        if (event && currentUser?.id !== business.id) trackBusinessTap(String(business.id), event, 'business_page');
+        if (event && currentUser?.id !== business.id) trackBusinessTap(String(business.id), event, tapSourceOf(pageOrigin()));
       }}
     >
       {/* ===== Business Header ===== */}

@@ -17,6 +17,10 @@
  * payload and logged, and the rest still answer. Payloads are cached 60 s per business, period and money view
  * (10 s when a section failed), then a complete one is served up to 5 minutes longer while it is computed again in
  * the background (generated_at is always when it was computed); `?refresh=1` recomputes (at most once every 5 s).
+ *
+ * `page` is what the website and the apps draw: every card written once, words and all, for this reader (page.js). The
+ * other keys stay for the apps already installed. The sections counted for the page alone (cards.js) are never sent as
+ * they are: they hold how many people each group is, and money whoever asks.
  */
 
 const { DateTime } = require('luxon');
@@ -30,6 +34,8 @@ const { presenceSection } = require('./presence');
 const { servicesSection } = require('./services');
 const { revenueSection } = require('./revenue');
 const { localPotentialSection } = require('./localPotential');
+const cardCounts = require('./cards');
+const { pageOf } = require('./page');
 
 const FLAG = 'business_insights_v2';
 // Wave E's switch: the Digital Mailbox card's button opens Mail & Offers while it is on.
@@ -187,13 +193,13 @@ function timed(name, businessId, run, timings = null) {
   });
 }
 
-/** The cached part of the payload: every section for this business, period and money view. */
-async function computePayload(businessId, period, hasFinance, { zone = null } = {}) {
+/** The cached part of the payload: every section for this business, period (or `window`, windowFor's shape) and money view. */
+async function computePayload(businessId, period, hasFinance, { zone = null, window = null } = {}) {
   const timings = {};
   const tzStarted = performance.now();
   const timezone = await (zone || withLimit(timezoneOf(businessId), 'UTC', 'timezone', businessId));
   timings.timezone = performance.now() - tzStarted;
-  const w = windowFor(period, timezone);
+  const w = window || windowFor(period, timezone);
   const jobs = {
     views: () => viewsSection(businessId, w),
     funnel: () => funnelSection(businessId, w),
@@ -205,6 +211,7 @@ async function computePayload(businessId, period, hasFinance, { zone = null } = 
     // Its own cache (5 minutes, then served while recomputed): ?refresh=1 recomputes this payload, not the bands.
     local_potential: () => localPotentialSection(businessId),
     action_queue: () => actionQueueSection(businessId),
+    ...cardCounts.jobs(businessId, w),
   };
   const names = Object.keys(jobs);
   const settled = await timingStore.run(timings, () => Promise.allSettled(names.map((name) => timed(name, businessId, jobs[name], timings))));
@@ -237,6 +244,7 @@ async function computePayload(businessId, period, hasFinance, { zone = null } = 
     revenue: hasFinance ? out.revenue : null,
     local_potential: out.local_potential,
     action_queue: out.action_queue,
+    cards: Object.fromEntries(cardCounts.NAMES.map((name) => [name, out[name]])),
   };
 }
 
@@ -258,20 +266,24 @@ async function capabilitiesFor(user, hasFinance) {
   };
 }
 
+// What a card can ask of its reader (page.js `needs`).
+const PAGE_PERMISSIONS = ['insights.view', 'finance.view', 'ads.manage', 'catalog.edit', 'moments.post', 'inbox.reply', 'reviews.view'];
+
 /**
- * The caller's Insights permissions: { insights, finance }, or null when the check couldn't be made. Asked of the
+ * The caller's Insights permissions: { insights, finance, held }, or null when the check couldn't be made. Asked of the
  * database's own business_has_permission (the rule utils/businessPermissions.js mirrors: an active team seat, owners
- * hold everything, a per-person override first, then the role's default), both at once: one round trip.
+ * hold everything, a per-person override first, then the role's default), all at once: one round trip. `held`: which of
+ * PAGE_PERMISSIONS they have.
  */
 async function accessOf(businessId, userId) {
-  if (!UUID.test(String(businessId || ''))) return { insights: false, finance: false };
+  if (!UUID.test(String(businessId || ''))) return { insights: false, finance: false, held: new Set() };
   try {
-    const ask = (permission) => rpc('business_has_permission', {
-      p_business_user_id: businessId, p_permission: permission, p_user_id: userId,
+    const { data, error } = await rpc('business_permissions_held', {
+      p_business_user_id: businessId, p_user_id: userId, p_permissions: PAGE_PERMISSIONS,
     });
-    const [insights, finance] = await Promise.all([ask('insights.view'), ask('finance.view')]);
-    if (insights.error || finance.error) throw new Error((insights.error || finance.error).message);
-    return { insights: insights.data === true, finance: finance.data === true };
+    if (error) throw new Error(error.message);
+    const held = new Set(data || []);
+    return { insights: held.has('insights.view'), finance: held.has('finance.view'), held };
   } catch (err) {
     logger.warn('businessInsights.access_unchecked', { businessId, error: err.message });
     return null;
@@ -335,8 +347,20 @@ async function respond(req, res) {
       ? { ...value.local_potential, mail_cta: { ...value.local_potential.mail_cta, available: capabilities.mail_campaigns_on } }
       : null,
     action_queue: value.action_queue,
-    unavailable: value.failed,
+    // What an installed app may say couldn't load is one of the sections it knows.
+    unavailable: value.failed.filter((name) => !cardCounts.NAMES.includes(name)),
+    page: pageFor(value, { period, capabilities, access, businessId }),
   });
+}
+
+/** The page for this reader; null (the apps then draw the sections above) if it ever couldn't be written. */
+function pageFor(value, { period, capabilities, access, businessId }) {
+  try {
+    return pageOf({ value: { ...value, ...value.cards }, period, capabilities, held: access.held, finance: access.finance });
+  } catch (err) {
+    logger.error('businessInsights.page_not_written', { businessId, period, error: err.message });
+    return null;
+  }
 }
 
 /** GET /:businessId/local-potential (insights.view; 5-minute cache). */
