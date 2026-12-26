@@ -232,6 +232,7 @@ object MomentMedia {
     fun clear(context: Context) {
         runCatching { File(context.filesDir, "moments").deleteRecursively() }
         runCatching { File(context.filesDir, "moments-outbox").deleteRecursively() }
+        runCatching { File(context.filesDir, MomentsUnsent.FOLDER).deleteRecursively() }
     }
 
     /** Copies a picked item into the app's folder (a picker's grant can lapse before the upload ends). */

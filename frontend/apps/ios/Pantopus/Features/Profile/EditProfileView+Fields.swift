@@ -153,7 +153,7 @@ extension EditProfileView {
             }
             Spacer(minLength: Spacing.s0)
             Toggle(
-                "",
+                label,
                 isOn: Binding(
                     get: { isOn },
                     set: { viewModel.update(key, to: $0 ? "true" : "false") }

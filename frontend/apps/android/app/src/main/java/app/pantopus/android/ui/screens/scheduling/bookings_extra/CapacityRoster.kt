@@ -201,7 +201,6 @@ private const val PROMOTE_BG_ALPHA = 0.12f
 internal fun RosterRow(
     person: RosterPerson,
     modifier: Modifier = Modifier,
-    verified: Boolean = false,
     accent: Color = PantopusColors.business,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
@@ -216,7 +215,7 @@ internal fun RosterRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
-        InitialsAvatar(name = person.name, diameter = 38.dp, verified = verified, accent = accent)
+        InitialsAvatar(name = person.name, diameter = 38.dp, accent = accent)
         Column(modifier = Modifier.weight(1f)) {
             Text(text = person.name, style = ExtrasType.rowName, color = PantopusColors.appText)
             if (person.meta.isNotEmpty()) {

@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.theme.PantopusColors
@@ -545,6 +546,7 @@ fun PkgToggleRow(
                     uncheckedTrackColor = PantopusColors.appBorderStrong,
                     uncheckedBorderColor = PantopusColors.appBorderStrong,
                 ),
+            modifier = Modifier.switchName(label),
         )
     }
 }

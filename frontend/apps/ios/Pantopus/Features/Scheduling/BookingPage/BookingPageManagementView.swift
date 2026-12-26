@@ -197,7 +197,7 @@ private struct BookingMgmtStatusCard: View {
                 Spacer(minLength: Spacing.s2)
                 // Per the design, the status switch (and all toggles/CTAs) stay
                 // sky/primary regardless of the page's pillar accent.
-                Toggle("", isOn: Binding(
+                Toggle("Accept bookings", isOn: Binding(
                     get: { viewModel.isAcceptingBookings },
                     set: { value in Task { await viewModel.setAcceptingBookings(value) } }
                 ))
@@ -460,7 +460,7 @@ private struct BookingMgmtServiceRow: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
                 Spacer(minLength: Spacing.s2)
-                Toggle("", isOn: Binding(get: { row.isVisible }, set: onToggle))
+                Toggle(row.name, isOn: Binding(get: { row.isVisible }, set: onToggle))
                     .labelsHidden()
                     .tint(Theme.Color.primary600)
                     .accessibilityIdentifier("bookingPageManagement.serviceToggle.\(row.id)")

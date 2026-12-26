@@ -94,7 +94,7 @@ struct ExtrasChannelRow: View {
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(Theme.Color.appText)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Toggle("", isOn: $isOn).labelsHidden().tint(accent)
+            Toggle(label, isOn: $isOn).labelsHidden().tint(accent)
         }
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, Spacing.s3)
