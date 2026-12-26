@@ -350,6 +350,8 @@ public struct CeremonialMailWizardView: View {
         .tint(Theme.Color.primary600)
         .padding(Spacing.s3)
         .background(Theme.Color.appSurface)
+        // The words switch it too, not the switch alone.
+        .onTapGesture { onChange(!isOn) }
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
@@ -550,6 +552,7 @@ public struct CeremonialMailWizardView: View {
                 "Take one more look — you can't edit a letter after it's delivered. Your letter arrives with their next mail delivery."
             )
             reviewCard
+            reviewLetter
             Text("WHEN TO DELIVER")
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -560,6 +563,19 @@ public struct CeremonialMailWizardView: View {
                 }
             }
         }
+    }
+
+    /// The letter itself, to read once more before it is sealed.
+    private var reviewLetter: some View {
+        Text(viewModel.bodyText.trimmingCharacters(in: .whitespacesAndNewlines))
+            .pantopusTextStyle(.body)
+            .foregroundStyle(Theme.Color.appText)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.Color.appSurface)
+            .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .accessibilityIdentifier("ceremonialReviewLetter")
     }
 
     private var reviewCard: some View {
@@ -646,7 +662,7 @@ public struct CeremonialMailWizardView: View {
             Text("Letter sealed and on its way")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
-            Text("Your letter is saved for their next mail delivery. You can return to your mailbox.")
+            Text("It comes with their next mail. Sent, in your Mailbox, says the day.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)

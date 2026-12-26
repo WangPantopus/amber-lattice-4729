@@ -359,16 +359,12 @@ class CeremonialMailViewModel
         // MARK: - Helpers
 
         private fun titleFor(step: CeremonialMailStep): String =
-            // T6.5e — Step titles match the ceremonial-compose design
-            // (Porch Call · Address It · Write It · Seal & Send) while
-            // the internal enum stays decide / verify / compose / commit
-            // so existing tests and analytics events keep their stable
-            // names.
+            // What the menu calls it, then what each step does. The internal names stay, for tests and analytics.
             when (step) {
-                CeremonialMailStep.Decide -> "Porch Call"
-                CeremonialMailStep.Verify -> "Address It"
-                CeremonialMailStep.Compose -> "Write It"
-                CeremonialMailStep.Commit -> "Seal & Send"
+                CeremonialMailStep.Decide -> "Write a letter"
+                CeremonialMailStep.Verify -> "Who it goes to"
+                CeremonialMailStep.Compose -> "Your letter"
+                CeremonialMailStep.Commit -> "Seal and send"
                 CeremonialMailStep.Success -> "Letter on its way"
             }
 
