@@ -199,8 +199,8 @@ private fun PrivateTerms(
                         read?.sums?.get("least")?.line?.let { SumLine(it, privately.reading.settled) }
                     },
             )
-            val asked = state.form.priceAmount.ifBlank { null }?.let { " under $$it" }.orEmpty()
-            DealNote("Offers that leave you less are turned away. Left empty, that’s every offer$asked. ${DealWords.ONLY_YOU}.")
+            val asked = state.form.priceAmount.ifBlank { null }?.let { "$$it" } ?: "what you ask"
+            DealNote("Offers that leave you less are turned away. Left empty, that’s every offer under $asked. ${DealWords.ONLY_YOU}.")
         }
     }
     PickupFields(state.form.item, vm::setItem)
@@ -239,7 +239,7 @@ internal fun PrivateReview(
         privately.checking -> DealNote("Checking what went up…", Modifier.testTag("listing.private.checking"))
         privately.unsure ->
             DealSaid(
-                "I couldn’t confirm that it went up. Until I know, nothing else is sent.",
+                "I couldn’t confirm that ${privately.unsureOf?.let { "“$it”" } ?: "it"} went up. Until I know, nothing else is sent.",
                 Modifier.testTag("listing.private.unsure"),
                 DealAction("Check again", vm.privately::review, tag = "listing.private.check"),
             )

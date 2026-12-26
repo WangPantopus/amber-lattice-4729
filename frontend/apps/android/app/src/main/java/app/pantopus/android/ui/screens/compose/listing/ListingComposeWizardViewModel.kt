@@ -672,8 +672,13 @@ open class ListingComposeWizardViewModel
         /** The same thing is never up twice: a private match nobody could confirm is looked up before its listing is posted. */
         private suspend fun hasRoom(): Boolean {
             if (privately.leavesRoom()) return true
-            _state.update { it.copy(isSubmitting = false, errorMessage = if (it.privately.unsure) MAYBE_PRIVATE else null) }
+            _state.update { it.copy(isSubmitting = false, errorMessage = it.privately.takeIf { one -> one.unsure }?.let(::maybePrivate)) }
             return false
+        }
+
+        private fun maybePrivate(press: ListingPrivate): String {
+            val what = press.unsureOf?.let { "“$it”" } ?: "this"
+            return "I couldn’t confirm whether $what went up as a private match. Until I know, nothing else is sent."
         }
 
         /** The other way round: a listing nobody could confirm is looked for before anything else goes up. */
@@ -972,7 +977,6 @@ open class ListingComposeWizardViewModel
             private const val OFFLINE = "You're offline. Try again when you're back online."
             private const val SNAP_PROGRESS_TOTAL = 3
             private const val JUST_NOW = 10
-            private const val MAYBE_PRIVATE = "I couldn’t confirm whether your private match went up. Until I know, nothing else is sent."
             private const val COULDNT_LIST = "Couldn't list your item. Please try again."
 
             /** The server's clock and the phone's needn't agree to the second. */

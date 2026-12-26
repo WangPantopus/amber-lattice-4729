@@ -60,6 +60,8 @@ data class ListingPrivate(
     /** A press nobody could confirm is looked up, or couldn't be: until its end is known nothing else goes up. */
     val checking: Boolean = false,
     val unsure: Boolean = false,
+    /** What that press was about, by its name, where it isn't the thing on this form. */
+    val unsureOf: String? = null,
     /** Another thing than the one on this form, whose press nobody had confirmed: it is up, and this form stays open. */
     val alsoUp: String? = null,
 ) {
@@ -281,7 +283,8 @@ internal class ListingComposePrivate(
         val up = (end as? NetworkResult.Success)?.data
         // Something else is on the form by now: it stays as it is, and what went up is only said. What was pressed here is this
         // thing, whatever it is called by now.
-        val another = up != null && saved.get<Boolean>(PRESSED) != true && !state.value.form.isStillAbout(before.title)
+        val isThis = saved.get<Boolean>(PRESSED) == true || state.value.form.isStillAbout(before.title)
+        val another = up != null && !isThis
         when {
             another -> begun = null
             up != null -> {
@@ -293,7 +296,14 @@ internal class ListingComposePrivate(
                 usedUp = true
             }
         }
-        change { it.copy(checking = false, unsure = end is NetworkResult.Failure, alsoUp = before.title.takeIf { another } ?: it.alsoUp) }
+        change {
+            it.copy(
+                checking = false,
+                unsure = end is NetworkResult.Failure,
+                unsureOf = before.title.takeUnless { isThis },
+                alsoUp = before.title.takeIf { another } ?: it.alsoUp,
+            )
+        }
         // It is known now: what was said while nobody knew goes with it. A refusal's own words stay.
         if (end is NetworkResult.Success) {
             state.update { it.copy(errorMessage = it.errorMessage.takeUnless { said -> said == DealWords.UNHEARD }) }
@@ -360,7 +370,7 @@ internal class ListingComposePrivate(
                     review()
                     answer.error.message
                 } else {
-                    change { it.copy(unsure = true) }
+                    change { it.copy(unsure = true, unsureOf = null) }
                     DealWords.UNHEARD
                 }
         }
