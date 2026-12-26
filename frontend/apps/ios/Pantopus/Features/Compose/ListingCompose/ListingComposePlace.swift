@@ -144,8 +144,8 @@ extension ListingComposeWizardViewModel {
         isEditMode || sentPoint != nil
     }
 
-    /// What buyers get to know, under each of the two choices.
-    func placeWords(_ kind: ListingComposeLocationKind) -> String {
+    /// What buyers get to know, under each of the two choices. `saysWhoShares`: false where the page says that over them.
+    func placeWords(_ kind: ListingComposeLocationKind, saysWhoShares: Bool = true) -> String {
         let keeps = keepsListedPoint && listed.isFindable && kind == form.locationKind
         guard !isEditMode || hasChangedPlace || keeps || hasPin else { return kind.subtitle }
         let pin = hasPin && kind == form.locationKind
@@ -153,7 +153,8 @@ extension ListingComposeWizardViewModel {
         case .savedAddress:
             if !keeps, homePlace == .missing || homePlace == .unread { return Self.hardToFind }
             // Only where there are several is it said which.
-            return (homeName.map { "\($0). " } ?? "") + homeWords(pin: pin) + "You share your address yourself, after you say yes."
+            let seen = (homeName.map { "\($0). " } ?? "") + homeWords(pin: pin)
+            return saysWhoShares ? seen + " You share your address yourself, after you say yes." : seen
         case .meetPoint:
             if form.meetPoint != nil || keeps { return meetWords(pin: pin) }
             return form.locationLabel.isEmpty ? kind.subtitle : Self.hardToFind
@@ -162,8 +163,8 @@ extension ListingComposeWizardViewModel {
 
     private func homeWords(pin: Bool) -> String {
         pin
-            ? "Buyers nearby can find it and see a pin near your home, not at it. "
-            : "Buyers nearby can find it. They may see about how many miles away it is, but not where. "
+            ? "Buyers nearby can find it and see a pin near your home, not at it."
+            : "Buyers nearby can find it. They may see about how many miles away it is, but not where."
     }
 
     private func meetWords(pin: Bool) -> String {

@@ -8,6 +8,38 @@
 
 import SwiftUI
 
+/// "Cancel free until 2:30 PM", first on the page of something that Pantopus reserved by itself: the clock runs even if no alert came.
+struct HoldFreeUntil: View {
+    let offer: ListingOfferDTO
+
+    private var end: Date? {
+        guard offer.receipt != nil, let now = offer.reservation?.now, now.state == "held" else { return nil }
+        return DealTimes.date(now.cancel?.freeUntil)
+    }
+
+    var body: some View {
+        if let end {
+            TimelineView(.everyMinute) { moment in
+                if moment.date < end {
+                    DealCard(
+                        title: "Cancel free until \(DealTimes.hour(end, zone: offer.itemZone))",
+                        line: "You haven\u{2019}t been charged. After that you can still cancel until the handover, with a reason.",
+                        tone: .info,
+                        identifier: "hold.freeUntil"
+                    )
+                }
+            }
+        }
+    }
+}
+
+private extension ListingOfferDTO {
+    /// The clock where the item is, as in everything else that is said about it.
+    var itemZone: TimeZone {
+        view?.terms?.window?.zone.flatMap(TimeZone.init(identifier:)) ?? .current
+    }
+}
+
 /// The way to it, wherever the buyer's own purchase stands. Nothing where no hold was placed by Pantopus.
 struct HoldReceiptRow: View {
     let offer: ListingOfferDTO
@@ -16,7 +48,7 @@ struct HoldReceiptRow: View {
     var body: some View {
         if let receipt = offer.receipt {
             HandoverRow(title: receipt.label, rests: false, identifier: "hold.receipt") { isOpen = true }
-                .sheet(isPresented: $isOpen) { HoldReceiptSheet(offerId: offer.id) { isOpen = false } }
+                .sheet(isPresented: $isOpen) { HoldReceiptSheet(offer: offer) { isOpen = false } }
         }
     }
 }
@@ -26,7 +58,7 @@ struct HoldReceiptSheet: View {
         case reading, unread(String), ready(HoldReceipt)
     }
 
-    let offerId: String
+    let offer: ListingOfferDTO
     let onClose: () -> Void
     @State private var stage = Stage.reading
 
@@ -58,7 +90,7 @@ struct HoldReceiptSheet: View {
     private func read() async {
         stage = .reading
         do {
-            stage = try await .ready(APIClient.shared.request(DealEndpoints.holdReceipt(offerId: offerId)))
+            stage = try await .ready(APIClient.shared.request(DealEndpoints.holdReceipt(offerId: offer.id)))
         } catch {
             guard !Task.isCancelled else { return }
             stage = .unread(DealWords.reading(error))
@@ -102,10 +134,18 @@ struct HoldReceiptSheet: View {
         ["Allowed \(allowed.given)", allowed.verified, allowed.card].compactMap(\.self).joined(separator: " · ")
     }
 
+    /// Money that is only held never reads as paid.
     private func rows(_ receipt: HoldReceipt) -> [DealRowDTO] {
-        var rows = [DealRowDTO(label: "Payment total", value: receipt.price)]
+        let isHeld = offer.badge?.key == "held"
+        let price = isHeld ? "Held, not charged" : offer.badge?.key == "paid" ? "Paid" : "Payment total"
+        var rows = [DealRowDTO(label: price, value: receipt.price)]
         if let parts = receipt.parts { rows.append(DealRowDTO(label: "Item + delivery", value: parts)) }
         rows.append(DealRowDTO(label: receipt.month.line, value: receipt.month.text))
+        guard isHeld else { return rows }
+        for (label, time) in [("Free to cancel until", receipt.freeUntil), ("The bank holds it until", receipt.cardUntil)] {
+            guard let date = DealTimes.date(time) else { continue }
+            rows.append(DealRowDTO(label: label, value: DealTimes.moment(date, zone: offer.itemZone)))
+        }
         return rows
     }
 }

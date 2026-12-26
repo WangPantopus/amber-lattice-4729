@@ -249,13 +249,13 @@ struct ListingComposeLocationStep: View {
     var body: some View {
         HeadlineBlock("Where will the handoff happen?")
         SubcopyBlock(
-            "Your exact address is only shared with the buyer after both sides commit."
+            "Buyers never see your exact address here. You share it yourself, after you say yes."
         )
         ListingOptions {
             ForEach(ListingComposeLocationKind.allCases, id: \.self) { kind in
                 ListingOptionRow(
                     label: kind.label,
-                    subtitle: viewModel.placeWords(kind),
+                    subtitle: viewModel.placeWords(kind, saysWhoShares: false),
                     isSelected: viewModel.form.locationKind == kind,
                     identifier: "listingCompose_locationKind_\(kind.rawValue)"
                 ) {

@@ -27,7 +27,8 @@ enum HoldAsk {
 struct HoldPermissionCard: View {
     let dealId: String
     let permission: HoldPermission
-    let onOpen: () -> Void
+    /// Nil on its own page.
+    var onOpen: (() -> Void)?
     /// Taken back, or why it couldn't be. The page is read again either way.
     let onSaid: (String, ToastKind) -> Void
     @State private var asks = false
@@ -39,7 +40,7 @@ struct HoldPermissionCard: View {
                 title: permission.title,
                 line: permission.line,
                 tone: permission.takeBack == nil ? .plain : .info,
-                opens: true,
+                opens: onOpen != nil,
                 identifier: "deal.permission",
                 action: onOpen
             )

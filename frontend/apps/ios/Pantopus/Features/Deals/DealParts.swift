@@ -197,6 +197,8 @@ struct DealCard: View {
     /// Where it stands, under the title.
     var badge: DealBadge?
     var isChosen = false
+    /// A yes that is given here: an empty circle until then.
+    var isChoice = false
     /// A green check in its corner: everything asked for is there. Nil: a chosen one has the plain check.
     var isComplete: Bool?
     var opens = false
@@ -251,8 +253,8 @@ struct DealCard: View {
             if isComplete ?? isChosen {
                 Icon(.check, size: 18, strokeWidth: 2.6, color: isComplete == nil ? Theme.Color.primaryInk : Theme.Color.success)
                     .accessibilityHidden(true)
-            } else if opens {
-                Icon(.chevronRight, size: 16, strokeWidth: 2.25, color: tone == .plain ? Theme.Color.appTextMuted : ink)
+            } else if opens || isChoice {
+                Icon(isChoice ? .circle : .chevronRight, size: 16, strokeWidth: 2.25, color: tone == .plain ? Theme.Color.appTextMuted : ink)
                     .padding(.top, 2)
                     .accessibilityHidden(true)
             }
