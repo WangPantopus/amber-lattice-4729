@@ -228,6 +228,12 @@ private struct HandoverIsOver: View {
                 identifier: "handover.none"
             )
             if let pay = kept?.pay { HandoverHold(model: model, pay: pay) }
+            if !model.isSeller, let release = kept?.cancel {
+                DealQuietButton(
+                    act: DealAct(title: release.label, isDestructive: true, identifier: "handover.release") { model.asksToRelease() },
+                    rests: model.rests
+                )
+            }
             DealQuietButton(act: DealAct(title: "See the listing", identifier: "handover.listing", run: onLookAgain))
         }
         .padding(.top, Spacing.s4)

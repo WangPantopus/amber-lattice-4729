@@ -108,7 +108,8 @@ public final class ListingDetailViewModel {
                             .filter { ($0.buyerId ?? $0.buyer?.id) == viewerId }
                             .max { ($0.createdAt ?? "") < ($1.createdAt ?? "") }
                     }
-                    handover = DealItemsFlags.shared.isOn ? HandoverModel.underWay(in: response.offers) : nil
+                    // Only the server says that there is one, whatever this app knows of the switch so far.
+                    handover = HandoverModel.underWay(in: response.offers)
                     if let acceptedOffer {
                         checkout.reconcileListingConfirmation(userId: viewerId, listingId: listingId, offer: acceptedOffer)
                     }
@@ -233,7 +234,8 @@ extension ListingDetailViewModel {
     /// The dock asks "Do you have it?".
     var asksToConfirm: Bool {
         hasCheckoutAction && !isCheckingOut && !isAwaitingConfirmation && !checkoutReadFailed && acceptedOffer?.checkout?.confirm != nil
-            && !opensHandover
+            // The handover's own page asks it, with what to look at first.
+            && acceptedOffer?.reservation?.now == nil
     }
 
     /// With a card held it changes hands on a page of its own, unless the seller corrected something.
@@ -277,7 +279,7 @@ extension ListingDetailViewModel {
         if opensHandover { return .init(label: "Go to the handover", icon: nil) }
         guard let summary = offer.checkout else { return .init(label: "Check payment", icon: .clock) }
         // Their card is held, and only their own yes charges it.
-        if let confirm = summary.confirm { return .init(label: confirm.yes, icon: nil) }
+        if let confirm = summary.confirm, offer.reservation?.now == nil { return .init(label: confirm.yes, icon: nil) }
         // The seller corrected something: they look at it before they pay.
         if offer.view?.outdated != nil { return .init(label: "Look at your offer", icon: nil) }
         if summary.canContinue, ["ready", "retry", "pending"].contains(summary.state) {
