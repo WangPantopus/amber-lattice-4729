@@ -16,6 +16,8 @@ struct HandoverPlaces {
     let onMessage: @MainActor (ListingOfferUserDTO) -> Void
     /// The buyer's own offer, to look at what the seller corrected.
     let onLookAgain: @MainActor () -> Void
+    /// It stands somewhere else now: a list beside this page says so too.
+    var onChanged: @MainActor () -> Void = {}
 }
 
 struct HandoverView: View {
@@ -56,6 +58,7 @@ struct HandoverView: View {
         }
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: model.offer?.badge) { before, _ in if before != nil { places.onChanged() } }
         .wideColumnsScreen()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await model.read() }
