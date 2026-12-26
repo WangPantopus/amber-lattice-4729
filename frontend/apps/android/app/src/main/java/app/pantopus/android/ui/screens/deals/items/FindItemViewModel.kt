@@ -229,7 +229,9 @@ class FindItemViewModel
                 val repeat =
                     clock?.let { savedClock(it, over = own?.isOver == true) }
                         ?: RepeatDraft.from(handed?.repeat).copy(on = wantsRepeat)
-                val draft = typed ?: FindItemDraft.from(terms, saved = own != null, category = saved[CATEGORY_KEY]).copy(repeat = repeat)
+                // What went well was a thing of one kind: repeating it looks for that kind, not for all that shares the words.
+                val known = own != null || handed != null
+                val draft = typed ?: FindItemDraft.from(terms, saved = known, category = saved[CATEGORY_KEY]).copy(repeat = repeat)
                 _ui.update { it.copy(loading = false, draft = draft, warning = warning, repeats = clock != null) }
                 follow()
             }
