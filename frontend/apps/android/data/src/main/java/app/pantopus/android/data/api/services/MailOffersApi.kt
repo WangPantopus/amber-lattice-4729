@@ -9,6 +9,8 @@ import app.pantopus.android.data.api.models.mailoffers.CampaignOrderTargetsRespo
 import app.pantopus.android.data.api.models.mailoffers.CampaignPhotoDto
 import app.pantopus.android.data.api.models.mailoffers.CouponRedeemedDto
 import app.pantopus.android.data.api.models.mailoffers.CouponScanRequest
+import app.pantopus.android.data.api.models.mailoffers.DraftAgainRequest
+import app.pantopus.android.data.api.models.mailoffers.DraftAgainResponse
 import app.pantopus.android.data.api.models.mailoffers.EarnPreferenceDto
 import app.pantopus.android.data.api.models.mailoffers.EarnSummaryResponse
 import app.pantopus.android.data.api.models.mailoffers.EstimateReachRequest
@@ -32,9 +34,13 @@ import app.pantopus.android.data.api.models.mailoffers.OfferReadHeartbeatDto
 import app.pantopus.android.data.api.models.mailoffers.OfferReadStartDto
 import app.pantopus.android.data.api.models.mailoffers.OfferReadStartRequest
 import app.pantopus.android.data.api.models.mailoffers.OfferReleaseDto
+import app.pantopus.android.data.api.models.mailoffers.OfferShareDto
+import app.pantopus.android.data.api.models.mailoffers.OfferTapRequest
+import app.pantopus.android.data.api.models.mailoffers.OffersSeenRequest
 import app.pantopus.android.data.api.models.mailoffers.VerifyCouponResponse
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
+import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Headers
@@ -43,6 +49,7 @@ import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Part
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 /**
  * Wave E: a business's mail campaigns and coupon scanner, and a resident's Local Offers. Everything answers 404 while
@@ -113,6 +120,25 @@ interface MailOffersApi {
         @Path("deliveryId") deliveryId: String,
         @Body body: OfferPreviewRequest,
     ): OfferPreviewDto
+
+    /** `POST /api/mailbox/v2/offers/seen`: pieces that were on screen on the open shelf, for the businesses' totals. */
+    @POST("api/mailbox/v2/offers/seen")
+    suspend fun offersSeen(
+        @Body body: OffersSeenRequest,
+    ): Response<Unit>
+
+    /** `POST …/tap`: the first time a home tapped Directions, the business's page, its website or Order. */
+    @POST("api/mailbox/v2/offers/{deliveryId}/tap")
+    suspend fun offerTapped(
+        @Path("deliveryId") deliveryId: String,
+        @Body body: OfferTapRequest,
+    ): Response<Unit>
+
+    /** `POST …/share`: tells the others at home, once for each offer. */
+    @POST("api/mailbox/v2/offers/{deliveryId}/share")
+    suspend fun share(
+        @Path("deliveryId") deliveryId: String,
+    ): OfferShareDto
 
     /** `POST …/dismiss`: off the shelf; with `stop_business`, no more offers from that business. */
     @POST("api/mailbox/v2/offers/{deliveryId}/dismiss")
@@ -230,12 +256,24 @@ interface MailOffersApi {
         @Path("action") action: String,
     ): CampaignLifecycleResultDto
 
-    /** `GET …/metrics` (ads.view): the aggregate funnel, the budget and the paper comparison. */
+    /** `POST …/draft-again` (ads.manage): a new draft from a campaign that went out, with one thing changed. Nothing is sent. */
+    @POST("api/businesses/{businessId}/mail-campaigns/{campaignId}/draft-again")
+    suspend fun draftAgain(
+        @Path("businessId") businessId: String,
+        @Path("campaignId") campaignId: String,
+        @Body body: DraftAgainRequest,
+    ): DraftAgainResponse
+
+    /**
+     * `GET …/metrics` (ads.view): the results page, the aggregate funnel, the budget and the paper comparison. [compare]: the
+     * earlier campaigns to put beside it, comma separated (empty: none); null leaves the choice to the server.
+     */
     @Headers("Cache-Control: no-cache, no-store")
     @GET("api/businesses/{businessId}/mail-campaigns/{campaignId}/metrics")
     suspend fun metrics(
         @Path("businessId") businessId: String,
         @Path("campaignId") campaignId: String,
+        @Query("compare") compare: String?,
     ): CampaignMetricsDto
 
     /** `POST /api/businesses/:businessId/coupons/verify-qr`: what a scanned or typed coupon is; nothing is written. */

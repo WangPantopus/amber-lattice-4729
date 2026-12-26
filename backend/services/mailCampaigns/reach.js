@@ -57,6 +57,20 @@ function rounded(count) {
 }
 
 /**
+ * Of audiences from the narrowest to the widest, the first with at least `want` homes; when none has, the narrowest of
+ * those with the most. Answers its place in the list.
+ */
+async function firstWith(targets, want) {
+  let [best, most] = [0, 0];
+  for (let index = 0; index < targets.length; index += 1) {
+    const homes = rounded(await countAudience(targets[index]));
+    if (homes > most) [best, most] = [index, homes];
+    if (homes >= want) break;
+  }
+  return best;
+}
+
+/**
  * The reach card for a neighborhood campaign.
  * @param {object} target  what audience.js reads (audience_mode, lat/lng/radius_meters or zipcodes, segment, business)
  * @param {object} [opts]  { budget_total_cents } to compare a chosen budget with paper
@@ -190,4 +204,4 @@ async function estimateOwnCustomerReach(businessUserId) {
   };
 }
 
-module.exports = { belowFloor, limitsFor, estimateNeighborhoodReach, estimateOwnCustomerReach, knownPeople, ownCustomerIds, noteSendsInWindow, FLOOR };
+module.exports = { firstWith, belowFloor, limitsFor, estimateNeighborhoodReach, estimateOwnCustomerReach, knownPeople, ownCustomerIds, noteSendsInWindow, FLOOR };

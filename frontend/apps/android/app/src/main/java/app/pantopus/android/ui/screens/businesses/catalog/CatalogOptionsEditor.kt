@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import app.pantopus.android.data.api.models.orders.CatalogModifierOptionDto
 import app.pantopus.android.ui.components.PantopusTextField
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -207,6 +208,7 @@ private fun Rule(
             checked = checked,
             onCheckedChange = onToggle,
             colors = SwitchDefaults.colors(checkedThumbColor = PantopusColors.appTextInverse, checkedTrackColor = PantopusColors.business),
+            modifier = Modifier.switchName(title),
         )
     }
 }

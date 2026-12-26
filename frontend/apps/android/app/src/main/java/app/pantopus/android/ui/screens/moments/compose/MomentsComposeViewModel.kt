@@ -40,7 +40,9 @@ import app.pantopus.android.data.moments.MomentMediaFile
 import app.pantopus.android.data.moments.MomentPhotostrip
 import app.pantopus.android.data.moments.MomentsPosting
 import app.pantopus.android.data.moments.MomentsRepository
+import app.pantopus.android.data.moments.MomentsUnsent
 import app.pantopus.android.data.moments.PreparedVideo
+import app.pantopus.android.data.moments.UnsentMoment
 import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.plans.PlanGpsFix
 import app.pantopus.android.data.plans.PlanLocationResolver
@@ -471,6 +473,7 @@ class MomentsComposeViewModel
         savedState: SavedStateHandle,
         private val repository: MomentsRepository,
         private val posting: MomentsPosting,
+        private val unsent: MomentsUnsent,
         private val locations: PlanLocationResolver,
         private val auth: AuthRepository,
         @ApplicationContext private val context: Context,
@@ -1068,6 +1071,7 @@ class MomentsComposeViewModel
         fun backFromReview() {
             val current = _state.value
             if (!current.canRetake) return
+            unsent.forget(requestId)
             requestId = java.util.UUID.randomUUID().toString()
             dropPreparation()
             current.media?.file?.delete()
@@ -1751,10 +1755,12 @@ class MomentsComposeViewModel
         ): Boolean {
             val media = current.media
             if (videos != null && videos.size > 1 && media is MomentMediaFile.Video) {
-                return publishParts(body, media, videos, pinned, retried)
+                return publishParts(body, current, videos, pinned, retried)
             }
+            keep(listOf(body), current, videos)
             return when (val result = create(body, current)) {
                 is NetworkResult.Success -> {
+                    unsent.forget(requestId)
                     val moment = result.data
                     if (fromPulse) posting.madeFromPulse(moment.id)
                     val video = videos?.firstOrNull()
@@ -1797,34 +1803,76 @@ class MomentsComposeViewModel
             return result
         }
 
+        /**
+         * Written down before it goes: with no connection, a Moment is still there after the app was closed, and Pulse's list
+         * offers it ([MomentsUnsent]).
+         */
+        private suspend fun keep(
+            bodies: List<CreateMomentBody>,
+            current: MomentsComposeUiState,
+            videos: List<PreparedVideo>?,
+        ) {
+            val account = accountId ?: return
+            // A Business Moment and a longer video's parts go without the Studio's extras.
+            val extra = if (current.isBusinessMode || bodies.size > 1) emptyMap() else TogetherCreate.fields(current)
+            val photo = (current.media as? MomentMediaFile.Photo)?.file
+            val sounds = app.pantopus.android.data.moments.sound.MomentsStudioSounds
+            val hasSound = sounds.voice.value != null || sounds.place.value != null || sounds.whispers.value.isNotEmpty()
+            unsent.keep(
+                UnsentMoment(
+                    id = requestId,
+                    account = account,
+                    created = System.currentTimeMillis(),
+                    parts = bodies.mapIndexed { at, body -> UnsentMoment.Part(unsent.request(body, extra), photo, videos?.getOrNull(at)) },
+                    losesSound = hasSound && pulse.on.value && !current.madeUp && !current.isBusinessMode,
+                ),
+            )
+        }
+
+        /** The requests of a longer video's [count] parts, under this Post's own id. */
+        private fun partBodies(
+            body: CreateMomentBody,
+            count: Int,
+        ): List<CreateMomentBody> {
+            val series = derivedId("$requestId:series")
+            return (1..count).map { index ->
+                body.copy(
+                    series = MomentSeriesDto(id = series, index = index, count = count),
+                    // Each part is its own Post: a retry of it gets back the part it made.
+                    clientRequestId = if (index == 1) requestId else derivedId("$requestId:$index"),
+                    caption = body.caption.takeIf { index == 1 },
+                )
+            }
+        }
+
         /** The parts of a longer video, made in order; a part the server won't make undoes the ones made before it. */
         private suspend fun publishParts(
             body: CreateMomentBody,
-            media: MomentMediaFile.Video,
+            current: MomentsComposeUiState,
             videos: List<PreparedVideo>,
             pinned: Pair<Double, Double>?,
             retried: Boolean,
         ): Boolean {
-            val series = derivedId("$requestId:series")
             val made = mutableListOf<MomentDto>()
-            for ((at, video) in videos.withIndex()) {
-                val index = at + 1
-                val part =
-                    body.copy(
-                        series = MomentSeriesDto(id = series, index = index, count = videos.size),
-                        // Each part is its own Post: a retry of it gets back the part it made.
-                        clientRequestId = if (index == 1) requestId else derivedId("$requestId:$index"),
-                        caption = body.caption.takeIf { index == 1 },
-                    )
+            val parts = partBodies(body, videos.size)
+            keep(parts, current, videos)
+            for (part in parts) {
                 when (val result = createPart(part)) {
                     is NetworkResult.Success -> made += result.data
                     is NetworkResult.Failure -> {
+                        val old = requestId
                         undoParts(made, result.error, retried)
+                        // The next try is a new Post: what is kept goes under its id.
+                        if (requestId != old) {
+                            unsent.forget(old)
+                            keep(partBodies(body, videos.size), current, videos)
+                        }
                         return false
                     }
                 }
             }
-            handOff(media, videos)
+            unsent.forget(requestId)
+            (current.media as? MomentMediaFile.Video)?.let { handOff(it, videos) }
             if (fromPulse) made.forEach { posting.madeFromPulse(it.id) }
             made.zip(videos).forEach { (moment, video) -> startUpload(moment, video, pinned) }
             return true
@@ -2053,10 +2101,15 @@ class MomentsComposeViewModel
         override fun onCleared() {
             // A capture that was never posted doesn't stay on the phone, nor does what was made ready to post it.
             val current = _state.value
-            if (!current.done) current.media?.file?.delete()
-            marksKeeper.drop()
             preparation?.cancel()
-            readyVideos?.forEach { deleteFiles(it, keep = null) }
+            if (unsent.holds(requestId)) {
+                // Post was pressed, it couldn't be sent, and nobody said "Discard": Pulse's list offers it.
+                unsent.release(requestId)
+            } else {
+                if (!current.done) current.media?.file?.delete()
+                readyVideos?.forEach { deleteFiles(it, keep = null) }
+            }
+            marksKeeper.drop()
             super.onCleared()
         }
 

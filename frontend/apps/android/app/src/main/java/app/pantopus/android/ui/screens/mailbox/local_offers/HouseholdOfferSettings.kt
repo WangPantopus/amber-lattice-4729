@@ -52,6 +52,7 @@ import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.mailoffers.MailOffersRepository
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
@@ -244,7 +245,7 @@ private fun SettingsBody(
                         checkedThumbColor = PantopusColors.appTextInverse,
                         checkedTrackColor = PantopusColors.primary600,
                     ),
-                modifier = Modifier.testTag("offerSettings.allow"),
+                modifier = Modifier.switchName("Allow local offers").testTag("offerSettings.allow"),
             )
         }
     }

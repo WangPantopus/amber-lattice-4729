@@ -44,6 +44,7 @@ import app.pantopus.android.data.api.models.reinvented.ReinventedCircleChangeBod
 import app.pantopus.android.data.api.models.reinvented.ReinventedCircleDto
 import app.pantopus.android.ui.components.SearchFailedLine
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.feed.living.LivingCircleWindowChoice
 import app.pantopus.android.ui.screens.moments.components.MomentFace
 import app.pantopus.android.ui.theme.PantopusColors
@@ -296,7 +297,11 @@ private fun KeepRow(
             color = PantopusColors.appText,
             modifier = Modifier.weight(1f),
         )
-        Switch(checked = on, onCheckedChange = onChange, modifier = Modifier.testTag("reinventedPulse.circle.keep"))
+        Switch(
+            checked = on,
+            onCheckedChange = onChange,
+            modifier = Modifier.switchName("Keep my Moments for this circle after they fade").testTag("reinventedPulse.circle.keep"),
+        )
     }
 }
 
