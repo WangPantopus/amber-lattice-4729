@@ -181,7 +181,7 @@ final class DealReviewModel: Identifiable {
             case let .poster(terms): try await take(preview("poster", terms, subject: page?.gigId.map { .init(type: "gig", id: $0) }))
             case let .buyer(terms): try await take(preview("buyer", terms, subject: nil))
             case let .seller(terms):
-                try await take(preview("seller", terms, subject: page?.item?.listingId.map { .init(type: "listing", id: $0) }))
+                try await take(preview("seller", terms, subject: page?.item?.ref.map { .init(type: $0.type, id: $0.id) }))
             }
             stage = .ready
         } catch {

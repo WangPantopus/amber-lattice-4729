@@ -196,7 +196,7 @@ struct FindItemView: View {
                     Task { if let id = await model.save() { onFound(id) } }
                 },
                 quiet: model.isChange ? nil : DealAct(
-                    title: "Save search only",
+                    title: model.start.watchId == nil ? "Save search only" : "Not now",
                     isEnabled: NetworkMonitor.shared.isOnline,
                     isBusy: model.isSavingAlert,
                     identifier: "findItem.saveOnly"
@@ -208,8 +208,8 @@ struct FindItemView: View {
                 isInline: true
             )
             if !model.isChange {
-                DealNote(text: model.start.savedSearchId != nil
-                    ? "Then it stays the alert it is."
+                DealNote(text: model.start.isKept
+                    ? model.start.staysAsIs
                     : "An alert keeps the words, the kind of thing, the price and the distance. "
                     + "It doesn\u{2019}t know what it must have, or by when.")
             }

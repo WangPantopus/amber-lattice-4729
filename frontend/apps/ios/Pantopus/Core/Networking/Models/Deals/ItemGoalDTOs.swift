@@ -33,6 +33,8 @@ public struct ItemMust: Codable, Sendable, Hashable {
 public struct BuyerTerms: Codable, Sendable, Hashable {
     public var level: String
     public var savedSearchId: String?
+    /// A quiet heads-up given to it, private matches included.
+    public var watchId: String?
     public var query: String?
     public var category: String?
     /// Nil: what the words mean.
@@ -67,9 +69,10 @@ public struct BuyerTerms: Codable, Sendable, Hashable {
     var saysLimit = true
     var rest = DealTermsRest()
 
-    public init(query: String? = nil, category: String? = nil, savedSearchId: String? = nil) {
+    public init(query: String? = nil, category: String? = nil, savedSearchId: String? = nil, watchId: String? = nil) {
         level = DealLevel.assist.rawValue
         self.savedSearchId = savedSearchId
+        self.watchId = watchId
         self.query = query
         self.category = category
         must = []
@@ -78,13 +81,14 @@ public struct BuyerTerms: Codable, Sendable, Hashable {
         canLoad = false
         perDay = 3
         // Its own distance and price limit are filled in where these are left out.
-        saysLimit = savedSearchId == nil
-        radiusMiles = savedSearchId == nil ? 10 : nil
+        saysLimit = savedSearchId == nil && watchId == nil
+        radiusMiles = saysLimit ? 10 : nil
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case role, level, query, category, kind, must, condition, handoff, by, priority, until, ask, zone
         case savedSearchId = "saved_search_id"
+        case watchId = "watch_id"
         case radiusMiles = "radius_miles"
         case limitCents = "limit_cents"
         case targetCents = "target_cents"
@@ -100,6 +104,7 @@ public struct BuyerTerms: Codable, Sendable, Hashable {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         level = try box.decodeIfPresent(String.self, forKey: .level) ?? DealLevel.assist.rawValue
         savedSearchId = try box.decodeIfPresent(String.self, forKey: .savedSearchId)
+        watchId = try box.decodeIfPresent(String.self, forKey: .watchId)
         query = try box.decodeIfPresent(String.self, forKey: .query)
         category = try box.decodeIfPresent(String.self, forKey: .category)
         kind = try box.decodeIfPresent(String.self, forKey: .kind)
@@ -129,6 +134,7 @@ public struct BuyerTerms: Codable, Sendable, Hashable {
         var box = encoder.container(keyedBy: CodingKeys.self)
         try box.encode(level, forKey: .level)
         try box.encode(savedSearchId, forKey: .savedSearchId)
+        try box.encodeIfPresent(watchId, forKey: .watchId)
         try box.encodeIfPresent(query, forKey: .query)
         try box.encodeIfPresent(category, forKey: .category)
         try box.encodeIfPresent(kind, forKey: .kind)
@@ -393,7 +399,8 @@ public struct ItemGoalPage: Decodable, Sendable, Hashable {
     public let ask: [ItemMatch]
     public let offers: [ItemOwnOffer]
     public let talks: [ItemTalkItem]
-    /// The item a seller's is about.
+    /// The item a seller's is about: `listingId` where it is a public one.
+    public let ref: ItemRef?
     public let listingId: String?
     public let countLine: String?
     public let recommendation: ItemInbox.Recommendation?
@@ -404,7 +411,7 @@ public struct ItemGoalPage: Decodable, Sendable, Hashable {
     public let privateLine: String?
 
     private enum CodingKeys: String, CodingKey {
-        case proposal, matches, ask, offers, talks, recommendation, best, evidence
+        case proposal, matches, ask, offers, talks, recommendation, best, evidence, ref
         case privateLine = "private_line"
         case listingId = "listing_id"
         case countLine = "count_line"
@@ -419,6 +426,7 @@ public struct ItemGoalPage: Decodable, Sendable, Hashable {
         offers = try box.decodeIfPresent([ItemOwnOffer].self, forKey: .offers) ?? []
         talks = try box.decodeIfPresent([ItemTalkItem].self, forKey: .talks) ?? []
         listingId = try box.decodeIfPresent(String.self, forKey: .listingId)
+        ref = try box.decodeIfPresent(ItemRef.self, forKey: .ref) ?? listingId.map { ItemRef(type: "listing", id: $0) }
         countLine = try box.decodeIfPresent(String.self, forKey: .countLine)
         recommendation = try box.decodeIfPresent(ItemInbox.Recommendation.self, forKey: .recommendation)
         noPick = try box.decodeIfPresent(String.self, forKey: .noPick)

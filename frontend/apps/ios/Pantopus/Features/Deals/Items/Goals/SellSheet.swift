@@ -236,19 +236,7 @@ private struct SellPreferences: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                Text("Loading")
-                    .scaledFont(15)
-                    .foregroundStyle(Theme.Color.appText)
-                    .accessibilityAddTraits(.isHeader)
-                DealSegments(
-                    choices: ["buyer", "seller", ""],
-                    chosen: Binding(get: { model.terms.loading ?? "" }, set: { model.terms.loading = $0.isEmpty ? nil : $0 }),
-                    identifier: "sell.loading",
-                    about: "Loading"
-                ) { ["buyer": "Buyer handles it", "seller": "I help"][$0] ?? "Leave open" }
-            }
-            .dealBox()
+            if model.asksLoading { loading }
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 SellTime(
                     model: model,
@@ -275,6 +263,22 @@ private struct SellPreferences: View {
                 }
             }
         }
+    }
+
+    private var loading: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text("Loading")
+                .scaledFont(15)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+            DealSegments(
+                choices: ["buyer", "seller", ""],
+                chosen: Binding(get: { model.terms.loading ?? "" }, set: { model.terms.loading = $0.isEmpty ? nil : $0 }),
+                identifier: "sell.loading",
+                about: "Loading"
+            ) { ["buyer": "Buyer handles it", "seller": "I help"][$0] ?? "Leave open" }
+        }
+        .dealBox()
     }
 
     private var firstHint: String? {

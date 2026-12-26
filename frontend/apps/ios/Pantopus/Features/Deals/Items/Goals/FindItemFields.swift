@@ -53,8 +53,8 @@ struct FindItemGoalFields: View {
             .focused($isTyping)
             .accessibilityLabel("One of these")
             .accessibilityIdentifier("findItem.query")
-            if model.start.savedSearchId != nil {
-                Text("From your saved search.")
+            if model.start.isKept {
+                Text(model.start.from)
                     .scaledFont(13)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }

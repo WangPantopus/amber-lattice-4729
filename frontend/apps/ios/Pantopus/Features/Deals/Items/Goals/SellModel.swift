@@ -77,7 +77,7 @@ final class SellModel: Identifiable {
     private(set) var changedElsewhere: String?
     let title: String
     /// Nil while the listing is still in its form.
-    let listingId: String?
+    let ref: ItemRef?
     let reader: ItemGoalReader<SellerTerms>
     /// Chosen before it was posted, when it couldn't be turned on with the same tap.
     private let kept: SellerTerms?
@@ -90,19 +90,23 @@ final class SellModel: Identifiable {
         ObjectIdentifier(self)
     }
 
-    /// A listing that is up.
-    init(listingId: String, title: String, kept: SellerTerms? = nil, api: APIClient = .shared) {
-        self.listingId = listingId
+    /// Something that is up, whoever can see it.
+    init(ref: ItemRef, title: String, kept: SellerTerms? = nil, api: APIClient = .shared) {
+        self.ref = ref
         self.title = title
         self.kept = kept
         photos = nil
         self.api = api
-        reader = ItemGoalReader(role: "seller", subject: .init(type: "listing", id: listingId), api: api)
+        reader = ItemGoalReader(role: "seller", subject: .init(type: ref.type, id: ref.id), api: api)
+    }
+
+    convenience init(listingId: String, title: String, kept: SellerTerms? = nil) {
+        self.init(ref: ItemRef(type: "listing", id: listingId), title: title, kept: kept)
     }
 
     /// One that isn't posted. `chosen`: what was set on this form before.
     init(draft: ItemListingDraft, photos: String? = nil, chosen: SellerTerms? = nil, api: APIClient = .shared) {
-        listingId = nil
+        ref = nil
         title = draft.title
         kept = chosen
         self.photos = photos
@@ -113,7 +117,12 @@ final class SellModel: Identifiable {
     }
 
     var isDraft: Bool {
-        listingId == nil
+        ref == nil
+    }
+
+    /// A private match is collected: who loads it is no part of it.
+    var asksLoading: Bool {
+        ref?.isPrivate != true
     }
 
     var isChange: Bool {

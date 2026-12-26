@@ -48,6 +48,11 @@ public enum ListingItemEndpoints {
         Endpoint(method: .get, path: "/api/listings/\(listingId)/inbox")
     }
 
+    /// `GET /api/listings/private/:id/inbox` — the same for a private thing, for its owner. Route `backend/routes/privateItems.js`.
+    public static func privateInbox(id: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/listings/private/\(id)/inbox")
+    }
+
     /// `POST /api/listings/:id/ask` — a buyer asks what the listing doesn't say. Route `backend/routes/listingItems.js:63`.
     public static func ask(listingId: String, keys: [String]) -> Endpoint {
         Endpoint(method: .post, path: "/api/listings/\(listingId)/ask", body: ItemAskBody(keys: keys))

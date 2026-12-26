@@ -290,7 +290,7 @@ struct SellerGoalSections: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            if let best = item.best, let listingId = item.listingId {
+            if let best = item.best, let all = allOffers(at: best.id) {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     HStack(spacing: Spacing.s3) {
                         BidderFace(person: best.person, size: 46)
@@ -306,7 +306,7 @@ struct SellerGoalSections: View {
                     DecisionButton(act: Decision.Act(
                         id: "best",
                         title: best.view.totalCents > 0 ? "Review \(ItemOffersModel.price(best)) offer" : "Review the offer"
-                    )) { onOpen(.offers(listingId: listingId, offer: best.id)) }
+                    )) { onOpen(all) }
                         .padding(.top, Spacing.s1)
                         .accessibilityIdentifier("deal.best.go")
                 }
@@ -314,13 +314,17 @@ struct SellerGoalSections: View {
             }
             if let words = item.noPick { DealCard(title: words, tone: .warning, identifier: "deal.noPick") }
             if let none = page.none { DealCard(title: none.title, line: none.line, identifier: "deal.none") }
-            if let listingId = item.listingId {
+            if let all = allOffers(at: nil) {
                 PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                     DealRow(label: item.countLine ?? "Your offers", value: "See them", opens: true, identifier: "deal.allOffers") {
-                        onOpen(.offers(listingId: listingId, offer: nil))
+                        onOpen(all)
                     }
-                    PlaceRowDivider()
-                    DealRow(label: "The listing", value: "See it", opens: true, identifier: "deal.listing") { onOpen(.listing(listingId)) }
+                    if let listingId = item.listingId {
+                        PlaceRowDivider()
+                        DealRow(label: "The listing", value: "See it", opens: true, identifier: "deal.listing") {
+                            onOpen(.listing(listingId))
+                        }
+                    }
                 }
             }
             if let line = item.evidence?.line, page.state == "on" {
@@ -328,6 +332,11 @@ struct SellerGoalSections: View {
                 DealNote(text: line).accessibilityIdentifier("deal.evidence")
             }
         }
+    }
+
+    /// Its offers stand on a private thing's own page.
+    private func allOffers(at offer: String?) -> ItemPlace? {
+        item.ref.map { $0.isPrivate ? .privately($0.id) : .offers(listingId: $0.id, offer: offer) }
     }
 }
 

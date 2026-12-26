@@ -312,7 +312,7 @@ struct DealPageView: View {
         } else if page.isBuyers {
             finding = FindItemModel(changing: page)
         } else if page.isSellers {
-            selling = page.item?.listingId.map { SellModel(listingId: $0, title: page.title) }
+            selling = page.item?.ref.map { SellModel(ref: $0, title: page.title) }
         } else if let gigId = page.gigId {
             instructing = LetPantopusModel(gigId: gigId, ruleId: page.id)
         }

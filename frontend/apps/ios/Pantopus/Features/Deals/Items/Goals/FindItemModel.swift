@@ -15,6 +15,25 @@ public struct FindItemStart: Hashable, Sendable {
     var category: String?
     /// "Let Pantopus handle it" on its row in Saved.
     var savedSearchId: String?
+    /// The same on a quiet heads-up's own page.
+    var watchId: String?
+
+    /// It stands already, and stays as it is where this isn't turned on.
+    var isKept: Bool {
+        savedSearchId != nil || watchId != nil
+    }
+
+    var from: String {
+        watchId == nil ? "From your saved search." : "From your quiet heads-up."
+    }
+
+    var stays: String {
+        watchId == nil ? "It stays an alert. I do nothing else with it." : "It stays a quiet heads-up. I do nothing else with it."
+    }
+
+    var staysAsIs: String {
+        watchId == nil ? "Then it stays the alert it is." : "Then it stays the quiet heads-up it is."
+    }
 }
 
 @Observable
@@ -98,8 +117,8 @@ final class FindItemModel: Identifiable {
     init(start: FindItemStart = FindItemStart(), api: APIClient = .shared) {
         self.start = start
         self.api = api
-        isGoalOpen = (start.query ?? "").isEmpty && start.category == nil && start.savedSearchId == nil
-        terms = BuyerTerms(query: start.query, category: start.category, savedSearchId: start.savedSearchId)
+        isGoalOpen = (start.query ?? "").isEmpty && start.category == nil && !start.isKept
+        terms = BuyerTerms(query: start.query, category: start.category, savedSearchId: start.savedSearchId, watchId: start.watchId)
         reader = ItemGoalReader(role: "buyer", api: api)
     }
 
@@ -167,7 +186,7 @@ final class FindItemModel: Identifiable {
         var given = given
         // Until someone picks one, the server's own end moves with what they choose.
         if !isChange, !isAsked { given.until = nil }
-        if !isChange, start.savedSearchId == nil || given.kind == nil { given.kind = terms.kind }
+        if !isChange, !start.isKept || given.kind == nil { given.kind = terms.kind }
         // The level decides whether sellers are asked, until the switch is moved.
         if !isChange { given.ask = nil }
         limit = DealMoney.typed(cents: given.limitCents)
@@ -375,7 +394,7 @@ final class FindItemModel: Identifiable {
 
     /// Only an alert, as it is today: around where they look, with the words, the kind of thing and the price.
     func saveOnly() async -> String? {
-        if start.savedSearchId != nil { return "It stays an alert. I do nothing else with it." }
+        if start.isKept { return start.stays }
         savedAlert = nil
         let words = (terms.query ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty || category != nil else {

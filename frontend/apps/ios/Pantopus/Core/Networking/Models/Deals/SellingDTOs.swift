@@ -74,3 +74,19 @@ public struct OfferSend: Decodable, Sendable, Hashable {
         return Endpoint(method: method, path: path, body: body)
     }
 }
+
+/// `GET /api/listings/private/:id/inbox`: what Pantopus does with a private thing's offers. The offers themselves stand on its page.
+public struct PrivateInbox: Decodable, Sendable, Hashable {
+    /// "You ask $450"; "Free" has nothing to compare.
+    public let askingLine: String?
+    public let title: String
+    public let deal: ItemInbox.Instructions?
+    public let recommendation: ItemInbox.Recommendation?
+    public let noPick: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case title, deal, recommendation
+        case askingLine = "asking_line"
+        case noPick = "no_pick"
+    }
+}
