@@ -25,7 +25,7 @@ const homeClaimComparisonService = require('../services/homeClaimComparisonServi
 const homeClaimCompatService = require('../services/homeClaimCompatService');
 const homeClaimMergeService = require('../services/homeClaimMergeService');
 const householdClaimConfig = require('../config/householdClaims');
-const { listOwnClaims } = require('../services/homeOwnershipClaimListService');
+const { listOwnClaims, listRefusedClaims } = require('../services/homeOwnershipClaimListService');
 const { ownershipClaimLimiter, identityCheckLimiter, postcardLimiter, homePostcardRequestLimiter, verificationAttemptLimiter } = require('../middleware/rateLimiter');
 const logger = require('../utils/logger');
 const homePostcardService = require('../services/homePostcardService');
@@ -253,12 +253,14 @@ async function getVerifiedHouseholdAuthority(homeId, userId) {
 router.get('/my-ownership-claims', verifyToken, async (req, res) => {
   try {
     if (!requireExpectedSessionScope(req, res)) return;
-    const maskedClaims = await listOwnClaims(req.user.id);
+    // Refused claims come beside the open ones: apps that don't know them go on showing the open ones only.
+    const [maskedClaims, refused] = await Promise.all([listOwnClaims(req.user.id), listRefusedClaims(req.user.id)
+      .catch((err) => { logger.warn('Failed to fetch refused claims', { errorCode: err.code }); return []; })]);
     // VERIFY2: where each owner claim's check stands, only with home_verify_v2 on for them.
     const owners = await require('../services/ownerCheck').forClaims({ user: req.user, claimIds: maskedClaims.map((claim) => claim.id) });
     res.set('Cache-Control', 'private, no-store');
     res.json({ claims: owners.size ? maskedClaims.map((claim) => (owners.has(claim.id) ? { ...claim, owner: owners.get(claim.id) } : claim)) : maskedClaims,
-      upload_session: getRequestSessionScope(req) });
+      refused, upload_session: getRequestSessionScope(req) });
   } catch (err) {
     logger.error('Failed to fetch ownership claims', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch claims' });
@@ -2622,11 +2624,10 @@ async function mayRequestPostcard(homeId, userId) {
   if (residencyError) throw new Error('Residency claim could not be checked');
   if (residency) return true;
 
-  const { count, error: occupancyError } = await supabaseAdmin
+  const { count, error: occupancyError } = await onlyResidents(supabaseAdmin
     .from('HomeOccupancy')
     .select('id', { count: 'exact', head: true })
-    .eq('home_id', homeId)
-    .eq('is_active', true);
+    .eq('home_id', homeId));
 
   if (occupancyError || count == null) throw new Error('Postcard household could not be checked');
   return count === 0;
@@ -2635,6 +2636,7 @@ async function mayRequestPostcard(homeId, userId) {
 
 const postcardNoStore = (_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); };
 const postcardRequests = require('../services/homePostcardRequestService');
+const { onlyResidents } = require('../utils/homeMailAccess');
 const postalRecheckService = require('../services/addressValidation/postalRecheckService');
 // "This wasn't me" (FASTVERIFY): while Pantopus looks into a card this person asked for here and someone at the
 // address reported, and after it says the report was right, no other card goes to that address for them.

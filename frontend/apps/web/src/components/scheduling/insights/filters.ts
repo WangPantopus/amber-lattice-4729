@@ -130,9 +130,10 @@ export function insightsParams(filters: InsightsFilters): { days: number } {
 export function bookingListParams(
   filters: InsightsFilters,
   now: Date = new Date(),
-): { from: string; to: string; event_type_id?: string } {
+): { from: string; to: string; event_type_id?: string; report: "1" } {
   const { from, to } = bookingRange(filters, now);
-  const out: { from: string; to: string; event_type_id?: string } = {
+  const out: { from: string; to: string; event_type_id?: string; report: "1" } = {
+    report: "1",
     from: instantOf(from) ?? from,
     to: instantOf(to, true) ?? to,
   };

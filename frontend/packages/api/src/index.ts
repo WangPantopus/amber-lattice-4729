@@ -234,6 +234,7 @@ export {
   acceptOwnershipClaimMerge,
   challengeOwnershipClaim,
 } from './endpoints/homeOwnership';
+export type { RefusedClaim } from './endpoints/homeOwnership';
 export { getLinkPreview } from './endpoints/linkPreview';
 export type { LinkPreviewData } from './endpoints/linkPreview';
 
