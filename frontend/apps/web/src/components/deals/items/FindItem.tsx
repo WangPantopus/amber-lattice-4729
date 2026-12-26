@@ -41,7 +41,7 @@ import { useFactList } from './useItems';
 
 const PRIORITIES = [{ value: 'best_value', label: 'Best value' }, { value: 'soonest', label: 'Soonest' }, { value: 'lowest_cost', label: 'Lowest cost' }] as const;
 const PER_DAY = ['1', '2', '3', '4', '5'];
-interface Saved { id: string; revision: number; /** What it may do by itself for this search: saving ends that. */ permission?: dealHolds.HoldPermission | null }
+interface Saved { id: string; revision: number; /** What it may do by itself for this search: saving ends that. */ permission?: dealHolds.HoldPermission | null; /** A seller has said yes to one: saving doesn’t cancel that. */ agreed?: boolean }
 
 
 /** Which of the server's fields each of the form's own is. */
@@ -271,7 +271,7 @@ function FindForm({ start, said: filled, saved, zone, repeat: firstRepeat, repea
       {others.map((problem) => <InfoCard key={problem.line} tone="warn" title={problem.line} status />)}
       {tried && back.read && !back.read.card_id && !others.length ? <InfoCard tone="warn" title={problems[0]?.line ?? 'Something above isn’t right yet.'} status testId="findItem.problem" /> : null}
       {failure ? <InfoCard tone="warn" title={failure.words} status testId="findItem.failure">{failure.id ? <Link href={dealPath(failure.id)} className={TEXT_BUTTON}>Open it</Link> : failure.paused ? <Link href={TAKEN_CARE_OF_PATH} className={TEXT_BUTTON}>Open Taken care of</Link> : failure.stale ? <button type="button" onClick={onReload} className={TEXT_BUTTON}>Show what’s saved</button> : null}</InfoCard> : null}
-      {ends ? <InfoCard tone="warn" title="Saving ends what you allowed." line={`${ends.title}. An offer I sent with it is withdrawn. ${level === 'handle' ? 'You can allow it again right after.' : 'After that I ask you before I agree to anything.'}`} testId="findItem.endsPermission" /> : null}
+      {ends ? <InfoCard tone="warn" title="Saving ends what you allowed." line={`${ends.title}. ${saved?.agreed ? 'What the seller has said yes to stays reserved for you: then you reserve it yourself, or release it.' : `An offer I sent with it is withdrawn, unless its seller says yes first. ${level === 'handle' ? 'You can allow it again right after.' : 'After that I ask you before I agree to anything.'}`}`} testId="findItem.endsPermission" /> : null}
       {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
       <div className="space-y-1.5">
         <button type="submit" disabled={working !== null || offline || noHome || !readable || !back.settled} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="findItem.start">{working === 'start' ? 'Saving…' : saved ? 'Use these instructions' : repeating ? 'Start repeating' : 'Start looking'}</button>
@@ -317,7 +317,7 @@ export default function FindItem({ id = null }: { id?: string | null }) {
       // What the server would fill in: its defaults, a saved search's own words, or what runs now. It gives no permission.
       const first = await dealItems.previewFind(now ? now.terms : search ? { saved_search_id: search } : watch ? { watch_id: watch } : kept?.terms ?? (asked?.terms as dealItems.BuyerTerms | undefined) ?? handed ?? {}, now ? { id: now.id, revision: now.revision } : null, undefined, repeated);
       const clock = first.terms.zone ?? null;
-      if (current) setRead({ said: asked?.said, repeated, repeat: repeated ? repeatDraft(repeated, clock) : { ...(kept ? repeatDraft(kept.repeat, clock) : NO_REPEAT), on: wantsRepeat && !now }, zone: first.terms.zone ?? null, start: { ...findDraft(first.terms, !!now, first.terms.zone ?? null), ...(now?.permission && now.permission.state !== 'none' ? { level: 'handle' as const } : {}) }, saved: now ? { id: now.id, revision: now.revision, permission: now.permission } : null });
+      if (current) setRead({ said: asked?.said, repeated, repeat: repeated ? repeatDraft(repeated, clock) : { ...(kept ? repeatDraft(kept.repeat, clock) : NO_REPEAT), on: wantsRepeat && !now }, zone: first.terms.zone ?? null, start: { ...findDraft(first.terms, !!now, first.terms.zone ?? null), ...(now?.permission && now.permission.state !== 'none' ? { level: 'handle' as const } : {}) }, saved: now ? { id: now.id, revision: now.revision, permission: now.permission, agreed: now.offers.some((offer) => offer.status === 'accepted') } : null });
     })().catch((error) => {
       if (!current) return;
       // It runs already: that one is what they mean.
