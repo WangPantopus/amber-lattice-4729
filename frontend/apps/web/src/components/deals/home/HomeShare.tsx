@@ -39,7 +39,7 @@ export default function HomeShare({ dealId, household, onChanged }: { dealId: st
   return (
     <section className="space-y-2.5" aria-busy={sending !== null} data-testid="homeShare">
       <WhoseSearch options={household.options} value={sending ?? said ?? household.choice} onChange={(next) => { void change(next); }} disabled={sending !== null || offline} />
-      {household.joined_line ? <InfoCard tone="good" title={household.joined_line} testId="homeShare.joined" /> : null}
+      {household.joined_line ? <p className="break-words px-1 text-[15px] font-semibold leading-6 text-app-text" data-testid="homeShare.joined">{household.joined_line}</p> : null}
       {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
       {problem ? <InfoCard tone="warn" title={problem} status testId="homeShare.problem" /> : null}
     </section>

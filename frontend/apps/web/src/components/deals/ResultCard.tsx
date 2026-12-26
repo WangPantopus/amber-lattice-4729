@@ -25,11 +25,11 @@ export function Picture({ url, thing, large = false }: { url?: string | null; th
 }
 
 /** "Why I chose this one ›": closed at first, and opens in place. */
-export function WhyThisOne({ children, testId = 'why' }: { children: ReactNode; testId?: string }) {
+export function WhyThisOne({ children, about, testId = 'why' }: { children: ReactNode; /** Where several stand on one page: which one, for a screen reader. */ about?: string; testId?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <div>
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={`-ml-2 ${TEXT_BUTTON}`} data-testid={testId}>Why I chose this one<span aria-hidden className={`ml-1 inline-block ${open ? 'rotate-90' : ''}`}>›</span></button>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={`-ml-2 ${TEXT_BUTTON}`} data-testid={testId}>Why I chose this one{about ? <span className="sr-only">: {about}</span> : null}<span aria-hidden className={`ml-1 inline-block ${open ? 'rotate-90' : ''}`}>›</span></button>
       {open ? <div className="space-y-2.5 text-[15px] leading-6 text-app-text" data-testid={`${testId}.said`}>{children}</div> : null}
     </div>
   );

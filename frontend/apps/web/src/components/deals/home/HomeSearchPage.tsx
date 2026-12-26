@@ -1,7 +1,7 @@
 'use client';
 
 // A search of the home, for somebody who joined it (drawings 49 to 51; contract 11, section 5): whose it is, what is looked for, and what was
-// found with each thing's own asking price. Never a limit, an agreed price, an offer or a discussion. Whatever ends it reads the same, and nothing of
+// found with each thing's own asking price, first. No badge and no progress: they would tell what the owner does. Never a limit, an agreed price, an offer or a discussion. Whatever ends it reads the same, and nothing of
 // what was loaded stays.
 
 import { useEffect, useState } from 'react';
@@ -31,8 +31,9 @@ function Found({ one }: { one: homeSearches.HomeSearch['found'][number] }) {
   const inside = (
     <>
       {one.audience_line ? <PrivateLabel>{one.audience_line}</PrivateLabel> : null}
-      <span className="block break-words text-[16px] font-bold leading-6 text-app-text">{one.title}{href ? <span aria-hidden> ›</span> : null}</span>
-      <span className="block text-[14px] leading-5 text-app-text-secondary">{[one.price_line, one.condition].filter(Boolean).join(' · ')}</span>
+      <span className="block text-[22px] font-bold leading-7 text-app-text [overflow-wrap:anywhere]">{one.price_line}</span>
+      <span className="block break-words text-[16px] font-semibold leading-6 text-app-text">{one.title}{href ? <span aria-hidden> ›</span> : null}</span>
+      {one.condition ? <span className="block text-[14px] leading-5 text-app-text-secondary">{one.condition}</span> : null}
     </>
   );
   const box = 'block rounded-xl border border-app-border bg-app-surface px-3.5 py-3';
@@ -64,7 +65,7 @@ function Body({ search, readAt, updating, onLeft }: { search: homeSearches.HomeS
       <p role="status" className={`mt-0.5 break-words leading-6 text-app-text ${search.reserved ? 'text-[19px] font-bold' : 'text-[16px]'}`} data-testid="homeSearch.line">{search.line}</p>
     </div>
   );
-  const whose = search.shared_line ? <InfoCard title={search.shared_line} line={search.note ?? undefined} testId="homeSearch.whose" /> : null;
+  const whose = search.shared_line ? <div className="px-1" data-testid="homeSearch.whose"><p className="break-words text-[16px] font-semibold leading-6 text-app-text">{search.shared_line}</p>{search.note ? <p className="break-words text-[15px] leading-6 text-app-text-secondary">{search.note}</p> : null}</div> : null;
   const fits = search.found.length ? (
     <section aria-label="What fits" className="space-y-2.5">
       <Caption>What fits</Caption>
