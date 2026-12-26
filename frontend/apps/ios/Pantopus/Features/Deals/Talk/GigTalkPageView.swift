@@ -94,7 +94,9 @@ struct GigTalkPageView: View {
                 DealUnread(words: words) { await model.read() }
                 if words == DealWords.gone {
                     DealNote(text: "It has ended, or it\u{2019}s between other people.").multilineTextAlignment(.center)
-                    TakenCareWideButton(title: model.isItem ? "See the listing" : "See the task", identifier: "talk.task", action: places.onOpenTask)
+                    TakenCareWideButton(
+                        title: model.isItem ? "See the listing" : "See the task", identifier: "talk.task", action: places.onOpenTask
+                    )
                 }
             }
             .padding(.top, Spacing.s16)
