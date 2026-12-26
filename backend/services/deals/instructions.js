@@ -513,6 +513,9 @@ async function page(user, id, at = new Date(), { all = false } = {}) {
   const count = found ? found.fits.length : 0;
   // Ended, or its task is taken or closed though the job hasn't looked yet.
   const over = store.isOver(row) || ['ended', 'fulfilled', 'closed'].includes(view.why);
+  // When it really ended, which can be before the day it was set to end on.
+  const ended = words.at(Date.parse(row.ends_at) <= at.getTime() ? row.ends_at : row.updated_at, config.zone);
+  const summary = said ? said.summary.filter((item) => !over || !['Search ends', 'Compare until'].includes(item.label)) : [];
   const discussed = await require('./talk/brief').forDeal(user, row, { gig, at, live: row.enabled && !paused && !over });
   const negotiating = config.level === 'negotiate';
   // Its yeses stand until the poster picks or the helper takes them back, also once the search is paused or over.
@@ -524,7 +527,7 @@ async function page(user, id, at = new Date(), { all = false } = {}) {
     line: view.line, progress: view.progress, sentence: said ? said.sentence : view.detail.sentence,
     rows: [
       ...(said ? said.summary.filter((item) => (config.plan ? ['Target after costs', 'Saturday', 'Sunday', 'Distance', 'Minimum net rate', 'Between jobs', 'Maximum jobs'].includes(item.label) : helper ? ['Minimum net rate', 'Handle everything', 'Aim for', 'Last offer', 'What you do and bring', 'New discussions a day'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
-      { label: over ? (helper ? 'Search ended' : 'Compared until') : helper ? 'Search ends' : 'Compare until', value: helper ? until.toFormat('ccc, LLL d') : `${words.shortDay(until, now)} · ${words.hour(until)}` },
+      { label: over ? (helper ? 'Search ended' : 'Compared until') : helper ? 'Search ends' : 'Compare until', value: over ? `${words.shortDay(ended, now)} · ${words.hour(ended)}` : helper ? until.toFormat('ccc, LLL d') : `${words.shortDay(until, now)} · ${words.hour(until)}` },
     ],
     promise: over ? null : helper ? (config.plan ? 'I ask before each job. You send every bid yourself.' : config.auto ? 'I say yes only inside what you allowed. The poster picks and pays.' : negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : 'You pick and pay.',
     matches: found ? [...found.fits, ...found.ask].map((item) => work.matchView(item, config, now)) : [],
@@ -537,7 +540,7 @@ async function page(user, id, at = new Date(), { all = false } = {}) {
     // 10B, for a weekend plan: what is paid, booked and only suggested, each by itself.
     ...(config.plan ? { schedule: found?.schedule ? require('./learn/weekend').view(found.schedule, config, now) : null } : {}),
     // What the sheet opens with; its owner's alone.
-    terms: { ...config, card_id: undefined, auto_passed: undefined, review_why: undefined, booked_ids: undefined }, summary: said ? said.summary : [],
+    terms: { ...config, card_id: undefined, auto_passed: undefined, review_why: undefined, booked_ids: undefined }, summary,
     controls: view.controls, history, link: gig ? `pantopus://gigs/${gig.id}/bids` : null,
   };
 }

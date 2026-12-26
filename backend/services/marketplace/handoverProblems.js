@@ -69,12 +69,16 @@ const REFUSED = {
   CHECKING: () => new DealError(409, 'PAYMENT_PENDING', 'Stripe hasn’t said yet whether the card was charged. Try again in a few minutes.'),
   NO_CARD: () => new DealError(409, 'NO_CARD', 'No card is held for this any more.'),
   NOTE: () => new DealError(400, 'NOTE_NEEDED', 'Say why, in a few words.'),
-  TIME: ({ until }) => new DealError(409, 'TIME_INVALID', `Choose a time that is still to come and ends by ${new Date(until).toISOString().slice(0, 16).replace('T', ' ')} UTC, a day before the bank ends the hold.`, { until }),
+  // By the clock where the item is, as every other time on this page.
+  TIME: ({ until, zone }) => new DealError(409, 'TIME_INVALID', `Choose a time that is still to come and ends by ${words.near(words.at(until, zone), words.at(Date.now(), zone))}, a day before the bank ends the hold.`, { until }),
 };
 async function look(offerId, adminId, what, note = null, more = {}) {
   const { data, error } = await supabaseAdmin.rpc('look_at_item_problem', { p_offer_id: offerId, p_admin_id: adminId, p_what: what, p_note: note, p_more: more });
   if (error) throw new Error(`Problem not saved: ${error.message}`);
-  if (data.error) throw (REFUSED[data.error] || REFUSED.NO_PROBLEM)(data);
+  if (data.error) {
+    const { data: at } = data.error === 'TIME' ? await supabaseAdmin.from('ListingOffer').select(`listing:listing_id(${LISTING})`).eq('id', offerId).maybeSingle() : { data: null };
+    throw (REFUSED[data.error] || REFUSED.NO_PROBLEM)({ ...data, zone: handoff.zoneOf(at?.listing || {}) });
+  }
   return data;
 }
 

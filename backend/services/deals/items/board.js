@@ -7,6 +7,7 @@
 
 const supabaseAdmin = require('../../../config/supabaseAdmin');
 const logger = require('../../../utils/logger');
+const stripeService = require('../../../stripe/stripeService');
 const pauses = require('../../ai/pauses');
 const standing = require('../../ai/rules');
 const { clip } = require('../../ai/assistantKit');
@@ -20,6 +21,7 @@ const facts = require('./facts');
 const offers = require('./offers');
 const goals = require('./goals');
 const find = require('./find');
+const result = require('./result');
 const inbox = require('./inbox');
 const evidence = require('./evidence');
 const places = require('../places');
@@ -195,7 +197,13 @@ async function page(user, row, { at, history, all = false }) {
   const over = store.isOver(row) || ['ended', 'fulfilled', 'closed'].includes(shown.why);
   const listing = buyer ? null : read.listingOf.get(thingId(config)) || null;
   const live = row.enabled && !paused && !over;
-  const said = buyer ? goals.buyerWords(config, now) : listing ? goals.sellerWords(listing, config, now) : null;
+  // What each amount leaves the seller, by their real fee. Unread, the amounts stand alone.
+  const rate = buyer ? null : await stripeService.itemRate(row.user_id).catch(() => null);
+  const sum = rate ? (cents) => offers.sumFor(cents, rate) : null;
+  const said = buyer ? goals.buyerWords(config, now) : listing ? goals.sellerWords(listing, config, now, { sum }) : null;
+  // When it really ended, which can be before the day it was set to end on.
+  const ended = words.at(Date.parse(row.ends_at) <= now.toMillis() ? row.ends_at : row.updated_at, config.zone);
+  if (said && over) said.summary = said.summary.map((item) => (item.label === 'Stop looking' ? { label: 'Search ended', value: goals.whenText(ended, now) } : item));
   const state = over ? 'over' : shown.state === 'paused' ? 'paused' : store.stateOf(row);
   const rest = buyer ? await buyerPart(row, { now, at, live, all }) : await (config.private_id ? privateSellerPart : sellerPart)(row, listing, { user, at, live });
   // The line at the top counts what the list below it shows.
@@ -208,7 +216,7 @@ async function page(user, row, { at, history, all = false }) {
   const agreedOn = buyer && live && Boolean(settled?.agreed || config.agreed);
   const accepted = !buyer && read.offersOf(thingId(config), 'accepted').length > 0;
   // The asking price is the listing's, as it is now. The rest is what the seller confirmed.
-  if (said && listing && !config.private_id) said.summary = said.summary.map((item) => (item.label === 'Asking price' ? { ...item, value: listing.price ? words.dollars(Math.round(Number(listing.price) * 100)) : 'Not said' } : item));
+  if (said && listing && !config.private_id) said.summary = said.summary.map((item) => (item.label === 'Asking price' ? { label: item.label, value: listing.price ? words.dollars(Math.round(Number(listing.price) * 100)) : 'Not said', ...(sum && listing.price ? { note: sum(Math.round(Number(listing.price) * 100)).line } : {}) } : item));
   return {
     id: row.id, role: config.role, level: config.level, chosen_level: levels.chosenOf(config), state, revision: row.revision, title: shown.title, status_line: buyer && state === 'on' && (bought || agreedOn) ? (bought ? 'BOUGHT' : 'YOU AGREED ON ONE') : !buyer && state === 'on' && accepted ? 'WAITING FOR THE SALE' : negotiating ? 'NEGOTIATING FOR YOU' : STATUS[config.role][state], line: bought ? 'You bought one. I stopped looking.' : shown.line, progress: bought ? null : shown.progress, sentence: said ? said.sentence : shown.detail.sentence,
     rows: said ? said.summary : [], promise: over ? null : buyer ? 'You approve before I buy.' : `${config.auto ? 'I accept only what you allowed.' : 'You accept.'} Your minimum stays private.`, terms: { ...config, ...OWN_NOTES }, summary: said ? said.summary : [],
@@ -259,13 +267,15 @@ async function buyerPart(row, { now, at, live, all }) {
   const waits = Boolean(found) && !agreed && find.waitsIn(found);
   const ask = found ? [...found.ask, ...(draws ? found.private.ask : [])] : [];
   const photos = draws ? await privately().picturesOf([...shown, ...ask].filter((item) => item.private)) : null;
+  const pictures = await result.picturesOf([...shown, ...ask].filter((item) => !item.private).map((item) => item.listing.id));
+  const photosOf = (item) => (item.private ? photos.get(item.row.id) : pictures.get(item.listing.id)) || [];
   // Which of the two a match is: only for an app that asked.
   const stands = new Map(await Promise.all((found?.mine || []).map(async (offer) => [offer.id, await badges.ofOffer(offer.listing, offer, { reader: 'buyer', now: at.getTime() })])));
-  const drawn = (item) => (item.private ? privately().matchView(item, config, now, { photos: photos.get(item.row.id) }) : { ...(draws ? { ref: { type: 'listing', id: item.listing.id }, audience: 'public', audience_line: null } : {}), ...find.matchView(item, config, now) });
+  const drawn = (item) => (item.private ? privately().matchView(item, config, now, { photos: photosOf(item) }) : { ...(draws ? { ref: { type: 'listing', id: item.listing.id }, audience: 'public', audience_line: null } : {}), ...find.matchView(item, config, now, { photos: photosOf(item) }) });
   const outside = found ? [...found.outside, ...(draws ? found.private.outside : [])] : [];
   const prefer = found ? find.decidedIn(found, config, { all: Boolean(draws) }) : null;
   const worth = found ? find.worthLine(found, config, { all: Boolean(draws) }) : null;
-  const proposed = () => (best.private ? privately().proposalView(best, config, now, { why: [worth, find.cheaperLine(best, outside, config), find.preferLine(prefer), evidenceLine] }) : find.proposalView(best, { ...found, outside }, config, now, { evidenceLine, prefer, worth }));
+  const proposed = () => (best.private ? privately().proposalView(best, config, now, { photos: photosOf(best), why: [worth, find.cheaperLine(best, outside, config), find.preferLine(prefer), evidenceLine] }) : find.proposalView(best, { ...found, outside }, config, now, { evidenceLine, prefer, worth, photos: photosOf(best) }));
   return {
     proposal: talked || (best && !waits ? proposed() : null), matches: shown.map(drawn), ask: ask.map(drawn),
     matches_line: shown.length ? `${words.numberWord(shown.length)} ${words.plural(shown.length, 'fits', 'fit')}` : null, matches_note: waits ? 'You’ve made an offer. I’ll suggest the next one if it isn’t accepted.' : best ? keep : null,
@@ -295,7 +305,7 @@ async function talkedAbout(row, now, evidenceLine) {
   // The seller changed the item since: those terms are off, and the discussion's own page shows both.
   if (talkView.moved(listing, step)) return null;
   const other = find.differs(listing, step.terms, await places.homeOf(row.user_id), row.config);
-  return find.talkProposal(listing, thread, step, row.config, now, { settled: Boolean(settled), until: settled ? thread.expires_at : step.expires_at, link: talkView.link(thread), evidenceLine, other });
+  return find.talkProposal(listing, thread, step, row.config, now, { settled: Boolean(settled), until: settled ? thread.expires_at : step.expires_at, link: talkView.link(thread), evidenceLine, other, photos: (await result.picturesOf([listing.id])).get(listing.id) || [] });
 }
 async function sellerPart(row, listing, { at, live }) {
   const board = live && listing ? await inbox.page(listing, { deal: { id: row.id, state: 'on', revision: row.revision, terms: row.config }, at }) : null;

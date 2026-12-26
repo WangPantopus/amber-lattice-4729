@@ -128,7 +128,7 @@ function view(row, read, { now: at, paused }) {
     ...(talking.settled ? [control('deal_talk', 'See the settled terms', { link: `pantopus://gigs/${talking.settled.subject_id}/talks/${talking.settled.id}`, on_row: true })] : talking.open ? [control('deal_talk', 'See the discussions', { link: link(row) })] : []),
     ...(row.enabled ? [control('deal_pause', `Pause this ${noun}`, { style: 'filled', id: row.id })] : withAll ? [] : [control('deal_resume', 'Review and start again', { style: 'filled', id: row.id, on_row: true })]),
     control('deal_edit', config.plan ? 'Change preferences' : helper ? 'Change search' : 'Change instructions', { id: row.id }),
-    control('deal_end', helper ? 'Stop looking' : 'Stop comparing', { style: 'destructive', id: row.id, confirm: { title: helper ? 'Stop looking?' : 'Stop comparing?', body: helper ? 'Pantopus stops this search. Bids you sent stay.' : `The ${word}s stay on your task. You can still compare them yourself.`, yes: 'Stop', no: 'Keep it' } }),
+    control('deal_end', helper ? 'Stop looking' : 'Stop comparing', { style: 'destructive', id: row.id, confirm: { title: helper ? 'Stop looking?' : 'Stop comparing?', body: helper ? `Pantopus stops this search. Bids you sent stay.${yeses.length ? ` So ${yeses.length === 1 ? 'does my yes to one job' : `do my yeses to ${words.numberWord(yeses.length).toLowerCase()} jobs`}: a poster can still book you until you withdraw ${yeses.length === 1 ? 'it' : 'them'}.` : ''}` : `The ${word}s stay on your task. You can still compare them yourself.`, yes: 'Stop', no: 'Keep it' } }),
   ];
   return {
     id: `deal:${row.id}`, kind: helper ? 'deal_work' : 'deal_bids', title, line, state,

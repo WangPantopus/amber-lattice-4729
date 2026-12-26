@@ -60,7 +60,9 @@ struct ListingComposeSnapReviewStep: View {
         }
         SuggestedPriceField(viewModel: viewModel)
         SuggestedConditionControl(viewModel: viewModel)
+        if viewModel.asksItem { ListingFactFields(model: viewModel.item) }
         PickupDeliveryPanel(viewModel: viewModel)
+        if viewModel.asksItem { ListingHandoffFields(model: viewModel.item) }
     }
 
     private func handleLibraryPicks(_ items: [PhotosPickerItem]) {
@@ -578,7 +580,7 @@ private struct PickupDeliveryPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text("Pickup & delivery", style: .overline)
+            Text(viewModel.asksItem ? "Where it is" : "Pickup & delivery", style: .overline)
                 .foregroundStyle(Theme.Color.appTextSecondary)
             VStack(spacing: Spacing.s0) {
                 Button {
@@ -622,33 +624,7 @@ private struct PickupDeliveryPanel: View {
                     .padding(.horizontal, Spacing.s3)
                     .padding(.bottom, Spacing.s3)
                 }
-                Divider()
-                VStack(spacing: Spacing.s2) {
-                    FulfillmentToggleRow(
-                        icon: .handCoins,
-                        title: "Local pickup",
-                        subtitle: "Buyers come to you",
-                        isOn: viewModel.form.fulfillment == .pickup
-                    ) {
-                        viewModel.setFulfillment(.pickup)
-                    }
-                    FulfillmentToggleRow(
-                        icon: .package,
-                        title: "Local delivery",
-                        subtitle: "You drop off nearby",
-                        isOn: viewModel.form.deliveryEnabled
-                    ) {
-                        viewModel.setDeliveryEnabled(!viewModel.form.deliveryEnabled)
-                    }
-                    FulfillmentToggleRow(
-                        icon: .package,
-                        title: "Ship nationwide",
-                        subtitle: "Coming soon",
-                        isOn: false,
-                        isDisabled: true
-                    ) {}
-                }
-                .padding(Spacing.s3)
+                if !viewModel.asksItem { toggles }
             }
             .background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
@@ -658,6 +634,37 @@ private struct PickupDeliveryPanel: View {
             )
         }
         .accessibilityIdentifier("listingComposePickupDelivery")
+    }
+
+    /// Before a seller could say when (`ListingHandoffFields`).
+    @ViewBuilder private var toggles: some View {
+        Divider()
+        VStack(spacing: Spacing.s2) {
+            FulfillmentToggleRow(
+                icon: .handCoins,
+                title: "Local pickup",
+                subtitle: "Buyers come to you",
+                isOn: viewModel.form.fulfillment == .pickup
+            ) {
+                viewModel.setFulfillment(.pickup)
+            }
+            FulfillmentToggleRow(
+                icon: .package,
+                title: "Local delivery",
+                subtitle: "You drop off nearby",
+                isOn: viewModel.form.deliveryEnabled
+            ) {
+                viewModel.setDeliveryEnabled(!viewModel.form.deliveryEnabled)
+            }
+            FulfillmentToggleRow(
+                icon: .package,
+                title: "Ship nationwide",
+                subtitle: "Coming soon",
+                isOn: false,
+                isDisabled: true
+            ) {}
+        }
+        .padding(Spacing.s3)
     }
 
     private var locationTitle: String {
