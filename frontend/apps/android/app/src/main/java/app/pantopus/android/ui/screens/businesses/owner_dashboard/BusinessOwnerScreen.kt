@@ -156,7 +156,12 @@ fun BusinessOwnerScreen(
     /** Wave F — Insights' "Monthly Statement" link to the Money hub's statement. */
     onOpenStatement: () -> Unit = {},
     /** Wave E: "Mail & Offers" (the business's name goes along for the composer's ticket preview). */
-    onOpenMailOffers: (businessName: String) -> Unit = {},
+    /** `starts`: a new mailer of that kind opens there (`coupon`, `customer_note`). */
+    onOpenMailOffers: (businessName: String, starts: String?) -> Unit = { _, _ -> },
+    /** A catalog item's editor (Insights' "Update … stock"). */
+    onOpenCatalogItem: (itemId: String?) -> Unit = {},
+    /** Business Mode's Reviews tab; null: the dashboard's own reviews. */
+    onOpenReviewsTab: (() -> Unit)? = null,
     /** Its bookings and how it is booked, while online booking is on; null hides them. */
     onOpenBookings: (() -> Unit)? = null,
     onOpenBookingSetup: () -> Unit = {},
@@ -257,19 +262,32 @@ fun BusinessOwnerScreen(
                         }
                         BusinessInsightsScreen(
                             onBack = leaveSection,
-                            onOpenCustomers = onOpenCustomers,
-                            // Only where `GET /money` opens the statement to this person (finance.view and its switch).
-                            onOpenStatement = onOpenStatement.takeIf { loaded?.money?.showsStatement == true },
-                            onShareMoment =
-                                ({ onShareMoment(loaded?.businessId.orEmpty()) }).takeIf {
-                                    loaded != null && storefronts.isNotEmpty()
-                                },
-                            onOpenAsks =
-                                ({ openInbox(BusinessInboxSection.Mentions) }).takeIf {
-                                    loaded?.allows(BusinessPermission.MAIL_VIEW) == true
-                                },
+                            // The server already left out what this person's role can't do.
+                            run = { action, itemId ->
+                                val name = loaded?.publicProfile?.header?.displayName.orEmpty()
+                                when (action) {
+                                    "customers" -> onOpenCustomers
+                                    "money" -> onOpenMoney
+                                    // Only where `GET /money` opens the statement to this person (finance.view and its switch).
+                                    "statement" -> onOpenStatement.takeIf { loaded?.money?.showsStatement == true }
+                                    "reviews" ->
+                                        onOpenReviewsTab ?: {
+                                            mode = OwnerViewMode.Owner
+                                            opensReviews = true
+                                        }
+                                    "asks" -> ({ openInbox(BusinessInboxSection.Mentions) })
+                                    "share_moment" ->
+                                        ({ onShareMoment(loaded?.businessId.orEmpty()) }).takeIf {
+                                            loaded != null && storefronts.isNotEmpty()
+                                        }
+                                    "item" -> ({ onOpenCatalogItem(itemId) })
+                                    "offer" -> ({ onOpenMailOffers(name, "coupon") }).takeIf { mailOffersOn }
+                                    "note" -> ({ onOpenMailOffers(name, "customer_note") }).takeIf { mailOffersOn }
+                                    else -> null
+                                }
+                            },
                             onOpenMailCampaigns =
-                                ({ onOpenMailOffers(loaded?.publicProfile?.header?.displayName.orEmpty()) }).takeIf {
+                                ({ onOpenMailOffers(loaded?.publicProfile?.header?.displayName.orEmpty(), null) }).takeIf {
                                     mailOffersOn && loaded?.allows(MAIL_ADS_VIEW) == true
                                 },
                         )
@@ -350,7 +368,7 @@ fun BusinessOwnerScreen(
                                                         title = "Mail & Offers",
                                                         subtitle = "Send coupons and postcards to verified homes nearby",
                                                         testTagValue = "businessOwner.mailOffersRow",
-                                                        onOpen = { onOpenMailOffers(current.content.publicProfile.header.displayName) },
+                                                        onOpen = { onOpenMailOffers(current.content.publicProfile.header.displayName, null) },
                                                     )
                                                 }
                                             },

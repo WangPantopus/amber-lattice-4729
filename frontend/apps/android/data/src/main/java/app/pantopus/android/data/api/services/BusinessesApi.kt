@@ -22,6 +22,8 @@ import app.pantopus.android.data.api.models.businesses.CreateBusinessLocationReq
 import app.pantopus.android.data.api.models.businesses.EndorseBusinessRequest
 import app.pantopus.android.data.api.models.businesses.MyBusinessesResponse
 import app.pantopus.android.data.api.models.businesses.MyEndorsementsDto
+import app.pantopus.android.data.api.models.businesses.OwnerLetterDto
+import app.pantopus.android.data.api.models.businesses.OwnerLetterRequest
 import app.pantopus.android.data.api.models.businesses.SetBusinessHoursRequest
 import app.pantopus.android.data.api.models.businesses.StartBusinessInquiryRequest
 import app.pantopus.android.data.api.models.businesses.StartBusinessInquiryResponse
@@ -130,6 +132,23 @@ interface BusinessesApi :
     suspend fun localPotential(
         @Path("businessId") businessId: String,
     ): BusinessLocalPotentialResponse
+
+    /**
+     * `GET /api/businesses/:businessId/owner-letter` — how often the letter about the business comes to its owner's Mail, and
+     * whether this person is that owner (`insights.view`). Route `backend/routes/businesses.js`.
+     */
+    @Headers("Cache-Control: no-store")
+    @GET("api/businesses/{businessId}/owner-letter")
+    suspend fun ownerLetter(
+        @Path("businessId") businessId: String,
+    ): OwnerLetterDto
+
+    /** `PATCH /api/businesses/:businessId/owner-letter` — `weekly`, `monthly` or `off`; only the owner it comes to. */
+    @PATCH("api/businesses/{businessId}/owner-letter")
+    suspend fun setOwnerLetter(
+        @Path("businessId") businessId: String,
+        @Body body: OwnerLetterRequest,
+    ): OwnerLetterDto
 
     /**
      * `PATCH /api/businesses/:businessId` — update business profile fields.

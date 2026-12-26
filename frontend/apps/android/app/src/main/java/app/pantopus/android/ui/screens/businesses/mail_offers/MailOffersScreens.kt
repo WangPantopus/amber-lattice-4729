@@ -86,10 +86,19 @@ fun MailOffersScreen(
     canManage: Boolean,
     onBack: () -> Unit,
     onOpenCampaign: (campaignId: String) -> Unit,
+    /** A new mailer of this kind to start with ("Write them a free note"), once. */
+    starts: String? = null,
     viewModel: MailOffersViewModel = hiltViewModel(),
     composer: MailCampaignComposerViewModel = hiltViewModel(),
     scanner: ScanCouponViewModel = hiltViewModel(),
 ) {
+    var started by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(starts, canManage) {
+        if (starts != null && canManage && !started) {
+            started = true
+            composer.open(starts)
+        }
+    }
     val state by viewModel.state.collectAsStateWithLifecycle()
     // With the composer, so it is kept when the phone is turned: the payment sheet's answer comes back to its own sheet.
     val composing by composer.showing.collectAsStateWithLifecycle()

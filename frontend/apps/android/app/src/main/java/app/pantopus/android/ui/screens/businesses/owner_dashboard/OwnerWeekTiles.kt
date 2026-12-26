@@ -50,9 +50,16 @@ private fun doneTile(
 
 private fun revenueTile(insights: BusinessInsightsResponse): OwnerInsightTile? {
     val revenue = insights.revenue?.takeIf { insights.capabilities?.canViewFinance == true } ?: return null
-    val money = InsightsReport.money(revenue.grossCents)
-    val payments = InsightsReport.spokenCount(revenue.paidTransactions, "payment", "payments")
-    val trend = InsightsTrend.of(revenue.trend)
+    // What customers paid, at pickup too; an older server counts the card payments alone.
+    val sales = revenue.salesCount
+    val money = InsightsReport.money(revenue.salesCents ?: revenue.grossCents)
+    val payments =
+        if (sales != null) {
+            InsightsReport.spokenCount(sales, "sale", "sales")
+        } else {
+            InsightsReport.spokenCount(revenue.paidTransactions, "payment", "payments")
+        }
+    val trend = InsightsTrend.of(if (sales != null) revenue.salesTrend else revenue.trend)
     return OwnerInsightTile(
         id = "revenue",
         icon = PantopusIcon.Wallet,

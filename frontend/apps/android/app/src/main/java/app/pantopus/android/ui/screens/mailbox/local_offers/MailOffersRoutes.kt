@@ -31,9 +31,11 @@ object MailOffersRoutes {
     const val BUSINESS_ID_KEY = "businessId"
     const val BUSINESS_NAME_KEY = "businessName"
     const val CAMPAIGN_ID_KEY = "campaignId"
+    const val STARTS_KEY = "starts"
 
     /** "Mail & Offers" for a business: its mail campaigns, the composer and the coupon scanner. */
-    const val BUSINESS_MAIL_OFFERS = "businesses/{$BUSINESS_ID_KEY}/mail-offers?$BUSINESS_NAME_KEY={$BUSINESS_NAME_KEY}"
+    const val BUSINESS_MAIL_OFFERS =
+        "businesses/{$BUSINESS_ID_KEY}/mail-offers?$BUSINESS_NAME_KEY={$BUSINESS_NAME_KEY}&$STARTS_KEY={$STARTS_KEY}"
 
     val businessMailOffersArguments: List<NamedNavArgument> =
         listOf(
@@ -43,12 +45,21 @@ object MailOffersRoutes {
                 nullable = true
                 defaultValue = null
             },
+            navArgument(STARTS_KEY) {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            },
         )
 
+    /** [starts]: a new mailer of this kind (`coupon`, `customer_note`) opens over the list, once. */
     fun businessMailOffers(
         businessId: String,
         businessName: String,
-    ): String = "businesses/$businessId/mail-offers?$BUSINESS_NAME_KEY=${Uri.encode(businessName)}"
+        starts: String? = null,
+    ): String =
+        "businesses/$businessId/mail-offers?$BUSINESS_NAME_KEY=${Uri.encode(businessName)}" +
+            starts?.let { "&$STARTS_KEY=${Uri.encode(it)}" }.orEmpty()
 
     /** One campaign's page: its results, or how to pay for it. */
     const val BUSINESS_CAMPAIGN =

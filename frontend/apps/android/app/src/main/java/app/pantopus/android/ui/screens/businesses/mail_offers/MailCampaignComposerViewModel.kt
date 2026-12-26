@@ -244,11 +244,13 @@ class MailCampaignComposerViewModel
 
         /**
          * The sheet opens. A mailer that was sent starts a fresh one; an unfinished one (the sheet was swiped away by
-         * accident, or closed to check something) is still there as it was left.
+         * accident, or closed to check something) is still there as it was left. [starts]: a fresh one of that kind.
          */
-        fun open() {
+        fun open(starts: String? = null) {
             _showing.value = true
-            if (_state.value.done != null || _state.value.draft != null) startOver()
+            val kind = CampaignFormat.entries.firstOrNull { it.key == starts }
+            if (kind != null || _state.value.done != null || _state.value.draft != null) startOver()
+            if (kind != null) _state.update { it.copy(form = it.form.copy(format = kind)) }
             loadOrderTargets()
         }
 

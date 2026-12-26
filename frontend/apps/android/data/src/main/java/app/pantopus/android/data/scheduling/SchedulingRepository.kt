@@ -335,6 +335,25 @@ open class SchedulingRepository
                 api.getBookings(owner.basePath, status, eventTypeId, from, to, query, owner.ownerType, owner.ownerId)
             }
 
+        /** Every booking of a window for a report to count (`report=1`), never the newest 200. */
+        open suspend fun bookingsReport(
+            owner: SchedulingOwner,
+            eventTypeId: String?,
+            from: String?,
+            to: String?,
+        ): NetworkResult<GetBookingsResponse> =
+            safeApiCall {
+                api.getBookings(
+                    owner.basePath,
+                    eventTypeId = eventTypeId,
+                    from = from,
+                    to = to,
+                    ownerType = owner.ownerType,
+                    ownerId = owner.ownerId,
+                    report = "1",
+                )
+            }
+
         open suspend fun getBookingsSummary(owner: SchedulingOwner): NetworkResult<BookingSummaryResponse> =
             safeApiCall { api.getBookingsSummary(owner.basePath, owner.ownerType, owner.ownerId) }
 

@@ -147,6 +147,10 @@ data class BusinessInsightsRevenueDto(
     @Json(name = "avg_order_cents") val avgOrderCents: Long? = null,
     val trend: Int? = null,
     @Json(name = "by_basis") val byBasis: BusinessInsightsRevenueBasisDto? = null,
+    /** Everything customers paid, at pickup too; [salesCount] also counts orders a gift card paid for. Null from an older server. */
+    @Json(name = "sales_cents") val salesCents: Long? = null,
+    @Json(name = "sales_count") val salesCount: Int? = null,
+    @Json(name = "sales_trend") val salesTrend: Int? = null,
 )
 
 @JsonClass(generateAdapter = true)

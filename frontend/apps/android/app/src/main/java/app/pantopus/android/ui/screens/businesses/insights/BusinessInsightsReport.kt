@@ -4,12 +4,15 @@ package app.pantopus.android.ui.screens.businesses.insights
 
 import app.pantopus.android.data.api.models.businesses.BusinessInsightsDayDto
 import app.pantopus.android.data.api.models.businesses.BusinessInsightsResponse
-import app.pantopus.android.data.api.models.businesses.BusinessInsightsSourceDto
 import java.math.BigDecimal
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.log10
+import kotlin.math.pow
 
 /**
  * Wave F §5.2 — the Insights screen's words, from the server's numbers. Pure, so web, iOS and Android say the same
@@ -72,19 +75,6 @@ data class InsightsTrend(val percent: Int) {
     }
 }
 
-/** One KPI tile at the top of the screen. */
-data class InsightsKpi(
-    val id: String,
-    val label: String,
-    val value: String,
-    /** "Last 30 days" or "All-time" (rule 3). */
-    val window: String,
-    val trend: InsightsTrend? = null,
-    /** Lines under the window ("+3 new · last 30 days", "41% of paying customers came back"). */
-    val notes: List<String> = emptyList(),
-    val spoken: String,
-)
-
 /** One bar of the daily chart: the server's day, its count, and how it reads. */
 data class InsightsDay(
     val date: String,
@@ -95,28 +85,11 @@ data class InsightsDay(
     val longLabel: String,
 )
 
-data class InsightsSourceRow(
-    val key: String,
-    val label: String,
-    val count: Int,
-)
-
-data class InsightsTapCount(
-    val key: String,
-    val label: String,
-    val count: Int,
-)
-
 /** The pure projection of one period's answer. */
-@Suppress("LongParameterList")
 class InsightsReport(
     val period: InsightsPeriod,
     val response: BusinessInsightsResponse,
 ) {
-    private val capabilities = response.capabilities
-
-    val canViewFinance: Boolean get() = capabilities?.canViewFinance == true && response.revenue != null
-
     val days: List<InsightsDay> = response.views?.byDay.orEmpty().map(::day)
 
     /**
@@ -146,131 +119,6 @@ class InsightsReport(
         return "Days in ${words?.takeIf { it.isNotBlank() } ?: name}"
     }
 
-    val sources: List<InsightsSourceRow> =
-        response.views?.bySource.orEmpty()
-            .filter { it.count > 0 }
-            .sortedByDescending { it.count }
-            .map { InsightsSourceRow(it.source, sourceLabel(it), it.count) }
-
-    /** Views · Actions · Customers · Revenue (only with finance, rule 6). */
-    val kpis: List<InsightsKpi>
-        get() =
-            buildList {
-                // A Wave F server's honest trend is `trend_pct`; `trend` stays a whole number for older apps.
-                response.views?.let { v ->
-                    val views = v.total
-                    val viewsTrend = InsightsTrend.of(v.trendPct)
-                    add(
-                        InsightsKpi(
-                            id = "views",
-                            label = "Page views",
-                            value = count(views),
-                            window = period.window,
-                            trend = viewsTrend,
-                            spoken =
-                                spokenCount(views, "page view", "page views") + ", ${period.window.lowercase()}" +
-                                    (viewsTrend?.let { ", ${it.spoken(period)}" } ?: ""),
-                        ),
-                    )
-                }
-                response.funnel?.actionTaps?.let { taps ->
-                    val trend = InsightsTrend.of(taps.trend)
-                    add(
-                        InsightsKpi(
-                            id = "actions",
-                            label = "Action taps",
-                            value = count(taps.total),
-                            window = period.window,
-                            trend = trend,
-                            spoken =
-                                spokenCount(taps.total, "action tap", "action taps") + ", ${period.window.lowercase()}" +
-                                    (trend?.let { ", ${it.spoken(period)}" } ?: ""),
-                        ),
-                    )
-                }
-                response.customers?.let { c ->
-                    val newLine = "+${count(c.newInPeriod)} new · ${period.window.lowercase()}"
-                    val cameBack = cameBackShare(c.repeatRate, c.paidCustomers)
-                    add(
-                        InsightsKpi(
-                            id = "customers",
-                            label = "Customers",
-                            value = count(c.total),
-                            window = "All-time",
-                            notes = listOfNotNull(newLine, cameBack),
-                            spoken =
-                                spokenCount(c.total, "customer", "customers") + " all-time, " +
-                                    "${count(c.newInPeriod)} new, ${period.window.lowercase()}" + (cameBack?.let { ", $it" } ?: ""),
-                        ),
-                    )
-                }
-                val revenue = response.revenue
-                if (canViewFinance && revenue != null) {
-                    val trend = InsightsTrend.of(revenue.trend)
-                    add(
-                        InsightsKpi(
-                            id = "revenue",
-                            label = "Revenue",
-                            value = money(revenue.grossCents),
-                            window = period.window,
-                            trend = trend,
-                            spoken =
-                                "${money(revenue.grossCents)} revenue, ${period.window.lowercase()}" +
-                                    (trend?.let { ", ${it.spoken(period)}" } ?: ""),
-                        ),
-                    )
-                }
-            }
-
-    /** The funnel's action taps, largest first, only those that happened. */
-    val tapBreakdown: List<InsightsTapCount>
-        get() {
-            val taps = response.funnel?.actionTaps ?: return emptyList()
-            return listOf(
-                InsightsTapCount("directions", "Directions", taps.directions),
-                InsightsTapCount("call", "Call", taps.call),
-                InsightsTapCount("message", "Message", taps.message),
-                InsightsTapCount("quote", "Ask for a quote", taps.quote),
-                InsightsTapCount("website", "Website", taps.website),
-                InsightsTapCount("book", "Book", taps.book),
-            ).filter { it.count > 0 }.sortedByDescending { it.count }
-        }
-
-    /** Map card opens are drawn where the map is on, or once it counted something. */
-    val showsMapOpens: Boolean
-        get() = capabilities?.businessMapOn == true || (response.funnel?.mapCardOpens ?: 0) > 0
-
-    val showsMoments: Boolean get() = capabilities?.businessMomentsOn == true
-    val showsPulseReplies: Boolean get() = capabilities?.businessPulseRepliesOn == true
-
-    /** Bookings show where public scheduling is on, or where there were some (§5.2). */
-    val showsBookings: Boolean
-        get() = capabilities?.publicSchedulingOn == true || (response.services?.bookingsCompleted ?: 0) > 0
-
-    /**
-     * A brand-new business: nothing in this window and nothing ever (customers, followers, reviews). One warm card
-     * replaces the empty sections; Local Potential still shows (§5.2).
-     */
-    val isZeroData: Boolean
-        get() {
-            val r = response
-            val periodZero =
-                (r.views?.total ?: 0) == 0 &&
-                    (r.funnel?.mapCardOpens ?: 0) == 0 &&
-                    (r.funnel?.actionTaps?.total ?: 0) == 0 &&
-                    (r.presence?.moments?.postedCount ?: 0) == 0 &&
-                    (r.presence?.pulseReplies?.repliesSent ?: 0) == 0 &&
-                    (r.services?.quoteRequests ?: 0) == 0 &&
-                    (r.services?.bookingsCompleted ?: 0) == 0
-            val everZero =
-                (r.customers?.total ?: 0) == 0 &&
-                    (r.followers?.total ?: 0) == 0 &&
-                    (r.reviews?.totalCount ?: r.reviews?.count ?: 0) == 0
-            // Only when the sections that would say otherwise answered: a failed section isn't "nothing".
-            val answered = r.views != null && r.funnel != null && r.customers != null && r.followers != null && r.reviews != null
-            return answered && periodZero && everZero
-        }
-
     companion object {
         private val SHORT_DAY = DateTimeFormatter.ofPattern("MMM d", Locale.US)
         private val LONG_DAY = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
@@ -281,20 +129,6 @@ class InsightsReport(
                 maximumFractionDigits = 2
                 isGroupingUsed = true
             }
-
-        private val SOURCE_LABELS =
-            mapOf(
-                "business_map" to "Business Map",
-                "business_moment" to "Business Moments",
-                "pulse_reply" to "Pulse replies",
-                "search" to "Search",
-                "plan" to "Plans",
-                "mail_coupon" to "Digital Mail",
-                "mail_offer" to "Local Offers",
-                "mail_note" to "Your notes",
-                "direct_link" to "Direct link",
-                "public_page" to "Your page link",
-            )
 
         /** `"2026-11-13"` → its day, or the text as given when it isn't a date (rule 5: never re-bucketed). */
         fun day(dto: BusinessInsightsDayDto): InsightsDay {
@@ -307,11 +141,6 @@ class InsightsReport(
             )
         }
 
-        fun sourceLabel(dto: BusinessInsightsSourceDto): String =
-            dto.label?.takeIf { it.isNotBlank() }
-                ?: SOURCE_LABELS[dto.source]
-                ?: dto.source.replace('_', ' ').replaceFirstChar { it.uppercase() }
-
         /** `1234` → `"1,234"`: the exact count, never rounded. */
         fun count(value: Int): String = counts.format(value)
 
@@ -320,12 +149,6 @@ class InsightsReport(
             one: String,
             many: String,
         ): String = "${count(value)} ${if (value == 1) one else many}"
-
-        /** "41% of paying customers came back" (rule 2), or nothing when there were no paying customers to divide by. */
-        fun cameBackShare(
-            rate: Int?,
-            paidCustomers: Int,
-        ): String? = rate?.takeIf { paidCustomers > 0 }?.let { "$it% of paying customers came back" }
 
         /**
          * Exact cents (rule 6), as the statement writes them: `482000` → `"$4,820.00"`; negative reads `"−$1.00"`.
@@ -336,22 +159,16 @@ class InsightsReport(
             return if (cents < 0) "−$text" else text
         }
 
-        /** `18` → `"18 min"`, `95` → `"1 h 35 min"`, `1500` → `"1 day 1 h"`. */
-        fun minutes(value: Int): String {
-            if (value < MINUTES_PER_HOUR) return "$value min"
-            val hours = value / MINUTES_PER_HOUR
-            val rest = value % MINUTES_PER_HOUR
-            if (hours < HOURS_PER_DAY) return if (rest == 0) "$hours h" else "$hours h $rest min"
-            val days = hours / HOURS_PER_DAY
-            val leftHours = hours % HOURS_PER_DAY
-            val dayWord = if (days == 1) "day" else "days"
-            return if (leftHours == 0) "$days $dayWord" else "$days $dayWord $leftHours h"
+        /** A round number just above the busiest day, for the end of the chart's axis. */
+        fun roundTop(peak: Int): Int {
+            if (peak <= 0) return 1
+            val step = 10.0.pow(floor(log10(peak.toDouble())))
+            return ceil(listOf(1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0).map { it * step }.first { it >= peak }).toInt()
         }
 
         private const val ISO_DAY_LENGTH = 10
         private const val FRESH_MS = 60_000L
         private const val MS_PER_MINUTE = 60_000L
         private const val MINUTES_PER_HOUR = 60
-        private const val HOURS_PER_DAY = 24
     }
 }

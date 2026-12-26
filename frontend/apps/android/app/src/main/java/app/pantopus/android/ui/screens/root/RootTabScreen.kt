@@ -2877,9 +2877,14 @@ private object ChildRoutes {
     ): String = "businesses/$businessId/locations/$locationId"
 
     /** C2 — the catalog manager, from the side menu's Catalog row (the owner screen draws it in place). */
-    const val BUSINESS_CATALOG = "businesses/{$BUSINESS_CATALOG_BUSINESS_ID_KEY}/catalog"
+    const val BUSINESS_CATALOG_ITEM_KEY = "item"
+    const val BUSINESS_CATALOG = "businesses/{$BUSINESS_CATALOG_BUSINESS_ID_KEY}/catalog?$BUSINESS_CATALOG_ITEM_KEY={$BUSINESS_CATALOG_ITEM_KEY}"
 
-    fun businessCatalog(businessId: String): String = "businesses/$businessId/catalog"
+    /** [itemId]: the item to open there (Insights' "Update … stock"). */
+    fun businessCatalog(
+        businessId: String,
+        itemId: String? = null,
+    ): String = "businesses/$businessId/catalog" + itemId?.let { "?$BUSINESS_CATALOG_ITEM_KEY=$it" }.orEmpty()
 
     /** The business's inbox, from the side menu's Inbox row (the owner screen draws it in place). */
     const val BUSINESS_INBOX = "businesses/{$BUSINESS_INBOX_BUSINESS_ID_KEY}/inbox"
@@ -10429,6 +10434,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         MailOffersScreen(
                             businessName = businessName,
                             canManage = access.allows("ads.manage"),
+                            starts = it.arguments?.getString(MailOffersRoutes.STARTS_KEY),
                             onBack = { navController.popBackStack() },
                             onOpenCampaign = {
                                     campaignId ->
@@ -10624,10 +10630,19 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 composable(
                     route = ChildRoutes.BUSINESS_CATALOG,
-                    arguments = listOf(navArgument(BUSINESS_CATALOG_BUSINESS_ID_KEY) { type = NavType.StringType }),
+                    arguments =
+                        listOf(
+                            navArgument(BUSINESS_CATALOG_BUSINESS_ID_KEY) { type = NavType.StringType },
+                            navArgument(ChildRoutes.BUSINESS_CATALOG_ITEM_KEY) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                        ),
                 ) { backStackEntry ->
                     val businessId = backStackEntry.arguments?.getString(BUSINESS_CATALOG_BUSINESS_ID_KEY).orEmpty()
                     BusinessCatalogScreen(
+                        openItemId = backStackEntry.arguments?.getString(ChildRoutes.BUSINESS_CATALOG_ITEM_KEY),
                         onBack = { navController.popBackStack() },
                         onFixBooking = { fix ->
                             navController.navigate(
@@ -11578,7 +11593,9 @@ private fun BusinessOwnerRoute(
             tabs?.invoke(BusinessTab.Customers, BusinessSub.Customers) ?: navController.navigate(ChildRoutes.businessCustomers(businessId))
         },
         onOpenStatement = { navController.navigate(ChildRoutes.businessStatement(businessId)) },
-        onOpenMailOffers = { name -> navController.navigate(MailOffersRoutes.businessMailOffers(businessId, name)) },
+        onOpenMailOffers = { name, starts -> navController.navigate(MailOffersRoutes.businessMailOffers(businessId, name, starts)) },
+        onOpenCatalogItem = { itemId -> navController.navigate(ChildRoutes.businessCatalog(businessId, itemId)) },
+        onOpenReviewsTab = tabs?.let { open -> { open(BusinessTab.Customers, BusinessSub.Reviews) } },
         onOpenBookings =
             ({ navController.navigate(SchedulingRoutes.businessBookings(businessId)) }).takeIf { LaunchFeatures.publicScheduling },
         onOpenBookingSetup = {
