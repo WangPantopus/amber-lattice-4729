@@ -5,27 +5,25 @@ package app.pantopus.android.ui.screens.ceremonial_mail
 import androidx.compose.runtime.Immutable
 import app.pantopus.android.ui.theme.PantopusIcon
 
-/** Four-step wizard order. */
+/** The three steps, then the confirmation. (A step that only asked to confirm the person just picked is gone: founder, 2026-12-26.) */
 enum class CeremonialMailStep(val index: Int) {
     Decide(0),
-    Verify(1),
-    Compose(2),
-    Commit(3),
-    Success(4),
+    Compose(1),
+    Commit(2),
+    Success(3),
     ;
 
     val stepNumber: Int?
         get() =
             when (this) {
                 Decide -> 1
-                Verify -> 2
-                Compose -> 3
-                Commit -> 4
+                Compose -> 2
+                Commit -> 3
                 Success -> null
             }
 
     companion object {
-        const val PROGRESS_TOTAL: Int = 4
+        const val PROGRESS_TOTAL: Int = 3
     }
 }
 
@@ -94,8 +92,6 @@ data class CeremonialMailFormState(
     val step: CeremonialMailStep = CeremonialMailStep.Decide,
     val recipientQuery: String = "",
     val intent: CeremonialMailIntent = CeremonialMailIntent.SayHello,
-    val addressConfirmed: Boolean = false,
-    val returnAddressShared: Boolean = false,
     val stationery: CeremonialMailStationery = CeremonialMailStationery.ClassicCream,
     val ink: CeremonialMailInk = CeremonialMailInk.Walnut,
     val seal: CeremonialMailSeal = CeremonialMailSeal.WaxRed,
