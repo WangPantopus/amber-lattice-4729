@@ -32,6 +32,8 @@ data class LearningUi(
     /** What didn't work, or what did where nothing on the page shows it. */
     val problem: String? = null,
     val said: String? = null,
+    /** What became of the suggestion, in its place: only until something else is changed here. */
+    val answered: String? = null,
     /** After a source was turned off: what came from it, and what rested on it. */
     val held: List<HeldPreferenceDto> = emptyList(),
     val touched: List<TouchedDealDto> = emptyList(),
@@ -72,6 +74,12 @@ class LearningViewModel
                 }
             }
 
+        /** The suggestion was answered: the server has none now. */
+        fun answered(choice: String) {
+            _ui.update { it.copy(answered = answeredWords(choice), problem = null, said = null) }
+            load()
+        }
+
         fun turn(
             source: String,
             on: Boolean,
@@ -88,7 +96,7 @@ class LearningViewModel
             send: suspend () -> NetworkResult<LearningPageResponse>,
         ) {
             if (_ui.value.busy != null) return
-            _ui.update { it.copy(busy = what, problem = null, said = null) }
+            _ui.update { it.copy(busy = what, problem = null, said = null, answered = null) }
             viewModelScope.launch {
                 withContext(NonCancellable) {
                     when (val result = send()) {

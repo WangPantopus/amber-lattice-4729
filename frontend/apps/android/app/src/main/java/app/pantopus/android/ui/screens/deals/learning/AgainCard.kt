@@ -163,7 +163,7 @@ fun AgainCard(
             }
             if (said != null) AgainReasons(again, enabled = !waits) { viewModel.answer(said.answer, it) }
             ui.problem?.let { DealSaid(it, Modifier.testTag("again.problem")) }
-            if (!online) DealCard(DealWords.OFFLINE, null, tone = DealTone.Warn, live = true)
+            if (!online) DealCard(LearningWords.OFFLINE, null, tone = DealTone.Warn, live = true)
             DealNote(again.line)
             AgainWays(again, waits, onOpenLink, onRepeat, viewModel::takeBack)
         }

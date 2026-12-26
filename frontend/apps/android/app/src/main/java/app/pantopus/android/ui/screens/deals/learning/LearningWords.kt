@@ -14,6 +14,7 @@ object LearningWords {
     const val NOT_AGAIN = "Okay. I won’t ask again."
     const val ONCE = "Just this time. Nothing was kept."
     const val MAY_ASK = "I may ask about it again."
+    const val OFFLINE = "You’re offline. This can’t be changed right now."
     const val MEMORY = "What Pantopus remembers"
     const val LEARN_FROM = "What I can learn from"
 }

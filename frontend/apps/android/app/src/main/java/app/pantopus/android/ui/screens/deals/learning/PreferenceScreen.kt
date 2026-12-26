@@ -31,7 +31,6 @@ import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
-import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
@@ -106,7 +105,7 @@ private fun PreferenceBody(
         DealNote(page.rememberedLine)
     }
     ui.problem?.let { DealSaid(it, Modifier.testTag("preference.problem")) }
-    if (!online) DealCard(DealWords.OFFLINE, null, tone = DealTone.Warn, live = true)
+    if (!online) DealCard(LearningWords.OFFLINE, null, tone = DealTone.Warn, live = true)
     TouchedDeals(ui.touched, routes.onOpenLink)
     if (page.usedIn.rows.isEmpty()) {
         DealNote(page.usedIn.title, Modifier.testTag("preference.used"))

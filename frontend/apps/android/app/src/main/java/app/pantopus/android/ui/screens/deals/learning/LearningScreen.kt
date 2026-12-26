@@ -48,7 +48,6 @@ import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
-import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
@@ -119,7 +118,7 @@ private fun LearningBody(
     DealNoteStrong(page.promise)
     ui.problem?.let { DealSaid(it, Modifier.testTag("learning.problem")) }
     ui.said?.let { DealCard(it, null, Modifier.testTag("learning.said"), tone = DealTone.Info, live = true) }
-    if (!online) DealCard(DealWords.OFFLINE, null, tone = DealTone.Warn, live = true)
+    if (!online) DealCard(LearningWords.OFFLINE, null, tone = DealTone.Warn, live = true)
     DealGroup { page.sources.forEach { source -> SourceCard(source, enabled = !waits) { onToggle(source) } } }
     DealNote(page.never, Modifier.testTag("learning.never"))
     if (ui.held.isNotEmpty()) {
@@ -131,7 +130,7 @@ private fun LearningBody(
         }
     }
     TouchedDeals(ui.touched, routes.onOpenLink)
-    SuggestionHere(page.suggestion, onAnswered = { _, _ -> viewModel.load() }, onStale = viewModel::load)
+    SuggestionHere(page.suggestion, ui.answered, onAnswered = { _, choice -> viewModel.answered(choice) }, onStale = viewModel::load)
     if (page.preferences.isNotEmpty()) {
         DealGroup(Modifier.testTag("learning.preferences")) {
             DealLabel("Remembered")
@@ -192,7 +191,14 @@ private fun SourceCard(
             checked = source.on,
             onCheckedChange = null,
             enabled = enabled,
-            colors = SwitchDefaults.colors(checkedTrackColor = PantopusColors.primary600, checkedThumbColor = Color.White),
+            colors =
+                SwitchDefaults.colors(
+                    checkedTrackColor = PantopusColors.primary600,
+                    checkedThumbColor = Color.White,
+                    uncheckedTrackColor = PantopusColors.appBorderStrong,
+                    uncheckedThumbColor = Color.White,
+                    uncheckedBorderColor = Color.Transparent,
+                ),
             modifier = Modifier.clearAndSetSemantics {},
         )
     }
