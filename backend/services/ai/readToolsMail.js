@@ -532,8 +532,8 @@ function sentStatusWords(piece, zone) {
   const day = dateLabel(piece.arrives_on, zone) || dayWithYear(piece.arrives_at, zone);
   if (piece.by_link) {
     if (piece.status === 'claimed') return 'Someone opened your link and has your card';
-    if (piece.status === 'expired') return 'Nobody opened your link in 90 days';
-    if (piece.status === 'email_waiting') return 'Waiting for someone to open your link';
+    if (piece.status === 'expired') return 'Nobody saved it to a mailbox in 90 days';
+    if (piece.status === 'email_waiting') return 'Waiting for someone to save it to a mailbox';
   }
   switch (piece.status) {
     case 'waiting':
@@ -541,9 +541,9 @@ function sentStatusWords(piece, zone) {
       return `Arrives with their 7 a.m. mail${day ? ` on ${day}` : ''}${piece.sealed ? ', sealed until Christmas' : ''}`;
     case 'picked_up': return 'Arrives on Christmas morning';
     case 'delivered': return piece.sealed ? 'In their mailbox, sealed until Christmas' : `In their mailbox${day ? ` since ${day}` : ''}`;
-    case 'email_waiting': return letter ? 'Waiting for them to claim it' : 'Waiting for them to open the email';
+    case 'email_waiting': return letter ? 'Waiting for them to claim it' : 'Waiting for them to save it to a mailbox';
     case 'claimed': return letter ? 'They claimed your letter' : 'They joined Pantopus and have it';
-    case 'expired': return letter ? 'The claim link expired' : 'They didn’t open the email in 90 days';
+    case 'expired': return letter ? 'The claim link expired' : 'They didn’t save it to a mailbox in 90 days';
     case 'not_delivered': return 'Couldn’t be delivered';
     default: return null;
   }
