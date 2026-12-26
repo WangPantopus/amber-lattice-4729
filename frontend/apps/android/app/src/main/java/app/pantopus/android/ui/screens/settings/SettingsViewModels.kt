@@ -1206,7 +1206,7 @@ internal object PrivacyCatalog {
     val searchVisibilityHelp: Map<String, String> =
         mapOf(
             "everyone" to "Your profile can appear when people search your handle or display name.",
-            "mutuals" to "Only connected people can find your profile in search.",
-            "nobody" to "Your profile is hidden from search and public discovery.",
+            "mutuals" to "Only connected people can find your profile in search or open its page.",
+            "nobody" to "Your profile is hidden from search, and nobody else can open its page, not even your connections.",
         )
 }

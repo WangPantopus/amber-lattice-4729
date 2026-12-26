@@ -13,6 +13,7 @@ import { useMomentsAccess } from '@/components/moments/useMomentsAccess';
 import { launchFeatures } from '@/lib/featureFlags';
 import { useTakenCareOf } from '@/lib/takenCareOf';
 import { setNotificationPreferences, useNotificationPreferences } from '@/lib/me';
+import { clockTime } from '@/lib/clockTime';
 
 type Prefs = UserNotificationPreferences;
 
@@ -183,7 +184,7 @@ export default function NotificationPreferencesPage() {
             title="Home Reminders" subtitle={launchFeatures.householdExtras ? 'Bills, tasks, and calendar events' : 'Home tasks and reminders'}
             value={prefs.home_reminders_enabled} onChange={(v) => update({ home_reminders_enabled: v })} />
           <ToggleRow icon={<Briefcase className="w-5 h-5" />}
-            title="Gig Updates" subtitle="Active gig status changes"
+            title="Gig Updates" subtitle="Offers, questions, progress and payouts on your gigs"
             value={prefs.gig_updates_enabled} onChange={(v) => update({ gig_updates_enabled: v })} last={!launchFeatures.mailbox && prefs.review_reminders_enabled === undefined} />
           {prefs.review_reminders_enabled !== undefined && <ToggleRow icon={<Star className="w-5 h-5" />}
             title="Review reminders" subtitle="A day after you pay or visit a business"
@@ -193,6 +194,9 @@ export default function NotificationPreferencesPage() {
             title="Mail Summary" subtitle="Daily mailbox digest"
             value={prefs.mail_summary_enabled} onChange={(v) => update({ mail_summary_enabled: v })} last />}
         </Section>
+        <p className="!mt-2 px-1 text-xs text-gray-500 dark:text-gray-400">
+          A payment that fails or needs you, and decisions about your home, are never turned off here.
+        </p>
 
         {/* Launch cut #1 (Beacon): Beacon notifications are hidden. */}
         {launchFeatures.beacon && <Section title="Beacon Notifications">
@@ -220,12 +224,12 @@ export default function NotificationPreferencesPage() {
             <div className="px-4 pb-4 border-t border-gray-100 dark:border-gray-700/50 pt-3 flex items-center justify-center gap-6">
               <div className="text-center">
                 <span className="text-xs text-gray-400">From</span>
-                <p className="text-lg font-bold text-gray-900 dark:text-white">{prefs.quiet_hours_start_local}</p>
+                <p className="text-lg font-bold text-gray-900 dark:text-white">{clockTime(prefs.quiet_hours_start_local)}</p>
               </div>
               <span className="text-gray-300 dark:text-gray-600">→</span>
               <div className="text-center">
                 <span className="text-xs text-gray-400">Until</span>
-                <p className="text-lg font-bold text-gray-900 dark:text-white">{prefs.quiet_hours_end_local}</p>
+                <p className="text-lg font-bold text-gray-900 dark:text-white">{clockTime(prefs.quiet_hours_end_local)}</p>
               </div>
             </div>
           )}
@@ -407,7 +411,7 @@ function BriefingRow({
                       : 'bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'
                   }`}
                 >
-                  {timeValue}
+                  {clockTime(timeValue)}
                 </button>
               );
             })}

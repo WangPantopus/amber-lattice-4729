@@ -28,7 +28,7 @@ const bookingService = require('../services/scheduling/bookingService');
 const { resolveNotificationTimezone } = require('../services/context/locationResolver');
 const { validTimezone } = require('../utils/timezone');
 const { homeTimezone } = require('../services/supportTrainZone');
-const { householdHomeIdsOrThrow } = require('../utils/homeMailAccess');
+const { householdHomeIdsOrThrow, onlyHousehold } = require('../utils/homeMailAccess');
 const { isBookedOnline } = require('../services/scheduling/serviceBooking');
 const { businessNameOf, hostBookingLink } = require('../services/scheduling/bookingNotifyService');
 const bookingMetrics = require('../services/scheduling/bookingMetricsService');
@@ -472,7 +472,7 @@ async function invalidAssignees(et, subjectIds) {
     return ids.filter((id) => id !== et.owner_id); // personal event types: only the owner
   }
   if (et.owner_type === 'home') {
-    const { data } = await supabaseAdmin.from('HomeOccupancy').select('user_id').eq('home_id', et.owner_id).eq('is_active', true).in('user_id', ids);
+    const { data } = await onlyHousehold(supabaseAdmin.from('HomeOccupancy').select('user_id').eq('home_id', et.owner_id)).in('user_id', ids);
     const ok = new Set((data || []).map((r) => r.user_id));
     return ids.filter((id) => !ok.has(id));
   }
@@ -669,6 +669,19 @@ const blockSchema = Joi.object({
   timezone: Joi.string().max(64).allow('', null),
 });
 
+// The person's own blocked time that still counts: what hasn't ended, and what repeats. Nobody else ever reads it.
+router.get('/availability/blocks', asyncHandler(async (req, res) => {
+  const { data, error } = await supabaseAdmin
+    .from('AvailabilityBlock')
+    .select('*')
+    .eq('user_id', req.user.id)
+    .or(`end_at.gte.${new Date().toISOString()},recurrence_rule.not.is.null`)
+    .order('start_at', { ascending: true })
+    .limit(200);
+  if (error) throw error;
+  res.json({ blocks: data || [] });
+}));
+
 router.post('/availability/blocks', validate(blockSchema), asyncHandler(async (req, res) => {
   // Persist the zone the block was authored in so a RECURRING block expands at the intended
   // wall-clock time across DST (migration 167 §5). Default: the creator's default schedule's
@@ -822,7 +835,7 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
   }) : null;
   const changing = booking.owner_type === 'business' ? canManageOwner('business', booking.owner_id, req.user.id, 'edit') : Promise.resolve(false);
   const seen = changing.then((canChange) => forTeam([booking], req.user.id, canChange));
-  const readType = async () => (await supabaseAdmin.from('EventType').select(business ? 'id, name, location_mode, assignment_mode' : 'id, name, location_mode')
+  const readType = async () => (await supabaseAdmin.from('EventType').select(business ? 'id, name, location_mode, assignment_mode, seat_cap' : 'id, name, location_mode, seat_cap')
     .eq('id', booking.event_type_id).maybeSingle()).data;
   const type = readType();
   const [{ data: attendees }, et, money, canChange, cancelling, canBill, [shown], described, waiting, candidates] = await Promise.all([
@@ -1133,11 +1146,10 @@ router.post('/find-a-time', withOwner('view'), validate(findATimeSchema), asyncH
   const { ownerType, ownerId } = req.scheduling;
   // Identity firewall: only compose the availability of ACTIVE members of this home. Without this,
   // a home member could probe any user's personal free/busy by passing arbitrary UUIDs.
-  const { data: occ } = await supabaseAdmin
+  const { data: occ } = await onlyHousehold(supabaseAdmin
     .from('HomeOccupancy')
     .select('user_id')
-    .eq('home_id', ownerId)
-    .eq('is_active', true)
+    .eq('home_id', ownerId))
     .in('user_id', req.body.member_ids);
   const memberSet = new Set((occ || []).map((r) => r.user_id));
   const invalidMembers = req.body.member_ids.filter((id) => !memberSet.has(id));
@@ -1177,11 +1189,10 @@ router.get('/whos-free', withOwner('view'), asyncHandler(async (req, res) => {
   const to = req.query.to;
   if (!from || !to) return res.status(400).json({ error: 'MISSING_RANGE', message: 'from and to are required.' });
   // Active home members.
-  const { data: members } = await supabaseAdmin
+  const { data: members } = await onlyHousehold(supabaseAdmin
     .from('HomeOccupancy')
     .select('user_id')
-    .eq('home_id', ownerId)
-    .eq('is_active', true);
+    .eq('home_id', ownerId));
   const memberIds = [...new Set((members || []).map((m) => m.user_id))];
   const grid = {};
   for (const id of memberIds) {

@@ -32,7 +32,7 @@ private fun businessRefund(actions: ManageActions): CancelRefund? {
     val said = actions.cancelText?.takeIf { it.isNotBlank() }
     if (said == null && actions.refundEstimateCents == null) return null
     val stillFree = parseInstant(actions.freeCancelUntil)?.isAfter(Instant.now()) == true
-    return CancelRefund(text = said, isFree = stillFree, isNone = (actions.refundEstimateCents ?: 0) <= 0)
+    return CancelRefund(text = said, isFree = stillFree, isNone = actions.refundEstimateCents?.let { it <= 0 } == true)
 }
 
 /** A person's or a home's booking, where the words are the app's. */

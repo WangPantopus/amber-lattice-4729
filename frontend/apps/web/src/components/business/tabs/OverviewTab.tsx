@@ -468,8 +468,8 @@ function LiveWeek({ businessId, data, loading, can, business, go, mailOffers = f
                 onOpen={done.href ? () => go(done.href!) : undefined} openLabel={done.opens} />
             )}
             {finance ? (
-              <KpiTile label="Revenue" value={data.revenue ? formatCents(data.revenue.gross_cents) : ''} unavailable={!data.revenue} period="7d"
-                sub={data.revenue ? plural(data.revenue.paid_transactions, 'payment', 'payments') : null} trend={shownTrend(data, data.revenue?.trend)}
+              <KpiTile label="Paid by customers" value={data.revenue ? formatCents(data.revenue.gross_cents) : ''} unavailable={!data.revenue} period="7d"
+                sub={data.revenue ? `${plural(data.revenue.paid_transactions, 'payment', 'payments')}${data.revenue.refunded_cents > 0 ? ` · ${formatCents(data.revenue.refunded_cents)} given back` : ''}` : null} trend={shownTrend(data, data.revenue?.trend)}
                 onOpen={() => go(tab('money'))} openLabel="Open Money" />
             ) : (
               <KpiTile label="Rating & reviews" period="7d"

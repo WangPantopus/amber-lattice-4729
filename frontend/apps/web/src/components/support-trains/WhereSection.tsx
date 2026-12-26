@@ -29,6 +29,7 @@ export interface HomeInfo {
   latitude: number;
   longitude: number;
   hasLocation?: boolean;
+  isDefault?: boolean;
 }
 
 interface WhereSectionProps {
@@ -45,6 +46,17 @@ const PILLS: { value: NonNullable<LocationOption>; emoji: string; label: string 
   { value: 'other', emoji: '✏️', label: 'Other' },
 ];
 
+const locationOfHome = (home: HomeInfo): ResolvedLocation => ({
+  mode: 'home',
+  latitude: home.latitude,
+  longitude: home.longitude,
+  address: home.address || home.name,
+  city: home.city || null,
+  state: home.state || null,
+  zip: null,
+  homeId: home.id,
+});
+
 function formatLocationLabel(loc: ResolvedLocation): string {
   return [loc.address, loc.city, loc.state].filter(Boolean).join(', ') || 'Unknown location';
 }
@@ -56,7 +68,9 @@ export default function WhereSection({
   resolvedLocation,
   onResolvedLocationChange,
 }: WhereSectionProps) {
-  const primaryHome = homes[0] ?? null;
+  // Their default home first, and with more than one home a choice of which.
+  const [chosenHome, setChosenHome] = useState<string | null>(null);
+  const primaryHome = homes.find((home) => home.id === (chosenHome ?? resolvedLocation?.homeId)) ?? homes.find((home) => home.isDefault) ?? homes[0] ?? null;
   const primaryHomeHasLocation = !!primaryHome?.hasLocation;
 
   // Address suggestions near the person's own home first (SPEC 11, FASTVERIFY).
@@ -83,20 +97,7 @@ export default function WhereSection({
       setEditingGpsAddress(false);
 
       if (value === 'home') {
-        if (primaryHome && primaryHomeHasLocation) {
-          onResolvedLocationChange({
-            mode: 'home',
-            latitude: primaryHome.latitude,
-            longitude: primaryHome.longitude,
-            address: primaryHome.address || primaryHome.name,
-            city: primaryHome.city || null,
-            state: primaryHome.state || null,
-            zip: null,
-            homeId: primaryHome.id,
-          });
-        } else {
-          onResolvedLocationChange(null);
-        }
+        onResolvedLocationChange(primaryHome && primaryHomeHasLocation ? locationOfHome(primaryHome) : null);
       } else if (value === 'current') {
         onResolvedLocationChange(null);
         if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -190,6 +191,25 @@ export default function WhereSection({
       </div>
 
       {/* Home state */}
+      {locationOption === 'home' && homes.length > 1 && (
+        <div role="group" aria-label="Which home" className="flex flex-wrap gap-2">
+          {homes.map((home) => (
+            <button
+              key={home.id}
+              type="button"
+              aria-pressed={home.id === primaryHome?.id}
+              onClick={() => { setChosenHome(home.id); onResolvedLocationChange(home.hasLocation ? locationOfHome(home) : null); }}
+              className={`px-3 py-1.5 rounded-full border text-sm font-medium transition ${
+                home.id === primaryHome?.id
+                  ? 'bg-primary-600 border-primary-600 text-white'
+                  : 'border-app-border text-app-text-secondary hover:border-primary-400'
+              }`}
+            >
+              {home.address || home.name}
+            </button>
+          ))}
+        </div>
+      )}
       {locationOption === 'home' && primaryHome && primaryHomeHasLocation && (
         <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-app-border bg-app-surface-sunken">
           <HomeIcon className="w-3.5 h-3.5 text-app-text-muted flex-shrink-0" />
@@ -302,6 +322,7 @@ export function homesFromApi(raw: any): HomeInfo[] {
         latitude: hasCoords ? lat : NaN,
         longitude: hasCoords ? lng : NaN,
         hasLocation: hasCoords,
+        isDefault: h?.is_default === true,
       };
     })
     .filter((h: HomeInfo | null): h is HomeInfo => !!h && !!h.id);
