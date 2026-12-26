@@ -4562,6 +4562,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 openPlansLink(PlansRoutes.host())
                 DeepLinkRouter.consume()
             }
+            is DeepLinkRouter.Destination.NewPlanAgreed -> {
+                openPlansLink(PlansRoutes.host(agreed = pending.messageId))
+                DeepLinkRouter.consume()
+            }
             // Moments: bare `/moments` selects the Moments tab; `/moments/:id` (and `/moment/:id`) plays that Moment
             // over the Moments tab, so Back lands on the map; one that ended or can't be seen any more leaves the map
             // saying so. While the `moments` flag is off both are dropped.

@@ -807,8 +807,8 @@ extension RootTabView {
         case let .planRequests(id):
             openPlans(.requests(planId: id))
         case .planGuests, .planCheck, .planChange: openPlans(PlansRoute.screen(over: pending))
-        case .planNew:
-            openPlans(nil)
+        case let .planNew(agreed):
+            startPlan(agreed: agreed)
         // The Moments tab, and one Moment in the viewer over it (the "added a
         // Moment" push). While the `moments` switch is off the link is dropped.
         case .moments:
@@ -827,6 +827,13 @@ extension RootTabView {
     /// Hands a Plans link to the Plans tab's stack (`route` nil: the composer).
     /// Right after a first sign-in the switch isn't known yet: wait for it rather
     /// than dropping the plan someone was sent.
+    /// The composer, or the one filled from a time two people agreed on in their chat.
+    private func startPlan(agreed: String?) {
+        guard let agreed else { return openPlans(nil) }
+        _ = router.consume()
+        Task { await PlanAgreedStart.open(messageId: agreed) }
+    }
+
     private func openPlans(_ route: PlansRoute?) {
         _ = router.consume()
         AppScenes.shared.handsOver { [account = signedInUserID] in
