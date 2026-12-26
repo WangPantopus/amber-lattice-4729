@@ -964,7 +964,7 @@ private fun Sections(
 
     // P1: licence, bond and insurance from the linked state record (`business_claim`); nothing when absent.
     content.trust?.let { trust ->
-        SectionHeader(title = "Licence, bond and insurance")
+        SectionHeader(title = "License, bond and insurance")
         ClaimTrustLines(lines = trust.lines, testTag = "businessProfile.trust", source = trust.source, checkedOn = trust.checkedOn)
     }
 

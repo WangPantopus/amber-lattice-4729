@@ -5,6 +5,14 @@ package app.pantopus.android.data.api.models.mail_compose
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
+// GET /api/mailbox/compose/sender
+
+/** Whether this person may send letters: the send's own first rule, from a verified home. */
+@JsonClass(generateAdapter = true)
+data class MailComposeSenderResponse(
+    @Json(name = "can_send") val canSend: Boolean? = null,
+)
+
 // GET /api/mailbox/compose/recipients
 
 @JsonClass(generateAdapter = true)

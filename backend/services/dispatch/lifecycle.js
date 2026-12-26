@@ -170,7 +170,7 @@ async function quote({ user, inviteId, businessId = null, body }) {
   // every trade the request names, as the router asked.
   const needed = trades.tradesToLicense(dispatch.scope_packet?.category || null, dispatch.scope_packet?.prompt, dispatch.scope_packet?.summary);
   if (dispatch.license_required && !(await candidates.licenceForAll(invite.candidate_id, needed)).active) {
-    throw fail(422, 'LICENSE_REQUIRED', 'This job needs a business with an active licence.');
+    throw fail(422, 'LICENSE_REQUIRED', 'This job needs a business with an active license.');
   }
 
   // A Crew Day is priced on the invite itself and paid through the dispatch rail: no Wave C quote.

@@ -226,8 +226,8 @@ async function notifyPayer(invoice, businessName = null) {
     await require('../notificationService').createNotification({
       userId: payerId,
       type: 'invoice_received',
-      title: 'Invoice Received',
-      body: `${businessName || await senderName(businessId)} sent you an invoice for ${shared.money(invoice.total_cents)}`,
+      title: `${businessName || await senderName(businessId)} sent you an invoice`,
+      body: `${shared.money(invoice.total_cents)}. Open it to see what it's for and to pay.`,
       link: `/app/invoice/${invoice.id}`,
       metadata: { invoice_id: invoice.id, business_id: businessId, amount_cents: invoice.total_cents },
       context: 'personal',

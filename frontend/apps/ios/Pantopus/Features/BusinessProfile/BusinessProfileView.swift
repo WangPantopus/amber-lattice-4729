@@ -991,7 +991,7 @@ private extension BusinessProfileSections {
 
         // P1 (fast business onboarding): the official record's lines, only when the server sends any.
         if !content.trustLines.isEmpty {
-            BizSectionHeader(title: "Licence, bond and insurance")
+            BizSectionHeader(title: "License, bond and insurance")
             BusinessTrustCard(
                 lines: content.trustLines,
                 source: content.trustSource,

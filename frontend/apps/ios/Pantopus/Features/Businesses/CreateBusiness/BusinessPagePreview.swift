@@ -220,7 +220,7 @@ struct BusinessPagePreview: View {
             BizCategoryRow(categories: BusinessProfileViewModel.categoryChips(page.categories))
                 .padding(.top, page.hasWebsite == nil ? 14 : Spacing.s3)
         }
-        section("Licence, bond and insurance", .trust, isFilled: !page.trustLines.isEmpty) {
+        section("License, bond and insurance", .trust, isFilled: !page.trustLines.isEmpty) {
             BusinessTrustCard(lines: page.trustLines, source: nil, checkedOn: nil)
         }
         if !page.shop.isEmpty {
