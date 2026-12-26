@@ -43,12 +43,12 @@ class LearningSwitch
         @Volatile private var userId: String? = null
 
         val on: StateFlow<Boolean> =
-            combine(said, switches.dealsOn) { learning, deals -> learning && deals }.stateIn(jobs, SharingStarted.Eagerly, false)
+            combine(said, switches.anyDealOn) { learning, deals -> learning && deals }.stateIn(jobs, SharingStarted.Eagerly, false)
 
         init {
-            if (LaunchFeatures.openGigs) {
+            if (LaunchFeatures.openGigs || LaunchFeatures.marketplace) {
                 jobs.launch {
-                    combine(auth.state, switches.dealsOn) { state, deals ->
+                    combine(auth.state, switches.anyDealOn) { state, deals ->
                         (state as? AuthRepository.State.SignedIn)?.user?.id to deals
                     }.collect { (id, deals) ->
                         if (id != userId) {
@@ -79,7 +79,7 @@ class LearningSwitch
         suspend fun checkAgain(): Boolean {
             refresh()
             reading?.join()
-            return switches.checkAgain(deals = true) && said.value
+            return switches.checkAgain(DealSwitches.Need.AnyDeal) && said.value
         }
 
         private companion object {

@@ -162,7 +162,7 @@ private fun RepeatTasksForm(
         ui.reading.read?.problems.orEmpty(),
         always = true,
     )
-    ReadBackWords(ui.reading, "What helpers see", draft.wrong().isNotEmpty(), viewModel::readAgain, routes.onDeal, viewModel::load)
+    ReadBackWords(ui.reading, draft.wrong().isNotEmpty(), viewModel::readAgain, routes.onDeal, viewModel::load)
     FormButton(
         DealAction(
             if (ui.saved) "Save" else "Start repeating",

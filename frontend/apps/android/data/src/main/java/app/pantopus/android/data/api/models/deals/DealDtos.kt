@@ -45,6 +45,8 @@ data class DealTermsDto(
     /** A helper's, by the hour after the fee, travel and costs. */
     @Json(name = "target_cents_per_hour") val targetCentsPerHour: Int? = null,
     @Json(name = "last_cents_per_hour") val lastCentsPerHour: Int? = null,
+    /** "Handle everything": what it may do once by itself. Read back beside the lower level it is kept with. */
+    val auto: DealAutoDto? = null,
     /** What they do and bring: Pantopus never promises anything else. */
     val covers: List<String>? = null,
     @Json(name = "other_minutes") val otherMinutes: Int? = null,
@@ -53,6 +55,13 @@ data class DealTermsDto(
 ) {
     override fun toString(): String = "DealTerms"
 }
+
+/** A helper's: at most so many yeses to posted prices. A poster's: it reserves one helper. */
+@JsonClass(generateAdapter = true)
+data class DealAutoDto(
+    @Json(name = "most_jobs") val mostJobs: Int? = null,
+    val reserve: Boolean? = null,
+)
 
 /** Something a poster trades for: work that is worth more to them, or a thing they can provide. */
 @JsonClass(generateAdapter = true)
@@ -96,6 +105,8 @@ data class DealSubjectDto(
     val deadline: String? = null,
     @Json(name = "engagement_mode") val engagementMode: String? = null,
     @Json(name = "pay_type") val payType: String? = null,
+    /** In dollars, where the poster set one. */
+    val price: Double? = null,
     /** Only for the clock there and a typical price. */
     val location: DealPlaceDto? = null,
 ) {
@@ -131,30 +142,35 @@ data class DealPreviewBody(
 
 @JsonClass(generateAdapter = true)
 data class DealPreviewResponse(
-    /** Null while there is a problem. */
-    @Json(name = "card_id") val cardId: String? = null,
+    @Json(name = "card_id") override val cardId: String? = null,
     @Json(name = "expires_at") val expiresAt: String? = null,
     @Json(name = "rule_id") val ruleId: String? = null,
     val revision: Int? = null,
     val title: String = "",
     val terms: DealTermsDto = DealTermsDto(),
     val summary: List<LabeledValueDto> = emptyList(),
-    val allowed: List<String> = emptyList(),
-    val never: List<String> = emptyList(),
-    @Json(name = "others_see") val othersSee: String? = null,
+    override val allowed: List<String> = emptyList(),
+    override val never: List<String> = emptyList(),
+    @Json(name = "others_see") override val othersSee: String? = null,
     @Json(name = "ends_line") val endsLine: String? = null,
-    val problems: List<DealProblemDto> = emptyList(),
+    override val problems: List<DealProblemDto> = emptyList(),
     /** The ways to be helped. One that isn't offered is shown only with its reason. */
     val levels: List<DealLevelDto> = emptyList(),
     /** A poster's: a labeled price to aim from. */
     val typical: DealTypicalDto? = null,
     /** A helper's: what they can say they do and bring, by category. */
     @Json(name = "covers_options") val coversOptions: List<DealCoversDto> = emptyList(),
-) {
+    /** By the name of a term; null for one the sheet has to ask. */
+    val suggested: Map<String, SuggestedDto?> = emptyMap(),
+    /** What is in the closed row "Adjust negotiation preferences"; null: nothing to adjust on this level. */
+    @Json(name = "adjust_line") val adjustLine: String? = null,
+    /** "What you get": a summary, never the permission. */
+    val get: List<String> = emptyList(),
+) : ReadPermission {
     override fun toString(): String = "DealPreviewAnswer"
 }
 
-/** "Assist me" or "Negotiate for me". */
+/** How much Pantopus does: "Assist me", "Negotiate for me" or "Handle everything". */
 @JsonClass(generateAdapter = true)
 data class DealLevelDto(
     val id: String,
@@ -162,10 +178,15 @@ data class DealLevelDto(
     val line: String? = null,
     val offered: Boolean = true,
     val why: String? = null,
+    /** A second line under the chosen one: "I also negotiate, starting at $45 an hour." */
+    val also: String? = null,
 ) {
+    override fun toString(): String = "DealLevel($id)"
+
     companion object {
         const val ASSIST = "assist"
         const val NEGOTIATE = "negotiate"
+        const val HANDLE = "handle"
     }
 }
 
@@ -233,12 +254,15 @@ data class DealPageResponse(
     @Json(name = "would_offer") val wouldOffer: List<WouldOfferDto> = emptyList(),
     val title: String = "",
     @Json(name = "status_line") val statusLine: String? = null,
+    val progress: DealProgressDto? = null,
     val line: String? = null,
     val sentence: String? = null,
     val rows: List<LabeledValueDto> = emptyList(),
     val promise: String? = null,
     val matches: List<DealMatchDto> = emptyList(),
     @Json(name = "matches_line") val matchesLine: String? = null,
+    /** A helper's: the posted prices Pantopus said yes to, newest first. */
+    val yeses: List<DealYesDto> = emptyList(),
     /** "I'll keep looking until Fri, Jan 8. You choose which bids to send." */
     @Json(name = "matches_note") val matchesNote: String? = null,
     val none: DealNoneDto? = null,
@@ -269,6 +293,21 @@ data class DealPageResponse(
         const val PAUSED = "paused"
         const val OVER = "over"
     }
+}
+
+/** A yes that Pantopus gave for a helper: the poster still picks (09-commitment-contract.md, section 3). */
+@JsonClass(generateAdapter = true)
+data class DealYesDto(
+    @Json(name = "bid_id") val bidId: String,
+    val title: String = "",
+    /** "$60 · Saturday, January 2, 9–10 AM" */
+    val line: String = "",
+    val badge: DealBadgeDto? = null,
+    /** "They pick by Sat at 11 AM. Nothing is booked yet." */
+    @Json(name = "state_line") val stateLine: String = "",
+    val link: String? = null,
+) {
+    override fun toString(): String = "DealYes"
 }
 
 /** "I'd offer Alex $80, what you aim for.": for its owner to look at and send themself. */

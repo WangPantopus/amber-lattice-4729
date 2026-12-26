@@ -98,6 +98,8 @@ private fun TakenCareRoutes.open(control: AICareControlDto) {
 @Suppress("LongMethod", "CyclomaticComplexMethod") // One list, and the sheets it opens.
 fun TakenCareScreen(
     routes: TakenCareRoutes,
+    /** "Find it for me"; null while it is off. */
+    onFindItem: (() -> Unit)? = null,
     viewModel: TakenCareViewModel = hiltViewModel(),
 ) {
     val stored by viewModel.page.collectAsStateWithLifecycle()
@@ -161,12 +163,20 @@ fun TakenCareScreen(
                         data.learning?.asExtras(routes.onOpenLink, viewModel::load) ?: CareExtras(),
                     )
             }
+            if (data != null) onFindItem?.let { FindItemEntry(it) }
             data?.awayRow?.let { GoingAwayRow(it, routes.onOpenLink) }
         }
     }
     if (asksPause && data?.deals == true) {
         // With deals the server says what stops, and what doesn't.
-        PauseEverythingSheet(onClose = { asksPause = false }, taken = viewModel)
+        PauseEverythingSheet(
+            onClose = { asksPause = false },
+            onOpenLink = { link ->
+                asksPause = false
+                routes.onOpenLink(link)
+            },
+            taken = viewModel,
+        )
     } else if (asksPause) {
         CareQuestion(
             AICareConfirmDto(
@@ -449,7 +459,7 @@ private val AICareRowDto.rowControl: AICareControlDto?
     get() = controls.firstOrNull { it.onRow && it.isKnown && (dealId == null || kind in DEALS || it.kind !in NEEDS_TERMS) }
 
 /** The deals this build can read the terms of. Another kind keeps its row, and only what needs none of them. */
-private val DEALS = setOf("deal_work", "deal_bids")
+private val DEALS = setOf("deal_work", "deal_bids", "deal_buy", "deal_sell")
 private val NEEDS_TERMS = setOf(DealControls.EDIT, DealControls.RESUME)
 
 private fun AITakenCareResponse.toUi(
@@ -460,7 +470,7 @@ private fun AITakenCareResponse.toUi(
     paused = paused?.line,
     comingUp =
         comingUp.map {
-            CareRowUi(it.id, careIcon(it.kind, it.weather), careTone(it.kind), it.title, it.line, muted = it.state == "paused")
+            CareRowUi(it.id, careIcon(it.kind, it.weather), careTone(it.kind), it.heading, it.doing, muted = it.state == "paused")
         },
     doneToday = doneToday.map { it.toUi() },
     doneProblem = doneProblem,
@@ -542,6 +552,8 @@ internal fun careIcon(
         "table" -> PantopusIcon.Store
         "deal_work" -> PantopusIcon.Wrench
         "deal_bids" -> PantopusIcon.Copy
+        "deal_buy" -> PantopusIcon.Search
+        "deal_sell" -> PantopusIcon.HandCoins
         else -> PantopusIcon.Sparkles
     }
 
@@ -550,3 +562,8 @@ internal fun careTone(kind: String): CareTone =
         "pickup_reminder", "home_ask", "plan_alert" -> CareTone.Home
         else -> CareTone.Sky
     }
+
+/** A deal that is on says what was really done so far; and under it what comes next. */
+private val AICareRowDto.heading: String get() = progress?.headline?.takeIf { it.isNotBlank() } ?: title
+private val AICareRowDto.doing: String?
+    get() = listOfNotNull(progress?.line, line).filter { it.isNotBlank() }.joinToString("\n").ifEmpty { null }

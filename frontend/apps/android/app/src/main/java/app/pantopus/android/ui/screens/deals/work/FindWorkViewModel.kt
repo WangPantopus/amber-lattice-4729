@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.deals.DealPageResponse
+import app.pantopus.android.data.api.models.deals.DealPreviewResponse
 import app.pantopus.android.data.api.models.deals.DealTermsDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealRole
@@ -17,6 +18,7 @@ import app.pantopus.android.ui.screens.deals.DealSaved
 import app.pantopus.android.ui.screens.deals.DealSaver
 import app.pantopus.android.ui.screens.deals.ReadBack
 import app.pantopus.android.ui.screens.deals.Reading
+import app.pantopus.android.ui.screens.deals.asksOnlyAge
 import app.pantopus.android.ui.screens.deals.found
 import app.pantopus.android.ui.screens.deals.handle.TermsProblem
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -48,7 +50,7 @@ data class FindWorkUi(
     val openDeal: String? = null,
     /** "Negotiate for me" can be chosen (`deal_negotiation`). */
     val canNegotiate: Boolean = false,
-    /** With it: the permission, as the server reads the terms on the screen. */
+    /** The permission, as the server reads the terms on the screen. */
     val reading: Reading = Reading(),
     /** "Find matching jobs" was tapped: now also what is missing is said. */
     val tried: Boolean = false,
@@ -56,23 +58,32 @@ data class FindWorkUi(
     val negotiates: Boolean get() = canNegotiate && terms.negotiates
 
     /** The permission is read before it is given: the button waits until it is about exactly what is on the screen. */
-    val canFind: Boolean get() = !busy && (!negotiates || (reading.settled && reading.read != null))
+    val canFind: Boolean get() = !busy && reading.settled && reading.read != null
 
     /** After a tap on the button: the first thing that is missing, over it and not only at its own row. */
-    val missing: String? get() = if (tried && negotiates) reading.read?.found()?.firstOrNull()?.line else null
+    val missing: String? get() = if (tried) reading.read?.takeIf { !it.asksOnlyAge }?.found()?.firstOrNull()?.line else null
 
     fun problem(field: String): String? {
         val typed =
             when (field) {
-                "target_cents_per_hour" -> terms.aim.isNotBlank()
+                WorkTerms.AIM -> terms.aim.typed.isNotBlank()
                 "last_cents_per_hour" -> terms.last.isNotBlank()
                 else -> false
             }
-        val read = reading.read?.takeIf { negotiates && (tried || typed) }?.found().orEmpty()
+        // Without a home there is nothing to look around: that is said at once.
+        val read = reading.read?.takeIf { tried || typed || field == RADIUS }?.found().orEmpty()
         return (problems + read).firstOrNull { it.field == field }?.line
     }
 
+    /** "Handle everything" says yes for pay: how they are paid has to be set up first, and that is said as soon as it is chosen. */
+    val noPayouts: String?
+        get() = reading.read?.takeIf { reading.settled }?.found().orEmpty().firstOrNull { it.field == "auto" }?.line
+
     val until: String? get() = terms.until ?: untilShown
+
+    private companion object {
+        const val RADIUS = "radius_miles"
+    }
 }
 
 /**
@@ -95,7 +106,9 @@ class FindWorkViewModel
         private var read: DealTermsDto? = null
         private val saver = DealSaver(deals)
         private val readBack =
-            ReadBack(viewModelScope) { deals.preview(DealRole.Helper, it, ruleId = dealId, revision = revision, asksAge = false) }
+            ReadBack<DealTermsDto, DealPreviewResponse>(viewModelScope, { it.level to it.auto }) {
+                deals.preview(DealRole.Helper, it, ruleId = dealId, revision = revision, asksAge = false)
+            }
 
         val online: StateFlow<Boolean> = network.isOnline
         private val _ui = MutableStateFlow(FindWorkUi(dealId = dealId))
@@ -109,11 +122,19 @@ class FindWorkViewModel
                     follow()
                 }
             }
-            viewModelScope.launch { readBack.reading.collect { now -> _ui.update { it.copy(reading = now) } } }
+            viewModelScope.launch {
+                readBack.reading.collect { now ->
+                    _ui.update { it.copy(reading = now) }
+                    val terms = _ui.value.takeIf { it.negotiates }?.terms ?: return@collect
+                    val filled = terms.withFirst(now)
+                    if (filled != terms) change(filled)
+                }
+            }
+            viewModelScope.launch { online.collect { if (it) readBack.afterOffline() } }
         }
 
-        /** With "Negotiate for me" the permission is read again a moment after every change. */
-        private fun follow() = readBack.follow(_ui.value.takeIf { it.negotiates && !it.loading }?.let(::dto))
+        /** The permission is read again a moment after every change. */
+        private fun follow() = readBack.follow(_ui.value.takeIf { !it.loading && !it.failed }?.let(::dto))
 
         private fun dto(now: FindWorkUi) = now.terms.toDto(read ?: DealTermsDto(), withLevel = now.canNegotiate)
 
@@ -124,9 +145,11 @@ class FindWorkViewModel
             viewModelScope.launch {
                 val terms: DealTermsDto?
                 var refused: String? = null
+                var over = false
                 if (dealId != null) {
                     val page = (deals.page(dealId) as? NetworkResult.Success)?.data?.takeIf { it.role == DealPageResponse.ROLE_HELPER }
                     revision = page?.revision
+                    over = page?.state == DealPageResponse.OVER
                     read = page?.terms
                     terms = page?.terms
                 } else {
@@ -139,7 +162,7 @@ class FindWorkViewModel
                 _ui.update { ui ->
                     val typed = WorkTerms.fromJson(saved[TERMS])
                     ui.copy(
-                        terms = typed ?: terms?.let { WorkTerms.from(it).copy(until = if (dealId == null) null else it.until) } ?: ui.terms,
+                        terms = typed ?: terms?.let { WorkTerms.from(it).starting(over || dealId == null) } ?: ui.terms,
                         untilShown = terms?.until,
                         loading = false,
                         failed = terms == null,
@@ -161,8 +184,8 @@ class FindWorkViewModel
             val now = _ui.value
             if (now.busy) return
             // What was read is what is turned on, and nothing else.
-            val card = now.reading.read?.cardId.takeIf { now.reading.settled }
-            if (now.negotiates && card == null) {
+            val read = now.reading.read?.takeIf { now.reading.settled && (it.cardId != null || it.asksOnlyAge) }
+            if (read == null) {
                 _ui.update { it.copy(tried = true, problems = it.reading.read?.found().orEmpty()) }
                 return
             }
@@ -170,13 +193,7 @@ class FindWorkViewModel
             viewModelScope.launch {
                 withContext(NonCancellable) {
                     val terms = dto(now)
-                    val result =
-                        if (now.negotiates && card != null) {
-                            saver.turnOn(card, terms)
-                        } else {
-                            saver.save(DealRole.Helper, terms, ruleId = dealId, revision = revision)
-                        }
-                    when (result) {
+                    when (val result = saver.turnOn(DealRole.Helper, read, terms, ruleId = dealId, revision = revision)) {
                         is DealSaved.Done -> {
                             saved.remove<String>(TERMS)
                             _ui.update { it.copy(busy = false, openDeal = result.dealId) }
@@ -188,7 +205,14 @@ class FindWorkViewModel
                             _ui.update { it.copy(busy = false, warning = result.words) }
                             // Changed on another device: what was typed was about the older search, and would write over the newer.
                             if (result.elsewhere) saved.remove<String>(TERMS)
-                            if (result.changed && dealId != null) load(result.words)
+                            // A card that has run out is no reason to be refused twice: the terms are read once more.
+                            if (result.changed) {
+                                if (dealId != null) {
+                                    load(result.words)
+                                } else {
+                                    readBack.again()
+                                }
+                            }
                         }
                     }
                 }

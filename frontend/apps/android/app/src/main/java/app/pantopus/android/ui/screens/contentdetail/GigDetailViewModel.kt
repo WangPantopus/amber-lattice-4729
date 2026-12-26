@@ -1129,7 +1129,7 @@ class GigDetailViewModel
             // "hasn't bid" case stays a single request; only a *failed*
             // call or a countered bid needs the my-bids enrichment.
             val resolved = myBid is NetworkResult.Success
-            var bid: BidDto? = if (myBid is NetworkResult.Success) myBid.data.bid else null
+            var bid: BidDto? = if (myBid is NetworkResult.Success) myBid.data.bid?.copy(reservation = myBid.data.reservation) else null
             val needsCounterFields = bid?.status?.lowercase() == "countered"
             if (!resolved || needsCounterFields) {
                 val mine = offersRepo.myBids(limit = MY_BIDS_LOOKUP_LIMIT)

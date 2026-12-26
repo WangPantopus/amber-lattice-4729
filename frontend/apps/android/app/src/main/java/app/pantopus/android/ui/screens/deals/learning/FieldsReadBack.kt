@@ -16,6 +16,7 @@ import app.pantopus.android.ui.screens.deals.DealSaved
 import app.pantopus.android.ui.screens.deals.DealSaver
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.handle.TermsProblem
+import app.pantopus.android.ui.screens.deals.permission
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -119,8 +120,6 @@ class FieldsSaver(
 
     private val FieldsPreviewResponse.isFresh: Boolean
         get() = expiresAt?.let { runCatching { Instant.parse(it) }.getOrNull() }?.isAfter(Instant.now().plusSeconds(MARGIN)) == true
-
-    private val FieldsPreviewResponse.permission: List<String> get() = allowed + never + listOfNotNull(othersSee)
 
     private companion object {
         const val MARGIN = 60L
