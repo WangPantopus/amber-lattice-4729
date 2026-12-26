@@ -57,7 +57,7 @@ final class HandoverModel {
     private(set) var stage = Stage.reading
     private(set) var offer: ListingOfferDTO?
     private(set) var busy: Step?
-    private(set) var said: Said?
+    var said: Said?
     /// For a moment after the page changed none of its buttons takes a tap that was meant for the one before.
     private(set) var isSettling = false
     var sheet: Sheet?

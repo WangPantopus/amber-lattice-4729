@@ -191,6 +191,8 @@ struct DealCard: View {
 
     let title: String
     var line: String?
+    /// The one sentence of it that nobody may miss, in bold after the line.
+    var strong: String?
     /// Where it leads, said as a button: "See the sale".
     var leads: String?
     var tone = Tone.plain
@@ -244,6 +246,11 @@ struct DealCard: View {
                     Text(line)
                         .scaledFont(14)
                         .foregroundStyle(tone == .plain ? Theme.Color.appTextSecondary : Theme.Color.appTextStrong)
+                }
+                if let strong {
+                    Text(strong)
+                        .scaledFont(15, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
                 }
                 if let leads { Text(leads).scaledFont(15, weight: .semibold).foregroundStyle(Theme.Color.primaryInk).padding(.top, 2) }
             }

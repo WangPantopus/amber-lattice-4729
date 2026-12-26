@@ -14,9 +14,16 @@ extension HandoverModel {
         await sendTime(HandoverTimeBody(what: .suggest, startsAt: DealTimes.iso(starts), endsAt: DealTimes.iso(ends)))
     }
 
-    @discardableResult
-    func answerTime(_ what: HandoverTimeBody.What, _ open: HandoverTime.Open) async -> Bool {
-        await sendTime(HandoverTimeBody(what: what, id: open.id))
+    /// The suggestion is gone after either answer, whoever was first: only the agreed hour says which time counts now.
+    func answerTime(_ what: HandoverTimeBody.What, _ open: HandoverTime.Open) async {
+        let before = offer?.view?.terms?.window
+        guard await sendTime(HandoverTimeBody(what: what, id: open.id)), now != nil, now?.time?.open?.id != open.id else { return }
+        let isMoved = offer?.view?.terms?.window != before
+        if what == .yes, !isMoved {
+            said = Said(step: .time, words: "That suggestion isn\u{2019}t open any more. The time you had stands.")
+        } else if what != .yes, isMoved {
+            said = Said(step: .time, words: "\(partnerName ?? "They") said yes first. \(open.when) counts now.")
+        }
     }
 
     private func sendTime(_ body: HandoverTimeBody) async -> Bool {

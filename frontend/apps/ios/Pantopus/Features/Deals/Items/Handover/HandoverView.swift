@@ -204,23 +204,39 @@ struct HandoverCard: View {
     let isSeller: Bool
     let onOpen: () -> Void
 
-    /// A seller reads that it isn't paid, and not to hand it over, wherever this card stands.
-    private var line: String {
-        guard isSeller else { return now.line }
-        if now.state == "held", let line = kept?.line { return line }
-        return [now.line, now.warning].compactMap(\.self).joined(separator: " ")
+    /// A seller reads that it isn't paid, and in bold not to hand it over, wherever this card stands.
+    private var words: (line: String, strong: String?) {
+        guard isSeller else { return (now.line, nil) }
+        guard now.state == "held", let line = kept?.line else { return (now.line, now.warning) }
+        guard let warning = now.warning, line.hasSuffix(warning) else { return (line, nil) }
+        return (line.dropLast(warning.count).trimmingCharacters(in: .whitespaces), warning)
     }
 
     var body: some View {
-        DealCard(
-            title: now.title,
-            line: line,
-            tone: HandoverStanding.tone(now, isSeller: isSeller),
-            badge: badge,
-            opens: true,
-            identifier: "handover.card",
-            action: onOpen
-        )
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            // Its notice opens the listing: another time that waits for an answer stands over everything else there, too.
+            if let open = now.time?.open, !open.mine {
+                DealCard(
+                    title: open.title,
+                    line: open.line.dotsStay,
+                    strong: open.when.dotsStay,
+                    tone: .info,
+                    opens: true,
+                    identifier: "handover.card.time",
+                    action: onOpen
+                )
+            }
+            DealCard(
+                title: now.title,
+                line: words.line,
+                strong: words.strong,
+                tone: HandoverStanding.tone(now, isSeller: isSeller),
+                badge: badge,
+                opens: true,
+                identifier: "handover.card",
+                action: onOpen
+            )
+        }
     }
 }
 
