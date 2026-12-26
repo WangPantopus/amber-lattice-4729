@@ -168,6 +168,14 @@ interface Asks { label: string; title?: string; body?: string; yes?: string; no?
 /** How an item with a held card is handed over, and for two days what became of it (contract 09, section 5.1). Every sentence is the server's; a part that is null isn't drawn. */
 /** Why somebody cancels when that is nobody's business: only Pantopus reads these. `key` null: no reason is sent. */
 export interface PrivateReasons { line: string; choices: { key: string | null; label: string; safety: { line: string; block: string; report: string } | null }[] }
+export interface HandoverTime {
+  /** While this person can suggest one: the seller's own hours, and any other from `from` to `until`. */
+  suggest: { label: string; title: string; line: string; from: string; until: string; choices: { starts_at: string; ends_at: string; label: string }[]; send: string } | null;
+  /** The one suggestion that waits. There is never a second one. */
+  open: { id: string; mine: boolean; title: string; when: string; line: string; starts_at: string; ends_at: string; expires_at: string; yes: string | null; no: string | null; take_back: string | null } | null;
+  /** Why nothing can be suggested any more. */
+  note: string | null;
+}
 export interface HandoverNow {
   /** "held", "asked", "problem", "checking", "hold_ended", "paid" or "canceled". */
   state: string;
@@ -180,6 +188,8 @@ export interface HandoverNow {
   way_out?: string | null;
   /** The seller's, while a card is held. */
   you_receive_cents?: number;
+  /** Another time both agree on (section 11.1). null: draw nothing. */
+  time?: HandoverTime | null;
   /** The buyer's, of a hold that Pantopus placed: "See permission and receipt". */
   receipt?: { label: string } | null;
   /** `asks_seller`: the seller is asked first whether they still have it, and `line` says what follows each answer. A `private` reason is told to nobody but Pantopus. */
@@ -235,6 +245,13 @@ export async function letGo(listingId: string, offerId: string, reason: string |
 /** The buyer: something is wrong. `hasIt`: whether they took it. */
 export async function reportItemProblem(listingId: string, offerId: string, what: string, hasIt: boolean): Promise<HandoverAnswer> {
   return post<HandoverAnswer>(offerAt(listingId, offerId, 'problem'), { what, has_it: hasIt }, QUIET);
+}
+/** Another time for the handover. The same request sent again after a lost answer answers the same. */
+export async function suggestHandoverTime(listingId: string, offerId: string, starts_at: string, ends_at: string): Promise<HandoverAnswer> {
+  return post<HandoverAnswer>(offerAt(listingId, offerId, 'time'), { what: 'suggest', starts_at, ends_at }, QUIET);
+}
+export async function answerHandoverTime(listingId: string, offerId: string, what: 'yes' | 'no' | 'take_back', id: string): Promise<HandoverAnswer> {
+  return post<HandoverAnswer>(offerAt(listingId, offerId, 'time'), { what, id }, QUIET);
 }
 /** The buyer goes home without it while nobody knows whether they paid. */
 export async function dontHaveItem(listingId: string, offerId: string): Promise<HandoverAnswer> {

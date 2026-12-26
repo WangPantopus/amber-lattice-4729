@@ -26,6 +26,7 @@ import { Caption, Choice, FIELD, InfoCard, Lines, Note, SheetButtons, TONES, dol
 import { useHeld } from '../useHeld';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from '../words';
 import SafetyWays from '../SafetyWays';
+import HandoverTime, { OpenTime, type TimeSteps } from './HandoverTime';
 import HoldCard from './HoldCard';
 import { handoverPath, listingPath, offerPath } from './paths';
 import { useHandover } from './useHandover';
@@ -323,20 +324,23 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
   /** Why a step didn't happen, in the server's words: in the page's own place, for being second is no failure. */
   const [said, setSaid] = useState<{ what: string; words: string } | null>(null);
   const now = offer?.reservation?.now ?? null;
-  const held = useHeld(now ? `${now.state}:${now.title}` : query.data ? 'gone' : undefined);
+  /** What stands: the state, and the one suggestion of another time that waits. */
+  const standing = (one: dealItems.HandoverNow | null | undefined) => (one ? `${one.state}:${one.title}:${one.time?.open?.id ?? ''}` : 'gone');
+  const held = useHeld(now ? standing(now) : query.data ? 'gone' : undefined);
   const seller = !!offer && !!me && offer.seller_id === me;
   /** One step, then the page as the server has it. True when it went. */
   const act: Act = async (what, send) => {
     if (busy || held) return false;
     setBusy(what); setSaid(null);
-    const before = `${now?.state}:${now?.title}`;
+    const before = standing(now);
     let went = true;
     try { await send(); } catch (error) {
       went = false;
       const words = isRefusal(error) || NOTHING_HAPPENED.includes(codeOf(error) ?? '') ? (error as Error).message || reasonOf(error) : NOT_CONFIRMED;
       const next = (await again())?.reservation?.now;
       // Somebody was first, or only the answer got lost: then the page as it is now says it all. Unless there is nothing left to say it.
-      if (!next || `${next.state}:${next.title}` === before) setSaid({ what, words }); else went = true;
+      // A no about another time is always said: the old one stands, and the page alone wouldn't say why.
+      if (!next || standing(next) === before || (what.startsWith('time_') && isRefusal(error))) setSaid({ what, words }); else went = true;
     }
     if (went) await again();
     for (const queryKey of [[...INBOX_KEY, listingId], DEAL_KEY]) void client.invalidateQueries({ queryKey });
@@ -358,6 +362,12 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
   const zone = offer?.view?.terms?.window?.zone ?? null;
   const failed = !query.data && (query.isError || query.fetchStatus === 'paused');
   const off = busy !== null || held || offline;
+  const time: TimeSteps = {
+    suggest: (from, to) => act('time_suggest', () => dealItems.suggestHandoverTime(listingId, offerId, from, to)),
+    answer: (what, id) => act(`time_${what}`, () => dealItems.answerHandoverTime(listingId, offerId, what, id)),
+  };
+  // Why a time couldn't be suggested is said in its sheet, as long as that can be open.
+  const inSheet = said?.what === 'time_suggest' && !!now?.time?.suggest;
   // A wrong code is said at its field, as long as that is there.
   const atField = said?.what === 'code' && !!now?.code?.enabled;
   return (
@@ -367,6 +377,7 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
           : !offer || !now ? <Nothing listingId={listingId} offer={offer} seller={seller} said={said?.words ?? null} />
             : (
               <div className="space-y-4" data-testid="handover" data-state={now.state} data-side={seller ? 'seller' : 'buyer'}>
+                <OpenTime time={now.time} steps={time} busy={busy} off={off} />
                 <div role="status" className={`rounded-2xl border px-4 py-3.5 ${TONES[toneFor(now.state, seller)].box}`}>
                   <Badge badge={offer.badge} className="mb-1.5" />
                   <h2 ref={top} tabIndex={-1} className="break-words text-[21px] font-bold leading-7 text-app-text outline-none" data-testid="handover.title">{now.title}</h2>
@@ -374,11 +385,12 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
                   {now.note ? <p className="mt-0.5 text-[15px] leading-6 text-app-text-secondary" data-testid="handover.note">{now.note}</p> : null}
                 </div>
                 {now.warning ? <InfoCard tone="warn" title={now.warning} testId="handover.warning" /> : null}
-                {said && !atField ? <InfoCard tone="plain" title={said.words} status testId="handover.said" /> : null}
+                {said && !atField && !inSheet ? <InfoCard tone="plain" title={said.words} status testId="handover.said" /> : null}
                 {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
                 {offer.view?.rows.length ? <><Caption>{listing.data ?? 'The item'}</Caption><Lines rows={seller && now.you_receive_cents ? offer.view.rows.flatMap((row) => (row.strong ? [row, { label: 'You receive after the card fee', value: dollarsOf(now.you_receive_cents ?? 0) }] : [row])) : offer.view.rows} testId="handover.rows" /><ClockNote zone={zone} where="where it is" /></> : <Lines rows={[{ label: 'Payment total', value: dollarsOf(Math.round(Number(offer.amount ?? 0) * 100)) }]} testId="handover.rows" />}
                 {!seller && now.state === 'hold_ended' ? <HoldAgain listingId={listingId} offer={offer} title={listing.data ?? 'The item'} act={act} busy={busy} off={off} onRead={() => { void again(); }} /> : null}
                 {seller ? <SellerPart listingId={listingId} offer={offer} now={now} act={act} busy={busy} off={off} said={atField ? said?.words ?? null : null} /> : <BuyerPart listingId={listingId} offer={offer} now={now} act={act} busy={busy} off={off} />}
+                <HandoverTime time={now.time} zone={zone} steps={time} busy={busy} off={off} said={inSheet ? said?.words ?? null : null} onOpen={() => setSaid(null)} />
                 {partner ? <Link href={`/app/chat/conversation/${encodeURIComponent(partner)}`} className={`w-full justify-center ${TEXT_BUTTON}`} data-testid="handover.chat">{seller ? `Message ${other}` : 'Message the seller'}</Link> : null}
               </div>
             )}
