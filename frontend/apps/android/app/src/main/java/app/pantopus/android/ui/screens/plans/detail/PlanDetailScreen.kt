@@ -54,6 +54,7 @@ import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
+import app.pantopus.android.ui.screens.insights.OwnInsights
 import app.pantopus.android.ui.screens.place.HubVerificationTarget
 import app.pantopus.android.ui.screens.plans.components.PlanTextButton
 import app.pantopus.android.ui.screens.plans.guests.PlanGuestsUi
@@ -262,7 +263,8 @@ private fun PlanReady(
     val hosting = standing == PlanViewerStanding.HOSTING
     val menu =
         if (hosting) {
-            emptyList()
+            // A business's plan is told about in its own Insights.
+            listOf(PlanMenuItem("View insights") { OwnInsights.open("plan/${plan.id}") }).filter { !plan.isBusiness }
         } else {
             listOf(
                 PlanMenuItem("Report this plan") { reporting = true },

@@ -72,6 +72,8 @@ struct PlansDestination: View {
                 PlanChecksScreen(planId: planId) { pop() }
             case let .planChat(chat):
                 PlanChatScreen(route: chat) { pop() }
+            case let .insights(asked):
+                InsightsPage(asked: asked) { pop() }
             case let .chat(dest), let .chatAbout(dest, _):
                 ChatConversationView(
                     viewModel: ChatConversationViewModel(
@@ -93,6 +95,7 @@ struct PlansDestination: View {
         // A link that replaces the screen on top (another plan) must start a
         // fresh screen: the stack reuses its slot, and the old plan's state with it.
         .id(route)
+        .environment(\.insightsStack, InsightsStack { path.append(.insights($0)) })
     }
 
     /// C2's "Something's wrong with this payment": the conversation's first line names the payment.

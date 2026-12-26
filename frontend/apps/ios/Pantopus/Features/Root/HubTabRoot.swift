@@ -511,6 +511,8 @@ public enum HubRoute: Hashable {
     case settingsAt(SettingsStackRoute)
     /// WS5.1 — full transaction history (`GET /api/wallet/transactions`).
     case walletActivityList
+    /// "View insights", and "Your money" from the wallet's summary (`opensInsights`).
+    case insights(InsightsPath)
     /// Invoices businesses sent you (`GET /api/businesses/invoices/received`), from the Wallet's Invoices row.
     case receivedInvoices
     /// "Orders & receipts": what the person booked, bought, was quoted and paid with businesses. Since 2026-12-20 it
@@ -1230,11 +1232,13 @@ public struct HubTabRoot: View {
             stackRoot
                 .readableColumn()
                 .environment(\.openBeside, openBeside(from: nil))
+                .environment(\.insightsStack, InsightsStack { path.append(.insights($0)) })
                 .swipesBackFromEdge()
                 .navigationDestination(for: HubRoute.self) { route in
                     launchScopedDestination(for: route) { path.append($0) }
                         .readableColumn()
                         .environment(\.openBeside, openBeside(from: route))
+                        .environment(\.insightsStack, InsightsStack { path.append(.insights($0)) })
                         .modifier(OwnHeaderBar(drawsOwnHeader: route.isAvailableAtLaunch && Self.drawsOwnHeader(route)))
                 }
             #if DEBUG
@@ -1520,7 +1524,7 @@ public struct HubTabRoot: View {
              .editBusinessPage, .pulseFeed, .gigsFeed, .marketplace, .beaconInsights,
              .supportTrainDetail, .manageTrain, .discoverHub, .chatConversation, .todayDetail,
              .explore, .ceremonialMailOpen, .mailWelcome, .mailboxMap, .vacationHold, .wallet, .walletAt, .settingsAt,
-             .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
+             .walletActivityList, .insights, .stamps, .mailTask, .mailTaskList, .mailTranslation,
              .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .businessMailOffers, .viewAs,
              .businessOrders, .order, .businessPunchCard, .dispatchDetail, .table, .businessTables,
              .compareBids, .gigTalk, .deal, .homeSearch, .dealRecap, .findWork, .dealStart, .selling, .findItem, .listingPart,
@@ -4704,6 +4708,8 @@ public struct HubTabRoot: View {
                 viewModel: WalletActivityListViewModel(),
                 onBack: pop
             )
+        case let .insights(asked):
+            InsightsPage(asked: asked) { pop() }
         case .receivedInvoices:
             ReceivedInvoicesView(viewModel: ReceivedInvoicesViewModel { invoiceId in
                 Task { @MainActor in push(.invoiceDetail(invoiceId: invoiceId)) }
