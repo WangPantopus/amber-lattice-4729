@@ -36,6 +36,11 @@ private val EVERY =
         RepeatDraft.MONTH to "Every month",
     )
 private val DAY = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+private val DAY_OF_ANOTHER_YEAR = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US)
+
+/** "Sat, Dec 26", and with its year once that is another one: an end may be half a year away. */
+private fun LocalDate.words(): String = format(if (year == LocalDate.now().year) DAY else DAY_OF_ANOTHER_YEAR)
+
 private val HOUR = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 private val WIRE_TIME = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -92,7 +97,7 @@ private fun RepeatRows(
             {
                 DealRow(
                     "Starts",
-                    draft.starts?.format(DAY) ?: "Today",
+                    draft.starts?.words() ?: "Today",
                     Modifier.testTag("repeat.starts"),
                     onClick = { onPick(Picking.Starts) },
                 )
@@ -100,7 +105,7 @@ private fun RepeatRows(
             {
                 DealRow(
                     "Ends",
-                    draft.until?.format(DAY) ?: "In twelve weeks",
+                    draft.until?.words() ?: "In twelve weeks",
                     Modifier.testTag("repeat.until"),
                     onClick = { onPick(Picking.Until) },
                 )

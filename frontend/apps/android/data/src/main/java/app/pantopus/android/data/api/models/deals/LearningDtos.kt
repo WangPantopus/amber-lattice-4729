@@ -73,6 +73,8 @@ data class SuggestionActionDto(
 @JsonClass(generateAdapter = true)
 data class RememberedPreferenceDto(
     @Json(name = "memory_id") val memoryId: String,
+    /** Which preference it is, "item_way:large:delivery": the same as its suggestion's. */
+    val id: String = "",
     val title: String = "",
     /** `in_use`, or `held` while what it came from is turned off. */
     val state: String = "",
@@ -109,6 +111,9 @@ data class TouchedDealDto(
     val line: String = "",
     val link: String? = null,
 ) {
+    /** This change paused it, so it waits to be read again. One that was paused before only lost what was forgotten. */
+    val waits: Boolean get() = line.startsWith("Paused.")
+
     override fun toString(): String = "TouchedDeal"
 }
 
