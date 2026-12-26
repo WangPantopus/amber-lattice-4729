@@ -77,7 +77,7 @@ function household(b, day, crewName, { closing = false } = {}) {
       return state('on_the_way', 'good', `${crewName} is on the way`, `Expected ${rules.formatInstantWindow(b.eta_start, b.eta_end, day.timezone)}.`, null);
     case 'done':
       if (b.problem_status === 'open') return problemState(b, day, state, 'The charge is paused.');
-      return state('review', 'info', `${crewName} reported the work done`, `Take a look. We'll charge ${m(b.price_cents)} then, unless you say it looks good sooner or report a problem.`, 'you', b.charge_due_at);
+      return state('review', 'info', `${crewName} reported the work done`, `Take a look. We'll charge ${m(b.price_cents)} at the time below, unless you say it looks good sooner or report a problem.`, 'you', b.charge_due_at);
     case 'payment_failed':
       if (b.problem_status === 'open') return problemState(b, day, state, 'The charge is paused.');
       return state('payment_failed', 'warn', 'Your card didn\'t go through', `The work is done and ${m(b.price_cents)} is due. Use another card to pay ${crewName}.`, 'you');
