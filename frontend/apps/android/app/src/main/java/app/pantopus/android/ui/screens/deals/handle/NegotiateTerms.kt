@@ -49,7 +49,8 @@ data class NegotiateTerms(
         asked: List<MustRow>,
         must: Set<String>?,
     ): DealTermsDto {
-        if (!on) return terms.copy(level = DealLevelDto.ASSIST)
+        // Nothing is offered then: numbers of before would go along unseen, and could stand in the way of a lower limit.
+        if (!on) return terms.copy(level = DealLevelDto.ASSIST, targetCents = null, lastCents = null, trades = emptyList())
         val supplies = asked.filter { it.supply && it.key in provide }
         val extra = asked.tradeable(must).filterNot { it in supplies }
         return terms.copy(

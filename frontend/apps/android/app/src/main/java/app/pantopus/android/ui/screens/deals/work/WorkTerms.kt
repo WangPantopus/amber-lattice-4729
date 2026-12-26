@@ -54,7 +54,8 @@ data class WorkTerms(
         return when {
             !withLevel -> search
             negotiates -> search.negotiating()
-            else -> search.copy(level = DealLevelDto.ASSIST)
+            // Nothing is offered then: numbers of before would go along unseen. What they do and bring isn't one of them.
+            else -> search.copy(level = DealLevelDto.ASSIST, targetCentsPerHour = null, lastCentsPerHour = null)
         }
     }
 
