@@ -83,6 +83,7 @@ const {
   serializeTaskPerson,
   withoutAccountPoster,
 } = require('../utils/listingCreatorIdentity');
+const { namingFor } = require('../utils/shownNames');
 
 // ============ HELPERS ============
 
