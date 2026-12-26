@@ -1175,6 +1175,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
                 }}
                 onResolveStart={() => { resetAddressValidation(); setNormalized(null); return beginAddressOperation(true); }}
                 onSelectNormalized={onSelectNormalized}
+                quietUntilTyped={Boolean(normalized)}
                 placeholder="Search address…"
                 labelId="short-home-address-label"
                 hintText={null}
@@ -1428,6 +1429,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
                 }}
                 onResolveStart={() => { resetAddressValidation(); setNormalized(null); return beginAddressOperation(true); }}
                 onSelectNormalized={onSelectNormalized}
+                quietUntilTyped={Boolean(normalized)}
                 placeholder="Search address…"
                 labelId="home-address-label"
                 near={homeCenter}
