@@ -202,7 +202,7 @@ One agent that hadn't built it played contract 09, another contract 10. They fou
 The worst of these: a hold that had ended before the buyer confirmed read as "It's done"; a cancellation promised a release that waited for the seller; a form stayed stuck after its preference was forgotten on another device; "Repeat this" widened a search from tables to all furniture.
 
 A third agent then played both contracts and the review together, and found 19 points and seven small ones. The website's are repaired and were played again: the first offer that filled itself in again, also for "Handle everything"; "held on your card" while the bank had only said "processing"; an offer that ended while the buyer paid;
-green for something nobody had paid; two words for one status; a second tab that was stuck; the keyboard lost after "Start looking"; a row that opened by itself. The server's went to its two sessions. The worst of those: a sale the seller cancels without a reason leaves the listing archived, though the page says it's on sale again.
+green for something nobody had paid; two words for one status; a second tab that was stuck; the keyboard lost after "Start looking"; a row that opened by itself. The server's went to its two sessions. Played again after their repairs: a sale the seller cancels without a reason is on sale again (it had been archived); a reserved helper reads the same in Taken care of, on the task and in Compare bids; "Not paid yet" on the seller's page; Pause all with a way to each promise.
 
 ## Not checked, and still weak
 
