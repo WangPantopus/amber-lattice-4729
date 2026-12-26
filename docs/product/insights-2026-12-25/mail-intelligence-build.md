@@ -1,7 +1,7 @@
 # Mail intelligence and the resident's side: how part 2 is built
 
 The [design](README.md) says what and why, and [part 1](mail-results-build.md) says how one campaign's page works. This is
-part 2, built the same way: **the server writes every word and number, and the web, iPhone and Android only draw them.**
+part 2, built the same way, on the server, the website, iPhone, iPad, the open Duo and Android: **the server writes every word and number, and the web, iPhone and Android only draw them.**
 
 ## The answers
 
@@ -59,3 +59,20 @@ New in part 1's page: a tile's `sub`; a section's `ask` (`{ label, value, sub }`
 
 `20261227234500_mail_intelligence.sql`: `BusinessProfile.default_margin_pct` (never in the profile other people read), `CampaignDelivery.feedback` and
 `feedback_at`, one index, and two functions only the server may call, `mail_campaign_billed_reads` and `business_mail_people`. No new table.
+
+## Checked
+
+On a local database with made-up people, as the shop and as a resident:
+
+- **Website:** 390, 1,280 and 1,920 px, light and dark.
+- **iPhone, iPad, the open and closed Duo (light and dark), Android (also at the largest text):** the list and its 90-day card, both totals, the
+  profit question, goals, notices, the forecast and its suggested day, the reminder, Your savings, why, and what a home may say. The same
+  numbers on all of them, and what is saved on one shows on another.
+- 80,000 made-up shops: no group of one to nine customers given away, by subtraction or between the tabs either.
+- The customer counts, on a made-up history: someone who clipped and someone else who paid, a refund, a scan in the store, an eleventh person.
+
+**A page opened over the Mailbox** goes through `openOffer`, as an offer does (`LocalOfferOpen.savings` on iPhone). One shown by a flag of its own
+(`navigationDestination(isPresented:)`) was made anew without an end beside the Mailbox, and the open Duo stood still. The rewards wallet still opens that way:
+try it on the open Duo before rewards open anywhere.
+
+**Not checked:** real Stripe, hosted staging, physical phones, a real sale coming back after 30 days.
