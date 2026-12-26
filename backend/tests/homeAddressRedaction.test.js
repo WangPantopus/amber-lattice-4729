@@ -133,7 +133,8 @@ describe('GET /api/homes/discover', () => {
   });
 
   it('reveals the exact address to an active member', async () => {
-    seedTable('HomeOccupancy', [{ id: 'occ-1', home_id: HOME_ID, user_id: OUTSIDER, is_active: true }]);
+    seedTable('HomeOccupancy', [{ id: 'occ-1', home_id: HOME_ID, user_id: OUTSIDER, is_active: true,
+      verification_status: 'verified', verification_source: 'household' }]);
     const res = await request(makeApp())
       .get('/api/homes/discover')
       .query({ q: 'birch' })

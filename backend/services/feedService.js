@@ -396,6 +396,11 @@ function applyPostLocationPrivacy(post, viewerUserId) {
       });
     }
     delete post.location;
+    // Which home or saved place a post belongs to stays its author's, whatever is shown of where it is: an address can
+    // be tried against a home's id. The apps expect `home` to have an id, so it keeps one that is no home's.
+    if ('home_id' in post) post.home_id = null;
+    if ('target_place_id' in post) post.target_place_id = null;
+    if (post.identity_context_type === 'home') post.identity_context_id = null;
     post.locationUnlocked = !floating && effectivePrecision === 'exact_place';
     // The Sky, on for everyone: a photo post that no longer shows its exact spot doesn't say "Photo taken here".
     if (!post.locationUnlocked && post.post_metadata?.location_basis === 'photo' && skyEverywhere()) {
@@ -406,6 +411,7 @@ function applyPostLocationPrivacy(post, viewerUserId) {
     if (post.home) {
       post.home = {
         ...post.home,
+        id: 'home',
         address: null,
       };
     }
@@ -880,6 +886,9 @@ async function attachAuthors(posts, viewerUserId, authorRows = null) {
         author = serializeAudienceProfileForViewer(persona, {
           isOwner: persona.user_id === viewerUserId,
         });
+      } else {
+        // Its Beacon can't be read: the post names none, and never the account behind it.
+        author = serializeAudienceProfileForViewer({ id: post.identity_context_id || 'beacon', display_name: 'Beacon' });
       }
     } else if (isBusinessPost(post)) {
       const businessId = businessIdOfPost(post);
