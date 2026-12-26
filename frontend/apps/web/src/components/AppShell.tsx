@@ -754,7 +754,14 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
           {/* ── Navigation ── */}
           <MenuScroll style={sidebarNavPadStyle}>
-            {isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels={showLabels} onNavigate={() => {}} /> : isHomeContext ? <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels={showLabels} onNavigate={() => {}} /> : (
+            {isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels={showLabels} onNavigate={() => {}} /> : isHomeContext ? (
+              <>
+                {/* The person's own tabs stay where they are; the home's rows follow (founder, 2026-12-26). */}
+                <PersonalSidebarContent part="top" currentPath={pathname} showLabels={showLabels} chatUnread={chatUnread} mailUnread={mailUnread} onNavigate={() => {}} />
+                <SidebarDivider showLabel={showLabels} />
+                <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels={showLabels} onNavigate={() => {}} />
+              </>
+            ) : (
               <>
                 {/* The tabs keep their place and order on desktop; DO · ACTIVITY · MY PLACES · More follow (spec 2.2). */}
                 <PersonalSidebarContent part="top" currentPath={pathname} showLabels={showLabels} chatUnread={chatUnread} mailUnread={mailUnread} onNavigate={() => {}} />
@@ -811,7 +818,12 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             </div>
 
             {/* Nav. Personal: the bottom bar's tabs are not repeated here (NAV-3); they show only on a page that hides the bar. */}
-            <MenuScroll style={MOBILE_NAV_PAD}>{isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} showPillars={!showBusinessTabs} setupAlwaysOpen /> : isHomeContext ? <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} /> : (
+            <MenuScroll style={MOBILE_NAV_PAD}>{isBusinessContext ? <BusinessSidebarContent businessId={businessId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} showPillars={!showBusinessTabs} setupAlwaysOpen /> : isHomeContext ? (
+              <>
+                {!showMobileTabs && <PersonalSidebarContent part="tabs" currentPath={pathname} showLabels chatUnread={chatUnread} mailUnread={mailUnread} onNavigate={closeMobileMenu} />}
+                <HomeSidebarContent homeId={homeId!} currentTab={currentTab} showLabels onNavigate={closeMobileMenu} />
+              </>
+            ) : (
               <>
                 {!showMobileTabs && <PersonalSidebarContent part="tabs" currentPath={pathname} showLabels chatUnread={chatUnread} mailUnread={mailUnread} onNavigate={closeMobileMenu} />}
                 <PersonalMenuSections rows={menuRows} showLabels phone onNavigate={closeMobileMenu} />
@@ -1355,6 +1367,17 @@ function HomeSidebarNavigation({ homeId, currentTab, showLabels, onNavigate }: H
 
   return (
     <div className="space-y-0.5">
+      {/* First, as in a business's menu: one tap out of the home. */}
+      <SidebarItem
+        icon={HomeIcons.back}
+        label="Back to Personal"
+        onClick={() => {
+          router.push('/app/place');
+          onNavigate();
+        }}
+        showLabel={showLabels}
+        testId="menu-back-to-personal"
+      />
       {(shared || verification || privateSetup) && <SidebarItem icon={HomeIcons.overview} label="Overview" active={isTabActive('overview')} onClick={() => goTab('overview')} accent="emerald" showLabel={showLabels} />}
       {shared && <SidebarItem
         icon={HomeIcons.propertyDetails}
@@ -1430,15 +1453,6 @@ function HomeSidebarNavigation({ homeId, currentTab, showLabels, onNavigate }: H
         onClick={() => goTab('settings')}
         showLabel={showLabels}
       />}
-      <SidebarItem
-        icon={HomeIcons.back}
-        label="Back to Pantopus"
-        onClick={() => {
-          router.push('/app/place');
-          onNavigate();
-        }}
-        showLabel={showLabels}
-      />
     </div>
   );
 }
