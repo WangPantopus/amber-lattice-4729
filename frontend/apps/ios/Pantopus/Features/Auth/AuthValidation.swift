@@ -76,7 +76,9 @@ enum AuthValidation {
     }
 
     /// Empty allowed; otherwise a phone number as people type it.
-    static func phoneOptional(_ value: String) -> String? { PhoneAsTyped.problem(value) }
+    static func phoneOptional(_ value: String) -> String? {
+        PhoneAsTyped.problem(value)
+    }
 
     /// 0..3 strength bucket: 0 empty / 1 weak / 2 fair / 3 strong.
     static func passwordStrength(_ value: String) -> Int {
