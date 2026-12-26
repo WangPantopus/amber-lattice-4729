@@ -78,8 +78,9 @@ private fun GigStopContent(
     if (original != null && state.progress == null) {
         Text("The original request is not confirmed. Check status before starting another action.")
     }
-    if (original == null && preview != null) GigStopPreviewForm(state, preview, coordinator, onReschedule, bidding)
+    // Above the form: below its last button nobody sees that the terms changed, and the next tap would confirm them unread.
     state.error?.let { Text(it, color = PantopusColors.error, modifier = Modifier.testTag("gigStop.error")) }
+    if (original == null && preview != null) GigStopPreviewForm(state, preview, coordinator, onReschedule, bidding)
     if (state.busy) Text("Checking task action…")
     TextButton(
         onClick = coordinator::checkStatus,
