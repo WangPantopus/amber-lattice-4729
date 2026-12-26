@@ -50,6 +50,12 @@ struct GoodsItemSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
+            if dispatch.isPrivateMatch {
+                VStack(alignment: .leading, spacing: 2) {
+                    PrivateLabel(words: "Private match")
+                    if dispatch.role != "requester" { DealNote(text: "From a verified neighbor") }
+                }
+            }
             if !room.isBeside, let specs = goods?.item?.itemSpecs {
                 GoodsItemPanel(dispatch: dispatch, specs: specs, room: room.width)
             }
@@ -415,14 +421,22 @@ extension GoodsItemSection {
     }
 
     /// The goods routes end an item: the owner takes it down while it is up, either side calls off a booking.
-    private var endButton: some View {
+    @ViewBuilder private var endButton: some View {
         let up = dispatch.role == "requester" && ["drafting", "routing", "offers_ready"].contains(dispatch.status ?? "")
-        return GhostButton(
-            title: up ? (goods?.item?.side == "want" ? "Stop looking" : "Take it down") : "Call it off",
-            isLoading: actions.working == "unpublish" || actions.working == "cancel"
-        ) {
-            if up { await actions.unpublish() } else { await actions.cancel(relist: nil) }
+        let title = up ? (goods?.item?.side == "want" ? "Stop looking" : "Take it down") : "Call it off"
+        let isBusy = actions.working == "unpublish" || actions.working == "cancel"
+        if dispatch.isPrivateMatch {
+            DealQuietButton(
+                act: DealAct(title: title, isBusy: isBusy, isDestructive: true, identifier: "goods.end") { Task { await end(up) } },
+                rests: isBusy
+            )
+        } else {
+            GhostButton(title: title, isLoading: isBusy) { await end(up) }
+                .accessibilityIdentifier("goods.end")
         }
-        .accessibilityIdentifier("goods.end")
+    }
+
+    private func end(_ isUp: Bool) async {
+        if isUp { await actions.unpublish() } else { await actions.cancel(relist: nil) }
     }
 }

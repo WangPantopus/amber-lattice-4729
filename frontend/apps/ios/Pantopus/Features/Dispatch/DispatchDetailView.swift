@@ -108,6 +108,8 @@ struct DispatchDetailView: View {
 
     private static func title(_ dispatch: DispatchDTO?) -> String {
         if dispatch?.dispatchKind == "item" {
+            // A private match is named by its thing, as a listing is (drawing 43).
+            if dispatch?.isPrivateMatch == true, let name = dispatch?.goods?.item?.itemSpecs?.title, !name.isEmpty { return name }
             guard dispatch?.role == "requester" else { return "Item" }
             return dispatch?.goods?.item?.side == "want" ? "Looking for" : "Your item"
         }
