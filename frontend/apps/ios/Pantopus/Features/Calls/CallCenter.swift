@@ -51,7 +51,7 @@ final class CallCenter {
     private static let noteStays: Duration = .milliseconds(2500)
 
     @ObservationIgnored lazy var system: CallKitBridge? = CallKitBridge.isAvailable ? CallKitBridge() : nil
-    @ObservationIgnored private let pushes = CallPushRegistry()
+    @ObservationIgnored private lazy var pushes = CallPushRegistry()
     @ObservationIgnored private var listeners: [Task<Void, Never>] = []
 
     /// The call behind the screen.
@@ -82,7 +82,7 @@ final class CallCenter {
 
     /// From `didFinishLaunching`, so a push that started the app finds somebody to take it.
     func start() {
-        guard listeners.isEmpty else { return }
+        guard CallsInBuild.isOn, listeners.isEmpty else { return }
         if CallKitBridge.isAvailable {
             _ = system
             pushes.start()
@@ -114,6 +114,7 @@ final class CallCenter {
 
     /// Who is signed in changed (`AuthManager.publishPushAccount`).
     func accountChanged(to userId: String?) {
+        guard CallsInBuild.isOn else { return }
         if userId == nil, showing != nil { hangUp() }
         pushes.signedIn(as: userId)
     }

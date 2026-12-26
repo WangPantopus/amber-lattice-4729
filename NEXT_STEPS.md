@@ -1533,14 +1533,17 @@ Not done yet: the search work for Gigs ([search guide](docs/seo/README.md)).
 
 ## Voice calls (added December 24)
 
-Two connected people call each other from their chat, on the web, iPhone and Android. How it works and where it lives: [the product note](docs/product/voice-calls-2026-12-24.md). It has no switch: until a relay is set up, no app shows the phone button and nothing rings.
+Two connected people call each other from their chat, on the web, iPhone and Android. How it works and where it lives: [the product note](docs/product/voice-calls-2026-12-24.md). Until a relay is set up, no app shows the phone button and nothing rings.
 
+**The phone apps are built without calls for now (version 3.0.0).** Both apps would otherwise declare calls to Apple and Google while nobody could make one: Apple allows its background modes only for what an app really does, and Google asks for a video of a call. Such a build declares none of it, never shows a phone button and never rings, even once a relay is set up. A missed call from the web still leaves its line in the chat.
+
+- [ ] **To bring calls back,** once the relay runs and two real phones have called each other: `Config/voice-calls-on.yml` in the `include` of `frontend/apps/ios/project.yml` (then `make bootstrap`, and commit the `Info.plist` it changes), and `val voiceCalls = true` in `frontend/apps/android/app/build.gradle.kts`. Then new builds. The real-phone test needs such a build too, on staging.
 - [ ] **Yours, first: the relay** the sound goes through. Recommended: Cloudflare Realtime TURN, free for the first 1,000 GB a month (about 1.3 million call minutes), then $0.05 per GB ([its page](https://developers.cloudflare.com/realtime/turn/faq/), read December 24). Create a TURN key in Cloudflare's dashboard under Realtime, or in a terminal with `npx cf realtime turn keys create --name pantopus-staging` ([their guide](https://developers.cloudflare.com/realtime/turn/generate-credentials/)). It gives a key id (`uid`) and a `secret`. On the staging server's environment set `CALL_ICE_URL=https://rtc.live.cloudflare.com/v1/turn/keys/<uid>/credentials/generate-ice-servers` and `CALL_ICE_TOKEN=<secret>`, then restart. The same for production when you promote, with a key of its own.
 - [ ] **Yours, on two real phones on staging, before the stores:** an iPhone that is locked and one whose app is closed must ring like a phone call; an Android phone the same. Then: one phone on cellular, walking from Wi-Fi to cellular during a call, a real phone call coming in, a Bluetooth headset, the speaker. None of this can be checked on a simulator.
 - [ ] **Yours, Google Play Console,** with the first build that has calls: Policy → App content. Foreground service types: `phoneCall` (use: calling) and `microphone` (use: background audio during a call), each with a short screen recording of a call. Full-screen intent: yes, for receiving calls.
 - [ ] **Yours, App Store Connect,** with that build: in the review notes, say that voice calls need two connected accounts and give the reviewer two. The app now asks for the background modes Voice over IP and Audio, both for calls. The push key you have covers call pushes; Apple needs nothing new for it.
 - Nothing changes in either store's privacy answers: live sound that is passed on and never kept isn't "collected", and the line a call leaves is a message. The website's privacy page has a new line about calls; it goes live with your promotion.
-- The microphone question on iPhone now also names voice calls.
+- The microphone question on iPhone names voice calls only in a build that has them.
 
 ## Confirm a home without documents (added December 24)
 

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What only voice calls need. In the app when `voiceCalls` is true in app/build.gradle.kts, and not at all when it is
+     false: Google Play asks for a declaration and a video of each of these. See NEXT_STEPS.md, "Voice calls". -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Voice calls: the call goes on with the app away (a phone-call service that uses the microphone once answered), an
+         incoming one shows over the lock screen, and the phone knows of it beside its own calls. All are granted at install;
+         the microphone itself is asked for on the first call. -->
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <application>
+        <!-- A voice call: its own screen, over the lock screen where nothing else of the app shows, and the service that keeps
+             it going. -->
+        <activity
+            android:name=".ui.screens.calls.CallActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:taskAffinity="app.pantopus.android.call"
+            android:theme="@style/Theme.Pantopus"
+            android:turnScreenOn="true"
+            tools:targetApi="27" />
+        <service
+            android:name=".ui.screens.calls.CallService"
+            android:exported="false"
+            android:foregroundServiceType="phoneCall|microphone" />
+    </application>
+</manifest>

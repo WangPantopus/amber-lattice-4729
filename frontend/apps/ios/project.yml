@@ -6,6 +6,11 @@
 
 name: Pantopus
 
+# Voice calls in this build: `voice-calls-on.yml` or `voice-calls-off.yml`. This one line is the switch: it sets what the
+# app declares to Apple, and the app offers and takes calls only when it is declared (CallsInBuild.swift).
+include:
+  - Config/voice-calls-off.yml
+
 options:
   bundleIdPrefix: app.pantopus
   deploymentTarget:
@@ -167,15 +172,9 @@ targets:
         NSCameraUsageDescription: "Pantopus uses the camera for profile photos, photos of your mail and home, photos and videos you post, photos you send in chat, and to read the code on another phone when you shake hands."
         NSPhotoLibraryUsageDescription: "Pantopus uses photos you choose for your profile, posts, Moments, home records and mail."
         NSPhotoLibraryAddUsageDescription: "Pantopus saves images you choose to export, like a QR code or your own Moment, to your photo library."
-        NSMicrophoneUsageDescription: "Pantopus uses the microphone for voice calls, voice messages in chat, a spoken greeting on a Christmas card, and the sound of videos you post."
         NSSpeechRecognitionUsageDescription: "Pantopus turns your voice into words on your iPhone, so others can read along with a voice you post."
         NSCalendarsWriteOnlyAccessUsageDescription: "Pantopus adds the local events and deadlines you choose to your calendar. It never reads your calendar."
         NSFaceIDUsageDescription: "Pantopus uses Face ID to continue signed in after a reinstall, to unlock the app, and to confirm sensitive actions like payments and removing devices."
-        # Voice calls: a call push may start the app (PushKit), and the sound goes on with the phone locked.
-        UIBackgroundModes:
-          - remote-notification
-          - voip
-          - audio
         LSApplicationQueriesSchemes:
           - tel
           - mailto

@@ -30,6 +30,10 @@ val debugVersionSuffix: String by extra
 val stripeKey = envOr("STRIPE_PUBLISHABLE_KEY", "pk_test_REPLACE_ME")
 val mapsApiKey = envOr("MAPS_API_KEY", "")
 
+// Voice calls in this build. This one line is the switch: off, the app has none of the permissions, the screen or the
+// service only calls need (src/calls/AndroidManifest.xml), and it never offers a call or tells the server it can take one.
+val voiceCalls = false
+
 android {
     namespace = "app.pantopus.android"
     // Google Play requires new apps and updates to target Android 16 (API 36)
@@ -61,6 +65,8 @@ android {
         // vendor (analytics no-ops in dev / CI); host defaults to EU Cloud.
         buildConfigField("String", "POSTHOG_API_KEY", "\"${envOr("POSTHOG_API_KEY", "")}\"")
         buildConfigField("String", "POSTHOG_HOST", "\"${envOr("POSTHOG_HOST", "https://eu.i.posthog.com")}\"")
+
+        buildConfigField("boolean", "VOICE_CALLS", voiceCalls.toString())
 
         // Launch cut #4 (Open Gigs): the "Tasks near me" widget browses open
         // gigs, so the manifest enables its receiver only when `open_gigs`
@@ -192,6 +198,7 @@ androidComponents {
                 outputDirectory.set(layout.buildDirectory.dir("generated/launcherShortcuts/${variant.name}"))
             }
         variant.sources.res?.addGeneratedSourceDirectory(shortcuts, LauncherShortcutsTask::outputDirectory)
+        if (voiceCalls) variant.sources.manifests.addStaticManifestFile("src/calls/AndroidManifest.xml")
     }
 }
 

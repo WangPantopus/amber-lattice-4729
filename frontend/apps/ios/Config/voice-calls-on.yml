@@ -1,0 +1,11 @@
+# A build with voice calls (chosen in project.yml, "include"): a call push may start the app (PushKit), and the sound goes on
+# with the phone locked. See NEXT_STEPS.md, "Voice calls".
+targets:
+  Pantopus:
+    info:
+      properties:
+        NSMicrophoneUsageDescription: "Pantopus uses the microphone for voice calls, voice messages in chat, a spoken greeting on a Christmas card, and the sound of videos you post."
+        UIBackgroundModes:
+          - remote-notification
+          - voip
+          - audio

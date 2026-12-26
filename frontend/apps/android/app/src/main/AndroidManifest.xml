@@ -16,7 +16,7 @@
          Play only allows READ_MEDIA_* for apps whose core feature is a media library. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- A Moment's video carries its sound: the in-app camera asks for the microphone when someone first holds the
-         shutter for a video. A voice call asks when someone first calls or answers. -->
+         shutter for a video. A voice call asks when someone first calls or answers, in a build that has them. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- "Save to Photos" on your own Moment: Android 9 and older need this to add a file to the gallery. -->
     <uses-permission
@@ -36,18 +36,6 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Android 16+: a pickup order's card may stay at the top of the lock screen (granted at install). -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
-
-    <!-- Voice calls: the call goes on with the app away (a phone-call service that uses the microphone once answered), an
-         incoming one shows over the lock screen, and the phone knows of it beside its own calls. All are granted at install;
-         the microphone itself is asked for on the first call. -->
-    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- Biometric (sensitive action guard) -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
@@ -319,23 +307,6 @@
                 android:name="android.nfc.cardemulation.host_apdu_service"
                 android:resource="@xml/handshake_card" />
         </service>
-
-        <!-- A voice call: its own screen, over the lock screen where nothing else of the app shows, and the service that keeps
-             it going. -->
-        <activity
-            android:name=".ui.screens.calls.CallActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:launchMode="singleTask"
-            android:showWhenLocked="true"
-            android:taskAffinity="app.pantopus.android.call"
-            android:theme="@style/Theme.Pantopus"
-            android:turnScreenOn="true"
-            tools:targetApi="27" />
-        <service
-            android:name=".ui.screens.calls.CallService"
-            android:exported="false"
-            android:foregroundServiceType="phoneCall|microphone" />
 
         <!-- FCM bridge — mirrors the iOS AppDelegate push-notification
              half. Handles token rotation (onNewToken) and incoming

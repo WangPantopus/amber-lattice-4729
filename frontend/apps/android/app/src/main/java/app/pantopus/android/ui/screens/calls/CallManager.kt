@@ -130,9 +130,9 @@ class CallManager
 
         // ── With the app ─────────────────────────────────────────
 
-        /** From the app's own screens, and from a call push that started the app. */
+        /** From the app's own screens, and from a call push that started the app. A build without calls hears of none. */
         fun start() {
-            if (started) return
+            if (!BuildConfig.VOICE_CALLS || started) return
             started = true
             scope.launch { socket.eventsOf("call:incoming").collect { frame -> repository.callIn(frame)?.let(::heardIncoming) } }
             scope.launch { socket.eventsOf("call:state").collect { frame -> repository.callIn(frame)?.let(::heardState) } }
@@ -163,6 +163,7 @@ class CallManager
 
         /** FCM gave this phone a new token. */
         fun tokenChanged() {
+            if (!BuildConfig.VOICE_CALLS) return
             registeredFor = null
             scope.launch { (auth.get().state.value as? AuthRepository.State.SignedIn)?.let { registerDevice(it.user.id) } }
         }
@@ -314,6 +315,7 @@ class CallManager
 
         /** A `voice_call` push: the app may have been closed until now. */
         fun heardPush(data: Map<String, String>) {
+            if (!BuildConfig.VOICE_CALLS) return
             start()
             scope.launch {
                 val id = data["call_id"] ?: return@launch
