@@ -29,6 +29,8 @@ final class DeepLinkRouter {
         /// The web dashboard's other tabs (2026-12-20, NAV-6): each opens its Business Mode tab and sub-tab, or its
         /// screen over the owner view outside Business Mode.
         case bookings, inbox, catalog, locations, registers, customers, loyalty, insights, team, activity, profile, pages, settings
+        /// Its Crew Days: a street that asked for one.
+        case crewDays = "crew-days"
     }
 
     /// Full routing table from `docs/07-frontend-mobile-app.md §9`.
@@ -351,6 +353,15 @@ final class DeepLinkRouter {
         case manageBooking(token: String)
         /// `/claim-receipt?t=`: saves what was paid without an account to this one.
         case claimReceipt(token: String)
+        /// `/crew-day/:code`: a street's Crew Day invitation. A guest's `/crew-day/visit/:token` stays the web's.
+        case crewDayInvitation(code: String)
+        /// `/app/crew-days/bookings/:id`: a household's own visit, from its notices.
+        case crewDayVisit(id: String)
+        /// `/app/crew-days`: Your Crew Days; `/app/crew-days/ask`: asking for a day, `?crew=` of one crew.
+        case crewDays
+        case crewDayAsk(businessId: String?)
+        /// `/app/businesses/:id/crew-days/d/:dayId?home=`: a crew's day, at that home.
+        case businessCrewDay(businessId: String, dayId: String, homeId: String?)
         case unknown(URL)
     }
 
@@ -944,6 +955,8 @@ final class DeepLinkRouter {
             return .claimReceipt(token: token)
         case "pay", "book", "booking":
             return checkoutDestination(segments, comps: comps) ?? .unknown(url)
+        case "crew-day", "crew-days":
+            return crewDayDestination(segments, crew: idValue("crew", in: comps)) ?? .unknown(url)
         case "connections":
             return .connections(tab: tabQuery)
         case "beacons", "beacon-updates", "beacon_updates":
@@ -1225,6 +1238,8 @@ final class DeepLinkRouter {
         let trailing = Array(segments.dropFirst(2))
         if let orders = businessOrdersDestination(segments) { return orders }
         if let request = businessDispatchDestination(segments) { return request }
+        if let day = businessCrewDayDestination(url: url, segments: segments) { return day }
+        if trailing == ["crew-days"] { return .businessOwnerSection(businessId: id, section: .crewDays) }
         if trailing.first == "page-editor" || trailing.first == "page_editor" {
             return .editBusinessPage(businessId: id)
         }
@@ -1283,6 +1298,32 @@ final class DeepLinkRouter {
         guard segments.count == 4, segments[2] == "dispatch",
               UUID(uuidString: segments[1]) != nil, UUID(uuidString: segments[3]) != nil else { return nil }
         return .businessDispatch(businessId: segments[1].lowercased(), dispatchId: segments[3].lowercased())
+    }
+
+    /// Crew Day's own addresses. A share code is eight characters with no look-alikes (`crewDay/rules.js`), so
+    /// `/crew-day/visit/<token>`, a guest's private page, never opens here.
+    private func crewDayDestination(_ segments: [String], crew: String?) -> Destination? {
+        let rest = Array(segments.dropFirst())
+        if segments.first == "crew-day" {
+            guard rest.count == 1, rest[0].range(of: "^[a-hjkmnp-z2-9]{8}$", options: .regularExpression) != nil else { return nil }
+            return .crewDayInvitation(code: rest[0])
+        }
+        if rest.isEmpty { return .crewDays }
+        if rest == ["ask"] { return .crewDayAsk(businessId: crew.flatMap { UUID(uuidString: $0) == nil ? nil : $0.lowercased() }) }
+        guard rest.count == 2, rest[0] == "bookings", UUID(uuidString: rest[1]) != nil else { return nil }
+        return .crewDayVisit(id: rest[1].lowercased())
+    }
+
+    /// `…/:businessId/crew-days/d/:dayId?home=`: a crew's day, for its team.
+    private func businessCrewDayDestination(url: URL, segments: [String]) -> Destination? {
+        guard segments.count == 5, segments[2] == "crew-days", segments[3] == "d",
+              UUID(uuidString: segments[1]) != nil, UUID(uuidString: segments[4]) != nil else { return nil }
+        let home = idValue("home", in: URLComponents(url: url, resolvingAgainstBaseURL: false))
+        return .businessCrewDay(
+            businessId: segments[1].lowercased(),
+            dayId: segments[4].lowercased(),
+            homeId: home.flatMap { UUID(uuidString: $0) == nil ? nil : $0.lowercased() }
+        )
     }
 
     /// Paying a business and booking with one: the web's `/pay/*`, `/book/*` and `/booking/*` pages.

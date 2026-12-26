@@ -1,0 +1,81 @@
+//
+//  CrewDayCardFlow.swift
+//  Pantopus
+//
+//  A card for one visit: Stripe's own sheet saves it, then the server uses it (a reservation, or a card that failed put
+//  right). When the bank wants the household itself to approve the hold or the payment, its approval follows, then what
+//  Stripe says of it.
+//
+
+import Foundation
+import Observation
+
+@Observable
+@MainActor
+final class CrewDayCardFlow {
+    private(set) var isWorking = false
+    var problem: String?
+    /// Saved by an earlier press: another press only sends it again.
+    private var saved: String?
+    private let sheet = StripePaymentSheetPresenter()
+
+    /// The visit once the card did its work; nil when it didn't, with `problem` saying why (nothing when the person
+    /// closed the card sheet).
+    func run(
+        visitId: String,
+        send: @MainActor (_ setupIntentId: String) async throws -> CrewDayVisitAnswer
+    ) async -> CrewDayVisitDTO? {
+        guard !isWorking else { return nil }
+        isWorking = true
+        problem = nil
+        defer { isWorking = false }
+        do {
+            guard let setup = try await card(for: visitId) else { return nil }
+            let answer = try await send(setup)
+            saved = nil
+            guard let approve = answer.approve, !approve.clientSecret.isEmpty else { return answer.booking }
+            return try await approved(approve, visitId: visitId)
+        } catch {
+            problem = CrewDayErrors.message(error)
+            // Another card is needed: the sheet is for a new one again.
+            if ["CARD_DECLINED", "PAYMENT_METHOD_INVALID"].contains(CrewDayErrors.code(error) ?? "") { saved = nil }
+            return nil
+        }
+    }
+
+    private func card(for visitId: String) async throws -> String? {
+        if let saved { return saved }
+        let setup: CrewDayCardSetupDTO = try await APIClient.shared.request(CrewDayEndpoints.cardSetup(visit: visitId))
+        let outcome = await sheet.presentSheet(
+            .setup(setup.clientSecret),
+            customer: setup.customerId ?? "",
+            ephemeralKey: setup.ephemeralKey ?? "",
+            publishableKey: setup.publishableKey,
+            buttonLabel: "Save card for this visit"
+        )
+        switch outcome {
+        case .completed:
+            saved = setup.setupIntentId
+            return setup.setupIntentId
+        case .canceled:
+            return nil
+        case let .failed(message):
+            problem = message
+            return nil
+        }
+    }
+
+    /// The bank's own step, then the visit as Stripe leaves it: approved, or with a card that needs attention.
+    private func approved(_ approve: CrewDayApproveDTO, visitId: String) async throws -> CrewDayVisitDTO {
+        let outcome = await sheet.presentSheet(
+            .payment(approve.clientSecret),
+            customer: approve.customerId ?? "",
+            ephemeralKey: approve.ephemeralKey ?? "",
+            publishableKey: approve.publishableKey,
+            buttonLabel: "Approve with your bank"
+        )
+        if case let .failed(message) = outcome { problem = message }
+        let answer: CrewDayVisitAnswer = try await APIClient.shared.request(CrewDayEndpoints.cardCheck(visit: visitId))
+        return answer.booking
+    }
+}

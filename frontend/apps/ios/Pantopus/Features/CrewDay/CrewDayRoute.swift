@@ -1,0 +1,171 @@
+//
+//  CrewDayRoute.swift
+//  Pantopus
+//
+//  Crew Day's screens, and what each opens. The Place tab's stack, a Business Mode tab and a page opened over Today
+//  (`PagesOver`) all show them, each with its own way to open the next one.
+//
+
+import SwiftUI
+
+public enum CrewDayRoute: Hashable, Sendable {
+    /// A street's invitation, by its code.
+    case invitation(code: String)
+    /// A household's own visit; `reviews` opens the reservation on it, right after a price was accepted.
+    case visit(id: String, reviews: Bool = false)
+    /// Your Crew Days.
+    case mine
+    /// "Ask for a day", of one crew or of any.
+    case ask(businessId: String?, crewName: String?)
+
+    /// A crew's list, outside Business Mode.
+    case crewList(businessId: String)
+    /// One day for its crew; `homeId` opens beside it on a big screen.
+    case crewDay(businessId: String, dayId: String, homeId: String? = nil)
+    /// One home, where a list and a home don't stand side by side; `reports` opens "Report done" on it.
+    case crewHome(homeId: String, reports: Bool = false)
+    case newDay(businessId: String, start: CrewDayStart)
+    case editDay(businessId: String, dayId: String)
+}
+
+/// What a new day starts from.
+public enum CrewDayStart: Hashable, Sendable {
+    case blank
+    /// What is left of a day that already has a job.
+    case remaining
+    /// A street that asked.
+    case request(id: String)
+    case repeating(dayId: String)
+}
+
+/// What a Crew Day screen opens.
+enum CrewDayExit: Hashable {
+    case crewDay(CrewDayRoute)
+    /// The same, in place of the screen that asks: the day a form just made.
+    case replacing(CrewDayRoute)
+    case invoice(id: String)
+    /// A crew's page, by its username.
+    case business(username: String)
+    case addHome
+    /// Business Mode's own screens a crew needs first.
+    case publishPage(businessId: String)
+    case payouts(businessId: String)
+
+    /// The same place as a link, for a page that isn't in a stack of its own.
+    var link: String? {
+        switch self {
+        case let .invoice(id): "/app/invoice/\(id)"
+        case let .business(username): "/b/\(username)"
+        case .addHome: "/app/homes"
+        case let .publishPage(id): "/app/businesses/\(id)/page-editor"
+        case let .payouts(id): "/app/businesses/\(id)/dashboard?tab=payments"
+        case .crewDay, .replacing: nil
+        }
+    }
+}
+
+typealias CrewDayOpen = @MainActor (CrewDayExit) -> Void
+
+extension CrewDayRoute {
+    /// The screen of a person's own link; nil for a crew's, whose stack its business makes.
+    init?(_ destination: DeepLinkRouter.Destination) {
+        switch destination {
+        case let .crewDayInvitation(code): self = .invitation(code: code)
+        case let .crewDayVisit(id): self = .visit(id: id)
+        case .crewDays: self = .mine
+        case let .crewDayAsk(businessId): self = .ask(businessId: businessId, crewName: nil)
+        default: return nil
+        }
+    }
+}
+
+extension HubRoute {
+    /// Where a Crew Day screen's exit leads in a tab's own stack.
+    static func crewDay(_ exit: CrewDayExit) -> HubRoute {
+        switch exit {
+        case let .crewDay(route), let .replacing(route): .crewDay(route)
+        case let .invoice(id): .invoiceDetail(invoiceId: id)
+        case let .business(username): .businessProfile(businessId: username)
+        case .addHome: .addHome
+        case let .publishPage(id): .editBusinessPage(businessId: id)
+        case let .payouts(id): .businessPaymentsOwner(businessId: id)
+        }
+    }
+}
+
+extension HubTabRoot {
+    /// A crew's day, at the home a notice names: beside the day on a big screen, over it on a phone.
+    static func crewDayRoutes(_ businessId: String, _ dayId: String, _ homeId: String?) -> [HubRoute] {
+        guard let homeId, !WideLayout.isBigScreen else {
+            return [.crewDay(.crewDay(businessId: businessId, dayId: dayId, homeId: homeId))]
+        }
+        return [.crewDay(.crewDay(businessId: businessId, dayId: dayId)), .crewDay(.crewHome(homeId: homeId))]
+    }
+}
+
+/// The screen of a route.
+struct CrewDayScreen: View {
+    let route: CrewDayRoute
+    let onBack: @MainActor () -> Void
+    let open: CrewDayOpen
+
+    var body: some View {
+        screen
+            .background(Theme.Color.appBg)
+            .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+            .navigationBarHiddenUnlessBesideList()
+    }
+
+    @ViewBuilder private var screen: some View {
+        switch route {
+        case let .invitation(code):
+            CrewDayInvitationView(code: code, onBack: onBack, open: open)
+        case let .visit(id, reviews):
+            CrewDayVisitView(visitId: id, reviews: reviews, onBack: onBack, open: open)
+        case .mine:
+            CrewDaysMineView(onBack: onBack, open: open)
+        case let .ask(businessId, crewName):
+            CrewDayAskView(businessId: businessId, crewName: crewName, onBack: onBack, open: open)
+        case let .crewList(businessId):
+            VStack(spacing: Spacing.s0) {
+                ContentDetailTopBar(title: "Crew Days", onBack: onBack, action: nil, scalesType: true)
+                CrewDaysTabView(businessId: businessId, open: open)
+            }
+            .environment(\.mainButtonKind, .business)
+        case let .crewDay(businessId, dayId, homeId):
+            CrewDayPageView(businessId: businessId, dayId: dayId, homeId: homeId, onBack: onBack, open: open)
+                .environment(\.mainButtonKind, .business)
+        case let .crewHome(homeId, reports):
+            CrewDayHomeView(homeId: homeId, reports: reports, onBack: onBack)
+                .environment(\.mainButtonKind, .business)
+        case let .newDay(businessId, start):
+            CrewDayFormView(businessId: businessId, start: start, onBack: onBack, open: open)
+                .environment(\.mainButtonKind, .business)
+        case let .editDay(businessId, dayId):
+            CrewDayFormView(businessId: businessId, editing: dayId, onBack: onBack, open: open)
+                .environment(\.mainButtonKind, .business)
+        }
+    }
+}
+
+/// A Crew Day screen opened over a page (Today): what it opens goes over it in turn, and Back returns.
+struct CrewDayOver: View {
+    let route: CrewDayRoute
+    let onBack: @MainActor () -> Void
+    @Environment(PagesOver.self) private var pages: PagesOver?
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
+
+    var body: some View {
+        CrewDayScreen(route: route, onBack: onBack) { exit in
+            switch exit {
+            case let .crewDay(next), let .replacing(next): pages?.open(.crewDay(next))
+            default: if let link = exit.link { PagesOver.open(link, over: pages, tabs: rootTabs) }
+            }
+        }
+    }
+}
+
+extension Notification.Name {
+    /// A visit, a request or a day changed: the lists and Today read again.
+    static let crewDaysChanged = Notification.Name("pantopus.crewDaysChanged")
+}

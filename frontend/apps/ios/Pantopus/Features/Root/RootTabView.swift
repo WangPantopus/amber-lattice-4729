@@ -769,8 +769,8 @@ extension RootTabView {
              .editBusinessPage,
              .wallet, .paymentsSettings, .securityDevices, .notificationSettings, .assistantMemory, .assistantRules,
              .businessOwner, .businessOwnerSection, .businessConversation, .viewAs, .waitingRoom, .homeOwnerNotice, .neighborMessage,
-             .bookingDetail, .myBookings, .order, .myOrders, .activityHub, .businessOrders,
-             .invoiceDetail, .dispatch, .businessDispatch, .table, .businessTables, .cards:
+             .bookingDetail, .myBookings, .order, .myOrders, .activityHub, .businessOrders, .crewDays, .crewDayAsk, .businessCrewDay,
+             .invoiceDetail, .dispatch, .businessDispatch, .table, .businessTables, .cards, .crewDayInvitation, .crewDayVisit:
             model.selected = .place
         // Morning/Evening Briefing push — the Today tab consumes it.
         case .hubToday, .todayTab, .yourWeek, .homeAway, .todayStory:
@@ -1337,6 +1337,8 @@ extension RootTabView {
             BusinessLink(businessId: id, tab: .businessOrders, subTab: .quotes, routes: [.dispatchDetail(id: dispatchId, businessId: id)])
         case let .businessTables(id, requestId):
             BusinessLink(businessId: id, tab: .businessOrders, routes: [.businessTables(businessId: id, requestId: requestId)])
+        case let .businessCrewDay(id, dayId, homeId):
+            BusinessLink(businessId: id, tab: .businessOrders, subTab: .crewDays, routes: HubTabRoot.crewDayRoutes(id, dayId, homeId))
         case let .businessConversation(id, roomId):
             BusinessLink(businessId: id, tab: .businessOrders, subTab: .inbox, chatRoomId: roomId)
         case let .bookingDetail(bookingId, .business(id)):
@@ -1366,6 +1368,7 @@ extension RootTabView {
             BusinessLink(businessId: id, tab: .businessCustomers, subTab: .loyalty, routes: [.businessMailOffers(businessId: id)])
         case .reviews: BusinessLink(businessId: id, tab: .businessCustomers, subTab: .reviews)
         case .bookings: BusinessLink(businessId: id, tab: .businessOrders, subTab: .bookings)
+        case .crewDays: BusinessLink(businessId: id, tab: .businessOrders, subTab: .crewDays)
         case .inbox: BusinessLink(businessId: id, tab: .businessOrders, subTab: .inbox)
         case .catalog: BusinessLink(businessId: id, tab: .businessCatalog, subTab: .items)
         case .customers: BusinessLink(businessId: id, tab: .businessCustomers, subTab: .customers)

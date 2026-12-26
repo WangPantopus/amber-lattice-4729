@@ -1,0 +1,174 @@
+//
+//  CrewDayEndpoints.swift
+//  Pantopus
+//
+//  Crew Day, `backend/routes/crewDays.js` under `/api/crew-days`: the invitation and a household's visit. In the app a
+//  person is always signed in, so the household is the account: an email code and a private link's token stay the web's.
+//
+
+import Foundation
+
+enum CrewDayEndpoints {
+    static let base = "/api/crew-days"
+
+    private static func visit(_ id: String) -> String {
+        "\(base)/visits/\(id)"
+    }
+
+    // MARK: The invitation
+
+    /// `GET /public/:code`. Route `backend/routes/crewDays.js:38`.
+    static func invitation(code: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/public/\(code)")
+    }
+
+    /// `POST /public/:code/opened`: counts one opening, nothing about who. Route `backend/routes/crewDays.js:39`.
+    static func opened(code: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/public/\(code)/opened", body: [String: String]())
+    }
+
+    /// `POST /public/:code/quote`: the price for a home, kept nowhere. Route `backend/routes/crewDays.js:40`.
+    static func price(code: String, _ body: CrewDayPriceBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/public/\(code)/quote", body: body)
+    }
+
+    /// `POST /public/:code/start`: a question, a price or a place in line. Route `backend/routes/crewDays.js:51`.
+    static func start(code: String, _ body: CrewDayDetailsBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/public/\(code)/start", body: body)
+    }
+
+    /// `GET /public/business/:businessId`. Route `backend/routes/crewDays.js:42`.
+    static func ofBusiness(_ businessId: String) -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/public/business/\(businessId)")
+    }
+
+    // MARK: A household
+
+    /// `GET /mine`: Your Crew Days. Route `backend/routes/crewDays.js:70`.
+    static func mine() -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/mine")
+    }
+
+    /// `GET /today`. Route `backend/routes/crewDays.js:71`.
+    static func today() -> Endpoint {
+        Endpoint(method: .get, path: "\(base)/today")
+    }
+
+    /// `POST /:id/dismiss`: "Not for me" on Today, for good. Route `backend/routes/crewDays.js:135`.
+    static func dismiss(dayId: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/\(dayId)/dismiss", body: [String: String]())
+    }
+
+    /// `POST /requests`: asks one crew, or any, for a day. Route `backend/routes/crewDays.js:132`.
+    static func ask(_ body: CrewDayAskBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/requests", body: body)
+    }
+
+    /// `POST /requests/:id/withdraw`. Route `backend/routes/crewDays.js:133`.
+    static func withdraw(requestId: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/requests/\(requestId)/withdraw", body: [String: String]())
+    }
+
+    /// `GET /visits/:id`. Route `backend/routes/crewDays.js:82`.
+    static func read(visit id: String) -> Endpoint {
+        Endpoint(method: .get, path: visit(id))
+    }
+
+    /// `POST /visits/:id/details`: which home, what fits it and its note. Route `backend/routes/crewDays.js:87`.
+    static func details(visit id: String, _ body: CrewDayDetailsBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/details", body: body)
+    }
+
+    /// `POST /visits/:id/messages`. Route `backend/routes/crewDays.js:88`.
+    static func message(visit id: String, text: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/messages", body: ["text": text])
+    }
+
+    /// `POST /visits/:id/card-setup`: what Stripe's card sheet opens with. Route `backend/routes/crewDays.js:92`.
+    static func cardSetup(visit id: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/card-setup", body: [String: String]())
+    }
+
+    /// `POST /visits/:id/reserve`: accepts one quote, for the total it showed. Route `backend/routes/crewDays.js:93`.
+    static func reserve(visit id: String, _ body: CrewDayReserveBody) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/reserve", body: body, timeout: 45)
+    }
+
+    /// `POST /visits/:id/card`: another card, tried at once. Route `backend/routes/crewDays.js:94`.
+    static func card(visit id: String, setupIntentId: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/card", body: ["setup_intent_id": setupIntentId], timeout: 45)
+    }
+
+    /// `POST /visits/:id/card-check`: what Stripe says after the bank's approval. Route `backend/routes/crewDays.js:96`.
+    static func cardCheck(visit id: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/card-check", body: [String: String](), timeout: 45)
+    }
+
+    /// `POST /visits/:id/leave`. Route `backend/routes/crewDays.js:97`.
+    static func leave(visit id: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/leave", body: [String: String](), timeout: 45)
+    }
+
+    /// `PUT /visits/:id/access`: an empty note takes it back. Route `backend/routes/crewDays.js:98`.
+    static func access(visit id: String, note: String) -> Endpoint {
+        Endpoint(method: .put, path: "\(visit(id))/access", body: ["note": note])
+    }
+
+    /// `POST /visits/:id/gate-ready`. Route `backend/routes/crewDays.js:99`.
+    static func gateReady(visit id: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/gate-ready", body: [String: String]())
+    }
+
+    /// `POST /visits/:id/new-date`: a date offered, or `cancel`. Route `backend/routes/crewDays.js:100`.
+    static func newDate(visit id: String, proposalId: String, choice: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/new-date", body: ["proposal_id": proposalId, "choice": choice], timeout: 45)
+    }
+
+    /// `POST /visits/:id/extra-answer`: for exactly the total it saw. Route `backend/routes/crewDays.js:101`.
+    static func answerExtra(visit id: String, extra: CrewDayExtraDTO, approve: Bool) -> Endpoint {
+        let answer = ExtraAnswer(id: extra.id, approve: approve, totalCents: extra.totalCents)
+        return Endpoint(method: .post, path: "\(visit(id))/extra-answer", body: answer, timeout: 45)
+    }
+
+    /// `POST /visits/:id/looks-good`. Route `backend/routes/crewDays.js:102`.
+    static func looksGood(visit id: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/looks-good", body: [String: String](), timeout: 45)
+    }
+
+    /// `POST /visits/:id/problem`. Route `backend/routes/crewDays.js:106`.
+    static func problem(visit id: String, kind: String, note: String, photoPaths: [String]) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/problem", body: Problem(kind: kind, note: note, photoPaths: photoPaths))
+    }
+
+    /// `PUT /visits/:id/photos`: the photos for its price. Route `backend/routes/crewDays.js:107`.
+    static func photos(visit id: String, paths: [String]) -> Endpoint {
+        Endpoint(method: .put, path: "\(visit(id))/photos", body: ["photo_paths": paths])
+    }
+
+    /// `PATCH /visits/:id`. Route `backend/routes/crewDays.js:108`.
+    static func remind(visit id: String, isOn: Bool) -> Endpoint {
+        Endpoint(method: .patch, path: visit(id), body: ["remind_next_season": isOn])
+    }
+
+    private struct ExtraAnswer: Encodable {
+        let id: String
+        let approve: Bool
+        let totalCents: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case id, approve
+            case totalCents = "total_cents"
+        }
+    }
+
+    private struct Problem: Encodable {
+        let kind: String
+        let note: String
+        let photoPaths: [String]
+
+        private enum CodingKeys: String, CodingKey {
+            case kind, note
+            case photoPaths = "photo_paths"
+        }
+    }
+}

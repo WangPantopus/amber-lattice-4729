@@ -1,0 +1,291 @@
+//
+//  CrewDayInvitationView.swift
+//  Pantopus
+//
+//  One street invitation (pantopus.com/crew-day/<code>), as someone sees it after scanning a door hanger: the service,
+//  the crew, the date and the price, then a price for their own home or a question. No card to ask.
+//
+
+import SwiftUI
+
+struct CrewDayInvitationView: View {
+    @State private var model: CrewDayInvitationModel
+    private let onBack: @MainActor () -> Void
+    private let open: CrewDayOpen
+
+    init(code: String, onBack: @escaping @MainActor () -> Void, open: @escaping CrewDayOpen) {
+        _model = State(initialValue: CrewDayInvitationModel(code: code))
+        self.onBack = onBack
+        self.open = open
+    }
+
+    var body: some View {
+        VStack(spacing: Spacing.s0) {
+            ContentDetailTopBar(title: "Crew Day", onBack: onBack, action: nil, scalesType: true)
+            if let day = model.day {
+                CrewDayColumns(onRefresh: model.load) { sections(day) }
+            } else {
+                CrewDayPhaseNote(phase: model.phase, gone: "This Crew Day isn't available") { await model.load() }
+            }
+        }
+        .readsAgain(every: .seconds(60)) { if model.sheet == nil { await model.load() } }
+        .sheet(item: $model.sheet) { sheet in
+            if let day = model.day {
+                switch sheet {
+                case .price: CrewDayPriceSheet(day: day, model: model, onDone: opened)
+                case .ask: CrewDayAskCrewSheet(day: day, model: model, onDone: opened)
+                }
+            }
+        }
+        .accessibilityIdentifier("crewDay.invitation")
+    }
+
+    private func opened(_ visit: CrewDayVisitDTO) {
+        open(.crewDay(.visit(id: visit.id, reviews: true)))
+    }
+
+    // MARK: The sections
+
+    @ViewBuilder
+    private func sections(_ day: CrewDayInvitationDTO) -> some View {
+        let offer = day.offer
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            CrewDayStreetPicture(street: "\(offer.streetLabel), \(offer.city)")
+            VStack(alignment: .leading, spacing: 6) {
+                Text(offer.serviceLabel)
+                    .scaledFont(28, weight: .bold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                CrewDayWhen(text: "\(offer.dateText), \(offer.windowText)")
+            }
+            if let crew = offer.crew { CrewDayCrewLine(crew: crew, onOpen: opener(of: crew)) }
+            if let price = offer.priceFrom, let cents = price.priceCents { self.price(price, cents, offer: offer) }
+            if let card = offer.card {
+                CrewDayStateCard(tone: card.tone, title: card.title, words: card.body) {
+                    if let progress = card.progress { CrewDayProgress(committed: progress.committed, needed: progress.needed) }
+                }
+            }
+        }
+        .crewDaySection(.leading, 0)
+        actions(day).crewDaySection(.trailing, 1)
+        CrewDayPanel(title: "What's included") {
+            CrewDayChecks(items: offer.included)
+            if !offer.excluded.isEmpty { CrewDayLabelled(label: "Extra:", text: offer.excluded.joined(separator: ". ") + ".") }
+            if let prep = offer.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
+            if offer.outsideOnly { CrewDayWords(text: "Outside only. You don't need to be home.", isQuiet: true) }
+        }
+        .crewDaySection(.trailing, 2)
+        howItWorks(offer).crewDaySection(.trailing, 3)
+    }
+
+    private func opener(of crew: CrewDayCrewDTO) -> (@MainActor () -> Void)? {
+        guard let username = crew.username, !username.isEmpty else { return nil }
+        return { open(.business(username: username)) }
+    }
+
+    private func price(_ price: CrewDayOptionDTO, _ cents: Int, offer: CrewDayOfferDTO) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.s3) {
+                Text(CrewDayMoney.text(cents))
+                    .scaledFont(34, weight: .bold)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Color.appText)
+                    .wholePrice()
+                if let usual = price.usualPriceCents, let save = price.saveCents, save > 0 {
+                    Text(CrewDayMoney.text(usual))
+                        .scaledFont(17)
+                        .strikethrough()
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .accessibilityLabel("Usually \(CrewDayMoney.text(usual))")
+                    CrewDayChip(text: "Save \(CrewDayMoney.text(save))", tone: "good")
+                }
+            }
+            CrewDayWords(
+                text: price.label + (offer.taxIncluded ? ", including tax" : "")
+                    + (offer.priceOptions.count > 1 ? ". Other homes get their own price." : "."),
+                isQuiet: true
+            )
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The crew's own page, one's own visit, or a price; then the quieter two.
+    private func actions(_ day: CrewDayInvitationDTO) -> some View {
+        let offer = day.offer
+        let isOpen = day.availability == "open"
+        let canPrice = isOpen || day.availability == "full"
+        let isCrew = day.viewer?.role == "crew"
+        let mine = day.viewer?.role == "household" ? day.viewer?.bookingId : nil
+        return CrewDayPanel(identifier: "crewDay.invitation.actions") {
+            if isCrew, let crew = offer.crew {
+                PrimaryButton(title: "Open your Crew Day") {
+                    open(.crewDay(.crewDay(businessId: crew.businessUserId, dayId: offer.id)))
+                }
+                .accessibilityIdentifier("crewDay.invitation.crew")
+            } else if let mine {
+                PrimaryButton(title: "Open my visit") { open(.crewDay(.visit(id: mine))) }
+                    .accessibilityIdentifier("crewDay.invitation.mine")
+            } else if canPrice {
+                PrimaryButton(title: isOpen ? "Check my price" : "Join the waitlist") { model.open(.price) }
+                    .accessibilityIdentifier("crewDay.invitation.price")
+                VStack(spacing: 2) {
+                    if let line = day.bookByLine, !line.isEmpty {
+                        Text(line)
+                            .scaledFont(14, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .accessibilityIdentifier("crewDay.invitation.bookBy")
+                    }
+                    Text("No card to ask. Pay after the work.").scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+            }
+            if !isCrew, mine == nil {
+                CrewDayIconButton(title: "Ask \(offer.crew?.name ?? "the crew")", icon: .messageCircle) { model.open(.ask) }
+                    .accessibilityIdentifier("crewDay.invitation.ask")
+            }
+            if canPrice { CrewDayShareButton(offer: offer) }
+        }
+    }
+
+    private func howItWorks(_ offer: CrewDayOfferDTO) -> some View {
+        CrewDayPanel(title: "How it works") {
+            ForEach(Array([
+                "Get your own price. Your address stays between you, the crew and Pantopus.",
+                "Reserve with a card. It's held 24 to 48 hours before the visit, not charged.",
+                "Look at the photos after the work. You're charged when you say it looks good, or a day later if nothing's wrong."
+            ].enumerated()), id: \.offset) { index, words in
+                HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                    Text("\(index + 1).").scaledFont(14.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
+                    CrewDayWords(text: words)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            CrewDayWords(
+                text: "Cancel free any time before the crew starts. If a neighbor cancels, your price stays the same.",
+                isQuiet: true
+            )
+            CrewDayWords(
+                text: "\(offer.crew?.name ?? "The crew") does the work. Pantopus takes the payment for the crew and helps if "
+                    + "something goes wrong.",
+                isQuiet: true
+            )
+        }
+    }
+}
+
+/// The street an invitation opens on: a drawing of homes and a van. It is the same for every day: it never shows which
+/// homes booked, and it isn't a picture of the street.
+struct CrewDayStreetPicture: View {
+    let street: String
+
+    var body: some View {
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .aspectRatio(2.6, contentMode: .fit)
+            .overlay(alignment: .bottom) {
+                Image("CrewDayStreet", bundle: Theme.bundle).resizable().scaledToFill().accessibilityHidden(true)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
+            .overlay(alignment: .topLeading) {
+                HStack(spacing: 6) {
+                    Icon(.mapPin, size: 15, color: Theme.Color.primaryInk)
+                    Text(street).scaledFont(13, weight: .semibold).foregroundStyle(Theme.Color.appText)
+                }
+                .padding(.horizontal, Spacing.s3)
+                .padding(.vertical, 6)
+                .background(Theme.Color.appSurface.opacity(0.94), in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .padding(Spacing.s3)
+                .accessibilityElement(children: .combine)
+            }
+    }
+}
+
+// MARK: - Its two sheets
+
+private struct CrewDayPriceSheet: View {
+    let day: CrewDayInvitationDTO
+    let model: CrewDayInvitationModel
+    let onDone: (CrewDayVisitDTO) -> Void
+    @State private var details: CrewDayHomeDetailsModel
+    @State private var missing: String?
+
+    init(day: CrewDayInvitationDTO, model: CrewDayInvitationModel, onDone: @escaping (CrewDayVisitDTO) -> Void) {
+        self.day = day
+        self.model = model
+        self.onDone = onDone
+        _details = State(initialValue: CrewDayHomeDetailsModel(offer: day.offer))
+    }
+
+    private var isOpen: Bool {
+        day.availability == "open"
+    }
+
+    private var button: String {
+        if !isOpen { return "Join the waitlist" }
+        return details.answer?.priceCents == nil && details.answer?.inArea == true && !details.optionId.isEmpty
+            ? "Request my quote" : "Continue with this price"
+    }
+
+    var body: some View {
+        CrewDaySheet(
+            title: isOpen ? "Check my price" : "Join the waitlist",
+            line: "\(day.offer.title), \(day.offer.dateText)",
+            holdsWork: !details.optionId.isEmpty || !details.typed.isEmpty,
+            isBusy: model.isSending,
+            detents: [.large],
+            onClose: model.close
+        ) {
+            CrewDayHomeDetails(model: details)
+            CrewDayProblemNote(text: model.problem ?? missing)
+            PrimaryButton(title: button, isLoading: model.isSending) {
+                missing = details.missing()
+                if missing == nil, let visit = await model.send(details.body) { onDone(visit) }
+            }
+            .accessibilityIdentifier("crewDay.price.send")
+            CrewDayWords(text: "This doesn't reserve a spot or use a card.", isQuiet: true)
+        }
+    }
+}
+
+private struct CrewDayAskCrewSheet: View {
+    let day: CrewDayInvitationDTO
+    let model: CrewDayInvitationModel
+    let onDone: (CrewDayVisitDTO) -> Void
+    @State private var question = ""
+    @State private var missing: String?
+
+    private var crew: String {
+        day.offer.crew?.name ?? "the crew"
+    }
+
+    var body: some View {
+        CrewDaySheet(
+            title: "Ask \(crew)",
+            line: "\(day.offer.title), \(day.offer.dateText)",
+            holdsWork: !question.isEmpty,
+            isBusy: model.isSending,
+            onClose: model.close
+        ) {
+            CrewDayTextBox(
+                label: "Your question",
+                text: $question,
+                placeholder: "Do I need to be home for the visit?",
+                problem: missing,
+                limit: 1000,
+                lines: 3...8,
+                identifier: "crewDay.ask.question"
+            )
+            CrewDayProblemNote(text: model.problem)
+            PrimaryButton(title: "Send my question", isLoading: model.isSending) {
+                let words = question.trimmingCharacters(in: .whitespacesAndNewlines)
+                missing = words.isEmpty ? "Write your question." : nil
+                if missing == nil, let visit = await model.send(CrewDayDetailsBody(message: words)) { onDone(visit) }
+            }
+            .accessibilityIdentifier("crewDay.ask.send")
+            CrewDayWords(text: "Private between you and \(crew). Only an approved quote can set a price.", isQuiet: true)
+        }
+    }
+}

@@ -85,6 +85,31 @@ public final class StripePaymentSheetPresenter: PaymentSheetPresenting {
         return await present(sheet)
     }
 
+    /// Either sheet with its button in the asker's own words ("Save card"), where Stripe's "Pay" would say more than what
+    /// happens: a card kept for one visit, a hold the bank wants approved.
+    func presentSheet(
+        _ intent: Intent,
+        customer: String,
+        ephemeralKey: String,
+        publishableKey: String?,
+        buttonLabel: String
+    ) async -> PaymentSheetOutcome {
+        StripeBootstrap.configure(publishableKey: publishableKey ?? "")
+        var configuration = makeConfiguration(customer: customer, ephemeralKey: ephemeralKey)
+        configuration.primaryButtonLabel = buttonLabel
+        let sheet = switch intent {
+        case let .setup(secret): PaymentSheet(setupIntentClientSecret: secret, configuration: configuration)
+        case let .payment(secret): PaymentSheet(paymentIntentClientSecret: secret, configuration: configuration)
+        }
+        return await present(sheet)
+    }
+
+    /// What a sheet is for: a card to keep, or a payment, each by its client secret.
+    enum Intent {
+        case setup(String)
+        case payment(String)
+    }
+
     // MARK: - Configuration
 
     private func makeConfiguration(customer: String, ephemeralKey: String) -> PaymentSheet.Configuration {

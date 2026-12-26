@@ -1,0 +1,350 @@
+//
+//  CrewDayVisitSheets.swift
+//  Pantopus
+//
+//  The steps of a visit that need more than a press: reserving, a card, the home's details, how to get in, a new date, a
+//  report, leaving and the calendar.
+//
+
+import EventKit
+import EventKitUI
+import SwiftUI
+
+struct CrewDayVisitSheet: View {
+    let sheet: CrewDayVisitModel.Sheet
+    let visit: CrewDayVisitDTO
+    let model: CrewDayVisitModel
+
+    var body: some View {
+        switch sheet {
+        case .reserve:
+            if let quote = visit.quote { CrewDayReserveSheet(visit: visit, quote: quote, model: model) }
+        case .card: CrewDayCardSheet(visit: visit, model: model)
+        case .details: CrewDayDetailsSheet(visit: visit, model: model)
+        case .access: CrewDayAccessSheet(visit: visit, model: model)
+        case .dates:
+            if let proposal = visit.proposal { CrewDayPickDateSheet(visit: visit, proposal: proposal, model: model) }
+        case .report: CrewDayReportSheet(visit: visit, model: model)
+        case .leave: CrewDayLeaveSheet(visit: visit, model: model)
+        case .calendar:
+            CrewDayCalendarEditor(visit: visit) { model.sheet = nil }
+                .ignoresSafeArea()
+                .sheetLeavesScreenColumn()
+        }
+    }
+}
+
+/// Everything a household needs to decide, together, then its card with one consent.
+private struct CrewDayReserveSheet: View {
+    let visit: CrewDayVisitDTO
+    let quote: CrewDayVisitDTO.Quote
+    @Bindable var model: CrewDayVisitModel
+    @State private var agrees = false
+
+    var body: some View {
+        CrewDaySheet(title: "Review your reservation", isBusy: model.card.isWorking, detents: [.large], onClose: model.close) {
+            CrewDayPanel(identifier: "crewDay.review") { CrewDayRows(rows: rows) }
+            if let scope = quote.scope, !scope.isEmpty { CrewDayWords(text: scope) }
+            CrewDayChecks(items: visit.day.included)
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                if !visit.day.excluded.isEmpty {
+                    CrewDayLabelled(label: "Extra:", text: visit.day.excluded.joined(separator: ". ") + ".")
+                }
+                if let prep = visit.day.prepNote, !prep.isEmpty { CrewDayLabelled(label: "Before the visit:", text: prep) }
+                if let paying = quote.payText, !paying.isEmpty { CrewDayLabelled(label: "Paying:", text: paying) }
+                CrewDayLabelled(label: "Cancelling:", text: quote.cancelText)
+                if let short = quote.ifShortText, !short.isEmpty { CrewDayLabelled(label: "If it falls short:", text: short) }
+            }
+            CrewDayChoice(title: quote.consentText, isBox: true, isSentence: true, isOn: agrees) { agrees.toggle() }
+                .accessibilityIdentifier("crewDay.consent")
+            CrewDayProblemNote(text: model.card.problem)
+            PrimaryButton(
+                title: "Reserve for \(CrewDayMoney.text(quote.totalCents))",
+                isLoading: model.card.isWorking,
+                isEnabled: agrees
+            ) { await model.reserve(quote) }
+                .accessibilityIdentifier("crewDay.reserve")
+            if !agrees {
+                CrewDayWords(text: "Tick the box to say the card may be used this way. Your card comes next.", isQuiet: true)
+            }
+        }
+    }
+
+    private var rows: [CrewDayRows.Row] {
+        var rows: [CrewDayRows.Row] = [.init(label: "Crew", value: visit.day.crew?.name ?? "The crew")]
+        if let address = visit.address { rows.append(.init(label: "Address", value: address.short)) }
+        rows.append(.init(label: "Date", value: visit.visit.text))
+        return rows + CrewDayPriceRows.rows(items: quote.items, total: quote.totalCents, tax: quote.taxCents)
+    }
+}
+
+/// Another card, tried at once for whatever the last one failed.
+private struct CrewDayCardSheet: View {
+    let visit: CrewDayVisitDTO
+    let model: CrewDayVisitModel
+
+    private var isDue: Bool {
+        visit.status == "payment_failed"
+    }
+
+    private var total: String? {
+        (visit.agreement?.totalCents ?? visit.quote?.totalCents).map(CrewDayMoney.text)
+    }
+
+    var body: some View {
+        CrewDaySheet(
+            title: isDue ? "Pay with another card" : "Update your card",
+            line: total.map { "\($0), \(isDue ? "charged now for finished work" : "held now, charged after the work")." },
+            isBusy: model.card.isWorking,
+            onClose: model.close
+        ) {
+            CrewDayProblemNote(text: model.card.problem)
+            PrimaryButton(title: isDue ? "Pay \(total ?? "")" : "Choose a card", isLoading: model.card.isWorking) {
+                await model.changeCard()
+            }
+            .accessibilityIdentifier("crewDay.card.choose")
+        }
+    }
+}
+
+private struct CrewDayDetailsSheet: View {
+    let visit: CrewDayVisitDTO
+    let model: CrewDayVisitModel
+    @State private var details: CrewDayHomeDetailsModel
+    @State private var missing: String?
+
+    init(visit: CrewDayVisitDTO, model: CrewDayVisitModel) {
+        self.visit = visit
+        self.model = model
+        _details = State(initialValue: CrewDayHomeDetailsModel(offer: visit.day, visit: visit))
+    }
+
+    var body: some View {
+        CrewDaySheet(
+            title: visit.request == nil ? "Check my price" : "Change my details",
+            holdsWork: true,
+            isBusy: model.busy != nil,
+            detents: [.large],
+            onClose: model.close
+        ) {
+            CrewDayHomeDetails(model: details)
+            CrewDayProblemNote(text: model.problem ?? missing)
+            PrimaryButton(title: "Continue", isLoading: model.busy == "details") {
+                missing = details.missing()
+                if missing == nil { await model.run("details", CrewDayEndpoints.details(visit: visit.id, details.body)) }
+            }
+            .accessibilityIdentifier("crewDay.details.send")
+        }
+    }
+}
+
+private struct CrewDayAccessSheet: View {
+    let visit: CrewDayVisitDTO
+    let model: CrewDayVisitModel
+    @State private var note: String
+
+    init(visit: CrewDayVisitDTO, model: CrewDayVisitModel) {
+        self.visit = visit
+        self.model = model
+        _note = State(initialValue: visit.access?.note ?? "")
+    }
+
+    var body: some View {
+        let had = visit.access?.note?.isEmpty == false
+        let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        CrewDaySheet(
+            title: "Access instructions",
+            holdsWork: note != visit.access?.note ?? "",
+            isBusy: model.busy != nil,
+            onClose: model.close
+        ) {
+            CrewDayTextBox(
+                label: "Gate, pets, parking",
+                text: $note,
+                placeholder: "The side gate will be unlocked.",
+                hint: "Only the people on the route see this, from the evening before. It's deleted when the work is done.",
+                lines: 3...8,
+                identifier: "crewDay.access.note"
+            )
+            CrewDayProblemNote(text: model.problem)
+            PrimaryButton(
+                title: words.isEmpty && had ? "Remove instructions" : "Save instructions",
+                isLoading: model.busy == "access",
+                isEnabled: !words.isEmpty || had
+            ) {
+                await model.run(
+                    "access",
+                    CrewDayEndpoints.access(visit: visit.id, note: words),
+                    done: words.isEmpty ? "Removed." : "Saved for the crew."
+                )
+            }
+            .accessibilityIdentifier("crewDay.access.save")
+        }
+    }
+}
+
+private struct CrewDayPickDateSheet: View {
+    let visit: CrewDayVisitDTO
+    let proposal: CrewDayDatesDTO
+    let model: CrewDayVisitModel
+    @State private var choice: String
+
+    init(visit: CrewDayVisitDTO, proposal: CrewDayDatesDTO, model: CrewDayVisitModel) {
+        self.visit = visit
+        self.proposal = proposal
+        self.model = model
+        _choice = State(initialValue: proposal.dates.first?.date ?? "")
+    }
+
+    var body: some View {
+        CrewDaySheet(
+            title: "Pick a date",
+            line: "Same \(CrewDayMoney.text(visit.agreement?.totalCents ?? 0)). Answer by \(proposal.deadlineText).",
+            isBusy: model.busy != nil,
+            onClose: model.close
+        ) {
+            VStack(spacing: Spacing.s2) {
+                ForEach(proposal.dates) { day in
+                    CrewDayChoice(title: day.dateText, detail: day.windowText, isOn: choice == day.date) { choice = day.date }
+                }
+            }
+            CrewDayProblemNote(text: model.problem)
+            PrimaryButton(title: "Book this date", isLoading: model.busy == "dates", isEnabled: !choice.isEmpty) {
+                await model.run(
+                    "dates",
+                    CrewDayEndpoints.newDate(visit: visit.id, proposalId: proposal.id, choice: choice),
+                    done: "New date saved at the same price."
+                )
+            }
+            .accessibilityIdentifier("crewDay.dates.book")
+            CrewDayQuietButton(title: "None of these, cancel free", isBusy: model.busy == "cancel_dates") {
+                model.step(for: "cancel_dates")?()
+            }
+        }
+    }
+}
+
+private struct CrewDayReportSheet: View {
+    let visit: CrewDayVisitDTO
+    let model: CrewDayVisitModel
+    @State private var kind: String
+    @State private var note = ""
+    @State private var tray: CrewDayPhotoTray
+
+    init(visit: CrewDayVisitDTO, model: CrewDayVisitModel) {
+        self.visit = visit
+        self.model = model
+        _kind = State(initialValue: visit.problem?.status == "open" ? visit.problem?.kind ?? "" : "")
+        _tray = State(initialValue: CrewDayPhotoTray(place: .report(visitId: visit.id), most: 4))
+    }
+
+    private var adds: Bool {
+        visit.problem?.status == "open"
+    }
+
+    private var words: String {
+        note.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        CrewDaySheet(
+            title: adds ? "Add to your report" : "What's wrong?",
+            line: visit.status == "paid" ? "Pantopus support takes it from here."
+                : "The charge waits while Pantopus support looks into it. Only your home is paused.",
+            holdsWork: !words.isEmpty || !tray.photos.isEmpty,
+            isBusy: model.busy != nil,
+            detents: [.large],
+            onClose: model.close
+        ) {
+            if !adds {
+                VStack(spacing: Spacing.s2) {
+                    ForEach(visit.problemKinds) { choice in
+                        CrewDayChoice(title: choice.label, isOn: kind == choice.key) { kind = choice.key }
+                    }
+                }
+            }
+            CrewDayTextBox(
+                label: "What happened?",
+                text: $note,
+                hint: "\(visit.day.crew?.name ?? "The crew") sees this too, so they can put it right.",
+                limit: 1000,
+                lines: 3...8,
+                identifier: "crewDay.report.note"
+            )
+            CrewDayPhotoPicker(tray: tray)
+            CrewDayProblemNote(text: model.problem)
+            PrimaryButton(
+                title: adds ? "Add to my report" : visit.status == "paid" ? "Send my report" : "Report and pause the charge",
+                isLoading: model.busy == "report",
+                isEnabled: !words.isEmpty && !kind.isEmpty && !tray.isBusy
+            ) {
+                await model.run("report", CrewDayEndpoints.problem(visit: visit.id, kind: kind, note: words, photoPaths: tray.paths))
+            }
+            .accessibilityIdentifier("crewDay.report.send")
+        }
+    }
+}
+
+private struct CrewDayLeaveSheet: View {
+    let visit: CrewDayVisitDTO
+    let model: CrewDayVisitModel
+
+    var body: some View {
+        let reserved = visit.agreement != nil
+        CrewDaySheet(
+            title: reserved ? "Cancel your visit?" : "Close your request?",
+            closes: "Close",
+            isBusy: model.busy != nil,
+            onClose: model.close
+        ) {
+            CrewDayWords(text: reserved
+                ? "You pay nothing. Your spot is released, any card hold is let go, and nobody else's price changes."
+                : "You pay nothing. You can ask again while booking is open.")
+            CrewDayProblemNote(text: model.problem)
+            PrimaryButton(title: reserved ? "Yes, cancel free" : "Yes, close it", isLoading: model.busy == "leave") {
+                await model.run("leave", CrewDayEndpoints.leave(visit: visit.id))
+            }
+            .accessibilityIdentifier("crewDay.leave.yes")
+            GhostButton(title: reserved ? "Keep my visit" : "Keep it open", isEnabled: model.busy == nil) { model.sheet = nil }
+        }
+    }
+}
+
+/// The visit in the system's own event editor. The person's own calendar: no private page is ever linked from it.
+private struct CrewDayCalendarEditor: UIViewControllerRepresentable {
+    let visit: CrewDayVisitDTO
+    let onDone: () -> Void
+
+    func makeUIViewController(context: Context) -> EKEventEditViewController {
+        let store = EKEventStore()
+        let event = EKEvent(eventStore: store)
+        event.title = visit.calendar?.title ?? visit.day.title
+        event.location = visit.calendar?.location
+        event.notes = visit.calendar?.notes
+        event.startDate = StorefrontTime.date(visit.visit.startsAt) ?? Date()
+        event.endDate = StorefrontTime.date(visit.visit.endsAt) ?? event.startDate.addingTimeInterval(7200)
+        let editor = EKEventEditViewController()
+        editor.eventStore = store
+        editor.event = event
+        editor.editViewDelegate = context.coordinator
+        return editor
+    }
+
+    func updateUIViewController(_: EKEventEditViewController, context _: Context) {}
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onDone: onDone)
+    }
+
+    final class Coordinator: NSObject, EKEventEditViewDelegate {
+        let onDone: () -> Void
+
+        init(onDone: @escaping () -> Void) {
+            self.onDone = onDone
+        }
+
+        func eventEditViewController(_: EKEventEditViewController, didCompleteWith _: EKEventEditViewAction) {
+            onDone()
+        }
+    }
+}

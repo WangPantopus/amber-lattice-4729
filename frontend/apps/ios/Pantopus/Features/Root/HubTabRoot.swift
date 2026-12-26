@@ -586,6 +586,8 @@ public enum HubRoute: Hashable {
     /// A table asked for at a café (`pantopus://tables/:id`), and a café's requests, or one of them, for its team.
     case table(id: String)
     case businessTables(businessId: String, requestId: String?)
+    /// Crew Day's screens: an invitation, a visit, Your Crew Days, and a crew's days (`CrewDayRoute`).
+    case crewDay(CrewDayRoute)
     /// "My orders" (Wave D): "Orders, bookings & rewards" on its Orders segment since 2026-12-20.
     case myOrders
     /// "Rewards", the person's punch cards (Phase C1): "Orders, bookings & rewards" on its Rewards segment.
@@ -1491,7 +1493,7 @@ public struct HubTabRoot: View {
              .explore, .ceremonialMailOpen, .mailWelcome, .mailboxMap, .vacationHold, .wallet, .walletAt, .settingsAt,
              .walletActivityList, .stamps, .mailTask, .mailTaskList, .mailTranslation,
              .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .businessMailOffers, .viewAs,
-             .businessOrders, .order, .businessPunchCard, .dispatchDetail, .table, .businessTables,
+             .businessOrders, .order, .businessPunchCard, .dispatchDetail, .table, .businessTables, .crewDay,
              .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
              .homeClaimReview, .christmasCards, .cardSheet, .cardPage, .mailSentCard, .businessMap, .businessMapAt:
@@ -1809,6 +1811,7 @@ public struct HubTabRoot: View {
         case .walletAndPayments: return .wallet
         case .orderBookShop: return .orderBookShop
         case .activityHub: return .activityHub(segment: nil)
+        case .crewDays: return .crewDay(.mine)
         case .activeNow: return .activityHub(segment: .active)
         case .takenCareOf: return .assistantRules
         case .settings: return .menu
@@ -1861,6 +1864,7 @@ public struct HubTabRoot: View {
         case .reviews: [.businessOwnerAt(businessId: businessId, opening: .reviews)]
         // The web dashboard's other tabs (2026-12-20): their screen over the owner view.
         case .bookings: [owner, .scheduling(.bookingsInbox(owner: .business(id: businessId)))]
+        case .crewDays: [owner, .crewDay(.crewList(businessId: businessId))]
         case .inbox: [owner, .businessInbox(businessId: businessId)]
         case .catalog: [owner, .businessCatalog(businessId: businessId)]
         case .customers: [owner, .businessCustomers(businessId: businessId, filter: "all")]
@@ -2283,6 +2287,15 @@ public struct HubTabRoot: View {
         case let .businessTables(businessId, requestId):
             path.append(.businessOwner(businessId: businessId))
             path.append(.businessTables(businessId: businessId, requestId: requestId))
+            _ = router.consume()
+        case .crewDayInvitation, .crewDayVisit, .crewDays, .crewDayAsk:
+            if let route = CrewDayRoute(pending) { path.append(.crewDay(route)) }
+            _ = router.consume()
+        case let .businessCrewDay(businessId, dayId, homeId):
+            path.append(.businessOwner(businessId: businessId))
+            for route in Self.crewDayRoutes(businessId, dayId, homeId) {
+                path.append(route)
+            }
             _ = router.consume()
         case .myOrders:
             path.append(.myOrders)
@@ -4833,6 +4846,12 @@ public struct HubTabRoot: View {
             } else {
                 CafeTablesView(businessId: businessId) { pop() }
             }
+        case let .crewDay(route):
+            CrewDayScreen(route: route, onBack: { pop() }, open: { exit in
+                if case .replacing = exit { pop() }
+                push(.crewDay(exit))
+            })
+            .id(route)
         case .myOrders:
             activityHub(segment: .orders, push: push)
         case .rewards:

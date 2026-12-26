@@ -1,0 +1,40 @@
+//
+//  MultipartUploader+CrewDay.swift
+//  Pantopus
+//
+//  A Crew Day's photos, one a call (field `photo`, up to 10 MB): a household's for its price or its report
+//  (`POST /api/crew-days/visits/:id/uploads`, `purpose`), and the crew's of the finished work
+//  (`POST /api/crew-days/homes/:id/uploads`). The answer is the path a later step names. Routes
+//  backend/routes/crewDays.js:116 and :171.
+//
+
+import Foundation
+
+/// Whose photo it is, and what for.
+enum CrewDayPhotoPlace: Hashable {
+    case price(visitId: String)
+    case report(visitId: String)
+    case work(homeId: String)
+}
+
+extension MultipartUploader {
+    @MainActor
+    func uploadCrewDayPhoto(_ jpeg: Data, to place: CrewDayPhotoPlace) async throws -> String {
+        let (path, fields): (String, [String: String]) = switch place {
+        case let .price(id): ("/api/crew-days/visits/\(id)/uploads", ["purpose": "request"])
+        case let .report(id): ("/api/crew-days/visits/\(id)/uploads", ["purpose": "problem"])
+        case let .work(id): ("/api/crew-days/homes/\(id)/uploads", [:])
+        }
+        let boundary = "PantopusBoundary-\(UUID().uuidString)"
+        let file = MultipartFile(fieldName: "photo", filename: "photo.jpg", mimeType: "image/jpeg", data: jpeg)
+        let body = Self.buildBody(boundary: boundary, file: file, fields: fields)
+        let (data, http) = try await performUpload(to: apiBaseURL.appendingPathComponent(path), boundary: boundary, body: body)
+        let text = String(data: data, encoding: .utf8)
+        switch http.statusCode {
+        case 200..<300: return try JSONDecoder().decode(CrewDayMadeDTO.self, from: data).path
+        case 401: throw APIError.unauthorized
+        case 400..<500: throw APIError.clientError(status: http.statusCode, message: text)
+        default: throw APIError.server(status: http.statusCode, body: text ?? "")
+        }
+    }
+}

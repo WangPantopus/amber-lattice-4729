@@ -1,0 +1,323 @@
+//
+//  CrewDayPageParts.swift
+//  Pantopus
+//
+//  The parts of a crew's day: the next stop, the route in its order, homes by what they need, the money, and the steps
+//  about the whole day.
+//
+
+import SwiftUI
+
+/// The home to go to next: how to get there and in, and the one step it is waiting for.
+struct CrewDayNextStop: View {
+    let home: CrewDayHomeDTO
+    let model: CrewDayPageModel
+    /// Opens the home; true for its "Report done".
+    let onOpen: @MainActor (Bool) -> Void
+    @State private var minutes = 20
+    @Environment(\.openURL) private var openURL
+
+    /// One large step that changes as the visit goes: on our way, start, report.
+    private var next: CrewDayActionDTO? {
+        home.actions.first { $0.style == "primary" && ["on_the_way", "start", "done"].contains($0.key) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
+                Text("Next stop")
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.business)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                CrewDayChip(text: home.state.label, tone: home.state.tone)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(home.shownName)
+                    .scaledFont(22, weight: .bold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                if let details = home.details { CrewDayWords(text: details, isQuiet: true) }
+            }
+            if let note = home.accessNote, !note.isEmpty { CrewDayAccessNote(text: note) }
+            if let note = home.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
+            if next?.key == "on_the_way" { CrewDayArrivalPicker(minutes: $minutes) }
+            if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
+            if let next {
+                PrimaryButton(title: next.label, isLoading: model.busy == next.key, isEnabled: model.busy == nil) { await go(next) }
+                    .controlSize(.large)
+                    .accessibilityIdentifier("crewDay.next.\(next.key)")
+            }
+            FittingColumns(minimum: 150, spacing: Spacing.s2) {
+                if let address = home.address {
+                    CrewDayIconButton(title: "Directions", icon: .navigation) {
+                        if let url = CrewDayDirections.url(address) { openURL(url) }
+                    }
+                    .accessibilityIdentifier("crewDay.next.directions")
+                }
+                CrewDayIconButton(title: "Open this home", icon: .home) { onOpen(false) }
+                    .accessibilityIdentifier("crewDay.next.open")
+            }
+        }
+        .padding(Spacing.s4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.business, lineWidth: 2))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("crewDay.next")
+    }
+
+    private func go(_ next: CrewDayActionDTO) async {
+        switch next.key {
+        case "on_the_way": await model.atStop(next.key, CrewDayHomeModel.onTheWay(home: home.id, minutes: minutes))
+        case "start": await model.atStop(next.key, CrewDayCrewEndpoints.start(home: home.id))
+        default: onOpen(true)
+        }
+    }
+}
+
+/// The stops of one date in their order, and the homes kept off it.
+struct CrewDayRouteSection: View {
+    let day: CrewDayDetailDTO
+    let route: CrewDayDetailDTO.Route
+    let model: CrewDayPageModel
+    let chosen: String?
+    let onOpen: @MainActor (CrewDayHomeDTO) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            CrewDayHeading(text: "Route")
+            CrewDayWords(text: "\(route.done) of \(route.total) reported done", isQuiet: true)
+            if day.routes.count > 1 {
+                CrewDayPills(
+                    choices: day.routes.map { ($0.date, "\($0.dateText) (\($0.total))") },
+                    isOn: { $0 == route.date },
+                    pick: { model.routeDate = $0 }
+                )
+            }
+            ForEach(Array(route.stops.enumerated()), id: \.element.id) { index, home in
+                CrewDayHomeRow(
+                    home: home,
+                    isChosen: home.id == chosen,
+                    number: index + 1,
+                    up: index > 0 ? mover(of: home, by: -1) : nil,
+                    down: index < route.stops.count - 1 ? mover(of: home, by: 1) : nil
+                ) { onOpen(home) }
+            }
+            if !route.offRoute.isEmpty {
+                CrewDayWords(text: "Off the route until their card is fixed", isQuiet: true).padding(.top, Spacing.s2)
+                ForEach(route.offRoute) { home in CrewDayHomeRow(home: home, isChosen: home.id == chosen) { onOpen(home) } }
+            }
+            if route.done < route.total {
+                CrewDayIconButton(title: "Running late", icon: .clock) { model.open(.late) }
+                    .accessibilityIdentifier("crewDay.day.late")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("crewDay.route")
+    }
+
+    private func mover(of home: CrewDayHomeDTO, by steps: Int) -> @MainActor () -> Void {
+        { Task { @MainActor in await model.move(home, by: steps) } }
+    }
+}
+
+struct CrewDayGroupSection: View {
+    let group: CrewDayDetailDTO.Group
+    let chosen: String?
+    let onOpen: @MainActor (CrewDayHomeDTO) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            CrewDayHeading(text: "\(group.label) (\(group.homes.count))")
+            ForEach(group.homes) { home in CrewDayHomeRow(home: home, isChosen: home.id == chosen) { onOpen(home) } }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("crewDay.group.\(group.key)")
+    }
+}
+
+/// One home in a list; a stop of the route has its number and can be moved.
+struct CrewDayHomeRow: View {
+    let home: CrewDayHomeDTO
+    var isChosen = false
+    var number: Int?
+    var up: (@MainActor () -> Void)?
+    var down: (@MainActor () -> Void)?
+    let onOpen: @MainActor () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// Its price, unless the line under it already says it.
+    private var facts: String {
+        let price = home.priceCents.map(CrewDayMoney.text).flatMap { home.state.line?.contains($0) == true ? nil : $0 }
+        return [home.details, price].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    var body: some View {
+        HStack(spacing: Spacing.s1) {
+            Button(action: onOpen) {
+                HStack(alignment: .center, spacing: Spacing.s3) {
+                    if let number, !typeSize.isAccessibilitySize {
+                        Text("\(number)")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(Theme.Color.business)
+                            .frame(width: 28, height: 28)
+                            .background(Circle().fill(Theme.Color.businessBg))
+                            .accessibilityLabel("Stop \(number)")
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: Spacing.s2) { names }
+                            VStack(alignment: .leading, spacing: Spacing.s1) { names }
+                        }
+                        if !facts.isEmpty { Text(facts).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary) }
+                        if let line = home.state.line { Text(line).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }
+                    }
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if up == nil, down == nil {
+                        Icon(.chevronRight, size: 18, color: Theme.Color.appTextMuted).accessibilityHidden(true)
+                    }
+                }
+                .padding(Spacing.s3)
+                .frame(minHeight: 56)
+                .contentShape(Rectangle())
+                .pointerRowHover()
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isChosen ? [.isButton, .isSelected] : .isButton)
+            .accessibilityIdentifier("crewDay.homeRow")
+            if up != nil || down != nil {
+                VStack(spacing: Spacing.s0) {
+                    mover(.arrowUp, "up", up)
+                    mover(.arrowDown, "down", down)
+                }
+                .padding(.trailing, Spacing.s1)
+            }
+        }
+        .background(
+            isChosen ? Theme.Color.businessBg : Theme.Color.appSurface,
+            in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(isChosen ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder private var names: some View {
+        Text(home.shownName).scaledFont(15.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
+        CrewDayChip(text: home.state.label, tone: home.state.tone)
+        if home.unread {
+            Circle().fill(Theme.Color.businessSolid).frame(width: 9, height: 9).accessibilityLabel("New message")
+        }
+    }
+
+    private func mover(_ icon: PantopusIcon, _ way: String, _ perform: (@MainActor () -> Void)?) -> some View {
+        Button { perform?() } label: {
+            Icon(icon, size: 17, color: perform == nil ? Theme.Color.appTextMuted.opacity(0.4) : Theme.Color.appTextSecondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .pointerHighlight()
+        }
+        .buttonStyle(.plain)
+        .disabled(perform == nil)
+        .accessibilityLabel("Move \(home.shownName) \(way)")
+    }
+}
+
+/// Projected, collected and paid out are three different things, and are never shown as one.
+struct CrewDayMoneyCard: View {
+    let money: CrewDayMoneyDTO
+    let isOn: Bool
+
+    private var real: [CrewDayRows.Row] {
+        [
+            ("Collected from homes", money.collectedCents), ("On its way to you", money.awaitingPayoutCents),
+            ("Paid out to you", money.paidOutCents), ("In review, not charged yet", money.inReviewCents),
+            ("Paused with support", money.pausedCents), ("Card needs attention", money.cardProblemCents),
+            ("Refunded", money.refundedCents)
+        ]
+        .filter { $0.1 > 0 }
+        .map { .init(label: $0.0, value: CrewDayMoney.text($0.1)) }
+    }
+
+    var body: some View {
+        CrewDayPanel(title: "Projected for you", identifier: "crewDay.money") {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(CrewDayMoney.text(money.projectedNetCents))
+                    .scaledFont(32, weight: .bold)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Color.appText)
+                    .wholePrice()
+                CrewDayWords(
+                    text: "\(CrewDayCount.homes(money.homes)) at agreed prices\(isOn ? "" : ", if the day goes ahead")",
+                    isQuiet: true
+                )
+            }
+            .accessibilityElement(children: .combine)
+            CrewDayRows(rows: [
+                .init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents)),
+                .init(label: "Pantopus fee (\(money.feePct.formatted())% before tax)", value: CrewDayMoney.text(-money.feeCents))
+            ])
+            Divider().overlay(Theme.Color.appBorder)
+            if real.isEmpty {
+                CrewDayWords(text: "Nothing is collected until the work is done and reviewed.", isQuiet: true)
+            } else {
+                CrewDayRows(rows: real)
+            }
+        }
+    }
+}
+
+/// What the crew can do about the whole day.
+struct CrewDayDaySteps: View {
+    let day: CrewDayDetailDTO
+    let model: CrewDayPageModel
+    let open: CrewDayOpen
+
+    var body: some View {
+        VStack(spacing: Spacing.s2) {
+            if day.can.messageAll { button("Message every home", .messageSquare, "message") { model.open(.message) } }
+            if day.can.move { button("Move for rain", .cloudRain, "move") { model.open(.move) } }
+            if day.canEdit {
+                button("Who works this route", .users, "team") {
+                    model.open(.team)
+                    Task { await model.readTeam() }
+                }
+            }
+            if day.pastCustomers > 0 {
+                CrewDayIconButton(
+                    title: "Invite \(day.pastCustomers) past \(day.pastCustomers == 1 ? "customer" : "customers") nearby",
+                    icon: .userPlus,
+                    isBusy: model.busy == "past"
+                ) {
+                    Task {
+                        await model.run("past", CrewDayCrewEndpoints.invitePast(day: day.id)) { result in
+                            let count = result?.invited ?? 0
+                            return "\(count) past \(count == 1 ? "customer" : "customers") invited."
+                        }
+                    }
+                }
+                .accessibilityIdentifier("crewDay.day.past")
+            }
+            if day.can.repeat {
+                button("Repeat this route", .repeat2, "repeat") {
+                    open(.crewDay(.newDay(businessId: model.businessId, start: .repeating(dayId: day.id))))
+                }
+            }
+            if day.can.cancel {
+                CrewDayQuietButton(title: "Call off this day") { model.open(.cancel) }
+                    .accessibilityIdentifier("crewDay.day.cancel")
+            }
+        }
+    }
+
+    private func button(_ title: String, _ icon: PantopusIcon, _ name: String, _ perform: @escaping @MainActor () -> Void) -> some View {
+        CrewDayIconButton(title: title, icon: icon, perform: perform).accessibilityIdentifier("crewDay.day.\(name)")
+    }
+}

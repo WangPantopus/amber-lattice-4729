@@ -17,9 +17,12 @@ enum PageOver: Hashable {
     case plan(PlansRoute)
     /// "Home while you're away"; `id` for one of two trips.
     case away(id: String?)
+    /// A Crew Day's invitation, a visit, or Your Crew Days.
+    case crewDay(CrewDayRoute)
 
     /// Nil for a link to anything else.
     @MainActor
+    // swiftlint:disable:next cyclomatic_complexity
     init?(link: String) {
         let router = DeepLinkRouter.shared
         guard router.canResolve(path: link), let url = URL(string: DeepLinkRouter.normalizeIncoming(link)) else { return nil }
@@ -28,6 +31,9 @@ enum PageOver: Hashable {
         case let .table(id): self = .table(id: id)
         case let .order(id): self = .order(id: id)
         case let .homeAway(id): self = .away(id: id)
+        case .crewDayInvitation, .crewDayVisit, .crewDays, .crewDayAsk:
+            guard let route = CrewDayRoute(destination) else { return nil }
+            self = .crewDay(route)
         case let .plan(id, invite, open, spot):
             guard PlansFlags.shared.plans else { return nil }
             self = .plan(.plan(id: id, intent: PlanOpenIntent(invite: invite, open: open, spot: spot)))
@@ -180,6 +186,7 @@ private struct PageOverScreen: View {
         switch page {
         case let .table(id, known): framed(TablePage(id: id, known: known, onBack: onBack))
         case let .order(id): framed(OrderTrackerView(orderId: id) { onBack() })
+        case let .crewDay(route): framed(CrewDayOver(route: route, onBack: onBack))
         case let .plan(route):
             PlanOver(route: route, onBack: onBack)
                 .environment(\.pageBeneath, PageBeneath(page: beneath, goBack: onBack))

@@ -989,6 +989,13 @@ private extension BusinessProfileSections {
         // Plans with businesses (board B6): its upcoming plans, only when the server sends any.
         BusinessUpcomingPlansSection(businessId: content.businessId)
 
+        // Its open Crew Days, and asking it for one: whoever may ask it a quote and isn't on its team.
+        CrewDaysOfBusiness(
+            businessId: content.businessId,
+            canAsk: content.dock.asksQuote && !content.viewerOnTeam,
+            name: content.header.displayName
+        )
+
         // P1 (fast business onboarding): the official record's lines, only when the server sends any.
         if !content.trustLines.isEmpty {
             BizSectionHeader(title: "Licence, bond and insurance")

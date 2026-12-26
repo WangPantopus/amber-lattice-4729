@@ -495,6 +495,7 @@ extension AddressTodayTabView {
                     if now.lead?.isSoon != true, now.hasSomething {
                         firstVisitNeeds
                     }
+                    CrewDaysToday()
                     if PlansFlags.shared.plans { PlansTodayCards(gapAbove: true) }
                 }
             },
@@ -565,6 +566,8 @@ extension AddressTodayTabView {
                     }
                 }
                 .placeColumn(.trailing, order: 1, trimsTop: nowModel == nil ? Spacing.s6 - Spacing.s3 : Spacing.s5 - Spacing.s3)
+                CrewDaysToday()
+                    .placeColumn(.trailing, order: 2, trimsTop: Spacing.s6 - Spacing.s3)
                 if PlansFlags.shared.plans {
                     PlansTodayCards(gapAbove: true)
                         // Centered when narrower than the column (a notice alone).
