@@ -134,7 +134,7 @@ private fun ThreadItem(
                 } else if (item.from == "pantopus") {
                     "Pantopus"
                 } else {
-                    other
+                    other.replaceFirstChar(Char::uppercase)
                 },
                 mine,
             )

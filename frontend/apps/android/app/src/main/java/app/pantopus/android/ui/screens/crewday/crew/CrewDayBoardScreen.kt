@@ -176,10 +176,14 @@ private fun BoardHead(day: CrewDayDetailDto) {
         CrewDayIconLine(PantopusIcon.CalendarDays, "${day.dateText}, ${day.windowText}")
         CrewDayChip(day.state.label, day.state.tone)
     }
-    CrewDayStateCard(day.state.tone, day.state.title, day.state.body, deadline = day.state.deadlineLine) {
-        val minimum = day.minHomes
-        if (day.state.key == "forming" && minimum != null) CrewDayProgress(CrewDayProgressDto(minOf(day.committed, minimum), minimum))
-    }
+    val needed = day.minHomes?.takeIf { day.state.key == "forming" }
+    CrewDayStateCard(
+        day.state.tone,
+        day.state.title,
+        day.state.body,
+        deadline = day.state.deadlineLine,
+        content = needed?.let { { CrewDayProgress(CrewDayProgressDto(minOf(day.committed, it), it)) } },
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

@@ -1,16 +1,24 @@
 package app.pantopus.android.ui.screens.crewday.crew
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -32,6 +40,7 @@ import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
@@ -398,18 +407,27 @@ private fun Lines(
 ) {
     CrewDayHeading(label, style = smallBold)
     lines.forEachIndexed { at, line ->
-        Column {
-            CrewDayField("$label, line ${at + 1}", line, { words ->
-                onLines(
-                    lines.mapIndexed {
-                            i,
-                            old,
-                        ->
-                        if (i == at) words else old
-                    },
-                )
-            }, placeholder = placeholder, max = 120)
-            Remove("Remove line ${at + 1}") { onLines(lines.filterIndexed { i, _ -> i != at }) }
+        val change = { words: String -> onLines(lines.mapIndexed { i, old -> if (i == at) words else old }) }
+        Row(verticalAlignment = Alignment.Bottom) {
+            CrewDayField(
+                "$label, line ${at + 1}",
+                line,
+                change,
+                Modifier.weight(1f),
+                placeholder = placeholder,
+                max = 120,
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button) { onLines(lines.filterIndexed { i, _ -> i != at }) }
+                        .testTag("crewDay.editor.removeLine.$at"),
+                contentAlignment = Alignment.Center,
+            ) {
+                PantopusIconImage(PantopusIcon.Trash2, "Remove line ${at + 1}", size = 20.dp, tint = PantopusColors.appTextSecondary)
+            }
         }
     }
     if (lines.size < most) Add("Add a line") { onLines(lines + "") }

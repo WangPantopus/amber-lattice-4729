@@ -183,15 +183,26 @@ private fun VisitHead(visit: CrewDayVisitDto) {
             CrewDayIconLine(PantopusIcon.CalendarDays, visit.visit.text)
         }
     }
-    CrewDayStateCard(visit.state.tone, visit.state.title, visit.state.body, deadline = visit.state.deadlineLine) {
-        // A home that reserved can still help the day go ahead; the count only where the crew shows it.
-        day.card?.let { card ->
-            card.progress?.let {
-                Text(card.title, style = smallBold, color = PantopusColors.appText, modifier = Modifier.padding(bottom = Spacing.s2))
-                CrewDayProgress(it)
-            }
-        }
-    }
+    // A home that reserved can still help the day go ahead; the count only where the crew shows it.
+    val count = day.card?.progress
+    CrewDayStateCard(
+        visit.state.tone,
+        visit.state.title,
+        visit.state.body,
+        deadline = visit.state.deadlineLine,
+        content =
+            count?.let {
+                {
+                    Text(
+                        day.card?.title.orEmpty(),
+                        style = smallBold,
+                        color = PantopusColors.appText,
+                        modifier = Modifier.padding(bottom = Spacing.s2),
+                    )
+                    CrewDayProgress(it)
+                }
+            },
+    )
 }
 
 /** While a reserved home waits for enough others, sharing the invitation is the useful thing to do. */

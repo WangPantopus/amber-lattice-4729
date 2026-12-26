@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -13,10 +15,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,6 +64,10 @@ fun CrewDayPreviewScreen(
     }
     LaunchedEffect(Unit) { viewModel.done.collect { if (it.key == CrewDayBoardViewModel.OPEN) onOpened() } }
     CrewDayPage("What homes will see", onBack, state, viewModel::load, "crewDay.previewPage", toast, crew = true) { day ->
+        // The tab bar under this page already clears the phone's own bar; only what is left of it counts.
+        val density = LocalDensity.current
+        val window = LocalView.current.rootView
+        var below by remember { mutableStateOf(0.dp) }
         Column(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.weight(1f)) {
                 CrewDayColumn(padded = false) {
@@ -74,7 +87,15 @@ fun CrewDayPreviewScreen(
             }
             HorizontalDivider(color = PantopusColors.appBorder)
             Column(
-                modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).navigationBarsPadding().padding(Spacing.s4),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { at ->
+                            below = with(density) { (window.height - at.boundsInWindow().bottom).coerceAtLeast(0f).toDp() }
+                        }.background(PantopusColors.appSurface)
+                        .consumeWindowInsets(PaddingValues(bottom = below))
+                        .navigationBarsPadding()
+                        .padding(Spacing.s4),
                 verticalArrangement = Arrangement.spacedBy(Spacing.s2),
             ) {
                 CrewDayProblem(problem)

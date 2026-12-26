@@ -120,12 +120,11 @@ fun CrewDaysTab(
         val open: (CrewDayRowDto) -> Unit = { actions.onOpenDay(businessId, it.id) }
         val empty = (list.needsYou + list.active + list.drafts + list.past).isEmpty()
         CrewDayColumn {
-            CrewDayQuiet(
-                "Serve several homes on one trip. Pantopus keeps ${percent(
-                    list.feePct,
-                )} of each price before tax, card processing included.",
-            )
+            val keeps = percent(list.feePct)
+            CrewDayQuiet("Serve several homes on one trip. Pantopus keeps $keeps of each price before tax, card processing included.")
             Readiness(list, businessId, actions)
+            val canCreate = list.canEdit && list.readiness.ready
+            if (canCreate && !empty) CreateButton(businessId, actions)
             Section("Streets asking for you", list.requests) { request ->
                 AskingStreet(
                     request,
@@ -137,10 +136,11 @@ fun CrewDaysTab(
                 )
             }
             Section("Needs you", list.needsYou) { DayRow(it, open) }
-            if (list.canEdit && list.readiness.ready) Create(empty, businessId, actions)
+            if (canCreate && empty) FirstDay(businessId, actions)
             Section("Open", list.active) { DayRow(it, open) }
             Section("Drafts", list.drafts) { DayRow(it, open) }
             Section("Past", list.past) { DayRow(it, open) }
+            if (canCreate && !empty) FillButton("Fill my remaining schedule", businessId, actions)
             if (empty && !list.canEdit) CrewDayQuiet("No Crew Days yet.")
         }
     }
@@ -192,49 +192,51 @@ private fun AskingStreet(
                 String::isNotBlank,
             )?.let { Text("“$it”", style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         }
-        onSetUp?.let { CrewDayButton("Set up a day", it) }
-        CrewDayButton("Can't make it", onDecline, style = CrewDayButtonStyle.Secondary)
+        onSetUp?.let { CrewDayButton("Set up a day", it, style = CrewDayButtonStyle.Secondary) }
+        CrewDayButton("Can't make it", onDecline, style = CrewDayButtonStyle.Quiet)
     }
 }
 
 private fun monthName(key: String): String =
     if (key == "any") "Any time" else runCatching { YearMonth.parse(key).month.getDisplayName(TextStyle.FULL, Locale.US) }.getOrDefault(key)
 
-/** Making a day, or offering what is left of one: two cards while there is nothing yet, two buttons after. */
 @Composable
-private fun Create(
-    empty: Boolean,
+private fun CreateButton(
+    businessId: String,
+    actions: CrewDaysTabActions,
+) = CrewDayButton(
+    "Create a Crew Day",
+    { actions.onCreate(businessId, null, false) },
+    Modifier.testTag("crewDays.create"),
+    icon = PantopusIcon.Plus,
+)
+
+@Composable
+private fun FillButton(
+    label: String,
+    businessId: String,
+    actions: CrewDaysTabActions,
+) = CrewDayButton(
+    label,
+    { actions.onCreate(businessId, null, true) },
+    Modifier.testTag("crewDays.fill"),
+    CrewDayButtonStyle.Secondary,
+    PantopusIcon.Clock,
+)
+
+/** While there is nothing yet: what a day is, and offering only what is left of one. */
+@Composable
+private fun FirstDay(
     businessId: String,
     actions: CrewDaysTabActions,
 ) {
-    val create: @Composable () -> Unit = {
-        CrewDayButton("Create a Crew Day", {
-            actions.onCreate(businessId, null, false)
-        }, Modifier.testTag("crewDays.create"), icon = PantopusIcon.Plus)
-    }
-    val fill: @Composable (String) -> Unit = { label ->
-        CrewDayButton(
-            label,
-            { actions.onCreate(businessId, null, true) },
-            Modifier.testTag("crewDays.fill"),
-            CrewDayButtonStyle.Secondary,
-            PantopusIcon.Clock,
-        )
-    }
-    if (!empty) {
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            create()
-            fill("Fill my remaining schedule")
-        }
-        return
-    }
     CrewDayCard(title = "Create a Crew Day") {
         CrewDayQuiet("Pick a street and a date, set your prices, then share one link or a card with a QR code.")
-        create()
+        CreateButton(businessId, actions)
     }
     CrewDayCard(title = "Fill my remaining schedule") {
         CrewDayQuiet("Already have a job nearby? Offer only the time that's left. Your customer stays private.")
-        fill("Fill a day")
+        FillButton("Fill a day", businessId, actions)
     }
 }
 

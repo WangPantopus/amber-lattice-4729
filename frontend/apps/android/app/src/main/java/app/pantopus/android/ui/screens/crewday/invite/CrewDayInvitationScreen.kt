@@ -152,7 +152,7 @@ fun CrewDayOfferView(
         day.crew?.let { crew -> CrewDayCrewLine(crew, onOpen = onOpenBusiness?.let { open -> { open(crew.businessUserId) } }) }
         day.priceFrom?.let { price -> price.priceCents?.let { Price(day, price, it) } }
         day.card?.let { card ->
-            CrewDayStateCard(card.tone, card.title, card.body) { card.progress?.let { CrewDayProgress(it) } }
+            CrewDayStateCard(card.tone, card.title, card.body, content = card.progress?.let { { CrewDayProgress(it) } })
         }
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2), content = buttons)
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -282,8 +282,9 @@ private fun PriceStep(
         CrewDayButton(
             when {
                 !isOpen -> "Join the waitlist"
-                details.missing != null || details.answer?.priceCents != null -> "Continue with this price"
-                else -> "Request my quote"
+                // Known only once the crew has to look: until then it is the listed price.
+                details.missing == null && details.answer?.let { it.priceCents == null } == true -> "Request my quote"
+                else -> "Continue with this price"
             },
             viewModel::sendDetails,
             Modifier.testTag("crewDay.details.send"),

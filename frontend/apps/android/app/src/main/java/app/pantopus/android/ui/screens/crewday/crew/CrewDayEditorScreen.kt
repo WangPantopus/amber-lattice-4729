@@ -41,7 +41,7 @@ fun CrewDayEditorScreen(
             CrewDayEditorViewModel.Purpose.Repeat -> "Repeat this route"
             CrewDayEditorViewModel.Purpose.New -> "Create a Crew Day"
         }
-    CrewDayPage(title, onBack, state, viewModel::load, "crewDay.editor", toast, crew = true) { ui ->
+    CrewDayPage("Crew Day", onBack, state, viewModel::load, "crewDay.editor", toast, crew = true) { ui ->
         CrewDayColumn {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
                 CrewDayHeading(title, style = PantopusTextStyle.h2)

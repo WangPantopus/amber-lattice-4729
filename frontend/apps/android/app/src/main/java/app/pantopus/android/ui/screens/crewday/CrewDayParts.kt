@@ -316,6 +316,8 @@ data class CrewDayRowText(
     val strong: Boolean = false,
 )
 
+private const val SHORT_VALUE = 12
+
 /** Words on the left, their amount or answer on the right; both wrap, so nothing is cut at a large text size. */
 @Composable
 fun CrewDayRows(
@@ -341,7 +343,8 @@ fun CrewDayRows(
                     style = if (row.strong) semibold else PantopusTextStyle.small.copy(fontWeight = FontWeight.Medium),
                     color = ink,
                     textAlign = TextAlign.End,
-                    modifier = Modifier.weight(1.2f),
+                    // An amount takes only its own width, and leaves the rest to the words.
+                    modifier = if (row.value.length <= SHORT_VALUE) Modifier else Modifier.weight(1.2f),
                 )
             }
         }
@@ -486,6 +489,7 @@ fun CrewDayChoice(
     titleStyle: TextStyle = PantopusTextStyle.body,
 ) {
     val accent = actionAccent()
+    val tint = if (accent == PantopusColors.business) PantopusColors.businessBg else PantopusColors.infoBg
     val shape = RoundedCornerShape(Radii.lg)
     Row(
         modifier =
@@ -494,7 +498,7 @@ fun CrewDayChoice(
                 .heightIn(min = 48.dp)
                 .alpha(if (enabled) 1f else DISABLED)
                 .clip(shape)
-                .background(if (checked) PantopusColors.infoBg else PantopusColors.appSurface)
+                .background(if (checked) tint else PantopusColors.appSurface)
                 .border(1.dp, if (checked) accent else PantopusColors.appBorderStrong, shape)
                 .then(
                     if (multiple) {

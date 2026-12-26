@@ -27,6 +27,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.crewCents
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.crewDollarsTyped
+import app.pantopus.android.ui.screens.crewday.sentences
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
@@ -96,7 +97,7 @@ private fun QuoteSheet(
     onSend: (Int, String) -> Unit,
 ) {
     var typed by rememberSaveable { mutableStateOf(crewDollarsTyped(home.priceCents)) }
-    var scope by rememberSaveable { mutableStateOf(home.scope?.takeIf(String::isNotBlank) ?: home.included.joinToString(". ")) }
+    var scope by rememberSaveable { mutableStateOf(home.scope?.takeIf(String::isNotBlank) ?: home.included.sentences()) }
     val cents = crewCents(typed)
     CrewDaySheet("Quote ${home.label}", onClose, "crewDay.quote") {
         CrewDayMoneyField("Total, tax included", typed, { typed = it }, testTag = "crewDay.quote.total")

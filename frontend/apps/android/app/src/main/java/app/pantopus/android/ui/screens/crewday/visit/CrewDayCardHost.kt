@@ -38,13 +38,15 @@ internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
         when (val now = ask) {
             is CrewDayCardAsk.Form -> {
                 viewModel.cardAskShown()
+                // The person agrees to save a card "for this visit only": a card from another visit, or the one just
+                // declined, is never offered here, so the form always starts empty.
                 form.presentWithSetupIntent(
                     setupIntentClientSecret = now.setup.clientSecret,
                     configuration =
                         StripePaymentSheets.paymentConfiguration(
                             context = context,
-                            customerId = now.setup.customerId,
-                            ephemeralKey = now.setup.ephemeralKey,
+                            customerId = null,
+                            ephemeralKey = null,
                             publishableKey = now.setup.publishableKey,
                             buttonLabel = now.button,
                         ),
