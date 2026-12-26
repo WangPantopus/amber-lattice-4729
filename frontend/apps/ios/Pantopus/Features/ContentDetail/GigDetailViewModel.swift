@@ -70,6 +70,8 @@ public final class GigDetailViewModel {
     /// `GET /api/gigs/:id/my-bid`. `nil` for the poster, for signed-out
     /// viewers, and for anyone who has not bid.
     public private(set) var viewerBid: BidDTO?
+    /// A helper's own discussion of the terms, and whether one can begin (`GigDetailViewModel+Scope`).
+    var talkList: GigTalkList?
 
     /// True while an update / withdraw / counter-response is in flight —
     /// debounces the "Your bid" panel buttons.
@@ -271,6 +273,7 @@ public final class GigDetailViewModel {
         if let waitingButton {
             return .loaded(content.replacing(dock: ContentDetailDock(secondary: content.dock.secondary, primary: waitingButton)))
         }
+        if let dock = talkDock(content.dock) { return .loaded(content.replacing(dock: dock)) }
         guard hasTipOriginal, content.dock.primary == Self.tipDock.primary else { return state }
         return .loaded(content.replacing(dock: ContentDetailDock(
             secondary: content.dock.secondary,
@@ -342,7 +345,7 @@ public final class GigDetailViewModel {
     }
 
     let gigId: String
-    private let api: APIClient
+    let api: APIClient
     private let uploader: MultipartUploader
     private let checkout: CheckoutCoordinator
     let stopRecovery: GigStopRecoveryEntry
@@ -474,6 +477,7 @@ public final class GigDetailViewModel {
             // re-projects so the dock flips "Place bid" → "Update bid" and
             // the "Your bid" panel appears, and back once the poster passed.
             await loadViewerBid(whileCurrent: whileCurrent)
+            await loadTalks(whileCurrent: whileCurrent)
             guard whileCurrent() else { return }
             if !viewerIsOwner {
                 state = .loaded(projection(gig: detail.gig, bids: bids))

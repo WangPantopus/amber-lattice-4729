@@ -16,6 +16,7 @@ struct DealPageView: View {
         case gig(String)
         case bids(String)
         case profile(String)
+        case talk(gigId: String, id: String)
     }
 
     @State private var model: DealPageModel
@@ -23,6 +24,9 @@ struct DealPageView: View {
     @State private var changing: FindWorkModel?
     @State private var instructing: LetPantopusModel?
     @State private var reviewing: DealReviewModel?
+    /// An offer or a question Pantopus would have sent, for the poster to send.
+    @State private var beginning: GigTalkBeginning?
+    @State private var begun: GigTalkBegun?
     /// What the list beside it knows of this deal: when that changes, the page is read again.
     private let known: String
     private let onBack: @MainActor () -> Void
@@ -69,6 +73,17 @@ struct DealPageView: View {
             onDone: { changed() },
             onChange: { edit() }
         ))
+        .modifier(BeginsGigTalk(
+            beginning: $beginning,
+            onBegan: { talkId, words in
+                begun = GigTalkBegun(talkId: talkId, words: words)
+                if let gigId = model.page?.gigId { over = .talk(gigId: gigId, id: talkId) }
+            },
+            onStale: { words in
+                model.toast = ToastMessage(text: words, kind: .error)
+                Task { await model.read() }
+            }
+        ))
         .alert(
             model.asking?.confirm?.title ?? "",
             isPresented: Binding(get: { model.asking != nil }, set: { if !$0 { model.asking = nil } }),
@@ -79,6 +94,8 @@ struct DealPageView: View {
         } message: { control in
             if let body = control.confirm?.body, !body.isEmpty { Text(body) }
         }
+        // It is said once: opened again from its row, nothing was just sent.
+        .onChange(of: over) { _, now in if now == nil { begun = nil } }
         .navigationDestination(item: $over) { page in
             opened(page)
                 .readableColumn()
@@ -105,6 +122,15 @@ struct DealPageView: View {
             CompareBidsScreen(gigId: id, onBack: { over = nil }, onOpenProfile: { open("pantopus://user/\($0)") })
         case let .profile(id):
             PublicProfileView(userId: id) { over = nil }
+        case let .talk(gigId, id):
+            GigTalkScreen(
+                gigId: gigId,
+                talkId: id,
+                toast: begun?.words(for: id),
+                onBack: { over = nil },
+                onOpenProfile: { open("pantopus://user/\($0)") },
+                onOpenTask: { over = .gig(gigId) }
+            )
         }
     }
 
@@ -155,6 +181,14 @@ struct DealPageView: View {
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 if let status = page.statusLine { DealOverline(text: status, isHeader: false).accessibilityIdentifier("deal.status") }
                 if isBeside { DealHeading(text: page.title) }
+                if page.state == "on", page.level == .negotiate, let line = page.line {
+                    Text(line)
+                        .scaledFont(16, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("deal.doing")
+                }
                 if let sentence = page.sentence {
                     Text(sentence.dotsStay)
                         .scaledFont(16)
@@ -167,9 +201,22 @@ struct DealPageView: View {
             if page.state != "on" || !page.isKnown, let line = page.line {
                 DealCard(title: line, tone: page.state == "paused" ? .warning : .plain, identifier: "deal.line")
             }
+            if !page.talks.isEmpty { talks(page) }
+            if !page.wouldOffer.isEmpty, let gigId = page.gigId {
+                DealWouldOffer(items: page.wouldOffer, gigId: gigId) { beginning = $0 }
+            }
             if page.isHelpers, page.state == "on" { DealJobs(page: page) { over = .gig($0) } }
         }
         .padding(.bottom, Spacing.s3)
+    }
+
+    /// The discussions this one instruction speaks in.
+    @ViewBuilder
+    private func talks(_ page: DealPageResponse) -> some View {
+        DealOverline(text: "For discussion")
+        ForEach(page.talks) { item in
+            GigTalkItemRow(item: item, namesTask: page.isHelpers) { over = .talk(gigId: item.gigId, id: item.id) }
+        }
     }
 
     /// The person's own terms, what it promises, and what it did.
@@ -178,7 +225,9 @@ struct DealPageView: View {
             DealOverline(text: page.isHelpers ? "Your search" : page.isKnown ? "Only you see this" : "What you set")
             DealRowGroup(rows: rows(page), identifier: "deal.terms")
             if let words = clock(page) { DealNote(text: words).accessibilityIdentifier("deal.clock") }
-            if page.isHelpers, page.state == "on" { DealNote(text: "I never widen the distance or lower your minimum by myself.") }
+            if page.isHelpers, page.state == "on", page.level == .assist {
+                DealNote(text: "I never widen the distance or lower your minimum by myself.")
+            }
             if !page.isHelpers, let promise = page.promise { DealNote(text: promise) }
             if page.isKnown, page.state == "on" { DealNote(text: DealWords.promise).accessibilityIdentifier("deal.promise") }
             if !page.isKnown { DealNote(text: DealWords.newer).accessibilityIdentifier("deal.newer") }
@@ -207,6 +256,7 @@ struct DealPageView: View {
     private func mainKinds(_ page: DealPageResponse) -> [AITakenCareRowDTO.Control.Kind] {
         if !page.isKnown { return [.dealPause] }
         if page.none != nil { return [.dealEdit, .dealEnd] }
+        if model.control(.dealPause) != nil, page.level == .negotiate { return [.dealPause, .dealEdit] }
         if model.control(.dealPause) != nil { return page.isHelpers ? [.dealPause, .dealEdit] : [.dealOpen, .dealPause] }
         if model.control(.dealResume) != nil { return [.dealResume, .dealEdit] }
         return []
@@ -229,8 +279,8 @@ struct DealPageView: View {
         let main = mainKinds(page)
         let rest = page.controls.filter { control in
             guard let kind = control.known, !main.contains(kind) else { return false }
-            // The page it would open is this one.
-            return !(kind == .dealOpen && page.isHelpers)
+            // The page it would open is this one, and so are its discussions.
+            return kind != .dealTalk && !(kind == .dealOpen && page.isHelpers)
         }
         if !rest.isEmpty {
             VStack(spacing: 10) {
