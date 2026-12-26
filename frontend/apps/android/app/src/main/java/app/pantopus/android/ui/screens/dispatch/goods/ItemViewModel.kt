@@ -305,7 +305,12 @@ class ItemViewModel
             }
         }
 
-        fun withdraw() = itemCall("Your offer is withdrawn.", "Couldn't take it back. Try again.") { goods.withdraw(itemId) }
+        fun withdraw() =
+            itemCall(
+                "Your offer is withdrawn.",
+                "Couldn't take it back. Try again.",
+                isDone = { it.myOffer?.state == "withdrawn" },
+            ) { goods.withdraw(itemId) }
 
         /** The approved buyer: each hold in turn with the card sheet, until every hold is up and the pickup is booked. */
         fun pay() {
@@ -377,7 +382,9 @@ class ItemViewModel
                     }
                     is NetworkResult.Failure -> {
                         _ui.update { it.copy(approving = null) }
-                        refused(result.error, "Couldn't approve this offer. Try again.")
+                        refused(result.error, "Couldn't approve this offer. Try again.", "Approved.") { shown ->
+                            shown.offers.orEmpty().any { it.id == offerId && it.state in SAID_YES }
+                        }
                     }
                 }
             }
@@ -493,6 +500,8 @@ class ItemViewModel
         private fun itemCall(
             success: String,
             failure: String,
+            /** Whether the thing, read again, shows that it happened: only then an unanswered step counts as done. */
+            isDone: (ItemDispatchDto) -> Boolean = { false },
             call: suspend () -> NetworkResult<ItemDispatchDto?>,
         ) = act {
             when (val result = call()) {
@@ -501,18 +510,21 @@ class ItemViewModel
                     notice(success)
                     read()
                 }
-                is NetworkResult.Failure -> refused(result.error, failure)
+                is NetworkResult.Failure -> refused(result.error, failure, success, isDone)
             }
         }
 
         private suspend fun refused(
             error: NetworkError,
             failure: String,
+            success: String? = null,
+            isDone: (ItemDispatchDto) -> Boolean = { false },
         ) {
             if (saysRefusalsInPlace && error.isUnheard) {
                 // It may have happened, and only the answer was lost: the page shows how it stands now.
                 read()
-                return notice(DealWords.UNHEARD)
+                val done = _ui.value.item?.let(isDone) == true
+                return notice(success?.takeIf { done } ?: DealWords.UNHEARD)
             }
             goods.refusedItem(error)?.let { shown -> _ui.update { it.copy(item = shown) } }
             notice(error.dispatchMessage(failure))
@@ -551,6 +563,7 @@ class ItemViewModel
             private const val TERMS_CHANGED = "TERMS_CHANGED"
             private const val TOO_SOON = "OFFER_TOO_SOON"
             private const val NOT_AN_HOUR = "WINDOW_NOT_OFFERED"
+            private val SAID_YES = setOf("approved_waiting_payment", "accepted")
             private const val MAX_QUESTION = 300
             private const val MAX_NOTE = 500
             private const val MAX_MONEY = 8
