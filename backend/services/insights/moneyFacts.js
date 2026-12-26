@@ -95,7 +95,7 @@ async function settledInPerson(side, userId, span) {
   const offers = (await Promise.all([read(side, false), read(other, true)])).flat();
   if (!offers.length) return 0;
   const paid = await readByIds(offers.map((o) => o.id), (some) => supabaseAdmin.from('Payment').select('offer_id:metadata->>offer_id')
-    .in('metadata->>offer_id', some).in('payment_status', TAKEN));
+    .in('metadata->>offer_id', some).in('payment_status', TAKEN).or(`payer_id.eq.${userId},payee_id.eq.${userId}`));
   const byCard = new Set(paid.map((p) => p.offer_id));
   return sum(offers.filter((o) => !byCard.has(o.id)), (o) => cents(o.amount));
 }

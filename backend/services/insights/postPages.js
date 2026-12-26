@@ -79,10 +79,12 @@ async function postPage(userId, postId, { now = new Date() } = {}) {
   ] });
 }
 
-/** People who answered a Moment in a message to its author, each counted once. */
+/** Replies sent to its author in a message, by those who saw it: asked by their ids, never by reading every message since. */
 async function messagedAbout(momentId, writerId, since) {
-  const rows = await require('../businessMoney/shared').readAllRows((a, b) => supabaseAdmin.from('ChatMessage').select('id, user_id', { count: 'exact' })
-    .gte('created_at', since).eq('deleted', false).eq('metadata->moment->>id', momentId).neq('user_id', writerId).order('id').range(a, b));
+  const { readAllRows, readByIds } = require('../businessMoney/shared');
+  const saw = await readAllRows((a, b) => supabaseAdmin.from('PostView').select('user_id', { count: 'exact' }).eq('post_id', momentId).neq('user_id', writerId).order('user_id').range(a, b));
+  const rows = await readByIds(saw.map((v) => v.user_id), (some) => supabaseAdmin.from('ChatMessage').select('id')
+    .in('user_id', some).gte('created_at', since).eq('deleted', false).eq('metadata->moment->>id', momentId));
   return rows.length;
 }
 
