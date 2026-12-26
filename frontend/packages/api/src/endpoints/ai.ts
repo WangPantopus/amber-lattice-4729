@@ -3,6 +3,7 @@
 // Chat agent, draft generation, mail summarization, place brief
 // ============================================================
 
+import type { LearningBlock } from './dealLearning';
 import { get, post, patch, del, getApiBaseUrl, fetchAuthHeaders, refreshAuthSession } from '../client';
 import type {
   AIDraftGigRequest,
@@ -341,8 +342,9 @@ export interface MemoryItem {
   id: string;
   fact: string;
   topic: string;
-  /** Only a "fact" can be edited; a "plan_alert" is forgotten and asked for again. */
+  /** Only a "fact" can be edited; a "plan_alert" is forgotten and asked for again; a "preference" has a page of its own. */
   kind: string;
+  preference?: { id: string; title: string; state: string; state_line: string } | null;
   sensitive: boolean;
   home: { id: string; label: string } | null;
   /** False once the person has left the home it is about. */
@@ -363,8 +365,9 @@ export interface MemoryList {
 /** These pages show their own errors. */
 const QUIET = { suppressDevErrorOverlay: true };
 
-export async function getMemory(): Promise<MemoryList> {
-  return get<MemoryList>('/api/ai/memory', undefined, QUIET);
+/** `preferences`: this page can open one. Without it they come as plain facts. */
+export async function getMemory(preferences = false): Promise<MemoryList> {
+  return get<MemoryList>('/api/ai/memory', preferences ? { opens: 'preference' } : undefined, QUIET);
 }
 
 export async function editMemory(id: string, fact: string): Promise<{ item: MemoryItem }> {
@@ -611,6 +614,8 @@ export interface TakenCareRow {
   link?: string | null;
   /** On a buyer's search that others at home can see: "Shared with your home". */
   home_line?: string;
+  /** Something that repeats: "Every week, until Mar 18". */
+  often?: string | null;
 }
 
 export interface TakenCareReceipt {
@@ -638,6 +643,8 @@ export interface TakenCareOf {
   away_row?: { title: string; line: string | null; link: string } | null;
   /** The deal agent is on for this person: "Pause all" says first what it stops. */
   deals?: boolean;
+  /** With `deal_learning`: one question, one suggestion and the week behind, each of them or null. */
+  learning?: LearningBlock | null;
 }
 
 export async function getTakenCareOf(): Promise<TakenCareOf> {

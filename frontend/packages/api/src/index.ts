@@ -160,6 +160,7 @@ export * as deals from './endpoints/deals';                        // The deal a
 export * as homeSearches from './endpoints/homeSearches';          // A search for an item shared with the people one lives with (off unless the server says)
 export * as privateItems from './endpoints/privateItems';          // Private matches beside public listings: one inbox, who can see it (off unless the server says)
 export * as dealItems from './endpoints/dealItems';                // The deal agent for buying and selling: facts, offers with a day and an hour, one question for everyone (off unless the server says)
+export * as dealLearning from './endpoints/dealLearning';        // The deal agent, phase 6: what Pantopus may learn from, a suggestion, one preference (off unless the server says)
 export * as magicTask from './endpoints/magicTask';                // Magic Task — AI-powered task posting
 export * as ai from './endpoints/ai';                              // AI Agent — chat, drafts, place brief
 export * as mailCompose from './endpoints/mailCompose';            // Mail Compose — four-moment flow

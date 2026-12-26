@@ -10,7 +10,9 @@ const { isUuid, clip } = require('../ai/assistantKit');
 const logger = require('../../utils/logger');
 const store = require('./store');
 const terms = require('./terms');
+const levels = require('./levels');
 const words = require('./words');
+const progress = require('./progress');
 const places = require('./places');
 const scope = require('./scope');
 const { dealsOn, itemDealsOn, scopeOn, learningOn } = require('./switches');
@@ -26,7 +28,7 @@ const control = (kind, label, more = {}) => ({ kind, label, style: 'plain', id: 
 const GIG_FIELDS = 'id, user_id, title, status, category, accepted_by, requirements, scope_version, price, pay_type, engagement_mode, schedule_type, scheduled_start, time_window_start, time_window_end, deadline, estimated_duration, approx_location';
 
 /** What the rows rest on, read once for all of them: the tasks, their waiting bids, and the helper's bookings. */
-async function readFor(rows, known = null) {
+async function readFor(rows, known = null, { telling = false } = {}) {
   const gigIds = [...new Set(rows.map((row) => row.config.gig_id).filter(isUuid))];
   const helperId = rows.find((row) => row.config.role === 'helper' && row.enabled)?.user_id;
   const plans = rows.filter((row) => row.config.plan && row.enabled && Date.parse(row.ends_at) > Date.now());
@@ -46,8 +48,14 @@ async function readFor(rows, known = null) {
     || await hasPermission(gig.user_id, owners.get(gig.id), 'gigs.manage').catch(() => false) ? gig : null)))).filter(Boolean);
   const names = await require('../../utils/identityProfiles').localDisplayNames([...new Set(seen.map((gig) => gig.accepted_by).filter(Boolean))]).catch(() => new Map());
   const live = (gigId) => (bids.data || []).filter((bid) => bid.gig_id === gigId && ['pending', 'countered'].includes(bid.status) && !(Date.parse(bid.expires_at) <= Date.now()));
+  const gigOf = new Map(seen.map((gig) => [gig.id, gig]));
+  // What stands on a row about what was done so far: read only where a row is drawn.
+  const far = telling ? await progress.posters(rows.filter((row) => row.config.role === 'poster'), gigOf) : new Map();
+  const picking = new Set(rows.filter((row) => row.config.role === 'poster' && row.config.auto && row.enabled).map((row) => row.config.gig_id));
+  const reserved = await require('./reserve').linesFor(seen.filter((gig) => picking.has(gig.id)));
   return {
-    gigOf: new Map(seen.map((gig) => [gig.id, gig])),
+    // Whom Pantopus reserved for a poster who let it, in a sentence.
+    reserved, gigOf, far,
     waiting: (gigId) => live(gigId).length,
     // When the first of them lapses, in ms, or null.
     firstLapse: (gigId) => live(gigId).map((bid) => Date.parse(bid.expires_at)).filter(Number.isFinite).sort((a, b) => a - b)[0] || null,
@@ -98,6 +106,8 @@ function view(row, read, { now: at, paused }) {
   if (over) line = offLine(row, over, { gig, name: read.hiredName(gig), now });
   else if (withAll) line = 'Paused with everything else';
   else if (!row.enabled) line = row.paused_reason !== 'review' ? 'You paused it.' : store.REVIEW_LINE[config.review_why] ? store.REVIEW_LINE[config.review_why] : gig && compare.changedSince(config, gig) ? 'The task changed. Review it to start again.' : 'Paused. Review it to start again.';
+  else if (!helper && read.reserved.get(config.gig_id)) line = read.reserved.get(config.gig_id);
+  else if (!helper && config.auto && until <= now) line = 'Choosing who to reserve. You pay to book.';
   else if (talking.settled) line = `Terms settled with ${talking.name}. ${talking.sent ? (helper ? 'They pick and pay next' : 'Their bid is in: you pick and pay') : helper ? 'Send your bid' : 'They send the bid next'}. Nothing is booked.`;
   else if (talking.open) line = `Discussing terms with ${words.numberWord(talking.open).toLowerCase()} ${helper ? words.plural(talking.open, 'poster') : words.plural(talking.open, 'helper')}. Ends ${words.shortWhen(until, now)}.${helper ? '' : ' You pick and pay.'}`;
   else if (yeses.length) line = `I said yes to ${words.numberWord(yeses.length).toLowerCase()} ${words.plural(yeses.length, 'job')}. ${yeses.length === 1 ? 'The poster picks' : 'The posters pick'}.${booked ? ` ${booked} booked.` : ''}`;
@@ -108,7 +118,7 @@ function view(row, read, { now: at, paused }) {
     line = config.found ? `${words.numberWord(config.found)} ${words.plural(config.found, 'job fits', 'jobs fit')} within ${miles}.${booked ? ` ${booked} booked.` : ''}`
       : `Looking for ${terms.jobWords(config)} within ${miles}. ${booked ? `${booked} booked.` : 'No bookings yet.'}`;
   } else if (!count) line = `No ${word}s yet. Ends ${words.shortWhen(until, now)}.`;
-  else line = `${count === 1 ? `One ${word} so far` : `Comparing ${words.numberWord(count).toLowerCase()} ${word}s`}. Ends ${words.shortWhen(until, now)}. You pick and pay.`;
+  else line = `${count === 1 ? `One ${word} so far` : `Comparing ${words.numberWord(count).toLowerCase()} ${word}s`}. Ends ${words.shortWhen(until, now)}. ${config.auto ? 'Then I reserve the best one, and you pay to book.' : 'You pick and pay.'}`;
   const said = helper ? terms.helperWords(config, now) : gig ? terms.posterWords(gig, config, now) : null;
   const noun = config.plan ? 'plan' : helper ? 'search' : config.level === 'negotiate' ? 'negotiation' : 'comparison';
   const controls = over ? [
@@ -118,14 +128,14 @@ function view(row, read, { now: at, paused }) {
     ...(talking.settled ? [control('deal_talk', 'See the settled terms', { link: `pantopus://gigs/${talking.settled.subject_id}/talks/${talking.settled.id}`, on_row: true })] : talking.open ? [control('deal_talk', 'See the discussions', { link: link(row) })] : []),
     ...(row.enabled ? [control('deal_pause', `Pause this ${noun}`, { style: 'filled', id: row.id })] : withAll ? [] : [control('deal_resume', 'Review and start again', { style: 'filled', id: row.id, on_row: true })]),
     control('deal_edit', config.plan ? 'Change preferences' : helper ? 'Change search' : 'Change instructions', { id: row.id }),
-    control('deal_end', helper ? 'Stop looking' : 'Stop comparing', { style: 'destructive', id: row.id, confirm: { title: helper ? 'Stop looking?' : 'Stop comparing?', body: helper ? 'Pantopus stops this search. Bids you sent stay.' : `The ${word}s stay on your task. You can still compare them yourself.`, yes: 'Stop', no: 'Keep it' } }),
+    control('deal_end', helper ? 'Stop looking' : 'Stop comparing', { style: 'destructive', id: row.id, confirm: { title: helper ? 'Stop looking?' : 'Stop comparing?', body: helper ? `Pantopus stops this search. Bids you sent stay.${yeses.length ? ` So ${yeses.length === 1 ? 'does my yes to one job' : `do my yeses to ${words.numberWord(yeses.length).toLowerCase()} jobs`}: a poster can still book you until you withdraw ${yeses.length === 1 ? 'it' : 'them'}.` : ''}` : `The ${word}s stay on your task. You can still compare them yourself.`, yes: 'Stop', no: 'Keep it' } }),
   ];
   return {
     id: `deal:${row.id}`, kind: helper ? 'deal_work' : 'deal_bids', title, line, state,
-    next_at: state === 'on' ? until.toUTC().toISO() : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level || 'assist', deal_id: row.id, revision: row.revision, link: link(row),
+    next_at: state === 'on' && until > now ? until.toUTC().toISO() : null, progress: state !== 'on' ? null : helper ? progress.forHelper(row, { open: talking.open, yeses: yeses.length }) : read.far?.has(row.id) && gig ? progress.forPoster(gig, { ...read.far.get(row.id), open: talking.open, now: now.toMillis() }) : null, why: state === 'off' ? over || (row.paused_reason === 'review' ? 'review' : 'you') : null, level: config.level || 'assist', chosen_level: levels.chosenOf(config), deal_id: row.id, revision: row.revision, link: link(row),
     detail: {
       sentence: said ? said.sentence : 'The task this was about is gone.',
-      next: state === 'on' ? `Ends ${words.shortWhen(until, now)}` : null,
+      next: state === 'on' && until > now ? `Ends ${words.shortWhen(until, now)}` : null,
       note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : helper && config.auto ? 'I say yes only inside what you allowed. Nobody sees your minimum or your travel numbers.' : config.level === 'negotiate' ? (helper ? 'You send every bid yourself. Nobody sees your minimum or your aim.' : 'You pick and pay. Nobody sees your limit.') : helper ? 'You choose which bids to send. Nobody sees your minimum or your travel numbers.' : 'You pick and pay. Only you see your limit.',
     },
     lately: [], controls,
@@ -133,7 +143,7 @@ function view(row, read, { now: at, paused }) {
 }
 
 async function rowFor(row, { now, paused, schedule = null }) {
-  return view(row, await readFor([row], schedule), { now, paused });
+  return view(row, await readFor([row], schedule, { telling: true }), { now, paused });
 }
 
 /** For Taken care of: { coming, off } rows of this person's deals. Nothing at all while the switches are off. */
@@ -144,7 +154,7 @@ async function rowsOf(user, { now, paused }) {
   const repeating = await learningOn(user) ? await require('./learn/repeatRows').rowsOf(user, { now, paused }) : null;
   const all = (await store.mine(user.id)).filter((row) => !repeating || !row.config.repeat_id);
   const rows = gigs ? all.filter((row) => !board.isItemRole(row)) : [];
-  const read = rows.length ? await readFor(rows) : null;
+  const read = rows.length ? await readFor(rows, null, { telling: true }) : null;
   const shown = new Map([...rows.map((row) => view(row, read, { now, paused: Boolean(paused) })), ...(items ? await board.rowsOf(user, all, { now, paused: Boolean(paused) }) : [])].map((one) => [one.deal_id, one]));
   // What others at home can see of it, and the searches of the home this person joined.
   // Unread, the page is as it is without it.
@@ -167,7 +177,7 @@ function receiptOf(run, time) {
   if (run.kind === 'deal_compared') return { kind: 'deal', title: `Compared ${words.numberWord(run.outcome?.count || 2).toLowerCase()} ${words.plural(run.outcome?.count || 2, run.outcome?.word === 'offer' ? 'offer' : 'bid')}: ${about}`, line: time, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}/bids` : to };
   const talk = isUuid(run.outcome?.talk_id) && isUuid(run.outcome?.listing_id) ? `pantopus://listings/${run.outcome.listing_id}/talks/${run.outcome.talk_id}` : isUuid(run.outcome?.talk_id) && isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}/talks/${run.outcome.talk_id}` : to;
   const name = clip(run.outcome?.name, 40) || 'someone';
-  if (run.kind === 'deal_took_back') return { kind: 'deal', title: `Took back a yes: ${about}`, line: `${{ FULL: 'You had as many jobs as you allowed', TASK_CHANGED: 'They changed the task' }[run.outcome?.reason] || 'That time was taken'} · ${time}`, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}` : to };
+  if (run.kind === 'deal_took_back') return { kind: 'deal', title: `Withdrew an offer: ${about}`, line: `${{ FULL: 'You had as many jobs as you allowed', TASK_CHANGED: 'They changed the task' }[run.outcome?.reason] || 'That time was taken'} · ${time}`, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}` : to };
   if (run.kind === 'deal_said_yes') return { kind: 'deal', title: `${run.outcome?.settled ? 'Sent your settled bid' : 'Said yes for you'}: ${about}`, line: `${[run.outcome?.price, run.outcome?.when].filter(Boolean).join(', ')} · ${time}`, link: isUuid(run.outcome?.gig_id) ? `pantopus://gigs/${run.outcome.gig_id}` : to };
   const said = { deal_offered: `Made ${name} an offer`, deal_questioned: `Asked ${name} a question`, deal_settled: `Settled terms with ${name}`, deal_passed: `Passed on ${name}`, deal_left: `Left ${name} to you` }[run.kind];
   if (said) return { kind: 'deal', title: `${said}: ${about}`, line: run.kind === 'deal_settled' ? `Nothing is ${run.outcome?.listing_id ? 'sold' : 'booked'} · ${time}` : time, link: talk };

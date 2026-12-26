@@ -46,6 +46,7 @@ const jobScope = require('../services/deals/scope');
 const takeHome = require('../services/deals/takeHome');
 const compareBids = require('../services/deals/compare');
 const dealReserve = require('../services/deals/reserve');
+const badges = require('../services/deals/badge');
 const dealStore = require('../services/deals/store');
 const dealInstructions = require('../services/deals/instructions');
 const { DealError, scopeOn, scopeRoute, dealRoute, dealsOn } = require('../services/deals/switches');
@@ -387,6 +388,8 @@ function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
     if (forBusiness(safe.created_by)) safe.created_by = safe.user_id;
     if (forBusiness(safe.cancelled_by)) safe.cancelled_by = safe.user_id;
   }
+  // An emergency or a safety concern is told to nobody but Pantopus.
+  if (safe.cancellation_reason) safe.cancellation_reason = gigStop.shownReason(safe.cancellation_reason);
   // Share credentials belong only to the explicit share command. Exact helper
   // coordinates belong to the existing consent-gated active-status reader.
   for (const key of ['status_share_token', 'status_share_expires_at', 'helper_last_location']) delete safe[key];
@@ -433,10 +436,10 @@ function sendDealError(res, err) {
 }
 
 // Exact access and hand-off details, the worker's live acknowledgement, delivery proof and who
-// cancelled stay with the poster (and their managers) and the assigned worker.
+// cancelled, and why, stay with the poster (and their managers) and the assigned worker.
 const PRIVATE_TASK_FIELDS = ['access_notes', 'pickup_address', 'dropoff_address', 'pickup_notes', 'dropoff_notes',
   'remote_details', 'worker_ack_status', 'worker_ack_note', 'worker_ack_eta_minutes', 'worker_ack_updated_at',
-  'last_worker_reminder_at', 'delivery_proof_qr', 'delivery_proof_photos', 'cancelled_by'];
+  'last_worker_reminder_at', 'delivery_proof_qr', 'delivery_proof_photos', 'cancelled_by', 'cancellation_reason'];
 // Once a worker is assigned, everyone else learns that someone was and which steps happened:
 // not who, not the arrangement's details, and the day rather than the time.
 const ASSIGNED_TASK_FIELDS = ['care_details', 'special_instructions', 'logistics_details', 'event_details'];
@@ -1843,7 +1846,7 @@ router.get('/my-bids', verifyToken, async (req, res) => {
     if (gigIds.length > 0) {
       const { data: gigs, error: gigsErr } = await supabaseAdmin
         .from('Gig')
-        .select('id, title, description, price, category, status, user_id, accepted_by, accepted_at, payment_id, requirements, scope_version')
+        .select('id, title, description, price, category, status, user_id, accepted_by, accepted_at, payment_id, payment_status, owner_confirmed_at, requirements, scope_version')
         .in('id', gigIds);
 
       if (gigsErr) {
@@ -1868,7 +1871,8 @@ router.get('/my-bids', verifyToken, async (req, res) => {
     const merged = safeBids.map((b) => {
       const gig = gigsById[b.gig_id] || null;
       const viewerIsWorker = Boolean(gig?.accepted_by) && String(gig.accepted_by) === String(userId);
-      const { requirements: _asked, scope_version: _version, ...shown } = gig || {};
+      // How the payment stands is only read for the badge of a bid.
+      const { requirements: _asked, scope_version: _version, payment_status: _payment, owner_confirmed_at: _confirmed, ...shown } = gig || {};
       return {
         ...ownBid(gig, b),
         status: b.status === 'assigned' ? 'accepted' : b.status,
@@ -4220,8 +4224,11 @@ function bidScopeFields(gig, body, totalCents) {
   return { ...time, ...jobScope.cleanAnswers(gig, body.scope, totalCents), ...(time.starts_at ? { proposed_time: jobScope.timeText(gig, time) } : {}) };
 }
 
-/** A bid as its helper's or the poster's app reads it, the same from every route: on a task that asks for nothing, as before. */
-function ownBid(gig, { starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include, sent_by_rule: _rule, by_hand_at: _byHand, ...bid }) {
+/** A bid as its helper's or the poster's app (`reader`) reads it, the same from every route: on a task that asks for nothing, as before. */
+function ownBid(gig, whole, reader = 'helper') {
+  return { ...shownBid(gig, whole), ...badges.onBid(gig, whole, reader) };
+}
+function shownBid(gig, { starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include, sent_by_rule: _rule, by_hand_at: _byHand, ...bid }) {
   return { ...bid, ...(_rule && !_byHand ? { by_pantopus: true, by_line: 'Pantopus, for you' } : {}), ...jobScope.bidScope(gig, { ...bid, starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include }) };
 }
 
@@ -4266,16 +4273,14 @@ router.get('/:gigId/compare', verifyToken, scopeRoute(async (req, res) => {
 
 // ─── Reserving one before paying (docs/product/deal-agent/09-commitment-contract.md, section 4) ───
 const reserveRoute = (handler) => dealRoute(dealReserve.reserveOn, () => new DealError(404, 'RESERVE_OFF', 'Not found'), handler);
-const reserveSchema = Joi.object({ request_id: Joi.string().uuid(), amount_cents: Joi.number().integer().min(0).required(), cap_cents: Joi.number().integer().min(1).max(99999999).allow(null).default(null) });
 
-/** POST /api/gigs/:gigId/bids/:bidId/reserve: keeps this one until `reservation.until`. Nothing is paid, and nobody is booked. */
-router.post('/:gigId/bids/:bidId/reserve', verifyToken, validate(reserveSchema), reserveRoute(async (req, res) => {
-  const gig = await comparedGig(req);
-  const { status, reservation } = await dealReserve.reserve(req.user, gig, req.params.bidId, req.body);
-  res.status(status).json({ reservation });
+/** POST /api/gigs/:gigId/bids/:bidId/reserve: refused for a person since the founder's review. Pantopus reserves its own pick (services/deals/autoReserve.js). */
+router.post('/:gigId/bids/:bidId/reserve', verifyToken, reserveRoute(async (req) => {
+  await comparedGig(req);
+  throw dealReserve.refuseByHand();
 }));
 
-/** POST /api/gigs/:gigId/bids/:bidId/reserve/cancel: lets it go, for free. */
+/** POST /api/gigs/:gigId/bids/:bidId/reserve/cancel: releases it, for free. */
 router.post('/:gigId/bids/:bidId/reserve/cancel', verifyToken, reserveRoute(async (req, res) => {
   res.json(await dealReserve.cancel(await comparedGig(req), req.params.bidId));
 }));
@@ -4646,7 +4651,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
         userId: uid,
         type: 'bid_on_standby',
         title: `Someone else was picked for "${gigTitle}"`,
-        body: 'Your offer still stands until it lapses, in case plans change. You can take it back any time.',
+        body: 'Your offer still stands until it lapses, in case plans change. You can withdraw it any time.',
         icon: '⏳',
         link: `/gigs/${gigId}`,
         metadata: { gig_id: gigId },
@@ -4969,7 +4974,7 @@ router.post('/:gigId/bids/:bidId/counter', verifyToken, validate(counterBidSchem
     });
 
     emitGigUpdate(req, gigId, 'bid-update');
-    res.json({ bid: ownBid(gig, updatedBid) });
+    res.json({ bid: ownBid(gig, updatedBid, 'poster') });
   } catch (err) {
     logger.error('Counter-offer error', { error: err.message });
     res.status(500).json({ error: 'Failed to send counter-offer' });
@@ -5219,7 +5224,7 @@ router.post('/:gigId/bids/:bidId/counter/withdraw', verifyToken, async (req, res
     });
 
     emitGigUpdate(req, gigId, 'bid-update');
-    res.json({ bid: ownBid(gig, updatedBid) });
+    res.json({ bid: ownBid(gig, updatedBid, 'poster') });
   } catch (err) {
     logger.error('Withdraw counter error', { error: err.message });
     res.status(500).json({ error: 'Failed to withdraw counter-offer' });
@@ -6748,7 +6753,8 @@ router.get('/:gigId/timeline', optionalAuth, async (req, res) => {
       gig_id: gigId,
       status,
       is_cancelled: isCancelled,
-      cancellation_reason: gig.cancellation_reason || null,
+      // Why is for the two people of the task alone, and a private reason for nobody.
+      cancellation_reason: isParticipant ? gigStop.shownReason(gig.cancellation_reason) : null,
       steps,
     });
   } catch (err) {
@@ -7620,7 +7626,7 @@ router.get('/:id/my-bid', verifyToken, async (req, res) => {
 
     // Normalize 'assigned' → 'accepted' for backwards compat
     const [latest] = data || [];
-    const { data: gig } = latest ? await supabaseAdmin.from('Gig').select(SCOPE_COLUMNS).eq('id', gigId).maybeSingle() : { data: null };
+    const { data: gig } = latest ? await supabaseAdmin.from('Gig').select(`status, payment_status, owner_confirmed_at, ${SCOPE_COLUMNS}`).eq('id', gigId).maybeSingle() : { data: null };
     const bid = latest
       ? { ...ownBid(gig, latest), status: latest.status === 'assigned' ? 'accepted' : latest.status, is_suggested_price: gigPriceRules.isSuggested(latest) }
       : null;

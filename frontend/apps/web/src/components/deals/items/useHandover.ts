@@ -26,7 +26,9 @@ export function useHandover(listingId: string, enabled: boolean, offerId: string
       const offer = one(state.state.data?.offers);
       const now = offer?.reservation?.now;
       if (now?.state === 'checking') return 4000;
-      return now && (now.handed_over?.enabled || offer?.checkout?.confirm?.enabled) ? 6000 : now ? MINUTE : false;
+      // From the handover time on, whatever was said meanwhile: somebody waits at the door for "Confirmed".
+      const atTheDoor = [now?.handed_over?.enabled, now?.handed_over?.done, now?.code?.enabled, now?.problem?.enabled, offer?.checkout?.confirm?.enabled].some(Boolean) && now?.state !== 'paid';
+      return now && atTheDoor ? 6000 : now ? MINUTE : false;
     },
   });
   const offer = one(query.data?.offers);

@@ -16,15 +16,18 @@ const facts = require('./facts');
 const handoff = require('./handoff');
 const offers = require('./offers');
 const evidence = require('./evidence');
+const badges = require('../badge');
+const cards = require('../card');
+const result = require('./result');
 
 const STRATEGIES = ['fast', 'balanced', 'top'];
 const FAR = Number.MAX_SAFE_INTEGER;
 
 /** What an offer comes to for this seller: { total, net, end, inTime, loads }. Pure. */
-function measure(offer, terms, feePct) {
+function measure(offer, terms, rate) {
   const said = offers.termsOf(offer);
   // For the item itself: a delivery's price is for bringing it, and the seller's own prices are for the item.
-  const net = offers.netFor(said, feePct);
+  const net = offers.netFor(said, rate);
   const end = said.window ? Date.parse(said.window.end) : FAR;
   const by = terms?.by ? Date.parse(terms.by) : null;
   return {
@@ -93,8 +96,8 @@ async function openOffers(listing) {
 }
 /** Every open offer measured by this seller's terms, or by none. */
 async function measured(listing, terms) {
-  const [list, feePct] = await Promise.all([openOffers(listing), stripeService.getEffectiveFeeRate(listing.user_id)]);
-  return list.map((offer) => ({ ...measure(offer, terms, feePct), current: offer.status === 'pending' && !facts.isOutdated(listing, offer) }));
+  const [list, rate] = await Promise.all([openOffers(listing), stripeService.itemRate(listing.user_id)]);
+  return list.map((offer) => ({ ...measure(offer, terms, rate), current: offer.status === 'pending' && !facts.isOutdated(listing, offer) }));
 }
 
 /** Whoever has it: the accepted offer, or the one it was sold by, first in the list. With where the payment stands, for the seller alone. */
@@ -104,7 +107,7 @@ async function winning(listing) {
   if (error) throw new Error(`Accepted offer read failed: ${error.message}`);
   // Sold by hand to somebody else since: an earlier sale's offer isn't this one's.
   const [won] = (data || []).filter((offer) => listing.status !== 'sold' || Date.parse(offer.completed_at) === Date.parse(listing.sold_at));
-  return Promise.all([won].filter(Boolean).map(async (offer) => ({ offer, said: offers.termsOf(offer), payment: await paymentOf(listing, offer) })));
+  return Promise.all([won].filter(Boolean).map(async (offer) => { const payment = await paymentOf(listing, offer); return { offer, said: offers.termsOf(offer), payment, badge: await badges.ofOffer(listing, offer, { reader: 'seller', payment: payment?.state }) }; }));
 }
 async function paymentOf(listing, offer) {
   if (offer.status === 'completed') return offer.payment_evidence === 'confirmed' ? offers.paymentView({ state: { refunded: 'refunded', part_refunded: 'partially_refunded', disputed: 'disputed' }[offer.reversal] || 'paid' }) : null;
@@ -123,6 +126,14 @@ async function acceptedByRule(sellerId, offerIds) {
   const { data, error } = await supabaseAdmin.from('AgentRule').select('config').eq('user_id', sellerId).eq('kind', 'deal').in('config->>accepted_offer', offerIds);
   if (error) { logger.warn('deals.accepted_by_unread', { error: error.message }); return new Set(); }
   return new Set(data.map((row) => row.config.accepted_offer));
+}
+
+/** What an offer shows first (../card.js): what the buyer pays, when, and whether it is all the seller asked for. What it leaves them stands in `money`. */
+function cardOf(listing, { offer, said, reaches, inTime, loads }, { terms, now, why }) {
+  const hours = said.window && offers.localWindow(said);
+  const loading = { buyer: 'Buyer handles all loading', seller: 'You help load' }[said.loading] || null;
+  const complete = !terms || offer.status !== 'pending' ? loading : !reaches ? 'Under your minimum' : !inTime ? 'Later than you want it gone' : loads ? cards.EVERYTHING : loading;
+  return cards.ofThing(listing, { cents: said.total_cents, handoff: said.handoff, from: hours?.[0], to: hours?.[1], now, photo: result.picturesIn(listing)[0]?.url, difference: result.belowAsking(listing, said)?.line, complete, why });
 }
 
 /**
@@ -153,7 +164,7 @@ async function page(listing, { deal = null, on = true, at = new Date(), prices: 
   return {
     as_of: at.toISOString(), listing_id: listing.id, title: listing.title, status: listing.status, count_line: count || answered ? [count ? `${words.numberWord(count)} ${words.plural(count, 'offer')}` : null, answered ? `${count ? words.numberWord(answered).toLowerCase() : words.numberWord(answered)} you answered` : null].filter(Boolean).join(', ') : null, asking_line: listing.price ? `You ask ${words.dollars(Number(listing.price) * 100)}` : null,
     offers: ranked.map((one, i) => ({
-      id: one.offer.id, status: one.offer.status, buyer: buyers.get(one.offer.id) || null, message: one.offer.message || null, counter_cents: one.offer.status === 'countered' ? Math.round(Number(one.offer.counter_amount) * 100) : null, updated_at: one.offer.updated_at, expires_at: one.offer.expires_at,
+      card: cardOf(listing, one, { terms, now, why: found?.best?.offer.id === one.offer.id ? why : null }), id: one.offer.id, status: one.offer.status, badge: one.badge || badges.forOffer(one.offer, { reader: 'seller', outdated: facts.isOutdated(listing, one.offer), now: at.getTime() }), buyer: buyers.get(one.offer.id) || null, message: one.offer.message || null, counter_cents: one.offer.status === 'countered' ? Math.round(Number(one.offer.counter_amount) * 100) : null, updated_at: one.offer.updated_at, expires_at: one.offer.expires_at,
       // Who said yes to it: the seller, or the one automatic yes they had allowed.
       accepted_by: ['accepted', 'completed'].includes(one.offer.status) ? (byRule.has(one.offer.id) ? 'pantopus' : 'you') : null,
       // Until when the item is held for them, once it was accepted.

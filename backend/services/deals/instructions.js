@@ -18,6 +18,7 @@ const { hasPermission } = require('../../utils/businessPermissions');
 const { DealError, dealsOn, itemDealsOn, privateOn, OFF } = require('./switches');
 const store = require('./store');
 const terms = require('./terms');
+const levels = require('./levels');
 const words = require('./words');
 const places = require('./places');
 const compare = require('./compare');
@@ -69,10 +70,10 @@ async function gigFor(userId, gigId) {
 async function understood(user, { role, subject, given, draft = null, raw = null, live = null }, now) {
   if (isItem(role)) return goals.understood(user, { role, subject, given, raw }, now, { negotiation: await require('./items/talk/talks').talkOn(user), live });
   const negotiation = await talks().talkOn(user);
-  if (draft) return { ...terms.forPoster(draft, given, now, { negotiation, live }), gig: draft };
+  if (draft) return { ...terms.forPoster(draft, given, now, { negotiation, live, reserving: await require('./autoReserve').on(user) }), gig: draft };
   if (role === 'poster') {
     const gig = await gigFor(user.id, subject?.id);
-    return { ...terms.forPoster(gig, given, now, { negotiation, live }), gig };
+    return { ...terms.forPoster(gig, given, now, { negotiation, live, reserving: await require('./autoReserve').on(user) }), gig };
   }
   const accept = require('./accept');
   const [home, adult, automatic, paid] = await Promise.all([places.homeOf(user.id), gigEligibility.adultRefusal(user.id, 'take tasks'), accept.autoOn(user), given.auto ? accept.canBePaid(user.id) : true]);
@@ -121,7 +122,7 @@ function draftGig(user, { title, category, requirements, location, device_zone: 
 }
 
 /** The same preview for a draft. It never has a card, so it can't be turned on: that takes a task that is there. */
-async function previewDraft(user, { subject, terms: raw = {}, device_time_zone: deviceZone = null, live = null }, now = new Date()) {
+async function previewDraft(user, { subject, terms: raw = {}, device_time_zone: deviceZone = null, live = null, said = [] }, now = new Date()) {
   const { value: given, error } = schemaFor('poster', live).validate(raw || {}, { abortEarly: true, stripUnknown: true });
   if (error) throw new DealError(400, 'TERMS_INVALID', 'Something in these instructions isn’t right. Check them again.', { field: error.details[0]?.path?.[0] ?? null });
   const { type: _type, ...task } = subject;
@@ -132,31 +133,31 @@ async function previewDraft(user, { subject, terms: raw = {}, device_time_zone: 
   const { gig_id: _id, scope_version: _version, task_key: _key, ...shown } = read.terms;
   return {
     card_id: null, expires_at: null, rule_id: null, revision: null, draft: true, title: read.title, terms: shown, summary: read.summary, allowed: read.allowed, never: read.never,
-    others_see: read.others_see, ends_line: read.ends_line, problems: read.problems, levels: read.levels, typical: await typicalFor(gig), ...(await beside(user, read, live, now)),
+    others_see: read.others_see, ends_line: read.ends_line, problems: read.problems, levels: read.levels, typical: await typicalFor(gig), ...(await beside(user, read, live, now, { said })),
   };
 }
 
 /** The seller's sheet beside the form for a listing: what the terms would mean. Posting it, then reading the same terms once more, turns it on. */
-async function previewListingDraft(user, { subject, given, raw, live }, now) {
+async function previewListingDraft(user, { subject, given, raw, live, said = [] }, now) {
   const read = await understood(user, { role: 'seller', subject, given, raw, live }, now);
   await roomFor(user.id, read.terms);
   const { listing_id: _id, item_key: _key, ...shown } = read.terms;
   return {
     card_id: null, expires_at: null, rule_id: null, revision: null, draft: true, title: read.title, terms: shown, summary: read.summary, allowed: read.allowed, never: read.never, others_see: read.others_see, ends_line: read.ends_line, problems: read.problems,
-    levels: read.levels, strategies: read.strategies, gross_cents: read.gross_cents, automatic: read.automatic, ...(await beside(user, read, live, now, { kind: subject.kind })),
+    levels: read.levels, strategies: read.strategies, gross_cents: read.gross_cents, sums: read.sums, automatic: read.automatic, ...(await beside(user, read, live, now, { kind: subject.kind, said })),
   };
 }
 
-async function preview(user, { role, subject = null, terms: sent = {}, repeat = null, share_home: shared, rule_id: ruleId = null, revision = null, device_time_zone: deviceZone = null }, now = new Date()) {
+async function preview(user, { role, subject = null, terms: sent = {}, repeat = null, share_home: shared, said = [], rule_id: ruleId = null, revision = null, device_time_zone: deviceZone = null }, now = new Date()) {
   if (!(await roleOn(user, role))) throw OFF.deals();
   const live = await learn().use.liveFor(user);
   // Something that repeats, and a weekend plan, ask before each one: a permission to agree by itself isn't read there, so the sheet never says it.
   const raw = live && (repeat || sent?.plan) ? { ...sent, auto: null } : sent;
-  if (repeat) return previewRepeat(user, { role, raw, repeat, ruleId, revision, live }, now);
-  if (subject?.type === 'draft') return previewDraft(user, { subject, terms: raw, device_time_zone: deviceZone, live }, now);
+  if (repeat) return previewRepeat(user, { role, raw, repeat, ruleId, revision, live, said }, now);
+  if (subject?.type === 'draft') return previewDraft(user, { subject, terms: raw, device_time_zone: deviceZone, live, said }, now);
   const { value: given, error } = schemaFor(role, live).validate(raw || {}, { abortEarly: true, stripUnknown: true });
   if (error) throw new DealError(400, 'TERMS_INVALID', 'Something in these instructions isn’t right. Check them again.', { field: error.details[0]?.path?.[0] ?? null });
-  if (subject?.type === 'listing_draft') return previewListingDraft(user, { subject, given, raw, live }, now);
+  if (subject?.type === 'listing_draft') return previewListingDraft(user, { subject, given, raw, live, said }, now);
   let row = null;
   if (ruleId) {
     row = await store.find(user.id, ruleId);
@@ -172,13 +173,13 @@ async function preview(user, { role, subject = null, terms: sent = {}, repeat = 
   const expiresAt = new Date(now.getTime() + CARD_MS).toISOString();
   const cardId = read.problems.length ? null : await storeCard(user.id, {
     title: read.title, expiresAt,
-    deal: { ...(atHome && (shared !== undefined || atHome.over) ? { share_home: atHome.choice === 'home' } : {}), rule_id: row?.id || null, from_revision: row?.revision || null, revision: next, terms: read.terms, home_id: read.home?.id || null, summary: clip(read.sentence, 200), ends_at: read.ends.toUTC().toISO() },
+    deal: { ...(atHome && (shared !== undefined || atHome.over) ? { share_home: atHome.choice === 'home' } : {}), rule_id: row?.id || null, from_revision: row?.revision || null, revision: next, terms: read.terms, home_id: read.home?.id || null, summary: clip(read.sentence, 200), ends_at: read.ends.toUTC().toISO(), ...(said.length ? { said: said.filter((field) => field in read.terms) } : {}) },
   });
   return {
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, title: read.title,
     terms: read.terms, summary: read.summary, allowed: read.allowed, never: read.never, others_see: atHome?.choice === 'home' ? household().othersSee(read.others_see) : read.others_see, ends_line: read.ends_line, problems: read.problems,
     levels: read.levels, ...(atHome ? { household: { choice: atHome.choice, options: atHome.options, existing: atHome.existing } } : {}), ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(read.gig ? { typical: await typicalFor(read.gig) } : {}),
-    ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents } : {}), ...(read.automatic ? { automatic: read.automatic } : {}), ...(await beside(user, read, live, now, { kind: read.listing?.item_facts?.kind })),
+    ...(read.strategies ? { strategies: read.strategies, gross_cents: read.gross_cents, sums: read.sums } : {}), ...(read.automatic ? { automatic: read.automatic } : {}), ...(await beside(user, read, live, now, { kind: read.listing?.item_facts?.kind, said })),
     // Only for someone with private matches: that this looks there too, and what happens to a heads-up it was given.
     ...(read.private?.line ? { private_line: read.private.line } : {}), ...(read.private?.linked_line ? { linked_line: read.private.linked_line } : {}),
   };
@@ -202,7 +203,12 @@ async function homeSheet(user, given) {
  * What a sheet shows of learning, only with its switch: `uses`, what a remembered preference filled in or decides, and `suggestion`, one that could be
  * remembered for what this sheet asks. Unread, the sheet is as it is without it.
  */
-async function beside(user, read, live, now, { kind = null } = {}) {
+async function beside(user, read, live, now, { kind = null, said = [] } = {}) {
+  const learned = await learnedBeside(user, read, live, now, { kind });
+  // What fills the short sheet (sheet.js): where a value could come from, never one that was put in for them.
+  return { ...learned, ...(await require('./sheet').of(read, { said, uses: learned.uses, userId: user.id })) };
+}
+async function learnedBeside(user, read, live, now, { kind }) {
   if (!live) return {};
   const { role } = read.terms;
   const wanted = { buyer: (one) => one.key === 'item_way' && read.terms.handoff === 'either' && !read.terms.prefer && one.scope === sizeOf(read.terms.kind), helper: (one) => one.key === 'job_kind' && !read.terms.categories.includes(one.value), poster: (one) => one.key === 'task_time' && !read.terms.prefer_time, seller: (one) => one.key === 'sale_loading' && !('private_id' in read.terms) && !read.terms.loading && sizeOf(kind) === 'large' }[role];
@@ -228,7 +234,7 @@ async function readAgain(user, { role, subject, given }, now) {
  * The same sheet for something that comes again ("Repeat this", 10-learning-contract.md, section 8): `repeat` is its clock and its caps, `terms` those
  * of each one. A poster's is about tasks that aren't there yet, so it has no subject.
  */
-async function previewRepeat(user, { role, raw, repeat, ruleId, revision, live }, now) {
+async function previewRepeat(user, { role, raw, repeat, ruleId, revision, live, said = [] }, now) {
   if (!live) throw OFF.learning();
   if (!repeats().ROLES.includes(role) || raw?.plan) throw new DealError(400, 'CANT_REPEAT', 'This can’t be repeated.');
   const [{ value: given, error }, { value: clock, error: clockError }] = [schemaFor(role, live).validate(raw || {}, { stripUnknown: true }), repeats().schema.validate(repeat, { stripUnknown: true })];
@@ -250,7 +256,7 @@ async function previewRepeat(user, { role, raw, repeat, ruleId, revision, live }
   });
   return {
     card_id: cardId, expires_at: cardId ? expiresAt : null, rule_id: row?.id || null, revision: next, repeats: true, title: sheet.title, terms: sheet.terms, summary: sheet.summary, allowed: sheet.allowed, never: sheet.never, others_see: sheet.others_see, ends_line: sheet.ends_line, problems: sheet.problems,
-    levels: read.levels, ...(await atHome()), ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(await beside(user, read, live, now)),
+    levels: read.levels, ...(await atHome()), ...(read.covers_options ? { covers_options: read.covers_options } : {}), ...(await beside(user, read, live, now, { said })),
   };
 }
 
@@ -307,6 +313,20 @@ async function storeCard(userId, { title, expiresAt, deal }) {
   });
   if (stepError) throw new Error(`Preview not stored: ${stepError.message}`);
   return id;
+}
+
+/**
+ * GET /api/ai/deals/cards/:id: the terms behind a card that wasn't tapped yet, for "Adjust preferences" (19-short-sheet-contract.md, section 3). `said`:
+ * which of them a request in words filled in. A card that is used, over or somebody else's isn't there.
+ */
+async function behindCard(user, cardId, now = new Date()) {
+  const card = await cardOf(user.id, cardId);
+  const deal = card?.status === 'open' && Date.parse(card.payload.expires_at) > now.getTime() ? card.payload.deal : null;
+  if (!deal?.terms) throw new DealError(410, 'CARD_EXPIRED', 'This card isn’t current any more. Say what you’re looking for once more.');
+  const { role } = deal.terms;
+  if (!(await roleOn(user, role))) throw OFF.deals();
+  const id = subjectOf(deal.terms);
+  return { card_id: cardId, role, subject: id ? { type: typeOf(deal.terms), id } : null, terms: deal.terms, said: deal.said || [], expires_at: card.payload.expires_at };
 }
 
 /** Whether this card is a deal's, so that the route for standing rules can hand it over. */
@@ -372,7 +392,7 @@ async function confirm(user, card, now = new Date()) {
   if (again.gig && compare.changedSince(deal.terms, again.gig)) throw new DealError(409, 'TERMS_CHANGED', 'The task changed. Read the instructions once more.');
   if (again.listing && (again.terms.ask_cents !== deal.terms.ask_cents || again.terms.item_key !== deal.terms.item_key)) throw new DealError(409, 'TERMS_CHANGED', 'The listing changed. Read the instructions once more.');
   // For this instruction alone: whatever copies its terms to another one, a search that repeats for instance, takes no permission along.
-  const auto = deal.terms.role === 'helper' && deal.terms.auto ? { auto: { ...deal.terms.auto, rule_id: targetId, given_at: now.toISOString() } } : {};
+  const auto = ['helper', 'poster'].includes(deal.terms.role) && deal.terms.auto ? { auto: { ...deal.terms.auto, rule_id: targetId, given_at: now.toISOString() } } : {};
   const fields = {
     summary: deal.summary, config: {
       ...deal.terms, ...auto, ...await foundNow(user, deal.terms, now), ...await beforeOf(user, deal.terms, row), ...(row?.config.auto_passed ? { auto_passed: row.config.auto_passed } : {}), card_id: cardId,
@@ -443,13 +463,16 @@ async function remove(row) {
 
 // ─── Its own page ──────────────────────────────────────────────────────────
 
-/** What it did, newest first: [{ at, day, line }]. */
+/** What it did, newest first: [{ at, day, line }]. For a buyer also what sellers answered them meanwhile: read from the question itself, not written twice. */
 async function historyOf(row, now) {
-  const { data, error } = await supabaseAdmin.from('AgentRequest').select('id, summary, closed_at').eq('rule_id', row.id).eq('user_id', row.user_id)
-    .order('closed_at', { ascending: false }).limit(RUNS_SHOWN);
+  const [{ data, error }, answered] = await Promise.all([
+    supabaseAdmin.from('AgentRequest').select('id, summary, closed_at').eq('rule_id', row.id).eq('user_id', row.user_id).neq('kind', require('./progress').CHECKED).order('closed_at', { ascending: false }).limit(RUNS_SHOWN),
+    row.config.role === 'buyer' ? require('./items/questions').answeredSince(row.user_id, row.config.kind, row.created_at).catch((err) => { logger.warn('deals.answers_unread', { ruleId: row.id, error: err.message }); return []; }) : [],
+  ]);
   if (error) throw new Error(`Deal history read failed: ${error.message}`);
   const { pastDay } = require('../ai/plainTimes');
-  return (data || []).map((run) => ({ at: new Date(run.closed_at).toISOString(), day: pastDay(words.at(run.closed_at, now.zoneName), now), line: run.summary }));
+  return [...(data || []).map((run) => ({ at: new Date(run.closed_at).toISOString(), line: run.summary })), ...answered]
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, RUNS_SHOWN).map((one) => ({ at: one.at, day: pastDay(words.at(one.at, now.zoneName), now), line: one.line }));
 }
 
 
@@ -490,18 +513,21 @@ async function page(user, id, at = new Date(), { all = false } = {}) {
   const count = found ? found.fits.length : 0;
   // Ended, or its task is taken or closed though the job hasn't looked yet.
   const over = store.isOver(row) || ['ended', 'fulfilled', 'closed'].includes(view.why);
+  // When it really ended, which can be before the day it was set to end on.
+  const ended = words.at(Date.parse(row.ends_at) <= at.getTime() ? row.ends_at : row.updated_at, config.zone);
+  const summary = said ? said.summary.filter((item) => !over || !['Search ends', 'Compare until'].includes(item.label)) : [];
   const discussed = await require('./talk/brief').forDeal(user, row, { gig, at, live: row.enabled && !paused && !over });
   const negotiating = config.level === 'negotiate';
   // Its yeses stand until the poster picks or the helper takes them back, also once the search is paused or over.
   const yeses = helper ? (await require('./accept').standingYes([row.id])).map((bid) => require('./accept').viewOf(bid, at.getTime())) : [];
   return {
     ...(helper ? { yeses } : {}),
-    id: row.id, role: config.role, level: config.level, talks: discussed.talks, would_offer: discussed.would, state: over ? 'over' : view.state === 'paused' ? 'paused' : store.stateOf(row), revision: row.revision,
+    id: row.id, role: config.role, level: config.level, chosen_level: levels.chosenOf(config), talks: discussed.talks, would_offer: discussed.would, state: over ? 'over' : view.state === 'paused' ? 'paused' : store.stateOf(row), revision: row.revision,
     title: view.title, status_line: over ? 'ENDED' : store.stateOf(row) === 'on' ? (negotiating ? 'NEGOTIATING FOR YOU' : config.plan ? 'PLANNING YOUR WEEKEND' : helper ? 'SEARCH IN PROGRESS' : 'COMPARING BIDS') : 'PAUSED',
-    line: view.line, sentence: said ? said.sentence : view.detail.sentence,
+    line: view.line, progress: view.progress, sentence: said ? said.sentence : view.detail.sentence,
     rows: [
-      ...(said ? said.summary.filter((item) => (config.plan ? ['Target after costs', 'Saturday', 'Sunday', 'Distance', 'Minimum net rate', 'Between jobs', 'Maximum jobs'].includes(item.label) : helper ? ['Minimum net rate', 'Say yes for me', 'Aim for', 'Last offer', 'What you do and bring', 'New discussions a day'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
-      { label: over ? (helper ? 'Search ended' : 'Compared until') : helper ? 'Search ends' : 'Compare until', value: helper ? until.toFormat('ccc, LLL d') : `${words.shortDay(until, now)} · ${words.hour(until)}` },
+      ...(said ? said.summary.filter((item) => (config.plan ? ['Target after costs', 'Saturday', 'Sunday', 'Distance', 'Minimum net rate', 'Between jobs', 'Maximum jobs'].includes(item.label) : helper ? ['Minimum net rate', 'Handle everything', 'Aim for', 'Last offer', 'What you do and bring', 'New discussions a day'].includes(item.label) : ['Total limit, with fees', 'Must include', 'Aim for', 'Last offer'].includes(item.label))) : []),
+      { label: over ? (helper ? 'Search ended' : 'Compared until') : helper ? 'Search ends' : 'Compare until', value: over ? `${words.shortDay(ended, now)} · ${words.hour(ended)}` : helper ? until.toFormat('ccc, LLL d') : `${words.shortDay(until, now)} · ${words.hour(until)}` },
     ],
     promise: over ? null : helper ? (config.plan ? 'I ask before each job. You send every bid yourself.' : config.auto ? 'I say yes only inside what you allowed. The poster picks and pays.' : negotiating ? 'You send every bid yourself.' : 'You choose which bids to send.') : 'You pick and pay.',
     matches: found ? [...found.fits, ...found.ask].map((item) => work.matchView(item, config, now)) : [],
@@ -514,7 +540,7 @@ async function page(user, id, at = new Date(), { all = false } = {}) {
     // 10B, for a weekend plan: what is paid, booked and only suggested, each by itself.
     ...(config.plan ? { schedule: found?.schedule ? require('./learn/weekend').view(found.schedule, config, now) : null } : {}),
     // What the sheet opens with; its owner's alone.
-    terms: { ...config, card_id: undefined, auto_passed: undefined, review_why: undefined, booked_ids: undefined }, summary: said ? said.summary : [],
+    terms: { ...config, card_id: undefined, auto_passed: undefined, review_why: undefined, booked_ids: undefined }, summary,
     controls: view.controls, history, link: gig ? `pantopus://gigs/${gig.id}/bids` : null,
   };
 }
@@ -535,4 +561,4 @@ async function forTask(user, gigId) {
 /** One of this person's, of either kind, for the routes of standing rules. */
 const findAny = async (userId, id) => await store.find(userId, id) || repeats().find(userId, id);
 
-module.exports = { preview, cardOf, confirm, change, end, remove, page, forTask, ruleView, readAgain, foundNow, beforeOf, said, findAny, DAY_MS };
+module.exports = { behindCard, preview, cardOf, confirm, change, end, remove, page, forTask, ruleView, readAgain, foundNow, beforeOf, said, findAny, DAY_MS };

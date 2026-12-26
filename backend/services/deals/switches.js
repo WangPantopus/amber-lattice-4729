@@ -6,7 +6,7 @@
  * a person sees and stops what runs. Every write asks again.
  */
 
-const { isFeatureEnabled, isFeatureEnabledOrThrow } = require('../featureFlagService');
+const { isFeatureEnabled, isFeatureEnabledOrThrow, isOnForSomebody } = require('../featureFlagService');
 const { SWITCH: TAKEN_CARE_OF } = require('../ai/pauses');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 
@@ -17,6 +17,8 @@ const DEAL_ITEMS = 'deal_items';
 // Private matches beside public listings (docs/product/deal-agent/08-private-matches-contract.md, section 2): only for someone who has Dispatch, whose
 // own gates decide what they may see and do there. It never changes who can see anything.
 const DEAL_PRIVATE = 'deal_private';
+// Changing something that is up between public and private: a step of its own, later. Without it who can see a thing is chosen before it goes up.
+const DEAL_AUDIENCE_CHANGE = 'deal_audience_change';
 const DISPATCH = 'real_world_dispatch';
 // What a person let Pantopus remember from their own choices, repeating, and the weekend plan (10-learning-contract.md). Never without the instructions it is for.
 const DEAL_LEARNING = 'deal_learning';
@@ -34,6 +36,7 @@ const itemDealsOn = async (user) => isLaunchFeatureEnabled('marketplace') && (aw
 const itemDealsOnOrThrow = async (user) => isLaunchFeatureEnabled('marketplace') && (await Promise.all([DEAL_ITEMS, TAKEN_CARE_OF, DEAL_AGENT].map((name) => isFeatureEnabledOrThrow(name, user)))).every(Boolean);
 
 const privateOn = async (user) => await itemsOn(user) && (await Promise.all([DEAL_PRIVATE, DISPATCH].map((name) => isFeatureEnabled(name, user)))).every(Boolean);
+const audienceChangeOn = async (user) => await isFeatureEnabled(DEAL_AUDIENCE_CHANGE, user) && privateOn(user);
 /** For a job: unread is not "off", or a goal would go on looking beside a private agreement it can't see. */
 const privateOnOrThrow = async (user) => await itemsOn(user) && (await Promise.all([DEAL_PRIVATE, DISPATCH].map((name) => isFeatureEnabledOrThrow(name, user)))).every(Boolean);
 // A search for an item shared with the people one lives with (11-household-search-contract.md).
@@ -41,6 +44,19 @@ const DEAL_HOUSEHOLD = 'deal_household';
 const householdOn = async (user) => Boolean(user) && await isFeatureEnabled(DEAL_HOUSEHOLD, user) && itemDealsOn(user);
 const learningOn = async (user) => await isFeatureEnabled(DEAL_LEARNING, user) && (await dealsOn(user) || itemDealsOn(user));
 const learningOnOrThrow = async (user) => await isFeatureEnabledOrThrow(DEAL_LEARNING, user) && (await dealsOnOrThrow(user) || itemDealsOnOrThrow(user));
+
+/**
+ * What the privacy page has to speak of (GET /api/public/deals-in-use): each one that at least one person can use now, whoever that is. A page about what
+ * happens with people's data can't wait for the last of them. Throws when a switch can't be read: the page then says more, not less.
+ */
+async function inUse() {
+  const all = async (open, names) => open && (await Promise.all(names.map((name) => isOnForSomebody(name)))).every(Boolean);
+  const [gigs, items] = [gigsOpen(), isLaunchFeatureEnabled('marketplace')];
+  const [says_yes_to_jobs, reserves_tasks, reserves_items, private_matches, shared_searches] = await Promise.all([
+    all(gigs, [GIG_SCOPE, TAKEN_CARE_OF, DEAL_AGENT, 'deal_auto_work']), all(gigs, [GIG_SCOPE, 'deal_reserve']), all(items, [DEAL_ITEMS, 'deal_reserve']), all(items, [DEAL_ITEMS, DEAL_PRIVATE, DISPATCH]), all(items, [DEAL_ITEMS, TAKEN_CARE_OF, DEAL_AGENT, DEAL_HOUSEHOLD]),
+  ]);
+  return { says_yes_to_jobs, reserves_tasks, reserves_items, private_matches, shared_searches };
+}
 
 class DealError extends Error {
   constructor(status, code, message, more = {}) {
@@ -56,6 +72,7 @@ const OFF = {
   deals: () => new DealError(404, 'DEALS_OFF', 'Not found'),
   items: () => new DealError(404, 'ITEMS_OFF', 'Not found'),
   private: () => new DealError(404, 'PRIVATE_OFF', 'Not found'),
+  audience: () => new DealError(404, 'AUDIENCE_CHANGE_OFF', 'Not found'),
   learning: () => new DealError(404, 'LEARNING_OFF', 'Not found'),
   household: () => new DealError(404, 'HOUSEHOLD_OFF', 'Not found'),
 };
@@ -78,4 +95,4 @@ const scopeRoute = (handler) => dealRoute(scopeOn, OFF.scope, handler);
 const itemsRoute = (handler) => dealRoute(itemsOn, OFF.items, handler);
 const privateRoute = (handler) => dealRoute(privateOn, OFF.private, handler);
 
-module.exports = { GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, DEAL_PRIVATE, DEAL_LEARNING, DEAL_HOUSEHOLD, householdOn, learningOn, learningOnOrThrow, gigsOpen, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, privateOn, privateOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute, privateRoute };
+module.exports = { inUse, GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, DEAL_PRIVATE, DEAL_LEARNING, DEAL_HOUSEHOLD, householdOn, learningOn, learningOnOrThrow, gigsOpen, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, privateOn, privateOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute, privateRoute, DEAL_AUDIENCE_CHANGE, audienceChangeOn };

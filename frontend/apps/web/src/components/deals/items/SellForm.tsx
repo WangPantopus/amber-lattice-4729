@@ -13,6 +13,8 @@ import { TAKEN_CARE_OF_PATH } from '@/lib/takenCareOf';
 import { Caption, Choice, FIELD, FIELDS, FieldRow, InfoCard, Lines, Note, OneOf, Segments, SheetButtons, dollarsOf } from '../parts';
 import Permission, { Levels } from '../Permission';
 import { toField } from '../times';
+import SuggestionCard from '../learn/SuggestionCard';
+import UsedHere from '../learn/Uses';
 import { useHeld } from '../useHeld';
 import { NOT_LOADED, OFFLINE_NOT_SENT, PROMISE, codeOf, isRefusal, reasonOf } from '../words';
 import { sellWrong, type SellDraft } from './sell';
@@ -24,8 +26,8 @@ function Dollars({ id, value, onChange, placeholder = 'None', testId }: { id: st
   return <span className="flex items-center gap-1.5"><span aria-hidden className="text-[16px] font-semibold text-app-text-secondary">$</span><input id={id} inputMode="decimal" autoComplete="off" placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value.replace(/[^\d.]/g, '').slice(0, 8))} className={`w-24 text-right ${FIELD}`} data-testid={testId} /></span>;
 }
 
-export default function SellForm({ id, title, photos = null, draft, onChange, back, yes, no, start, working, failure, onYes, onNo }: {
-  id: string; title: string; /** "Good condition", when the form was filled from photos. */ photos?: string | null; draft: SellDraft; onChange: (part: Partial<SellDraft>) => void;
+export default function SellForm({ id, title, hidden = false, photos = null, draft, onChange, back, yes, no, start, working, failure, onYes, onNo }: {
+  id: string; title: string; /** A private match: collected only. What isn't offered there isn't drawn. */ hidden?: boolean; /** "Good condition", when the form was filled from photos. */ photos?: string | null; draft: SellDraft; onChange: (part: Partial<SellDraft>) => void;
   /** The terms as the server reads them now. */
   back: { read: dealItems.SellerPreview | null; settled: boolean; error: unknown; again: () => void };
   yes: string; no: string; /** When it starts. */ start: string; working: boolean; failure: { words: string; paused?: boolean } | null; onYes: () => void; onNo: () => void;
@@ -41,7 +43,7 @@ export default function SellForm({ id, title, photos = null, draft, onChange, ba
   const others = problems.filter((problem) => !['min_net_cents', 'by', 'until', 'target_cents', 'last_cents', 'auto'].includes(problem.field ?? ''));
   const negotiable = read?.levels.some((level) => level.id === 'negotiate' && level.offered) ?? false;
   const negotiating = draft.level === 'negotiate';
-  const automatic = read?.automatic.offered ? read.automatic : null;
+  const automatic = read?.automatic?.offered ? read.automatic : null;
   const strategy = read?.strategies.find((one) => one.id === draft.strategy)?.line;
   const zone = read?.terms.zone;
   const ready = !!read && back.settled && !problems.length && !Object.keys(wrong).length;
@@ -62,7 +64,9 @@ export default function SellForm({ id, title, photos = null, draft, onChange, ba
         <FieldRow label="Collect by" note={draft.by ? undefined : 'Empty: no day in particular.'} hint={hint(said('by'))}>
           {(field) => <input id={field} type="datetime-local" value={draft.by} onChange={(event) => onChange({ by: event.target.value })} className={`max-w-full ${FIELD}`} data-testid="sell.by" />}
         </FieldRow>
-        <OneOf label="Loading" options={[...LOADS]} value={draft.loading} onChange={(loading) => onChange({ loading })} testId="sell.loading" />
+        {hidden ? null : <OneOf label="Loading" options={[...LOADS]} value={draft.loading} onChange={(loading) => onChange({ loading, learned: draft.learned?.filter((one) => one.field !== 'loading') })} testId="sell.loading" />}
+        {read?.uses?.some((one) => one.field === 'loading') ? <div className="px-3.5 py-2.5"><UsedHere uses={read.uses} field="loading" /></div> : null}
+        {read?.suggestion ? <div className="p-3"><SuggestionCard key={read.suggestion.seen} suggestion={read.suggestion} onAnswered={(answer) => { const who = read.suggestion?.id.split(':').pop(); if (answer === 'once' && (who === 'buyer' || who === 'seller')) onChange({ loading: who }); else back.again(); }} /></div> : null}
         <FieldRow label="Compare until" hint={hint(said('until'))}>
           {(field) => <input id={field} type="datetime-local" value={draft.until || toField(read?.terms.until, zone)} onChange={(event) => onChange({ until: event.target.value })} className={`max-w-full ${FIELD}`} data-testid="sell.until" />}
         </FieldRow>

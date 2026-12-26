@@ -5,6 +5,7 @@
 // answer to their owner: they never go into a log, an address or analytics.
 // ============================================================
 
+import type { RepeatTerms, Suggestion, Used } from './dealLearning';
 import { get, post, put } from '../client';
 import type { GigBid } from '@pantopus/types';
 
@@ -36,9 +37,11 @@ export interface JobItem {
   poster_label: string | null;
   /** The task's own words name it. It only fills the form in. */
   picked: boolean;
+  /** Ticked from a remembered preference. */
+  from_memory?: { memory_id: string; line: string; link: string } | null;
 }
 export interface JobExtra { key: string; label: string; unit: string | null; max_quantity: number }
-export interface JobList { category: string; max: number; items: JobItem[]; extras: JobExtra[] }
+export interface JobList { category: string; max: number; items: JobItem[]; extras: JobExtra[]; /** With `deal_learning`: a row it could tick next time. */ suggestion?: Suggestion | null }
 
 /** What a job of this kind can include. `items` can be empty: the step is left out. The task's words are sent in a body, never in an address. */
 export async function getJobList(category: string, text = ''): Promise<JobList> {
@@ -374,9 +377,13 @@ export interface PosterTerms {
   must: string[] | null;
   /** Everything the task asks for, also what is added to it later. */
   must_all?: boolean;
+  /** At the same price, the part of the day that goes first. Left out, a remembered preference may stand in; null is none. */
+  prefer_time?: 'morning' | 'afternoon' | 'evening' | null;
+  learned?: Learned[];
   until: string | null;
   priority: Priority;
 }
+export interface Learned { field: string; memory_id: string; id?: string; [more: string]: unknown }
 export interface WorkWindow { days: number[]; from: string; to: string }
 export interface HelperTerms {
   level?: Level;
@@ -395,6 +402,10 @@ export interface HelperTerms {
   cents_per_mile: number;
   buffer_minutes: number;
   until: string | null;
+  /** "Plan my weekend" (contract 10, section 9). `weekend_of`: its Saturday; null is the next one with hours left. */
+  plan?: { weekend_of: string | null; target_cents: number | null; most_jobs: number } | null;
+  /** Which fields came from a remembered preference. Goes back as it came, but for what the person changed. */
+  learned?: Learned[];
   /** "Handle everything": Pantopus says yes to so many jobs by itself. null: the helper answers each one (contract 09, section 3). */
   auto?: { most_jobs: number } | null;
 }
@@ -423,6 +434,11 @@ interface PreviewOf<T> {
   typical?: { low_cents: number; high_cents: number; line: string } | null;
   /** For a helper: what they can say they do, by category. */
   covers_options?: { category: string; items: { key: string; label: string; kind: string }[] }[];
+  /** With `deal_learning`: what came from a remembered preference, and one that is suggested. */
+  uses?: Used[];
+  suggestion?: Suggestion | null;
+  /** It is something that repeats. */
+  repeats?: boolean;
   /** For a helper: "Handle everything", where it is offered. */
   automatic?: { title: string; line: string; offered: boolean; why: string | null; most: number };
 }
@@ -456,8 +472,13 @@ export interface DraftSubject {
 export async function previewDraft(task: DraftSubject, terms: Partial<PosterTerms>): Promise<PosterPreview> {
   return post<PosterPreview>('/api/ai/deals/preview', { role: 'poster', subject: { type: 'draft', ...task }, terms, ...deviceZone() }, QUIET);
 }
-export async function previewSearch(terms: Partial<HelperTerms>, rule?: Changing | null): Promise<HelperPreview> {
-  return post<HelperPreview>('/api/ai/deals/preview', { role: 'helper', subject: null, terms, ...changing(rule), ...deviceZone() }, QUIET);
+/** `repeat`: "Repeat this" is on, with its clock and caps. */
+export async function previewSearch(terms: Partial<HelperTerms>, rule?: Changing | null, repeat?: RepeatTerms | null): Promise<HelperPreview> {
+  return post<HelperPreview>('/api/ai/deals/preview', { role: 'helper', subject: null, terms, ...(repeat ? { repeat } : {}), ...changing(rule), ...deviceZone() }, QUIET);
+}
+/** Instructions for each new task they post: no task yet, so no subject. */
+export async function previewForTasks(terms: Partial<PosterTerms>, repeat: RepeatTerms, rule?: Changing | null): Promise<PosterPreview> {
+  return post<PosterPreview>('/api/ai/deals/preview', { role: 'poster', terms, repeat, ...changing(rule), ...deviceZone() }, QUIET);
 }
 export interface DealRule { id: string; kind: string; role: string; revision: number; state: string; enabled: boolean; ends_at: string; /** A buyer’s search: whether others at home can see it now. */ home_shared?: boolean }
 /** Turns on, or changes, exactly what the preview showed. The same card twice is one deal. */
@@ -478,6 +499,16 @@ export interface DealMatch {
   link: string;
 }
 export interface DealControl { kind: string; label: string; style: string; id: string | null; link: string | null; on_row: boolean; confirm: { title: string; body: string; yes: string; no: string } | null }
+/** A weekend as it stands (contract 10, section 9). Every sum and state is the server's. `state` of a row: "paid", "done", "booked", "waiting", "suggested" or "problem". */
+export interface WeekendSchedule {
+  title: string;
+  money: { key: string; label: string; value: string }[];
+  line: string;
+  days: { day: string; rows: { state: string; gig_id: string; title: string; time_line: string; line: string; starts_at: string | null; ends_at: string | null; link: string }[]; gap_line: string | null }[];
+  note: string;
+  button: { label: string; link: string } | null;
+  breakdown: { title: string; jobs: { gig_id: string; title: string; state: string; rows: { label: string; value: string; strong?: boolean }[] }[] };
+}
 /** A job Pantopus said yes to for a helper. `state`: "waiting", "asked" (the poster wants a change) or "booked". */
 export interface DealYes { gig_id: string; bid_id: string; title: string; line: string; state: string; state_line: string; link: string }
 export interface Deal {
@@ -498,6 +529,10 @@ export interface Deal {
   rows: { label: string; value: string }[];
   /** null once it is over. */
   promise: string | null;
+  /** The page of something that repeats is another one: see `RepeatView`. */
+  repeats?: boolean;
+  /** "Plan my weekend": null while it is paused or over. */
+  schedule?: WeekendSchedule | null;
   /** A helper's: what Pantopus said yes to, newest first, also once the search is paused or over. */
   yeses?: DealYes[];
   matches: DealMatch[];

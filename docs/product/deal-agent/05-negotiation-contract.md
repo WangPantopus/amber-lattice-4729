@@ -90,7 +90,7 @@ Every write answers with the whole page. **A `409` has the newest page in `talk`
 | 409 | `ANSWER_FIRST` | Answer the question first, or pass. |
 | 409 | `ASKED_ALREADY` | You’ve asked once already. Send an offer, say yes or pass. |
 | 409 | `NO_COUNTER` | This task has a set price, so there’s nothing to discuss. |
-| 409 | `COUNTER_WAITING` | A change is already waiting on this bid. Answer it or take it back first. |
+| 409 | `COUNTER_WAITING` | A change is already waiting on this bid. Answer it or withdraw it first. |
 | 409 | `BID_STANDS`, `BID_CHANGED`, `TALK_EXISTS` | As written. `TALK_EXISTS` has `talk_id`: open it |
 | 422 | `NO_BETTER`, `SAME_OFFER`, `SAY_ALL`, `TIME_MISMATCH`, `UNSAID`, `NOTHING_OPEN` | As written; the form stays open |
 | 429 | `TOO_MANY_TALKS` | You’ve started a lot of these today. Send a bid, or try again tomorrow. |
@@ -101,7 +101,7 @@ Every write answers with the whole page. **A `409` has the newest page in `talk`
 
 ```json
 { "id": "…", "gig_id": "…", "title": "Leaf cleanup", "you": "poster", "with": { "name": "Alex D.", "rating_line": "★ 4.8 (12 reviews) · 4 mi", "badges": ["Verified home"], "…": "as `person` in Compare bids" },
-  "state": "open", "revision": 3, "status": { "label": "FOR DISCUSSION", "line": "Your answer. Open until Sat at 4 PM." }, "waiting_on": "you", "answer_by": "…",
+  "state": "open", "revision": 3, "badge": { "key": "approval", "label": "Ready for approval", "tone": "blue" }, "status": { "label": "Ready for approval", "line": "Your answer. Open until Sat at 4 PM." }, "waiting_on": "you", "answer_by": "…",
   "steps": [ { "revision": 2, "turn": 2, "kind": "offer", "mine": true, "by": "Pantopus, for you", "automatic": true, "at": "…", "when_line": "Fri at 9 AM", "title": "$80 total",
       "offer": { "total_cents": 8000, "price_line": "$80 total", "time_line": "Sat, Jan 2 · 9–10 AM", "line": "9–10 AM · Brings a rake and bags. Includes haul-away and disposal.", "rows": [ … ], "extras": [], "changes": ["$10 more", "Adds haul-away and disposal"], "reasons": [ … ] } } ],
   "on_table": 3, "turns": { "yours_left": 1, "line": "You can make one more offer." },
@@ -179,7 +179,7 @@ It shows nothing of a discussion, and none of its buttons can answer one: a yes 
 
 The one sheet of contract 02, sections 8 and 9, with a second level. No new sheet. `POST /api/ai/deals/preview` answers with:
 
-- `levels`: `[{ id, title, line, offered, why }]`. Show each that is `offered`; for one that isn't, show `why` in gray only when the task is why ("This task has a set price, so there’s nothing to negotiate."). In the composer, before there is a task, show "Negotiate for me" while the switch is on and the price step is **Get bids**.
+- `levels`: `[{ id, title, line, offered, why }]`. Draw each that is there; one whose switch is off isn't. One that isn't `offered` shows `why` in gray ("This task has a set price, so there’s nothing to negotiate."). In the composer, before there is a task, show "Negotiate for me" while the switch is on and the price step is **Get bids**.
 - **Before the task is posted** (the composer), send the draft in place of the task: `"subject": { "type": "draft", "category", "requirements", "estimated_duration", "schedule_type", "scheduled_start", "time_window_start", "time_window_end", "deadline", "engagement_mode", "pay_type", "price", "title", "location": { "latitude", "longitude" } }`, only `category` is needed. The answer has the same fields, `draft: true`, and never a `card_id`: nothing is stored, and nothing can be turned on. After the post, preview again with the task and confirm that. Ask after a pause, when something the sheet shows changed. `409 DEAL_LIMIT` already here means that no more can be started.
 - `typical`: `{ low_cents, high_cents, line }` or `null`, for a poster: "Typical: $40 to $70 for about 1 hour. Our estimate, for the work alone." Show it under "Aim for". Tapping it may fill the field; nothing fills itself.
 - `problems`, `summary`, `allowed`, `never`, `others_see` as before. **Show `allowed` and `never` in full** before "Use these instructions": this is the permission.

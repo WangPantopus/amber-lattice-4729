@@ -75,7 +75,8 @@ async function consider(row, now = Date.now()) {
 async function tell(row, listing, one) {
   const buyerName = await require('../talk/tell').firstOf(one.offer.buyer_id);
   const price = words.dollars(one.said.total_cents);
-  await standing.notify(row.user_id, { title: `I accepted ${buyerName}’s ${price} offer`, body: `${listing.title}, as you set it up. They still have to pay. Wait for confirmation before handoff.`, link: `pantopus://listings/${listing.id}/offers`, key: `deal:${row.id}:accepted:${one.offer.id}`, ruleId: row.id, kind: 'deal_accepted', expiresAt: Date.now() + dealStore.KEEP_MS });
+  const { you_receive_cents: net } = await offers.sellerMoney(row.user_id, one.said.total_cents);
+  await standing.notify(row.user_id, { title: `I accepted ${buyerName}’s ${price} offer`, body: `${listing.title}, as you set it up. You receive ${words.dollars(net)} after the card fee, once it’s paid. Don’t hand it over before.`, link: `pantopus://listings/${listing.id}/offers`, key: `deal:${row.id}:accepted:${one.offer.id}`, ruleId: row.id, kind: 'deal_accepted', expiresAt: Date.now() + dealStore.KEEP_MS });
   // Last: without it both are told again (tellLeft), and each notice only counts once.
   await standing.recordRun({ ...row, kind: 'deal_accepted' }, { ok: true, name: 'deal_accepted', summary: `Accepted ${buyerName}’s ${price} offer`, outcome: { listing_id: listing.id, offer_id: one.offer.id, about: listing.title, name: buyerName, price, from_cents: row.config.auto?.from_cents ?? null } });
 }
@@ -83,7 +84,7 @@ async function tell(row, listing, one) {
 /** The switch went off, or the item changed: the permission goes with it and has to be given anew, so that nothing that came meanwhile is taken. */
 async function withdraw(row, { changed = null } = {}) {
   if (await dealStore.change(row, { config: { ...row.config, auto: null } })) {
-    await standing.notify(row.user_id, { title: 'I won’t say yes by myself', body: changed ? `${changed} changed. Allow it again if you still want it. I go on comparing your offers, and you accept.` : 'That isn’t available right now. I go on comparing your offers, and you accept.', link: `pantopus://deals/${row.id}`, key: `deal:${row.id}:auto-off:${row.revision}`, ruleId: row.id, kind: 'deal_auto_off', expiresAt: Date.now() + dealStore.KEEP_MS });
+    await standing.notify(row.user_id, { title: 'Automatic acceptance is off', body: changed ? `${changed} changed. Allow it again if you still want it. I go on comparing your offers, and you accept.` : 'That isn’t available right now. I go on comparing your offers, and you accept.', link: `pantopus://deals/${row.id}`, key: `deal:${row.id}:auto-off:${row.revision}`, ruleId: row.id, kind: 'deal_auto_off', expiresAt: Date.now() + dealStore.KEEP_MS });
   }
 }
 

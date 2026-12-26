@@ -9,6 +9,7 @@
 const supabaseAdmin = require('../../../../config/supabaseAdmin');
 const { hydrateListingCreatorIdentities, serializeTaskPerson } = require('../../../../utils/listingCreatorIdentity');
 const words = require('../../words');
+const badges = require('../../badge');
 const facts = require('../facts');
 const handoff = require('../handoff');
 const offers = require('../offers');
@@ -71,24 +72,24 @@ const ENDED = {
 /** { label, line } for the top. `sent`: the buyer's offer that says what was settled, or null. */
 function standing(listing, thread, steps, { role, name, now, sent, on = true }) {
   const until = (iso) => words.shortWhen(words.at(iso, now.zoneName), now);
-  if (thread.state === 'committed') return sent && ['accepted', 'completed'].includes(sent.status) ? { label: sent.status === 'completed' ? 'SOLD' : 'AGREED', line: role === 'seller' ? `You accepted ${name}’s offer on these terms.` : `${name} accepted your offer on these terms.` } : { label: 'ENDED', line: 'That sale has ended.' };
+  if (thread.state === 'committed') return sent && ['accepted', 'completed'].includes(sent.status) ? { line: role === 'seller' ? `You accepted ${name}’s offer on these terms.` : `${name} accepted your offer on these terms.` } : { line: 'That sale has ended.' };
   if (!isLive(thread, now)) {
     const last = steps[steps.length - 1];
-    if (thread.state === 'passed') return { label: 'ENDED', line: last.side === role ? 'You passed.' : `${name} passed.` };
-    return { label: 'ENDED', line: (ENDED[thread.state === 'closed' ? thread.ended_reason : 'expired'] || (() => 'This discussion has ended.'))({ role, name, settled: Boolean(thread.agreed_revision), changed: listing.status === 'active' }) };
+    if (thread.state === 'passed') return { line: last.side === role ? 'You passed.' : `${name} passed.` };
+    return { line: (ENDED[thread.state === 'closed' ? thread.ended_reason : 'expired'] || (() => 'This discussion has ended.'))({ role, name, settled: Boolean(thread.agreed_revision), changed: listing.status === 'active' }) };
   }
   if (thread.state === 'agreed') {
     const price = words.dollars(steps.find((step) => step.revision === thread.agreed_revision).terms.total_cents);
-    if (!sent && moved(listing, steps.find((step) => step.revision === thread.agreed_revision))) return { label: 'FOR DISCUSSION', line: role === 'seller' ? `You changed the listing after this. ${name} has to make a new offer.` : 'The listing changed after this. Make a new offer instead.' };
-    if (sent) return { label: 'TERMS SETTLED', line: role === 'seller' ? `${name} sent the ${price} offer. You accept.` : `You sent the ${price} offer. ${name} accepts next.` };
-    return { label: 'TERMS SETTLED', line: role === 'seller' ? `You both like these terms. ${name} sends the offer next, by ${until(thread.expires_at)}.` : `You both like these terms. Send your offer by ${until(thread.expires_at)}.` };
+    if (!sent && moved(listing, steps.find((step) => step.revision === thread.agreed_revision))) return { line: role === 'seller' ? `You changed the listing after this. ${name} has to make a new offer.` : 'The listing changed after this. Make a new offer instead.' };
+    if (sent) return { line: role === 'seller' ? `${name} sent the ${price} offer. You accept.` : `You sent the ${price} offer. ${name} accepts next.` };
+    return { line: role === 'seller' ? `You both like these terms. ${name} sends the offer next, by ${until(thread.expires_at)}.` : `You both like these terms. Send your offer by ${until(thread.expires_at)}.` };
   }
   const last = steps[steps.length - 1];
-  if (moved(listing, lastOffer(steps))) return { label: 'FOR DISCUSSION', line: 'The listing changed after this offer. It needs a new one.' };
+  if (moved(listing, lastOffer(steps))) return { line: 'The listing changed after this offer. It needs a new one.' };
   const over = Date.parse(last.expires_at) <= now.toMillis();
-  if (last.side === role) return { label: 'FOR DISCUSSION', line: over ? `${name} hasn’t answered, and the time you gave is up.` : `Waiting for ${name}. Open until ${until(last.expires_at)}.` };
-  if (over) return { label: 'FOR DISCUSSION', line: on && turnsLeft(steps, role) > 0 ? 'This offer’s time is up. You can still send one of your own.' : 'This offer’s time is up.' };
-  return { label: 'FOR DISCUSSION', line: `${on ? 'Your answer. ' : ''}Open until ${until(last.expires_at)}.` };
+  if (last.side === role) return { line: over ? `${name} hasn’t answered, and the time you gave is up.` : `Waiting for ${name}. Open until ${until(last.expires_at)}.` };
+  if (over) return { line: on && turnsLeft(steps, role) > 0 ? 'This offer’s time is up. You can still send one of your own.' : 'This offer’s time is up.' };
+  return { line: `${on ? 'Your answer. ' : ''}Open until ${until(last.expires_at)}.` };
 }
 
 /** What this person can do now, in order; the first one filled. Each is asked again by the server when it is tapped. */
@@ -96,13 +97,13 @@ function controls(listing, thread, steps, { role, name, now, sent, agent, on = t
   if (!isLive(thread, now)) return [];
   const settled = thread.state === 'agreed';
   const pass = control('talk_pass', settled ? 'Call it off' : 'Pass', { style: 'destructive', confirm: {
-    title: settled ? 'Call it off?' : 'Pass on this?', body: `This discussion ends for good. ${name} is told that you ${settled ? 'called it off' : 'passed'}, not why.${sent && role === 'buyer' ? ' The offer you sent stays until you take it back.' : ''}`, yes: settled ? 'Call it off' : 'Pass', no: 'Keep it' } });
+    title: settled ? 'Call it off?' : 'Pass on this?', body: `This discussion ends for good. ${name} is told that you ${settled ? 'called it off' : 'passed'}, not why.${sent && role === 'buyer' ? ' The offer you sent stays until you withdraw it.' : ''}`, yes: settled ? 'Call it off' : 'Pass', no: 'Keep it' } });
   const table = lastOffer(steps);
   const current = !moved(listing, table);
   const out = [];
   if (settled) {
     const price = words.dollars(steps.find((step) => step.revision === thread.agreed_revision).terms.total_cents);
-    if (role === 'buyer' && !sent && sends) out.push(control('talk_send_offer', `Send ${price} offer`, { style: 'filled', enabled: current, why: current ? null : 'The listing changed after this. Make a new offer instead.' }));
+    if (role === 'buyer' && !sent && sends) out.push(control('talk_send_offer', `Send ${price} to ${name}`, { style: 'filled', enabled: current, why: current ? null : 'The listing changed after this. Make a new offer instead.' }));
     if (role === 'seller' && sent) out.push(control('talk_accept', `Accept ${price} offer`, { style: 'filled', offer_id: sent.id, terms_key: require('../../../marketplace/listingOfferService').termsKey(sent) }));
     return [...out, pass];
   }
@@ -131,7 +132,7 @@ async function moneyFor(listing, terms, { role, deal }) {
   const money = await offers.sellerMoney(listing.user_id, terms.total_cents);
   const least = config?.role === 'seller' ? config.min_net_cents : null;
   // The least is for the item: what the delivery brings in is for bringing it.
-  const under = least != null && offers.netFor(terms, money.fee_pct) < least;
+  const under = least != null && offers.netFor(terms, money.rate) < least;
   return { rows: [{ label: 'Offer', value: words.dollars(terms.total_cents) }, { label: 'Pantopus fee, if paid by card', value: words.dollars(money.fee_cents) }, { label: 'You receive', value: words.dollars(money.net_cents), strong: true }],
     line: least == null ? null : under ? `That’s under your ${words.dollars(least)} minimum.` : `Over your ${words.dollars(least)} minimum.`, tone: under ? 'warn' : 'info', warnings: [] };
 }
@@ -147,7 +148,7 @@ async function sentFor(threads, steps) {
   const settled = threads.filter((thread) => thread.agreed_revision && ['agreed', 'committed'].includes(thread.state) && personOn(thread, 'buyer'));
   const out = new Map();
   if (!settled.length) return out;
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, listing_id, buyer_id, amount, terms, facts_version, status, expires_at').in('listing_id', [...new Set(settled.map((thread) => thread.subject_id))]).in('buyer_id', [...new Set(settled.map((thread) => personOn(thread, 'buyer')))])
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, listing_id, buyer_id, seller_id, amount, terms, status, expires_at, facts_version, ending, ending_at, ending_note, handover, reversal').in('listing_id', [...new Set(settled.map((thread) => thread.subject_id))]).in('buyer_id', [...new Set(settled.map((thread) => personOn(thread, 'buyer')))])
     .in('status', ['pending', 'accepted', 'completed']).not('terms', 'is', null).limit(500);
   if (error) throw new Error(`Offers read failed: ${error.message}`);
   for (const thread of settled) {
@@ -179,8 +180,9 @@ async function page({ listing, thread, steps, role, agent, why = [], on = true, 
   const agreed = thread.agreed_revision ? steps.find((step) => step.revision === thread.agreed_revision) : null;
   const table = agreed || lastOffer(steps);
   const left = turnsLeft(steps, role);
+  const badge = await badgeOf(listing, thread, steps, { role, sent, on, live, at });
   return {
-    id: thread.id, listing_id: listing.id, title: listing.title, you: role, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision, status: standing(listing, thread, steps, { role, name, now, sent, on }),
+    id: thread.id, listing_id: listing.id, badge, title: listing.title, you: role, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision, status: { label: badge.label, line: standing(listing, thread, steps, { role, name, now, sent, on }).line },
     waiting_on: turnOf(thread, steps, role, { live, on }), answer_by: live ? new Date(thread.state === 'agreed' ? thread.expires_at : steps[steps.length - 1].expires_at).toISOString() : null, steps: stepViews(listing, steps, { role, name, now }), on_table: table.revision,
     turns: { yours_left: left, line: thread.state !== 'open' || !live ? null : !on ? OFF : left === 0 ? 'You’ve made both your offers. You can still say yes or pass.' : left === 1 ? 'You can make one more offer.' : 'Each side can make two offers.' },
     note: live ? `For discussion. Nothing is sold until ${sent ? (role === 'buyer' ? `${name} accepts your offer` : 'you accept their offer') : role === 'buyer' ? 'you send an offer and they accept it' : `${name} sends an offer and you accept it`}.` : null,
@@ -192,13 +194,18 @@ async function page({ listing, thread, steps, role, agent, why = [], on = true, 
   };
 }
 
+/** Where a discussion stands: once an offer came of it, that offer's own badge. */
+const badgeOf = async (listing, thread, steps, { role, sent, on, live, at }) => badges.forTalk(live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', {
+  turn: turnOf(thread, steps, role, { live, on }), first: role === 'buyer', next: sent && ['agreed', 'committed'].includes(thread.state) ? await badges.ofOffer(listing, sent, { reader: role, now: new Date(at).getTime() }) : null,
+});
+
 /** One line for a list: who, the newest offer, whose turn. */
-function listItem(listing, thread, steps, { role, them, sent = null, on = true, at }) {
+async function listItem(listing, thread, steps, { role, them, sent = null, on = true, at }) {
   const now = words.at(at, handoff.zoneOf(listing));
   const { first: name, ...card } = them || NOBODY;
   const live = isLive(thread, now);
   return {
-    id: thread.id, listing_id: listing.id, title: listing.title, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision, waiting_on: turnOf(thread, steps, role, { live, on }),
+    id: thread.id, listing_id: listing.id, badge: await badgeOf(listing, thread, steps, { role, sent, on, live, at }), title: listing.title, with: card, state: live || !['open', 'agreed'].includes(thread.state) ? thread.state : 'expired', revision: thread.revision, waiting_on: turnOf(thread, steps, role, { live, on }),
     line: `${words.dollars(lastOffer(steps).terms.total_cents)} ${thread.state === 'agreed' ? 'settled' : live ? 'on the table' : 'was the last offer'}`, status_line: standing(listing, thread, steps, { role, name, now, sent, on }).line, link: link(thread),
   };
 }
