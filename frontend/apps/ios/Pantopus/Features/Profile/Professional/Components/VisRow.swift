@@ -29,7 +29,7 @@ struct VisRow: View {
                     }
                 }
                 Spacer(minLength: Spacing.s0)
-                Toggle("", isOn: Binding(get: { row.isOn }, set: { onToggle($0) }))
+                Toggle(row.label, isOn: Binding(get: { row.isOn }, set: { onToggle($0) }))
                     .labelsHidden()
                     .tint(Theme.Color.primary600)
                     .accessibilityIdentifier("proVisToggle_\(row.id)")

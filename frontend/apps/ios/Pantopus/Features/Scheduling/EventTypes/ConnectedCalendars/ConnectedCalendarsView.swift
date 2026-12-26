@@ -434,7 +434,7 @@ struct ConnectedCalendarsView: View {
             }
             Spacer()
             // Display-only: the v1 linked-account contract is read-only.
-            Toggle("", isOn: .constant(on))
+            Toggle(title, isOn: .constant(on))
                 .labelsHidden()
                 .tint(Theme.Color.primary600)
                 .disabled(true)
