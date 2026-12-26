@@ -14,50 +14,79 @@ struct ReservedHelperCard: View {
     let reservation: GigReservation
     /// As it was read, for the payment step.
     let bid: GigCompareBid?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var mayTap: Bool {
         NetworkMonitor.shared.isOnline && model.busy == nil && !model.isSettling
     }
 
+    private var isPaying: Bool {
+        reservation.state == "paying"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            DealBadgeLabel(badge: reservation.badge)
-            DealHeading(text: reservation.title)
-            if let bid { DealPrice(text: bid.totalLine) }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(reservation.lead)
-                    .scaledFont(16, weight: .semibold)
-                    .foregroundStyle(Theme.Color.appText)
-                    .fixedSize(horizontal: false, vertical: true)
-                DealNote(text: reservation.line)
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                if let bid { person(bid) }
+                DealBadgeLabel(badge: reservation.badge)
+                if let bid { DealPrice(text: bid.totalLine) }
+                Text(reservation.title)
+                    .scaledFont(18, weight: .semibold)
+                    .accessibilityAddTraits(.isHeader)
+                // A payment that was begun says so; else the button does.
+                if isPaying { Text(reservation.lead).scaledFont(16) }
+                Text(reservation.line).scaledFont(16)
+                buttons
             }
-            DealRowGroup(rows: reservation.rows, identifier: "reserved.rows")
+            .foregroundStyle(Theme.Color.appText)
+            .fixedSize(horizontal: false, vertical: true)
+            .dealResultFrame()
             words(reservation.whatHappens)
-            // One that is being paid has its two buttons at the bottom already.
-            if let bid, reservation.state != "paying" {
-                DecisionButton(act: Decision.Act(
-                    id: "pay",
-                    title: reservation.pay.label,
-                    isBusy: model.busy == bid.id,
-                    isEnabled: mayTap || model.busy == bid.id
-                )) { Task { await model.book(bid) } }
-                    .disabled(!mayTap)
-                    .accessibilityIdentifier("reserved.pay")
-            }
-            if let cancel = reservation.cancel {
-                DealQuietButton(
-                    act: DealAct(title: cancel.label, isDestructive: true, identifier: "reserved.release") {
-                        model.asksToRelease = reservation
-                    },
-                    rests: !mayTap
-                )
-            }
+            DealRowGroup(rows: reservation.rows, identifier: "reserved.rows")
             words(reservation.othersSee)
             ReservationReceiptRow(gigId: model.gigId, bidId: reservation.bidId)
         }
-        .dealResultFrame()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reserved")
+    }
+
+    private func person(_ bid: GigCompareBid) -> some View {
+        HStack(alignment: .center, spacing: Spacing.s3) {
+            if !typeSize.isAccessibilitySize { BidderFace(person: bid.person, size: 56) }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(bid.person.name).scaledFont(18, weight: .semibold)
+                WrittenByPantopus(line: bid.byLine)
+                if let rating = bid.person.ratingLine {
+                    Text(rating.dotsStay)
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .accessibilityLabel(DealWords.spoken(rating: rating))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var buttons: some View {
+        // One that is being paid has its two buttons at the bottom already.
+        if let bid, !isPaying {
+            DecisionButton(act: Decision.Act(
+                id: "pay",
+                title: reservation.pay.label,
+                isBusy: model.busy == bid.id,
+                isEnabled: mayTap || model.busy == bid.id
+            )) { Task { await model.book(bid) } }
+                .disabled(!mayTap)
+                .padding(.top, Spacing.s1)
+                .accessibilityIdentifier("reserved.pay")
+        }
+        if let cancel = reservation.cancel {
+            DealQuietButton(
+                act: DealAct(title: cancel.label, identifier: "reserved.release") { model.asksToRelease = reservation },
+                rests: !mayTap
+            )
+        }
     }
 
     private func words(_ words: ItemReservation.Words) -> some View {

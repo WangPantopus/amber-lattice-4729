@@ -248,23 +248,6 @@ public struct GigCompareResponse: Decodable, Sendable, Hashable {
         public let line: String?
     }
 
-    /// The poster's own instruction for this task.
-    public struct Deal: Decodable, Sendable, Hashable {
-        public let id: String
-        /// `on`, `paused` or `over`.
-        public let state: String?
-        public let revision: Int?
-        /// `assist` or `negotiate`.
-        public let level: String?
-        /// `handle` where it also reserves one helper by itself.
-        public let chosenLevel: String?
-
-        private enum CodingKeys: String, CodingKey {
-            case id, state, revision, level
-            case chosenLevel = "chosen_level"
-        }
-    }
-
     /// On a price the poster set people make offers: the server counts "2 people" there, "2 bids" elsewhere.
     public var speaksOfOffers: Bool {
         countLine?.contains("bid") == false
@@ -291,15 +274,6 @@ public struct GigCompareResponse: Decodable, Sendable, Hashable {
     public let reservation: GigReservation?
     /// Somebody is booked: that stands where the recommendation stood.
     public let booked: Booked?
-
-    public struct Booked: Decodable, Sendable, Hashable {
-        /// "You booked Jamie".
-        public let title: String
-        public let line: String?
-        public let badge: DealBadge?
-        /// "See the booking".
-        public let button: String?
-    }
 
     private enum CodingKeys: String, CodingKey {
         case title, bids, recommendation, empty, deal, talks, reservation, booked
