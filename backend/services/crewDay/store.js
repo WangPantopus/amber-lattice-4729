@@ -159,8 +159,11 @@ async function readiness(businessUserId) {
 /**
  * The person's homes in Pantopus with their points: households they belong to in a trusted state (never a pending
  * claim) and homes they own (the same rule as Plans' viewer).
+ *
+ * `pricing`: also one they are still proving, which their own list of homes shows them already. Only its place is used,
+ * as a typed address is, and `trusted: false` keeps the home itself off the booking.
  */
-async function myHomes(userId) {
+async function myHomes(userId, { pricing = false } = {}) {
   const homeColumns = 'id, address, address2, city, state, zipcode, location, map_center_lat, map_center_lng';
   const [occupancies, owned] = await Promise.all([
     supabaseAdmin.from('HomeOccupancy').select(`verification_status, verification_source, home:home_id (${homeColumns})`)
@@ -171,13 +174,13 @@ async function myHomes(userId) {
   if (owned.error) throw unavailable('homes', owned.error);
   const parsePostGISPoint = require('../../utils/parsePostGISPoint');
   const homes = new Map();
-  const add = (home) => {
+  const add = (home, trusted = true) => {
     if (!home || homes.has(String(home.id))) return;
     const point = parsePostGISPoint(home.location);
     const latitude = Number(point?.latitude ?? home.map_center_lat);
     const longitude = Number(point?.longitude ?? home.map_center_lng);
     homes.set(String(home.id), {
-      id: home.id, line: home.address2 ? `${home.address}, ${home.address2}` : home.address, city: home.city,
+      id: home.id, trusted, line: home.address2 ? `${home.address}, ${home.address2}` : home.address, city: home.city,
       state: home.state, zip: home.zipcode,
       point: Number.isFinite(latitude) && Number.isFinite(longitude) ? { latitude, longitude } : null,
     });
@@ -187,6 +190,7 @@ async function myHomes(userId) {
       && row.verification_source !== 'probation') add(row.home);
   }
   for (const home of owned.data || []) add(home);
+  if (pricing) for (const row of occupancies.data || []) add(row.home, false);
   return [...homes.values()];
 }
 

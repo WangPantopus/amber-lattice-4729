@@ -1,5 +1,6 @@
 # Dependencies
-node_modules/
+# (Without a slash at the end: a link to a folder is meant as well.)
+node_modules
 
 # Env files
 .env

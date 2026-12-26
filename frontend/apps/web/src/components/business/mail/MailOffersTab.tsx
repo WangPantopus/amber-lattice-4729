@@ -1,11 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ChevronRight, Mailbox, MessageSquareHeart, Plus, Ticket } from 'lucide-react';
 import { mailCampaigns } from '@pantopus/api';
 import type { BusinessLocation, BusinessProfile, BusinessUser, MailCampaign, mailCampaigns as mailCampaignTypes } from '@pantopus/api';
 import { apiError, formatCents } from '@/components/money/money';
+import { useFeatureFlag } from '@/hooks/useFeatureFlag';
 import CampaignComposer from './CampaignComposer';
 import CampaignDashboard, { campaignStatusTone, campaignStatusWords } from './CampaignDashboard';
 import MailTotals, { NinetyDays } from './MailTotals';
@@ -46,6 +48,8 @@ export default function MailOffersTab({ businessId, business, profile, locations
   const [campaigns, setCampaigns] = useState<MailCampaign[] | null>(null);
   const [summary, setSummary] = useState<mailCampaignTypes.MailSummaryCard | null>(null);
   const [error, setError] = useState('');
+  // The server keeps the list from a business that isn't verified and published: the note above it says so, and what to do.
+  const [notYet, setNotYet] = useState(false);
 
   const go = useCallback((params: Record<string, string>) => {
     const next = new URLSearchParams({ tab: 'mail', ...params });
@@ -61,9 +65,13 @@ export default function MailOffersTab({ businessId, business, profile, locations
       if (turn !== listRead.current) return;
       setCampaigns(list);
       setSummary(card ?? null);
+      setNotYet(false);
       setError('');
     } catch (e) {
-      if (turn === listRead.current) setError(apiError(e).message);
+      if (turn !== listRead.current) return;
+      const { code, message } = apiError(e);
+      setNotYet(code === 'business_not_verified');
+      setError(code === 'business_not_verified' ? '' : message);
     }
   }, [businessId]);
   // Read again whenever the list comes back into view (a campaign was just made, paid for or ended).
@@ -97,7 +105,8 @@ export default function MailOffersTab({ businessId, business, profile, locations
   }, [draftId, loadDraft]);
 
   const verified = VERIFIED.has(String(profile?.verification_status || ''));
-  const ready = verified && Boolean(profile?.is_published);
+  const ready = verified && Boolean(profile?.is_published) && !notYet;
+  const canProve = useFeatureFlag('business_claim', { enabled: canManage && !verified });
 
   if (campaignId) {
     return (
@@ -143,20 +152,27 @@ export default function MailOffersTab({ businessId, business, profile, locations
 
       {!ready ? (
         <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
-          {!verified ? 'Mail goes out only from businesses Pantopus has verified. Verify your business to send local mail.' : 'Publish your business page to send local mail.'}
+          {verified ? 'Publish your business page to send local mail.' : (
+            <>
+              Mail goes out only from businesses Pantopus has verified.{' '}
+              {canProve && canManage
+                ? <Link href={`/app/businesses/${businessId}/claim`} className="font-semibold underline">Verify your business</Link>
+                : 'Verify your business'} to send local mail.
+            </>
+          )}
         </p>
       ) : null}
 
       {error ? (
         <p role="alert" className="text-sm text-app-text-secondary">{error} <button type="button" onClick={() => void load()} className="font-semibold text-violet-600 hover:underline">Try again</button></p>
-      ) : !campaigns ? (
+      ) : !campaigns && !notYet ? (
         <div className="space-y-2" role="status" aria-label="Loading your campaigns">
           {[1, 2, 3].map((i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-app-surface-sunken" />)}
         </div>
-      ) : campaigns.length === 0 ? (
+      ) : notYet || !campaigns?.length ? (
         <div className="flex flex-col items-center rounded-2xl border border-dashed border-app-border px-6 py-12 text-center">
           <Mailbox className="h-10 w-10 text-app-text-muted" aria-hidden="true" />
-          <h3 className="mt-3 text-base font-semibold text-app-text">No mail sent yet</h3>
+          <h3 className="mt-3 text-base font-semibold text-app-text">{notYet ? 'What you can send' : 'No mail sent yet'}</h3>
           <p className="mt-1 max-w-sm text-sm text-app-text-secondary">
             Send a coupon to verified homes around your storefront, or a free note to the customers you already have. No addresses are ever shown to you.
           </p>
