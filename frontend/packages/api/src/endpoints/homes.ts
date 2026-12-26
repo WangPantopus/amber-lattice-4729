@@ -548,6 +548,11 @@ export interface MyHome extends Omit<Home, 'location' | 'address' | 'city' | 'st
    * and it stays held until the address is verified by mail. Older servers omit it.
    */
   claim_held?: boolean;
+  /**
+   * On an entry still in verification: your own request to join, with the address you gave. `rejected` once the
+   * household said no. Null when there is none; older servers omit it.
+   */
+  request?: { status: 'pending' | 'verified' | 'rejected'; address: string | null; reviewed_at: string | null } | null;
 }
 
 /**
@@ -556,6 +561,11 @@ export interface MyHome extends Omit<Home, 'location' | 'address' | 'city' | 'st
 export async function getMyHomes(): Promise<{ homes: MyHome[]; primary_home?: PrimaryHome | null }> {
   // Older servers omit primary_home; null explicitly means no current residence.
   return get<{ homes: MyHome[]; primary_home?: PrimaryHome | null }>('/api/homes/my-homes');
+}
+
+/** The home Place opens on and Today follows (one they can open). */
+export async function setDefaultHome(homeId: string): Promise<{ default_home_id: string }> {
+  return put('/api/homes/default', { home_id: homeId });
 }
 
 /**

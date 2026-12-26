@@ -92,6 +92,15 @@ function isNotADraft(err: unknown): boolean {
   return e?.statusCode === 409 && e?.code === 'NOT_A_DRAFT';
 }
 
+/** A title out of the story, when nothing better is known: its first sentence, or as many whole words as fit. */
+function titleFrom(story: string | null | undefined): string {
+  const text = (story ?? '').trim().replace(/\s+/g, ' ');
+  const sentence = text.match(/^.*?[.!?](?=\s|$)/)?.[0].replace(/[.!?]$/, '') ?? text;
+  if (sentence.length <= 60) return sentence;
+  const cut = sentence.slice(0, 60);
+  return cut.slice(0, Math.max(cut.lastIndexOf(' '), 1)).replace(/[,;:]$/, '');
+}
+
 export default function NewSupportTrainPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -280,7 +289,7 @@ export default function NewSupportTrainPage() {
     (d: any, chips: string[]) => {
       setDraftData(d);
       setSummaryChips(chips);
-      setTitle(d.recipient_summary || d.story?.slice(0, 60) || '');
+      setTitle(d.recipient_summary || titleFrom(d.story));
       setDraftStory(d.story || story);
       setHouseholdSize(d.household_size ? String(d.household_size) : '');
       setRestrictions(d.dietary_restrictions || []);

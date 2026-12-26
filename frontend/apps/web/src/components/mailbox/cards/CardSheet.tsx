@@ -11,8 +11,9 @@
 
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Image as Picture, Search, X } from 'lucide-react';
+import { ChevronLeft, Image as Picture, Search, X } from 'lucide-react';
 import * as api from '@pantopus/api';
+import { getAuthToken } from '@pantopus/api';
 import type { CardSheetList, SheetKind } from '@/lib/publicShare';
 import { cardPicture } from './cardArt';
 import { goToCard, type Going } from './cardGoing';
@@ -37,6 +38,9 @@ export default function CardSheet({ sheet, inviteCode, today: server, children }
   const [typed, setTyped] = useState('');
   const box = useRef<HTMLInputElement>(null);
   const answers = useRef<HTMLDivElement>(null);
+  // Somebody signed in came from the app, which this page leaves: a way back to where they were.
+  const [canGoBack, setCanGoBack] = useState(false);
+  useEffect(() => setCanGoBack(!!getAuthToken() && window.history.length > 1), []);
   useEffect(() => {
     // The Christmas collections were on this page until December 23, 2026: an old link to one still finds it.
     if (window.location.hash.startsWith('#shelf-')) { window.location.replace(`/cards/christmas${window.location.search}${window.location.hash}`); return; }
@@ -131,6 +135,7 @@ export default function CardSheet({ sheet, inviteCode, today: server, children }
   return (
     <div className={styles.sheet} data-few={few || undefined} data-testid="cardSheet">
       <form className={styles.ask} role="search" onSubmit={(event) => { event.preventDefault(); answers.current?.querySelector<HTMLAnchorElement>('a')?.click(); }}>
+        {canGoBack ? <button type="button" className={styles.back} onClick={() => window.history.back()} data-testid="sheetBack"><ChevronLeft aria-hidden="true" />Back</button> : null}
         <h1 id="card-sheet">What’s it for?</h1>
         <div className={styles.find}>
           <Search aria-hidden="true" />

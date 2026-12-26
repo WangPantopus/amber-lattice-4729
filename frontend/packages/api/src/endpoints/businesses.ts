@@ -1690,6 +1690,15 @@ export interface InsightsRevenue {
   avg_order_cents: number | null;
   trend?: InsightsTrend;
   by_basis?: { pantopus_cents: number; own_cents: number } | null;
+  /** Orders paid at the counter: the business took this money itself, so it is in no payout figure above. */
+  pickup_cents?: number;
+  pickup_orders?: number;
+  /** Orders a gift card or a reward paid for in full: sales, but no new money (the card was sold before). */
+  covered_orders?: number;
+  /** Everything customers paid: gross + pickup. The Revenue tile. */
+  sales_cents?: number;
+  sales_count?: number;
+  sales_trend?: InsightsTrend;
 }
 
 export type LocalPotentialTier = 'forming' | 'ready';

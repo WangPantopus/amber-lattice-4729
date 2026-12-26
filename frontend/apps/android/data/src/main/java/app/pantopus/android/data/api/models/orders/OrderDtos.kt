@@ -87,6 +87,8 @@ data class BuyerOrderDto(
     @Json(name = "tip_text") val tipText: String? = null,
     @Json(name = "total_cents") val totalCents: Int = 0,
     @Json(name = "total_text") val totalText: String? = null,
+    /** What a row says of the money: what came back, or that nothing was charged; null on an older server. */
+    @Json(name = "amount_text") val amountText: String? = null,
     @Json(name = "customer_note") val customerNote: String? = null,
     @Json(name = "prep_minutes") val prepMinutes: Int? = null,
     @Json(name = "ready_by_at") val readyByAt: String? = null,
