@@ -68,6 +68,7 @@ async function resolve({ actorId, requestId, token, intent, cancel = false }) {
     await invitations.notifyAccepted({ replayed: false, homeId: r.home_id,
       inviter_id: r.notification.inviter_id, home_label: r.notification.home_label }, args.p_actor_id);
   }
+  if (r.state === 'completed' && r.action === 'decline' && !r.replayed) await invitations.notifyDeclined(r.invitation_id, args.p_actor_id);
   return r;
 }
 function send(res, r, session) {

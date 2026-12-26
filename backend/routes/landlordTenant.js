@@ -27,6 +27,7 @@ const landlordAuthorityService = require('../services/addressValidation/landlord
 const { assertCallerOwnsLease, resolveVerifiedAuthorityForActor, PROPERTY_AUTHORITY_ROLES } = require('../utils/authorityResolution');
 const { getRequestSessionScope, requireExpectedSessionScope } = require('../utils/requestSessionScope');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
+const { onlyHousehold } = require('../utils/homeMailAccess');
 
 // ============================================================
 // VALIDATION SCHEMAS
@@ -350,11 +351,10 @@ router.get(
       );
 
       // Match the lease summary's scope, without exposing unmanaged units.
-      const { data: occupants, error: occupantsErr } = await supabaseAdmin
+      const { data: occupants, error: occupantsErr } = await onlyHousehold(supabaseAdmin
         .from('HomeOccupancy')
         .select('id, user_id, role, role_base, verification_status, is_active, start_at')
-        .in('home_id', [homeId, ...managedUnitIds])
-        .eq('is_active', true);
+        .in('home_id', [homeId, ...managedUnitIds]));
       if (occupantsErr) throw occupantsErr;
 
       res.json({
@@ -809,12 +809,11 @@ router.post(
       const { dispute_type, description, target_type, target_id } = req.body;
 
       // Verify user has some relationship to the home (occupancy, authority, or ownership)
-      const { data: occupancy } = await supabaseAdmin
+      const { data: occupancy } = await onlyHousehold(supabaseAdmin
         .from('HomeOccupancy')
         .select('id')
         .eq('home_id', homeId)
-        .eq('user_id', userId)
-        .eq('is_active', true)
+        .eq('user_id', userId))
         .maybeSingle();
 
       const { data: authority } = await supabaseAdmin

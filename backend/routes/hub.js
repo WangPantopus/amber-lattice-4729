@@ -33,6 +33,7 @@ const { sharesUsage } = require('../services/usageAnalytics');
 const { validTimezone } = require('../utils/timezone');
 const { resolveNotificationTimezone } = require('../services/context/locationResolver');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
+const { onlyHousehold } = require('../utils/homeMailAccess');
 const { loadChatPeople, reviewerRow, loadListedPeople, listedPerson } = require('../services/chatPeople');
 
 // Authenticated pilot beacons: account identity comes only from verifyToken.
@@ -415,11 +416,10 @@ router.get('/', verifyToken, async (req, res) => {
           return { data: null };
         });
       if (homeCan('members.view')) batch2.memberCount = Promise.resolve(
-        supabaseAdmin
+        onlyHousehold(supabaseAdmin
           .from('HomeOccupancy')
           .select('id', { count: 'exact', head: true })
-          .eq('home_id', primaryHome.id)
-          .eq('is_active', true)
+          .eq('home_id', primaryHome.id))
       ).catch(() => ({ count: 0 }));
 
       // Neighbor density: people with an active occupancy within ~1 mile via PostGIS (count_neighbors_within counts
