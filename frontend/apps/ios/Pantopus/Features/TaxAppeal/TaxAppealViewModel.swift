@@ -43,14 +43,19 @@ final class TaxAppealViewModel {
     /// The action being done, by its id.
     private(set) var busy: String?
     private(set) var isConfirming = false
+    /// What became of a payment, at the top of the page.
     var notice: Notice?
+    /// What a tap just did, over the page wherever it is scrolled to.
+    var toast: ToastMessage?
     var sharedPacket: SharedPacket?
     var deniedEvent: MagazineCalendarEvent?
     /// The store this device buys from lets the app open a payment page.
     private(set) var mayBuy = true
     /// Kept until the server says what became of it.
     @ObservationIgnored private var paying: Payment?
-    @ObservationIgnored private var requestId = UUID().uuidString
+    /// Names one payment page, so tapping twice opens the same one. Stripe closes it after 31 minutes: a new one well before that.
+    @ObservationIgnored private var request = (id: UUID().uuidString, at: Date.now)
+    private static let requestLasts: TimeInterval = 20 * 60
     private var homeId: String?
     private var noticeDate: String?
     private let client: APIClient
@@ -96,7 +101,7 @@ final class TaxAppealViewModel {
             if Task.isCancelled { return }
             // A page on screen stays; only the first read has nothing to show.
             if case .loaded = state {
-                notice = Notice(text: "Couldn't refresh. Check your connection and try again.", isError: true)
+                toast = ToastMessage(text: "Couldn't refresh. Check your connection and try again.", kind: .error)
                 return
             }
             state = switch error as? APIError {
@@ -114,17 +119,18 @@ final class TaxAppealViewModel {
         guard busy == nil, let home = action.homeId else { return nil }
         busy = action.id
         notice = nil
+        if Date.now.timeIntervalSince(request.at) > Self.requestLasts { renewRequest() }
         defer { busy = nil }
         do {
             let page: TaxAppealCheckoutDTO = try await client.request(
-                TaxAppealEndpoints.checkout(homeId: home, requestId: requestId, noticeDate: noticeDate)
+                TaxAppealEndpoints.checkout(homeId: home, requestId: request.id, noticeDate: noticeDate)
             )
             guard let url = URL(string: page.url) else { throw APIError.invalidURL }
             paying = Payment(homeId: home, reference: page.reference)
             return url
         } catch {
-            requestId = UUID().uuidString
-            notice = Notice(text: "The payment page couldn't be opened. Nothing was charged. Try again.", isError: true)
+            renewRequest()
+            toast = ToastMessage(text: "The payment page couldn't be opened. Nothing was charged. Try again.", kind: .error)
             // Bought on another device, or its date has passed since: the page says so once it is read again.
             if case .clientError = error as? APIError { await read() }
             return nil
@@ -141,7 +147,7 @@ final class TaxAppealViewModel {
                 TaxAppealEndpoints.confirm(homeId: paying.homeId, reference: paying.reference)
             )
             self.paying = nil
-            requestId = UUID().uuidString
+            renewRequest()
             notice = answer.duplicate == true
                 ? Notice(text: "You already had this packet, so this second payment is on its way back to your card. Your packet is below.")
                 : Notice(text: "Payment received. Your packet is ready to download.")
@@ -159,12 +165,15 @@ final class TaxAppealViewModel {
         }
     }
 
+    private func renewRequest() {
+        request = (UUID().uuidString, .now)
+    }
+
     // MARK: The packet and the reminder
 
     func download(_ action: TaxAppealActionDTO) async {
         guard busy == nil, let home = action.homeId else { return }
         busy = action.id
-        notice = nil
         defer { busy = nil }
         do {
             let data = try await client.requestData(TaxAppealEndpoints.pdf(homeId: home, valueYear: action.valueYear))
@@ -175,16 +184,16 @@ final class TaxAppealViewModel {
             sharedPacket = SharedPacket(id: action.id, url: file)
         } catch {
             if Task.isCancelled { return }
-            notice = Notice(text: "The packet couldn't be downloaded. Try again.", isError: true)
+            toast = ToastMessage(text: "The packet couldn't be downloaded. Try again.", kind: .error)
         }
     }
 
     func remind(_ action: TaxAppealActionDTO) async {
         guard let event = MagazineCalendarEvent(reminder: action) else { return }
         switch await MagazineCalendar.add(event) {
-        case .added: notice = Notice(text: "Added to your calendar.")
+        case .added: toast = ToastMessage(text: "Added to your calendar.")
         case .denied: deniedEvent = event
-        case .failed: notice = Notice(text: "Couldn't add it to your calendar. Try again.", isError: true)
+        case .failed: toast = ToastMessage(text: "Couldn't add it to your calendar. Try again.", kind: .error)
         }
     }
 }

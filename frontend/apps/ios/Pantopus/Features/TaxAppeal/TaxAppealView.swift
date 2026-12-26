@@ -80,43 +80,66 @@ struct TaxAppealView: View {
         case .loading: PlaceDetailSkeleton()
         case let .error(message): ErrorState(headline: "Tax appeal couldn't be loaded", message: message) { await viewModel.refresh() }
         case let .loaded(page):
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if let tagline = page.tagline {
-                        Text(tagline)
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(Theme.Color.appText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, Spacing.s4)
+            ScrollViewReader { proxy in
+                cards(page)
+                    // The answer about a payment is at the top, and they tapped further down.
+                    .onChange(of: viewModel.notice) { _, notice in
+                        if notice != nil { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(Self.top, anchor: .top) } }
                     }
-                    if page.homes.count > 1 { homePicker(page) }
-                    if viewModel.isConfirming { banner("Checking the payment…", isError: false) }
-                    if let notice = viewModel.notice { banner(notice.text, isError: notice.isError) }
-                    PlaceColumns(balanced: true) {
-                        ForEach(Array(page.cards.enumerated()), id: \.element.id) { index, card in
-                            TaxAppealCardView(card: card, viewModel: viewModel, onAction: act) { ownDate = $0 }
-                                .padding(.top, Spacing.s3)
-                                .placeColumn(.leading, order: index)
-                        }
-                    }
-                    Text(page.note)
-                        .font(.system(size: 12.5))
-                        .lineSpacing(2)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            .overlay(alignment: .bottom) { toast }
+        }
+    }
+
+    private static let top = "taxAppeal.top"
+
+    @ViewBuilder private var toast: some View {
+        if let message = viewModel.toast {
+            ToastView(message: message)
+                .padding(.bottom, Spacing.s10)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .dismissToast(after: message) { viewModel.toast = nil }
+        }
+    }
+
+    private func cards(_ page: TaxAppealPageDTO) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Color.clear.frame(height: 0).id(Self.top)
+                if let tagline = page.tagline {
+                    Text(tagline)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appText)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, Spacing.s4)
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, Spacing.s10)
+                if page.homes.count > 1 { homePicker(page) }
+                if viewModel.isConfirming { banner("Checking the payment…", isError: false) }
+                if let notice = viewModel.notice { banner(notice.text, isError: notice.isError) }
+                PlaceColumns(balanced: true) {
+                    ForEach(Array(page.cards.enumerated()), id: \.element.id) { index, card in
+                        TaxAppealCardView(card: card, viewModel: viewModel, onAction: act) { ownDate = $0 }
+                            .padding(.top, Spacing.s3)
+                            .placeColumn(.leading, order: index)
+                    }
+                }
+                Text(page.note)
+                    .font(.system(size: 12.5))
+                    .lineSpacing(2)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, Spacing.s4)
             }
-            .refreshable {
-                await Task {
-                    await viewModel.backFromPayment()
-                    await viewModel.refresh()
-                }.value
-            }
-            .placeColumnsWiden()
+            .padding(.horizontal, 16)
+            .padding(.bottom, Spacing.s10)
         }
+        .refreshable {
+            await Task {
+                await viewModel.backFromPayment()
+                await viewModel.refresh()
+            }.value
+        }
+        .placeColumnsWiden()
     }
 
     private func homePicker(_ page: TaxAppealPageDTO) -> some View {
