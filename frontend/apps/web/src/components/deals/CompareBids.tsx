@@ -113,14 +113,14 @@ function BidRow({ gigId, bid, open, wide, inPlace }: { gigId: string; bid: deals
   );
 }
 
-/** The one Pantopus would pick, on a phone: the person, the whole price, where it stands, one line of what matters, and one button. */
-function BestBid({ gigId, bid, why, offline }: { gigId: string; bid: deals.ComparedBid; why: { title: string; line: string }; offline: boolean }) {
+/** The one Pantopus would pick: the person, the whole price, where it stands, one line of what matters, and one button. On a wide page it opens beside the list. */
+function BestBid({ gigId, bid, why, offline, open, inPlace }: { open: boolean; inPlace: boolean; gigId: string; bid: deals.ComparedBid; why: { title: string; line: string }; offline: boolean }) {
   const router = useRouter();
   const { person } = bid;
   const price = bid.card?.price ?? bid.total_short.replace(/ total$/, '');
   return (
     <section aria-labelledby="best-bid" className="space-y-3 rounded-2xl border-2 border-primary-600 bg-app-surface p-4" data-testid="compare.best">
-      <Link href={bidPath(gigId, bid.id)} className={`flex items-center gap-3 rounded-lg ${FOCUS}`} data-testid="compare.bestOpen">
+      <Link href={bidPath(gigId, bid.id)} replace={inPlace} aria-current={open ? 'page' : undefined} data-bid={bid.id} className={`flex items-center gap-3 rounded-lg ${FOCUS}`} data-testid="compare.bestOpen">
         <Face person={person} size={64} />
         <span className="min-w-0">
           <span className="block text-[17px] font-bold leading-6 text-app-text [overflow-wrap:anywhere]">{person.name}<span aria-hidden> ›</span></span>
@@ -142,7 +142,7 @@ function BestBid({ gigId, bid, why, offline }: { gigId: string; bid: deals.Compa
 }
 
 /** Everything one bid includes, its total, and the way on. */
-function BidDetail({ gigId, bid, kept, reservable, onAsk, onPropose, onQuestion }: { gigId: string; bid: deals.ComparedBid; /** This one is reserved: its card above has the way on. */ kept: boolean; /** `deal_reserve` is on, and nobody is reserved. */ reservable: boolean; onAsk: () => void; /** An offer for discussion, in place of a change by message; and a question about what the bid leaves open. */ onPropose: () => void; onQuestion: () => void }) {
+function BidDetail({ gigId, bid, kept, reservable, onAsk, onPropose, onQuestion }: { gigId: string; bid: deals.ComparedBid; /** Its own card, above or beside, has the way on. */ kept: boolean; /** `deal_reserve` is on, and nobody is reserved. */ reservable: boolean; onAsk: () => void; /** An offer for discussion, in place of a change by message; and a question about what the bid leaves open. */ onPropose: () => void; onQuestion: () => void }) {
   const router = useRouter();
   const client = useQueryClient();
   const offline = !useOnlineStatus().isOnline;
@@ -277,8 +277,8 @@ export default function CompareBids({ gigId, talkId = null }: { gigId: string; t
   const talks = page?.talks ?? [];
   const open = named ? bids.find((bid) => bid.id === named) ?? null : null;
   const pick = bids.find((bid) => bid.id === page?.recommendation?.bid_id) ?? null;
-  /** On a phone it stands large, over the others. While one is reserved, that one does. */
-  const best = !wide && !reservation ? pick : null;
+  /** It stands large, over the others (80B). While one is reserved, that one does. */
+  const best = !reservation ? pick : null;
   const rest = best ? bids.filter((bid) => bid.id !== best.id) : bids;
   const forDiscussion = talks.length ? (
     <section className="space-y-2.5" aria-label="For discussion">
@@ -299,7 +299,7 @@ export default function CompareBids({ gigId, talkId = null }: { gigId: string; t
     <div ref={list} onKeyDown={arrows} className="space-y-3.5">
       {!wide && !shown ? reservedCard : null}
       {wide ? <p className="px-1 text-[13px] font-bold uppercase tracking-wide text-app-text-secondary">{page.subject_line}</p> : <h2 className="px-1 text-[21px] font-bold leading-7 text-app-text">{page.title}</h2>}
-      {best && page.recommendation ? <BestBid gigId={gigId} bid={best} why={page.recommendation} offline={offline} /> : null}
+      {best && page.recommendation ? <BestBid gigId={gigId} bid={best} why={page.recommendation} offline={offline} open={best.id === named} inPlace={wide && !!shown} /> : null}
       {best && rest.length ? <Caption>{rest.every((bid) => bid.scope_state === 'complete' && bid.review.enabled) ? 'Also fits' : 'Others'}</Caption> : null}
       {reservation && wide ? (
         <Link href={bidPath(gigId, reservation.bid_id)} replace={!!shown} aria-current={named === reservation.bid_id ? 'page' : undefined} className={`block space-y-0.5 rounded-xl border-2 border-primary-600 bg-primary-50 p-3 ${FOCUS}`} data-testid="compare.reserved"><ReservedLines reservation={reservation} /></Link>
@@ -336,7 +336,7 @@ export default function CompareBids({ gigId, talkId = null }: { gigId: string; t
   };
   const closeWith = (words: string) => { setOffering(null); setQuestion(null); toast.error(words); void client.invalidateQueries({ queryKey: [...COMPARE_KEY, gigId] }); };
   const detail = talkId ? <TalkPane key={talkId} gigId={gigId} talkId={talkId} scoped />
-    : open ? <div className="space-y-5">{open.id === reservation?.bid_id ? reservedCard : null}<BidDetail key={open.id} gigId={gigId} bid={open} kept={open.id === reservation?.bid_id} reservable={page?.reservation === null} onAsk={() => setAsking(open.id)} onPropose={() => propose(open)}
+    : open ? <div className="space-y-5">{open.id === reservation?.bid_id ? reservedCard : null}<BidDetail key={open.id} gigId={gigId} bid={open} kept={open.id === reservation?.bid_id || (wide && open.id === best?.id)} reservable={page?.reservation === null} onAsk={() => setAsking(open.id)} onPropose={() => propose(open)}
       onQuestion={() => setQuestion({ bidId: open.id, name: open.person.name.split(' ')[0], line: `${open.person.name.split(' ')[0]}’s ${open.total_short.replace(/ total$/, '')} bid doesn’t say ${open.propose?.can_ask?.length === 1 ? 'this' : 'these'} yet.`, items: open.propose?.can_ask ?? [] })} /></div>
     : page && named ? <GoneBid gigId={gigId} bidId={named}><InfoCard tone="plain" title={`This ${setPrice ? 'offer' : 'bid'} isn’t here any more.`} line="It ran out, was withdrawn, or you passed on it." status testId="compare.gone"><button type="button" onClick={() => router.replace(bidsPath(gigId))} className={`${TEXT_BUTTON} lg:hidden`}>See the others</button></InfoCard></GoneBid>
       : (wide && reservedCard) || <p className="px-2 py-16 text-center text-[16px] text-app-text-secondary" data-testid="compare.choose">{setPrice ? 'Choose an offer to see everything it includes.' : 'Choose a bid to see everything it includes.'}</p>;

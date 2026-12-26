@@ -7,7 +7,7 @@
 // ============================================================
 
 import type { RepeatTerms, Suggestion, Used } from './dealLearning';
-import type { Badge, Learned, Level, LevelChoice, Progress, ResultCard, SheetFill } from './deals';
+import type { Badge, Learned, Level, LevelChoice, Progress, ResultCard, SheetFill, StartedByRepeat } from './deals';
 import { get, post, put } from '../client';
 import type { ListingOffer } from './listings';
 import type { HouseholdShare, HouseholdSheet } from './homeSearches';
@@ -194,7 +194,7 @@ export interface ItemReservation {
   title?: string;
   lead?: string;
   line?: string;
-  what_happens?: { title: string; line: string };
+  what_happens?: { title: string; line: string } | null;
   cancel?: { label: string } | null;
   /** For the buyer while no card is held: the one step that is missing, and a quiet row for any other way. */
   pay?: { title: string; line: string; button: string; note: string; other: { label: string; line: string } } | null;
@@ -550,6 +550,7 @@ export interface Proposal {
 }
 interface ItemDealBase {
   id: string;
+  repeat?: StartedByRepeat | null;
   progress?: Progress | null;
   chosen_level?: ItemLevel;
   state: string;
