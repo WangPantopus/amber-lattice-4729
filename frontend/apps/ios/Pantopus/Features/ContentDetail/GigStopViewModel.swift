@@ -151,8 +151,10 @@ final class GigStopViewModel: Identifiable {
                     try accept(result, request: saved.requestId, expected: saved)
                 } catch APIError.notFound {
                     let next = try await readPreview(action: saved.action)
-                    // The server never had it and can't take it any more: what it was confirmed with has changed.
-                    if saved.actorId == actor, next.activeRequestId == nil, next.terms != saved.terms { return try await forget(saved) }
+                    // What it was confirmed with has changed: from now on it can only be refused, unless it got through just before.
+                    if saved.actorId == actor, next.activeRequestId == nil, next.terms != saved.terms {
+                        return try await settleUnknown(saved)
+                    }
                     retryAllowed = saved.actorId == actor && (next.activeRequestId != nil
                         || (next.eligible && next.terms == saved.terms && next.financialAction == saved.financialAction))
                     error = "The original request is not confirmed. Check again or explicitly retry the same request when available."
@@ -340,13 +342,18 @@ private extension GigStopViewModel {
     func forgetRefused(_ error: any Error, original: GigStopRequest) async throws -> Bool {
         guard case let APIError.clientError(status, message) = error, status == 409, let data = message?.data(using: .utf8),
               (try? JSONDecoder().decode(Refusal.self, from: data))?.code == "STOP_TERMS_CHANGED" else { return false }
+        try await settleUnknown(original)
+        return true
+    }
+
+    /// Asked once its terms were seen to have changed. A request that was still on its way can be there by then.
+    func settleUnknown(_ original: GigStopRequest) async throws {
         do {
             let known: GigStopProgress = try await api.request(GigStopEndpoints.status(gig: gig, request: original.requestId))
             try accept(known, request: original.requestId, expected: original)
         } catch APIError.notFound {
             try await forget(original)
         }
-        return true
     }
 
     /// What it says now is read for this page's own action, and nothing goes out without another tap.

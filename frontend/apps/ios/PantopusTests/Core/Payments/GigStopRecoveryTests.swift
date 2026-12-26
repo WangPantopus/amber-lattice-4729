@@ -230,7 +230,7 @@ final class GigStopRecoveryTests: GigStopTestCase {
         changedTerms["amountCents"] = 2000
         changed["terms"] = changedTerms
         SequencedURLProtocol.routeResponses = try [
-            submitPath + "/" + requestId: [.status(404, body: "{}")],
+            submitPath + "/" + requestId: [.status(404, body: "{}"), .status(404, body: "{}")],
             previewPath: [.status(200, body: json(changed)), .status(200, body: json(changed))]
         ]
         await model.checkStatus()
