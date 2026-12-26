@@ -164,7 +164,7 @@ final class SellModel: Identifiable {
 
     /// Where a first offer could come from. Without one it is asked among the rules.
     var suggestedTarget: DealSuggestion? {
-        level == .negotiate ? reader.seen?.suggested?["target_cents"] ?? nil : nil
+        level == .negotiate ? reader.seen?.suggestion("target_cents") : nil
     }
 
     /// It stands as it was suggested, so where it comes from stands beside it.
@@ -336,10 +336,16 @@ final class SellModel: Identifiable {
 /// Instructions that couldn't be turned on with their listing: its page opens with them. Handed over in memory alone.
 @MainActor
 enum SellingHandover {
-    private static var kept: (listingId: String, terms: SellerTerms, at: Date)?
+    private struct Kept {
+        let listingId: String
+        let terms: SellerTerms
+        let at = Date()
+    }
+
+    private static var kept: Kept?
 
     static func keep(_ terms: SellerTerms, for listingId: String) {
-        kept = (listingId, terms, Date())
+        kept = Kept(listingId: listingId, terms: terms)
     }
 
     static func terms(for listingId: String) -> SellerTerms? {

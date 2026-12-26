@@ -486,11 +486,7 @@ final class ListingComposeWizardViewModel: WizardModel {
                 await analyzePhotosIfNeeded()
             }
         case .titleCategory:
-            if isSnapReviewStep {
-                if isPrivate { transition(to: .review) } else { await submit() }
-            } else {
-                transition(to: .conditionDescription)
-            }
+            if isSnapReviewStep { await leaveSnapReview() } else { transition(to: .conditionDescription) }
         case .conditionDescription:
             transition(to: .price)
         case .price:
@@ -501,13 +497,21 @@ final class ListingComposeWizardViewModel: WizardModel {
         case .review:
             if isPrivate { await putUpPrivately() } else { await submit() }
         case .success:
-            if let privateId {
-                pendingEvent = .openPrivate(id: privateId)
-            } else if let listingId = createdListingId {
-                pendingEvent = isEditMode
-                    ? .listingUpdated(listingId: listingId)
-                    : .openListingDetail(listingId: listingId)
-            }
+            openWhatWentUp()
+        }
+    }
+
+    private func leaveSnapReview() async {
+        if isPrivate { transition(to: .review) } else { await submit() }
+    }
+
+    private func openWhatWentUp() {
+        if let privateId {
+            pendingEvent = .openPrivate(id: privateId)
+        } else if let listingId = createdListingId {
+            pendingEvent = isEditMode
+                ? .listingUpdated(listingId: listingId)
+                : .openListingDetail(listingId: listingId)
         }
     }
 

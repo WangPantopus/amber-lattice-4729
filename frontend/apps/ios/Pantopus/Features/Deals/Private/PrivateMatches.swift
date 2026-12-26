@@ -50,10 +50,16 @@ struct PrivateThumbnail: View {
 /// What the offer form on a private thing's page starts with, from the search that found it.
 @MainActor
 enum PrivateOfferHandover {
-    private static var kept: (id: String, offer: PrivateOfferStart, at: Date)?
+    private struct Kept {
+        let id: String
+        let offer: PrivateOfferStart
+        let at = Date()
+    }
+
+    private static var kept: Kept?
 
     static func keep(_ offer: PrivateOfferStart?, for id: String) {
-        kept = offer.map { (id, $0, Date()) }
+        kept = offer.map { Kept(id: id, offer: $0) }
     }
 
     /// Once, and only for the page that opens now.

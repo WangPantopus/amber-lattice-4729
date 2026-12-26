@@ -88,7 +88,9 @@ struct CompareBidPicked: View {
                             .scaledFont(18, weight: .semibold)
                             .foregroundStyle(Theme.Color.appText)
                         if let rating = bid.person.ratingLine {
-                            Text(rating.dotsStay).scaledFont(14).foregroundStyle(Theme.Color.appTextSecondary)
+                            Text(rating.dotsStay)
+                                .scaledFont(14)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
                                 .accessibilityLabel(DealWords.spoken(rating: rating))
                         }
                         if let badges = bid.person.badges, !badges.isEmpty {

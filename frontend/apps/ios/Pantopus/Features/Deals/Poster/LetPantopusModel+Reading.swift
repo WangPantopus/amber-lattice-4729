@@ -105,7 +105,7 @@ extension LetPantopusModel {
     /// The ways to be helped, and what such work usually costs.
     private func choices(in seen: Seen) {
         typical = seen.typical?.line
-        suggested = seen.suggested?["target_cents"] ?? nil
+        suggested = seen.suggestion("target_cents")
         levels = DealLevelChoice.from(seen.levels).compactMap { choice in
             // In gray only where the task is why, or where it is what was chosen; before there is a task, not at all.
             if !choice.isOffered, subject == .draft || !speaksOfOffers && negotiation.level != choice.id { return nil }
@@ -223,7 +223,7 @@ extension LetPantopusModel {
         refusal = nil
         problems = [:]
         if let line = seen.typical?.line { typical = line }
-        suggested = negotiation.isOn ? seen.suggested?["target_cents"] ?? nil : nil
+        suggested = negotiation.isOn ? seen.suggestion("target_cents") : nil
         targetPlace = DealTargetPlace.after(targetPlace, isNegotiating: negotiation.isOn, isSuggested: suggested != nil)
         fillSuggested()
     }

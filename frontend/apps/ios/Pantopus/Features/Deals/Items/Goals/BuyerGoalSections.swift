@@ -93,9 +93,7 @@ struct BuyerGoalSections: View {
             ForEach(item.offers) { offer in
                 DealCard(
                     title: offer.title,
-                    line: [offer.line, offer.badge == nil ? Self.standing(offer.status) : nil, offer.note]
-                        .compactMap(\.self).joined(separator: ". ")
-                        .replacingOccurrences(of: "..", with: "."),
+                    line: Self.line(of: offer),
                     badge: offer.badge,
                     opens: offer.place != nil,
                     identifier: "deal.offer.\(offer.id)",
@@ -103,6 +101,11 @@ struct BuyerGoalSections: View {
                 )
             }
         }
+    }
+
+    private static func line(of offer: ItemOwnOffer) -> String {
+        let parts = [offer.line, offer.badge == nil ? standing(offer.status) : nil, offer.note]
+        return parts.compactMap(\.self).joined(separator: ". ").replacingOccurrences(of: "..", with: ".")
     }
 
     private static func standing(_ status: String) -> String? {

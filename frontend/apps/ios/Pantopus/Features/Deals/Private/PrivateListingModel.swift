@@ -111,49 +111,51 @@ final class PrivateListingModel {
         number += 1
         let read = number
         isSettled = false
-        if let begun {
-            stage = .doing("Checking what went up\u{2026}")
-            do {
-                let up = try await end(of: begun)
-                self.begun = nil
-                if let up { return up }
-            } catch {
-                if read == number, !Task.isCancelled { stage = .failed(DealWords.unsure) }
-                return nil
-            }
+        if begun != nil { stage = .doing("Checking what went up\u{2026}") }
+        switch await settle() {
+        case let .isUp(id): return id
+        case .unknown:
+            fail(DealWords.unsure, in: read)
+            return nil
+        case .nothing: break
         }
-        guard read == number, !Task.isCancelled else { return nil }
-        let chosen = photos.prefix(Self.mostPhotos)
-        if review == nil || chosen.contains(where: { photoIds[$0.id] == nil }) {
-            stage = .doing(chosen.contains { photoIds[$0.id] == nil } ? "Adding your photos\u{2026}" : "Reading it back\u{2026}")
-        }
+        guard isCurrent(read) else { return nil }
+        let chosen = Array(photos.prefix(Self.mostPhotos))
+        let isAdding = chosen.contains { photoIds[$0.id] == nil }
+        if review == nil || isAdding { stage = .doing(isAdding ? "Adding your photos\u{2026}" : "Reading it back\u{2026}") }
         do {
             for photo in chosen {
                 try await add(photo)
             }
         } catch {
-            guard read == number, !Task.isCancelled else { return nil }
-            stage = .failed(DealWords.refused(error) == nil ? "One photo couldn\u{2019}t be added." : DealWords.words(for: error))
+            fail(DealWords.refused(error) == nil ? "One photo couldn\u{2019}t be added." : DealWords.words(for: error), in: read)
             return nil
         }
-        guard read == number, !Task.isCancelled else { return nil }
-        do {
-            let body = form(chosen.compactMap { photoIds[$0.id] })
-            let fresh: PrivateFormReview = try await api.request(ListingItemEndpoints.previewPrivate(body))
-            guard read == number, !Task.isCancelled else { return nil }
-            review = fresh
-            isSettled = true
-            stage = .ready
-        } catch {
-            guard read == number, !Task.isCancelled else { return nil }
-            if case APIError.notFound = error {
-                isOff = true
-                stage = .failed(AudienceBlocked.off.title)
-            } else {
-                stage = .failed(DealWords.reading(error))
-            }
-        }
+        if isCurrent(read) { await lookAt(form(chosen.compactMap { photoIds[$0.id] }), in: read) }
         return nil
+    }
+
+    /// The server's reading of the form. Nothing is stored by it.
+    private func lookAt(_ body: PrivateFormBody, in read: Int) async {
+        do {
+            let fresh: PrivateFormReview = try await api.request(ListingItemEndpoints.previewPrivate(body))
+            guard isCurrent(read) else { return }
+            (review, isSettled, stage) = (fresh, true, .ready)
+        } catch APIError.notFound {
+            if isCurrent(read) { isOff = true }
+            fail(AudienceBlocked.off.title, in: read)
+        } catch {
+            fail(DealWords.reading(error), in: read)
+        }
+    }
+
+    /// Nothing newer was asked meanwhile, and the page is still there.
+    private func isCurrent(_ read: Int) -> Bool {
+        read == number && !Task.isCancelled
+    }
+
+    private func fail(_ words: String, in read: Int) {
+        if isCurrent(read) { stage = .failed(words) }
     }
 
     private func add(_ photo: ListingComposePhoto) async throws {

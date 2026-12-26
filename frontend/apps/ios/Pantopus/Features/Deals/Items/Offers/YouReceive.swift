@@ -48,24 +48,16 @@ struct ItemPicture: View {
         address != nil
     }
 
+    private static let drawings: [String: PantopusIcon] = [
+        "sofa": .sofa, "desk": .lampDesk, "bed": .bedDouble, "crib": .bedDouble, "fridge": .refrigerator, "tv": .tv,
+        "computer": .laptop, "phone": .smartphone, "stroller": .baby, "bike": .bike, "power_tool": .hammer, "other_tool": .hammer,
+        "mower": .flower, "other_garden": .flower
+    ]
+
     /// By its kind, else by its category.
     private static func drawing(of thing: ItemCard.Thing) -> PantopusIcon {
-        switch thing.kind {
-        case "sofa": .sofa
-        case "desk": .lampDesk
-        case "table", "chair", "storage", "other_furniture": .armchair
-        case "bed", "crib": .bedDouble
-        case "fridge": .refrigerator
-        case "tv": .tv
-        case "computer": .laptop
-        case "phone": .smartphone
-        case "stroller": .baby
-        case "bike": .bike
-        case "power_tool", "other_tool": .hammer
-        case "mower", "other_garden": .flower
-        default:
-            thing.category == "furniture" ? .armchair : MarketplaceViewModel.placeholderIcon(category: thing.category, layer: nil)
-        }
+        if let drawing = thing.kind.flatMap({ drawings[$0] }) { return drawing }
+        return thing.category == "furniture" ? .armchair : MarketplaceViewModel.placeholderIcon(category: thing.category, layer: nil)
     }
 
     private var address: URL? {

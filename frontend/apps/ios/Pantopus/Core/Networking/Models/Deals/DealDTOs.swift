@@ -154,6 +154,12 @@ public struct DealCover: Decodable, Sendable, Hashable, Identifiable {
 
 /// The terms as the server understood them, and what confirming would allow.
 public struct DealPreviewResponse<Terms: Decodable & Sendable & Hashable>: Decodable, Sendable, Hashable {
+    /// Where a value could come from; nil for one the sheet has to ask.
+    public func suggestion(_ field: String) -> DealSuggestion? {
+        guard let found = suggested?[field] else { return nil }
+        return found
+    }
+
     public var needsAdultAnswer: Bool {
         problems?.contains { $0.code == "ADULT_CONFIRM_NEEDED" } == true
     }

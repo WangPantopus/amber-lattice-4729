@@ -117,8 +117,9 @@ struct DealAskOpened: Identifiable, Equatable {
 
     /// `pantopus://deals/new?role=buyer&card=…`
     var cardId: String? {
-        deal.adjust?.link.flatMap(URLComponents.init(string:))?.queryItems?.first { $0.name == "card" }?.value
-            .flatMap { UUID(uuidString: $0)?.uuidString.lowercased() }
+        let items = deal.adjust?.link.flatMap(URLComponents.init(string:))?.queryItems
+        let id = items?.first { $0.name == "card" }?.value
+        return id.flatMap { UUID(uuidString: $0)?.uuidString.lowercased() }
     }
 }
 

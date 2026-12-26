@@ -43,9 +43,8 @@ extension ListingDetailViewModel {
             counterparty: counterparty(for: listing, isViewerOwner: isViewerOwner),
             modules: modules(for: listing),
             trustCapsules: [],
-            dock: dock(
+            dock: sold ? soldDock : dock(
                 isViewerOwner: isViewerOwner,
-                sold: sold,
                 onHold: onHold,
                 checkoutButton: checkoutButton,
                 myOffer: myOffer,
@@ -143,20 +142,18 @@ extension ListingDetailViewModel {
         return modules
     }
 
+    private static let soldDock = ContentDetailDock(
+        secondary: ContentDetailDockButton(label: "Seller", icon: .shoppingBag),
+        primary: ContentDetailDockButton(label: "Find similar", icon: .search)
+    )
+
     private static func dock(
         isViewerOwner: Bool,
-        sold: Bool,
         onHold: Bool,
         checkoutButton: ContentDetailDockButton?,
         myOffer: ListingOfferDTO?,
         talkStart: ItemTalkList.Start?
     ) -> ContentDetailDock {
-        if sold {
-            return ContentDetailDock(
-                secondary: ContentDetailDockButton(label: "Seller", icon: .shoppingBag),
-                primary: ContentDetailDockButton(label: "Find similar", icon: .search)
-            )
-        }
         if !isViewerOwner, let checkoutButton {
             return ContentDetailDock(
                 secondary: ContentDetailDockButton(label: "Message", icon: .send),

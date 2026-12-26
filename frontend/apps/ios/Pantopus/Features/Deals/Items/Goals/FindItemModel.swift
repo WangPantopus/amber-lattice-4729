@@ -244,7 +244,7 @@ final class FindItemModel: Identifiable {
 
     /// Where a first offer could come from. Without one it is asked among the rules.
     var suggestedTarget: DealSuggestion? {
-        level == .negotiate ? reader.seen?.suggested?["target_cents"] ?? nil : nil
+        level == .negotiate ? reader.seen?.suggestion("target_cents") : nil
     }
 
     /// It stands as it was suggested, so where it comes from stands beside it.
