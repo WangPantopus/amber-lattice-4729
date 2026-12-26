@@ -316,10 +316,10 @@ that were hired two hours before, so that canceling costs $5. Seen as Maya, who 
 - **No connection, the app killed, a retry, its answer lost:** the request goes out once, with the question in it, and the phone finds the result.
 - **The helper** reads that the task was canceled, and "No cancellation fee comes." only where that is certain. No reason, on no page.
 - **A reservation that ran out:** "Your time for Jamie ran out" over the poster's bids, "You’re free again" over Jamie's bid, on pages opened afterwards.
+  On a task with a set price, too: above the comparison for the poster, and over the helper’s own yes.
 - With the switch off there is no trace. The largest text: everything scrolls, and the buttons can be reached.
 
-**Not seen:** the card of an ended reservation on a set price, a task whose fee alone stands in the way of canceling, a business that cancels, a real
-card, TalkBack.
+**Not seen:** a task whose fee alone stands in the way of canceling, a business that cancels, a real card, TalkBack.
 
 # Phase 6 on Android: learning, "Repeat this" and the weekend
 
