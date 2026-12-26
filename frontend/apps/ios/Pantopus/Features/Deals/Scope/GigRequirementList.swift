@@ -66,7 +66,21 @@ final class GigRequirementList {
         category == wanted && answer?.items.isEmpty == true
     }
 
-    /// What the task's own words name, ticked before anyone taps.
+    /// The task's own words name something.
+    var isFound: Bool {
+        items.contains { $0.picked == true && $0.fromMemory == nil }
+    }
+
+    /// What is remembered changed: the same list says something else now.
+    func readAgain() async {
+        guard let category else { return }
+        let text = words
+        words = nil
+        answer = nil
+        await read(category: category, text: text)
+    }
+
+    /// What the task's own words name, and what was remembered for this kind of work, ticked before anyone taps.
     var picked: [GigRequirementChoice] {
         items.filter { $0.picked == true }.prefix(most).map { GigRequirementChoice(key: $0.key) }
     }

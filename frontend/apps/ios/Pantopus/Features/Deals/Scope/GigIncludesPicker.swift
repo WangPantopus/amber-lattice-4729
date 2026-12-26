@@ -12,6 +12,13 @@ struct GigIncludesPicker: View {
     let list: GigRequirementList
     @Binding var chosen: [GigRequirementChoice]
     var onRetry: () async -> Void
+    @State private var looking: LookedAt?
+    @State private var said: String?
+
+    /// A preference that is looked at over the composer.
+    private struct LookedAt: Identifiable {
+        let id: String
+    }
 
     var body: some View {
         if list.answer != nil {
@@ -31,12 +38,22 @@ struct GigIncludesPicker: View {
                     choice: chosen.first { $0.key == item.key },
                     isFull: chosen.count >= list.most,
                     onTap: { toggle(item) },
+                    onMemory: { looking = LookedAt(id: $0) },
                     onProvider: { provider in provide(item, by: provider) }
                 )
             }
             if chosen.count >= list.most {
                 DealNote(text: "Choose up to \(list.most).")
             }
+            if let suggestion = list.answer?.suggestion {
+                SuggestionCard(suggestion: suggestion) { answer in
+                    said = LearningWords.said(after: answer)
+                    if answer != .no { tick(suggestion) }
+                } onStale: {
+                    Task { await list.readAgain() }
+                }
+            }
+            if let said { DealNote(text: said).accessibilityIdentifier("learning.said") }
             DealCard(
                 title: "Helpers answer each one",
                 line: "They say included, not included or unsure. Notes don\u{2019}t count as a yes.",
@@ -46,6 +63,16 @@ struct GigIncludesPicker: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("gigIncludes")
+        .sheet(item: $looking) { one in
+            PreferenceSheet(memoryId: one.id, onChanged: { Task { await list.readAgain() } }) { looking = nil }
+        }
+    }
+
+    /// The row it named, for this task: the person sees it.
+    private func tick(_ suggestion: LearningSuggestion) {
+        guard let key = suggestion.id.split(separator: ":").last.map(String.init), !chosen.contains(where: { $0.key == key }),
+              let item = list.items.first(where: { $0.key == key }) else { return }
+        toggle(item)
     }
 
     private func toggle(_ item: GigRequirementOption) {
@@ -75,6 +102,7 @@ private struct GigIncludesRow: View {
     let choice: GigRequirementChoice?
     let isFull: Bool
     let onTap: () -> Void
+    let onMemory: (String) -> Void
     let onProvider: (GigRequirementChoice.Provider) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -111,8 +139,30 @@ private struct GigIncludesRow: View {
             .accessibilityAddTraits(choice == nil ? .isButton : [.isButton, .isSelected])
             .accessibilityIdentifier("gigIncludes.\(item.key)")
             if choice != nil, item.isSupply { whose }
+            if choice != nil, let memory = item.fromMemory { remembered(memory) }
         }
         .dealBox(isChosen: choice != nil)
+    }
+
+    /// Where the tick came from, with a way to it. Unticked, it is their own word.
+    private func remembered(_ memory: LearningTicked) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(memory.line)
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appTextStrong)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { onMemory(memory.memoryId) } label: {
+                Text(LearningWords.seePreference)
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .frame(minHeight: 32)
+                    .contentShape(Rectangle())
+                    .pointerHighlightsWords()
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(item.label)
+            .accessibilityIdentifier("gigIncludes.\(item.key).memory")
+        }
     }
 
     private var whose: some View {

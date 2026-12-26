@@ -17,9 +17,9 @@ struct GigIncludesStep: View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealHeading(text: "What must the job include?")
             DealNote(
-                text: viewModel.includes.picked.isEmpty
-                    ? "Tap what the job needs."
-                    : "I ticked what I found in your description. Check the rest."
+                text: viewModel.includes.isFound
+                    ? "I ticked what I found in your description. Check the rest."
+                    : "Tap what the job needs."
             )
             GigIncludesPicker(list: viewModel.includes, chosen: $viewModel.requirements) { await viewModel.readIncludes() }
         }

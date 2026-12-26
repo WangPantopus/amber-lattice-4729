@@ -17,9 +17,11 @@ public struct GigRequirementsResponse: Decodable, Sendable, Hashable {
     /// Empty for a kind of work without a list: the step is left out.
     public let items: [GigRequirementOption]
     public let extras: [GigExtraOption]
+    /// A row that could be remembered for this kind of work (contract 10, section 4).
+    public let suggestion: LearningSuggestion?
 
     private enum CodingKeys: String, CodingKey {
-        case category, max, items, extras
+        case category, max, items, extras, suggestion
     }
 
     public init(from decoder: any Decoder) throws {
@@ -28,6 +30,7 @@ public struct GigRequirementsResponse: Decodable, Sendable, Hashable {
         max = try container.decodeIfPresent(Int.self, forKey: .max) ?? 6
         items = try container.decodeIfPresent([GigRequirementOption].self, forKey: .items) ?? []
         extras = try container.decodeIfPresent([GigExtraOption].self, forKey: .extras) ?? []
+        suggestion = try container.decodeIfPresent(LearningSuggestion.self, forKey: .suggestion)
     }
 }
 
@@ -48,6 +51,8 @@ public struct GigRequirementOption: Decodable, Sendable, Hashable, Identifiable 
     public let core: Bool?
     /// What a helper who leaves it out is told: "The poster sees \u{201C}No haul-away\u{201D}."
     public let excludedLine: String?
+    /// It was ticked from what the person let Pantopus remember.
+    public let fromMemory: LearningTicked?
 
     public var id: String {
         key
@@ -61,6 +66,7 @@ public struct GigRequirementOption: Decodable, Sendable, Hashable, Identifiable 
         case key, label, kind, picked, short, noun, core
         case posterLabel = "poster_label"
         case excludedLine = "excluded_line"
+        case fromMemory = "from_memory"
     }
 }
 

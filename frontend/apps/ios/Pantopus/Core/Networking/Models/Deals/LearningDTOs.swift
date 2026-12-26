@@ -347,6 +347,17 @@ public struct LearningUse: Decodable, Sendable, Hashable, Identifiable {
     }
 }
 
+/// "Ticked from what you let me remember.", at a row of a task.
+public struct LearningTicked: Decodable, Sendable, Hashable {
+    public let memoryId: String
+    public let line: String
+
+    private enum CodingKeys: String, CodingKey {
+        case line
+        case memoryId = "memory_id"
+    }
+}
+
 /// What forgetting changed.
 public struct LearningForgotResponse: Decodable, Sendable, Hashable {
     public let touched: [LearningTouched]?
