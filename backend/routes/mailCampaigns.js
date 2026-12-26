@@ -5,7 +5,9 @@
  * profile router. Everything answers 404 unless `business_mail_campaigns` is on for the signed-in person.
  *
  *   POST  /:businessId/mail-campaigns/estimate-reach   ads.view    the k-anonymous reach card for an audience
- *   GET   /:businessId/mail-campaigns                  ads.view    the business's campaigns, newest first
+ *   GET   /:businessId/mail-campaigns                  ads.view    the business's campaigns, newest first: each with
+ *                                                                  `results` (its line in words), and `card` (90 days)
+ *   GET   /:businessId/mail-campaigns/totals           ads.view    ?period=90|all: the page of totals, in words
  *   GET   /:businessId/mail-campaigns/order-targets    ads.view    what a coupon's "Order on Pantopus" can open
  *   GET   /:businessId/mail-campaigns/:campaignId      ads.view    one campaign, with `composer` (the composer's
  *                                                                  answers) and its order target as it stands now
@@ -32,6 +34,7 @@ const reach = require('../services/mailCampaigns/reach');
 const notes = require('../services/mailCampaigns/notes');
 const orderTargets = require('../services/mailCampaigns/orderTargets');
 const C = require('../services/mailCampaigns/constants');
+const totals = require('../services/campaignMoney/totals');
 
 const router = express.Router();
 const flagged = requireFeatureFlag(C.FLAG);
@@ -146,7 +149,9 @@ router.get('/:businessId/mail-campaigns', verifyToken, flagged, async (req, res)
     if (!acting) return undefined;
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100);
     const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
-    return res.json(await campaigns.listCampaigns(acting.business.id, { limit, offset }));
+    const list = await campaigns.listCampaigns(acting.business.id, { limit, offset });
+    const { lines, card } = await totals.listed(acting.business.id, list.campaigns.map((c) => c.id), { withCard: offset === 0 });
+    return res.json({ ...list, campaigns: list.campaigns.map((c) => ({ ...c, results: lines.get(c.id) || null })), card });
   } catch (err) {
     return sendError(res, err, 'mailCampaigns.list_failed');
   }
@@ -159,6 +164,17 @@ router.get('/:businessId/mail-campaigns/order-targets', verifyToken, flagged, as
     return res.json({ targets: await orderTargets.listTargets(acting.business) });
   } catch (err) {
     return sendError(res, err, 'mailCampaigns.order_targets_failed');
+  }
+});
+
+router.get('/:businessId/mail-campaigns/totals', verifyToken, flagged, async (req, res) => {
+  try {
+    const acting = await actingFor(req, res, 'ads.view');
+    if (!acting) return undefined;
+    return res.json({ page: await totals.pageOf(acting.business.id, req.query.period === 'all' ? 'all' : '90') });
+  } catch (err) {
+    if (err?.code === 'MAIL_TOTALS_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
+    return sendError(res, err, 'mailCampaigns.totals_failed');
   }
 });
 

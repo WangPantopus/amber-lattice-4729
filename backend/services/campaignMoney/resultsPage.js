@@ -629,4 +629,4 @@ function pageFor(campaign, budget, { compare = null, notes = null, around = null
   };
 }
 
-module.exports = { pageFor, sift, PRIVATE };
+module.exports = { pageFor, sift, PRIVATE, K, words: { num, cash, short, plural, perDollar }, safe, apart, read, line, RULE, statusOf };
