@@ -4567,6 +4567,7 @@ router.get('/me/invite-code', verifyToken, async (req, res) => {
 // ============================================================
 // GET /api/users/me/monthly-receipt
 // Returns the stored receipt, or computes on-demand mid-month
+// (and again for one stored before it counted every kind of payment)
 // MUST be registered before the catch-all /:username route
 // ============================================================
 router.get('/me/monthly-receipt', verifyToken, async (req, res) => {
@@ -4588,12 +4589,12 @@ router.get('/me/monthly-receipt', verifyToken, async (req, res) => {
       .eq('month', month)
       .maybeSingle();
 
-    if (stored) {
+    const { computeMonthlyReceipt, VERSION } = require('../services/monthlyReceiptService');
+    if (stored?.receipt?.version === VERSION) {
       return res.json(stored.receipt);
     }
 
     // Not stored yet — compute on-demand (e.g. mid-month or job hasn't run)
-    const { computeMonthlyReceipt } = require('../services/monthlyReceiptService');
     const receipt = await computeMonthlyReceipt(userId, year, month);
     res.json(receipt);
   } catch (err) {
@@ -6644,6 +6645,14 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     if (giftWordsError) {
       logger.error('Account deletion: gift card notes not cleared', { userId, error: giftWordsError.message });
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
+    }
+
+    // And their email address on the household invitations they used, or that are over: the row stays in the home's
+    // record without it. One still waiting stays as the person who sent it wrote it.
+    for (const theirs of ['accepted_by_user_id', 'invitee_user_id']) {
+      const { error } = await supabaseAdmin.from('HomeInvite').update({ invitee_email: null })
+        .eq(theirs, userId).neq('status', 'pending').not('invitee_email', 'is', null);
+      if (error) return stopDeletion('invitations', 'HomeInvite', error);
     }
 
     // ── 2. Nullify bare FK columns (NO ON DELETE clause) ─────────

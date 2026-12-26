@@ -257,7 +257,7 @@ struct SectionCard<Content: View>: View {
                         Text(overline.uppercased())
                             .font(.system(size: 10, weight: .semibold))
                             .tracking(0.6)
-                            .foregroundStyle(Theme.Color.homeDark)
+                            .foregroundStyle(Theme.Color.home)
                             .accessibilityAddTraits(.isHeader)
                     }
                     Spacer()

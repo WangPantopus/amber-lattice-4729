@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -439,6 +441,8 @@ private fun AckRow(
                 .clip(RoundedCornerShape(10.dp))
                 .background(PantopusColors.appSurface)
                 .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(10.dp))
+                // The words switch it too, not the switch alone.
+                .toggleable(value = isOn, role = Role.Switch, onValueChange = onChange)
                 .padding(Spacing.s3)
                 .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
@@ -452,7 +456,7 @@ private fun AckRow(
         }
         Switch(
             checked = isOn,
-            onCheckedChange = onChange,
+            onCheckedChange = null,
             colors =
                 SwitchDefaults.colors(
                     checkedTrackColor = PantopusColors.primary600,
@@ -703,6 +707,22 @@ internal fun CommitStep(
             ReviewLine("Seal", form.seal.title)
             if (voiceUploaded) ReviewLine("Voice postscript", "Attached")
         }
+        // A letter with only a voice postscript has no words to show.
+        if (form.bodyText.isNotBlank()) {
+            Text(
+                text = form.bodyText.trim(),
+                fontSize = 14.sp,
+                color = PantopusColors.appText,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(Radii.lg))
+                        .background(PantopusColors.appSurface)
+                        .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
+                        .padding(14.dp)
+                        .testTag("ceremonialReviewLetter"),
+            )
+        }
         Overline("WHEN TO DELIVER")
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             listOf(CeremonialMailSendTiming.Now).forEach { timing ->
@@ -801,7 +821,7 @@ private fun SuccessStep() {
             color = PantopusColors.appText,
         )
         Text(
-            text = "Your letter is saved for their next mail delivery. You can return to your mailbox.",
+            text = "It comes with their next mail. Sent, in your Mailbox, says the day.",
             fontSize = 13.sp,
             color = PantopusColors.appTextSecondary,
         )

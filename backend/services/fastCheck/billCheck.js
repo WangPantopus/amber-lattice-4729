@@ -16,6 +16,7 @@ const fastCheck = require('../homeFastCheckService');
 const { getAnthropicClient, resolveModel, CHAT_MODEL } = require('../../config/anthropic');
 const { complete, AIRefusalError } = require('../ai/llm');
 const { expandAbbreviations } = require('../../utils/normalizeAddress');
+const { openToAi } = require('../pulse/aiSetting');
 
 const { FastCheckError } = fastCheck;
 const KIND = 'document';
@@ -141,11 +142,13 @@ async function keptFromReader({ homeId, claimId, user }) {
 
 /**
  * After a residency document is saved: the fast_check part of the upload's answer, or null when it doesn't apply
- * (the switch off for the person, no claim here). Never throws: the upload stands either way.
+ * (the switch off for the person, no claim here, or Pantopus AI closed for them: off, or their app asks first and has no
+ * yes yet; a person reads it then). Never throws: the upload stands either way.
  */
 async function afterUpload({ homeId, claimId, user, file }) {
   try {
     if (!(await fastCheck.flagOn(fastCheck.FLAGS.base, user)) || !(await fastCheck.flagOn(fastCheck.FLAGS.document, user))) return null;
+    if (!(await openToAi(user.id))) return null;
     // Only a residency document of the person's own (an ownership document is for the ownership review alone).
     const { data: claim } = await db.from('HomeOwnershipClaim').select('claim_type, claimant_user_id, home_id').eq('id', claimId).maybeSingle();
     if (!claim || claim.claim_type !== 'resident' || claim.claimant_user_id !== user.id || claim.home_id !== homeId) return null;
