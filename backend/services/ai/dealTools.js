@@ -147,7 +147,7 @@ const READ = {
 const ROWS = {
   buyer: [['Must have', 'must'], ['Condition', 'condition'], [/ by$|^How$/, 'by', 'handoff'], ['Search within', 'radius_miles'], ['Max total', 'limit_cents'], ['Stop looking', 'until'], ['What matters most', 'priority']],
   poster: [[/^(Total|Max)/, 'limit_cents'], ['What matters most', 'priority'], ['Compare until', 'until']], helper: [['Categories', 'categories'], [/^Within|^Search within/, 'radius_miles'], ['Available', 'windows'], ['Minimum net rate', 'min_net_cents_per_hour'], ['Round-trip time allowance', 'trip_minutes'], ['Cost per mile', 'cents_per_mile'], ['Time between jobs', 'buffer_minutes'], ['Search ends', 'until']],
-  seller: [[/^Minimum/, 'min_net_cents'], [/by$/, 'by'], ['Loading', 'loading'], ['Selling strategy', 'strategy'], ['Compare until', 'until']],
+  seller: [[/^Minimum/, 'min_net_cents'], [/by$/, 'by'], ['Loading', 'loading'], ['What matters most', 'strategy'], ['Compare until', 'until']],
 };
 const USUAL = { radius_miles: true, until: true, windows: true, priority: true, trip_minutes: true, cents_per_mile: true, buffer_minutes: true, loading: true, strategy: true };
 // Nothing is there to suggest: it stays "Not said".
