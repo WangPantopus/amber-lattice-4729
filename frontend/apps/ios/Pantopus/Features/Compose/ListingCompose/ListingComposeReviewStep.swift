@@ -68,6 +68,7 @@ struct ListingComposeReviewStep: View {
             )
         )
         summary.append(ReviewSummaryRow(label: "Price", value: priceSummary))
+        if viewModel.asksAudience { summary.append(ReviewSummaryRow(label: "Who can see it", value: "Public listing")) }
         if viewModel.asksItem {
             let facts = viewModel.item.factsText
             if !facts.isEmpty { summary.append(ReviewSummaryRow(label: "About it", value: facts.dotsStay)) }

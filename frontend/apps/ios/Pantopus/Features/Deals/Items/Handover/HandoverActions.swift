@@ -119,6 +119,7 @@ struct HandoverActions: View {
             if model.partner != nil { PlaceRowDivider() }
             HandoverRow(
                 title: cancel.label,
+                why: cancel.freeLine,
                 isDestructive: true,
                 isBusy: model.busy == .cancel,
                 rests: model.rests,

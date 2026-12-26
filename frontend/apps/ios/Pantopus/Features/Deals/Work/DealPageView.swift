@@ -327,7 +327,11 @@ private extension DealPageView {
         } else if page.isBuyers {
             finding = FindItemModel(changing: page)
         } else if page.isSellers {
-            selling = page.item?.ref.map { SellModel(ref: $0, title: page.title) }
+            selling = page.item?.ref.map { ref in
+                let sheet = SellModel(ref: ref, title: page.title)
+                sheet.photoUrl = page.item?.best?.card?.photoUrl
+                return sheet
+            }
         } else if let gigId = page.gigId {
             instructing = LetPantopusModel(gigId: gigId, ruleId: page.id)
         }

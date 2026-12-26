@@ -387,9 +387,11 @@ private extension ListingDetailView {
     }
 
     func sell(_ listing: ListingDTO) {
-        selling = SellModel(
+        let sheet = SellModel(
             listingId: listing.id, title: listing.title ?? "", kept: SellingHandover.terms(for: listing.id)
         )
+        sheet.photoUrl = listing.mediaUrls?.first
+        selling = sheet
     }
 
     @ViewBuilder var itemSections: some View {

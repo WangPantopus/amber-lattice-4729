@@ -356,6 +356,7 @@ struct SellerGoalSections: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     DealPrice(text: best.view.title)
+                    if let line = best.view.receives { DealNote(text: line).accessibilityIdentifier("deal.best.receives") }
                     DealBadgeLabel(badge: best.badge)
                     if let line = best.view.lead ?? best.view.line { DealNote(text: line) }
                     if let line = item.recommendation?.line { DealWhy(line: line, identifier: "deal.best.why") }

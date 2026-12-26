@@ -68,7 +68,10 @@ struct SellSheet: View {
             if let changed = model.changedElsewhere {
                 DealCard(title: changed, tone: .warning, identifier: "sell.changed").id(DealProblemPlace.changedElsewhere)
             }
-            DealGoal(title: model.title.isEmpty ? "Your item" : model.title, line: model.askingLine, identifier: "sell.goal")
+            HStack(spacing: Spacing.s3) {
+                if let url = model.photoUrl { ItemPicture(card: nil, url: url, size: 56) }
+                DealGoal(title: model.title.isEmpty ? "Your item" : model.title, line: model.askingLine, identifier: "sell.goal")
+            }
             if let photos = model.photos {
                 DealCard(title: "From your photos", line: "\(photos). Check the details before posting.", identifier: "sell.photos")
             }
