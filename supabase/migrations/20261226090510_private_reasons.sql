@@ -1,8 +1,8 @@
--- A seller who canceled without a reason found their listing archived, though the page and the notice said that it is on sale again: the test for the two reasons
--- that take it off sale was NULL without one. And the note on a sale says whether a card was held when it ended, so that nobody reads of a hold that never was.
+-- Somebody who cancels may say why to Pantopus alone (docs/product/deal-agent/17-founder-review.md, 2.4). An emergency or a safety concern never counts as a late
+-- cancellation; "I'd rather not say" does, as any other reason. The reason stays on the sale (`ending_note`, `handover`), which no app can read.
 --
--- Backwards compatible: yes. end_item_offer as in 20261226042802 with these two places changed. A listing that was archived by it is put back by its seller:
--- nobody can tell it from one they archived themselves.
+-- Backwards compatible: yes. end_item_offer as in 20261226090440 with these two reasons more in the list of what is never late. The backend before this one
+-- doesn't send them.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -167,8 +167,6 @@ BEGIN
  END IF;
 
  note := jsonb_strip_nulls(jsonb_build_object('what', CASE WHEN p_what = 'still_have' THEN 'let_go' ELSE p_what END, 'by', by_whom, 'actor', CASE WHEN p_what = 'still_have' THEN hand->'cancel'->'actor' ELSE to_jsonb(p_actor_id) END, 'why', reason, 'from', l.status, 'sold_at', to_jsonb(l.sold_at), 'via', p_more->>'via'))
-  -- Whether a card was held at this moment: a page that was only opened, or a card that was declined, never was.
-  || jsonb_build_object('held', card = 'held')
   || CASE WHEN late THEN '{"late": true}'::jsonb ELSE '{}'::jsonb END;
  IF p_what = 'sell' AND next = 'letting_go' THEN
   -- Nobody pays this by card any more. Said on the hold as well, in the words the backend before this one reads, so that it could never charge it.
@@ -187,8 +185,7 @@ BEGIN
     responded_at = CASE WHEN p_by = 'seller' THEN at ELSE responded_at END, updated_at = at, ending = next, ending_at = at, ending_note = note, handover = nullif(hand, '{}'::jsonb) WHERE id = o.id RETURNING * INTO o;
   IF l.status = 'pending_pickup' AND NOT EXISTS (SELECT FROM public."ListingOffer" WHERE listing_id = l.id AND status = 'accepted') THEN
    -- On sale again, unless its seller said why it can't be: it is sold, or it isn't what the page says any more.
-   -- No reason, and a private one that is kept as none, is no reason to take it off sale: NULL would be neither yes nor no here.
-   back := NOT coalesce(by_whom = 'seller' AND reason IN ('sold_elsewhere', 'broken_or_changed'), false);
+   back := NOT (by_whom = 'seller' AND reason IN ('sold_elsewhere', 'broken_or_changed'));
    UPDATE public."Listing" SET status = (CASE WHEN back THEN 'active' WHEN reason = 'sold_elsewhere' THEN 'sold' ELSE 'archived' END)::public.listing_status,
      sold_at = CASE WHEN NOT back AND reason = 'sold_elsewhere' THEN at ELSE sold_at END, updated_at = at WHERE id = l.id;
   END IF;

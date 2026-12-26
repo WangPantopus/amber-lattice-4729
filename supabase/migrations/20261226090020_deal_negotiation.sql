@@ -1,6 +1,6 @@
 -- Backwards compatible: yes. Three new server-only tables, their functions, and triggers that note what is booked by hand. No
 -- existing column, row or check changes, and the deployed backend neither reads nor writes any of it. Apply after
--- 20261226042312_deal_agent_pilot.sql and before the backend that uses it. The new tables rest on the founder's word of
+-- 20261226090000_deal_agent_pilot.sql and before the backend that uses it. The new tables rest on the founder's word of
 -- December 25, 2026 ("you don't need to ask me for permission anymore"); what they hold and why: docs/product/deal-agent/04-storage-proposal.md.
 -- To take it back: drop the seven triggers, the functions and the three tables. Nothing that exists depends on them.
 BEGIN;

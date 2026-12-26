@@ -1,6 +1,6 @@
 -- Backwards compatible: yes. One index, two functions that only the new backend calls, and one of ours replaced in place: it only refuses more. No
 -- table, column or row changes.
--- Apply after 20261226042642_item_one_ending_checked.sql and before the backend that uses it.
+-- Apply after 20261226090350_item_one_ending_checked.sql and before the backend that uses it.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -73,7 +73,7 @@ BEGIN
  RETURN jsonb_build_object('offer', to_jsonb(o), 'title', l.title, 'due', public.item_problem_due(o));
 END $$;
 
--- end_item_offer as before (20261226042632), and it refuses when somebody speaks for the other side.
+-- end_item_offer as before (20261226090340), and it refuses when somebody speaks for the other side.
 CREATE OR REPLACE FUNCTION public.end_item_offer(p_offer_id uuid, p_what text, p_by text, p_actor_id uuid DEFAULT NULL, p_why text DEFAULT NULL, p_more jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE l public."Listing"; o public."ListingOffer"; item uuid; money jsonb; at timestamptz := date_trunc('milliseconds', clock_timestamp());

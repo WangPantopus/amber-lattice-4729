@@ -1,8 +1,12 @@
--- Somebody who cancels may say why to Pantopus alone (docs/product/deal-agent/17-founder-review.md, 2.4). An emergency or a safety concern never counts as a late
--- cancellation; "I'd rather not say" does, as any other reason. The reason stays on the sale (`ending_note`, `handover`), which no app can read.
+-- A buyer who cancels, or says that something is wrong, can already be at the door when no hour is agreed (docs/product/deal-agent/17-founder-review.md, 1.2).
+-- Until now the seller was only asked "Do you still have it?" thirty minutes after the hold in that case: somebody could take the thing, tap "No, I didn't
+-- take it", and the hold went with nobody asked. Now the handover time alone decides, and without an agreed hour it is there with the hold. The thirty
+-- minutes without a question are for an agreed hour that is still ahead.
 --
--- Backwards compatible: yes. end_item_offer as in 20261226042732 with these two reasons more in the list of what is never late. The backend before this one
--- doesn't send them.
+-- And a seller who cancels because it was sold another way, or is broken or changed, doesn't find it on sale again a moment later.
+--
+-- Backwards compatible: yes. end_item_offer as in 20261226090400, with these two places changed. The answers keep their form, and the backend before this one
+-- reads `asked` already.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -129,8 +133,7 @@ BEGIN
   IF card = 'held' AND p_what = 'let_go' AND p_by IN ('buyer', 'seller') AND at > (money->>'held_at')::timestamptz + interval '30 minutes'
     AND NOT (p_by = 'buyer' AND o.facts_version IS NOT NULL AND public.listing_offer_is_outdated(l, o.facts_version)) THEN
    IF p_why IS NULL THEN RETURN jsonb_build_object('error', 'REASON'); END IF;
-   -- Nor is an emergency, or somebody who doesn't feel safe (17-founder-review.md, 2.4).
-   late := p_why NOT IN ('changed', 'pantopus', 'emergency', 'safety_concern');
+   late := p_why NOT IN ('changed', 'pantopus');
   END IF;
   IF p_what = 'problem' AND coalesce((p_more->>'has_it')::boolean, false) OR (card = 'held' AND (p_what = 'problem' OR p_by IN ('buyer', 'block')) AND (wrong OR hand->>'handed_over_at' IS NOT NULL OR hand->>'received_at' IS NOT NULL)) THEN
    -- They have it (a confirmation whose charge failed says so too), or the seller says so: canceling can't take the money away as well. Somebody looks at it, and the hold stays.

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * The rows behind a negotiation about an item (supabase/migrations/20261226042452_item_negotiation.sql): the same threads and steps as about a
+ * The rows behind a negotiation about an item (supabase/migrations/20261226090150_item_negotiation.sql): the same threads and steps as about a
  * task, with a buyer and a seller. Every write is one of the database's functions, which reads everything again under its locks.
  */
 

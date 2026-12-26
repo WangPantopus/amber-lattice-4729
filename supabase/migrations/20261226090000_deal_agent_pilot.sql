@@ -84,4 +84,4 @@ VALUES
 ON CONFLICT (flag_name) DO NOTHING;
 
 COMMIT;
--- The checks above are for new rows at once; 20261226042842_deal_checks_read_once.sql reads the old ones.
+-- The checks above are for new rows at once; 20261226090550_deal_checks_read_once.sql reads the old ones.

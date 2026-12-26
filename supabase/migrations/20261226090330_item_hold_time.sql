@@ -1,5 +1,5 @@
 -- Backwards compatible: yes. One empty column and two triggers that fill it for a Marketplace hold only. The deployed backend doesn't read it.
--- Apply before 20261226042632_item_one_ending.sql. A step of its own: it holds "Payment" and nothing else, so that a payment that changes, which
+-- Apply before 20261226090340_item_one_ending.sql. A step of its own: it holds "Payment" and nothing else, so that a payment that changes, which
 -- goes on to its sale's offer, and this never wait for each other.
 BEGIN;
 SET LOCAL lock_timeout = '5s';

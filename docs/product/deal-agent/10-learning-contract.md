@@ -251,7 +251,7 @@ Everything here is on the server, off. Before a pull request is called done, wit
 
 ## 15. What is stored, and what was seen
 
-No new table and no new column. One step (`20261226042512_deal_learning.sql`) widens two lists of allowed values and adds the switch `deal_learning`, off.
+No new table and no new column. One step (`20261226090210_deal_learning.sql`) widens two lists of allowed values and adds the switch `deal_learning`, off.
 
 | Where | What | Until when |
 |---|---|---|

@@ -1,5 +1,5 @@
 -- Backwards compatible: yes. Three functions as they were, each with a repair; no table, column or row changes. A file of its own because the
--- ones they come from are merged. Apply after 20261226042432_item_goals.sql.
+-- ones they come from are merged. Apply after 20261226090130_item_goals.sql.
 --
 -- 1. A correction stays one. Each key of `facts_changed` kept only its newest change, so a second change that was no reason to look again
 --    ("for parts", then "fair") hid the first. It now also keeps `rv`, the version of the last change people should look at.
@@ -52,7 +52,7 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
  SELECT p_facts_version IS NOT NULL AND EXISTS (SELECT FROM jsonb_each(coalesce(l.facts_changed, '{}'::jsonb)) c WHERE public.listing_review_version(c.value) > p_facts_version)
 $$;
 
--- As in 20261226042342_accept_listing_offer.sql, but for the order of the last three steps.
+-- As in 20261226090040_accept_listing_offer.sql, but for the order of the last three steps.
 CREATE OR REPLACE FUNCTION public.accept_listing_offer(p_offer_id uuid, p_actor_id uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE l public."Listing"; o public."ListingOffer"; item uuid; by_buyer boolean; others jsonb;

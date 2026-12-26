@@ -1,7 +1,7 @@
 -- The deal agent: terms two people settled on end when what they are about becomes something else, and an item held for an account that is gone goes
 -- back on sale (docs/product/deal-agent/05-negotiation-contract.md, section 3; design, pages 10 and 12).
 -- Backwards compatible: yes. Three triggers, which do nothing without a settled discussion or an accepted offer that is deleted. What counts as another
--- version of a task is in 20261226042622. Before or after the backend, in either order.
+-- version of a task is in 20261226090320. Before or after the backend, in either order.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

@@ -1,6 +1,6 @@
 -- Backwards compatible: yes. Four new functions, one new trigger that does nothing while `deal_negotiation` is off for everyone, a wider check of
 -- what a step may hold, and the note about sales by hand, which now also ends or settles a negotiation about the item. No table, column or
--- row changes. Apply after 20261226042432_item_goals.sql and before the backend that uses it.
+-- row changes. Apply after 20261226090130_item_goals.sql and before the backend that uses it.
 -- A negotiation about an item is the same DealThread as one about a task: at most four offers, nothing binding, one for a pair and an item
 -- for good. The seller owns the item (owner_side); the buyer sends the settled terms as a ListingOffer, and the seller accepts that by today's
 -- step. What it holds and why: docs/product/deal-agent/04-storage-proposal.md and 07-items-contract.md, section 9.

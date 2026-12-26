@@ -1,4 +1,4 @@
--- Two more limits for a reservation that Pantopus makes (20261226042742). A poster who released one has taken the choice back: nobody else is reserved for them
+-- Two more limits for a reservation that Pantopus makes (20261226090450). A poster who released one has taken the choice back: nobody else is reserved for them
 -- until they allow it again. And somebody who left a business, or may not book for it any more, has no reservations made in its name.
 --
 -- Backwards compatible: yes. The same function with two more answers, NOT_ALLOWED and RELEASED; the switch is off.
