@@ -19,7 +19,8 @@ page: null | {                       null: a draft, or not paid for yet. The app
   version: 1,
   head: { title, sub, status: { text, tone }, state: { title, body } | null,
           meter: { text, reads_text, fraction, foot, fee } | null,
-          end_label },                 what the button that ends it says: End and refund, End (nothing left) or End note
+          end_label,                   what the button that ends it says: End and refund, End (nothing left) or End note
+          end_question: { title, body, confirm, keep } | null },   asked before it is ended for good
   happened: { text, note, tiles: [tile] } | null,
   worth:    { tiles: [tile], note } | null,
   next:     { title, body, action: { kind, label, change? } | null } | null,
@@ -88,7 +89,13 @@ the same code up again, and the rest go back to a new scan.
 - **A small campaign has plain lines, no bars.** One full bar beside "Kept private" read as a result.
 - **The first two days say little:** no "Was it worth it?", and no "cost you nothing", while homes are still opening it.
 - **Nothing left, nothing promised.** With the budget read to the last dollar, no line, button or question speaks of a refund.
-- **"Draft it wider" shows only when a wider ring exists**, and "too close to call" is said when a difference could be chance.
+- **The server writes the question before a campaign is ended**, with what really goes back: one ended within an hour of paying,
+  unread, can lose $1.00 (`untouchedRefundTerms`), and no app said so before.
+- **"Draft it wider" shows only when a wider ring exists**, and goes to the first one with 50 homes and more than were reached. Where
+  no ring has that many, it takes the nearest of the largest and says how many homes that is.
+- **Compare judges nothing in the first two days**, says when this campaign is still running, and says "too close to call" when a
+  difference could be chance.
+- **A disputed payment promises no refund.**
 - **When a page can't be read again**, the last one stays, with the time it is from. After a relaunch without a connection there is
   only the error and Try again: the page isn't kept on the phone.
 
