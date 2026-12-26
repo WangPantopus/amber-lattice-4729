@@ -36,13 +36,15 @@ enum SameTotal: String, CaseIterable, Hashable {
     }
 }
 
-struct LearningInSheet: View {
+struct LearningInSheet<Rest: View>: View {
     let uses: [LearningUse]
     let suggestion: LearningSuggestion?
     /// Saved: with "Just this time" the sheet sets its own field.
     let onAnswered: (LearningSuggestion, LearningSuggestion.Answer) -> Void
     /// What is remembered changed: the sheet reads again.
     let onChanged: () -> Void
+    /// What stands under it on the sheet, so that nothing remembered leaves no gap.
+    @ViewBuilder var rest: Rest
     @State private var looking: LookedAt?
     @State private var said: String?
 
@@ -71,8 +73,8 @@ struct LearningInSheet: View {
                 }
             }
             if let said { DealNote(text: said).accessibilityIdentifier("learning.said") }
+            rest
         }
-        .padding(.top, uses.isEmpty && suggestion == nil && said == nil ? -Spacing.s3 : 0)
         .sheet(item: $looking) { one in
             PreferenceSheet(memoryId: one.id, onChanged: onChanged) { looking = nil }
         }
@@ -106,17 +108,19 @@ struct FindItemLearning: View {
                 uses: model.reader.seen?.uses ?? [],
                 suggestion: model.reader.seen?.suggestion,
                 onAnswered: { model.took($0, $1) },
-                onChanged: { model.readLearned() }
+                onChanged: { model.readLearned() },
+                rest: {
+                    if !model.isChange || model.repeating.isOn {
+                        RepeatFields(
+                            role: .buyer,
+                            draft: $model.repeating,
+                            problem: { model.reader.problem($0) },
+                            zone: model.zone,
+                            isAlways: model.isChange
+                        )
+                    }
+                }
             )
-            if !model.isChange || model.repeating.isOn {
-                RepeatFields(
-                    role: .buyer,
-                    draft: $model.repeating,
-                    problem: { model.reader.problem($0) },
-                    zone: model.zone,
-                    isAlways: model.isChange
-                )
-            }
         }
     }
 }
@@ -173,17 +177,20 @@ struct FindWorkLearning: View {
                 uses: model.uses,
                 suggestion: model.suggestion,
                 onAnswered: { model.took($0, $1) },
-                onChanged: { model.readAnew() }
+                onChanged: { model.readAnew() },
+                rest: {
+                    if !model.isChange || model.repeating.isOn {
+                        RepeatFields(
+                            role: .helper,
+                            draft: $model.repeating,
+                            problem: { model.problems[$0] },
+                            zone: model.zone,
+                            isAlways: model.isChange,
+                            isHandling: model.level == .handle
+                        )
+                    }
+                }
             )
-            if !model.isChange || model.repeating.isOn {
-                RepeatFields(
-                    role: .helper,
-                    draft: $model.repeating,
-                    problem: { model.problems[$0] },
-                    zone: model.zone,
-                    isAlways: model.isChange
-                )
-            }
         }
     }
 }

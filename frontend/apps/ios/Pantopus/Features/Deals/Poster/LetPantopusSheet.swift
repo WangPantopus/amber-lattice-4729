@@ -95,8 +95,7 @@ struct LetPantopusSheet: View {
                     }
                 }
             }
-            LetPantopusLearning(model: model)
-            permission
+            LetPantopusLearning(model: model) { permission }
             if let refusal = model.refusal {
                 DealCard(title: refusal, tone: .warning, identifier: "letPantopus.refusal").id(RefusalInSight.place)
                 if model.isFull {

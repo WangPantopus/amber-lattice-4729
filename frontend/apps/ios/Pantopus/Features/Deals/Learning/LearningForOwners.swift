@@ -74,8 +74,10 @@ extension LetPantopusModel {
     }
 }
 
-struct LetPantopusLearning: View {
+struct LetPantopusLearning<Rest: View>: View {
     @Bindable var model: LetPantopusModel
+    /// The permission, which stands under it with and without learning.
+    @ViewBuilder var rest: Rest
     @State private var repeating: RepeatSheet?
     /// It repeats now: said here, since the task at hand keeps its own instructions.
     @State private var repeats = false
@@ -100,34 +102,45 @@ struct LetPantopusLearning: View {
                 uses: model.uses,
                 suggestion: model.suggestion,
                 onAnswered: { model.took($0, $1) },
-                onChanged: { model.readLearned() }
-            )
-            if repeats {
-                DealCard(
-                    title: "It repeats from now on.",
-                    line: "I use it for each new task you post. You find it in Taken care of.",
-                    tone: .good,
-                    identifier: "letPantopus.repeats"
-                )
-            } else if !model.isChange {
-                DealCard(
-                    title: "Repeat this",
-                    line: "Use these for each new task you post. You still pick and pay each time.",
-                    opens: true,
-                    identifier: "letPantopus.repeat"
-                ) {
-                    Keyboard.close()
-                    repeating = .tasks(model.forNewTasks)
+                onChanged: { model.readLearned() },
+                rest: {
+                    again
+                    rest
                 }
-                .repeats($repeating) { _ in repeats = true }
+            )
+        } else {
+            rest
+        }
+    }
+
+    @ViewBuilder private var again: some View {
+        if repeats {
+            DealCard(
+                title: "It repeats from now on.",
+                line: "I use it for each new task you post. You find it in Taken care of.",
+                tone: .good,
+                identifier: "letPantopus.repeats"
+            )
+        } else if !model.isChange {
+            DealCard(
+                title: "Repeat this",
+                line: "Use these for each new task you post. You still pick and pay each time.",
+                opens: true,
+                identifier: "letPantopus.repeat"
+            ) {
+                Keyboard.close()
+                repeating = .tasks(model.forNewTasks)
             }
+            .repeats($repeating) { _ in repeats = true }
         }
     }
 }
 
 /// Under a seller's rules: what was filled in for who loads, and what could be remembered.
-struct SellLearning: View {
+struct SellLearning<Rest: View>: View {
     @Bindable var model: SellModel
+    /// The permission, which stands under it with and without learning.
+    @ViewBuilder var rest: Rest
 
     var body: some View {
         if DealLearningFlags.shared.isOn {
@@ -135,8 +148,11 @@ struct SellLearning: View {
                 uses: model.reader.seen?.uses ?? [],
                 suggestion: model.reader.seen?.suggestion,
                 onAnswered: { model.took($0, $1) },
-                onChanged: { model.readLearned() }
+                onChanged: { model.readLearned() },
+                rest: { rest }
             )
+        } else {
+            rest
         }
     }
 }

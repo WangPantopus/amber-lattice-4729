@@ -21,6 +21,8 @@ struct RepeatFields: View {
     let zone: TimeZone
     /// Something that repeats already: there is nothing to turn on.
     var isAlways = false
+    /// "Handle everything" is chosen, which this would end.
+    var isHandling = false
     @State private var open: Row?
 
     /// Where a problem with one of them comes into sight.
@@ -63,7 +65,8 @@ struct RepeatFields: View {
     }
 
     private var line: String {
-        switch role {
+        if isHandling { return "\u{201C}Handle everything\u{201D} is for one search. With this on, you say yes to each one yourself." }
+        return switch role {
         case .buyer: "I start it again each time, with these terms. You still say yes to each one."
         case .helper: "I start it again each time, with these terms. You still say yes to each job."
         case .poster: "I use these for each new task you post. You still pick and pay each time."

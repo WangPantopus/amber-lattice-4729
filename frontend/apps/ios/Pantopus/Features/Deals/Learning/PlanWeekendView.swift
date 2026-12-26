@@ -99,7 +99,8 @@ struct PlanWeekendView: View {
                     uses: model.reader.seen?.uses ?? [],
                     suggestion: model.reader.seen?.suggestion,
                     onAnswered: { model.took($0, $1) },
-                    onChanged: { model.readAnew() }
+                    onChanged: { model.readAnew() },
+                    rest: { EmptyView() }
                 )
             }
             .padding(.bottom, Spacing.s3)
