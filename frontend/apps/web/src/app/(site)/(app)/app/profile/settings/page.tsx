@@ -345,8 +345,9 @@ export default function SettingsPage() {
                 <div>
                   <p className="font-medium text-app">Email</p>
                   <p className="text-sm text-app-secondary">{user?.email}</p>
+                  {/* There is no email-change flow yet; support changes it. The phones say the same words. */}
+                  <p className="mt-0.5 text-xs text-app-secondary">To change it, write to support@pantopus.com from this address.</p>
                 </div>
-                {/* There is no email-change flow yet; support changes it. */}
                 <button
                   onClick={() => router.push('/contact')}
                   className="text-primary-600 hover:text-primary-700 font-medium"
