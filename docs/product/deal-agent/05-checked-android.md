@@ -145,6 +145,26 @@ offers page and "Taken care of".
 - A fact or an hour of a listing that is up is corrected in the listing's own form: Continue through its steps, then save.
 - When something can't be sent from the listing's page, the reason is only a short message at the bottom.
 
+# Phase 4B on Android: private matches and the home's search
+
+From [the private matches contract](./08-private-matches-contract.md), [the home's search](./11-household-search-contract.md), [the
+drawings](./14-private-and-home-screens.html) and [the founder's review](./17-founder-review.md), seen in an emulator in the night to December 26,
+2026, as a seller, a buyer and somebody who lives with the buyer, against a local backend. Behind `deal_private` and `deal_household`, off.
+
+| Drawing | What was seen |
+|---|---|
+| 38, 39, 79 | A private match put up by hand and from the camera: the least they take, a free thing, a category that can't be private, and back to public: nothing is taken along, nothing is posted by itself. A draft stays private |
+| 40, 41 | Both kinds in one inbox: accept, withdraw, a free thing, booked, another pickup time asked for |
+| 43, 44 | A question answered with and without adding it, and a correction that ends an offer, from both sides |
+| 37, 45B, 80 | A private match among the others, "Review offer" into the filled-in form, the owner's hours changed meanwhile, booked |
+| 46 to 50 | A search shared at the start and later, asked, joined, joined already, reserved with one notice, taken back, moved out, "Stop following?". Whoever follows has no badge, no count and no progress |
+
+An answer that got lost: put up, each of its two steps, the app ended in between; the yes; a withdrawal and a joining that never arrived; an
+offer. Never two things, never a wrong "done". Both switches off: no trace of either. 200% text on nearly all pages; the smallest phone and a
+tablet for the inbox, the home's search and Taken care of.
+
+Not checked: a real card, a push over Google's service, suggestions from photos, a physical phone, TalkBack.
+
 # Phase 5 on Android: the handover and "Handle everything"
 
 From [the contract](./09-commitment-contract.md), [the drawings](./15-promise-screens.html) and [the founder's review](./17-founder-review.md), seen
@@ -174,7 +194,7 @@ Not checked: Stripe's own card form, a real card, a physical phone, a real push,
 
 From [the review's rules](./17-founder-review.md) and its [drawings](./17-review-screens.html), seen in the emulator on the evening of
 December 25, 2026, with four people against a local backend. The tasks' and the items' pages; the handover, private matches, a search
-of the home and learning are other sessions' and have their own lists.
+of the home and learning have their own sections.
 
 | Line | Where on Android | Seen as |
 |---|---|---|
@@ -184,11 +204,13 @@ of the home and learning are other sessions' and have their own lists.
 | R1.5 | "You receive $140 after the card fee" under the price of a listing, an offer, a suggestion and the minimum; it stands when a sheet is opened again | seller |
 | R1.6 | The smallest phone (360 by 640 dp) at 200% text: both searches, the offers, a discussion; the chat's card on an ordinary phone; a tablet for buying and offers. The button can always be reached. The hiring sheets also on an open fold and a turned phone, earlier that day | all four |
 | R2.1, 77, 78 | The short sheets, with the task's title and time, "Adjust negotiation preferences", what you get and the whole permission; also in both composers | all four |
-| R2.2, 80 | The photo of the thing over the card, the price as the largest thing on it, the badge, one line, and the reason closed under "Why I chose this one" | poster, buyer, seller |
+| R1.4a | The server's badge on every page and row, also on the poster's own list of bids on the task's page. A helper Pantopus reserved has no "Counter" and no "Reject" there | all four |
+| R2.2, 80 | The photo of the thing over the card, the price as the largest thing on it, the badge, one line, and the reason closed under "Why I chose this one". "$230 delivered" with "$45 below asking", as drawn | poster, buyer, seller |
 | R2.3 | "What happened", "Withdraw offer", "Release reservation", "Max total"; words that follow the badge: a sale that is looked at doesn't say that it is done | all four |
+| R2.4 | Why a task is stopped, in two lists: what the other one reads, and what only Pantopus does; "Safety concern" with 911, "Block" and "Report". Nothing was confirmed | poster |
 | R3.1, 84 | A row that waits for a decision stands first, with what is on record and its badge; a goal's page has the trail, the hour for today and the day before that | poster, helper |
-| R3.2, 85 | One card in the chat: the whole permission, "Start looking" and "Looking", "Review task" to the posted task with its instructions on, "Adjust preferences" with everything kept, "Look at it again" once it ran out. With the answer lost it doesn't say that it is on, and the second press finds the one search the first one made | buyer and poster; helper and seller up to their sheet |
-| R3.3, 86 | "Your November" in Taken care of, one sale with what was received, and "Nothing completed this week." | seller |
+| R3.2, 85 | One card in the chat: the whole permission, "Start looking" and "Looking", "Review task" to the posted task with its instructions on, "Adjust preferences" with everything kept, "Look at it again" once it ran out. With the answer lost it doesn't say that it is on, and the second press finds the one search the first one made. The seller's card was turned on in the chat, too. Back from everything the deal agent opens from a chat returns to the chat, also from "Find work for me" and "Find it for me" under a reply | buyer, poster, seller; helper up to the sheet |
+| R3.3, 86 | "Your November" in Taken care of: one sale is one line, "1 thing sold · $310.25 received from your sale". A week with nothing has no card and no "nothing yet" | seller |
 
 Also seen: instructions chosen on a listing's form that stay with another price and after the system ended the app; a listing and a
 task that were posted, with exactly the instructions that had been read; a card that had run out, refused once and then read anew.
@@ -199,6 +221,20 @@ task that were posted, with exactly the instructions that had been read; a card 
 - In the task composer the button did nothing, and didn't say why, when the server had refused. Repaired.
 - A chat request could name at most 20 kinds of cards; a phone with everything switched on names 21, and was refused every message to
   the assistant. The server takes 40 now. It has to be on the server before the switches go on.
+
+## What the last reading found
+
+A fresh reader compared all of Android with the rules and the drawings 77 to 86 in the night to December 26, first in the code, then with pictures.
+What it found is repaired:
+
+- On a task with a set price "Handle everything" looked chosen and "Assist me" was turned on. The composer didn't offer it there.
+- Instructions of a task without a day couldn't be saved after posting, however often one tried: the end of comparing moves with every minute. The
+  time that was read is kept now, and instructions that really changed are read once more on the posted task.
+- "Review and start again" had a shortened permission. It has the whole one, before its button.
+- "You said so" stands beside what the chat filled in, until it is changed. A mistake in the closed row is led to on every press of the button.
+- A seller's list has one large offer with the button on it, and the others as rows. What they receive stands right under every price they read,
+  with "after the card fee"; a sum for a price they asked for instead stands by that price.
+- A listing from the camera can go up without a description, when the photos gave none.
 
 ## Where a listing changes hands
 
@@ -223,9 +259,9 @@ The place search was a stand-in with two made-up places: there is no key for the
 ## Not checked, and still weak
 
 - The assistant writing a card itself: there is no AI key here, so the server's own card was put into the conversation.
-- "$45 below asking" on a buyer's result: the app draws the server's line, but no terms under the asking price were settled here since it exists.
 - Stripe's own form, a push over Google's service, a physical phone, TalkBack on the new pages.
-- The assistant's older cards and links still open over their own tab, not over the chat. Only the new card returns to it.
+- The assistant's older cards and links, which aren't the deal agent's, still open over their own tab, not over the chat.
+- "Offers I've accepted for you", a row in Taken care of in drawing 84, isn't there: the server sends nothing for it, to no app.
 
 # Phase 6 on Android: learning, "Repeat this" and the weekend
 
