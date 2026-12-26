@@ -125,9 +125,9 @@ async function tell(row, listing, offer, settled) {
   await standing.notify(row.user_id, { title: `I sent ${name} your ${price} offer`, body: `${listing.title}, as you allowed. It’s reserved once they say yes. Nothing is held on your card yet.`, link: `pantopus://listings/${listing.id}`, key: `deal:${row.id}:sent:${offer.id}`, ruleId: row.id, kind: 'deal_sent' });
 }
 
-/** What was taken back of the offers that it sent, for "What happened": read from the offers, as the step that does it writes nothing twice. */
+/** What was taken back of the offers that it sent, for "What happened": read from the offers, as the step that does it writes nothing twice. Not a reservation that its buyer released on its own page. */
 async function takenBack(row) {
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select('amount, updated_at').eq('sent_by_rule', row.id).eq('status', 'withdrawn').order('updated_at', { ascending: false }).limit(5);
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('amount, updated_at').eq('sent_by_rule', row.id).eq('status', 'withdrawn').or('ending.is.null,ending_note->>via.eq.permission').order('updated_at', { ascending: false }).limit(5);
   if (error) throw new Error(`Offers read failed: ${error.message}`);
   return data.map((offer) => ({ at: new Date(offer.updated_at).toISOString(), line: `Took back the ${words.dollars(Math.round(Number(offer.amount) * 100))} offer` }));
 }

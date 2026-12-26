@@ -121,6 +121,15 @@ async function idleAmong(payments) {
   return (await Promise.all(payments.map(idle))).filter(Boolean);
 }
 
+/** When the bank said yes to a payment, by Stripe's own clock in ms, or null when nobody has approved it. `given`: its number, or what Stripe has just said of it. Throws while Stripe can't say. */
+async function approvedAt(given) {
+  const intent = typeof given === 'string' ? await stripe.paymentIntents.retrieve(given, { expand: ['latest_charge'] }) : given;
+  if (['requires_payment_method', 'requires_confirmation', 'requires_action', 'canceled'].includes(intent.status)) return null;
+  const charge = typeof intent.latest_charge === 'string' ? await stripe.charges.retrieve(intent.latest_charge) : intent.latest_charge;
+  if (!['requires_capture', 'succeeded'].includes(intent.status) || !(charge?.created > 0)) throw new Error(`Stripe didn’t say when it was approved (${intent.status})`);
+  return charge.created * 1000;
+}
+
 /** Whether the bank held the card they had allowed: its brand, its last four digits, and that it is a credit card. A number that the bank changed is another agreement. */
 async function isCard(intent, allowed) {
   const charge = typeof intent.latest_charge === 'string' ? await stripe.charges.retrieve(intent.latest_charge) : intent.latest_charge;
@@ -129,4 +138,4 @@ async function isCard(intent, allowed) {
   return same(card?.brand, allowed.brand) && same(card?.last4, allowed.last4) && same(card?.funding, 'credit');
 }
 
-module.exports = { isCard, isStill, idleAmong, AGAIN_MS, ask, read, find, close, cancel, endsAt, metadataOf, KEY_MS };
+module.exports = { isCard, isStill, idleAmong, approvedAt, AGAIN_MS, ask, read, find, close, cancel, endsAt, metadataOf, KEY_MS };

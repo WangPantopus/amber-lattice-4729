@@ -216,16 +216,17 @@ async function stop(payment, { offer, faults }) {
   await tellFounder(payment, done.offer_id, why);
   // Decided under the sale's own lock, at this moment: the buyer's yes in the same second is either before it, or waits (stop_for_item_hold).
   const goes = done.go;
-  const gone = ['canceled', 'failed', 'refunded_full'].includes(payment.payment_status);
+  // Neither to let go nor for a person: it ended in that very moment, by its buyer or its seller.
+  const gone = ['canceled', 'failed', 'refunded_full'].includes(payment.payment_status) || (!goes && !done.person);
   let failure = null;
   if (goes) await release(payment).catch((err) => { failure = err; });
   if (offer && done.first) {
     const [{ title = 'your item' } = {}] = await rows(supabaseAdmin.from('Listing').select('title').eq('id', offer.listing_id), 'Listing');
     const money = `$${(payment.amount_total / 100).toFixed(2).replace('.00', '')}`;
     const charged = CHARGED.has(payment.payment_status);
-    await tell(offer.buyer_id, offer, { key: `hold-watchman:${payment.id}:buyer`, title: `Our mistake: ${title}`, body: goes || gone ? `I held ${money} on your card in a way you hadn’t allowed. ${failure ? 'I’m letting it go now' : 'It’s let go'}, and ${payment.payment_status === 'refunded_full' ? 'your money came back' : 'you aren’t charged'}. I’ve stopped buying by myself. You can still reserve it yourself.`
+    await tell(offer.buyer_id, offer, { key: `hold-watchman:${payment.id}:buyer`, title: `Our mistake: ${title}`, body: goes || gone ? `I held ${money} on your card in a way you hadn’t allowed. ${failure ? 'I’m letting it go now' : 'It’s let go'}, and ${payment.payment_status === 'refunded_full' ? 'your money came back' : 'you aren’t charged'}. I’ve stopped buying by myself.${isLaunchFeatureEnabled('marketplace') ? ' You can still reserve it yourself.' : ''}`
       : `I held ${money} on your card in a way you hadn’t allowed. A person at Pantopus looks at it now. ${charged ? 'You were charged when you confirmed it.' : 'You haven’t been charged.'}` });
-    if (goes) await tell(offer.seller_id, offer, { key: `hold-watchman:${payment.id}:seller`, title: `The card hold has ended: ${title}`, body: 'Nothing was paid. Don’t prepare it or hand it over yet. We’ve asked the buyer to reserve it again.' });
+    if (goes) await tell(offer.seller_id, offer, { key: `hold-watchman:${payment.id}:seller`, title: `The card hold has ended: ${title}`, body: `Nothing was paid. Don’t prepare it or hand it over yet.${isLaunchFeatureEnabled('marketplace') ? ' We’ve asked the buyer to reserve it again.' : ''}` });
   }
   // Everybody knows. The next round tries again (check).
   if (failure) throw failure;

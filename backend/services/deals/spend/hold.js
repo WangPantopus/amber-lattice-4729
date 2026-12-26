@@ -72,7 +72,7 @@ const WHY = {
   TOO_SOON: () => 'It’s less than an hour until you get it.', NO_TIME: () => 'No time is set for it.', HOURS: () => 'The bank answered too late for your hours.', TOO_SHORT: () => 'The bank would end the hold too early.',
   RESTING: ({ who }) => (who === 'buyer' ? 'After two late cancellations I don’t buy by myself for 30 days.' : null), declined: () => 'Your card was declined.', needs_you: () => 'Your bank wants you to approve it yourself.',
   GOAL_MET: () => 'You have another one already.', PERMISSION_BROKEN: () => null,
-  PAUSED: () => 'Everything is paused.', TAKEN_BACK: () => 'Your permission is over.', SEARCH_CHANGED: () => 'Your search is paused, or has changed.', PERMISSION_OVER: () => 'Your permission is over.', ENDS_FIRST: () => 'I couldn’t reserve it in time.', SELLER_NOT_PAYABLE: () => 'The seller can’t take card payments right now.',
+  PAUSED: () => 'Everything is paused.', TAKEN_BACK: () => 'Your permission is over.', SEARCH_CHANGED: () => 'Your search is over, paused or changed.', PERMISSION_OVER: () => 'Your permission is over.', ENDS_FIRST: () => 'I couldn’t reserve it in time.', SELLER_NOT_PAYABLE: () => 'The seller can’t take card payments right now.',
 };
 // These only wait: nothing has to be decided anew.
 const WAITS = { HOURS: 'next', CARD_TOO_SHORT: 'from' };
@@ -111,8 +111,10 @@ async function sayHeld(offer, attempt) {
   const held = attempt.events.find((one) => one.did === 'held');
   const until = new Date(Date.parse(held.at) + FREE_MS);
   const price = priceOf(offer);
-  await tell(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${attempt.id}:held`, title: `${title} · ${price} held`, body: `Cancel free until ${await clockFor(offer.buyer_id, until)}. You haven’t been charged. You’re charged only when you confirm that you have it.` });
-  await tell(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${attempt.id}:seller`, title: `${title} is reserved for ${buyer}`, body: `${buyer}’s card is held for ${price}. Nothing is paid yet. They can cancel freely until ${await clockFor(offer.seller_id, until)}, so wait before you prepare or leave.` });
+  await tell(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${attempt.id}:held`, title: `${title} · ${price} held`, body: `Cancel free until ${await clockFor(offer.buyer_id, until)}. You haven’t been charged. You’re charged only when you confirm that you have it.`,
+    closed: { body: 'You haven’t been charged. The Marketplace is closed for now, so you can’t open it there. If that stays so, the hold ends by itself, and you pay nothing.' } });
+  await tell(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${attempt.id}:seller`, title: `${title} is reserved for ${buyer}`, body: `${buyer}’s card is held for ${price}. Nothing is paid yet. They can cancel freely until ${await clockFor(offer.seller_id, until)}, so wait before you prepare or leave.`,
+    closed: { body: `${buyer}’s card is held for ${price}. Nothing is paid yet, and the Marketplace is closed for now. Don’t prepare it or hand it over yet.` } });
 }
 /** The seller said yes, and it waits: said once, with the time. */
 const tellWaiting = (offer, watch, more) => once(offer, `waits:${more.code}`, () => sayWaiting(offer, watch, more), { from: new Date(more.at).toISOString() });
@@ -165,6 +167,7 @@ async function whyOver(offer) {
   return !row || !row.enabled || row.revision !== offer.sent_by_revision ? 'SEARCH_CHANGED' : 'PERMISSION_OVER';
 }
 
+const CLOSED = 'The Marketplace is closed for now, so there’s nothing for you to do.';
 /** The yes stands, and the item is off sale for them meanwhile: by when they decide is the time that its page names (items/reserve.js). */
 async function keptWords(offer, seller) {
   const before = offer.accepted_until && sales().payBefore(offer);
@@ -178,12 +181,12 @@ async function tellAsk(offer, why, more = {}) {
     await tell(offer, offer.buyer_id, { type: 'listing_offer_declined', icon: '↩️', key: `item-hold:${offer.id}:ask`, title: `${await titleOf(offer)} isn’t there any more`, body: 'The seller took it down while I was asking your bank. Nothing is held on your card.' });
     return;
   }
+  if (SAID_ELSEWHERE.has(why) || await isTakenBack(offer) || await sales().isBeingPaid(offer)) return; // (They are paying it by hand, or have.)
   // Nobody can open its page now, and this waits: only that nothing of theirs is held.
   if (!isLaunchFeatureEnabled('marketplace')) {
     await once(offer, 'closed', async () => tell(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${offer.id}:closed`, title: `Nothing is held on your card: ${await titleOf(offer)}`, body: 'The Marketplace is closed for now, so I don’t hold anything by myself. You haven’t been charged.' }));
     return;
   }
-  if (SAID_ELSEWHERE.has(why) || await isTakenBack(offer) || await sales().isBeingPaid(offer)) return; // (They are paying it by hand, or have.)
   if (why === 'NOT_FOR_SALE') { await once(offer, 'ask', () => overWithoutCard(offer)); return; }
   // Whoever ended it meanwhile has said so.
   const now = await sales().fetchOffer(offer.id);
@@ -199,12 +202,12 @@ async function tellAsk(offer, why, more = {}) {
 const tellChanged = (offer, why = 'CHANGED') => once(offer, 'changed', () => (why === 'OVER_MONTH' ? sayOverMonth(offer) : sayChanged(offer)), why === 'OVER_MONTH' ? { line: 'With what you paid by hand it would pass your monthly cap.' } : null);
 async function sayOverMonth(offer) {
   const [title, seller] = await Promise.all([titleOf(offer), nameOf(offer.seller_id)]);
-  await tell(offer, offer.buyer_id, { type: 'listing_offer_review', icon: '💳', key: `item-hold:${offer.id}:changed:buyer`, title: `I let go of the hold: ${title}`, body: `With what you paid by hand it would pass your monthly cap. So ${priceOf(offer)} isn’t held on your card any more. ${await keptWords(offer, seller)}` });
+  await tell(offer, offer.buyer_id, { type: 'listing_offer_review', icon: '💳', key: `item-hold:${offer.id}:changed:buyer`, title: `I let go of the hold: ${title}`, body: `With what you paid by hand it would pass your monthly cap. So ${priceOf(offer)} isn’t held on your card any more. ${await keptWords(offer, seller)}`, closed: { body: `With what you paid by hand it would pass your monthly cap. So ${priceOf(offer)} isn’t held on your card any more. ${CLOSED}` } });
   await tell(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${offer.id}:changed:seller`, title: `The card hold has ended: ${title}`, body: 'The buyer decides whether to reserve it again. Nothing was paid. Don’t prepare it or hand it over yet.' });
 }
 async function sayChanged(offer) {
   const title = await titleOf(offer);
-  await tell(offer, offer.buyer_id, { type: 'listing_offer_review', icon: '🔎', key: `item-hold:${offer.id}:changed:buyer`, title: `I let go of the hold: ${title}`, body: `The seller changed something about it, so ${priceOf(offer)} isn’t held on your card any more. Look at your offer again, and reserve it yourself if it still fits.` });
+  await tell(offer, offer.buyer_id, { type: 'listing_offer_review', icon: '🔎', key: `item-hold:${offer.id}:changed:buyer`, title: `I let go of the hold: ${title}`, body: `The seller changed something about it, so ${priceOf(offer)} isn’t held on your card any more. Look at your offer again, and reserve it yourself if it still fits.`, closed: { body: `The seller changed something about it, so ${priceOf(offer)} isn’t held on your card any more. ${CLOSED}` } });
   await tell(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${offer.id}:changed:seller`, title: `The card hold has ended: ${title}`, body: 'The buyer looks at what you changed first. Nothing was paid. Don’t prepare it or hand it over yet.' });
 }
 
@@ -242,7 +245,32 @@ const endPermission = async (watchId, status) => {
   const { error } = await supabaseAdmin.from('AgentWatch').update({ status, updated_at: new Date().toISOString() }).eq('id', watchId).eq('status', 'active');
   if (error) throw failed('Permission not ended', error);
 };
-const settle = async (attempt, said, more) => rpc('settle_item_hold', { p_attempt_id: attempt.id, p_said: said, p_payment_id: more.payment || null, p_ref: more.ref || null, p_why: more.why || null, p_idle: said === 'held' ? await idlePages(attempt.user_id) : null });
+const settle = async (attempt, said, more) => rpc('settle_item_hold', { p_attempt_id: attempt.id, p_said: said, p_payment_id: more.payment || null, p_ref: more.ref || null, p_why: more.why || null, p_before: more.before || null });
+
+// Our own record of a yes comes after the bank's: one this much older than a hold is older by any clock.
+const SURELY_MS = 5 * 60 * 1000;
+/**
+ * What counts against this hold in its buyer's month: the payments that the bank had approved before it, by Stripe's own clock. Something they bought by hand afterwards never takes it away,
+ * at no minute (13-spending-rules.md, section 2). Stripe is asked only when everything together is over. One that it can't say this of doesn't count this time: the month is asked again.
+ * `at`: when the bank approved this hold. Answers { over, ids }.
+ */
+async function approvedBefore(attempt, at) {
+  const { over, ids } = await rpc('item_month_of_hold', { p_attempt_id: attempt.id });
+  if (!over) return { over, ids };
+  const own = await at();
+  const before = [];
+  for (let i = 0; i < ids.length; i += PAGE) {
+    const { data, error } = await supabaseAdmin.from('Payment').select('id, stripe_payment_intent_id, held_at, payment_succeeded_at, captured_at').in('id', ids.slice(i, i + PAGE));
+    if (error) throw failed('Payments read failed', error);
+    before.push(...(await Promise.all(data.map(async (one) => {
+      if (Date.parse(one.held_at || one.payment_succeeded_at || one.captured_at) < own - SURELY_MS) return one.id;
+      if (!one.stripe_payment_intent_id) return null;
+      const then = await itemHold.approvedAt(one.stripe_payment_intent_id).catch((err) => { logger.warn('deals.month_not_known', { paymentId: one.id, error: err.message }); return null; });
+      return then !== null && then < own ? one.id : null;
+    }))).filter(Boolean));
+  }
+  return { over, ids: before };
+}
 
 /**
  * A yes that waited for the buyer's hours isn't held in the very minute they begin, which would tell the seller when that is: somewhere in the first twenty
@@ -320,7 +348,9 @@ async function finish(offer, attempt, said) {
     return 'asked';
   }
   const payment = known || await record(attempt, said.intent);
-  const done = await settle(attempt, 'held', { payment: payment.id, why: known || await itemHold.isCard(said.intent, attempt.terms_snapshot.card) ? null : 'CARD_CHANGED' });
+  // (Without Stripe's word for this very one: whatever was approved before it was asked for.)
+  const { ids: before } = await approvedBefore(attempt, async () => await itemHold.approvedAt(said.intent).catch(() => null) || Date.parse(attempt.reserved_at));
+  const done = await settle(attempt, 'held', { payment: payment.id, before, why: known || await itemHold.isCard(said.intent, attempt.terms_snapshot.card) ? null : 'CARD_CHANGED' });
   // Another run had closed this attempt already, and the bank holds it all the same: then it goes.
   if (!done.keep) return ['authorized', 'released'].includes(done.attempt.processor_payment_state) && payment.payment_status !== PAYMENT_STATES.CANCELED ? letItGo(offer, { ...done.attempt, payment_id: payment.id }, done.why) : 'asked';
   if (done.attempt.processor_payment_state === 'settled') return 'held';
@@ -382,10 +412,18 @@ async function letGoChanged(attempt) {
   await tellChanged(offer);
   return true;
 }
-/** Something that they paid by hand came to us only after the hold was written: the month is asked once more, for an hour. It is no mistake, and the buyer hears it. */
+/** Something that the bank had approved by hand before this hold came to us only after it was written: the month is asked once more, for an hour. It is no mistake, and the buyer hears it. */
 async function letGoOverMonth(attempt, now) {
   if (Date.parse(attempt.reserved_at) < now - HOUR) return false;
-  const may = await rpc('release_item_hold', { p_attempt_id: attempt.id, p_why: 'OVER_MONTH', p_idle: await idlePages(attempt.user_id) });
+  const { over, ids } = await approvedBefore(attempt, async () => {
+    const { data, error } = await supabaseAdmin.from('Payment').select('stripe_payment_intent_id').eq('id', attempt.payment_id).single();
+    if (error) throw failed('Payment read failed', error);
+    const at = await itemHold.approvedAt(data.stripe_payment_intent_id);
+    if (!at) throw new Error('This hold isn’t there any more');
+    return at;
+  });
+  if (!over) return false;
+  const may = await rpc('release_item_hold', { p_attempt_id: attempt.id, p_why: 'OVER_MONTH', p_before: ids });
   if (!may.go) return false;
   await stripeService.cancelAuthorization(attempt.payment_id);
   await tellChanged(await offerOf(attempt), 'OVER_MONTH');
@@ -460,12 +498,12 @@ async function tellRest(attempt) {
   if (!(await rests(ended.at)) || await rests(new Date(Date.parse(ended.at) - 1).toISOString())) return;
   const offer = await offerOf(attempt);
   if (ended.by === 'seller') {
-    await once(offer, 'rest', async () => tell(offer, who, { type: 'listing_offer_confirm', icon: '⏸️', key: `item-hold:${attempt.id}:rest:seller`, title: 'Nothing of yours is reserved automatically for 30 days', body: 'That was your second late cancellation in 30 days. People can still buy from you and reserve it themselves.' }));
+    await once(offer, 'rest', async () => tell(offer, who, { type: 'listing_offer_confirm', icon: '⏸️', key: `item-hold:${attempt.id}:rest:seller`, title: 'Nothing of yours is reserved automatically for 30 days', body: 'That was your second late cancellation in 30 days. People can still buy from you and reserve it themselves.', closed: { body: 'That was your second late cancellation in 30 days.' } }));
     return;
   }
   const { data: watch, error } = await supabaseAdmin.from('AgentWatch').select('permission->>rule_id').eq('id', attempt.watch_id).maybeSingle();
   if (error) throw failed('Permission read failed', error);
-  await once(offer, 'rest', async () => require('../../ai/rules').notify(attempt.user_id, { title: 'I don’t buy by myself for 30 days', body: 'That was the second late cancellation in 30 days. You can still reserve things yourself, and I go on looking.', link: `pantopus://deals/${watch.rule_id}`, key: `item-hold:${attempt.id}:rest`, ruleId: watch.rule_id, kind: 'deal_resting' }));
+  await once(offer, 'rest', async () => require('../../ai/rules').notify(attempt.user_id, { title: 'I don’t buy by myself for 30 days', body: `That was the second late cancellation in 30 days.${isLaunchFeatureEnabled('marketplace') ? ' You can still reserve things yourself, and I go on looking.' : ''}`, link: `pantopus://deals/${watch.rule_id}`, key: `item-hold:${attempt.id}:rest`, ruleId: watch.rule_id, kind: 'deal_resting' }));
 }
 
 /** What the last hour decided and a stop may have kept from being said. Each notice has a key, so whoever heard it hears nothing twice. */
@@ -524,8 +562,8 @@ async function sweep(now = Date.now()) {
 }
 
 /**
- * For the page of an offer that a seller has said yes to, while nothing is held for it: when Pantopus holds the card, or why it doesn't. { waits, line }, or null when there is
- * nothing to say. The same as the notice said, which may be deleted.
+ * For the page of an offer that a seller has said yes to, while nothing is held for it: when Pantopus holds the card, or why it doesn't. { waits, line, also }, or null when there is
+ * nothing to say. The same as the notice said, which may be deleted. `also`: that they can do it themself, for a page that has no button for it beside this.
  */
 async function pageLine(offer) {
   const told = offer.rule_told || {};
@@ -536,7 +574,7 @@ async function pageLine(offer) {
   if (!watch) return null;
   const { zone } = watch.permission;
   const from = Date.parse(waits.from) > Date.now() ? `I can reserve it from ${when(zone, waits.from)}${waits.code === 'HOURS' ? ', in your hours' : ', with this card'}.` : 'I reserve it for you in the next minutes.';
-  return { waits: true, line: `${from} Nothing is held yet. You can also reserve it yourself.` };
+  return { waits: true, line: `${from} Nothing is held yet.`, also: 'You can also reserve it yourself.' };
 }
 
 /** Which of these offers had their card held by itself. Both sides need its page and its buttons then, also somebody who isn't on the list of `deal_reserve`. */
@@ -569,4 +607,4 @@ async function turnedUp(intent) {
   await itemHold.cancel(intent.id);
 }
 
-module.exports = { pageLine, isBegun, turnedUp, permissionFor, isTakenBack, tellSellers, mayHold, place, afterYes, afterCorrection, heldAmong, sweep, endedByUs, FREE_MS };
+module.exports = { pageLine, isBegun, turnedUp, permissionFor, wasForCard, isTakenBack, tellSellers, mayHold, place, afterYes, afterCorrection, heldAmong, sweep, endedByUs, FREE_MS };

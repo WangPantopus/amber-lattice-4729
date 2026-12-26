@@ -95,12 +95,14 @@ async function allowedFor(rows) {
   if (!ids.length) return out;
   const [watches_, sent] = await Promise.all([
     supabaseAdmin.from('AgentWatch').select('expires_at, rule:permission->>rule_id, card:permission->card').in('user_id', [...new Set(rows.map((row) => row.user_id))]).eq('status', 'active').not('permission', 'is', null),
-    supabaseAdmin.from('ListingOffer').select('id, sent_by_rule, status, amount, ending, listing:listing_id(title)').in('sent_by_rule', ids),
+    supabaseAdmin.from('ListingOffer').select('id, listing_id, sent_by_rule, status, amount, ending, listing:listing_id(title)').in('sent_by_rule', ids),
   ]);
   if (watches_.error || sent.error) throw new Error(`Permissions of searches read failed: ${(watches_.error || sent.error).message}`);
   const open = (sent.data || []).filter((offer) => !offer.ending && ['pending', 'countered', 'accepted'].includes(offer.status));
-  const yes = open.filter((offer) => offer.status === 'accepted').map((offer) => offer.id);
-  const held = yes.length ? await require('../spend/hold').heldAmong(yes) : new Set();
+  const yes = open.filter((offer) => offer.status === 'accepted');
+  const held = yes.length ? await require('../spend/hold').heldAmong(yes.map((offer) => offer.id)) : new Set();
+  // One that they are paying for themself stays as well (take_back_rule_offers).
+  await Promise.all(yes.filter((offer) => !held.has(offer.id)).map(async (offer) => { if ((await require('../../marketplace/listingOfferService').checkoutPayments(offer)).some((one) => !['canceled', 'failed'].includes(one.payment_status))) held.add(offer.id); }));
   for (const id of ids) {
     const watch = (watches_.data || []).find((one) => one.rule === id && Date.parse(one.expires_at) > Date.now());
     const offer = open.find((one) => one.sent_by_rule === id) || null;

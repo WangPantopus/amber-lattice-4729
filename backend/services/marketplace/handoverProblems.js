@@ -85,7 +85,7 @@ async function look(offerId, adminId, what, note = null, more = {}) {
 /** Both sides hear the same thing, each in their own words, once for each step. */
 async function tellBoth(offer, key, { icon = '🔎', buyer, seller }) {
   const at = offer.handover.problem.at;
-  if (buyer) await sales.tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon, key: `listing-looked:${offer.id}:${at}:${key}:buyer`, title: buyer[0], body: buyer[1] });
+  if (buyer) await sales.tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon, key: `listing-looked:${offer.id}:${at}:${key}:buyer`, title: buyer[0], body: buyer[1], closed: buyer[2] ? { title: buyer[2], body: buyer[3] } : null });
   if (seller) await sales.tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon, key: `listing-looked:${offer.id}:${at}:${key}:seller`, title: seller[0], body: seller[1] });
 }
 
@@ -97,7 +97,8 @@ async function act({ offerId, adminId, what, note = null, startsAt = null, endsA
     await tellBoth(offer, 'begin', { buyer: [`Somebody is looking at it: ${item}`, 'We’ll be in touch. You don’t have to do anything until then.'], seller: [`Somebody is looking at it: ${item}`, 'We’ll be in touch. You don’t have to do anything until then.'] });
   } else if (what === 'ask') {
     const { offer, title: item } = await look(offerId, adminId, 'ask', note);
-    await tellBoth(offer, `ask:${offer.handover.problem.log.length}`, { buyer: [`Do you have ${item}?`, 'We looked at it with both of you. If everything is all right now, confirm it. Only you can.'] });
+    await tellBoth(offer, `ask:${offer.handover.problem.log.length}`, { buyer: [`Do you have ${item}?`, 'We looked at it with both of you. If everything is all right now, confirm it. Only you can.',
+      `We looked at it: ${item}`, 'The Marketplace is closed for now, so you can’t confirm there that you have it. Your card isn’t charged without that.'] });
   } else if (what === 'new_time') {
     const { offer, title: item } = await look(offerId, adminId, 'new_time', note, { starts_at: startsAt, ends_at: endsAt });
     const listing = (await supabaseAdmin.from('Listing').select(LISTING).eq('id', offer.listing_id).maybeSingle()).data;

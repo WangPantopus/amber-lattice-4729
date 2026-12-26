@@ -456,12 +456,13 @@ async function end(user, id) {
   if (!row) throw notFound();
   if (store.isOver(row)) return { rule: ruleView(row) };
   // Their own ending, so that a yes that nothing is held for goes as well. Whatever else ends or pauses a search leaves that to them.
-  if (isItem(row.config.role)) await require('./spend/permission').endFor(row);
+  const back = isItem(row.config.role) && await require('./spend/permission').endFor(row);
+  const runs = () => new DealError(409, 'TRY_AGAIN', back ? 'What I sent for you is canceled, and the search still runs. Try again in a moment.' : 'The search still runs. Try again in a moment.');
   const saved = await store.finish(row, 'ended').catch((err) => {
     logger.warn('deals.not_stopped', { ruleId: row.id, error: err.message });
-    throw new DealError(409, 'TRY_AGAIN', 'The search still runs. Try again in a moment.');
+    throw runs();
   });
-  if (!saved) throw changed();
+  if (!saved) throw back ? runs() : changed();
   return { rule: ruleView(saved) };
 }
 

@@ -1,13 +1,13 @@
 -- It stands on Autopilot's tables (20261225191842_autopilot_v2_foundation_restore.sql) and on the deal agent's steps before it
 -- (docs/product/deal-agent/13-spending-rules.md, section 13). The next step belongs to it.
 --
--- Backwards compatible: yes. Eight columns, guards that only look at them, one switch that is off and can't be turned on for everybody, and functions
+-- Backwards compatible: yes. Five columns, guards that only look at them, one switch that is off and can't be turned on for everybody, and functions
 -- that only the new backend calls. reserve_mandate_spend stays as it is and never pays a private seller.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
--- Whatever is quiet is waited for first. ListingOffer, which people are using, is only touched at the very end.
+-- Every step of the server reads the switches, also from inside a step that has a sale's lock already. So nothing that people write is touched here beside them: what this adds to an offer is in
+-- the next step.
 LOCK TABLE public."FeatureFlag" IN ACCESS EXCLUSIVE MODE;
-LOCK TABLE public."AgentRule" IN SHARE ROW EXCLUSIVE MODE;
 
 -- ─── What is stored ────────────────────────────────────────────────────────
 
@@ -169,16 +169,24 @@ $$;
 -- the month it was placed, as long as it is open also in the next, and in the month it is charged. Only what Stripe confirmed as given back is free again, so a
 -- refund that isn't through counts whole, and so does one that the bank sent back (Refund.metadata.returned) until it was paid again. A payment page that is open counts too, also one
 -- from last month and one whose first card was declined, unless Stripe has just said that nobody approved anything there (p_idle). p_except: an attempt that is asked about again, with whatever was recorded for it.
-CREATE FUNCTION public.person_card_month(p_user_id uuid, p_zone text, p_at timestamptz DEFAULT clock_timestamp(), p_except uuid DEFAULT NULL, p_idle uuid[] DEFAULT NULL) RETURNS jsonb
+-- p_only: of the payments, only these count (item_month_of_hold). `ids`: the payments that did.
+CREATE FUNCTION public.person_card_month(p_user_id uuid, p_zone text, p_at timestamptz DEFAULT clock_timestamp(), p_except uuid DEFAULT NULL, p_idle uuid[] DEFAULT NULL, p_only uuid[] DEFAULT NULL) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
  WITH begun AS (SELECT date_trunc('month', p_at AT TIME ZONE p_zone) AT TIME ZONE p_zone AS at),
  cards AS (SELECT p.id, CASE WHEN p.payment_status::text = 'refund_pending' THEN p.amount_total ELSE least(p.amount_total, greatest(p.amount_total - coalesce(p.refunded_amount, 0), 0) + public.item_refunds_returned(p.id)) END AS cents, EXISTS (SELECT FROM public."AgentAttempt" a WHERE a.payment_id = p.id AND a.mandate_id IS NOT NULL) AS automatic
-  FROM public."Payment" p, begun WHERE p.payer_id = p_user_id AND (p_except IS NULL OR p.metadata->>'agent_attempt_id' IS DISTINCT FROM p_except::text) AND (p.payment_status::text NOT IN ('authorize_pending', 'authorization_failed') OR (NOT coalesce(p.id = ANY(p_idle), false) AND p.created_at > p_at - interval '60 days')) AND p.payment_status::text IN ('authorize_pending', 'authorization_failed', 'authorized', 'capture_pending', 'captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refund_pending', 'refunded_partial', 'disputed', 'refunded_full')
+  FROM public."Payment" p, begun WHERE p.payer_id = p_user_id AND (p_only IS NULL OR p.id = ANY(p_only)) AND (p_except IS NULL OR p.metadata->>'agent_attempt_id' IS DISTINCT FROM p_except::text) AND (p.payment_status::text NOT IN ('authorize_pending', 'authorization_failed') OR (NOT coalesce(p.id = ANY(p_idle), false) AND p.created_at > p_at - interval '60 days')) AND p.payment_status::text IN ('authorize_pending', 'authorization_failed', 'authorized', 'capture_pending', 'captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refund_pending', 'refunded_partial', 'disputed', 'refunded_full')
    AND (p.payment_status::text <> 'refunded_full' OR public.item_refunds_returned(p.id) > 0) AND (p.payment_status::text IN ('authorize_pending', 'authorization_failed', 'authorized', 'capture_pending') OR coalesce(p.held_at, p.created_at) >= begun.at OR p.captured_at >= begun.at)),
  -- Set aside, and no payment of ours knows of it yet.
  asked AS (SELECT a.reserved_cents AS cents FROM public."AgentAttempt" a WHERE a.user_id = p_user_id AND a.reservation_state = 'reserved' AND a.payment_id IS NULL AND a.id IS DISTINCT FROM p_except)
  SELECT jsonb_build_object('automatic', coalesce((SELECT sum(cents) FROM cards WHERE automatic), 0) + coalesce((SELECT sum(cents) FROM asked), 0),
-  'all', coalesce((SELECT sum(cents) FROM cards), 0) + coalesce((SELECT sum(cents) FROM asked), 0))
+  'all', coalesce((SELECT sum(cents) FROM cards), 0) + coalesce((SELECT sum(cents) FROM asked), 0), 'ids', coalesce((SELECT jsonb_agg(id) FROM cards), '[]'::jsonb))
+$$;
+
+-- Whether one hold passes its buyer's month together with what else counts there: { over, ids }. p_only: the payments that the bank had approved before this hold. Only those may take it
+-- away again (settle_item_hold, release_item_hold): what somebody buys by hand afterwards never does.
+CREATE FUNCTION public.item_month_of_hold(p_attempt_id uuid, p_only uuid[] DEFAULT NULL) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ SELECT jsonb_build_object('over', (m.spent->>'all')::bigint + a.reserved_cents > least((w.permission->>'month_cents')::integer, coalesce((SELECT (limits->>'month_cents')::integer FROM public."FeatureFlag" WHERE flag_name = 'deal_auto_hold'), 50000), 50000), 'ids', m.spent->'ids')
+  FROM public."AgentAttempt" a JOIN public."AgentWatch" w ON w.id = a.watch_id CROSS JOIN LATERAL (SELECT public.person_card_month(a.user_id, w.permission->>'zone', clock_timestamp(), a.id, NULL, p_only) AS spent) m WHERE a.id = p_attempt_id
 $$;
 
 -- Whether what the seller confirmed has everything the buyer needs. What nobody said is no. As facts.meets in the server.
@@ -315,43 +323,8 @@ BEGIN
  RETURN jsonb_build_object('ok', true, 'attempt', to_jsonb(a), 'again', false);
 END $$;
 
--- ─── On the offer ──────────────────────────────────────────────────────────
-
--- The search that sent this offer for its owner, and its version then. An offer somebody made by hand, or changed since, never leads to a hold that nobody
--- tapped for, and neither does one of another search or of an older version of this one.
-ALTER TABLE public."ListingOffer" ADD COLUMN IF NOT EXISTS sent_by_rule uuid REFERENCES public."AgentRule"(id) ON DELETE SET NULL, ADD COLUMN IF NOT EXISTS sent_by_revision integer;
--- Whoever deletes a search looks here (ON DELETE SET NULL).
-CREATE INDEX IF NOT EXISTS listing_offer_sent_by_rule_idx ON public."ListingOffer" (sent_by_rule) WHERE sent_by_rule IS NOT NULL;
--- Those whose search was deleted since, while they are reserved (services/deals/spend/hold.js, sweep).
-CREATE INDEX IF NOT EXISTS listing_offer_without_search_idx ON public."ListingOffer" (id) WHERE sent_by_rule IS NULL AND sent_by_revision IS NOT NULL AND status = 'accepted' AND ending IS NULL;
--- What was said of it because Pantopus had sent it: { ask: { at, line }, held: { at }, … }. Kept here, since anybody can delete a notice, and for its page.
-ALTER TABLE public."ListingOffer" ADD COLUMN IF NOT EXISTS rule_told jsonb;
-
--- Said yes to, no card was held, and then its seller marked it sold before the handover time: it went to somebody else, and is nobody's agreement any more.
-CREATE FUNCTION public.item_sold_to_another(o public."ListingOffer", l public."Listing") RETURNS boolean LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
- SELECT o.status = 'accepted' AND o.ending IS NULL AND l.status::text IN ('sold', 'traded') AND coalesce(l.sold_at < (o.terms->'window'->>'start')::timestamptz - interval '30 minutes', false) AND public.item_offer_money(o)->>'state' = 'none'
-$$;
-
--- Whether this search has what it looked for, apart from this offer: another one of the kind was accepted or bought since it began, by hand too (but not what
--- another search of theirs is for, nor one that its seller then sold to somebody else), something private was agreed on, or its claim is somebody else's. (`config.agreed` alone says nothing: the yes to this very offer sets it.)
-CREATE FUNCTION public.item_goal_met(r public."AgentRule", p_offer_id uuid) RETURNS boolean LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
- SELECT r.config->>'agreed_in' IS NOT NULL
-  OR EXISTS (SELECT FROM public."DealClaim" c WHERE c.kind = 'goal' AND c.rule_id = r.id AND c.state <> 'released' AND (c.expires_at IS NULL OR c.expires_at > now()) AND c.offer_id IS DISTINCT FROM p_offer_id
-   AND NOT (c.offer_id IS NULL AND c.subject_kind = 'listing' AND c.subject_id = (SELECT listing_id FROM public."ListingOffer" WHERE id = p_offer_id)))
-  OR EXISTS (SELECT FROM public."ListingOffer" x JOIN public."Listing" y ON y.id = x.listing_id WHERE x.buyer_id = r.user_id AND x.id IS DISTINCT FROM p_offer_id AND NOT public.item_sold_to_another(x, y) AND (x.sent_by_rule IS NULL OR x.sent_by_rule = r.id) AND (x.status = 'completed' OR (x.status = 'accepted' AND x.ending IS NULL))
-   AND y.item_facts->>'kind' = r.config->>'kind' AND coalesce(x.completed_at, x.responded_at, x.updated_at) >= coalesce((r.config->'period'->>'from')::timestamptz, r.created_at))
-$$;
-
--- Whether a seller has said yes under this permission to another offer than this one: "one" was allowed. Written on the permission at that yes (guard_rule_offer). When a lock
--- kept it from being written, the offers themselves say so, apart from one that belongs to an earlier permission.
-CREATE FUNCTION public.item_permission_used(w public."AgentWatch", p_offer_id uuid) RETURNS boolean LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
- SELECT coalesce(w.used_for IS DISTINCT FROM p_offer_id AND w.used_for IS NOT NULL, false)
-  OR EXISTS (SELECT FROM public."ListingOffer" x WHERE x.sent_by_rule::text = w.permission->>'rule_id' AND x.id IS DISTINCT FROM p_offer_id AND x.accepted_until IS NOT NULL AND x.responded_at >= w.created_at
-   AND NOT EXISTS (SELECT FROM public."AgentWatch" y WHERE y.user_id = w.user_id AND y.used_for = x.id AND y.id <> w.id))
-$$;
-
-REVOKE ALL ON FUNCTION public.item_sold_to_another(public."ListingOffer", public."Listing"), public.item_permission_used(public."AgentWatch", uuid), public.person_has_switch(text, uuid), public.item_holds_on(uuid), public.item_refunds_returned(uuid), public.item_mandate_spent(uuid, timestamptz, text), public.keep_auto_hold_switch(), public.item_permission_is_whole(jsonb), public.item_goal_met(public."AgentRule", uuid), public.item_rests_until(uuid, text, timestamptz), public.item_holds_rest(uuid, text, timestamptz), public.keep_watch_permission(), public.keep_attempt_record(), public.guard_auto_hold_switch(), public.stop_item_holds(text), public.item_hold_window(jsonb, timestamptz), public.item_hold_length(text),
- public.person_card_month(uuid, text, timestamptz, uuid, uuid[]), public.item_meets_needs(jsonb, jsonb), public.reserve_item_hold(uuid, uuid, integer, text, text, uuid[]) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.item_sold_to_another(public."ListingOffer", public."Listing"), public.item_permission_used(public."AgentWatch", uuid), public.person_has_switch(text, uuid), public.item_holds_on(uuid), public.item_permission_is_whole(jsonb), public.item_goal_met(public."AgentRule", uuid), public.item_rests_until(uuid, text, timestamptz), public.item_holds_rest(uuid, text, timestamptz), public.stop_item_holds(text), public.item_hold_window(jsonb, timestamptz), public.item_hold_length(text), public.person_card_month(uuid, text, timestamptz, uuid, uuid[]), public.item_meets_needs(jsonb, jsonb),
+REVOKE ALL ON FUNCTION public.item_month_of_hold(uuid, uuid[]), public.person_has_switch(text, uuid), public.item_holds_on(uuid), public.item_refunds_returned(uuid), public.item_mandate_spent(uuid, timestamptz, text), public.keep_auto_hold_switch(), public.item_permission_is_whole(jsonb), public.item_rests_until(uuid, text, timestamptz), public.item_holds_rest(uuid, text, timestamptz), public.keep_watch_permission(), public.keep_attempt_record(), public.guard_auto_hold_switch(), public.stop_item_holds(text), public.item_hold_window(jsonb, timestamptz), public.item_hold_length(text),
+ public.person_card_month(uuid, text, timestamptz, uuid, uuid[], uuid[]), public.item_meets_needs(jsonb, jsonb), public.reserve_item_hold(uuid, uuid, integer, text, text, uuid[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.item_month_of_hold(uuid, uuid[]), public.person_has_switch(text, uuid), public.item_holds_on(uuid), public.item_permission_is_whole(jsonb), public.item_rests_until(uuid, text, timestamptz), public.item_holds_rest(uuid, text, timestamptz), public.stop_item_holds(text), public.item_hold_window(jsonb, timestamptz), public.item_hold_length(text), public.person_card_month(uuid, text, timestamptz, uuid, uuid[], uuid[]), public.item_meets_needs(jsonb, jsonb),
  public.reserve_item_hold(uuid, uuid, integer, text, text, uuid[]) TO service_role;
 COMMIT;

@@ -31,7 +31,7 @@ Where this page and the design differ, this page is newer. What the lead added t
 - **Money counts as free again only when Stripe has confirmed that it went back.** Not because time passed, and not on anybody's word.
 - **Whose clock:** the time zone of the buyer's home, written into the permission. Travelling changes nothing.
 - **As built, not counted:** stamps, appeal packets and memberships, which are paid at Stripe without a payment of ours. The buyer's words say so. (lead to confirm)
-- **Buying by hand** counts toward the $500 but is never stopped by it. What reaches us only after an automatic hold was written lets that hold go, for an hour and before the handover begins; that is no mistake. (lead) The two are added up apart from the first day (`automatic`, `all`), because later they become two settings: what Pantopus may spend by itself, and an overall budget of one's own.
+- **Buying by hand** counts toward the $500 but is never stopped by it. Something that the bank had approved by hand before an automatic hold, and that reaches us only after that was written, lets it go: for an hour, and before the handover begins. That is no mistake. What they buy by hand afterwards never takes a hold away, at no minute. Which came first is Stripe's to say, by the time of each charge. While it can't, nothing happens, and it is asked again two minutes later. The two are added up apart from the first day (`automatic`, `all`), because later they become two settings: what Pantopus may spend by itself, and an overall budget of one's own.
 - The person, the trial and the item are counted **in one step under one lock**. Two searches or two phones can't slip under a limit together.
 
 ## 3. When it may buy
@@ -252,6 +252,10 @@ Read in `20261225191842_autopilot_v2_foundation_restore.sql` on December 25, 202
 6. `end_item_offer(…)`: section 7's one row. **The row is the accepted offer** (`ListingOffer`), because a card held by hand has no attempt; `AgentAttempt` points to it. It answers who won.
 7. `stop_item_holds(why)`: turns the switch off. It can't turn it on.
 
+**What an offer keeps is in the second step.** The first one locks the switches, which every step of the server reads, also from inside a sale. So it touches nothing that people write. The second takes the settings, the searches, the payments and the offers at one instant, or none of them, and tries again for ten seconds. If they are never free, it fails and changes nothing: run it again.
+
+**Going back to an older server.** Not as long as an offer has a note in `rule_told`. An older one hands the seller the whole row of an offer, and with it "Your card was declined", "It would pass your monthly cap" and from when the buyer's hours begin. So, in this order: the list of `deal_auto_hold` is emptied; nothing goes back until no offer with a note is accepted and open; then the founder empties `rule_told` in the database, and the older server can go out. If it has to be at once, the Marketplace is closed with it, so that nobody opens such a page. The two steps in the database can stay: the older server writes nothing of theirs.
+
 **When it can go in.** Its step needs the tables from Autopilot, which are on `dev` and not on `feature/deal-agent` yet (the README says why). So the step is written and tried on a local database first, and goes in when our steps are renumbered, after the founder's big update.
 
 **Already so:** "Pause all" is the same row Autopilot's functions read (`UserNotificationPreferences.autopilot_paused_at`).
@@ -260,7 +264,7 @@ Read in `20261225191842_autopilot_v2_foundation_restore.sql` on December 25, 202
 
 `deal_auto_hold`, off. It needs `deal_reserve`, `deal_items`, `deal_agent` and the Marketplace. Only the people on its list have it, 20 at most, never everybody.
 
-**Off means:** no new hold, no new permission. What is held keeps its page, its buttons, its receipt and its notices for both, also with items off or the Marketplace closed. What is reserved goes on to its end with every button working: cancelling, confirming, the code, "Something is wrong". A permission that wasn't used is over, and has to be given again. **Any other switch it needs** counts as off too, asked again right before the bank is: a yes that waited overnight isn't held in the morning when one of them went off.
+**Off means:** no new hold, no new permission. What is held keeps its page, its buttons, its receipt and its notices for both, also with items off or the Marketplace closed. While that is closed, no notice asks for something that nobody can open then: it says what is true, and the question itself comes when it is open again. What is reserved goes on to its end with every button working: cancelling, confirming, the code, "Something is wrong". A permission that wasn't used is over, and has to be given again. **Any other switch it needs** counts as off too, asked again right before the bank is: a yes that waited overnight isn't held in the morning when one of them went off.
 
 ## 15. In what order
 

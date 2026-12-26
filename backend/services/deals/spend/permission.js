@@ -163,15 +163,21 @@ async function restsUntil(userId) {
 const restLine = (until, zone) => `After two late cancellations in 30 days I hold nothing by myself until ${words.at(until, zone).toFormat('LLLL d')}. You can still let me reserve one, and hold your card yourself.`;
 
 /** What this search sent and is still open, and what becomes of it when they end the permission themself, or { line: '', back: '' }. */
-async function sentBy(row) {
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, buyer_id, status, amount, sent_by_rule, rule_told, listing:listing_id(title)').eq('sent_by_rule', row.id).in('status', ['pending', 'countered', 'accepted']).is('ending', null).limit(1);
+async function sentBy(row, permission) {
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, listing_id, buyer_id, status, amount, sent_by_rule, rule_told, listing:listing_id(title)').eq('sent_by_rule', row.id).in('status', ['pending', 'countered', 'accepted']).is('ending', null).limit(1);
   if (error) throw new Error(`Offers read failed: ${error.message}`);
   const [offer] = data;
   if (!offer) return { line: '', back: '' };
   const [price, title] = [words.dollars(Math.round(Number(offer.amount) * 100)), clip(offer.listing?.title || 'it', 60)];
-  const waits = offer.status === 'accepted' ? await require('./hold').pageLine(offer) : null;
-  return offer.status === 'accepted' ? { line: ` The seller has said yes to ${price} for “${title}”${waits?.waits ? `. ${waits.line}` : ', and nothing is held on your card yet.'}`, back: ` “${title}” is canceled: its seller has said yes, and nothing is held for it yet.` }
-    : { line: ` The ${price} offer I sent for you is taken back then.`, back: ` The ${price} offer I sent for you is taken back.` };
+  if (offer.status === 'accepted') {
+    const said = ` The seller has said yes to ${price} for “${title}”`;
+    // Taking it back cancels a yes only while Pantopus was to hold the card, and nobody has begun to (take_back_rule_offers). In every other case it stands.
+    if ((await require('../../marketplace/listingOfferService').checkoutPayments(offer)).some((one) => !['canceled', 'failed'].includes(one.payment_status))) return { line: `${said}, and you’re paying for it yourself.`, back: ` “${title}” stays reserved for you: you’re paying for it yourself.` };
+    if (!permission.card) return { line: `${said}. Reserve it yourself, or release it.`, back: ` “${title}” stays reserved for you, as its seller has said yes. Reserve it yourself, or release it.` };
+    const waits = await require('./hold').pageLine(offer);
+    return { line: `${said}${waits?.waits ? `. ${waits.line} ${waits.also}` : ', and nothing is held on your card yet.'}`, back: ` “${title}” is canceled: its seller has said yes, and nothing is held for it yet.` };
+  }
+  return { line: ` The ${price} offer I sent for you is taken back then.`, back: ` The ${price} offer I sent for you is taken back.` };
 }
 /** What the page of the search says of it, or null when there is nothing to say. */
 async function forPage(user, row) {
@@ -192,7 +198,7 @@ async function forPage(user, row) {
     return why ? null : { state: 'none', title: 'Reserve one match for me', line: 'Off. I ask before I agree to anything.', open: { method: 'GET', path: `/api/ai/deals/${row.id}/hold-permission` }, take_back: null };
   }
   const { permission } = watch;
-  const sent = await sentBy(row);
+  const sent = await sentBy(row, watch.permission);
   const until = words.near(words.at(watch.expires_at, permission.zone), words.at(Date.now(), permission.zone));
   return {
     state: permission.card ? 'hold' : 'reserve', title: permission.card ? 'One automatic hold allowed' : 'I may reserve one', line: permission.card ? `Up to ${words.dollars(permission.per_purchase_cents)} on your ${BRANDS[String(permission.card.brand).toLowerCase()] || 'card'} ending in ${permission.card.last4}, until ${until}. Pausing or changing this search ends it.${sent.line}` : `Until ${until}. I ask before anything is held on your card. Pausing or changing this search ends it.${sent.line}`,
@@ -348,7 +354,7 @@ async function receiptsFor(userId, offerIds) {
 }
 /** "See permission and receipt": what they allowed in the words they saw, what it had to be, and what happened. Only the buyer's own. */
 async function receipt(user, offerId) {
-  const { data, error } = await supabaseAdmin.from('AgentAttempt').select('id, terms_snapshot, events, reserved_cents, provider_hold_expires_at, watch:watch_id(permission)').eq('user_id', user.id).eq('provider_kind', 'pantopus_native').eq('provider_ref', offerId).maybeSingle();
+  const { data, error } = await supabaseAdmin.from('AgentAttempt').select('id, terms_snapshot, events, reserved_cents, reservation_state, provider_hold_expires_at, watch:watch_id(permission)').eq('user_id', user.id).eq('provider_kind', 'pantopus_native').eq('provider_ref', offerId).maybeSingle();
   if (error) throw new Error(`Receipt read failed: ${error.message}`);
   if (!data) throw new DealError(404, 'RECEIPT_NOT_FOUND', 'This isn’t here any more.');
   const { permission } = data.watch;
@@ -358,7 +364,8 @@ async function receipt(user, offerId) {
   const held = data.events.find((one) => one.did === 'held');
   return {
     offer_id: offerId, title, price: words.dollars(data.reserved_cents), parts: terms.delivery_cents ? `${words.dollars(terms.item_cents)} + ${words.dollars(terms.delivery_cents)}` : null, free_until: held?.free_until || null, card_until: data.provider_hold_expires_at,
-    month: monthView(await monthOf(user.id, permission.zone), permission),
+    // As on the way to it (receiptsFor): none when nothing of it is held or was charged.
+    month: data.reservation_state === 'reserved' ? monthView(await monthOf(user.id, permission.zone), permission) : null,
     allowed: { text: permission.text, text_version: permission.text_version, given: when(permission.given_at), verified: { password: 'You signed in again', face: 'By your face', fingerprint: 'By your fingerprint', biometric: 'By your face or fingerprint' }[permission.proof.by], card: `${BRANDS[String(card.brand).toLowerCase()] || 'Card'} ending in ${card.last4}` },
     why: data.terms_snapshot.why || null,
     confirmed: must.map((one) => ({ key: one.key, label: `As the seller confirmed: ${words.lower(facts.mustText(item.kind, one))}` })),
@@ -367,12 +374,13 @@ async function receipt(user, offerId) {
   };
 }
 
-/** "Stop looking": the permission ends first, as theirs, and whatever it sent goes with it. */
+/** "Stop looking": the permission ends first, as theirs, and whatever it sent goes with it. Answers whether something did: the search itself may still run then. */
 async function endFor(row) {
-  if (row.config.role !== 'buyer') return;
-  const { error } = await supabaseAdmin.rpc('end_item_permission', { p_user_id: row.user_id, p_rule_id: row.id, p_own: true });
+  if (row.config.role !== 'buyer') return false;
+  const { data, error } = await supabaseAdmin.rpc('end_item_permission', { p_user_id: row.user_id, p_rule_id: row.id, p_own: true });
   if (error) { logger.warn('deals.permission_not_ended', { ruleId: row.id, error: error.message }); throw new DealError(409, 'TRY_AGAIN', 'Nothing was stopped. Try again in a moment.'); }
   require('./hold').tellSellers().catch((err) => logger.warn('deals.sellers_not_told', { error: err.message }));
+  return data > 0;
 }
 
 module.exports = { endFor, receipt, receiptsFor, giveSchema, sheet, preview, give, takeBack, forPage, latest, stands, hoursProblem, thingOf, TEXTS, MOST, DAY_HOURS };

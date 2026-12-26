@@ -201,6 +201,7 @@ Where the design left something open, or the app already does it another way.
 | 166 | What Pantopus said of an offer it sent is noted on the offer, not only as a notice | Notices can be deleted, and the next round would say it again |
 | 167 | A permission can't be given to a search that a repeating one started | It would be one yes for many purchases |
 | 168 | Nobody is told first after a seller's yes what could be known before: the sheet says when the month is used up, and that nothing is held for thirty days after two late cancellations | A seller would keep a thing for a buyer who doesn't know yet that they have to act |
+| 169 | Only what the bank approved before an automatic hold can take it away again because of the month, by Stripe's own time | Somebody who buys something else by hand would lose what was reserved for them, and its seller a sale that was in order |
 
 ## Kept for later phases
 
