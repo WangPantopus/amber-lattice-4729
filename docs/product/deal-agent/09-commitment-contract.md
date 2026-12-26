@@ -6,6 +6,7 @@
 
 ## Changes
 
+- **December 25, 2026, once Pantopus has said yes for a helper** and nothing else fits, `none.title` of the search is "Nothing else fits yet." Under it write "You hear of new jobs at most once a day, and only when something new fits.": a yes is told at once, so "at most one notification a day" isn't true there.
 - **December 25, 2026, a reservation says more, and says it at once** (section 4, drawings 81A and 81B). Three things are new, and nothing was renamed:
   - `GET /api/gigs/{g}/compare` has `reservation.why`, "Alex confirmed every requirement. It’s the lowest total of the two bids that fit. …", or `null`. Draw it closed, as "Why I chose this one", under what the reservation says. It is the reason Pantopus had when it chose, kept with the choice: it doesn't change when bids come or go later. Only the person whose instruction it was reads it. The same words are in `card.why` of that bid, as they are for a bid that is recommended.
   - `GET /api/gigs/{g}/my-bid` has `reservation.rows`, `[{ label: "When", value: "Sat, Jan 2 · 10–11 AM" }, { label: "You’d receive", value: "$72.25" }]`, and `reservation.you_receive_cents`. Draw `rows` as they come. It is what is left of the bid after the helper's fee, as in the preview of the bid.
