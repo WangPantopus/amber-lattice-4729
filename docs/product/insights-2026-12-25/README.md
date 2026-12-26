@@ -2,7 +2,8 @@
 
 On December 25, 2026 the founder asked how well Pantopus shows businesses and people how their things are doing, then
 said to follow a five-phase plan in full. This is that plan as a design and a build list, checked against `dev` at
-`5546ecab51`. **Only the repairs (part 0) are built.** The screens are drawn on
+`5546ecab51`. **The repairs (part 0) are built. Part 1 is being built:
+its server is done, and [how it is built](mail-results-build.md) says what is left.** The screens are drawn on
 [one canvas](https://claude.ai/artifact/ECby7zE8QKJzVxjjncTNea) (the founder's, private), 73 of them, a page for each phase. The businesses, people and numbers on them are made up. Two
 reviews checked the set; what each found is applied, or answered under "Where the design differs from the reviews".
 
@@ -188,21 +189,23 @@ December 25 (`20261226014500_mail_campaign_true_counts.sql`: five columns and on
 
 ### 1. Trustworthy mail results
 
-- [ ] `CampaignDelivery`: `seen_at`, `stopped_business_at`, `tapped_website_at`, `tapped_directions_at`, `tapped_profile_at`,
+Approved by the founder on December 25. What each app still has to do is listed in [mail-results-build.md](mail-results-build.md).
+
+- [x] `CampaignDelivery`: `seen_at`, `stopped_business_at`, `tapped_website_at`, `tapped_directions_at`, `tapped_profile_at`,
       `tapped_order_at`, `checkout_started_at`, `qr_shown_at`, `shared_at`.
-- [ ] `AdCampaign`: the matching counts, `initial_delivered_count`, `avg_dwell_seconds`, `missing_receipt_count`,
+- [x] `AdCampaign`: the matching counts, `initial_delivered_count`, `avg_dwell_seconds`, `missing_receipt_count`,
       `booked_value_cents`, `collected_sales_cents`, `discount_given_cents`.
-- [ ] `POST /api/mailbox/v2/offers/seen` and `POST /api/mailbox/v2/offers/:deliveryId/tap`. The code's own read stamps
+- [x] `POST /api/mailbox/v2/offers/seen` and `POST /api/mailbox/v2/offers/:deliveryId/tap`. The code's own read stamps
       `qr_shown_at`.
-- [ ] `mail_offer` and `mail_note` as counting-only sources, kept out of `DISCOVERED` in `pricing.js`. Quotes already leave
+- [x] `mail_offer` and `mail_note` as counting-only sources, kept out of `DISCOVERED` in `pricing.js`. Quotes already leave
       `mail_coupon` out on purpose (`DISCOVERED_SOURCES` in `quotes.js`): that stays. **Before and after, the same purchase
       has the same fee.**
 - [ ] The offer links to the business's page on iPhone, as on web and Android. Dismiss on the shelf on both phones. Share with
       household does more than save to the Vault. The web composer gets the postcard button and a choice of location.
-- [ ] One `checkout_started` event for every order page, with the business, the delivery if there is one, and the bag's
+- [x] One `checkout_started` event for every order page, with the business, the delivery if there is one, and the bag's
       subtotal. Phase 4a reads the same event. Nothing records an order being started today: `BusinessOrder` begins when it is
       placed.
-- [ ] When homes opened, as first day, days 2 and 3, and day 4 or later.
+- [x] When homes opened, as first day, days 2 and 3, and day 4 or later.
 - [ ] The results page for each format and state (1 to 9 reads, nobody used it, on hold for a payment dispute), choosing
       campaigns to compare, the amounts and the refusals at the counter, and the first suggestions.
 
