@@ -11,6 +11,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -97,6 +98,9 @@ internal enum class GlanceGroup(
             }
     }
 }
+
+/** "Set your pickup day": this Home's Today with the pickup editor open; null where the screen has no way there. */
+internal val LocalSetPickupDay = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 /** What the glance needs beyond the Place itself: who is looking, the dashboard's actions, and the ballot. */
 @Suppress("LongParameterList")
@@ -256,12 +260,14 @@ private fun SectionRows(
 ) {
     // The same verify handler the rows had before (none for a claim in review or a claimed home that can't verify).
     val onVerify = actions.onVerify
+    val setPickupDay = LocalSetPickupDay.current.takeUnless { actions.claimInReview }
     sections.forEachIndexed { index, env ->
         if (index > 0) PlaceHairline()
         Column {
             PlaceSectionView(
                 env = env,
-                onOpen = onOpen,
+                // The row that says "Set your pickup day" opens the place to set it, not the top of Today.
+                onOpen = setPickupDay?.takeIf { env.addressCalendar?.let { it.needsPickupDay && it.next == null } == true } ?: onOpen,
                 onVerify = onVerify,
                 onClaim = onVerify,
                 onRetry = actions.onRetry,

@@ -280,7 +280,7 @@ export function arrivalLine(card: SentHolidayCard, improved = false): string {
   if (card.status === 'withdrawn') return 'You took this card back.';
   if (card.by_link) {
     if (card.status === 'claimed') return `${who} opened your link and has your card.`;
-    if (card.status === 'expired') return 'Nobody opened your link in 90 days.';
+    if (card.status === 'expired') return 'Nobody saved it to a mailbox in 90 days.';
     if (!improved) {
       return card.arrival === 'sealed_christmas'
         ? 'It waits for someone to open your link and join. Then it’s in their mailbox and opens on Christmas morning.'

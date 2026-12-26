@@ -13,6 +13,8 @@ import app.pantopus.android.data.api.models.orders.DeclineOrderRequest
 import app.pantopus.android.data.api.models.orders.DeclineRefundAskRequest
 import app.pantopus.android.data.api.models.orders.ItemStockDto
 import app.pantopus.android.data.api.models.orders.ItemStockRequest
+import app.pantopus.android.data.api.models.orders.MakeOrderableRequest
+import app.pantopus.android.data.api.models.orders.MakeOrderableResponse
 import app.pantopus.android.data.api.models.orders.MyOrdersResponse
 import app.pantopus.android.data.api.models.orders.OrderHelpRequest
 import app.pantopus.android.data.api.models.orders.OrderPreviewDto
@@ -244,6 +246,12 @@ open class StorefrontOrdersRepository
             itemId: String,
             inStock: Boolean,
         ): NetworkResult<ItemStockDto> = safeApiCall { api.setStock(businessId, itemId, ItemStockRequest(inStock)).item }
+
+        /** Lets people order [itemIds]; answers how many changed, with the settings counted again. */
+        open suspend fun makeOrderable(
+            businessId: String,
+            itemIds: List<String>,
+        ): NetworkResult<MakeOrderableResponse> = safeApiCall { api.makeOrderable(businessId, MakeOrderableRequest(itemIds)) }
 
         open suspend fun settings(businessId: String): NetworkResult<CommerceSettingsDto> =
             safeApiCall { api.settings(businessId).commerceSettings }

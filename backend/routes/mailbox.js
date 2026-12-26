@@ -3869,7 +3869,7 @@ router.post('/cards/batch', verifyToken, validate(cardListSchema), async (req, r
 
 // Why a card by email or link never reached anyone, as take-back and its link say it.
 const cardReturnedWords = (mail) => (holidayCards.isByLink(mail)
-  ? 'Nobody opened your link in 90 days.' : 'They didn’t open the email in 90 days.');
+  ? 'Nobody saved it to a mailbox in 90 days.' : 'They didn’t save it to a mailbox in 90 days.');
 
 /**
  * GET /api/mailbox/cards/:id/link

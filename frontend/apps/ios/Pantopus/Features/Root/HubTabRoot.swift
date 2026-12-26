@@ -3687,6 +3687,8 @@ public struct HubTabRoot: View {
         case let .composePost(intent):
             PulseComposeFlowView(
                 prefillFeedIntent: PulseIntent(rawValue: intent),
+                // No kind asked for (My posts' "New post"): on the words, as every Post while the new Pulse is on.
+                opensOnWords: intent == PulseIntent.all.rawValue && PulseReinventedFlags.shared.isOn,
                 onCancel: { pop() },
                 onPosted: { _ in pop() }
             )
