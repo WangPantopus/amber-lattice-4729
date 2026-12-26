@@ -89,21 +89,32 @@ internal fun DealStartCard(
         } else {
             if (!online) DealNote(DealWords.OFFLINE)
             val main = card.mainButton(isOver, onStart, adjust) { viewModel.review(deal, opensSheet = false, onOpenLink) }
-            main?.let {
-                CareButton(
-                    it.label,
-                    it.onClick,
-                    Modifier.fillMaxWidth().testTag(it.tag),
-                    kind = CareButtonKind.Filled,
-                    enabled = canChange,
-                    busy = run is ChatAICardRun.Running || (isOver && ui.opening == card.id),
-                )
-            }
-            if (!isOver) {
-                val row = Modifier.fillMaxWidth().testTag("dealStart.adjust")
-                CareTextAction("${deal.adjustLabel} ›", adjust, row, canChange, saidAs = deal.adjustLabel)
-            }
+            CardButtons(
+                main,
+                enabled = canChange,
+                busy = run is ChatAICardRun.Running || (isOver && ui.opening == card.id),
+                adjustLabel = deal.adjustLabel.takeIf { !isOver },
+                onAdjust = adjust,
+            )
         }
+    }
+}
+
+@Composable
+private fun CardButtons(
+    main: MainButton?,
+    enabled: Boolean,
+    busy: Boolean,
+    /** Null once the card is over: its one button leads to the same sheet then. */
+    adjustLabel: String?,
+    onAdjust: () -> Unit,
+) = Column {
+    main?.let {
+        val place = Modifier.fillMaxWidth().testTag(it.tag)
+        CareButton(it.label, it.onClick, place, kind = CareButtonKind.Filled, enabled = enabled, busy = busy)
+    }
+    adjustLabel?.let {
+        CareTextAction("$it ›", onAdjust, Modifier.fillMaxWidth().testTag("dealStart.adjust"), enabled, saidAs = it)
     }
 }
 
