@@ -358,6 +358,19 @@ Promise<{ campaign: MailCampaign }> {
   return patch(`/api/businesses/${businessId}/mail-campaigns/${campaignId}`, changes);
 }
 
+/** Which of the composer's steps a draft made from a results page opens on. */
+export type CampaignDraftStep = 'offer' | 'audience';
+
+/**
+ * POST /api/businesses/:businessId/mail-campaigns/:campaignId/draft-again (ads.manage): a new draft from a campaign that
+ * went out, with one thing changed (`change`, as the results page's button names it). Nothing is sent. Asked twice, the
+ * draft that is already there is answered again.
+ */
+export async function draftCampaignAgain(businessId: string, campaignId: string, change: string):
+Promise<{ campaign: MailCampaign; step: CampaignDraftStep }> {
+  return post(`/api/businesses/${businessId}/mail-campaigns/${campaignId}/draft-again`, { change });
+}
+
 /**
  * POST /api/businesses/:businessId/mail-campaigns/:campaignId/send-note (ads.manage): send a free customer note on
  * the next morning round. 429 NOTE_LIMIT_REACHED after two in 30 days; 400 NOTE_NO_RECIPIENTS; 409 CAMPAIGN_LOCKED.

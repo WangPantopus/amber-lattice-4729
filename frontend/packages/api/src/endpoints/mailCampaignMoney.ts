@@ -151,6 +151,89 @@ export interface MailCampaignMetrics {
     suppressed: boolean;
   };
   updated_at: string | null;
+  /**
+   * The whole results page, written by the server for every app to draw (backend/services/campaignMoney/resultsPage.js):
+   * nothing in it is added up, rounded or worded here. Null for a draft or a campaign that isn't paid for yet; absent from
+   * an older server.
+   */
+  page?: CampaignResultsPage | null;
+}
+
+export type ResultsTone = 'neutral' | 'info' | 'success' | 'warning' | 'error' | (string & {});
+
+export interface ResultsTile {
+  label: string;
+  value: string;
+  tone: ResultsTone;
+  /** The value reads "Kept private". */
+  private: boolean;
+}
+
+export type ResultsRow =
+  | {
+    kind: 'bar' | 'line';
+    label: string;
+    value: string;
+    sub: string | null;
+    private: boolean;
+    strong: boolean;
+    /** A bar's length, 0 to 1. */
+    fraction?: number;
+    tone?: 'primary' | 'accent' | (string & {});
+  }
+  | { kind: 'rule' }
+  | { kind: 'heading'; label: string };
+
+export interface ResultsAction {
+  /** Any other kind is newer than this app: no button is drawn for it. */
+  kind: 'draft' | 'ordering_settings' | 'scan_coupon' | (string & {});
+  label: string;
+  /** For `draft`: what `draftCampaignAgain` is asked for. */
+  change?: string;
+}
+
+/** An earlier campaign this one can be put beside. */
+export interface ResultsChoice {
+  id: string;
+  name: string;
+  line: string;
+  chosen: boolean;
+}
+
+export interface ResultsSection {
+  /** 'mailbox', 'interest', 'sales', 'paid', 'compare', 'when', 'expect'; one a newer server adds is drawn the same way. */
+  key: string;
+  icon: string;
+  title: string;
+  /** One line that stands for the section while it is closed. */
+  summary: string;
+  intro: string | null;
+  rows: ResultsRow[];
+  callout: { title: string; body: string } | null;
+  note: { icon: string; text: string } | null;
+  /** On a phone a section is a row that opens in place; true: it starts open. */
+  open?: boolean;
+  /** Compare: this campaign beside the chosen ones. */
+  table?: { heading: string; columns: string[]; rows: Array<{ label: string; values: Array<{ value: string; private: boolean }> }> } | null;
+  choices?: ResultsChoice[];
+  /** How many of `choices` can be chosen. */
+  most?: number;
+}
+
+export interface CampaignResultsPage {
+  version: number;
+  head: {
+    title: string;
+    sub: string;
+    status: { text: string; tone: ResultsTone };
+    state: { title: string; body: string } | null;
+    meter: { text: string; reads_text: string; fraction: number; foot: string; fee: string | null } | null;
+  };
+  happened: { text: string; note: string | null; tiles: ResultsTile[] } | null;
+  worth: { tiles: ResultsTile[]; note: string | null } | null;
+  next: { title: string; body: string; action: ResultsAction | null } | null;
+  sections: ResultsSection[];
+  footer: { icon: string; text: string };
 }
 
 const base = (businessId: string, campaignId: string) => `/api/businesses/${businessId}/mail-campaigns/${campaignId}`;
@@ -173,8 +256,9 @@ export const resumeMailCampaign = (businessId: string, campaignId: string) =>
 export const endMailCampaign = (businessId: string, campaignId: string) =>
   post<MailCampaignLifecycleResult>(`${base(businessId, campaignId)}/end`, {});
 
-export const getMailCampaignMetrics = (businessId: string, campaignId: string) =>
-  get<MailCampaignMetrics>(`${base(businessId, campaignId)}/metrics`);
+/** `compare`: the earlier campaigns to put beside it (none: an empty list). Left out, the server picks the latest ones. */
+export const getMailCampaignMetrics = (businessId: string, campaignId: string, compare?: string[] | null) =>
+  get<MailCampaignMetrics>(`${base(businessId, campaignId)}/metrics`, compare ? { compare: compare.join(',') } : undefined);
 
 // ─── Earn (tier E3) ────────────────────────────────────────────────────────
 

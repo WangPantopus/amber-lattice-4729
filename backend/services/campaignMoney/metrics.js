@@ -267,7 +267,8 @@ async function metricsFor(campaign, { withPage = false, compare = null } = {}) {
       ends_at: campaign.ends_at || null,
       funded_at: campaign.funded_at || null,
       settled_at: ['completed', 'cancelled'].includes(campaign.status) ? campaign.settled_at || null : null,
-      can_pause: campaign.status === 'active',
+      // A note is free and nothing about it can be paused: it is there, or it is ended.
+      can_pause: campaign.status === 'active' && !note,
       can_resume: campaign.status === 'paused' && (!campaign.ends_at || new Date(campaign.ends_at) > new Date()),
       can_end: ['funded', 'scheduled', 'dispatching', 'active', 'paused', 'budget_exhausted'].includes(campaign.status),
     },

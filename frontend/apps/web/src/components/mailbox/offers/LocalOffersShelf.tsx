@@ -10,6 +10,7 @@ import { mailboxKeys } from '@/lib/mailbox-queries';
 import type { MailboxHome } from '@/types/mailbox';
 import { BusinessMark } from './CouponTicket';
 import OfferSettingsSheet from './OfferSettingsSheet';
+import useOffersSeen from './useOffersSeen';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
 
 const COLLAPSED_KEY = 'pantopus_local_offers_collapsed';
@@ -47,6 +48,7 @@ export default function LocalOffersShelf({ shelf, homes, selectedId, onOpen }: {
   const [collapsed, setCollapsed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
+  const seenRef = useOffersSeen();
 
   useEffect(() => {
     try { setCollapsed(window.localStorage.getItem(COLLAPSED_KEY) === '1'); } catch { /* storage off: it starts open */ }
@@ -124,7 +126,7 @@ export default function LocalOffersShelf({ shelf, homes, selectedId, onOpen }: {
               const line = item.headline || item.subline;
               const selected = selectedId === item.delivery_id;
               return (
-                <li key={item.delivery_id} className={`relative flex items-stretch border-b border-app-border-subtle last:border-b-0 ${selected ? 'bg-app-hover' : ''}`}>
+                <li key={item.delivery_id} ref={seenRef(item.delivery_id)} className={`relative flex items-stretch border-b border-app-border-subtle last:border-b-0 ${selected ? 'bg-app-hover' : ''}`}>
                   <span className="w-1 flex-shrink-0" style={{ background: '#f59e0b' }} aria-hidden="true" />
                   <button
                     type="button"

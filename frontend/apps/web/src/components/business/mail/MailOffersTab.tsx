@@ -19,15 +19,19 @@ function day(iso: string): string {
 
 /**
  * Mail & Offers (Wave E): the business's mail campaigns to verified homes nearby and its free notes to its own
- * customers. The list, the four-step composer (`view=new`, or `draft=<id>` to go on with one) and one campaign's
- * results (`campaign=<id>`) share the tab. Shown only while `business_mail_campaigns` is on for the person.
+ * customers. The list, the four-step composer (`view=new`, or `draft=<id>` to go on with one, on a `step` when it says so)
+ * and one campaign's results (`campaign=<id>`) share the tab. Shown only while `business_mail_campaigns` is on for the person.
  */
-export default function MailOffersTab({ businessId, business, profile, locations, canManage }: {
+export default function MailOffersTab({ businessId, business, profile, locations, canManage, onScan, onOrderingSettings }: {
   businessId: string;
   business: BusinessUser;
   profile: BusinessProfile | null;
   locations: BusinessLocation[];
   canManage: boolean;
+  /** Opens Scan coupon; null for someone who can't. */
+  onScan: (() => void) | null;
+  /** Opens the ordering settings; null for someone who can't. */
+  onOrderingSettings: (() => void) | null;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -88,7 +92,10 @@ export default function MailOffersTab({ businessId, business, profile, locations
   const ready = verified && Boolean(profile?.is_published);
 
   if (campaignId) {
-    return <CampaignDashboard businessId={businessId} campaignId={campaignId} canManage={canManage} onBack={() => go({})} />;
+    return (
+      <CampaignDashboard key={campaignId} businessId={businessId} campaignId={campaignId} canManage={canManage} onBack={() => go({})}
+        onDraft={(id, step) => go({ draft: id, step })} onScan={onScan} onOrderingSettings={onOrderingSettings} />
+    );
   }
 
   if (composing && canManage) {
@@ -99,7 +106,7 @@ export default function MailOffersTab({ businessId, business, profile, locations
     }
     return (
       <CampaignComposer key={draft?.id || 'new'} businessId={businessId} business={business} verified={verified} locations={locations}
-        draft={draft} onClose={() => go({})} onDone={(id) => go({ campaign: id })} />
+        draft={draft} openOn={searchParams.get('step') === 'audience' ? 'audience' : searchParams.get('step') === 'offer' ? 'offer' : null} onClose={() => go({})} onDone={(id) => go({ campaign: id })} />
     );
   }
 

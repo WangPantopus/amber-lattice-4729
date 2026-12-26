@@ -1,26 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ShieldCheck, XCircle } from 'lucide-react';
+import { Check, CheckCircle2, Info, X } from 'lucide-react';
 import { mailCoupons } from '@pantopus/api';
 import SidePanel from '@/components/business/money/SidePanel';
-import { apiError, parseDollars } from '@/components/money/money';
-
-type Result =
-  | { kind: 'redeemed'; headline: string; sub: string }
-  | { kind: 'already'; headline: string; sub: string }
-  | { kind: 'expired'; headline: string; sub: string }
-  | { kind: 'refused'; headline: string; sub: string };
-
-/** "12 min ago", "3 h ago", or the day. */
-function ago(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
-  if (minutes < 60 * 24) return `${Math.round(minutes / 60)} h ago`;
-  return `on ${new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
-}
+import { apiError, formatCents, parseDollars } from '@/components/money/money';
 
 /** What the cashier typed, as the server takes it: a pasted QR text or the typed code. */
 function scanBody(entry: string, subtotalCents: number | null): mailCoupons.CouponScanBody {
@@ -29,10 +13,18 @@ function scanBody(entry: string, subtotalCents: number | null): mailCoupons.Coup
   return text.toLowerCase().startsWith('ptp:cpn:') ? { qr_payload: text, ...extra } : { code: text, ...extra };
 }
 
+const wholeDollars = (cents: number) => formatCents(cents).replace(/\.00$/, '');
+/** The days a coupon's times mean are the business's; the server sends the last moment of the last one. */
+const lastDay = (iso: string) => new Date(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+
+const quiet = 'inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border border-app-border-strong bg-app-surface px-4 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50';
+const primary = 'inline-flex min-h-[48px] w-full items-center justify-center rounded-lg bg-primary-600 px-4 text-[15px] font-semibold text-white hover:bg-primary-700 disabled:opacity-50';
+const card = 'rounded-xl border border-app-border bg-app-surface p-4';
+
 /**
- * The staff's "Scan coupon" (Wave E, surface 3) on the web: the cashier types the code under the customer's QR, sees
- * what the coupon is before anything is used up, may enter the receipt subtotal, and redeems it once. A phone's
- * camera scan is the apps'; here the code is typed.
+ * The staff's "Scan coupon" on the web: the cashier types the code under the customer's QR, sees what the coupon is before
+ * anything is used up, taps what was spent (or types it, or leaves it out), and uses it once. Why a coupon can't be used is
+ * said in the server's words, the same on every app. A phone's camera scan is the apps'; here the code is typed.
  */
 export default function ScanCouponPanel({ open, onClose, businessId, businessName }: {
   open: boolean; onClose: () => void; businessId: string; businessName: string;
@@ -42,41 +34,25 @@ export default function ScanCouponPanel({ open, onClose, businessId, businessNam
   const [subtotal, setSubtotal] = useState('');
   const [busy, setBusy] = useState<'lookup' | 'redeem' | null>(null);
   const [message, setMessage] = useState('');
-  const [result, setResult] = useState<Result | null>(null);
+  const [refused, setRefused] = useState<mailCoupons.CounterRefusal | null>(null);
+  const [done, setDone] = useState<{ headline: string; sub: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const amountInput = useRef<HTMLInputElement>(null);
+  const redeeming = useRef(false);
 
-  const reset = () => { redeeming.current = false; setEntry(''); setCoupon(null); setSubtotal(''); setMessage(''); setResult(null); setBusy(null); };
+  const reset = () => { redeeming.current = false; setEntry(''); setCoupon(null); setSubtotal(''); setMessage(''); setRefused(null); setDone(null); setBusy(null); };
+  const again = () => { reset(); setTimeout(() => input.current?.focus(), 50); };
   useEffect(() => { if (open) { reset(); setTimeout(() => input.current?.focus(), 50); } }, [open]);
 
   const subtotalCents = subtotal.trim() ? parseDollars(subtotal) : null;
   const subtotalBad = Boolean(subtotal.trim()) && subtotalCents === null;
 
-  const refusal = (error: unknown): boolean => {
-    const problem = apiError(error);
-    const body = (error as { data?: mailCoupons.CouponError })?.data;
-    if (problem.code === 'ALREADY_REDEEMED') {
-      setResult({ kind: 'already', headline: `Already redeemed ${ago(body?.redeemed_at)}`.trim(), sub: 'This coupon was used once and cannot be used again.' });
-      return true;
-    }
-    if (problem.code === 'COUPON_EXPIRED' || problem.code === 'OFFER_EXPIRED') {
-      setResult({ kind: 'expired', headline: 'Expired', sub: 'This coupon is past its last day.' });
-      return true;
-    }
-    if (problem.code === 'QR_EXPIRED') {
-      setMessage('That code is a few minutes old. Ask the customer to show their coupon again, then type the new code.');
-      return true;
-    }
-    return false;
-  };
-
-  const showState = (found: mailCoupons.ScannedCoupon): boolean => {
-    if (found.state === 'redeemed') {
-      setResult({ kind: 'already', headline: `Already redeemed ${ago(found.redeemed_at)}`.trim(), sub: 'This coupon was used once and cannot be used again.' });
-      return true;
-    }
-    if (found.state === 'expired') { setResult({ kind: 'expired', headline: 'Expired', sub: 'This coupon is past its last day.' }); return true; }
-    if (found.state !== 'valid') { setResult({ kind: 'refused', headline: found.state_text, sub: found.state === 'in_checkout' ? 'The customer is paying with it on Pantopus right now.' : found.state === 'online_only' ? 'This coupon is for orders on Pantopus only.' : "It can't be used here." }); return true; }
-    return false;
+  /** A refusal goes on screen in the server's words; anything else (no connection, say) is a line under the button. */
+  const failed = (error: unknown) => {
+    redeeming.current = false;
+    const refusal = (error as { data?: mailCoupons.CouponError })?.data?.refusal;
+    if (refusal) setRefused(refusal);
+    else setMessage(apiError(error).message);
   };
 
   const lookUp = async () => {
@@ -85,19 +61,20 @@ export default function ScanCouponPanel({ open, onClose, businessId, businessNam
     setMessage('');
     try {
       const { coupon: found } = await mailCoupons.verifyCoupon(businessId, scanBody(entry, null));
-      if (!showState(found)) setCoupon(found);
+      if (found.state === 'valid') { setCoupon(found); setRefused(null); }
+      // An older server names no refusal: its own word for the state.
+      else setRefused(found.refusal ?? { kind: found.state, title: found.state_text, body: "It can't be used here.", button: 'Scan another' });
     } catch (error) {
-      if (!refusal(error)) setMessage(apiError(error).message);
+      failed(error);
     } finally {
       setBusy(null);
     }
   };
 
-  // With a subtotal typed, ask the server what comes off, so the cashier sees it before redeeming.
-  const redeeming = useRef(false);
+  // With an amount, ask the server what comes off, so the cashier sees it before using the coupon.
   useEffect(() => {
     if (!coupon) return;
-    // No subtotal (cleared, or not an amount): what the last one worked out no longer applies.
+    // No amount (cleared, or not one yet): what the last one worked out no longer applies.
     if (subtotalCents == null || subtotalCents <= 0) {
       setCoupon((was) => (was && was.discount ? { ...was, discount: null } : was));
       return;
@@ -105,10 +82,14 @@ export default function ScanCouponPanel({ open, onClose, businessId, businessNam
     let cancelled = false;
     const timer = setTimeout(() => {
       mailCoupons.verifyCoupon(businessId, scanBody(entry, subtotalCents))
-        // A lookup that lands after Redeem was pressed says nothing new: the redeem's own answer stands.
-        .then(({ coupon: fresh }) => { if (!cancelled && !redeeming.current && !showState(fresh)) setCoupon(fresh); })
-        .catch(() => { /* the redeem says so */ });
-    }, 350);
+        // An answer that lands after "Use this coupon" was pressed says nothing new: that one's own answer stands.
+        .then(({ coupon: fresh }) => {
+          if (cancelled || redeeming.current) return;
+          if (fresh.state === 'valid') setCoupon(fresh);
+          else if (fresh.refusal) setRefused(fresh.refusal);
+        })
+        .catch(() => { /* "Use this coupon" says so */ });
+    }, 250);
     return () => { cancelled = true; clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subtotalCents, coupon?.redemption_id]);
@@ -119,63 +100,91 @@ export default function ScanCouponPanel({ open, onClose, businessId, businessNam
     redeeming.current = true;
     setMessage('');
     try {
-      const done = await mailCoupons.redeemCoupon(businessId, scanBody(entry, subtotalCents));
-      setResult({ kind: 'redeemed', headline: done.headline, sub: `${done.offer.name} · single use, now used up.` });
+      const used = await mailCoupons.redeemCoupon(businessId, scanBody(entry, subtotalCents));
+      setDone({ headline: used.headline, sub: `${used.offer.name} · single use, now used up.` });
     } catch (error) {
-      if (!refusal(error)) { redeeming.current = false; setMessage(apiError(error).message); }
+      failed(error);
     } finally {
       setBusy(null);
     }
   };
 
-  const tone = result?.kind === 'redeemed' ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100'
-    : result?.kind === 'already' ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100'
-      : 'border-red-300 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-100';
-  const Icon = result?.kind === 'redeemed' ? CheckCircle2 : result?.kind === 'already' ? AlertTriangle : XCircle;
+  /** Too small a purchase goes back to the amount, one in a checkout is looked up again, and the rest start over. */
+  const goOn = () => {
+    if (refused?.kind === 'min_purchase' && coupon) {
+      setRefused(null); setSubtotal('');
+      setTimeout(() => amountInput.current?.focus(), 50);
+    } else if (refused?.kind === 'in_checkout') { setCoupon(null); setSubtotal(''); void lookUp(); } else again();
+  };
+
   const worked = coupon?.discount && coupon.discount.ok ? coupon.discount : null;
   const blocked = coupon?.discount && !coupon.discount.ok ? coupon.discount : null;
+  const amounts = coupon?.usual_amounts_cents ?? [];
+  // A free item or a two-for-one names no price, so nothing is worked out from the amount: it only counts the sale.
+  const priced = coupon?.offer.discount_type === 'percentage' || coupon?.offer.discount_type === 'fixed';
 
   return (
     <SidePanel open={open} title="Scan coupon" onClose={onClose}>
-      <div className="space-y-4" data-testid="scan-coupon">
-        {result ? (
-          <div className={`flex flex-col items-center rounded-2xl border px-5 py-10 text-center ${tone}`} role="status" data-testid={`scan-result-${result.kind}`}>
-            <Icon className="h-14 w-14" aria-hidden="true" />
-            <p className="mt-3 text-2xl font-extrabold tabular-nums">{result.headline}</p>
-            <p className="mt-1 text-sm">{result.sub}</p>
-            <button type="button" onClick={() => { reset(); setTimeout(() => input.current?.focus(), 50); }}
-              className="mt-6 min-h-[44px] rounded-xl border border-current px-4 text-sm font-semibold">
-              Scan another
-            </button>
+      <div className="space-y-3" data-testid="scan-coupon">
+        {done ? (
+          <div className="flex flex-col items-center rounded-2xl border border-app-success-light bg-app-success-bg px-5 py-10 text-center" role="status" data-testid="scan-result-redeemed">
+            <CheckCircle2 className="h-14 w-14 text-app-success" aria-hidden="true" />
+            <p className="mt-3 text-2xl font-extrabold tabular-nums text-app-success">{done.headline}</p>
+            <p className="mt-1 text-sm text-app-text">{done.sub}</p>
+            <button type="button" onClick={again} className={`${quiet} mt-6`}>Scan another</button>
+          </div>
+        ) : refused ? (
+          <div className={`${card} space-y-2.5`} role="alert" data-testid={`scan-refused-${refused.kind}`}>
+            <p className="flex items-start gap-2.5 text-[17px] font-bold leading-snug text-app-error"><X className="mt-0.5 h-5 w-5 flex-shrink-0" aria-hidden="true" />{refused.title}</p>
+            <p className="text-sm leading-6 text-app-text">{refused.body}</p>
+            {message ? <p className="text-sm text-app-error">{message}</p> : null}
+            <button type="button" onClick={goOn} disabled={busy !== null} className={quiet}>{busy === 'lookup' ? 'Looking it up…' : refused.button}</button>
           </div>
         ) : coupon ? (
-          <div className="space-y-4 rounded-2xl border border-emerald-300 bg-app-surface p-4 dark:border-emerald-800" data-testid="scan-confirm">
-            <div className="flex items-start gap-3">
-              <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"><ShieldCheck className="h-5 w-5" aria-hidden="true" /></span>
-              <div className="min-w-0">
-                <p className="text-xs font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">{coupon.state_text}</p>
-                <p className="text-lg font-bold leading-snug text-app-text">{coupon.offer.name}</p>
-                <p className="text-sm text-app-text-secondary">
-                  {coupon.offer.min_purchase_text ? `Minimum purchase ${coupon.offer.min_purchase_text.replace(/ minimum$/i, '')}` : 'No minimum purchase'} · for {businessName}
-                </p>
-              </div>
+          <div className="space-y-3" data-testid="scan-confirm">
+            <div className={`${card} space-y-1.5`}>
+              <p className="flex items-center gap-2.5 text-[17px] font-bold text-app-success"><Check className="h-5 w-5 flex-shrink-0" aria-hidden="true" />This coupon is good</p>
+              <p className="text-lg font-bold leading-snug text-app-text">{coupon.offer.name}</p>
+              <p className="text-[13px] text-app-text-secondary">
+                {['One use', `through ${lastDay(coupon.offer.expires_at)}`, coupon.offer.min_purchase_text ? `${coupon.offer.min_purchase_text} minimum` : null, `for ${businessName}`].filter(Boolean).join(' · ')}
+              </p>
             </div>
-            <label className="block border-t border-app-border pt-3">
-              <span className="mb-1 block text-xs font-medium text-app-text-secondary">Receipt subtotal <span className="font-normal">(optional; shows what comes off and counts the sale)</span></span>
-              <div className="flex items-center gap-2">
-                <input inputMode="decimal" value={subtotal} onChange={(e) => { setSubtotal(e.target.value); setMessage(''); }} placeholder="$24.50" aria-label="Receipt subtotal"
-                  className="h-12 w-36 rounded-xl border border-app-border bg-app px-3 text-lg font-bold tabular-nums text-app-text" />
-                {worked ? <span className="text-sm font-semibold tabular-nums text-emerald-700 dark:text-emerald-300" data-testid="scan-discount">→ {worked.discount_text} off · they pay {worked.net_text}</span> : null}
-              </div>
-              {subtotalBad ? <span className="mt-1 block text-xs text-red-600">Enter an amount, like 24.50.</span> : null}
-              {blocked ? <span className="mt-1 block text-xs font-medium text-amber-800 dark:text-amber-200">{blocked.text}</span> : null}
-            </label>
-            {message ? <p role="alert" className="text-sm text-red-600">{message}</p> : null}
-            <button type="button" onClick={() => void redeem()} disabled={busy !== null || subtotalBad || Boolean(blocked)}
-              className="min-h-[52px] w-full rounded-xl bg-emerald-600 text-base font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
-              {busy === 'redeem' ? 'Redeeming…' : 'Redeem coupon'}
+            <div className={`${card} space-y-3`}>
+              <p id="scan-spent" className="text-base font-bold leading-snug text-app-text">What did they spend, before the discount?</p>
+              {amounts.length ? (
+                <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${amounts.length}, minmax(0, 1fr))` }} role="group" aria-labelledby="scan-spent">
+                  {amounts.map((cents) => {
+                    const on = subtotalCents === cents;
+                    return (
+                      <button key={cents} type="button" aria-pressed={on} onClick={() => { setSubtotal(on ? '' : (cents / 100).toFixed(2)); setMessage(''); }}
+                        className={`min-h-[48px] rounded-lg border text-base font-bold tabular-nums ${on ? 'border-primary-600 bg-primary-50 text-primary-700 dark:bg-primary-950/40' : 'border-app-border-strong bg-app-surface text-app-text hover:bg-app-hover'}`}>
+                        {wholeDollars(cents)}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              <label className="block">
+                <span className="mb-1 block text-[13px] font-semibold text-app-text">{amounts.length ? 'Exact amount' : 'The amount'}</span>
+                <input ref={amountInput} inputMode="decimal" value={subtotal} onChange={(e) => { setSubtotal(e.target.value); setMessage(''); }} placeholder="$0.00"
+                  className="h-12 w-full rounded-lg border border-app-border-strong bg-app-surface px-3 text-base tabular-nums text-app-text placeholder:text-app-text-muted" />
+              </label>
+              <p className="text-[13px] leading-5" aria-live="polite">
+                {subtotalBad ? <span className="font-medium text-app-error">Enter an amount, like 24.50.</span>
+                  : worked ? <span className="text-sm font-semibold tabular-nums text-app-success" data-testid="scan-discount">{worked.discount_text} off. They pay {worked.net_text}.</span>
+                    : blocked ? <span className="font-medium text-app-warning">{blocked.refusal?.body ?? blocked.text}</span>
+                      : <span className="text-app-text-secondary">{priced ? (amounts.length ? 'Pick one and the discount shows here.' : 'Type it and the discount shows here.') : 'It counts the sale in your results.'}</span>}
+              </p>
+            </div>
+            {message ? <p role="alert" className="text-sm text-app-error">{message}</p> : null}
+            <button type="button" onClick={() => void redeem()} disabled={busy !== null || subtotalBad} className={primary}>
+              {busy === 'redeem' ? 'Using it…' : 'Use this coupon'}
             </button>
-            <button type="button" onClick={reset} disabled={busy !== null} className="w-full text-sm font-semibold text-app-text-secondary hover:text-app-text">Cancel, don&apos;t use it</button>
+            <button type="button" onClick={again} disabled={busy !== null} className="min-h-[40px] w-full text-sm font-semibold text-app-text-secondary hover:text-app-text">Cancel, don&apos;t use it</button>
+            <p className="flex items-start gap-2 text-[13px] leading-5 text-app-text-secondary">
+              <Info className="mt-[3px] h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+              <span>It works without an amount too. With one, your results are closer to the truth.{amounts.length ? ` The ${amounts.length === 1 ? 'amount comes' : amounts.length === 2 ? 'two amounts come' : 'three amounts come'} from your usual sales.` : ''}</span>
+            </p>
           </div>
         ) : (
           <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void lookUp(); }}>
@@ -187,8 +196,8 @@ export default function ScanCouponPanel({ open, onClose, businessId, businessNam
               <input ref={input} value={entry} onChange={(e) => { setEntry(e.target.value); setMessage(''); }} placeholder="BO-7K9M-2P4X" autoCapitalize="characters" autoComplete="off" spellCheck={false}
                 className="h-14 w-full rounded-xl border border-app-border bg-app px-4 font-mono text-xl font-bold uppercase tracking-widest text-app-text placeholder:font-normal placeholder:tracking-normal" />
             </label>
-            {message ? <p role="alert" className="text-sm text-red-600">{message}</p> : null}
-            <button type="submit" disabled={!entry.trim() || busy !== null} className="min-h-[48px] w-full rounded-xl bg-violet-600 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50">
+            {message ? <p role="alert" className="text-sm text-app-error">{message}</p> : null}
+            <button type="submit" disabled={!entry.trim() || busy !== null} className={primary}>
               {busy === 'lookup' ? 'Looking it up…' : 'Look up coupon'}
             </button>
             <p className="text-xs text-app-text-secondary">On a phone, the Pantopus app scans the QR with its camera.</p>

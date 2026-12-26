@@ -211,7 +211,8 @@ function meterOf({ budget, status, reads }) {
   if (!budget) return null;
   let foot = 'What isn’t spent goes back to your card 48 hours after it ends.';
   if (budget.refunded_cents > 0) foot = `${cash(budget.refunded_cents)} went back to your card.`;
-  else if (budget.refund_pending_cents > 0 && !budget.refund_note) foot = `${cash(budget.refund_pending_cents)} is on its way back to your card.`;
+  else if (budget.refund_note) foot = budget.refund_pending_cents > 0 ? `${cash(budget.refund_pending_cents)} is still owed to you.` : 'What wasn’t spent is still owed to you.';
+  else if (budget.refund_pending_cents > 0) foot = `${cash(budget.refund_pending_cents)} is on its way back to your card.`;
   else if (status === 'budget_exhausted') foot = 'All of it was read.';
   else if (status === 'completed') foot = 'Nothing was left to send back.';
   return {
@@ -381,19 +382,27 @@ function mailboxSection(c) {
   const all = shown.delivered;
   const rows = [bar('Delivered', all, all)];
   if (c.counts.shown !== undefined) rows.push(bar('Shown in the mailbox', shown.shown, all));
-  rows.push(bar('Opened', shown.opened, all), RULE);
-  if (c.counts.shown !== undefined) {
-    const both = shown.shown !== undefined && shown.opened !== undefined;
-    rows.push(cell('Shown, not opened', both ? shown.shown - shown.opened : undefined));
-    rows.push(cell('Not seen yet, as far as we know', shown.shown !== undefined && all !== undefined ? all - shown.shown : undefined));
-  }
+  rows.push(bar('Opened', shown.opened, all));
+  // With nothing beside it to measure against, Delivered is a line, not a full bar.
+  const alone = rows.filter((row) => !row.private).length === 1;
+  if (!alone) rows.push(RULE);
+  // Worked out from the two above, so said only when both are.
+  if (shown.shown !== undefined && shown.opened !== undefined) rows.push(cell('Shown, not opened', shown.shown - shown.opened));
+  if (shown.shown !== undefined && all !== undefined) rows.push(cell('Not seen yet, as far as we know', all - shown.shown));
   rows.push(cell('Dismissed', shown.dismissed, { sub: 'Taken off the shelf without using it' }), cell('Stopped your offers', shown.stopped));
   if (shown.opened && shown.days) rows.push(RULE, ...whenRows(shown));
+  const withheld = rows.some((row) => row.private);
+  let note = withheld ? `“${PRIVATE}” means this number, or one you could work out from it, covers fewer than ${K} homes.` : null;
+  if (shown.opened === undefined && c.reads > 0) {
+    note = `${c.counts.shown !== undefined && shown.shown === undefined ? 'Shown and opened are' : 'Opened is'} kept private when fewer than ${K} homes are on either side. Your bill is always exact, so you still see that ${plural(c.reads, 'home')} read it.`;
+  }
   return {
     key: 'mailbox', icon: 'mail', title: 'In the mailbox',
     summary: [all !== undefined ? `${num(all)} delivered` : null, shown.opened !== undefined ? `${num(shown.opened)} opened` : null].filter(Boolean).join(' · ') || PRIVATE,
-    intro: null, rows, callout: null,
-    note: rows.some((row) => row.private) ? { icon: 'lock', text: `“${PRIVATE}” means this number, or one you could work out from it, covers fewer than ${K} homes.` } : null,
+    intro: null, rows: alone ? rows.map((row) => (row.kind === 'bar' ? { ...row, kind: 'line' } : row)) : rows, callout: null,
+    note: note ? { icon: 'lock', text: note } : null,
+    // On a phone a section is a closed row; a small campaign's first one starts open, so what is kept private is said.
+    open: shown.opened === undefined,
   };
 }
 
@@ -453,7 +462,7 @@ function salesSection(c) {
   const withAmount = uses - sales.missing;
   return {
     key: 'sales', icon: 'dollar', title: 'Sales and cost', intro: null, callout: null,
-    summary: withAmount > 0 ? `${least(short(sales.net))} recorded` : 'No amounts yet',
+    summary: withAmount > 0 ? `${least(short(sales.net))} recorded${!sales.missing && uses > 1 ? ` · all ${num(uses)} uses have an amount` : ''}` : 'No amounts yet',
     rows: [
       used,
       line('Recorded sales', withAmount > 0 ? least(cash(sales.net)) : 'No amount yet', { strong: true, sub: sales.missing ? `After the discount, from ${num(withAmount)} of ${plural(uses, 'use')}` : 'After the discount' }),
@@ -512,7 +521,10 @@ function compareSection(c, others, choices) {
   let text = 'Choose campaigns with coupons used, and this says which did best.';
   if (best && second) {
     const beats = ranked.slice(1).every((x) => apart(best.uses, best.reads, x.uses, x.reads));
-    text = beats ? `${best === c ? 'This one' : best.campaign.name} got the most uses for the money.` : `They’re too close to call: ${plural(best.uses, 'use')} against ${num(second.uses)} could be chance.`;
+    const third = ranked[2];
+    const rest = third && !apart(second.uses, second.reads, third.uses, third.reads)
+      ? ` The other two are too close to call: ${plural(Math.max(second.uses, third.uses), 'use')} against ${num(Math.min(second.uses, third.uses))} could be chance.` : '';
+    text = beats ? `${best === c ? 'This one' : best.campaign.name} got the most uses for the money.${rest}` : `They’re too close to call: ${plural(best.uses, 'use')} against ${num(second.uses)} could be chance.`;
   }
   return {
     key: 'compare', icon: 'compare', title: 'Compare', intro: null, callout: null, rows: [],

@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, EyeOff, Pause, Play, Square } from 'lucide-react';
-import { mailCampaignMoney } from '@pantopus/api';
+import { mailCampaignMoney, mailCampaigns } from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { apiError, formatCents } from '@/components/money/money';
+import CampaignResults from './CampaignResults';
 
 type Metrics = mailCampaignMoney.MailCampaignMetrics;
 type Status = mailCampaignMoney.MailCampaignStatus;
@@ -58,25 +59,71 @@ function Withheld({ k }: { k: number }) {
 }
 
 /**
- * One campaign's results (Wave E, surface 3): the budget meter, its status with pause, resume and end, the funnel
- * from delivered to redeemed, the sales it brought and the comparison with paper. Every figure is the server's
- * aggregate; there is no per-home data to show, and small counts are withheld.
+ * One campaign's results: the page the server writes for every app (`page`, drawn by CampaignResults), with its pause,
+ * resume and end. A campaign that isn't paid for yet has none and shows what follows here: its budget, its status and the
+ * counts. Every figure is the server's aggregate; there is no per-home data to show, and small counts are withheld.
  */
-export default function CampaignDashboard({ businessId, campaignId, canManage, onBack }: {
+export default function CampaignDashboard({ businessId, campaignId, canManage, onBack, onDraft, onScan, onOrderingSettings }: {
   businessId: string; campaignId: string; canManage: boolean; onBack: () => void;
+  /** Opens a draft in the composer, on one of its steps. */
+  onDraft: (draftId: string, step: mailCampaigns.CampaignDraftStep) => void;
+  /** Opens Scan coupon; null for someone who can't. */
+  onScan: (() => void) | null;
+  /** Opens the ordering settings; null for someone who can't. */
+  onOrderingSettings: (() => void) | null;
 }) {
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<'pause' | 'resume' | 'end' | null>(null);
+  const [comparing, setComparing] = useState(false);
+  const [acting, setActing] = useState(false);
+  // The earlier campaigns the owner chose to compare with; until then, the server's own pick.
+  const chosen = useRef<string[] | null>(null);
+  const [readAt, setReadAt] = useState<number | null>(null);
+  // Only the newest read counts: one that left before a choice was made never puts the old comparison back.
+  const turn = useRef(0);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<boolean> => {
+    const mine = ++turn.current;
     try {
-      setMetrics(await mailCampaignMoney.getMailCampaignMetrics(businessId, campaignId));
+      const answer = await mailCampaignMoney.getMailCampaignMetrics(businessId, campaignId, chosen.current);
+      if (mine !== turn.current) return true;
+      setMetrics(answer);
+      setReadAt(Date.now());
       setError('');
+      return true;
     } catch (e) {
-      setError(apiError(e).message);
+      if (mine === turn.current) setError(apiError(e).message);
+      return false;
     }
   }, [businessId, campaignId]);
+
+  const compareWith = async (ids: string[]): Promise<boolean> => {
+    const before = chosen.current;
+    chosen.current = ids;
+    setComparing(true);
+    const worked = await load();
+    setComparing(false);
+    if (!worked) { chosen.current = before; toast.error("Couldn't compare those just now. Try again."); }
+    return worked;
+  };
+
+  // A suggestion's button opens a draft, a setting or the scanner. It never sends anything.
+  const canAct = (action: mailCampaignMoney.ResultsAction) => (action.kind === 'draft' ? canManage && Boolean(action.change)
+    : action.kind === 'scan_coupon' ? Boolean(onScan) : action.kind === 'ordering_settings' ? Boolean(onOrderingSettings) : false);
+  const suggested = async (action: mailCampaignMoney.ResultsAction) => {
+    if (action.kind === 'scan_coupon') { onScan?.(); return; }
+    if (action.kind === 'ordering_settings') { onOrderingSettings?.(); return; }
+    if (action.kind !== 'draft' || !action.change) return;
+    setActing(true);
+    try {
+      const { campaign: draft, step } = await mailCampaigns.draftCampaignAgain(businessId, campaignId, action.change);
+      onDraft(draft.id, step);
+    } catch (e) {
+      toast.error(apiError(e).message);
+      setActing(false);
+    }
+  };
 
   useEffect(() => {
     void load();
@@ -124,13 +171,40 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
       <div className="space-y-4">
         <BackBar onBack={onBack} title="Campaign" />
         {error ? <p role="alert" className="text-sm text-app-text-secondary">{error} <button type="button" onClick={() => void load()} className="font-semibold text-violet-600 hover:underline">Try again</button></p>
-          : <div className="h-64 animate-pulse rounded-2xl bg-app-surface-sunken" role="status" aria-label="Loading the campaign" />}
+          : <LoadingResults />}
       </div>
     );
   }
 
   const { campaign, budget, funnel, k_anonymity_min: k } = metrics;
   const note = campaign.format === 'customer_note';
+  // The last answer stays while a newer one can't be read, and says so.
+  const stale = error ? (
+    <p role="status" className="text-sm text-app-text-secondary" data-testid="results-stale">
+      Couldn&apos;t refresh this. {readAt ? `What you see is from ${new Date(readAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}. ` : ''}
+      <button type="button" onClick={() => void load()} className="font-semibold text-violet-600 hover:underline">Try again</button>
+    </p>
+  ) : null;
+
+  if (metrics.page) {
+    return (
+      <div className="space-y-3" data-testid="campaign-dashboard">
+        {stale}
+        <CampaignResults
+          page={metrics.page}
+          back={<BackButton onBack={onBack} />}
+          controls={{
+            busy, endLabel: note ? 'End note' : 'End and refund',
+            onPause: canManage && campaign.can_pause ? () => void act('pause') : null,
+            onResume: canManage && campaign.can_resume ? () => void act('resume') : null,
+            onEnd: canManage && campaign.can_end ? () => void act('end') : null,
+          }}
+          onAction={(action) => void suggested(action)} actionBusy={acting} canAct={canAct}
+          onCompare={compareWith} comparing={comparing}
+        />
+      </div>
+    );
+  }
   // Only a coupon brings recorded sales. A postcard still has its comparison with paper.
   const coupon = !note && !metrics.sales.suppressed;
   const delivered = funnel.find((f) => f.key === 'delivered');
@@ -138,6 +212,7 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
 
   return (
     <div className="space-y-5" data-testid="campaign-dashboard">
+      {stale}
       <BackBar onBack={onBack} title={campaign.name || 'Campaign'} sub="Totals only. No home, name or address is ever shown here." />
 
       {/* Status and its controls */}
@@ -256,12 +331,30 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
 
 const control = 'inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-app-border bg-app-surface px-3 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50';
 
+function BackButton({ onBack }: { onBack: () => void }) {
+  return (
+    <button type="button" onClick={onBack} aria-label="Back to Mail & Offers" className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg text-app-text-secondary hover:bg-app-hover hover:text-app-text">
+      <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+    </button>
+  );
+}
+
+/** The page's own shape in gray: the three answers, the budget, then the sections. */
+function LoadingResults() {
+  const block = 'animate-pulse rounded-xl bg-app-surface-sunken motion-reduce:animate-none';
+  return (
+    <div className="space-y-4" role="status" aria-label="Loading the campaign">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3"><div className={`h-36 ${block}`} /><div className={`h-36 ${block}`} /><div className={`h-36 ${block} hidden xl:block`} /></div>
+      <div className={`h-20 ${block}`} />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3"><div className={`h-16 lg:h-80 ${block}`} /><div className={`h-16 lg:h-64 ${block}`} /><div className={`h-16 lg:h-72 ${block}`} /></div>
+    </div>
+  );
+}
+
 function BackBar({ onBack, title, sub }: { onBack: () => void; title: string; sub?: string }) {
   return (
     <div className="flex items-center gap-3">
-      <button type="button" onClick={onBack} aria-label="Back to Mail & Offers" className="rounded-lg p-2 text-app-text-secondary hover:bg-app-hover hover:text-app-text">
-        <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-      </button>
+      <BackButton onBack={onBack} />
       <div className="min-w-0">
         <h2 className="truncate text-base font-bold text-app-text">{title}</h2>
         {sub ? <p className="text-xs text-app-text-secondary">{sub}</p> : null}

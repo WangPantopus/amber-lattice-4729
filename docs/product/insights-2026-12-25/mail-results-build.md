@@ -3,7 +3,7 @@
 The [design](README.md) says what and why. This says how, for whoever finishes it. The founder approved these drawings on
 December 25 ("Do step 1, then stop: Trustworthy mail results"). Part 1 only: parts 2 to 4 wait for the founder's word.
 
-**State on December 25, evening: the server is done and tried on a real local database. No app draws it yet.**
+**State on December 26: the server and the website are done and tried on a real local database. The phones are next.**
 
 ## The one idea
 
@@ -22,7 +22,7 @@ page: null | {                       null: a draft, or not paid for yet. The app
   worth:    { tiles: [tile], note } | null,
   next:     { title, body, action: { kind, label, change? } | null } | null,
   sections: [{ key, icon, title, summary, intro, rows, callout: { title, body } | null, note: { icon, text } | null,
-               table?, choices?, most? }],
+               open?, table?, choices?, most? }],
   footer:   { icon, text }
 }
 tile: { label, value, tone, private }
@@ -34,9 +34,11 @@ row:  { kind: 'bar' | 'line', label, value, sub, private, strong, fraction?, ton
 - `key`: `mailbox`, `interest`, `sales`, `paid`, `compare`; `when` for a note; `expect` before it arrives. An app skips a key, a
   row kind, an icon or an action it doesn't know, so the server can add some later.
 - Pause, Resume and End come from `campaign.can_pause`, `can_resume` and `can_end`, as before.
-- **On a phone** a section is a closed row (icon, title, `summary`, chevron) that opens in place. In the drawings the mailbox section
-  is open for a small campaign and closed otherwise: open it when `sections[0]` has a private row. `expect` is a plain card, always
-  open. **On the web** every section is open, side by side in three columns. **iPad and the open Duo**: two columns.
+- **On a phone** a section is a closed row (icon, title, `summary`, chevron) that opens in place, and starts open when it says
+  `open: true` (the mailbox section of a small campaign, as drawn). `expect` is a plain card, always open. **On the web** every
+  section is open, side by side in three columns (two from 1,024 to 1,279 px); under 1,024 px the web is drawn as a phone.
+  **iPad and the open Duo**: two columns.
+- A private row has no bar. The table's `note` is plain text; any other note has its icon.
 - `table` (Compare): `{ heading, columns, rows: [{ label, values: [{ value, private }] }] }`. `choices`: `[{ id, name, line, chosen }]`,
   for "Choose campaigns", up to `most`. Picking asks the same address again with `?compare=<id>,<id>` (empty: none).
 
@@ -77,6 +79,7 @@ the same code up again, and the rest go back to a new scan.
   again are part 2.
 - **Withholding** (`sift`): counts are taken in a fixed order, and each is shown only when it, and its difference from every shown count it
   contains or is part of, is nobody or ten and more. 200,000 random campaigns gave nothing away.
+- **A note has no Pause.** Pausing one did nothing (it stayed on the shelf, and nothing is charged), so `can_pause` is false for a note.
 - **`mail_offer` and `mail_note`** are in the visit sources and in neither fee list.
 - **The drawing of a first mailing in a small town** says $5 for 30 homes. The least there is $6.
 
@@ -86,11 +89,11 @@ Server
 - [x] The page, the counts, what homes did, compare, draft again, the counter's words and amounts, the order-started event
 
 Web (`frontend/apps/web`, `frontend/packages/api`)
-- [ ] Results page from `page` (`components/business/mail/CampaignDashboard.tsx`), every state, light and dark, at 390, 1,280 and 1,920 px
-- [ ] Compare's picker, the suggestion's button, the composer opening on a step
-- [ ] Shelf: `seen`. Offer page: taps, `source=mail_offer`, Share through the server
-- [ ] Composer: a button for a postcard, and which location it is about (look at what each of the three has first, then make them equal)
-- [ ] Scan coupon: three amounts, the refusals
+- [x] Results page from `page` (`components/business/mail/CampaignResults.tsx`), every state, light and dark, at 390, 1,280 and 1,920 px
+- [x] Compare's picker, the suggestion's button, the composer opening on a step
+- [x] Shelf: `seen`. Offer page: taps, `source=mail_offer`, Share through the server
+- [x] Composer: a button for a postcard (the phones had it). The location was already there on the web and iPhone; **Android has none**
+- [x] Scan coupon: three amounts, the refusals
 
 iPhone, iPad and Duo (`Features/Businesses/MailOffers`, `Features/Mailbox/LocalOffers`)
 - [ ] The same results page, the picker, the button, and Scan coupon
@@ -98,6 +101,7 @@ iPhone, iPad and Duo (`Features/Businesses/MailOffers`, `Features/Mailbox/LocalO
 
 Android (`ui/screens/businesses/mail_offers`, `ui/screens/mailbox/local_offers`)
 - [ ] The same results page, the picker, the button, and Scan coupon
+- [ ] Composer: which location it is about, when there is more than one
 - [ ] Shelf: `seen`, and taking a piece off it. Offer: taps, Share through the server
 - [ ] The business mail link opens Mail & Offers: today `RootTabScreen.kt` sends `mail` to Loyalty & Offers, one tap short
 
