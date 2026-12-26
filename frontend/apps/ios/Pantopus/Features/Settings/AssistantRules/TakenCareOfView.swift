@@ -418,33 +418,6 @@ private extension TakenCareOfView {
     }
 }
 
-/// Last on the page: a look back in the month after, and what Pantopus remembers. Both are quiet.
-private struct TakenCareLast: View {
-    let recap: DealRecapRow?
-    let onRecap: (String) -> Void
-    let onMemory: () -> Void
-
-    var body: some View {
-        PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-            if let recap {
-                TakenCareRow(
-                    look: NeedsYouLook(.calendar, Theme.Color.appTextSecondary, Color.clear),
-                    title: recap.title,
-                    identifier: "takenCare.recap"
-                ) { onRecap(recap.link) }
-                TakenCareDivider()
-            }
-            TakenCareRow(
-                look: NeedsYouLook(.bookmark, Theme.Color.appTextSecondary, Color.clear),
-                title: TakenCareSentences.remembers,
-                identifier: "takenCare.memory",
-                onOpen: onMemory
-            )
-        }
-        .padding(.top, Spacing.s5)
-    }
-}
-
 /// Pause all's question, a button's own question, "This is on, but…", and what came of it.
 struct TakenCareQuestions: ViewModifier {
     @Bindable var viewModel: TakenCareOfViewModel

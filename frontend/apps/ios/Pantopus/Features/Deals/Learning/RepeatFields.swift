@@ -172,7 +172,7 @@ struct RepeatFields: View {
         VStack(alignment: .leading, spacing: 0) {
             DealRow(
                 label: label,
-                value: (date.wrappedValue ?? (row == .until ? usualEnd : nil)).map { DealTimes.day($0, zone: zone) } ?? empty,
+                value: (date.wrappedValue ?? (row == .until ? usualEnd : nil)).map(said) ?? empty,
                 problem: problem,
                 opens: true,
                 isOpen: open == row,
@@ -213,6 +213,10 @@ struct RepeatFields: View {
         .tint(Theme.Color.primary600)
         .padding(.bottom, Spacing.s3)
         .accessibilityIdentifier("\(identifier).date")
+    }
+
+    private func said(_ day: Date) -> String {
+        DealTimes.calendar(zone).isDateInToday(day) ? "Today" : DealTimes.day(day, zone: zone)
     }
 
     /// Until a day is picked: twelve weeks from its first one, as the server counts them.
