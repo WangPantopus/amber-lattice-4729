@@ -44,7 +44,7 @@ export function StateCard({ tone, title, body, deadline, heading: Heading = 'h2'
     <section className={`rounded-2xl p-4 ${box}`}>
       <Heading className="flex items-start gap-2 text-base font-bold leading-6 text-app-text"><Icon className={`mt-0.5 h-5 w-5 flex-none ${icon}`} aria-hidden />{title}</Heading>
       {body && <p className="mt-1 pl-7 text-sm leading-5 text-app-text-strong">{body}</p>}
-      {deadline && <p className="mt-2 flex items-center gap-1.5 pl-7 text-sm font-semibold leading-5 text-app-text"><Clock className="h-4 w-4 flex-none" aria-hidden />By {deadline}</p>}
+      {deadline && <p className="mt-2 flex items-center gap-1.5 pl-7 text-sm font-semibold leading-5 text-app-text"><Clock className="h-4 w-4 flex-none" aria-hidden />{deadline}</p>}
       {children && <div className="mt-3 pl-7">{children}</div>}
     </section>
   );
@@ -164,15 +164,15 @@ export function Problem({ children }: { children: ReactNode }) {
   return children ? <p role="alert" className="rounded-xl bg-app-error-bg px-3 py-2.5 text-sm leading-5 text-app-error">{children}</p> : null;
 }
 
-/** Small pictures that open in full. */
-export function Photos({ photos, label }: { photos: crewDays.CrewDayPhoto[]; label: string }) {
+/** Small pictures that open in full. `lead`: the first is shown large. */
+export function Photos({ photos, label, lead = false }: { photos: crewDays.CrewDayPhoto[]; label: string; lead?: boolean }) {
   if (!photos.length) return null;
   return (
     <ul className="flex flex-wrap gap-2">
       {photos.map((photo, i) => (
-        <li key={photo.path}><a href={photo.url} target="_blank" rel="noreferrer" aria-label={`${label} ${i + 1}, opens in full`}>
+        <li key={photo.path} className={lead && i === 0 ? 'w-full' : undefined}><a href={photo.url} target="_blank" rel="noreferrer" aria-label={`${label} ${i + 1}, opens in full`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={photo.url} alt="" className="h-20 w-20 rounded-xl border border-app-border object-cover" /></a></li>
+          <img src={photo.url} alt="" className={`rounded-xl border border-app-border object-cover ${lead && i === 0 ? 'max-h-96 w-full' : 'h-20 w-20'}`} /></a></li>
       ))}
     </ul>
   );

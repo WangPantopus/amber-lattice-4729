@@ -1,4 +1,6 @@
 import type { crewDays } from '@pantopus/api';
+import type { SentCode } from './EmailCode';
+import type { HomeDraft } from './HomeDetails';
 
 const stamp = (iso: string) => new Date(iso).toISOString().replace(/[-:]|\.\d{3}/g, '');
 const text = (value: string) => value.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\n/g, '\\n');
@@ -27,5 +29,25 @@ export function takeClaim(): string | null {
     const kept = JSON.parse(window.localStorage.getItem(KEY) || 'null') as { token?: string; at?: number } | null;
     window.localStorage.removeItem(KEY);
     return kept?.token && Date.now() - Number(kept.at) < DAY_MS ? kept.token : null;
+  } catch { return null; }
+}
+
+// What someone typed on an invitation, for this tab only and an hour at most: a phone can drop the page while they read
+// the code in their email.
+const DRAFT = 'pantopus.crew-day-draft.';
+const HOUR_MS = 60 * 60 * 1000;
+export interface InvitationDraft { draft: HomeDraft; person: { name: string; email: string }; message: string; sent: SentCode | null }
+
+export function keepDraft(code: string, kept: InvitationDraft): void {
+  try { window.sessionStorage.setItem(DRAFT + code, JSON.stringify({ ...kept, at: Date.now() })); } catch { /* They type it again. */ }
+}
+export function dropDraft(code: string): void {
+  try { window.sessionStorage.removeItem(DRAFT + code); } catch { /* Nothing was kept. */ }
+}
+export function readDraft(code: string): InvitationDraft | null {
+  try {
+    const kept = JSON.parse(window.sessionStorage.getItem(DRAFT + code) || 'null') as (InvitationDraft & { at: number }) | null;
+    if (!kept || Date.now() - kept.at > HOUR_MS) { dropDraft(code); return null; }
+    return kept;
   } catch { return null; }
 }

@@ -15,7 +15,7 @@ export function VisitRow({ visit }: { visit: crewDays.CrewDayVisitCard }) {
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-2"><span className="font-semibold leading-6 text-app-text">{visit.title}</span>{visit.unread && <Chip tone="info">New message</Chip>}</span>
         <span className="block text-sm leading-5 text-app-text-secondary">{[visit.crew_name, visit.visit_text].filter(Boolean).join(', ')}</span>
-        <span className={`mt-1 block text-sm font-semibold leading-5 ${visit.state.tone === 'warn' ? 'text-app-warning' : 'text-app-text-strong'}`}>{visit.state.title}{visit.state.who === 'you' && visit.state.deadline_text ? `, by ${visit.state.deadline_text}` : ''}</span>
+        <span className={`mt-1 block text-sm font-semibold leading-5 ${visit.state.tone === 'warn' ? 'text-app-warning' : 'text-app-text-strong'}`}>{visit.state.title}{visit.state.who === 'you' && visit.state.deadline_line ? <span className="block font-medium text-app-text-secondary">{visit.state.deadline_line}</span> : null}</span>
       </span><ChevronRight className="h-5 w-5 flex-none text-app-text-muted" aria-hidden />
     </Link>
   );

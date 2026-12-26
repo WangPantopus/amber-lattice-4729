@@ -5,6 +5,8 @@ import { Plus, Trash2 } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { apiError, parseDollars } from '@/components/money/money';
+import BottomSheet from '@/components/ui/BottomSheet';
+import OfferPreview from './OfferPreview';
 import { Busy, Card, Choice, DollarInput, Field, Problem, TextArea, TextInput, crewButton, dollars, inputClass, secondaryButton } from '../parts';
 
 type Form = crewDays.CrewDayForm;
@@ -33,7 +35,11 @@ function Lines({ label, hint, values, onChange, max, placeholder, disabled }: { 
   );
 }
 
-function PriceRow({ price, usual, onChange, onRemove, kind, index }: { price: Price; usual: crewDays.CrewDayList['usual_prices']; onChange: (price: Price) => void; onRemove: (() => void) | null; kind: string; index: number }) {
+/** What the crew keeps of a total, as the server takes its fee: a percent of the price before tax,
+ * rounded down. */
+export const keeps = (total: number, taxBp: number, feePct: number) => { const net = taxBp > 0 ? Math.round((total * 10000) / (10000 + taxBp)) : total; return total - Math.floor((net * Math.round(feePct * 100)) / 10000); };
+
+function PriceRow({ price, usual, onChange, onRemove, kind, index, keep }: { keep: (cents: number) => number; price: Price; usual: crewDays.CrewDayList['usual_prices']; onChange: (price: Price) => void; onRemove: (() => void) | null; kind: string; index: number }) {
   // A saving is only ever shown against the crew's own published price for the same work.
   const higher = price.price_cents === null ? [] : usual.filter((item) => item.price_cents > (price.price_cents ?? 0));
   return (
@@ -44,6 +50,7 @@ function PriceRow({ price, usual, onChange, onRemove, kind, index }: { price: Pr
           : <DollarInput aria-label={`${kind} ${index + 1}, total with tax`} cents={price.price_cents} parse={parseDollars} placeholder="176" onCents={(cents) => onChange({ ...price, price_cents: cents })} />}
         {onRemove && <button type="button" aria-label={`Remove ${price.label || kind}`} className="grid h-12 w-12 place-items-center rounded-xl border border-app-border-strong text-app-text-secondary hover:bg-app-hover" onClick={onRemove}><Trash2 className="h-4 w-4" aria-hidden /></button>}
       </div>
+      {!price.needs_look && price.price_cents ? <p className="text-sm leading-5 text-app-text-secondary">You keep <strong className="font-semibold text-app-text">{dollars(keep(price.price_cents))}</strong></p> : null}
       <Choice type="checkbox" checked={price.needs_look} onChange={() => onChange({ ...price, needs_look: !price.needs_look, price_cents: null, usual_item_id: undefined })} title="I look at each one and send a private quote" />
       {kind === 'Home' && !price.needs_look && higher.length > 0 && (
         <Field label="Show a saving against" hint="Only your own catalog price for the same work.">{(p) => <select {...p} className={inputClass} value={price.usual_item_id ?? ''} onChange={(e) => onChange({ ...price, usual_item_id: e.target.value || undefined })}><option value="">Don&apos;t show a saving</option>{higher.map((item) => <option key={item.id} value={item.id}>{item.name}, {dollars(item.price_cents)}</option>)}</select>}</Field>
@@ -56,9 +63,11 @@ function PriceRow({ price, usual, onChange, onRemove, kind, index }: { price: Pr
  * The form a Crew Day is made and changed with. `editable`: the fields an open day may still change (null: all of them).
  * `fill` starts from the other jobs of the date, as hours, so only the time left is offered.
  */
-export default function DayForm({ businessId, start, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit, pantopus = false }: {
+export default function DayForm({ businessId, start, list, editable = null, fill = false, submitLabel, draftLabel, onSubmit, pantopus = false, preview = false }: {
   businessId: string; start: Form; list: Pick<crewDays.CrewDayList, 'services' | 'usual_prices' | 'fee_pct' | 'limits'>; editable?: string[] | null; fill?: boolean; submitLabel: string; draftLabel?: string;
   onSubmit: (form: Form, open: boolean) => Promise<void>; pantopus?: boolean;
+  /** Shows the invitation as homes will see it before it is sent. */
+  preview?: boolean;
 }) {
   const [form, setForm] = useState(start);
   const [typed, setTyped] = useState(start.street_label ? `${start.street_label}, ${start.city}` : '');
@@ -92,19 +101,28 @@ export default function DayForm({ businessId, start, list, editable = null, fill
   const service = list.services.find((s) => s.key === form.service);
   const max = list.limits.capacity;
 
-  const submit = async (open: boolean) => {
+  const rate = tax.trim() === '' ? 0 : Math.round(Number(tax) * 100);
+  const keep = (cents: number) => keeps(cents, Number.isFinite(rate) ? rate : 0, list.fee_pct);
+  const [looking, setLooking] = useState(false);
+
+  const submit = async (open: boolean, seen = false) => {
     if (busy) return;
     setProblem('');
-    const rate = tax.trim() === '' ? 0 : Math.round(Number(tax) * 100);
     if (!form.street_label.trim() || !form.center.latitude) { setProblem('Pick an address on the street from the list, so homes nearby can find their price.'); return; }
     if (!form.service_date) { setProblem('Pick the date.'); return; }
     if (!Number.isFinite(rate)) { setProblem('Enter the sales tax as a percent, like 8.7.'); return; }
+    if (open && preview && !seen) {
+      if (!form.price_options.some((o) => o.label.trim() && (o.needs_look || o.price_cents))) { setProblem('Set at least one price.'); return; }
+      setLooking(true);
+      return;
+    }
     setBusy(open ? 'open' : 'draft');
     try {
       await onSubmit({ ...form, tax_rate_bp: rate, busy: useTime ? form.busy : [], minutes_per_home: useTime ? form.minutes_per_home : null, included: form.included.map((v) => v.trim()).filter(Boolean), excluded: form.excluded.map((v) => v.trim()).filter(Boolean),
         ...(form.commitment === 'guaranteed' ? { show_count: false } : {}) }, open);
     } catch (error) {
       setProblem(apiError(error).message);
+      setLooking(false);
       setBusy(null);
     }
   };
@@ -164,10 +182,10 @@ export default function DayForm({ businessId, start, list, editable = null, fill
       <Card title="Prices"><div className="space-y-4">
         <p className="text-sm leading-5 text-app-text-secondary">Totals homes pay, tax included. Pantopus keeps {list.fee_pct}% of the price before tax, card processing included. The price stays the same if someone cancels.</p>
         <fieldset className="space-y-3"><legend className="mb-1.5 text-sm font-semibold text-app-text">Kinds of homes</legend>
-          {form.price_options.map((price, i) => <PriceRow key={price.id ?? i} kind="Home" index={i} price={price} usual={list.usual_prices} onChange={(next) => set({ price_options: form.price_options.map((o, j) => (j === i ? next : o)) })} onRemove={form.price_options.length > 1 ? () => set({ price_options: form.price_options.filter((_, j) => j !== i) }) : null} />)}
+          {form.price_options.map((price, i) => <PriceRow key={price.id ?? i} keep={keep} kind="Home" index={i} price={price} usual={list.usual_prices} onChange={(next) => set({ price_options: form.price_options.map((o, j) => (j === i ? next : o)) })} onRemove={form.price_options.length > 1 ? () => set({ price_options: form.price_options.filter((_, j) => j !== i) }) : null} />)}
           {form.price_options.length < 6 && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => set({ price_options: [...form.price_options, { label: '', price_cents: null, needs_look: false }] })}><Plus className="h-4 w-4" aria-hidden />Add a kind of home</button>}</fieldset>
         <fieldset className="space-y-3"><legend className="mb-1.5 text-sm font-semibold text-app-text">Extras</legend>
-          {form.add_ons.map((price, i) => <PriceRow key={price.id ?? i} kind="Extra" index={i} price={price} usual={[]} onChange={(next) => set({ add_ons: form.add_ons.map((o, j) => (j === i ? next : o)) })} onRemove={() => set({ add_ons: form.add_ons.filter((_, j) => j !== i) })} />)}
+          {form.add_ons.map((price, i) => <PriceRow key={price.id ?? i} keep={keep} kind="Extra" index={i} price={price} usual={[]} onChange={(next) => set({ add_ons: form.add_ons.map((o, j) => (j === i ? next : o)) })} onRemove={() => set({ add_ons: form.add_ons.filter((_, j) => j !== i) })} />)}
           {form.add_ons.length < 4 && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => set({ add_ons: [...form.add_ons, { label: '', price_cents: null, needs_look: true }] })}><Plus className="h-4 w-4" aria-hidden />Add an extra</button>}</fieldset>
         <div className="grid gap-4 sm:grid-cols-2">
           {can('tax_rate_bp') && <Field label="Sales tax inside these prices, %" hint="Leave empty if this work isn't taxed. You report and pay it.">{(p) => <TextInput {...p} inputMode="decimal" value={tax} placeholder="0" onChange={(e) => setTax(e.target.value)} />}</Field>}
@@ -187,9 +205,16 @@ export default function DayForm({ businessId, start, list, editable = null, fill
       <p className="text-sm leading-5 text-app-text-secondary">Homes can cancel free any time before you start the work. Their card is held 24 to 48 hours before, and charged after they&apos;ve seen the work.</p>
       <Problem>{problem}</Problem>
       <div className="flex flex-col gap-2.5 sm:flex-row-reverse">
-        <button type="submit" className={crewButton} disabled={busy !== null}><Busy on={busy === 'open'}>{submitLabel}</Busy></button>
+        <button type="submit" className={crewButton} disabled={busy !== null}><Busy on={busy === 'open'}>{preview ? 'See what homes will see' : submitLabel}</Busy></button>
         {draftLabel && <button type="button" className={secondaryButton} disabled={busy !== null} onClick={() => void submit(false)}><Busy on={busy === 'draft'}>{draftLabel}</Busy></button>}
       </div>
+      <BottomSheet open={looking} onClose={() => setLooking(false)} title="What homes will see" subhead={pantopus ? undefined : 'Nobody sees it until you open it.'} tall>
+        <div className="space-y-5 pb-4">
+          <OfferPreview feePct={list.fee_pct} offer={{ ...form, service_label: service?.label ?? form.service, tax_rate_bp: rate, crew_name: null, date_text: null, window_text: null, decide_by_text: null, prep_note: form.prep_note || null, min_homes: form.min_homes ?? null }} />
+          <button type="button" className={crewButton} disabled={busy !== null} onClick={() => void submit(true, true)}><Busy on={busy === 'open'}>{submitLabel}</Busy></button>
+          <button type="button" className={secondaryButton} disabled={busy !== null} onClick={() => setLooking(false)}>Keep editing</button>
+        </div>
+      </BottomSheet>
     </form>
   );
 }

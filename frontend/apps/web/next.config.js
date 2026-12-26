@@ -343,7 +343,7 @@ const createNextConfig = (phase) => ({
         '/shared/:path*',
         '/session/:path*',
         '/unlisted',
-        '/crew-day/:path*',
+        '/crew-day/:path+', // the invitations; /crew-day itself is a public page
         '/plan-link/:path*',
         '/plan-invitation/:path*',
         '/plans/unsubscribe',

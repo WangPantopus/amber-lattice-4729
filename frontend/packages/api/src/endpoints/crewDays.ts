@@ -19,7 +19,8 @@ export interface CrewDayAction { key: string; label: string; style: 'primary' | 
 export interface CrewDayState {
   key: string; tone: Tone; title: string; body: string;
   who: 'you' | 'crew' | 'household' | 'pantopus' | null;
-  deadline_at: string | null; deadline_text: string | null;
+  /** The whole line, verb and all: "Reserve by Thu, Dec 31 at 8 AM". */
+  deadline_at: string | null; deadline_line: string | null;
 }
 export interface CrewDayCrew {
   business_user_id: string; name: string; username: string | null; avatar_url: string | null; verified: boolean;
@@ -41,7 +42,7 @@ export interface CrewDayOffer {
 export interface CrewDayInvitation extends CrewDayOffer {
   availability: 'open' | 'full' | 'closed' | 'cancelled' | 'fell_through' | 'done';
   card: { tone: Tone; title: string; body: string; progress: { committed: number; needed: number } | null };
-  spots_left: number | null; crew: CrewDayCrew | null; share_url: string;
+  spots_left: number | null; crew: CrewDayCrew | null; share_url: string; book_by_line: string | null;
   viewer: { role: 'crew' | 'household' | 'none'; booking_id: string | null } | null;
 }
 export interface CrewDayNearby extends Omit<CrewDayOffer, 'price_options' | 'add_ons' | 'included' | 'excluded'> { crew: CrewDayCrew | null }
@@ -61,19 +62,19 @@ export interface CrewDayDates {
 /** A household's own page. */
 export interface CrewDayVisit {
   id: string; status: string; is_guest: boolean; contact: { name: string; email: string } | null;
-  day: CrewDayOffer & { status: string; crew: CrewDayCrew | null; share_url: string; can_share: boolean };
+  day: CrewDayOffer & { status: string; crew: CrewDayCrew | null; share_url: string; can_share: boolean; card: CrewDayInvitation['card'] | null };
   state: CrewDayState; actions: CrewDayAction[];
   visit: { date: string; window_start: string; window_end: string; text: string; starts_at: string; ends_at: string; off: boolean; eta_text: string | null };
   address: CrewDayAddress | null;
   request: { option_id: string; add_on_ids: string[]; label: string; note: string | null; photos: CrewDayPhoto[] } | null;
   quote: { no: number; total_cents: number; tax_cents: number; items: CrewDayLine[]; scope: string | null; expires_at: string; expires_text: string; usual_price_cents?: number;
-    consent_text: string; cancel_text: string; if_short_text: string | null } | null;
+    consent_text: string; pay_text: string; cancel_text: string; if_short_text: string | null } | null;
   agreement: { total_cents: number; tax_cents: number; items: CrewDayLine[]; scope: string | null; accepted_at: string | null; consent_text: string | null; card_text: string; card_status: string } | null;
-  extra: { id: string; description: string; amount_cents: number; total_cents: number } | null;
+  extra: { id: string; description: string; amount_cents: number; total_cents: number; hold_text: string } | null;
   proposal: CrewDayDates | null;
   access: { note: string | null; gate_ready_at: string | null };
   work: { summary: string; photos: CrewDayPhoto[]; done_at: string; charge_due_at: string } | null;
-  problem: { status: string; kind: string; kind_label: string; note: string; photos: CrewDayPhoto[]; due_at: string; resolution: string | null } | null;
+  problem: { status: string; kind: string; kind_label: string; note: string; photos: CrewDayPhoto[]; due_at: string; resolution: string | null; outcome_text: string | null } | null;
   problem_kinds: { key: string; label: string }[];
   /** A guest's receipt opens with its own token (guestCheckout.receiptPdf); an account's at `path`. */
   receipt: { path: string | null; invoice_id: string; token?: string } | null;
@@ -182,7 +183,7 @@ export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add
   price_options: CrewDayPriceInput[]; add_ons: CrewDayPriceInput[]; money: CrewDayMoney | null; groups: { key: string; label: string; homes: CrewDayHome[] }[];
   routes: { date: string; date_text: string; stops: CrewDayHome[]; off_route: CrewDayHome[]; done: number; total: number }[];
   rain: (CrewDayDates & { accepted: number; waiting: number; declined: number }) | null;
-  can: { confirm_early: boolean; open: boolean; move: boolean; message_all: boolean; cancel: boolean; repeat: boolean; share: boolean }; past_customers: number; invitations_opened: number;
+  can: { confirm_early: boolean; open: boolean; move: boolean; message_all: boolean; cancel: boolean; repeat: boolean; share: boolean }; cancel_text: string | null; past_customers: number; invitations_opened: number;
 }
 export interface CrewDayList {
   can_edit: boolean; readiness: { ready: boolean; missing: string[]; documents_verified: boolean }; fee_pct: number;
@@ -238,7 +239,7 @@ export const uploadWorkPhoto = (homeId: string, file: File) => upload(`${home(ho
 const admin = '/api/admin/street-days';
 export interface AdminCrewDayVisit {
   id: string; crew_day_id: string; day_title: string; who: { name: string | null; email: string | null; account: boolean }; address: string | null; status: string; state: CrewDayHome['state']; details: string | null;
-  price_cents: number | null; refunded_cents: number; visit_text: string; hold_state: string | null; charge_due_at: string | null; paid_at: string | null; done_note: string | null;
+  price_cents: number | null; refunded_cents: number; visit_text: string; hold_state: string | null; charge_due_at: string | null; charge_due_text: string | null; paid_at: string | null; done_note: string | null;
   problem: { status: string; kind_label: string; note: string | null; opened_at: string; due_text: string | null; resolution: string | null } | null; can_refund: boolean; photos?: CrewDayPhoto[]; problem_photos?: CrewDayPhoto[];
 }
 export type AdminCrewDayCard = CrewDayCard & { crew: (CrewDayCrew & { published: boolean; payouts_enabled: boolean }) | null };

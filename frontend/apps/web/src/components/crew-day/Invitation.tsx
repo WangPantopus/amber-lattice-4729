@@ -13,6 +13,7 @@ import HomeDetails, { detailsOf, emptyDraft, type HomeDraft } from './HomeDetail
 import StreetPicture from './StreetPicture';
 import { Busy, Card, Checks, Chip, CrewLine, Field, Problem, Progress, StateCard, TextArea, TextInput, When, dollars, primaryButton, quietButton, secondaryButton } from './parts';
 import { shareInvitation } from './share';
+import { dropDraft, keepDraft, readDraft } from './visitExtras';
 
 type Step = 'offer' | 'price' | 'ask' | 'code';
 const HASH: Record<Step, string> = { offer: '', price: '#price', ask: '#ask', code: '#code' };
@@ -27,7 +28,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
   const [day, setDay] = useState(given);
   const [step, setStep] = useState<Step>('offer');
   const [draft, setDraft] = useState<HomeDraft>(emptyDraft);
-  const [ready, setReady] = useState<{ ok: boolean; total: number | null }>({ ok: false, total: null });
+  const [ready, setReady] = useState<{ missing: string | null; total: number | null }>({ missing: 'Enter your address, then pick it from the list.', total: null });
   const [person, setPerson] = useState({ name: '', email: '' });
   const [message, setMessage] = useState('');
   const [sent, setSent] = useState<SentCode | null>(null);
@@ -43,7 +44,15 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
     if (getAuthToken() !== null) crewDays.invitation(code).then(setDay).catch(() => {});
     const back = () => setStep((Object.keys(HASH) as Step[]).find((key) => HASH[key] === window.location.hash) ?? 'offer');
     window.addEventListener('popstate', back);
-    if (window.location.hash) window.history.replaceState(window.history.state, '', window.location.pathname);
+    // The page was read again (a phone drops a tab while someone reads their email): back to the code, with nothing lost.
+    const kept = readDraft(code);
+    if (kept) {
+      setDraft(kept.draft);
+      setPerson(kept.person);
+      setMessage(kept.message);
+      if (kept.sent && window.location.hash === HASH.code) { setSent(kept.sent); setStep('code'); }
+    }
+    if (window.location.hash && !(kept?.sent && window.location.hash === HASH.code)) window.history.replaceState(window.history.state, '', window.location.pathname);
     return () => window.removeEventListener('popstate', back);
   }, [code]);
 
@@ -56,10 +65,14 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
     window.history.pushState(window.history.state, '', `${window.location.pathname}${HASH[next]}`);
     top.current?.scrollIntoView();
   };
-  const onReady = useCallback((ok: boolean, total: number | null) => setReady({ ok, total }), []);
+  // Once their home is known to fit, the name and email stay put while a changed extra is priced again.
+  const [fits, setFits] = useState(false);
+  const onReady = useCallback((missing: string | null, total: number | null) => { setReady({ missing, total }); if (!missing) setFits(true); }, []);
 
   const send = async () => {
     if (busy) return;
+    const missing = (step === 'price' ? ready.missing : message.trim() ? null : 'Write your question.') ?? (personOk ? null : 'Enter your name and an email address.');
+    if (missing) { setProblem(missing); return; }
     setBusy(true);
     setProblem('');
     const what = step === 'ask' ? { message: message.trim() } : detailsOf(draft);
@@ -69,8 +82,9 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
     if (attempt.current?.key !== key) attempt.current = { key, id: requestId() };
     try {
       const result = await crewDays.start(code, { client_request_id: attempt.current.id, ...what, ...who });
-      if (result.booking) { router.push(`/app/crew-days/bookings/${result.booking.id}`); return; }
+      if (result.booking) { router.push(`/app/crew-days/bookings/${result.booking.id}#reserve`); return; }
       setSent(result.code_sent);
+      keepDraft(code, { draft, person, message, sent: result.code_sent });
       go('code');
     } catch (error) {
       setProblem(apiError(error).message);
@@ -99,7 +113,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
       {crewSide ? <Link href={crewSide} className={primaryButton}>Open your Crew Day</Link>
         : mine ? <Link href={mine} className={primaryButton}>Open my visit</Link>
           : canPrice ? <button type="button" className={primaryButton} onClick={() => go('price')}>{isOpen ? 'Check my price' : 'Join the waitlist'}<ArrowRight className="h-4 w-4" aria-hidden /></button> : null}
-      {canPrice && !crewSide && !mine && <p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">No account or card to ask. Pay after the work.</p>}
+      {canPrice && !crewSide && !mine && <p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">{day.book_by_line && <strong className="block font-semibold text-app-text">{day.book_by_line}</strong>}No account or card to ask. Pay after the work.</p>}
       <div className="flex flex-wrap justify-center gap-x-1 [&>button]:px-2">
         {!crewSide && !mine && <button type="button" className={quietButton} onClick={() => go('ask')}><MessageCircle className="h-4 w-4" aria-hidden />Ask {crewName}</button>}
         {canPrice && <button type="button" className={quietButton} onClick={() => void shareInvitation(day)}><Share2 className="h-4 w-4" aria-hidden />Share with a neighbor</button>}
@@ -148,7 +162,7 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
             </div>
             <aside className="hidden lg:block"><Card className="sticky top-6">
               <p className="mb-1 text-base font-bold">{canPrice ? 'Your home, your own price' : 'This Crew Day'}</p>
-              <p className="mb-4 text-sm leading-5 text-app-text-secondary">{canPrice ? `Booking closes ${day.booking_closes_text}.` : day.card.body}</p>{actions}</Card></aside>
+              <p className="mb-4 text-sm leading-5 text-app-text-secondary">{canPrice ? 'Asking doesn\'t reserve a spot.' : day.card.body}</p>{actions}</Card></aside>
           </div>
         </div>
       ) : (
@@ -159,9 +173,9 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
           {step === 'price' && (
             <form className="space-y-6" onSubmit={(e) => { e.preventDefault(); void send(); }}>
               <HomeDetails code={code} options={day.price_options} addOns={day.add_ons} homes={homes} draft={draft} onDraft={setDraft} onReady={onReady} disabled={busy} />
-              {ready.ok && contact}
+              {fits && contact}
               <Problem>{problem}</Problem>
-              <button type="submit" className={primaryButton} disabled={busy || !ready.ok || !personOk}><Busy on={busy}>{!isOpen ? 'Join the waitlist' : ready.total !== null || !ready.ok ? 'Continue with this price' : 'Request my quote'}</Busy></button>
+              <button type="submit" className={primaryButton} disabled={busy}><Busy on={busy}>{!isOpen ? 'Join the waitlist' : ready.total !== null || ready.missing ? 'Continue with this price' : 'Request my quote'}</Busy></button>
               <p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">This doesn&apos;t reserve a spot or use a card.</p>
             </form>
           )}
@@ -170,11 +184,11 @@ export default function Invitation({ day: given }: { day: crewDays.CrewDayInvita
               <Field label="Your question">{(p) => <TextArea {...p} autoFocus rows={4} maxLength={1000} value={message} disabled={busy} placeholder="Do I need to be home for the visit?" onChange={(e) => setMessage(e.target.value)} />}</Field>
               {contact}
               <Problem>{problem}</Problem>
-              <button type="submit" className={primaryButton} disabled={busy || !message.trim() || !personOk}><Busy on={busy}>Send my question</Busy></button>
+              <button type="submit" className={primaryButton} disabled={busy}><Busy on={busy}>Send my question</Busy></button>
               <p className="text-center text-[0.8125rem] leading-5 text-app-text-secondary">Private between you and {crewName}. Only an approved quote can set a price.</p>
             </form>
           )}
-          {step === 'code' && (sent ? <EmailCode sent={sent} onBack={() => window.history.back()} onDone={(token) => router.replace(`/crew-day/visit/${token}`)} />
+          {step === 'code' && (sent ? <EmailCode sent={sent} onBack={() => window.history.back()} onDone={(token) => { dropDraft(code); router.replace(`/crew-day/visit/${token}#reserve`); }} />
             : <button type="button" className={secondaryButton} onClick={() => go('offer')}>Start again</button>)}
         </div>
       )}

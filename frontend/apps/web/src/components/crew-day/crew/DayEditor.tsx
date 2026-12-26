@@ -49,7 +49,7 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
       {problem && !start && <div className="space-y-3"><p role="alert" className="text-sm text-app-text">{problem}</p><Link href={back} className={secondaryButton}>Go back</Link></div>}
       {!start && !problem && <p role="status" className="text-sm text-app-text-secondary">Loading…</p>}
       {start && list && (
-        <DayForm businessId={businessId} start={start} list={list} editable={isOpen ? day?.editable_fields : null} fill={fill} submitLabel={dayId ? 'Save changes' : 'Open for booking'} draftLabel={dayId ? undefined : 'Save as a draft'}
+        <DayForm businessId={businessId} start={start} list={list} editable={isOpen ? day?.editable_fields : null} fill={fill} submitLabel={dayId ? 'Save changes' : 'Open for booking'} draftLabel={dayId ? undefined : 'Save as a draft'} preview={!dayId}
           onSubmit={async (form, open) => {
             if (dayId && day) {
               const keys = Object.keys(form) as (keyof crewDays.CrewDayForm)[];

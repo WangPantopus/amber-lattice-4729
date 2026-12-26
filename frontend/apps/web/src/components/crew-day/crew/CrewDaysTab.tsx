@@ -15,9 +15,9 @@ function DayRow({ businessId, day }: { businessId: string; day: crewDays.CrewDay
   return (
     <Link href={dayHref(businessId, day.id)} className="block rounded-2xl border border-app-border bg-app-surface p-4 hover:bg-app-hover">
       <span className="flex items-start gap-3">
-        <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold leading-6 text-app-text">{day.title}</span><Chip tone={day.state.tone}>{day.state.label}</Chip>{day.needs_reply > 0 && <Chip tone="warn">{day.needs_reply} {day.needs_reply === 1 ? 'needs' : 'need'} a reply</Chip>}</span>
-          <span className="block text-sm leading-5 text-app-text-secondary">{day.date_text}, {day.window_text}</span>
-          <span className="mt-0.5 block text-sm leading-5 text-app-text-strong">{day.state.title}</span></span>
+        <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold leading-6 text-app-text">{day.date_text}, {day.street_label}</span><Chip tone={day.state.tone}>{day.state.label}</Chip>{day.needs_reply > 0 && <Chip tone="warn">{day.needs_reply} {day.needs_reply === 1 ? 'needs' : 'need'} a reply</Chip>}</span>
+          <span className="block text-sm leading-5 text-app-text-secondary">{day.title}, {day.window_text}</span>
+          <span className="mt-0.5 block text-sm leading-5 text-app-text-strong">{day.state.key === 'open' ? `${day.committed} of ${day.capacity} homes reserved` : day.state.title}</span></span>
         <ChevronRight className="mt-0.5 h-5 w-5 flex-none text-app-text-muted" aria-hidden />
       </span>
       {day.state.key === 'forming' && day.min_homes && <span className="mt-3 block"><Progress committed={Math.min(day.committed, day.min_homes)} needed={day.min_homes} /></span>}
