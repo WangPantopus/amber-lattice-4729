@@ -22,6 +22,7 @@ const handoff = require('../handoff');
 const talks = require('../talk/talks');
 const { itemDealsOn, DealError } = require('../../switches');
 const { link, ref } = require('./find');
+const result = require('../result');
 
 const MODES = ['item_sale', 'item_free'];
 const WAITING = ['routing', 'offers_ready'];
@@ -156,7 +157,7 @@ function entry({ about, audience, title, photo, asking, line, list, deal = null,
 }
 
 async function publicEntry(user, listing, asked, at) {
-  const more = { about: { type: 'listing', id: listing.id }, audience: 'public', title: listing.title, photo: listing.media_thumbnails?.[0] || listing.media_urls?.[0], asking: priceLine(Math.round(Number(listing.price || 0) * 100), offers.isFree(listing)), to: `pantopus://listings/${listing.id}/offers`, inboxPath: `/api/listings/${listing.id}/inbox`, at, came: listing.created_at };
+  const more = { about: { type: 'listing', id: listing.id }, audience: 'public', title: listing.title, photo: result.picturesIn(listing)[0]?.url, asking: priceLine(Math.round(Number(listing.price || 0) * 100), offers.isFree(listing)), to: `pantopus://listings/${listing.id}/offers`, inboxPath: `/api/listings/${listing.id}/inbox`, at, came: listing.created_at };
   if (!asked) return entry({ ...more, line: 'Listed', list: [] });
   // A listing's own inbox, whole: its order and its reasons are the seller's instruction for it.
   const [deal, on] = await Promise.all([require('../board').dealFor(user, listing.id), talks.talkOn(user)]);

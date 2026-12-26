@@ -1145,6 +1145,7 @@ async function findNearestListingPoint({ latitude, longitude, viewerUserId }) {
 // ---------------------------------------------------------------------------
 
 module.exports = {
+  resolveStoredMediaUrl,
   AREA_SEARCH_CANDIDATE_LIMIT,
   browseListings,
   discoverListings,
