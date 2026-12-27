@@ -1128,7 +1128,7 @@ struct GigCancelSheet: View {
                     Button(action: onReschedule) {
                         HStack(spacing: 6) {
                             Icon(.calendar, size: 14, strokeWidth: 2.2, color: Theme.Color.primaryInk)
-                            Text("Reschedule instead")
+                            Text("Suggest a new time instead")
                                 .font(.system(size: 13.5, weight: .bold))
                                 .foregroundStyle(Theme.Color.primaryInk)
                         }
@@ -1215,10 +1215,11 @@ struct GigRescheduleSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             VStack(alignment: .leading, spacing: Spacing.s1) {
-                Text("Reschedule this task")
+                Text("Suggest a new time")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
-                Text("Pick a new start time. Your helper is notified and their \"on my way\" status resets.")
+                Text("Your helper says yes or no. The time you agreed on stands until they say yes.")
+                    .fixedSize(horizontal: false, vertical: true)
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
@@ -1253,7 +1254,7 @@ struct GigRescheduleSheet: View {
                     onDismiss()
                 }
                 SheetButton(
-                    title: submitting ? "Rescheduling…" : "Reschedule task",
+                    title: submitting ? "Sending…" : "Suggest it",
                     style: .primary,
                     enabled: !submitting && newStart > Date.now,
                     identifier: "gigDetail.rescheduleSheet.confirm"
@@ -1265,7 +1266,7 @@ struct GigRescheduleSheet: View {
         .padding(Spacing.s5)
         .presentationDetentsFittingContentOnIPad([.height(360)])
         .accessibilityIdentifier("gigDetail.rescheduleSheet")
-        .sendsOnCommandReturn("Reschedule Task", enabled: newStart > Date.now, isSending: submitting) {
+        .sendsOnCommandReturn("Suggest It", enabled: newStart > Date.now, isSending: submitting) {
             Task { await submit() }
         }
         // While it is being sent it stays, on a phone too: only it says when that failed.

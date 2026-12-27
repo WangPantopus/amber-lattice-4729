@@ -45,6 +45,17 @@ extension GigDetailViewModel {
         await step(GigTaskStepsEndpoints.answerEnding(gigId: gigId, answer: answer))
     }
 
+    /// A new time for a booked task: the helper answers, and the old time stands until they say yes.
+    func suggestNewTime(_ start: Date, note: String?) async -> StepOutcome {
+        await step(GigTaskStepsEndpoints.suggestNewTime(gigId: gigId, start: ISO8601DateFormatter().string(from: start), note: note))
+    }
+
+    /// `answer`: yes, no or withdraw.
+    func answerNewTime(_ answer: String) async -> StepOutcome {
+        guard let id = rawGig?.words?.newTime?.id else { return .failed("This suggestion is over. The task stays as it was.") }
+        return await step(GigTaskStepsEndpoints.answerNewTime(gigId: gigId, id: id, answer: answer))
+    }
+
     private func step(_ endpoint: Endpoint) async -> StepOutcome {
         let outcome: StepOutcome
         do {
@@ -55,6 +66,14 @@ extension GigDetailViewModel {
         }
         await refreshSilently()
         return outcome
+    }
+
+    static func newTimeWords(_ answer: String) -> String {
+        switch answer {
+        case "yes": "The new time counts for both of you."
+        case "no": "They read that you can’t then."
+        default: "Taken back."
+        }
     }
 
     static func answeredWords(_ answer: String, over: Bool) -> String {

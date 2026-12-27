@@ -464,6 +464,7 @@ public struct GigDetailView: View {
                 GigNoteCard(title: "Need now", text: note, identifier: "gigDetail.needNow") {}
             }
             activePanel
+            newTimeCard
             endingCard
             if let stage = viewModel.newPriceStage {
                 GigNewPriceCard(
@@ -599,6 +600,16 @@ public struct GigDetailView: View {
     private var suggestsEnding: (@MainActor () -> Void)? {
         guard viewModel.rawGig?.words?.ending?.allows("ask") == true else { return nil }
         return { isEnding = true }
+    }
+
+    @ViewBuilder private var newTimeCard: some View {
+        if let newTime = viewModel.rawGig?.words?.newTime {
+            GigNewTimeCard(newTime: newTime, onSuggest: { showRescheduleSheet = true }, onAnswer: { answer in
+                let outcome = await viewModel.answerNewTime(answer)
+                if case .done = outcome { toast = ToastMessage(text: GigDetailViewModel.newTimeWords(answer), kind: .success) }
+                return outcome
+            })
+        }
     }
 
     @ViewBuilder private var endingCard: some View {
@@ -940,8 +951,8 @@ public struct GigDetailView: View {
                 }
             )
         }
-        if viewModel.canRescheduleTask {
-            items.append(ContentDetailOverflowItem(label: "Reschedule task", icon: .calendar, identifier: "gigDetail.reschedule") {
+        if viewModel.canSuggestNewTime {
+            items.append(ContentDetailOverflowItem(label: "Suggest a new time", icon: .calendar, identifier: "gigDetail.reschedule") {
                 showRescheduleSheet = true
             })
         }
@@ -1333,11 +1344,9 @@ private struct GigLifecycleSheets: ViewModifier {
             .sheet(isPresented: $showRescheduleSheet) {
                 GigRescheduleSheet(
                     onSubmit: { newStart, note in
-                        let error = await viewModel.rescheduleTask(scheduledStart: newStart, note: note)
-                        if error == nil {
-                            toast = ToastMessage(text: "Task rescheduled", kind: .success)
-                        }
-                        return error
+                        if case let .failed(message) = await viewModel.suggestNewTime(newStart, note: note) { return message }
+                        toast = ToastMessage(text: "Your suggestion is out.", kind: .success)
+                        return nil
                     },
                     onDismiss: { showRescheduleSheet = false }
                 )
