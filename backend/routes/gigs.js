@@ -5,6 +5,7 @@ const router = express.Router();
 const supabase = require('../config/supabase');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
+const { requireAdmin } = verifyToken;
 const validate = require('../middleware/validate');
 const Joi = require('joi');
 const { serverUtcForm } = require('../utils/echoedTimestamps');
@@ -53,7 +54,7 @@ const { DealError, scopeOn, scopeRoute, dealRoute, dealsOn } = require('../servi
 const { tellOutdated } = require('../services/deals/outdated');
 const dealTalks = require('../services/deals/talk/talks');
 const { gigZone } = require('../services/deals/places');
-const { dealQuestionLimiter } = require('../middleware/rateLimiter');
+const { dealQuestionLimiter, supportFeedbackLimiter } = require('../middleware/rateLimiter');
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
@@ -442,7 +443,8 @@ function sendDealError(res, err) {
 // cancelled, and why, stay with the poster (and their managers) and the assigned worker.
 const PRIVATE_TASK_FIELDS = ['access_notes', 'pickup_address', 'dropoff_address', 'pickup_notes', 'dropoff_notes',
   'remote_details', 'worker_ack_status', 'worker_ack_note', 'worker_ack_eta_minutes', 'worker_ack_updated_at',
-  'last_worker_reminder_at', 'delivery_proof_qr', 'delivery_proof_photos', 'cancelled_by', 'cancellation_reason'];
+  'last_worker_reminder_at', 'delivery_proof_qr', 'delivery_proof_photos', 'cancelled_by', 'cancellation_reason',
+  'confirm_by', 'confirm_told_at', 'confirmed_by_time', 'completion_problem_at'];
 // Once a worker is assigned, everyone else learns that someone was and which steps happened:
 // not who, not the arrangement's details, and the day rather than the time.
 const ASSIGNED_TASK_FIELDS = ['care_details', 'special_instructions', 'logistics_details', 'event_details'];
@@ -3867,7 +3869,15 @@ router.get('/:id', optionalAuth, async (req, res) => {
       supabaseAdmin.rpc('record_gig_look', { p_gig_id: gig.id, p_user_id: currentUserId })
         .then(({ error: lookError }) => { if (lookError) logger.warn('gig.look_not_counted', { gigId: gig.id, error: lookError.message }); }, () => {});
     }
-    res.json({ gig: serializeGigForViewer(gig, { canViewPrivateWork, viewerId: currentUserId }) });
+    const shown = serializeGigForViewer(gig, { canViewPrivateWork, viewerId: currentUserId });
+    // Between "done" and "confirmed" both sides read what happens without an answer, and until when.
+    const confirming = require('../services/gigConfirm');
+    if (canViewPrivateWork && confirming.isWaiting(gig)) {
+      const worker = String(gig.accepted_by) === String(currentUserId);
+      const other = worker ? await loadTaskPersonName(gig.user_id, 'The poster', gig.accepted_by) : '';
+      shown.confirm_note = confirming.confirmNote(gig, { worker, other });
+    }
+    res.json({ gig: shown });
   } catch (err) {
     logger.error('Gig fetch error', { error: err.message, gigId: req.params.id });
     res.status(500).json({ error: 'Failed to fetch gig' });
@@ -5981,6 +5991,27 @@ router.post('/:gigId/confirm-completion', verifyToken, async (req, res) => {
     return res.status(err.statusCode || 500).json({ ...(err.code === 'HOLD_ENDED' ? { code: err.code } : {}), error: err.statusCode ? err.message : 'Failed to confirm completion' });
   }
 });
+
+/**
+ * POST /api/gigs/:gigId/problem
+ * The poster (or whoever manages a business's tasks) says that something is wrong with work marked done: from then on
+ * nothing is confirmed or charged by itself, support gets the message with the task in it, and the helper is told.
+ * Body: { message: string }
+ * POST /api/gigs/:gigId/problem/by-support stops the clock without a message, for support.
+ */
+const problemSchema = Joi.object({ message: Joi.string().trim().min(5).max(4000).required() });
+const answerProblem = (bySupport) => async (req, res) => {
+  try {
+    const gig = await require('../services/gigConfirm').reportProblem({ gigId: req.params.gigId, actor: req.user, message: req.body?.message, bySupport });
+    emitGigUpdate(req, gig.id, 'completion-update');
+    return res.json({ gig: savedGigReply(gig, true) });
+  } catch (err) {
+    if (!err.statusCode) logger.error('Reporting a problem failed', { gigId: req.params.gigId, error: err.message });
+    return res.status(err.statusCode || 500).json({ ...(err.code ? { code: err.code } : {}), error: err.statusCode ? err.message : 'This couldn’t be saved. Please try again.' });
+  }
+};
+router.post('/:gigId/problem', verifyToken, supportFeedbackLimiter, validate(problemSchema), answerProblem(false));
+router.post('/:gigId/problem/by-support', verifyToken, requireAdmin, answerProblem(true));
 
 /**
  * POST /api/gigs/:gigId/complete
@@ -8191,7 +8222,7 @@ router.get('/:gigId/payment', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigFetchErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, accepted_by, payment_id, status, scheduled_start, worker_completed_at, owner_confirmed_at')
+      .select('id, user_id, accepted_by, payment_id, status, scheduled_start, worker_completed_at, owner_confirmed_at, confirm_by, completion_problem_at')
       .eq('id', gigId)
       .maybeSingle();
 

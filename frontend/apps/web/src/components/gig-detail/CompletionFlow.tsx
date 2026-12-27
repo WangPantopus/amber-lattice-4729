@@ -11,6 +11,7 @@ import {
   Square,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import AskSupportAboutTask from '@/components/payments/AskSupportAboutTask';
 import * as api from '@pantopus/api';
 import FileUpload, { CompletionProofImage } from '@/components/FileUpload';
 import StripeConnectOnboarding from '@/components/payments/StripeConnectOnboarding';
@@ -35,6 +36,8 @@ interface CompletionGigData {
   completion_checklist?: Array<{ item: string; done: boolean }>;
   worker_completed_at?: string | null;
   owner_confirmed_at?: string | null;
+  confirm_note?: string | null;
+  completion_problem_at?: string | null;
   [key: string]: unknown;
 }
 
@@ -436,7 +439,8 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
       {isOwner && isCompleted && Boolean(gig?.worker_completed_at) && !Boolean(gig?.owner_confirmed_at) && (
         <div className="bg-blue-50 rounded-xl p-6 border border-blue-200">
           <h3 className="text-lg font-semibold text-blue-900 mb-2">Review & Confirm</h3>
-          <p className="text-sm text-blue-800 mb-3">The worker marked this gig completed. Review their work and confirm.</p>
+          <p className="text-sm text-blue-800 mb-3">Your helper marked this done. Look at the work, then confirm it or tell us if something is wrong.</p>
+          {gig?.confirm_note && <p className="text-sm font-medium text-blue-900 mb-3">{gig.confirm_note}</p>}
 
           {completionPhotos.length > 0 && (
             <div className="flex gap-2 mb-3 overflow-x-auto pb-1">
@@ -470,6 +474,9 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
           >
             Review & Confirm
           </button>
+          <div className="mt-3">
+            <AskSupportAboutTask gigId={gigId} problem again={Boolean(gig?.completion_problem_at)} onSent={onStatusChange} />
+          </div>
         </div>
       )}
 
@@ -523,6 +530,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
               </div>
             ) : null}
           </div>
+          {iAmWorkerCompleted && gig?.confirm_note && <p className="mt-3 text-sm text-green-900">{gig.confirm_note}</p>}
           {workerBlockedByPaymentAuth && (
             <p className="mt-3 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2">
               Waiting for requester payment authorization before you can start.
@@ -610,7 +618,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
 
               <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
                 <p className="text-xs text-blue-700">
-                  <strong>Tip:</strong> Adding photos and a note helps the poster confirm faster and can lead to better reviews.
+                  Photos and a note help the poster confirm faster. If they don’t answer or report a problem within three days, your work counts as confirmed.
                 </p>
               </div>
             </div>

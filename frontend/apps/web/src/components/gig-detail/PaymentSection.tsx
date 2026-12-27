@@ -78,7 +78,7 @@ function ScopedPaymentSection({ gigId, isOwner, isWorker, paymentStatusFromGig, 
         <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{gigPayment.hold_note}</p>
       )}
       {actorId && isOwner && gigPayment && toHold && (
-        <AssignedGigAuthorization actorId={actorId} gigId={gigId} payeeId={gigPayment.payee_id} again={gigPayment.hold_again ?? undefined}
+        <AssignedGigAuthorization actorId={actorId} gigId={gigId} payeeId={gigPayment.payee_id} again={gigPayment.hold_again ?? undefined} done={gigStatus === 'completed'}
           onAuthorized={() => { setRefresh((value) => value + 1); onChanged?.(); }} />
       )}
       {actorId && isOwner && gigPayment?.payer_id === actorId && (

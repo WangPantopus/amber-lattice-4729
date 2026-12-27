@@ -69,13 +69,18 @@ const dollars = (cents) => (cents % 100 ? `$${(cents / 100).toFixed(2)}` : `$${c
 
 /**
  * The line under a task's payment, for the poster or the helper; null when there is nothing to say.
- * @param {object} gig      status, accepted_by, scheduled_start, worker_completed_at, owner_confirmed_at
+ * @param {object} gig      status, accepted_by, scheduled_start, worker_completed_at, owner_confirmed_at, confirm_by, completion_problem_at
  * @param {object} payment  payment_status, authorization_expires_at, amount_total
  * @param {object} reader   { worker: is this the helper, other: the other side's name as the reader may read it }
  */
 function holdNote(gig, payment, { worker, other }, now = Date.now()) {
   if (holdGone(gig, payment, now)) {
     const opens = opensAt(gig, now);
+    // Somebody looks at a problem with the work: nobody is asked to pay before that is settled.
+    if (isDone(gig) && gig.completion_problem_at) {
+      return worker ? `The hold on ${other}’s card has ended, and nothing was charged. Support looks at the problem.`
+        : `The hold on your card has ended, and nothing was charged. If the problem is settled and you want to pay, hold ${dollars(payment.amount_total)} again and confirm the work.`;
+    }
     if (worker) {
       return `The money for this task isn’t held at the moment. We’ve asked ${other} to hold it again${opens ? ` from ${dayOf(opens)}` : ''}, and we tell you when it is.${gig.status === 'assigned' ? ' Please don’t start before that.' : ''}`;
     }
@@ -87,6 +92,9 @@ function holdNote(gig, payment, { worker, other }, now = Date.now()) {
   const ends = holdEnds(payment);
   if (!ends) return null;
   const day = lastDay(ends, now);
+  // Work that counts as confirmed before the hold ends has its own line (services/gigConfirm.js).
+  if (isDone(gig) && gig.confirm_by && !gig.completion_problem_at) return null;
+  if (isDone(gig) && gig.completion_problem_at) return `The hold on ${worker ? `${other}’s` : 'your'} card lasts until ${day}.`;
   if (isDone(gig)) {
     return worker ? `Waiting for ${other} to confirm. The hold on their card lasts until ${day}, and we remind them before.`
       : `The hold on your card lasts until ${day}. Confirm by then, so ${other} gets paid.`;
