@@ -212,7 +212,7 @@ describe('POST /:gigId/instant-accept', () => {
     expect(res._json.error).toMatch(/already.*assigned/i);
   });
 
-  test('should reject helper missing payout setup', async () => {
+  test('should let a helper without a payout setup take a paid task', async () => {
     seedOpenInstantGig();
     // No StripeAccount seeded
 
@@ -220,25 +220,8 @@ describe('POST /:gigId/instant-accept', () => {
     const res = mockRes();
     await handler(req, res);
 
-    expect(res._status).toBe(403);
-    expect(res._json.error).toMatch(/payout/i);
-  });
-
-  test('should reject helper with incomplete payout setup', async () => {
-    seedOpenInstantGig();
-    seedTable('StripeAccount', [{
-      id: 'sa-1',
-      user_id: helperId,
-      details_submitted: false,
-      payouts_enabled: false,
-    }]);
-
-    const req = mockReq({ params: { gigId }, user: { id: helperId } });
-    const res = mockRes();
-    await handler(req, res);
-
-    expect(res._status).toBe(403);
-    expect(res._json.error).toMatch(/payout/i);
+    expect(res._status).toBe(200);
+    expect(res._json.gig.status).toBe('assigned');
   });
 
   test('should allow accept for free gig without payout setup', async () => {

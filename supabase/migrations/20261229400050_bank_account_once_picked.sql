@@ -2,6 +2,8 @@
 -- 1. reserve_instant_gig, as in 20261223215000_gig_set_prices: taking a first-come task no longer needs a finished setup.
 -- 2. materialize_paid_gig_acceptance, as there: "You were picked!" says to add a bank account when there is none that can be paid out to, instead of
 --    a second notice of its own.
+-- 3. wallet_income_says_bank_account, a trigger before "$34.00 credited to your wallet" is written (settle_paid_gig_wallet_income and
+--    settle_gig_fee_wallet_income write it, and stay as they are): for somebody without a bank account it says that the money waits there. Only the words.
 -- The money waits in the helper's wallet as before, and taking it out needs the bank account as before.
 -- Backwards compatible: yes. The backend before this one still asks for the setup itself, before it calls the first function, and both keep their form.
 SET LOCAL lock_timeout = '5s';
@@ -145,3 +147,17 @@ BEGIN
  END LOOP;
  RETURN room;
 END $function$;
+
+CREATE FUNCTION public.wallet_income_says_bank_account() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $function$
+BEGIN
+ IF NOT EXISTS(SELECT FROM public."StripeAccount" WHERE user_id = NEW.user_id AND payouts_enabled) THEN
+  NEW.body := 'It waits there for you. Add your bank account to get it.';
+ END IF;
+ RETURN NEW;
+END
+$function$;
+CREATE TRIGGER wallet_income_says_bank_account BEFORE INSERT ON public."Notification" FOR EACH ROW
+ WHEN (NEW.type = 'payout_sent' AND NEW.metadata ? 'wallet_settlement_id') EXECUTE FUNCTION public.wallet_income_says_bank_account();
+
+REVOKE ALL ON FUNCTION public.reserve_instant_gig(uuid,uuid,timestamptz,text,integer), public.materialize_paid_gig_acceptance(uuid), public.wallet_income_says_bank_account() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.reserve_instant_gig(uuid,uuid,timestamptz,text,integer), public.materialize_paid_gig_acceptance(uuid) TO service_role;

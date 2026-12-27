@@ -39,9 +39,10 @@ const from = (query, after) => (after ? query.gt('id', after) : query).order('id
 
 /** What one person reads. `cents` waits in the wallet, or `task` is ahead. */
 function words(state, { cents, task }) {
-  const what = cents > 0 ? `your ${dollars(cents)} can be paid out` : `you can be paid for “${task}”`;
-  if (state === 'more_needed') return { title: 'Stripe has one more question', body: `Answer it, so ${what}.` };
-  return { title: cents > 0 ? `Your ${dollars(cents)} waits in your wallet` : 'Add your bank account', body: `Add your bank account, so ${what}.` };
+  const paid = `you can be paid for “${task}”`;
+  if (state === 'more_needed') return { title: 'Stripe has one more question', body: `Answer it, so ${cents > 0 ? `your ${dollars(cents)} can be paid out` : paid}.` };
+  return cents > 0 ? { title: `Your ${dollars(cents)} waits in your wallet`, body: 'Add your bank account, so it can be paid out.' }
+    : { title: 'Add your bank account', body: `So ${paid}.` };
 }
 
 async function remind(userId, account, tasks, now) {
