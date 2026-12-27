@@ -1065,6 +1065,8 @@ export interface TaskEndingRow {
   done_at: string | null;
   helper_note: string | null;
   problem_at: string | null;
+  /** Nobody has confirmed it, and its hold ends too soon for it to count by itself. */
+  last_day?: boolean;
   suggested_by: 'owner' | 'worker' | null;
   why: 'declined' | 'no_answer' | 'again' | null;
   said: string | null;
