@@ -20,14 +20,15 @@ import app.pantopus.android.data.api.models.gigs.GigChangeOrdersResponse
 import app.pantopus.android.data.api.models.gigs.GigDetailResponse
 import app.pantopus.android.data.api.models.gigs.GigDto
 import app.pantopus.android.data.api.models.gigs.GigMyBidResponse
+import app.pantopus.android.data.api.models.gigs.GigNewTimeDto
 import app.pantopus.android.data.api.models.gigs.GigPaymentDto
 import app.pantopus.android.data.api.models.gigs.GigPaymentResponse
 import app.pantopus.android.data.api.models.gigs.GigQuestionsResponse
 import app.pantopus.android.data.api.models.gigs.GigSaveResponse
+import app.pantopus.android.data.api.models.gigs.GigStepResponse
 import app.pantopus.android.data.api.models.gigs.MarkCompletedResponse
 import app.pantopus.android.data.api.models.gigs.MyGigDto
 import app.pantopus.android.data.api.models.gigs.NoShowCheckResponse
-import app.pantopus.android.data.api.models.gigs.RescheduleGigResponse
 import app.pantopus.android.data.api.models.gigs.StartGigBody
 import app.pantopus.android.data.api.models.gigs.WorkerAckResponse
 import app.pantopus.android.data.api.models.gigs.WorkerCompletionReceipt
@@ -751,29 +752,40 @@ class GigDetailSaveViewModelTest {
             assertTrue(activeNotifier.posted.isEmpty())
         }
 
-    // MARK: - Phase 6b · reschedule
+    // MARK: - Phase 6b · a new time
+
+    private fun bookedWithNewTime(
+        state: String,
+        vararg can: String,
+    ) = assignedGig(acceptedBy = "worker-9", ownerId = "viewer-1")
+        .copy(newTime = GigNewTimeDto(id = "n1", state = state, mine = true, line = "You suggested another day.", can = can.toList()))
 
     @Test
-    fun reschedule_hits_endpoint_and_reports_success() =
+    fun a_new_time_is_suggested_and_answered_where_the_server_offers_it() =
         runTest {
-            val vm = lifecycleVm(assignedGig(acceptedBy = "worker-9", ownerId = "viewer-1"))
-            coEvery { repo.rescheduleGig("g1", "2026-07-01T16:00:00Z", "running behind") } returns
-                NetworkResult.Success(RescheduleGigResponse(message = "Task rescheduled"))
-            var ok = false
-            vm.rescheduleTask("2026-07-01T16:00:00Z", "running behind") { ok = it }
-            assertTrue(ok)
-            coVerify(exactly = 1) { repo.rescheduleGig("g1", "2026-07-01T16:00:00Z", "running behind") }
+            val vm = lifecycleVm(bookedWithNewTime("asked", "suggest", "withdraw"))
+            assertTrue(vm.canSuggestNewTime())
+            coEvery { extrasRepo.suggestNewTime("g1", "2026-07-01T16:00:00Z", "running behind") } returns
+                NetworkResult.Success(GigStepResponse())
+            coEvery { extrasRepo.answerNewTime("g1", "n1", "withdraw") } returns NetworkResult.Success(GigStepResponse())
+            var ok = 0
+            vm.suggestNewTime("2026-07-01T16:00:00Z", "running behind", onFailure = {}) { if (it) ok++ }
+            vm.answerNewTime("n1", "withdraw", onFailure = {}) { if (it) ok++ }
+            assertEquals(2, ok)
         }
 
     @Test
-    fun reschedule_failure_reports_false() =
+    fun a_new_time_that_is_refused_says_why() =
         runTest {
             val vm = lifecycleVm(assignedGig(acceptedBy = "worker-9", ownerId = "viewer-1"))
-            coEvery { repo.rescheduleGig("g1", any(), null) } returns
-                NetworkResult.Failure(NetworkError.Server(400, "Too close to the start time to reschedule"))
+            assertFalse(vm.canSuggestNewTime())
+            coEvery { extrasRepo.suggestNewTime("g1", any(), null) } returns
+                NetworkResult.Failure(NetworkError.Server(400, "Pick a time that is still ahead."))
             var ok = true
-            vm.rescheduleTask("2026-07-01T16:00:00Z", null) { ok = it }
+            var said: String? = null
+            vm.suggestNewTime("2026-07-01T16:00:00Z", null, onFailure = { said = it }) { ok = it }
             assertFalse(ok)
+            assertEquals("Pick a time that is still ahead.", said)
         }
 
     @Test

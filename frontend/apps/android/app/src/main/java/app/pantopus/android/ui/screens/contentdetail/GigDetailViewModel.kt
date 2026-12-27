@@ -1664,7 +1664,8 @@ class GigDetailViewModel
             viewModelScope.launch {
                 when (val result = repo.changeOrders(gigId)) {
                     is NetworkResult.Success -> {
-                        _changeOrders.value = result.data.changeOrders
+                        // A new time has its own card.
+                        _changeOrders.value = result.data.changeOrders.filter { it.type != "new_time" }
                         _newPrice.value = gigNewPrice(gig, result.data.changeOrders, uid)
                         (_state.value as? ContentDetailUiState.Loaded)?.let { loaded ->
                             _state.value = loaded.copy(content = holdStart(loaded.content))
@@ -2512,6 +2513,35 @@ class GigDetailViewModel
             onResult: (Boolean) -> Unit,
         ) = taskStep(onFailure, onResult, { "We have your message and answer by email." }) { extrasRepo.reportProblem(gigId, message) }
 
+        /** The poster of a booked task, until the start; the server says when. */
+        fun canSuggestNewTime(): Boolean = "suggest" in rawGig?.newTime?.can.orEmpty()
+
+        /** Suggests a new time for a booked task. The time they agreed on stands until the helper says yes. */
+        fun suggestNewTime(
+            startIso: String,
+            note: String?,
+            onFailure: (String) -> Unit,
+            onResult: (Boolean) -> Unit,
+        ) = taskStep(onFailure, onResult, { "Your suggestion is out." }) { extrasRepo.suggestNewTime(gigId, startIso, note) }
+
+        /** [answer] to the suggestion [id]: yes, no or withdraw. */
+        fun answerNewTime(
+            id: String,
+            answer: String,
+            onFailure: (String) -> Unit,
+            onResult: (Boolean) -> Unit,
+        ) = taskStep(
+            onFailure,
+            onResult,
+            {
+                when (answer) {
+                    "yes" -> "The new time counts for both of you."
+                    "no" -> "They read that you can’t then."
+                    else -> "Taken back."
+                }
+            },
+        ) { extrasRepo.answerNewTime(gigId, id, answer) }
+
         /** Suggests ending a started task; the other side answers within a day, or support decides. */
         fun suggestEnding(
             reason: String,
@@ -2660,35 +2690,6 @@ class GigDetailViewModel
                     is NetworkResult.Failure -> Unit
                 }
                 _cancelPreviewLoading.value = false
-            }
-        }
-
-        /**
-         * Phase 6b — poster moves an assigned task to a new future start
-         * instead of cancelling (`POST /reschedule`,
-         * `backend/routes/gigs.js:6405`; gated by the preview's
-         * `can_reschedule`). The backend resets the worker's on-my-way
-         * state and notifies them; `gig:rescheduled` refreshes the room.
-         */
-        fun rescheduleTask(
-            scheduledStartIso: String,
-            note: String?,
-            onFailure: (String) -> Unit = {},
-            onResult: (Boolean) -> Unit = {},
-        ) {
-            viewModelScope.launch {
-                when (val result = repo.rescheduleGig(gigId, scheduledStartIso, note)) {
-                    is NetworkResult.Success -> {
-                        _lifecycleEvents.emit(GigLifecycleEvent.Toast("Task rescheduled"))
-                        silentRefetch()
-                        onResult(true)
-                    }
-                    is NetworkResult.Failure -> {
-                        _lifecycleEvents.emit(GigLifecycleEvent.Toast(result.error.message, isError = true))
-                        onFailure(result.error.message)
-                        onResult(false)
-                    }
-                }
             }
         }
 

@@ -56,7 +56,7 @@ public struct GigDetailView: View {
     // Phase 5b — lifecycle completers
     @State private var showRunningLateSheet = false
     @State private var showChangeOrderSheet = false
-    /// Phase 6b — reschedule (cancel sheet's "Reschedule instead" path)
+    /// Phase 6b — a new time for a booked task
     @State private var showRescheduleSheet = false
     /// Non-nil while the "Share to feed" composer is presented.
     @State private var shareToFeedTarget: PulseTaskShare?
@@ -1343,6 +1343,7 @@ private struct GigLifecycleSheets: ViewModifier {
         content
             .sheet(isPresented: $showRescheduleSheet) {
                 GigRescheduleSheet(
+                    hasAgreedTime: viewModel.rawGig?.words?.newTime?.oldStart != nil,
                     onSubmit: { newStart, note in
                         if case let .failed(message) = await viewModel.suggestNewTime(newStart, note: note) { return message }
                         toast = ToastMessage(text: "Your suggestion is out.", kind: .success)

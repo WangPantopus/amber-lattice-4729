@@ -1092,8 +1092,8 @@ struct ReportReasonsSheet: View {
 struct GigCancelSheet: View {
     let preview: GigCancellationPreview?
     /// Phase 6b — non-nil when the viewer is the poster of an `assigned`
-    /// gig; combined with the preview's `can_reschedule` it surfaces the
-    /// "Reschedule instead" path (→ `POST /:gigId/reschedule`).
+    /// gig; combined with the preview's `can_reschedule` it surfaces
+    /// "Suggest a new time instead".
     var onReschedule: (@MainActor () -> Void)?
     let onConfirm: @MainActor (CancelGigReason?) async -> Void
     let onDismiss: @MainActor () -> Void
@@ -1196,12 +1196,12 @@ struct GigCancelSheet: View {
     }
 }
 
-// MARK: - Phase 6b — reschedule sheet
+// MARK: - Phase 6b — a new time
 
-/// Future-only date+time picker + optional note →
-/// `POST /:gigId/reschedule`. Reached from the cancel sheet's
-/// "Reschedule instead" button (poster, assigned gig, zone <= 1).
+/// The poster of a booked task suggests another start; the helper answers.
 struct GigRescheduleSheet: View {
+    /// They agreed on a time, and it stands until the helper says yes.
+    let hasAgreedTime: Bool
     let onSubmit: @MainActor (Date, String?) async -> String?
     let onDismiss: @MainActor () -> Void
 
@@ -1218,7 +1218,9 @@ struct GigRescheduleSheet: View {
                 Text("Suggest a new time")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
-                Text("Your helper says yes or no. The time you agreed on stands until they say yes.")
+                Text(hasAgreedTime
+                    ? "Your helper says yes or no. The time you agreed on stands until they say yes."
+                    : "Your helper says yes or no. It counts once they say yes.")
                     .fixedSize(horizontal: false, vertical: true)
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextSecondary)
