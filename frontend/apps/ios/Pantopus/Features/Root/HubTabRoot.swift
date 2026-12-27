@@ -4541,7 +4541,11 @@ public struct HubTabRoot: View {
                     homeId: homeId,
                     currentUserId: transferUser?.id,
                     currentUserName: transferUser?.displayName ?? MadeUpUsername.chosen(transferUser?.username)
-                )
+                ),
+                onHandedOver: {
+                    pop()
+                    if path.last == .homeOwners(homeId: homeId) { pop() }
+                }
             )
         case let .tasksMap(categoryKey):
             TasksMapView(

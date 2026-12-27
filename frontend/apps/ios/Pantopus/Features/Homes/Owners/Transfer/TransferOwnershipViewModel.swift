@@ -68,6 +68,8 @@ public final class TransferOwnershipViewModel {
     public private(set) var biometricErrorMessage: String?
     public var toast: ToastMessage?
     public private(set) var shouldDismiss = false
+    /// Done, not waiting for another owner: the owners' pages are no longer this person's.
+    public private(set) var handedOver = false
 
     // MARK: - Injected boundary
 
@@ -338,6 +340,7 @@ public final class TransferOwnershipViewModel {
                     as: TransferOwnerResponse.self
                 )
                 successText = response.message
+                handedOver = !response.requiresQuorum
             }
             sheetPhase = .dismissing
             toast = ToastMessage(text: successText, kind: .success)

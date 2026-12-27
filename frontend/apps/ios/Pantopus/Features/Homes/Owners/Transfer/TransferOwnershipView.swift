@@ -22,9 +22,12 @@ public struct TransferOwnershipView: View {
     /// The screen's width, for the confirmation as a card in its middle (`confirmsInCard`).
     @State private var screenWidth: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
+    /// Where to once the home is handed over: past the owners' list, which only owners may open.
+    private let onHandedOver: (@MainActor () -> Void)?
 
-    public init(viewModel: TransferOwnershipViewModel) {
+    public init(viewModel: TransferOwnershipViewModel, onHandedOver: (@MainActor () -> Void)? = nil) {
         _viewModel = State(initialValue: viewModel)
+        self.onHandedOver = onHandedOver
     }
 
     public var body: some View {
@@ -80,7 +83,7 @@ public struct TransferOwnershipView: View {
             viewModel.acknowledgeDismiss()
             Task {
                 try? await Task.sleep(nanoseconds: 800_000_000)
-                dismiss()
+                if viewModel.handedOver, let onHandedOver { onHandedOver() } else { dismiss() }
             }
         }
     }

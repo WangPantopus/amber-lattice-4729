@@ -77,6 +77,8 @@ data class TransferOwnershipUiState(
     val biometricErrorMessage: String? = null,
     val toast: TransferToast? = null,
     val shouldDismiss: Boolean = false,
+    /** Done, not waiting for another owner: the owners' pages are no longer this person's. */
+    val handedOver: Boolean = false,
     val biometryLabel: String = "Fingerprint",
 ) {
     val confirmationPhrase: String get() = TRANSFER_CONFIRMATION_PHRASE
@@ -375,6 +377,7 @@ class TransferOwnershipViewModel
                                 sheetPhase = ConfirmSheetPhase.Dismissing,
                                 toast = TransferToast(text = result.data.message, isError = false),
                                 shouldDismiss = true,
+                                handedOver = !result.data.requiresQuorum,
                             )
                         }
                     }

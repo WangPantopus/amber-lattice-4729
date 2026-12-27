@@ -10247,6 +10247,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 ) {
                     TransferOwnershipScreen(
                         onBack = { navController.popBackStack() },
+                        onHandedOver = {
+                            if (!navController.popBackStack(ChildRoutes.HOME_OWNERS, inclusive = true)) navController.popBackStack()
+                        },
                     )
                 }
                 composable(

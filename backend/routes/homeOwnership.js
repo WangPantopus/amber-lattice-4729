@@ -1138,7 +1138,7 @@ router.post('/:id/owners/transfer', verifyToken, validate(transferOwnerSchema), 
         return data;
       };
       const proposalReply = (proposal) => res.status(200).json({
-        message: 'Transfer requires approval from other owners',
+        message: 'Another owner has to agree first. The home stays as it is until then.',
         quorum_action_id: proposal.id,
         required_approvals: proposal.required_approvals,
       });
@@ -1202,7 +1202,7 @@ router.post('/:id/owners/transfer', verifyToken, validate(transferOwnerSchema), 
       });
 
       return res.status(201).json({
-        message: 'Transfer requires approval from other owners',
+        message: 'Another owner has to agree first. The home stays as it is until then.',
         quorum_action_id: action.id,
         required_approvals: quorum.requiredApprovals,
       });
@@ -1226,7 +1226,7 @@ router.post('/:id/owners/transfer', verifyToken, validate(transferOwnerSchema), 
     });
 
     res.json({
-      message: 'Transfer initiated. The new owner must verify ownership before transfer completes.',
+      message: 'Done. You are a household member now. The new owner has to show that they own the home.',
       transfer_claim_id: transferResult.claimId,
     });
   } catch (err) {

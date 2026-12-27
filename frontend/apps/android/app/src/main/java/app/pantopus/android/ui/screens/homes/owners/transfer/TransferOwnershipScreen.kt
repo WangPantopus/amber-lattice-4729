@@ -70,6 +70,8 @@ const val TRANSFER_OWNERSHIP_FORM_TAG = "transferOwnershipForm"
 @Composable
 fun TransferOwnershipScreen(
     onBack: () -> Unit,
+    /** Where to once the home is handed over: past the owners' list, which only owners may open. */
+    onHandedOver: () -> Unit = onBack,
     viewModel: TransferOwnershipViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -101,7 +103,7 @@ fun TransferOwnershipScreen(
         if (state.shouldDismiss) {
             delay(700)
             viewModel.acknowledgeDismiss()
-            onBack()
+            if (state.handedOver) onHandedOver() else onBack()
         }
     }
 
