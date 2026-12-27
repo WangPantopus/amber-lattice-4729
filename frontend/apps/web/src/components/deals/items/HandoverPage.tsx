@@ -313,6 +313,9 @@ function Nothing({ listingId, offer, seller, said }: { listingId: string; offer:
   );
 }
 
+/** The state, and whether something can still be said to be wrong in it. */
+const asks = (now: dealItems.HandoverNow) => `${now.state}:${now.problem ? 'open' : ''}`;
+
 export default function HandoverPage({ listingId, offerId }: { listingId: string; offerId: string }) {
   const client = useQueryClient();
   const pathname = usePathname();
@@ -327,8 +330,8 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
   /** Why a step didn't happen, in the server's words: in the page's own place, for being second is no failure. */
   const [said, setSaid] = useState<{ what: string; words: string } | null>(null);
   const now = offer?.reservation?.now ?? null;
-  /** What stands: the state, and the one suggestion of another time that waits. */
-  const standing = (one: dealItems.HandoverNow | null | undefined, aboutTime = true) => (one ? `${one.state}:${one.title}:${aboutTime ? one.time?.open?.id ?? '' : ''}` : 'gone');
+  /** What stands: the state, what they can still tell us in it ("We’re looking at it" has the same name before and after), and the one suggestion of another time that waits. */
+  const standing = (one: dealItems.HandoverNow | null | undefined, aboutTime = true) => (one ? `${asks(one)}:${one.handed_over?.done ? 'given' : ''}:${one.title}:${aboutTime ? one.time?.open?.id ?? '' : ''}` : 'gone');
   const held = useHeld(now ? standing(now) : query.data ? 'gone' : undefined);
   /** The same without a time that was suggested: that moves the page, and changes nothing about a question that is open over it. */
   const moved = useHeld(now ? standing(now, false) : query.data ? 'gone' : undefined);
@@ -364,8 +367,8 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
   const drawn = useRef<string | null>(null);
   useEffect(() => {
     if (!now) return;
-    if (drawn.current && drawn.current !== now.state) top.current?.focus({ preventScroll: false });
-    drawn.current = now.state;
+    if (drawn.current && drawn.current !== asks(now)) top.current?.focus({ preventScroll: false });
+    drawn.current = asks(now);
   }, [now]);
 
   const other = (offer as unknown as { buyer?: { displayName?: string } } | null)?.buyer?.displayName?.split(' ')[0] ?? 'the buyer';
