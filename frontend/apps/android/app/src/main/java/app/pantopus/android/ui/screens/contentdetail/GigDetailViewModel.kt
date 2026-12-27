@@ -362,8 +362,8 @@ class GigDetailViewModel
             private const val RELEASE_ASKS = 10
             private const val RELEASE_WAIT_MS = 2_000L
 
-            /** Refusals that send a helper to set up payouts first. */
-            private val PAYOUTS_FIRST = setOf("payout_onboarding_required", "payout_required")
+            /** The refusal that sends a helper to add a bank account first. `payout_required` is another one: Stripe can't pay them out. */
+            private val PAYOUTS_FIRST = setOf("payout_onboarding_required")
 
             /** The helper said they are coming (`worker_ack_status`). */
             private val ON_THE_WAY = listOf("starting_now", "running_late")

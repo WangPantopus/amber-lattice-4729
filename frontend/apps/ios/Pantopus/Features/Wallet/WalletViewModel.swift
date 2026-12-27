@@ -348,35 +348,12 @@ public final class WalletViewModel {
         }
     }
 
-    /// Money waits in the wallet or a paid task is ahead, and there is no bank account yet.
-    var waitsForBankAccount: Bool {
-        switch state {
-        case let .populated(content), let .hold(content): content.payoutSetup != nil
-        case .loading, .error: false
-        }
-    }
-
     /// "Add bank account" / "Re-verify" — ensure a connected account exists, then
     /// open the Stripe-hosted Account Link. On return, re-read status so the
     /// gate flips to Withdraw if payouts are now enabled.
-    ///
-    /// `asksForAll`: Stripe's whole setup, for whoever also sells or sends requests for money. Without it, what somebody earns
-    /// with tasks alone: a phone code and a bank account.
-    public func setupPayouts(asksForAll: Bool = true) async {
+    public func setupPayouts() async {
         guard sampleContent == nil, !seeded else { return }
         action = .connecting
-        guard asksForAll else {
-            do {
-                _ = try await PayoutSetupFlow.run(api: api, presenter: connectPresenter)
-                action = .idle
-                await fetchLive(showLoading: false)
-            } catch {
-                action = .actionFailed(
-                    message: (error as? APIError)?.errorDescription ?? "Stripe can’t be reached right now. Try again in a moment."
-                )
-            }
-            return
-        }
         // Ensure the account exists; a 400 "already exists" is fine — proceed.
         _ = try? await api.request(ConnectEndpoints.createAccount(), as: ConnectCreateAccountResponse.self)
         do {
@@ -539,16 +516,6 @@ public final class WalletViewModel {
     /// account to one boolean.
     public static func payoutAccount(from account: ConnectAccountDTO?) -> WalletPayoutAccount? {
         guard let account else { return nil }
-        if account.payoutsOnly, account.payoutsEnabled {
-            return WalletPayoutAccount(
-                headline: "Your bank account is added",
-                bodyText: "What you earn with tasks is paid out to it. "
-                    + "To sell things or send requests for money, Stripe asks a few more questions.",
-                actionLabel: "Manage",
-                warn: false,
-                moreLabel: "Answer them"
-            )
-        }
         let onboarded = account.chargesEnabled && account.payoutsEnabled
         if onboarded {
             return WalletPayoutAccount(

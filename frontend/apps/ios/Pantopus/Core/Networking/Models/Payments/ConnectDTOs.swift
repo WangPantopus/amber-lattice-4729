@@ -47,8 +47,6 @@ public struct ConnectAccountDTO: Decodable, Sendable, Hashable {
     /// handler returns the whole row (`stripe/stripeService.js:449`), so this
     /// is real data; it dates the "Connected …" row on A14.6 Payments.
     public let createdAt: String?
-    /// Set up on a task or in the wallet: it is paid out to a bank account, and card payments were never asked for.
-    public let payoutsOnly: Bool
 
     private enum CodingKeys: String, CodingKey {
         case stripeAccountId = "stripe_account_id"
@@ -56,7 +54,6 @@ public struct ConnectAccountDTO: Decodable, Sendable, Hashable {
         case payoutsEnabled = "payouts_enabled"
         case detailsSubmitted = "details_submitted"
         case createdAt = "created_at"
-        case payoutsOnly = "payouts_only"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -66,7 +63,6 @@ public struct ConnectAccountDTO: Decodable, Sendable, Hashable {
         payoutsEnabled = (try? container.decodeIfPresent(Bool.self, forKey: .payoutsEnabled)) ?? false
         detailsSubmitted = (try? container.decodeIfPresent(Bool.self, forKey: .detailsSubmitted)) ?? false
         createdAt = try? container.decodeIfPresent(String.self, forKey: .createdAt)
-        payoutsOnly = (try? container.decodeIfPresent(Bool.self, forKey: .payoutsOnly)) ?? false
     }
 
     public init(
@@ -74,20 +70,13 @@ public struct ConnectAccountDTO: Decodable, Sendable, Hashable {
         chargesEnabled: Bool = false,
         payoutsEnabled: Bool = false,
         detailsSubmitted: Bool = false,
-        createdAt: String? = nil,
-        payoutsOnly: Bool = false
+        createdAt: String? = nil
     ) {
         self.stripeAccountId = stripeAccountId
         self.chargesEnabled = chargesEnabled
         self.payoutsEnabled = payoutsEnabled
         self.detailsSubmitted = detailsSubmitted
         self.createdAt = createdAt
-        self.payoutsOnly = payoutsOnly
-    }
-
-    /// What is earned can be paid out, and nothing more is asked for that.
-    public var isReady: Bool {
-        payoutsEnabled && (chargesEnabled || payoutsOnly)
     }
 }
 

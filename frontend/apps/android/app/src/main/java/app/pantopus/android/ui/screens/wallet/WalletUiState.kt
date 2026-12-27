@@ -120,8 +120,6 @@ data class WalletPayoutAccount(
      * Mirrors iOS `WalletPayoutAccount.capabilities`.
      */
     val capabilities: List<WalletPayoutCapability> = emptyList(),
-    /** Set up for tasks alone: the button to Stripe's other questions, for whoever also sells or sends requests for money. */
-    val moreLabel: String? = null,
 )
 
 /**

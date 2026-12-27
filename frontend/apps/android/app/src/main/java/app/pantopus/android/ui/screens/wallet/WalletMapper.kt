@@ -86,7 +86,6 @@ object WalletMapper {
      */
     fun payoutAccount(account: ConnectAccountDto?): WalletPayoutAccount? {
         if (account == null) return null
-        if (account.payoutsOnly && account.payoutsEnabled) return forTasksAlone
         if (account.chargesEnabled && account.payoutsEnabled) {
             return WalletPayoutAccount(
                 headline = "Stripe account connected",
@@ -115,17 +114,6 @@ object WalletMapper {
             warn = true,
         ).takeUnless { account.stripeAccountId.isNullOrEmpty() }
     }
-
-    private val forTasksAlone =
-        WalletPayoutAccount(
-            headline = "Your bank account is added",
-            bodyText =
-                "What you earn with tasks is paid out to it. " +
-                    "To sell things or send requests for money, Stripe asks a few more questions.",
-            actionLabel = "Manage",
-            warn = false,
-            moreLabel = "Answer them",
-        )
 
     fun activityItem(
         tx: WalletTransactionDto,

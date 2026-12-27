@@ -37,12 +37,7 @@ data class ConnectAccountDto(
      * data; it dates the "Connected …" row on A14.6 Payments.
      */
     @Json(name = "created_at") val createdAt: String? = null,
-    /** Set up on a task or in the wallet: it is paid out to a bank account, and card payments were never asked for. */
-    @Json(name = "payouts_only") val payoutsOnly: Boolean = false,
-) {
-    /** What is earned can be paid out, and nothing more is asked for that. */
-    val isReady: Boolean get() = payoutsEnabled && (chargesEnabled || payoutsOnly)
-}
+)
 
 /**
  * Where somebody's bank account stands, in the server's words (`backend/services/payoutSetup.js`): on the task they were picked
@@ -59,7 +54,7 @@ data class PayoutSetupDto(
     val action: String? = null,
 )
 
-// POST /api/payments/payout-setup: Stripe's page, for a phone code and a bank account.
+// POST /api/payments/payout-setup: Stripe's page for the bank account.
 @JsonClass(generateAdapter = true)
 data class PayoutSetupRequest(
     @Json(name = "gig_id") val gigId: String? = null,

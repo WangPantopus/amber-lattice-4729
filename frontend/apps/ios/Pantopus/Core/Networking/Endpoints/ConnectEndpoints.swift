@@ -35,7 +35,7 @@ public enum ConnectEndpoints {
         Endpoint(method: .get, path: "/api/payments/connect/account")
     }
 
-    /// Stripe's page for the bank account of whoever is paid for tasks: a phone code and the account, and nothing about a business.
+    /// Stripe's page for the bank account of whoever is paid for tasks; `gigId` is the task it was opened on.
     static func openPayoutSetup(gigId: String?) -> Endpoint {
         Endpoint(method: .post, path: "/api/payments/payout-setup", body: PayoutSetupBody(gigId: gigId))
     }

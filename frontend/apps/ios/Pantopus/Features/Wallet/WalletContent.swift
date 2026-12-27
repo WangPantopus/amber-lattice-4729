@@ -155,23 +155,19 @@ public struct WalletPayoutAccount: Equatable, Sendable {
     /// still verifying (Stripe has not reported capabilities yet), which keeps
     /// the verifying frame identical to RN's.
     public let capabilities: [WalletPayoutCapability]
-    /// Set up for tasks alone: the button to Stripe's other questions, for whoever also sells or sends requests for money.
-    public let moreLabel: String?
 
     public init(
         headline: String,
         bodyText: String,
         actionLabel: String,
         warn: Bool,
-        capabilities: [WalletPayoutCapability] = [],
-        moreLabel: String? = nil
+        capabilities: [WalletPayoutCapability] = []
     ) {
         self.headline = headline
         self.bodyText = bodyText
         self.actionLabel = actionLabel
         self.warn = warn
         self.capabilities = capabilities
-        self.moreLabel = moreLabel
     }
 }
 

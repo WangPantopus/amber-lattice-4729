@@ -785,7 +785,6 @@ private fun WalletBody(
             PayoutAccountCard(
                 account = account,
                 onAction = { if (account.warn) onReverifyPayout() else onManagePayout() },
-                onMore = onReverifyPayout,
             )
         }
         content.taxDocs?.let { docs ->

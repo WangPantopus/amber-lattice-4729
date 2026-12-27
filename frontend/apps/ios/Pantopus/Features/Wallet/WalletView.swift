@@ -180,7 +180,7 @@ public struct WalletView: View {
 
     /// What the summary's buttons do here: this screen has its own way to get paid, and to the shops.
     private var moneyDoers: InsightDoers {
-        var doers: InsightDoers = ["payouts": { _ in Task { await viewModel.setupPayouts(asksForAll: !viewModel.waitsForBankAccount) } }]
+        var doers: InsightDoers = ["payouts": { _ in Task { await viewModel.setupPayouts() } }]
         if let onOpenOrderBookShop { doers["find_order"] = { _ in onOpenOrderBookShop() } }
         return doers
     }
@@ -494,19 +494,15 @@ public struct WalletView: View {
             // account, so the connected *account* is what we render —
             // and it carries the only reachable "Open Stripe Dashboard".
             section(overline: "Payout account") {
-                PayoutAccountCard(
-                    account: payoutAccount,
-                    onMore: { Task { await viewModel.setupPayouts() } },
-                    onAction: {
-                        Task {
-                            if payoutAccount.warn {
-                                await viewModel.setupPayouts()
-                            } else {
-                                await viewModel.openDashboard()
-                            }
+                PayoutAccountCard(account: payoutAccount) {
+                    Task {
+                        if payoutAccount.warn {
+                            await viewModel.setupPayouts()
+                        } else {
+                            await viewModel.openDashboard()
                         }
                     }
-                )
+                }
             }
         }
     }

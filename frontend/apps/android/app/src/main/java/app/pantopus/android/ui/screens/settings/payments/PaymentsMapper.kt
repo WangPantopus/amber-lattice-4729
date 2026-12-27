@@ -84,7 +84,7 @@ object PaymentsMapper {
      */
     fun payouts(account: ConnectAccountDto?): PaymentsPayouts {
         if (account == null || account.stripeAccountId.isNullOrEmpty()) return notConnectedPayouts
-        if (!account.isReady) return verifyingPayouts
+        if (!account.chargesEnabled || !account.payoutsEnabled) return verifyingPayouts
         val connectedOn = connectedDate(account.createdAt)?.let { "Connected $it" }
         return PaymentsPayouts(
             stripe =

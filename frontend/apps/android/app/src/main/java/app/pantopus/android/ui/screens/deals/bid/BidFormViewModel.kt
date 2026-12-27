@@ -434,6 +434,6 @@ class BidFormViewModel
             private const val CONFLICT = 409
             private const val MOST_WORDS = 1000
             private const val A_CENT = 0.005
-            private val PAYOUTS_FIRST = setOf("payout_onboarding_required", "payout_required")
+            private val PAYOUTS_FIRST = setOf("payout_onboarding_required")
         }
     }

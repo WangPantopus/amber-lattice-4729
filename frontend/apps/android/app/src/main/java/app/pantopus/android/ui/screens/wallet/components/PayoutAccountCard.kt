@@ -51,8 +51,6 @@ fun PayoutAccountCard(
     account: WalletPayoutAccount,
     modifier: Modifier = Modifier,
     onAction: () -> Unit = {},
-    /** [WalletPayoutAccount.moreLabel]: what Stripe asks of whoever also sells or sends requests for money. */
-    onMore: () -> Unit = {},
 ) {
     val borderColor = if (account.warn) PantopusColors.warningLight else PantopusColors.appBorder
     val shape = RoundedCornerShape(14.dp)
@@ -102,20 +100,6 @@ fun PayoutAccountCard(
         }
         if (account.capabilities.isNotEmpty()) {
             CapabilityGrid(capabilities = account.capabilities)
-        }
-        account.moreLabel?.let { more ->
-            Text(
-                text = more,
-                color = PantopusColors.primary600,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Bold,
-                modifier =
-                    Modifier
-                        .clip(RoundedCornerShape(Radii.md))
-                        .clickable(onClick = onMore)
-                        .padding(vertical = 14.dp, horizontal = Spacing.s1)
-                        .testTag("walletPayoutMore"),
-            )
         }
     }
 }
