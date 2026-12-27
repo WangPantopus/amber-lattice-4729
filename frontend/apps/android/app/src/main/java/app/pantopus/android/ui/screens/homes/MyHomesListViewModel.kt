@@ -502,7 +502,7 @@ class MyHomesListViewModel
                 RowSection(
                     id = "residency-history",
                     header = "Homes you asked to join",
-                    footer = "You see a home once the people there let you in.",
+                    footer = "You see a home once somebody there lets you in, or you have shown that you live there.",
                     rows = history,
                 )
             }

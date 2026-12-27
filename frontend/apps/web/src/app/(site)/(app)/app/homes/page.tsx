@@ -579,7 +579,7 @@ export default function HomesPage() {
             ) : null}
             {(visibleRequests.length > 0 || residencyCursor) && <section aria-labelledby="residency-requests-heading">
               <h2 id="residency-requests-heading" className="text-xs font-bold uppercase tracking-wide text-app-text-secondary mb-3">Homes you asked to join</h2>
-              <p className="mb-4 text-sm text-app-text-secondary">You see a home once the people there let you in.</p>
+              <p className="mb-4 text-sm text-app-text-secondary">You see a home once somebody there lets you in, or you have shown that you live there.</p>
               <div className="space-y-4">
                 {visibleRequests.map(request => (
                   <div key={request.id} className="rounded-xl border border-app-border bg-app-surface p-5">
