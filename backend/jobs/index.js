@@ -135,6 +135,7 @@ const autoRemindWorker = require('./autoRemindWorker');
 const remindToConfirm = require('./remindToConfirm');
 const remindAboutHolds = require('./remindAboutHolds');
 const confirmByTime = require('./confirmByTime');
+const settleHoldRenewals = require('./settleHoldRenewals');
 // Payment bid expiry
 const expirePendingPaymentBids = require('./expirePendingPaymentBids');
 const lapseGigOffers = require('./lapseGigOffers');
@@ -995,6 +996,12 @@ function startJobs(options = {}) {
   scheduleCron('25 9,14 * * *', wrapJob('remindAboutHolds', () => remindAboutHolds()), {
     scheduled: true,
     timezone: 'America/Los_Angeles',
+  });
+
+  // ─── Settle hold renewals ───
+  // Every 15 minutes. A renewed hold took over and the old one is still to be let go, or a renewal wasn't finished.
+  scheduleCron('4,19,34,49 * * * *', wrapJob('settleHoldRenewals', () => settleHoldRenewals()), {
+    scheduled: true,
   });
 
   // ─── Support Train Reminders ───
