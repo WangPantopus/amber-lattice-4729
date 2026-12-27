@@ -388,11 +388,13 @@ extension ListingDetailViewModel {
         let isRead = await refresh()
         isPuttingBack = false
         rebuild()
-        if let refused, refused.isPlainNo { return ToastMessage(text: refused.errorDescription ?? "", kind: .error) }
-        // The answer got lost on the way: the page says whether it went through.
+        // An answer that got lost, or the no to the second of two taps: the page says whether it went through.
         let isBack = refused == nil || isRead && rawListing?.status == "active"
         if isBack { return ToastMessage(text: "It\u{2019}s back on sale.", kind: .success) }
-        if isRead { return isOffSale ? ToastMessage(text: "It isn\u{2019}t back on sale yet. Try again.", kind: .error) : nil }
+        // Sold meanwhile, for one: the page shows it.
+        if isRead, !isOffSale { return nil }
+        if let refused, refused.isPlainNo { return ToastMessage(text: refused.errorDescription ?? "", kind: .error) }
+        if isRead { return ToastMessage(text: "It isn\u{2019}t back on sale yet. Try again.", kind: .error) }
         let unsure = "We couldn\u{2019}t confirm that it\u{2019}s back on sale. Check your connection and try again."
         return ToastMessage(text: unsure, kind: .error)
     }

@@ -3,9 +3,9 @@
 //  Pantopus
 //
 //  T6.3f / P14 — the seller's index of every marketplace listing they
-//  posted. Backed by `GET /api/listings/me`. Three tabs (Active · Sold
-//  · Drafts) filter the same payload client-side so tab counts stay
-//  honest without a per-tab refetch.
+//  posted. Backed by `GET /api/listings/me`. Four tabs (Active · Sold
+//  · Archived · Drafts) filter the same payload client-side so tab counts
+//  stay honest without a per-tab refetch.
 //
 //  Row shape:
 //    leading  → 64pt thumbnail (mediaUrls[0] → URL fallback to gradient icon)
@@ -26,12 +26,14 @@ import SwiftUI
 public enum MyListingsTab: String, Hashable, CaseIterable, Sendable {
     case active
     case sold
+    case archived
     case drafts
 
     var label: String {
         switch self {
         case .active: "Active"
         case .sold: "Sold"
+        case .archived: "Archived"
         case .drafts: "Drafts"
         }
     }
@@ -43,6 +45,7 @@ public enum MyListingsTab: String, Hashable, CaseIterable, Sendable {
         switch self {
         case .active: ["active", "pending_pickup"]
         case .sold: ["sold"]
+        case .archived: ["archived"]
         case .drafts: ["draft"]
         }
     }
@@ -113,7 +116,8 @@ final class MyListingsViewModel: ListOfRowsDataSource {
     }
 
     func load() async {
-        if case .loaded = state { return }
+        // Back from a listing, it may stand under another tab now: the rows stay while they are read again.
+        if counts != nil { return await fetch(quietly: true) }
         state = .loading
         await fetch()
     }
@@ -124,7 +128,8 @@ final class MyListingsViewModel: ListOfRowsDataSource {
 
     func loadMoreIfNeeded() async {} // single page covers typical seller inventories.
 
-    private func fetch() async {
+    /// `quietly`: what is there stays when it can't be read.
+    private func fetch(quietly: Bool = false) async {
         do {
             let response: MyListingsResponse = try await api.request(
                 ListingsEndpoints.myListings(limit: 100)
@@ -133,6 +138,7 @@ final class MyListingsViewModel: ListOfRowsDataSource {
             recomputeCounts()
             rebuildState()
         } catch {
+            guard !quietly else { return }
             counts = nil
             state = .error(message: (error as? APIError)?.errorDescription ?? "Something went wrong.")
         }
@@ -177,6 +183,14 @@ final class MyListingsViewModel: ListOfRowsDataSource {
                 icon: .checkCircle,
                 headline: "Nothing sold yet",
                 subcopy: "Items move here automatically once you mark them sold.",
+                ctaTitle: nil,
+                onCTA: nil
+            )
+        case .archived:
+            ListOfRowsState.EmptyContent(
+                icon: .archive,
+                headline: "Nothing here",
+                subcopy: "Listings you take down, and ones whose time ran out, wait here.",
                 ctaTitle: nil,
                 onCTA: nil
             )
