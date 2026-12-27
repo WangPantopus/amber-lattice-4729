@@ -159,7 +159,7 @@ function OneProblem({ problem, onChanged, onStale }: { problem: Problem; onChang
         {problem.agreed_text ? <div><dt className="inline text-app-text-secondary">Agreed: </dt><dd className="inline">{problem.agreed_text}, by the clock there</dd></div> : null}
         {problem.hold_ends_at ? <div><dt className="inline text-app-text-secondary">The bank ends the hold: </dt><dd className="inline">{when(problem.hold_ends_at)}</dd></div> : null}
       </dl>
-      {problem.state === 'ended' ? <p className="mt-2 text-sm text-app-text" data-testid="admin-handover-ended">Nothing is held any more. {names.seller} says that {names.buyer} has it, so they have neither the item nor the money. The buyer can’t be charged for this sale now. Whether Pantopus pays the seller is decided for each one by itself, not here.</p> : null}
+      {problem.state === 'ended' ? <p className="mt-2 text-sm text-app-text" data-testid="admin-handover-ended">Nothing is held any more. {names.seller} says that {names.buyer} has it: then the seller has neither the item nor the money. The buyer can’t be charged for this sale now. Whether Pantopus pays the seller is decided for each one by itself, not here.</p> : null}
       <p className="mt-2 break-all text-xs text-app-text-secondary">Offer {problem.offer_id}{problem.payment_id ? ` · Payment ${problem.payment_id}` : ''}</p>
       {problem.log.length > 0 && <ul className="mt-3 space-y-1 border-t border-app-border-subtle pt-3 text-sm text-app-text" data-testid="admin-handover-log">{problem.log.map((step) => <li key={`${step.at}${step.did}`} className="break-words">{step.text}{step.note ? `: ${step.note}` : ''} <span className="text-app-text-secondary">{step.by}, {when(step.at)}</span></li>)}</ul>}
       {open ? (
