@@ -86,6 +86,8 @@ export interface Gig {
   /** Between "done" and "confirmed": what happens without an answer, and until when, in the reader's own words. */
   confirm_note?: string | null;
   completion_problem_at?: string | null;
+  /** The reader blocked the other side of this task: their way out of it. */
+  blocked?: { step: 'call_off' | 'leave' | 'end' | 'open'; label: string; line: string } | null;
   scheduled_start?: string | null;
 
   // Assignment coordination

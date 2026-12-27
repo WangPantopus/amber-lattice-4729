@@ -169,9 +169,15 @@ BEGIN
   EXCEPTION WHEN SQLSTATE 'PT403' THEN IF SQLERRM <> 'DIRECT_MESSAGE_BLOCKED' THEN RAISE; END IF;
   END;
 
-  -- Scope is not widened: the same blocked pair still sends in a gig room.
-  INSERT INTO public."ChatMessage"(room_id,user_id,message)
-   VALUES ('dbb00000-0000-4000-8000-000000000013','dbb00000-0000-4000-8000-000000000001','gig stays ungated');
+  -- A task's chat is gated too (the founder, December 27, 2026); what the server itself says there still arrives.
+  BEGIN
+    INSERT INTO public."ChatMessage"(room_id,user_id,message)
+     VALUES ('dbb00000-0000-4000-8000-000000000013','dbb00000-0000-4000-8000-000000000001','blocked in a task chat');
+    RAISE EXCEPTION 'Blocked pair sent in a task chat';
+  EXCEPTION WHEN SQLSTATE 'PT403' THEN IF SQLERRM <> 'DIRECT_MESSAGE_BLOCKED' THEN RAISE; END IF;
+  END;
+  INSERT INTO public."ChatMessage"(room_id,user_id,message,type)
+   VALUES ('dbb00000-0000-4000-8000-000000000013','dbb00000-0000-4000-8000-000000000001','a step of the task','system');
 
   -- Business identity sending with the human actor recorded: the gate must
   -- decide on the human, not on the displayed sender.

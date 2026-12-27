@@ -41,6 +41,8 @@ interface CompletionGigData {
   completion_problem_at?: string | null;
   /** Ending it by agreement, once work has started. */
   ending?: api.gigs.GigEnding | null;
+  /** The reader blocked the other side: their way out of the task. */
+  blocked?: { step: 'call_off' | 'leave' | 'end' | 'open'; label: string; line: string } | null;
   [key: string]: unknown;
 }
 
@@ -401,6 +403,16 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
 
   return (
     <>
+      {gig?.blocked && (
+        <section aria-label="You blocked the other side" className="rounded-xl border border-amber-200 bg-amber-50 p-5 space-y-3">
+          <p className="text-sm text-amber-900">{gig.blocked.line}</p>
+          {gig.blocked.step !== 'open' && (
+            <button type="button" className="rounded-lg bg-amber-700 px-3 py-2 text-sm font-medium text-white hover:bg-amber-800"
+              onClick={() => (gig.blocked?.step === 'leave' ? setStopAction('worker_release') : openCancelModal())}>{gig.blocked.label}</button>
+          )}
+        </section>
+      )}
+
       {/* Owner panel */}
       {isOwner && (
         <div className="bg-blue-50 rounded-xl p-6 border border-blue-200">
