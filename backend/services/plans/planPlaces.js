@@ -40,9 +40,10 @@
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const parsePostGISPoint = require('../../utils/parsePostGISPoint');
 const { namesAgree } = require('../../utils/businessTieRule');
+const { INTENT_TO_TYPE } = require('../../utils/businessConstants');
 const { groupOf } = require('../businessCatalog/groups');
+const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../businessAddressService');
 const { encodeGeohash, decodeGeohashBbox } = require('../../utils/geohash');
 const { timezoneFromCoordinates } = require('../../utils/timezone');
 const { typedWords, holdsWord } = require('../../utils/typedWords');
@@ -84,6 +85,8 @@ const MAX_RESULTS = 40;
 // A business on Pantopus this close to a place of the same name is that place.
 const SAME_PLACE_METERS = 150;
 const MAX_ON_PANTOPUS = 10;
+// Nowhere to meet, as for asking a café for a table (services/tables): somebody's home, a business that travels, a mailbox.
+const NOT_VISITED = new Set([INTENT_TO_TYPE.HOME_BASED_PRIVATE, INTENT_TO_TYPE.SERVICE_AREA_ONLY, INTENT_TO_TYPE.MAILING_ONLY]);
 const MAX_FACTS = 2;
 const ATTRIBUTION = '© OpenStreetMap contributors';
 const USER_AGENT = 'Pantopus/1.0 (Nearby Plans place picker)';
@@ -564,8 +567,8 @@ function fitOrder(kind, sport) {
 
 /**
  * The businesses on Pantopus near the point whose name holds every word the host typed, as places of the list: where a
- * plan meets at one, its host can ask it for a table. Only a published business, and only where people walk in (never a
- * location that may be someone's home); one that the list has already stays as it is there. Never throws.
+ * plan meets at one, its host can ask it for a table. Only a published business, with the address its own page shows; one
+ * that the list has already stays as it is there. Never throws.
  */
 async function onPantopus(origin, words, listed) {
   if (!words.length) return [];
@@ -578,11 +581,18 @@ async function onPantopus(origin, words, listed) {
     if (error) throw error;
     const named = new Map((data || []).filter((row) => row.name && words.every((word) => holdsWord([row.name], word)))
       .slice(0, MAX_ON_PANTOPUS).map((row) => [String(row.business_user_id), row]));
-    const locations = await require('./planBusiness').meetingLocations([...named.keys()]);
+    if (!named.size) return [];
+    const { data: rows, error: rowsError } = await supabaseAdmin.from('BusinessLocation')
+      .select(`business_user_id, ${PUBLIC_LOCATION_COLUMNS}`).in('business_user_id', [...named.keys()]).eq('is_active', true).limit(100);
+    if (rowsError) throw rowsError;
+    const locations = (rows || []).filter((row) => !NOT_VISITED.has(row.location_type))
+      .map((row) => ({ ...toPublicBusinessLocation(row), business_user_id: row.business_user_id }))
+      .filter((location) => location.address && location.location);
     return locations.map((location) => {
       const business = named.get(String(location.business_user_id));
-      const point = parsePostGISPoint(location.location);
-      const category = { coffee: 'cafe', food_drink: 'restaurant' }[groupOf(business.categories || [])] || null;
+      const point = location.location;
+      const groups = (business.categories || []).map((one) => groupOf([one]));
+      const category = groups.includes('coffee') ? 'cafe' : groups.includes('food_drink') ? 'restaurant' : null;
       return {
         place_id: `loc:${location.id}`,
         name: business.name,
