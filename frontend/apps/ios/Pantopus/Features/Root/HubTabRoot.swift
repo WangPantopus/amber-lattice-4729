@@ -4368,6 +4368,7 @@ public struct HubTabRoot: View {
                     asBusinessUserId: dest.asBusinessUserId
                 ),
                 mode: dest.kind,
+                roomPersonUserId: dest.personUserId,
                 onOpenProfile: { userId in
                     Task { @MainActor in push(.publicProfile(userId: userId)) }
                 },

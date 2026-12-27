@@ -1852,7 +1852,8 @@ public final class GigDetailViewModel {
                 initials: Self.initialsFromName(name),
                 identityKind: nil,
                 verified: asBusinessUserId == nil && !viewerIsOwner && gig.creator?.resolvedVerified == true,
-                asBusinessUserId: asBusinessUserId
+                asBusinessUserId: asBusinessUserId,
+                personUserId: asBusinessUserId == nil ? (viewerIsOwner ? gig.acceptedBy : gig.userId) : nil
             )
         } catch {
             // A blocked person, or no connection: the button says why nothing opens.
