@@ -7281,6 +7281,27 @@ router.delete('/:gigId/questions/:questionId', verifyToken, async (req, res) => 
 // ================================
 
 // The report command must enforce the same waiting rules as its read-only preview.
+// When the two agreed that work starts: the task's own time, the end of its window, or the time in the offer that was
+// picked. Without one nobody is late: a report ends the task, without a fee and without a mark against anybody (the
+// founder, December 27, 2026).
+async function agreedStartOf(gig) {
+  const own = gig.scheduled_start || gig.time_window_end || gig.time_window_start;
+  if (own || !gig.accepted_by) return own || null;
+  const { data: bid, error } = await supabaseAdmin.from('GigBid').select('starts_at')
+    .eq('gig_id', gig.id).eq('user_id', gig.accepted_by).in('status', ['accepted', 'assigned']).not('starts_at', 'is', null).limit(1).maybeSingle();
+  if (error) throw new Error(`The agreed time could not be read: ${error.message}`);
+  return bid?.starts_at || null;
+}
+/** What a report does, for the window before it, in the reader's own words. */
+function noShowConsequences(gig, { isPoster, agreed }) {
+  const cents = Math.round((parseFloat(gig.price) || 0) * 100);
+  const held = Boolean(gig.payment_id) && cents > 0;
+  const over = `The task is called off${held ? `, and the hold on ${isPoster ? 'your' : 'their'} card is released` : ''}.`;
+  if (!agreed) return [over, 'No time was agreed, so nobody pays a fee and it counts against nobody.'];
+  const fee = Math.round(cents * 0.25);
+  if (isPoster || !held || fee < 50) return [over, 'It counts as a no-show: their reliability score goes down.'];
+  return [`The task is called off. A no-show fee of $${(fee / 100).toFixed(2)} is charged from the hold on their card, and the rest is released.`, 'It counts as a no-show: their reliability score goes down.'];
+}
 function noShowEligibility(gig, userId, now = Date.now()) {
   const isPoster = String(gig.user_id) === String(userId);
   const isWorker = gig.accepted_by && String(gig.accepted_by) === String(userId);
@@ -7333,7 +7354,7 @@ function noShowEligibility(gig, userId, now = Date.now()) {
       reason:
         now > canReportAfter
           ? 'Worker has not started after expected time'
-          : 'You can report a no-show 30 minutes after the agreed start time.',
+          : gig.scheduled_start ? 'You can report a no-show 30 minutes after the agreed start time.' : 'You can report this 2½ hours after you picked them.',
     };
   }
 
@@ -7434,7 +7455,8 @@ router.post('/:gigId/report-no-show', verifyToken, async (req, res) => {
         .json({ error: `This task is ${state}, so it can't be reported as a no-show.` });
     }
 
-    const eligibility = resumingPosterNoShow ? { can_report: true } : noShowEligibility(gig, userId);
+    const agreedStart = await agreedStartOf(gig);
+    const eligibility = resumingPosterNoShow ? { can_report: true } : noShowEligibility({ ...gig, scheduled_start: agreedStart }, userId);
     if (!eligibility.can_report) {
       return res.status(409).json({ code: 'NO_SHOW_NOT_ELIGIBLE', error: eligibility.reason });
     }
@@ -7448,7 +7470,9 @@ router.post('/:gigId/report-no-show', verifyToken, async (req, res) => {
     // A worker no-show costs the worker reliability only, and the poster's
     // hold is released in full below. A poster no-show charges the 25% fee
     // from the poster's existing hold; the rest of the hold is released.
-    const noShowFee = isPoster ? 0 : Math.round(gigPrice * 0.25 * 100) / 100;
+    // Without an agreed time there is no fee and no mark, for either side.
+    const agreed = Boolean(agreedStart);
+    const noShowFee = isPoster || !agreed ? 0 : Math.round(gigPrice * 0.25 * 100) / 100;
     const noShowFeeCents = Math.round(noShowFee * 100);
     const reportActive = () => res.status(409).json(NO_SHOW_REFUSALS.feeReserved);
 
@@ -7588,7 +7612,7 @@ router.post('/:gigId/report-no-show', verifyToken, async (req, res) => {
     // Worker no-show, or a poster no-show whose fee is below the provider's
     // 50-cent minimum: release the poster's authorization hold in full.
     let holdRelease = 'none';
-    const releaseHold = isPoster || (feeCharge?.status === 'not_charged' && feeCharge.reason === 'FEE_BELOW_MINIMUM');
+    const releaseHold = isPoster || !agreed || (feeCharge?.status === 'not_charged' && feeCharge.reason === 'FEE_BELOW_MINIMUM');
     if (releaseHold && gig.payment_id) {
       try {
         await stripeService.cancelAuthorization(gig.payment_id);
@@ -7604,7 +7628,7 @@ router.post('/:gigId/report-no-show', verifyToken, async (req, res) => {
     // that cancelled the task applies it. A fee charged or recorded from the hold
     // applies the same rule inside its recording transaction.
     // Increment no_show_count and recalculate reliability_score
-    const { data: currentUser } = cancelledHere ? await supabaseAdmin
+    const { data: currentUser } = cancelledHere && agreed ? await supabaseAdmin
       .from('User')
       .select('no_show_count, late_cancel_count, gigs_completed, reliability_score')
       .eq('id', reportedAgainst)
@@ -7631,7 +7655,14 @@ router.post('/:gigId/report-no-show', verifyToken, async (req, res) => {
 
     // 4) Notify the no-show party. The worker's report shares one notice per
     // task with its recovery paths, so a retry or a recorded webhook never repeats it.
-    if (isPoster) {
+    if (!agreed) {
+      const reporterName = await loadTaskPersonName(userId, 'The other party', reportedAgainst);
+      createNotification({
+        userId: reportedAgainst, type: 'gig_cancelled', icon: 'ℹ️', link: `/gigs/${gigId}`, title: `“${gig.title || 'Your task'}” was called off`,
+        body: `${reporterName} says that ${isPoster ? 'nobody came' : 'they couldn’t reach you'}. No time was agreed, so nobody pays a fee and it doesn’t count against you.${!isPoster && gig.payment_id ? ' The hold on your card is released.' : ''}`,
+        metadata: { gig_id: gigId, incident_id: incident?.id, fee: 0 }, idempotencyKey: `gig-no-show:${gigId}:${reportedAgainst}`,
+      });
+    } else if (isPoster) {
       const reporterName = await loadTaskPersonName(userId, 'The other party', reportedAgainst);
       createNotification({
         userId: reportedAgainst,
@@ -7683,14 +7714,18 @@ router.get('/:gigId/no-show-check', verifyToken, async (req, res) => {
     const { data: gig, error } = await supabaseAdmin
       .from('Gig')
       .select(
-        'id, status, accepted_by, user_id, accepted_at, started_at, scheduled_start, deadline'
+        'id, status, accepted_by, user_id, accepted_at, started_at, scheduled_start, time_window_start, time_window_end, deadline, price, payment_id'
       )
       .eq('id', gigId)
       .single();
 
     if (error || !gig) return res.status(404).json({ error: 'Gig not found' });
 
-    return res.json(noShowEligibility(gig, userId));
+    const agreedStart = await agreedStartOf(gig);
+    const check = noShowEligibility({ ...gig, scheduled_start: agreedStart }, userId);
+    // What it leads to, before anybody presses it.
+    return res.json({ ...check, agreed_time: Boolean(agreedStart),
+      ...(check.can_report ? { consequences: noShowConsequences(gig, { isPoster: String(gig.user_id) === String(userId), agreed: Boolean(agreedStart) }) } : {}) });
   } catch (err) {
     logger.error('No-show check error', { error: err.message });
     res.status(500).json({ error: 'Failed to check no-show status' });
