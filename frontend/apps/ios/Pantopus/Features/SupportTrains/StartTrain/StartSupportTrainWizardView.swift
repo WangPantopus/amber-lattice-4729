@@ -145,19 +145,16 @@ private struct StartSupportTrainWhoAndWhyStep: View {
             )
             beneficiarySection
             // The occasion picker is gone: nothing sent it (C3).
-            if viewModel.isInviteRecipientBranch {
-                invitePrivacyHint
-            } else {
-                contextNoteSection
-                privacySection
-                if !viewModel.inviteOnly, !viewModel.blockVisible {
-                    // The default (A2): who can open a train with both switches off.
-                    Text("Both off: anyone with the link. It isn't listed anywhere; share the link with the people you choose.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("startSupportTrainLinkAudienceNote")
-                }
+            // Also for a name that isn't on Pantopus: that person needs the note most (as on Android and the website).
+            contextNoteSection
+            privacySection
+            if !viewModel.inviteOnly, !viewModel.blockVisible {
+                // The default (A2): who can open a train with both switches off.
+                Text("Both off: anyone with the link. It isn't listed anywhere; share the link with the people you choose.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("startSupportTrainLinkAudienceNote")
             }
             StepRail(current: 1)
         }
@@ -405,22 +402,6 @@ private struct StartSupportTrainWhoAndWhyStep: View {
         }
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, 10)
-    }
-
-    private var invitePrivacyHint: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Icon(.shield, size: 14, color: Theme.Color.appTextSecondary)
-                .padding(.top, 1)
-            // No invite goes to the recipient, so nothing is waiting on them to accept.
-            Text("Only people you share the link with can open it.")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.Color.appTextStrong)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(Spacing.s3)
-        .background(Theme.Color.appSurfaceSunken)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .accessibilityIdentifier("startSupportTrainInvitePrivacyHint")
     }
 }
 

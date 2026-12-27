@@ -212,6 +212,10 @@ struct ClaimUploadStep: View {
                     ClaimRetryLoadButton { viewModel.retryLoad() }
                 }
             }
+            if let waitWords = viewModel.waitWords {
+                InfoBanner(text: waitWords)
+                    .accessibilityIdentifier("claimUpload.waits")
+            }
             if viewModel.needsUploadRecovery {
                 Text("This file may already be saved. Retry the same upload, or open My claims to inspect and remove its private record.")
                 Button { viewModel.manageSavedDocuments() } label: {

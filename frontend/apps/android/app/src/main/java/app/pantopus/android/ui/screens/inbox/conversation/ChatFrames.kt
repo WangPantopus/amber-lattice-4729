@@ -109,7 +109,7 @@ internal fun PersonEmptyFrame(
     chips: List<ChatPromptChip>,
     onChipTap: (ChatPromptChip) -> Unit,
     // What the sentence calls them: a person by their first name unless this says otherwise.
-    called: String = counterparty.displayName.firstWord(),
+    called: String = counterparty.called,
 ) {
     Column(
         modifier =

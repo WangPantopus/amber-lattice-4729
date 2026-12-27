@@ -17,6 +17,7 @@ import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.ai.AiNotice
 import app.pantopus.android.data.api.models.ai.AICardStateDto
 import app.pantopus.android.data.api.models.chats.ChatAskKindDto
+import app.pantopus.android.data.api.models.chats.ChatBlock
 import app.pantopus.android.data.api.models.chats.ChatChangesResponse
 import app.pantopus.android.data.api.models.chats.ChatItemCardDto
 import app.pantopus.android.data.api.models.chats.ChatMessageDto
@@ -3727,9 +3728,13 @@ class ChatConversationViewModel
             if (isForeground && context == historyContext()) catchUpMessages()
         }
 
-        /** A block made since this chat was last read shows its sentence, and one that ended gives the message box back. */
-        private fun takeBlock(refusal: ChatSendRefusal?) {
-            if (refusal == null && !_hasBlockedThem.value) return
+        /**
+         * A block made since this chat was last read shows its sentence, and one that ended gives the message box back.
+         * Nothing changes when the server couldn't tell.
+         */
+        private fun takeBlock(block: ChatBlock?) {
+            val refusal = block?.refusal
+            if (block == null || (refusal == null && !_hasBlockedThem.value)) return
             historyPage = historyPage?.copy(sendRefusal = refusal)
             _composerClosedNote.value = refusal?.error
             _hasBlockedThem.value = refusal != null
@@ -3780,7 +3785,7 @@ class ChatConversationViewModel
                             removedRoomIds = (page.removedRoomIds + removedRooms).distinct(),
                         )
                     applyChanges(admitted, changes.values, receipts.values, messageReceipts.values, receiptVersion == receiptRevision)
-                    takeBlock(page.blockRefusal)
+                    takeBlock(page.block)
                     refreshRoomAvailability(context)
                     return true
                 }
