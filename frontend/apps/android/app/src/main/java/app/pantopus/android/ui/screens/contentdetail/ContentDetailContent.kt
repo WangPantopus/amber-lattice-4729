@@ -49,6 +49,10 @@ data class ContentDetailHero(
     val monoId: String? = null,
     val priceLine: String? = null,
     val priceCaption: String? = null,
+    /** Beside the price, and easy to read: "Budget up to $300". */
+    val priceBeside: String? = null,
+    /** The whole line for a screen reader, where the words on the screen don't read well. */
+    val priceSpoken: String? = null,
     /** `Auto` → primary600 for listings / appText elsewhere; `Success` → green. */
     val priceTone: PriceTone = PriceTone.Auto,
     /** Strikes through the price (listing sold). */

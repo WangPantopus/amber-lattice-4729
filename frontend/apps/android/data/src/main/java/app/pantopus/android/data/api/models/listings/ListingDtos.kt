@@ -41,6 +41,9 @@ data class ListingDto(
     @Json(name = "first_image") val firstImage: String? = null,
     val layer: String? = null,
     @Json(name = "listing_type") val listingType: String? = null,
+    /** Somebody looks for it, and what they would pay at most. The map's answer has the first alone. */
+    @Json(name = "is_wanted") val isWanted: Boolean? = null,
+    @Json(name = "budget_max") val budgetMax: Double? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
     @Json(name = "location_name") val locationName: String? = null,
@@ -170,6 +173,8 @@ data class CreateListingRequest(
     val meetupPreference: String? = null,
     val deliveryAvailable: Boolean = false,
     val isWanted: Boolean = false,
+    /** What they would pay at most for something wanted; left out, there is no budget. */
+    val budgetMax: Double? = null,
     /** An offer of food needs both; the server refuses it without them. */
     val ingredients: List<String>? = null,
     val bestByDate: String? = null,
@@ -213,6 +218,8 @@ data class UpdateListingRequest(
     val meetupPreference: String? = null,
     val deliveryAvailable: Boolean? = null,
     val isWanted: Boolean? = null,
+    /** For something wanted, in place of a price: 0 takes it away. */
+    val budgetMax: Double? = null,
     val ingredients: List<String>? = null,
     val bestByDate: String? = null,
     /** Only together with another category; otherwise they are saved on their own (`PUT …/item`). */

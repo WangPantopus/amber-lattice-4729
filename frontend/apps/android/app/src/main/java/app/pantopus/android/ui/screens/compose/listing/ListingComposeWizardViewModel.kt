@@ -647,7 +647,7 @@ open class ListingComposeWizardViewModel
         private suspend fun submit() {
             val form = _state.value.form
             val category = form.category ?: return
-            val priceKind = form.priceKind ?: return
+            if (!isPriceValid(form)) return
             Analytics.track(AnalyticsEvent.CtaListingComposeSubmit)
             if (!networkMonitor.isOnline.value) {
                 _state.update {
@@ -842,15 +842,13 @@ open class ListingComposeWizardViewModel
             return !category.requiresCondition || form.condition != null
         }
 
-        /** Free is always valid; Fixed/Negotiable need a positive amount. */
-        fun isPriceValid(form: ListingComposeFormState): Boolean {
-            val kind = form.priceKind ?: return false
-            return when (kind) {
-                ListingComposePriceKind.Free -> true
-                ListingComposePriceKind.Fixed, ListingComposePriceKind.Negotiable ->
-                    (form.priceAmount.toDoubleOrNull() ?: 0.0) > 0.0
+        /** Free is always valid; Fixed/Negotiable need a positive amount. A budget needn't be said. */
+        fun isPriceValid(form: ListingComposeFormState): Boolean =
+            when {
+                form.asksBudget -> form.isBudgetRight
+                form.priceKind == ListingComposePriceKind.Free -> true
+                else -> form.priceKind != null && (form.priceAmount.toDoubleOrNull() ?: 0.0) > 0.0
             }
-        }
 
         private fun isItemRight(
             state: ListingComposeUiState,
