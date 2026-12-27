@@ -205,7 +205,8 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
         ...shownOffer(offer, userId),
         ...(offer.status === 'completed' && reviewed ? { review_left: reviewed.has(offer.id) } : {}),
         ...(read ? { view: viewBeside(views.get(offer.id), now), badge: await badges.ofOffer(listing, offer, { reader, payment: isSeller ? views.get(offer.id).payment?.state : checkout?.state, held, ...(shown && !isSeller ? { waits: Boolean(byItself?.waits) } : {}) }) } : {}),
-        ...(!isSeller ? { checkout } : {}),
+        // While Pantopus asks the bank there is nothing for them to pay or to finish by hand: as with every payment that is being checked. (The badge and the page's words stay: "Reserved".)
+        ...(!isSeller ? { checkout: byItself?.asking ? { state: 'processing', can_continue: false } : checkout } : {}),
         // "See permission and receipt", for good: the buyer's alone, and null for a card they held themself.
         ...(receipts ? { receipt: receipts.get(offer.id) || null } : {}),
         // The item is held for them: until when, and what happens then, for each side in its own words.

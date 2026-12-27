@@ -167,6 +167,7 @@ async function buyerCheckoutSummary({ offer, listing, buyerId }) {
 // people read "Checking payment"; settleEndings, settleSale and Stripe's own notice (onPaymentEvent) finish it.
 
 const refusal = (status, code, message) => Object.assign(new Error(message), { status, code });
+const BEING_HELD = 'Your card is being held for this right now. Look again in a moment.';
 const PAYMENT_UNCHECKED = () => refusal(503, 'PAYMENT_CHECK_FAILED', "We couldn't check the buyer's payment. Please try again in a moment.");
 const PAYMENT_NOT_READY = () => refusal(409, 'PAYMENT_NOT_READY', "The buyer's card payment hasn't gone through, so this sale isn't complete yet.");
 const CONFIRM_TOTAL = (cents) => Object.assign(refusal(409, 'CONFIRM_TOTAL', `Your card is held for ${dollars(cents)}. Look at the total again before you confirm.`), { details: { total_cents: cents } });
@@ -1201,6 +1202,9 @@ async function completeFor(offer, { completedBy, paidAnotherWay = false, totalCe
   // when one of the two blocked the other since: else a block would keep the thing and the money.
   const holds = offer.buyer_id === completedBy && (await checkoutPayments(offer)).some((payment) => payment.payment_status === PAYMENT_STATES.AUTHORIZED);
   if (!holds) await assertListingInteractionAllowed(offer.buyer_id, offer.seller_id);
+  // Pantopus asks the bank for this very one right now, as its buyer allowed. In a moment a card is held for it, and then their yes is about that one: so nobody ends it by hand beside it. (In the
+  // same instant only one of the two can win: end_item_offer.)
+  if (!holds && offer.buyer_id === completedBy && offer.sent_by_revision != null && (await require('../deals/spend/hold').askedAmong([offer.id])).has(offer.id)) throw refusal(409, 'BEING_HELD', BEING_HELD);
 
   const bySeller = offer.seller_id === completedBy;
   const { offer: completed, payment } = await sellTo(offer, { paidAnotherWay, bySeller, byBuyer: bySeller ? null : { total_cents: totalCents, terms_key: key } });
@@ -1992,6 +1996,7 @@ async function expireStaleOffers() {
 
 module.exports = {
   buyerCheckoutSummary,
+  BEING_HELD,
   offerRefusal,
   termsKey,
   createOffer,
