@@ -42,6 +42,7 @@ export default function AskSupportAboutTask({ gigId, paymentId, charged, amount,
       setState('idle');
       // The server says what holds: that it is confirmed already, or that the clock stopped and the message has to go again.
       setError(problem && cause instanceof Error && cause.message ? cause.message : 'Your message didn’t go out. Please try again.');
+      if (problem) onSent?.();
     }
   }
 
