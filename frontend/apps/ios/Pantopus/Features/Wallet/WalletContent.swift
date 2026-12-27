@@ -155,19 +155,23 @@ public struct WalletPayoutAccount: Equatable, Sendable {
     /// still verifying (Stripe has not reported capabilities yet), which keeps
     /// the verifying frame identical to RN's.
     public let capabilities: [WalletPayoutCapability]
+    /// Set up for tasks alone: the button to Stripe's other questions, for whoever also sells or sends requests for money.
+    public let moreLabel: String?
 
     public init(
         headline: String,
         bodyText: String,
         actionLabel: String,
         warn: Bool,
-        capabilities: [WalletPayoutCapability] = []
+        capabilities: [WalletPayoutCapability] = [],
+        moreLabel: String? = nil
     ) {
         self.headline = headline
         self.bodyText = bodyText
         self.actionLabel = actionLabel
         self.warn = warn
         self.capabilities = capabilities
+        self.moreLabel = moreLabel
     }
 }
 
@@ -303,6 +307,8 @@ public struct WalletContent: Equatable, Sendable {
     public let hasBalance: Bool
     public let withdrawalRecovery: WalletWithdrawalRecoveryDTO?
     public let withdrawalRecoveryCount: Int
+    /// "Add your bank account", in the server's words: with it the page shows the card and its button instead of the bottom bar's.
+    public var payoutSetup: PayoutSetupDTO?
 
     /// `true` when the server sent at least one lifetime total — drives the
     /// "Lifetime" section's visibility.

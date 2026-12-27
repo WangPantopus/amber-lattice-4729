@@ -619,7 +619,7 @@ public final class PaymentsViewModel {
         guard let account, let id = account.stripeAccountId, !id.isEmpty else {
             return notConnectedPayouts
         }
-        guard account.chargesEnabled, account.payoutsEnabled else {
+        guard account.isReady else {
             return verifyingPayouts
         }
         let connectedOn = connectedDate(account.createdAt).map { "Connected \($0)" }
@@ -628,7 +628,7 @@ public final class PaymentsViewModel {
                 id: "payouts.stripe",
                 leadingBrand: .stripe,
                 label: "Stripe Connect",
-                subtext: connectedOn ?? "Card payments and payouts enabled",
+                subtext: connectedOn ?? (account.payoutsOnly ? "Your bank account is added" : "Card payments and payouts enabled"),
                 trailing: .chipChevron(label: "Connected", tone: .success)
             ),
             payoutMethod: PaymentsPayoutRow(
@@ -654,8 +654,8 @@ public final class PaymentsViewModel {
             id: "payouts.stripe",
             leadingBrand: .stripe,
             label: "Stripe Connect",
-            subtext: "Account verification in progress",
-            trailing: .ctaChip(label: "Continue setup", tone: .primary)
+            subtext: "Stripe is checking your details",
+            trailing: .ctaChip(label: "Go on", tone: .primary)
         ),
         payoutMethod: PaymentsPayoutRow(
             id: "payouts.method",

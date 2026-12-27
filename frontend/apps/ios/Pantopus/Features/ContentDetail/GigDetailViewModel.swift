@@ -1276,7 +1276,7 @@ public final class GigDetailViewModel {
                 // Reopening helps only when the task changed; say a lasting reason plainly.
                 tipMessage = switch next.unavailableReason {
                 case "TIP_LIMIT": "You've reached the 3-tip limit for this task."
-                case "CONNECT_REQUIRED": "Your helper can't receive tips yet because they haven't set up payouts."
+                case "CONNECT_REQUIRED": "A tip isn't possible yet. Your helper gets what you agreed on, as usual."
                 default: "This task is not currently available for a tip. Reopen its details before continuing."
                 }
             }

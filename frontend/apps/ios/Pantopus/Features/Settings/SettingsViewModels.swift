@@ -103,7 +103,7 @@ public final class SettingsIndexViewModel: GroupedListDataSource {
             verified = nil
             profileVisibility = nil
         }
-        stripeConnected = await connectTask.value.map { $0.account.chargesEnabled && $0.account.payoutsEnabled }
+        stripeConnected = await connectTask.value.map(\.account.isReady)
         storageBytes = await StorageDataViewModel.measure().total
         pantopusAI = await Self.readPantopusAI()
         rebuild()

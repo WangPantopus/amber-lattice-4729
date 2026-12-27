@@ -348,12 +348,35 @@ public final class WalletViewModel {
         }
     }
 
-    /// "Set up payouts" / "Re-verify" — ensure a connected account exists, then
+    /// Money waits in the wallet or a paid task is ahead, and there is no bank account yet.
+    var waitsForBankAccount: Bool {
+        switch state {
+        case let .populated(content), let .hold(content): content.payoutSetup != nil
+        case .loading, .error: false
+        }
+    }
+
+    /// "Add bank account" / "Re-verify" — ensure a connected account exists, then
     /// open the Stripe-hosted Account Link. On return, re-read status so the
     /// gate flips to Withdraw if payouts are now enabled.
-    public func setupPayouts() async {
+    ///
+    /// `asksForAll`: Stripe's whole setup, for whoever also sells or sends requests for money. Without it, what somebody earns
+    /// with tasks alone: a phone code and a bank account.
+    public func setupPayouts(asksForAll: Bool = true) async {
         guard sampleContent == nil, !seeded else { return }
         action = .connecting
+        guard asksForAll else {
+            do {
+                _ = try await PayoutSetupFlow.run(api: api, presenter: connectPresenter)
+                action = .idle
+                await fetchLive(showLoading: false)
+            } catch {
+                action = .actionFailed(
+                    message: (error as? APIError)?.errorDescription ?? "Stripe can’t be reached right now. Try again in a moment."
+                )
+            }
+            return
+        }
         // Ensure the account exists; a 400 "already exists" is fine — proceed.
         _ = try? await api.request(ConnectEndpoints.createAccount(), as: ConnectCreateAccountResponse.self)
         do {
@@ -439,7 +462,7 @@ public final class WalletViewModel {
             return "Your wallet is frozen. Please contact support."
         }
         if !payoutsEnabled {
-            return "Set up payouts before withdrawing."
+            return "Add your bank account before withdrawing."
         }
         return "No funds to withdraw."
     }
@@ -467,7 +490,7 @@ public final class WalletViewModel {
         let pendingCents = pending?.totalPendingCents ?? 0
         let pendingCount = (pending?.inReviewCount ?? 0) + (pending?.releasingSoonCount ?? 0)
         let activity = transactions.map { activityItem(from: $0, calendar: calendar, now: now) }
-        return WalletContent(
+        var content = WalletContent(
             available: centsToPlain(balance.wallet.balance),
             pending: centsToCurrency(pendingCents),
             pendingMeta: pendingMeta(count: pendingCount, cents: pendingCents),
@@ -487,6 +510,8 @@ public final class WalletViewModel {
             withdrawalRecovery: withdrawalRecovery,
             withdrawalRecoveryCount: withdrawalRecoveryCount
         )
+        content.payoutSetup = balance.payoutSetup
+        return content
     }
 
     /// The hold frame while something is still owed for a payment refunded or
@@ -514,6 +539,16 @@ public final class WalletViewModel {
     /// account to one boolean.
     public static func payoutAccount(from account: ConnectAccountDTO?) -> WalletPayoutAccount? {
         guard let account else { return nil }
+        if account.payoutsOnly, account.payoutsEnabled {
+            return WalletPayoutAccount(
+                headline: "Your bank account is added",
+                bodyText: "What you earn with tasks is paid out to it. "
+                    + "To sell things or send requests for money, Stripe asks a few more questions.",
+                actionLabel: "Manage",
+                warn: false,
+                moreLabel: "Answer them"
+            )
+        }
         let onboarded = account.chargesEnabled && account.payoutsEnabled
         if onboarded {
             return WalletPayoutAccount(
@@ -537,9 +572,9 @@ public final class WalletViewModel {
         }
         guard let id = account.stripeAccountId, !id.isEmpty else { return nil }
         return WalletPayoutAccount(
-            headline: "Account verification in progress",
-            bodyText: "Stripe is verifying your identity. This usually takes 1–2 business days.",
-            actionLabel: "Continue setup",
+            headline: "Stripe is checking your details",
+            bodyText: "This usually takes 1–2 business days.",
+            actionLabel: "Go on",
             warn: true
         )
     }

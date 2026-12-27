@@ -35,6 +35,15 @@ public enum ConnectEndpoints {
         Endpoint(method: .get, path: "/api/payments/connect/account")
     }
 
+    /// Stripe's page for the bank account of whoever is paid for tasks: a phone code and the account, and nothing about a business.
+    static func openPayoutSetup(gigId: String?) -> Endpoint {
+        Endpoint(method: .post, path: "/api/payments/payout-setup", body: PayoutSetupBody(gigId: gigId))
+    }
+
+    static func payoutSetup(gigId: String?) -> Endpoint {
+        Endpoint(method: .get, path: "/api/payments/payout-setup", query: gigId.map { ["gig_id": $0] } ?? [:])
+    }
+
     /// `POST /api/payments/connect/dashboard` — route `backend/routes/pays.js:265`.
     /// Express dashboard login link for an onboarded seller.
     public static func dashboard() -> Endpoint {

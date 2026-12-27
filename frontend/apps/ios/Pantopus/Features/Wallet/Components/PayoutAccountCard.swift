@@ -15,6 +15,8 @@ import SwiftUI
 
 struct PayoutAccountCard: View {
     let account: WalletPayoutAccount
+    /// `account.moreLabel`: what Stripe asks of whoever also sells or sends requests for money.
+    var onMore: () -> Void = {}
     var onAction: () -> Void = {}
 
     var body: some View {
@@ -38,6 +40,16 @@ struct PayoutAccountCard: View {
             }
             if !account.capabilities.isEmpty {
                 capabilityGrid
+            }
+            if let more = account.moreLabel {
+                Button(action: onMore) {
+                    Text(more)
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .hitArea(horizontal: 8, vertical: 14)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("walletPayoutMore")
             }
         }
         .padding(.horizontal, 14)

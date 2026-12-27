@@ -180,7 +180,7 @@ public struct WalletView: View {
 
     /// What the summary's buttons do here: this screen has its own way to get paid, and to the shops.
     private var moneyDoers: InsightDoers {
-        var doers: InsightDoers = ["payouts": { _ in Task { await viewModel.setupPayouts() } }]
+        var doers: InsightDoers = ["payouts": { _ in Task { await viewModel.setupPayouts(asksForAll: !viewModel.waitsForBankAccount) } }]
         if let onOpenOrderBookShop { doers["find_order"] = { _ in onOpenOrderBookShop() } }
         return doers
     }
@@ -385,6 +385,12 @@ public struct WalletView: View {
                         .walletColumn(.leading, order: 0)
                 }
                 VStack(spacing: Spacing.s3) {
+                    if let setup = content.payoutSetup {
+                        PayoutSetupCard(setup: setup) { isReady in
+                            if isReady { toast = ToastMessage(text: "Your bank account is added.", kind: .success) }
+                            await viewModel.refresh()
+                        }
+                    }
                     heroSection(content)
                     // The month (or another period) in one sentence; what makes it up is one tap away.
                     WalletMoneySummary(model: money, own: moneyDoers) { moneyPage = $0 }
@@ -483,20 +489,24 @@ public struct WalletView: View {
                     onReverify: { Task { await viewModel.setupPayouts() } }
                 )
             }
-        } else if let payoutAccount = content.payoutAccount {
+        } else if let payoutAccount = content.payoutAccount, content.payoutSetup == nil {
             // Live path: Stripe gives us no bank detail for an Express
             // account, so the connected *account* is what we render —
             // and it carries the only reachable "Open Stripe Dashboard".
             section(overline: "Payout account") {
-                PayoutAccountCard(account: payoutAccount) {
-                    Task {
-                        if payoutAccount.warn {
-                            await viewModel.setupPayouts()
-                        } else {
-                            await viewModel.openDashboard()
+                PayoutAccountCard(
+                    account: payoutAccount,
+                    onMore: { Task { await viewModel.setupPayouts() } },
+                    onAction: {
+                        Task {
+                            if payoutAccount.warn {
+                                await viewModel.setupPayouts()
+                            } else {
+                                await viewModel.openDashboard()
+                            }
                         }
                     }
-                }
+                )
             }
         }
     }
@@ -596,10 +606,13 @@ public struct WalletView: View {
                         .frame(maxWidth: .infinity)
                         .accessibilityIdentifier("walletWithdrawFootnote")
                 }
+            } else if !content.payoutsEnabled, content.payoutSetup != nil {
+                // The card above says it and has the button.
+                EmptyView()
             } else if !content.payoutsEnabled {
                 // Block 3C — withdraw is gated behind Stripe Connect payouts.
                 SetupPayoutsCTA { Task { await viewModel.setupPayouts() } }
-                Text("Set up payouts to withdraw your earnings.")
+                Text("Add your bank account to withdraw your earnings.")
                     .font(.system(size: 10.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .multilineTextAlignment(.center)
@@ -866,7 +879,7 @@ private struct SetupPayoutsCTA: View {
         Button(action: onTap) {
             HStack(spacing: Spacing.s2) {
                 Icon(.shieldCheck, size: 17, strokeWidth: 2.2, color: .white)
-                Text("Set up payouts")
+                Text("Add bank account")
                     .font(.system(size: 15, weight: .bold))
                     .tracking(-0.15)
                     .foregroundStyle(.white)
@@ -880,7 +893,7 @@ private struct SetupPayoutsCTA: View {
         }
         .buttonStyle(.plain)
         .pointerLift(cornerRadius: Radii.lg + 2)
-        .accessibilityLabel("Set up payouts")
+        .accessibilityLabel("Add bank account")
         .accessibilityIdentifier("wallet.setupPayoutsBtn")
     }
 }

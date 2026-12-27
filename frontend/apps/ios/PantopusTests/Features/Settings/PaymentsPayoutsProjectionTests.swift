@@ -24,7 +24,7 @@ final class PaymentsPayoutsProjectionTests: XCTestCase {
         XCTAssertEqual(payouts.taxInfo.trailing, .gatedDash)
     }
 
-    /// An account that exists but isn't onboarded surfaces "Continue setup"
+    /// An account that exists but isn't onboarded surfaces "Go on"
     /// and keeps the downstream rows gated.
     func testVerifyingAccountSurfacesContinueSetup() {
         let payouts = PaymentsViewModel.payouts(
@@ -38,8 +38,8 @@ final class PaymentsPayoutsProjectionTests: XCTestCase {
         guard case let .ctaChip(label, _) = payouts.stripe.trailing else {
             return XCTFail("Expected the Continue-setup chip, got \(payouts.stripe.trailing)")
         }
-        XCTAssertEqual(label, "Continue setup")
-        XCTAssertEqual(payouts.stripe.subtext, "Account verification in progress")
+        XCTAssertEqual(label, "Go on")
+        XCTAssertEqual(payouts.stripe.subtext, "Stripe is checking your details")
         XCTAssertEqual(payouts.payoutMethod.trailing, .gatedDash)
     }
 
