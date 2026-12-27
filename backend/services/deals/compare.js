@@ -148,7 +148,8 @@ function bidView(gig, bid, { zone, now, hired, canCounter, paying = null, talk =
   const day = start || from;
   const answered = Array.isArray(gig.requirements);
   return {
-    id: bid.id, user_id: bid.user_id, status: bid.status,
+    // The one that Pantopus is booking isn't a payment that they could finish (spend/taskBooking.js, asListed).
+    id: bid.id, user_id: bid.user_id, status: asking?.bid_id === bid.id ? 'checking' : bid.status, ...(asking?.bid_id === bid.id ? { being_booked: true } : {}),
     // What it shows first (card.js), beside the person's portrait and reviews in `person`.
     card: cards.ofBid({ cents: totalOf(bid), from: start || from, to: start ? words.at(bid.ends_at, zone) : to, now, scopeState: outdated ? 'unknown' : scope.scopeState(gig, bid), why: chosen }),
     // The one that is reserved says so; what it says beside the button is its own line.
@@ -172,7 +173,7 @@ function bidView(gig, bid, { zone, now, hired, canCounter, paying = null, talk =
     }).filter(Boolean),
     fee_line: { label: `Total with ${words.dollars(POSTER_FEE_CENTS)} poster fee`, value: total },
     message: bid.message || null,
-    review: { label: `${bid.status === 'pending_payment' ? 'Finish' : 'Review'} ${total} booking`, enabled: !why, why },
+    review: { label: `${bid.status === 'pending_payment' && asking?.bid_id !== bid.id ? 'Finish' : 'Review'} ${total} booking`, enabled: !why, why },
     // Keeping one for two hours before paying (reserve.js); null when there is nothing to reserve.
     ...(reserving ? { reserve: why ? null : reserving.offer(bid) } : {}),
     counter: canCounter && bid.status === 'pending' && !why ? { label: 'Ask for a change' } : null,
@@ -366,7 +367,9 @@ async function page(gig, { terms = null, deal = null, discussing = false, reserv
   const { from } = words.taskTimes(gig, zone);
   const due = open ? reviewBy(gig, bids.filter((bid) => LIVE.includes(bid.status)), { until: terms?.until, now: at.getTime() }) : null;
   const count = bids.length;
-  const booked = open ? null : bookedWords(gig, everyBid, now, zone);
+  const byHand = open ? null : bookedWords(gig, everyBid, now, zone);
+  // Whom Pantopus booked was booked by nobody's hand: an app that knows only these words says so too.
+  const booked = byHand && allowed.automatic_booking ? { ...byHand, title: allowed.automatic_booking.title } : byHand;
   return {
     as_of: at.toISOString(),
     gig_id: gig.id,

@@ -39,9 +39,9 @@ function serializeGigBidForViewer(bid) {
 
 /**
  * Throws when they can't be read. The caller has checked that this person may see them.
- * @param {{ whole?: boolean }} opts  whole: with the stored scope and its version, for the server's own use
+ * @param {{ whole?: boolean, client?: string }} opts  whole: with the stored scope and its version, for the server's own use. client: which app reads it (taskBooking.asListed)
  */
-async function load(gig, { whole = false } = {}) {
+async function load(gig, { whole = false, client = '' } = {}) {
   // Offers whose time is up lapse before the poster sees the list.
   await gigPriceRules.lapseOffers({ gigId: gig.id }).catch((err) => logger.warn('Offers not lapsed', { gigId: gig.id, error: err.message }));
 
@@ -199,8 +199,9 @@ async function load(gig, { whole = false } = {}) {
   // What a bid includes, only on a task that asks (docs/product/deal-agent/02-pilot-contract.md, section 4): elsewhere the answer
   // is the one installed apps know.
   const kept = Array.isArray(gig?.requirements) ? await require('./deals/reserve').keptAmong(offers) : new Set();
-  return offers.map(({ starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include, ...offer }, i) => (
+  const shown = offers.map(({ starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include, ...offer }, i) => (
     { ...offer, ...scope.bidScope(gig, offers[i]), ...badges.onBid(gig, offers[i], 'poster', { reserved: kept.has(offers[i].id) }) }));
+  return require('./deals/spend/taskBooking').asListed(shown, { client, listed: Boolean(gig?.requirements?.length) });
 }
 
 module.exports = { GIG_FIELDS, load };

@@ -2074,7 +2074,7 @@ router.get('/received-offers', verifyToken, async (req, res) => {
       bidder: serializeTaskPerson(bidders[i].creator),
     }));
 
-    return res.json({ offers: merged, total: merged.length });
+    return res.json({ offers: await taskBooking.asListed(merged, { badge: false }), total: merged.length });
   } catch (err) {
     logger.error('Received offers error', { error: err?.message });
     if (err?.code === 'AUTHORIZATION_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
@@ -4231,7 +4231,7 @@ router.get('/:gigId/bids', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'Only the gig poster can view bids' });
     }
 
-    res.json({ bids: await gigBidList.load(gig) });
+    res.json({ bids: await gigBidList.load(gig, { client: req.get('x-client-platform') }) });
   } catch (err) {
     logger.error('Get bids error', { error: err?.message, stack: err?.stack });
     res.status(500).json({ error: 'Failed to fetch bids' });
@@ -4491,6 +4491,9 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Bid does not belong to this gig' });
     }
 
+    // Pantopus is booking somebody for this task at this moment, or lets go of what it held.
+    await taskBooking.assertNotAsked(gigId);
+    await taskBooking.assertNotOurs(bidId);
     const { expected } = req.body || {};
     const moved = await takeRefusal(req.user, gig, bid, expected);
     if (moved) return sendDealError(res, moved);
@@ -4771,6 +4774,7 @@ router.post('/:gigId/bids/:bidId/finalize-accept', verifyToken, async (req, res)
       return res.status(400).json({ error: 'You cannot accept your own task' });
     }
 
+    if (bid.status === 'pending_payment') await taskBooking.assertNotOurs(bidId);
     // The poster has paid, and one of the two has blocked the other since they were picked: nobody is booked.
     const isGone = async () => bid.status === 'pending_payment' && blockService.isBlocked(gig.user_id, bid.user_id);
     if (await isGone()) return await helperGone(req, res, gig, bid);
@@ -4805,6 +4809,7 @@ router.post('/:gigId/bids/:bidId/finalize-accept', verifyToken, async (req, res)
       reused: finalized.reused === true,
     });
   } catch (err) {
+    if (err instanceof DealError) return sendDealError(res, err);
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Finalize accept: unexpected error', { error: err?.message, stack: err?.stack });
     return res.status(500).json({ error: 'Failed to finalize acceptance' });
@@ -4904,6 +4909,7 @@ router.post('/:gigId/bids/:bidId/reject', verifyToken, async (req, res) => {
     if (bidFetchErr || !bidData) {
       return res.status(404).json({ error: 'Bid not found' });
     }
+    await taskBooking.assertNotOurs(bidId);
 
     const { data: rejectedBid, error: bidError } = await supabaseAdmin
       .from('GigBid')
@@ -4935,6 +4941,7 @@ router.post('/:gigId/bids/:bidId/reject', verifyToken, async (req, res) => {
     emitGigUpdate(req, gigId, 'bid-update');
     res.json({ message: 'Bid rejected successfully' });
   } catch (err) {
+    if (err instanceof DealError) return sendDealError(res, err);
     logger.error('Reject bid error', { error: err.message });
     res.status(500).json({ error: 'Failed to reject bid' });
   }
@@ -4984,6 +4991,7 @@ router.post('/:gigId/bids/:bidId/counter', verifyToken, validate(counterBidSchem
     if (String(bid.gig_id) !== String(gigId)) {
       return res.status(400).json({ error: 'Bid does not belong to this gig' });
     }
+    if (bid.status === 'pending_payment') await taskBooking.assertNotOurs(bidId);
     if (bid.status !== 'pending') {
       return res.status(400).json({ error: 'Can only counter pending bids' });
     }
@@ -5040,6 +5048,7 @@ router.post('/:gigId/bids/:bidId/counter', verifyToken, validate(counterBidSchem
     emitGigUpdate(req, gigId, 'bid-update');
     res.json({ bid: ownBid(gig, updatedBid, 'poster') });
   } catch (err) {
+    if (err instanceof DealError) return sendDealError(res, err);
     logger.error('Counter-offer error', { error: err.message });
     res.status(500).json({ error: 'Failed to send counter-offer' });
   }

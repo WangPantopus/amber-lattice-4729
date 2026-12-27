@@ -81,8 +81,17 @@ async function linesFor(rows, now = Date.now()) {
 
 // ─── The booking ───────────────────────────────────────────────────────────
 
+// What tells whether, for whom and since when somebody is booked. A task that was read without one of them says nothing about it.
+const NEEDS = ['id', 'user_id', 'accepted_by', 'payment_id', 'status', 'started_at', 'owner_confirmed_at', 'scheduled_start', 'time_window_start', 'address_from'];
+const isWhole = (gig) => NEEDS.every((name) => gig[name] !== undefined);
+async function readWhole(gigId) {
+  const { data, error } = await supabaseAdmin.from('Gig').select(NEEDS.join(', ')).eq('id', gigId).maybeSingle();
+  if (error) throw hold.failed('Task read failed', error);
+  return data;
+}
 /** The attempt behind who is booked for this task now, or null: by its payment, so one that was booked by hand afterwards has none. */
 async function attemptOf(gig) {
+  if (gig && ['accepted_by', 'payment_id', 'status'].some((name) => gig[name] === undefined)) throw new Error('This task was read without what tells whether Pantopus booked somebody');
   if (!gig?.accepted_by || !gig.payment_id || !['assigned', 'in_progress', 'completed'].includes(gig.status)) return null;
   const { data, error } = await hold.attempts().eq('payment_id', gig.payment_id).order('created_at', { ascending: false }).limit(1);
   if (error) throw hold.failed('Booking read failed', error);
@@ -159,9 +168,12 @@ async function viewFor(gig, viewerId, now = Date.now()) {
     cancel: ahead ? { label: 'Can’t make it', action: 'worker_release', free_line: FREE, late_line: await lateLine(gig.id, viewerId, 'worker_release') } : null,
   };
 }
-/** For an answer about a task: { automatic_booking }, or nothing at all where neither the switch nor such a booking is there. Never in the way of the task's own page. */
-async function beside(user, gig) {
+/** For an answer about a task: { automatic_booking }, or nothing at all where neither the switch nor such a booking is there. Never in the way of the task's own page. A task that was read with less than it takes is read again here. */
+async function beside(user, given) {
+  let gig = given;
   try {
+    if (gig && !isWhole(gig)) gig = await readWhole(gig.id);
+    if (!gig) return {};
     const view = await viewFor(gig, user?.id);
     return view || (user && gig.user_id === user.id && await autoHireOn(user)) ? { automatic_booking: view } : {};
   } catch (err) {
@@ -170,10 +182,7 @@ async function beside(user, gig) {
   }
 }
 /** The same for a helper's own offer, whose page has no task beside it. */
-async function besideBid(user, gigId) {
-  const { data: gig, error } = await supabaseAdmin.from('Gig').select('id, user_id, accepted_by, payment_id, status, started_at, owner_confirmed_at, scheduled_start, time_window_start, address_from').eq('id', gigId).maybeSingle();
-  return error || !gig ? {} : beside(user, gig);
-}
+const besideBid = (user, gigId) => beside(user, { id: gigId });
 /** Whether anybody can let Pantopus book for them: only then a task's page says which version it is. */
 const asksWhatWasRead = () => isOnForSomebody(DEAL_AUTO_HIRE).catch(() => false);
 async function keyOf(gigId) {
@@ -233,6 +242,32 @@ async function askedFor(gigId) {
   const { data, error } = await hold.attempts().eq('terms_snapshot->>gig_id', gigId).eq('dispatch_state', 'claiming').limit(1);
   if (error) throw hold.failed('Booking read failed', error);
   return data[0] || null;
+}
+/** Which of these offers have a payment that Pantopus began, whether the bank is asked right now or its hold is being let go: Set(offer id). Never one that the poster began by hand. */
+async function ownCheckouts(bidIds) {
+  if (!bidIds.length) return new Set();
+  const { data: open, error } = await supabaseAdmin.from('GigPaymentAcceptance').select('id, bid_id').in('bid_id', bidIds).in('state', ['initializing', 'pending', 'canceling']);
+  if (error) throw hold.failed('Checkouts read failed', error);
+  if (!open.length) return new Set();
+  const { data: own, error: unread } = await hold.attempts().in('terms_snapshot->>acceptance_id', open.map((one) => one.id));
+  if (unread) throw hold.failed('Booking read failed', unread);
+  const ours = new Set(own.map((one) => one.terms_snapshot.acceptance_id));
+  return new Set(open.filter((one) => ours.has(one.id)).map((one) => one.bid_id));
+}
+/**
+ * The offers of a task as its poster's lists read them. The one that Pantopus is booking says so (`being_booked`, badge "Checking payment") and isn't `pending_payment`: an installed app offers to finish the
+ * payment for that. For a status it doesn't know the website and the iPhone show no button; Android up to 3.0.0 shows "Accept", and for `declined` nothing beside the badge. That badge is only there for a task
+ * with a list. (Whoever pays all the same is refused, BEING_BOOKED.) `client`: the app's own word for itself, X-Client-Platform. `badge: false`: a list that has none.
+ */
+async function asListed(rows, { client = '', listed = false, badge = true } = {}) {
+  const own = await ownCheckouts(rows.filter((one) => one.status === 'pending_payment').map((one) => one.id));
+  if (!own.size) return rows;
+  const status = listed && /^android\b/.test(client) ? 'declined' : 'checking';
+  return rows.map((one) => (own.has(one.id) ? { ...one, status, being_booked: true, ...(badge ? { badge: badges.CHECKING } : {}) } : one));
+}
+/** Before an offer is paid for, finished, countered or passed on by hand. */
+async function assertNotOurs(bidId) {
+  if ((await ownCheckouts([bidId])).size) throw new DealError(409, 'BEING_BOOKED', 'I’m booking this one right now. Look again in a moment.');
 }
 const beingBooked = (name) => new DealError(409, 'BEING_BOOKED', `I’m booking ${name} right now. Look again in a moment.`);
 /** Before the poster pays for somebody by hand, or changes the task: refused for as long as the bank is asked. */
@@ -301,4 +336,4 @@ async function receipt(user, attempt, allowed) {
   };
 }
 
-module.exports = { before, forDeal, linesFor, attemptOf, hoursNow, freeUntil, besideStop, viewFor, beside, besideBid, asksWhatWasRead, keyOf, forCompare, startRefusal, moveRefusal, bookedOf, seen, askedFor, assertNotAsked, wish, granted, receipt };
+module.exports = { before, forDeal, linesFor, attemptOf, hoursNow, freeUntil, besideStop, viewFor, beside, besideBid, asksWhatWasRead, keyOf, forCompare, startRefusal, moveRefusal, bookedOf, seen, askedFor, asListed, assertNotOurs, assertNotAsked, wish, granted, receipt };
