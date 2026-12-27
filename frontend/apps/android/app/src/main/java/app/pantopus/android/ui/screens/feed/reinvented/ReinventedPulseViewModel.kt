@@ -140,6 +140,8 @@ class ReinventedPulseViewModel
                 }
             }
             viewModelScope.launch { postsRefresh.seen.collect { keepUpWith(it) } }
+            viewModelScope.launch { postsRefresh.ended.collect { takeOut(it) } }
+            viewModelScope.launch { postsRefresh.rewritten.collect { if (_firstPage.value) refresh() } }
             // Somebody muted: their Moments leave too. A hidden post's card has left by itself, and the list stays put.
             viewModelScope.launch {
                 postsRefresh.takenOut.collect { author ->
@@ -197,6 +199,12 @@ class ReinventedPulseViewModel
             val items = _state.value.items.withSeen(seen) ?: return
             _state.update { it.copy(items = items) }
             cards.show(items.mapNotNull { it.post }, readRevision = NOT_A_READ)
+        }
+
+        /** Deleted, closed or archived by the person, or found gone on its own page: its card leaves, the rest stays put. */
+        private fun takeOut(postId: String) {
+            if (ownNew.new.value?.id == postId) ownNew.forget()
+            _state.update { it.copy(items = it.items.filterNot { item -> item.post?.id == postId }) }
         }
 
         fun dismissToast() {
