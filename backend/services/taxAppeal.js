@@ -81,7 +81,7 @@ async function teaserFor(home, state) {
 }
 
 /** Before anything can be compared: no home yet, not theirs to question, or not confirmed as theirs. */
-function standingCard({ home, viewer, access, living, teaser }) {
+function standingCard({ home, viewer, access, inReview, living, teaser }) {
   if (!home) {
     return card({
       id: 'add_home', title: 'Start with your home',
@@ -96,7 +96,7 @@ function standingCard({ home, viewer, access, living, teaser }) {
       actions: [action('confirm_owner', 'I own this home', { home_id: home.id })],
     });
   }
-  if (viewer.ownership === 'pending') {
+  if (inReview) {
     return card({
       id: 'claim', title: 'We\'re checking that this home is yours', chip: { tone: 'neutral', text: 'In review' },
       lead: `${teaser ? `${teaser} ` : ''}The county's figures open here once your ownership is confirmed. Everything below is ready to use now.`,
@@ -462,8 +462,12 @@ async function page({ userId, homeId = null, noticeDate = null, surface = 'web' 
     // Which county it is in, for its own date: nothing of the record itself is shown here.
     const fips = (await recordOf(home))?.jurisdiction;
     const deadline = deadlineCard({ state, fips, today, renter, surface });
-    const living = viewer.ownership !== 'pending' && (claimant || await place.hasOpenClaim(home.id, userId).catch(() => false));
-    const standing = standingCard({ home, viewer, access, living, teaser });
+    // Adding a home as its owner leaves a pending owner row, which stays when the claim made with it is over: only an open ownership
+    // claim is being checked. When the claims can't be read, what Place says stands.
+    const open = await place.openClaims(home.id, userId).catch(() => null);
+    const inReview = open ? open.ownership : viewer.ownership === 'pending';
+    const living = !inReview && (open ? open.residency : claimant);
+    const standing = standingCard({ home, viewer, access, inReview, living, teaser });
     return answer([...(first(deadline) && !renter ? [deadline, standing] : [standing, deadline]), howCard(state, fips), exemptionCard(state, home, viewer)], renter ? null : TAGLINE);
   }
 
