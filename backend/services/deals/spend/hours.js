@@ -48,8 +48,8 @@ const ANY = Object.freeze({ title: 'Any time', line: 'A hold can come while you 
 /** Read above the button when they chose it for any of the days, else null. */
 const warning = (hours) => (isAny(hours) ? ANY.line : null);
 
-/** What the page of the hours draws. `older`: with what only 3.0.0 reads, for the sheet that it opens too. */
-function view(hours, now, { older = false } = {}) {
+/** What the page of the hours draws. `sheet`: before they agree, with what is so unless they change it, and with what only 3.0.0 reads. */
+function view(hours, now, { sheet = false } = {}) {
   const range = hours.week.any ? hours.weekend : hours.week;
   const last = range.any ? null : now.set({ hour: Number(range.to.slice(0, 2)), minute: Number(range.to.slice(3)) }).minus({ minutes: 30 });
   const usual = rangeText(DEFAULT, now);
@@ -57,8 +57,8 @@ function view(hours, now, { older = false } = {}) {
     ...Object.fromEntries(DAYS.map((key) => [key, { ...hours[key], text: rangeText(hours[key], now) }])),
     title: 'When Pantopus can purchase for me', any_hour: { title: 'Goes on at any hour', line: 'Looking, negotiating and sending an offer in your name.' },
     waits: last && { title: 'Waits for your hours', line: `Every hold, with all of its 30 minutes. With “until ${hourText(range.to, now)}” the last one is at ${words.hour(last)}.` },
-    about: `Pantopus reserves only from ${usual} unless you change this. You can choose other hours, or turn them off.`, any: ANY, past_midnight: 'The hours belong to the day on which they begin.', step_minutes: 15, least_minutes: LEAST,
-    ...(older ? { widest: WIDEST, line: 'Pantopus reserves only in these hours. They’re yours to change.' } : {}),
+    any: ANY, past_midnight: 'The hours belong to the day on which they begin.', step_minutes: 15, least_minutes: LEAST,
+    ...(sheet ? { about: `Pantopus reserves only from ${usual} unless you change this. You can choose other hours, or turn them off.`, widest: WIDEST, line: 'Pantopus reserves only in these hours. They’re yours to change.' } : {}),
   };
 }
 

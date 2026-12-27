@@ -58,10 +58,11 @@ const autoHoldOnOrThrow = async (user) => await itemDealsOnOrThrow(user) && (awa
 async function inUse() {
   const all = async (open, names) => open && (await Promise.all(names.map((name) => isOnForSomebody(name)))).every(Boolean);
   const [gigs, items] = [gigsOpen(), isLaunchFeatureEnabled('marketplace')];
-  const [says_yes_to_jobs, reserves_tasks, reserves_items, private_matches, shared_searches] = await Promise.all([
+  const [says_yes_to_jobs, reserves_tasks, reserves_items, private_matches, shared_searches, holds_items_by_itself] = await Promise.all([
     all(gigs, [GIG_SCOPE, TAKEN_CARE_OF, DEAL_AGENT, 'deal_auto_work']), all(gigs, [GIG_SCOPE, 'deal_reserve']), all(items, [DEAL_ITEMS, 'deal_reserve']), all(items, [DEAL_ITEMS, DEAL_PRIVATE, DISPATCH]), all(items, [DEAL_ITEMS, TAKEN_CARE_OF, DEAL_AGENT, DEAL_HOUSEHOLD]),
+    all(items, [DEAL_ITEMS, TAKEN_CARE_OF, DEAL_AGENT, ...AUTO_HOLD_NEEDS]),
   ]);
-  return { says_yes_to_jobs, reserves_tasks, reserves_items, private_matches, shared_searches };
+  return { says_yes_to_jobs, reserves_tasks, reserves_items, private_matches, shared_searches, holds_items_by_itself };
 }
 
 class DealError extends Error {

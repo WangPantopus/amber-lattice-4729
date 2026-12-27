@@ -199,12 +199,12 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
         const opens = held && offer.terms?.window?.start ? handover.handoverFrom(offer, held) : null;
         if (held && checkout?.confirm) checkout.confirm = { ...checkout.confirm, opens_at: opens, enabled: !opens || Date.parse(opens) <= Date.now(), ...(!shown ? {} : { title: 'Have you received and looked at it?', checks: await handover.checksFor(req.user, listing), yes: `Confirm receipt and pay ${checkout.confirm.yes.split(' ').pop()}` }) };
         // While nothing is held: when Pantopus does it, or why it doesn't. The buyer's alone.
-        const byItself = shown && !isSeller && offer.rule_told && !held && offer.status === 'accepted' && !offer.ending ? await holds.pageLine(offer).catch(unread(null)) : null;
+        const byItself = shown && !isSeller && offer.sent_by_revision != null && !held && offer.status === 'accepted' && !offer.ending ? await holds.pageLine(offer).catch(unread(null)) : null;
         const kept = shown ? itemReserve.view(listing, offer, { reader, byItself, heldAt: held?.held_at, state: isSeller ? views.get(offer.id).payment?.state : checkout?.state, name: isSeller ? name : String(serializeTaskPerson(people[i].buyer.creator)?.displayName || '').split(/\s+/)[0] || null }) : null;
         return {
         ...shownOffer(offer, userId),
         ...(offer.status === 'completed' && reviewed ? { review_left: reviewed.has(offer.id) } : {}),
-        ...(read ? { view: viewBeside(views.get(offer.id), now), badge: await badges.ofOffer(listing, offer, { reader, payment: isSeller ? views.get(offer.id).payment?.state : checkout?.state, held }) } : {}),
+        ...(read ? { view: viewBeside(views.get(offer.id), now), badge: await badges.ofOffer(listing, offer, { reader, payment: isSeller ? views.get(offer.id).payment?.state : checkout?.state, held, ...(shown && !isSeller ? { waits: Boolean(byItself?.waits) } : {}) }) } : {}),
         ...(!isSeller ? { checkout } : {}),
         // "See permission and receipt", for good: the buyer's alone, and null for a card they held themself.
         ...(receipts ? { receipt: receipts.get(offer.id) || null } : {}),

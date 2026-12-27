@@ -68,11 +68,11 @@ END $$;
  Other hours for a permission that stands. It never changes itself (keep_watch_permission): a new one takes its place in this step, with the same card, limits, search and end, the hours, the
  words that they read with them and the new proof, and with the offer that the old one was used for, so that a yes which waits for the hours goes on. Never while a hold of this search is open.
  The old one reads `cancelled`, as when a new one is given (allow_item_hold), and stays in the record. Answers { ok: true, watch } or { ok: false, code }: SWITCH_OFF, PAUSED, SEARCH_CHANGED, BUSY,
- PERMISSION_OVER (it ended or was replaced since they read it), SAME.
+ PERMISSION_OVER (it ended or was replaced since they read it), MANDATE_OFF (with `most`), SAME.
 */
 CREATE FUNCTION public.change_item_hold_hours(p_user_id uuid, p_rule_id uuid, p_rule_revision integer, p_watch_id uuid, p_hours jsonb, p_text text, p_text_version integer, p_proof jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
-DECLARE r public."AgentRule"; w public."AgentWatch"; fresh jsonb; at timestamptz; paused timestamptz;
+DECLARE r public."AgentRule"; m public."AgentSpendMandate"; w public."AgentWatch"; fresh jsonb; at timestamptz; paused timestamptz;
 BEGIN
  -- The order of allow_item_hold and reserve_item_hold.
  PERFORM pg_advisory_xact_lock_shared(hashtextextended('deal_auto_hold', 0));
@@ -87,14 +87,20 @@ BEGIN
  END IF;
  SELECT * INTO r FROM public."AgentRule" WHERE id = p_rule_id AND user_id = p_user_id FOR UPDATE;
  IF r.id IS NULL OR NOT r.enabled OR r.ends_at <= at OR r.revision <> p_rule_revision THEN RETURN jsonb_build_object('ok', false, 'code', 'SEARCH_CHANGED'); END IF;
+ SELECT x.* INTO m FROM public."AgentSpendMandate" x JOIN public."AgentWatch" y ON y.mandate_id = x.id WHERE y.id = p_watch_id FOR SHARE OF x;
  SELECT * INTO w FROM public."AgentWatch" WHERE id = p_watch_id AND user_id = p_user_id AND permission->>'rule_id' = p_rule_id::text FOR UPDATE;
  IF EXISTS (SELECT FROM public."AgentAttempt" t JOIN public."AgentWatch" y ON y.id = t.watch_id WHERE y.user_id = p_user_id AND y.permission->>'rule_id' = p_rule_id::text AND t.reservation_state = 'reserved') THEN RETURN jsonb_build_object('ok', false, 'code', 'BUSY'); END IF;
- IF w.id IS NULL OR w.status <> 'active' OR least(w.expires_at, (w.permission->>'until')::timestamptz) <= at OR jsonb_typeof(w.permission->'card') IS DISTINCT FROM 'object' OR (w.permission->>'rule_revision')::integer IS DISTINCT FROM r.revision THEN RETURN jsonb_build_object('ok', false, 'code', 'PERMISSION_OVER'); END IF;
+ IF w.id IS NULL OR w.status <> 'active' OR NOT public.hold_switch_since(p_user_id, w.created_at) OR least(w.expires_at, (w.permission->>'until')::timestamptz) <= at OR jsonb_typeof(w.permission->'card') IS DISTINCT FROM 'object' OR (w.permission->>'rule_revision')::integer IS DISTINCT FROM r.revision THEN RETURN jsonb_build_object('ok', false, 'code', 'PERMISSION_OVER'); END IF;
+ -- They turned shopping off since, or allow less for it than this permission does: nothing would be held in any hours (reserve_item_hold). Somebody who rests after two late cancellations may
+ -- change theirs: it holds nothing by itself.
+ IF m.id IS NULL OR m.revoked_at IS NOT NULL OR m.paused_at IS NOT NULL OR m.authority_mode <> 'rule_binding' OR m.initiative_mode = 'off' OR m.per_tx_cap_cents < (w.permission->>'per_purchase_cents')::integer OR m.calendar_month_cap_cents < (w.permission->>'month_cents')::integer THEN
+  RETURN jsonb_build_object('ok', false, 'code', 'MANDATE_OFF', 'most', CASE WHEN m.id IS NOT NULL AND m.revoked_at IS NULL AND m.paused_at IS NULL THEN least(m.per_tx_cap_cents, m.calendar_month_cap_cents) END);
+ END IF;
  IF w.permission->'hours' = p_hours THEN RETURN jsonb_build_object('ok', false, 'code', 'SAME'); END IF;
  fresh := w.permission || jsonb_build_object('hours', p_hours, 'text', p_text, 'text_version', p_text_version, 'proof', p_proof, 'given_at', to_jsonb(at));
  IF NOT public.item_permission_is_whole(fresh) THEN RAISE EXCEPTION 'change_item_hold_hours: something is missing' USING ERRCODE = '22023'; END IF;
  UPDATE public."AgentWatch" SET status = 'cancelled', updated_at = at WHERE id = w.id;
- INSERT INTO public."AgentWatch" (user_id, kind, title, mandate_id, expires_at, permission, used_for) VALUES (w.user_id, w.kind, w.title, w.mandate_id, w.expires_at, fresh, w.used_for) RETURNING * INTO w;
+ INSERT INTO public."AgentWatch" (user_id, kind, title, mandate_id, expires_at, permission, used_for, created_at) VALUES (w.user_id, w.kind, w.title, w.mandate_id, w.expires_at, fresh, w.used_for, at) RETURNING * INTO w;
  PERFORM public.take_back_rule_offers(p_rule_id);
  RETURN jsonb_build_object('ok', true, 'watch', to_jsonb(w));
 END $$;

@@ -16,7 +16,8 @@ const { clip } = require('../../ai/assistantKit');
 const dealStore = require('../store');
 const words = require('../words');
 const hoursOf = require('./hours');
-const { DealError, autoHoldOn, OFF } = require('../switches');
+const { DealError, DEAL_AUTO_HOLD, autoHoldOn, OFF } = require('../switches');
+const { hadSince } = require('../../featureFlagService');
 
 const HOUR = 60 * 60 * 1000;
 const MOST = { purchase: 25000, month: 50000 };
@@ -116,7 +117,9 @@ async function monthOf(userId, zone) {
 async function latest(row) {
   const { data, error } = await supabaseAdmin.from('AgentWatch').select('id, status, expires_at, permission, created_at, used_for').eq('user_id', row.user_id).eq('permission->>rule_id', row.id).order('created_at', { ascending: false }).limit(1);
   if (error) throw new Error(`Permission read failed: ${error.message}`);
-  return data[0] || null;
+  const [watch = null] = data;
+  // Over since the switch went off, also when it is on again and nobody has written that down yet (end_permissions_over).
+  return watch?.status === 'active' && !(await hadSince(DEAL_AUTO_HOLD, row.user_id, watch.created_at)) ? { ...watch, status: 'expired' } : watch;
 }
 const stands = (watch, row) => Boolean(watch) && watch.status === 'active' && Date.parse(watch.expires_at) > Date.now() && row.enabled && watch.permission.rule_revision === row.revision;
 
@@ -214,9 +217,9 @@ async function sheet(user, id, { now = Date.now() } = {}) {
       title: 'Allow a hold automatically?', cards: cards.map((card) => cardView(card, { config, now: at })), 
       // `blocked`: no hold can be allowed now, and reserving one can. `no_card` says the same for an app that only knows that one.
       blocked: rests ? { code: 'RESTING', line: restLine(rests, config.zone) } : null, no_card: rests ? restLine(rests, config.zone) : cards.some((card) => card.card_funding === 'credit') ? null : 'Add a credit card first.',
-      per_purchase: { cents: most, most_cents: most, text: words.dollars(most) }, month: { cents: MOST.month, most_cents: MOST.month, text: words.dollars(MOST.month) }, used: { cents: used, text: words.dollars(used), line: monthLine({ used, month: MOST.month, purchase: most, at }) }, hours: hoursOf.view({ week: hoursOf.DEFAULT, weekend: hoursOf.DEFAULT }, at, { older: true }),
+      per_purchase: { cents: most, most_cents: most, text: words.dollars(most) }, month: { cents: MOST.month, most_cents: MOST.month, text: words.dollars(MOST.month) }, used: { cents: used, text: words.dollars(used), line: monthLine({ used, month: MOST.month, purchase: most, at }) }, hours: hoursOf.view({ week: hoursOf.DEFAULT, weekend: hoursOf.DEFAULT }, at, { sheet: true }),
       option: { title: 'Allow one automatic hold', line: `Applies only to this ${thing} search. Ends ${words.near(until, at)}.` },
-      notes: [{ title: 'Immediate hold · 30 min to cancel', line: 'A hold can reduce available funds. The clock runs even if an alert never arrives.' }, { title: 'Your hours', line: `I reserve only from ${hoursOf.rangeText(hoursOf.DEFAULT, at)}, unless you change that.` }, { title: null, line: 'You’re charged only when you confirm that you have it.' }],
+      notes: [{ title: 'Immediate hold · 30 min to cancel', line: 'A hold can reduce available funds. The clock runs even if an alert never arrives.' }, { key: 'hours', title: 'Your hours', line: `I reserve only from ${hoursOf.rangeText(hoursOf.DEFAULT, at)}, unless you change that.` }, { title: null, line: 'You’re charged only when you confirm that you have it.' }],
       text_version: TEXT_VERSION, allow: 'Verify and allow one hold', ask: 'Ask me before any hold',
     },
     send: { method: 'POST', path: `/api/ai/deals/${row.id}/hold-permission`, proof: 'allow_item_hold' },
@@ -316,28 +319,36 @@ const hoursPath = (id) => `/api/ai/deals/${id}/hold-permission/hours`;
 /** As the row on the page of the search says it, for a permission with a card: { text, change }. `asked`: the bank is being asked right now, so nothing is changed any more. */
 const hoursRow = (row, permission, asked) => ({ text: hoursOf.text(permission.hours, words.at(Date.now(), permission.zone)), change: asked ? null : { label: 'Change hours', method: 'GET', path: hoursPath(row.id) } });
 const HOLD_OPEN = ['HOLD_OPEN', 'Something is held for this search already.'];
+const HOURS_OVER = 'This permission is over. You can allow a new one.';
 const HOURS_REFUSED = {
-  ...NOT_GIVEN, BUSY: () => new DealError(409, ...HOLD_OPEN), PERMISSION_OVER: () => new DealError(409, 'PERMISSION_OVER', 'This permission is over. You can allow a new one.'), SAME: () => new DealError(409, 'HOURS_SAME', 'These are your hours already.'),
+  ...NOT_GIVEN, BUSY: () => new DealError(409, ...HOLD_OPEN), PERMISSION_OVER: () => new DealError(409, 'PERMISSION_OVER', HOURS_OVER), SAME: () => new DealError(409, 'HOURS_SAME', 'These are your hours already.'),
 };
-/** The permission for a card that stands for this search, or it throws. */
-async function standing(user, id) {
+/**
+ * The newest permission for a card of this search. `blocked`: why its hours can't be changed any more, [code, line], or null. One that a hold has used up is still answered: somebody whose yes got no
+ * answer has to see whether it counted, also when the card was held seconds later. One that was taken back or ran out isn't, and neither is one that never was.
+ */
+async function newest(user, id) {
   const row = await mine(user, id);
   const watch = await latest(row);
-  if (!stands(watch, row) || !watch.permission.card || !(await hasCard(watch.permission, user.id))) throw new DealError(404, 'PERMISSION_NOT_FOUND', 'There’s nothing to change here any more. You can allow a new one.');
-  return { row, watch };
+  const used = watch?.status === 'completed';
+  if (!watch?.permission.card || (!used && (!stands(watch, row) || !(await hasCard(watch.permission, user.id))))) throw new DealError(404, 'PERMISSION_NOT_FOUND', HOURS_OVER);
+  if (!used) return { row, watch, blocked: (await sentBy(row, watch.permission)).asked ? HOLD_OPEN : null };
+  const { data, error } = await supabaseAdmin.from('AgentAttempt').select('id').eq('watch_id', watch.id).eq('reservation_state', 'reserved').in('processor_payment_state', ['none', 'pending_verification', 'authorized']).limit(1);
+  if (error) throw new Error(`Hold read failed: ${error.message}`);
+  return { row, watch, blocked: data.length ? HOLD_OPEN : ['PERMISSION_OVER', HOURS_OVER] };
 }
 /** Their hours as they are, to be changed. */
 async function hoursSheet(user, id) {
-  const { row, watch } = await standing(user, id);
-  const { asked } = await sentBy(row, watch.permission);
+  const { row, watch, blocked } = await newest(user, id);
   return {
-    deal_id: row.id, revision: row.revision, blocked: asked ? { code: HOLD_OPEN[0], line: HOLD_OPEN[1] } : null, hours: hoursOf.view(watch.permission.hours, words.at(Date.now(), watch.permission.zone)), text_version: TEXT_VERSION, save: 'Read and confirm',
+    deal_id: row.id, revision: row.revision, blocked: blocked && { code: blocked[0], line: blocked[1] }, hours: hoursOf.view(watch.permission.hours, words.at(Date.now(), watch.permission.zone)), text_version: TEXT_VERSION, save: 'Read and confirm',
     preview: { method: 'POST', path: `${hoursPath(row.id)}/preview` }, send: { method: 'POST', path: hoursPath(row.id), proof: 'allow_item_hold' },
   };
 }
 /** The very words with the other hours: everything else as they had allowed it. */
 async function newHours(user, id, body) {
-  const { row, watch } = await standing(user, id);
+  const { row, watch, blocked } = await newest(user, id);
+  if (blocked) throw new DealError(409, ...blocked);
   if (row.revision !== body.revision) throw NOT_GIVEN.SEARCH_CHANGED();
   checkHours(body);
   const { permission } = watch;

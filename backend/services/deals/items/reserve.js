@@ -49,7 +49,7 @@ function view(listing, offer, { reader, state = null, name = null, heldAt = null
     what_happens: checking ? null : held ? { title: 'What happens next', line: 'You’re charged when you confirm that you have it, never because time passed.' } : { title: `What happens ${/^\d|^noon|^midnight/.test(until) ? `at ${until}` : until}`, line: 'The seller can sell it to someone else. Nothing is charged.' },
     // The one step that is missing (58A). Any other way to pay is a quiet row, and says what is missing then.
     pay: held || checking || free || byHand ? null : {
-      title: 'Reserved · Payment needed', line: byItself?.waits ? `You can also hold it on your card yourself, before ${before}.` : `Hold it on your card before ${before}.`, button: `Hold ${price} on my card`, note: 'You’re charged only when you confirm that you have it.',
+      title: byItself?.waits ? 'Reserved' : 'Reserved · Payment needed', line: byItself?.waits ? `You can also hold it on your card yourself, before ${before}.` : `Hold it on your card before ${before}.`, button: `Hold ${price} on my card`, note: 'You’re charged only when you confirm that you have it.',
       other: { label: 'Other ways to pay', line: 'You can agree on cash or another way with the seller in Messages. Then there’s no card hold and no code, and Pantopus can’t help if something is wrong.' },
     },
     cancel: checking ? null : { label: 'Release reservation' },

@@ -2,8 +2,8 @@
 -- together, and nobody who has to be named first. `deal_auto_hold` can be on for everybody, for our own people or for a list, as every other switch. It is off, and this doesn't turn it on.
 -- What stays is each person's: $250 a purchase, $500 a month, one open hold, one purchase for a search, their hours, a credit card, their permission.
 --
--- Backwards compatible: yes. Functions of ours are replaced under the same names and signatures and refuse less, two are new, and so are one trigger on the switches and five indexes. No table or column changes, and what the trial
--- wrote into `FeatureFlag.limits` (`opened_at`, `ever`, `looks_after`, `total_cents`) stays there and is read by nothing. An older server beside it goes on as before while the switch is off. It must
+-- Backwards compatible: yes. Functions of ours are replaced under the same names and signatures and refuse less, others are new, and so are two triggers on the switches and five indexes. No table or column changes, and what the trial
+-- wrote into `FeatureFlag.limits` (`opened_at`, `ever`, `looks_after`, `total_cents`) stays there and is read by nothing. The other switches it stands on get the time since when they are as they are. An older server beside it goes on as before while the switch is off. It must
 -- not be turned on for anybody new before the last older server is gone: its second look still knows the trial, and would take the first hold for one that nobody had allowed.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -35,7 +35,7 @@ CREATE INDEX IF NOT EXISTS agent_watch_used_for_idx ON public."AgentWatch" (used
 -- For everybody, for our own people or for a list. After a stop only the founder opens it again, whoever it is for: by writing the time of that stop into `limits.cleared` themself, in the
 -- database, before or in the step that opens it. No page and no address of ours writes `limits`, so an admin's button alone is refused, and changing the numbers meanwhile doesn't lose the stop.
 CREATE OR REPLACE FUNCTION public.guard_auto_hold_switch() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
-DECLARE old_limits jsonb := '{}'::jsonb;
+DECLARE old_limits jsonb := '{}'::jsonb; off jsonb; key text;
 BEGIN
  -- The admin page writes "insert, or else update": what counts is the update.
  IF TG_OP = 'INSERT' AND EXISTS (SELECT FROM public."FeatureFlag" WHERE flag_name = NEW.flag_name) THEN RETURN NEW; END IF;
@@ -43,11 +43,26 @@ BEGIN
  IF array_position(NEW.beta_user_ids, NULL) IS NOT NULL THEN RAISE EXCEPTION 'AUTO_HOLD_EMPTY_ENTRY' USING ERRCODE = '23514'; END IF;
  IF TG_OP = 'UPDATE' THEN old_limits := coalesce(OLD.limits, '{}'::jsonb); END IF;
  -- Written here and nowhere else: what the numbers were, and since when it is on or off as it is now. (`opened_at` and `ever` are the trial's. Nothing reads them, and they stay as they are.)
- NEW.limits := (coalesce(NEW.limits, '{}'::jsonb) - 'opened_at' - 'ever' - 'was' - 'changed_at') || jsonb_strip_nulls(jsonb_build_object('opened_at', old_limits->'opened_at', 'ever', old_limits->'ever', 'was', old_limits->'was', 'changed_at', old_limits->'changed_at'));
- IF TG_OP = 'INSERT' OR ROW(NEW.enabled_globally, NEW.enabled_for_internal_team, NEW.beta_user_ids) IS DISTINCT FROM ROW(OLD.enabled_globally, OLD.enabled_for_internal_team, OLD.beta_user_ids) THEN NEW.limits := NEW.limits || jsonb_build_object('changed_at', to_jsonb(clock_timestamp())); END IF;
+ NEW.limits := (coalesce(NEW.limits, '{}'::jsonb) - 'opened_at' - 'ever' - 'was' - 'changed_at' - 'offs') || jsonb_strip_nulls(jsonb_build_object('opened_at', old_limits->'opened_at', 'ever', old_limits->'ever', 'was', old_limits->'was', 'changed_at', old_limits->'changed_at', 'offs', old_limits->'offs'));
+ IF TG_OP = 'INSERT' OR NOT old_limits ? 'changed_at' OR ROW(NEW.enabled_globally, NEW.enabled_for_internal_team, NEW.beta_user_ids) IS DISTINCT FROM ROW(OLD.enabled_globally, OLD.enabled_for_internal_team, OLD.beta_user_ids) THEN NEW.limits := NEW.limits || jsonb_build_object('changed_at', to_jsonb(clock_timestamp())); END IF;
+ -- Somebody loses it with this: since when, and who keeps it. A permission from before that is over for everybody else, whatever comes afterwards (hold_switch_since), so nothing has to be written
+ -- for each of them here: a stop takes as long for one permission as for a million. One that a later and stricter one makes needless goes.
+ IF TG_OP = 'UPDATE' AND NOT NEW.enabled_globally AND (OLD.enabled_globally OR (OLD.enabled_for_internal_team AND NOT NEW.enabled_for_internal_team) OR NOT OLD.beta_user_ids <@ NEW.beta_user_ids) THEN
+  off := jsonb_build_object('at', to_jsonb(clock_timestamp()), 'keep', to_jsonb(NEW.beta_user_ids), 'team', NEW.enabled_for_internal_team);
+  NEW.limits := NEW.limits || jsonb_build_object('offs', coalesce((SELECT jsonb_agg(e ORDER BY n) FROM jsonb_array_elements(coalesce(old_limits->'offs', '[]'::jsonb)) WITH ORDINALITY x(e, n) WHERE NOT ((e->'keep') @> (off->'keep') AND (NOT NEW.enabled_for_internal_team OR (e->>'team')::boolean))), '[]'::jsonb) || jsonb_build_array(off));
+ END IF;
+ -- What a stop still has to do about a purchase isn't lost with new numbers either (hold_stop_settled).
+ IF old_limits ? 'unsettled' AND NOT NEW.limits ? 'unsettled' THEN NEW.limits := NEW.limits || jsonb_build_object('unsettled', old_limits->'unsettled'); END IF;
  IF old_limits->>'stopped_at' IS NOT NULL AND NEW.limits->>'stopped_at' IS NULL THEN
   NEW.limits := NEW.limits || jsonb_strip_nulls(jsonb_build_object('stopped_at', old_limits->'stopped_at', 'stopped_why', old_limits->'stopped_why', 'told_at', old_limits->'told_at'));
  END IF;
+ -- Whole cents, or none at all: one that can't be read would keep a hold from being counted that the bank has just confirmed. (Only what is new is looked at: nothing may keep a stop away.)
+ FOREACH key IN ARRAY ARRAY['per_purchase_cents', 'month_cents'] LOOP
+  IF NEW.limits->key = 'null'::jsonb THEN NEW.limits := NEW.limits - key; END IF;
+  IF NEW.limits ? key AND NEW.limits->key IS DISTINCT FROM old_limits->key AND NOT coalesce(jsonb_typeof(NEW.limits->key) = 'number' AND NEW.limits->>key ~ '^[0-9]{1,9}$', false) THEN
+   RAISE EXCEPTION 'AUTO_HOLD_NUMBER: % is whole cents', key USING ERRCODE = '23514';
+  END IF;
+ END LOOP;
  -- A purchase is judged by the numbers of its own moment.
  IF ROW(NEW.limits->'per_purchase_cents', NEW.limits->'month_cents') IS DISTINCT FROM ROW(old_limits->'per_purchase_cents', old_limits->'month_cents') THEN
   NEW.limits := NEW.limits || jsonb_build_object('was', coalesce(old_limits->'was', '[]'::jsonb) || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('until', to_jsonb(clock_timestamp()), 'per_purchase_cents', old_limits->'per_purchase_cents', 'month_cents', old_limits->'month_cents'))));
@@ -56,13 +71,19 @@ BEGIN
   IF old_limits->>'stopped_at' IS NOT NULL AND NEW.limits->>'cleared' IS DISTINCT FROM old_limits->>'stopped_at' THEN RAISE EXCEPTION 'AUTO_HOLD_STOPPED' USING ERRCODE = '23514'; END IF;
   NEW.limits := NEW.limits - 'stopped_at' - 'stopped_why' - 'told_at' - 'cleared';
  END IF;
- -- Whoever hasn't got the switch any more (person_has_switch, by what is being written): a permission that wasn't used has run out, and has to be given again. (Not `cancelled`: that is the
- -- person's own.) Never waited for, since a stop may not wait: somebody else may have one of them in this moment, and take_back_over ends that one two minutes later. Nothing is held for it
- -- meanwhile, as every hold asks the switch itself.
- IF TG_OP = 'UPDATE' AND NOT NEW.enabled_globally THEN
-  UPDATE public."AgentWatch" SET status = 'expired', updated_at = clock_timestamp() WHERE id IN (SELECT w.id FROM public."AgentWatch" w WHERE w.permission IS NOT NULL AND w.status = 'active' AND NOT w.user_id = ANY(coalesce(NEW.beta_user_ids, ARRAY[]::uuid[]))
-   AND NOT (NEW.enabled_for_internal_team AND EXISTS (SELECT FROM public."User" u WHERE u.id = w.user_id AND lower(u.role::text) IN ('admin', 'staff'))) FOR UPDATE OF w SKIP LOCKED);
- END IF;
+ RETURN NEW;
+END $$;
+
+-- Whether this person has had it without a break since then. An "off" in between counts, also when it is on again.
+CREATE FUNCTION public.hold_switch_since(p_user_id uuid, p_since timestamptz) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ SELECT public.person_has_switch('deal_auto_hold', p_user_id) AND NOT EXISTS (SELECT FROM public."FeatureFlag" f CROSS JOIN LATERAL jsonb_array_elements(coalesce(f.limits->'offs', '[]'::jsonb)) e WHERE f.flag_name = 'deal_auto_hold' AND (e->>'at')::timestamptz > p_since
+  AND NOT coalesce(e->'keep' ? p_user_id::text, false) AND NOT (coalesce((e->>'team')::boolean, false) AND EXISTS (SELECT FROM public."User" u WHERE u.id = p_user_id AND lower(u.role::text) IN ('admin', 'staff'))))
+$$;
+
+-- Since when each of the other switches that it stands on is as it is: for whoever looks at the holds afterwards. (The hold's own: guard_auto_hold_switch.)
+CREATE FUNCTION public.note_switch_change() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
+BEGIN
+ NEW.limits := coalesce(NEW.limits, '{}'::jsonb) || jsonb_build_object('changed_at', to_jsonb(clock_timestamp()));
  RETURN NEW;
 END $$;
 
@@ -77,18 +98,67 @@ END $$;
 
 -- Off, at once and for everybody: every way in which it can be on. It can't turn it on. Written down also when nobody has it right now: whoever turns it on next has to have read it, and the
 -- founder hears of the newest one.
-CREATE OR REPLACE FUNCTION public.stop_item_holds(p_why text) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+-- `p_payment_id`: the purchase it is for, noted until everything about that one is done as well (mark_item_hold_stopped, hold_stop_settled).
+CREATE FUNCTION public.stop_item_holds_for(p_payment_id uuid, p_why text) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
  -- Its time is said once it has had its turn (wait_for_item_holds): after the last hold that was written, and before anybody reads the switch again.
  UPDATE public."FeatureFlag" SET enabled_globally = false, enabled_for_internal_team = false, beta_user_ids = ARRAY[]::uuid[],
-   limits = (coalesce(limits, '{}'::jsonb) - 'told_at') || jsonb_build_object('stopped_at', to_jsonb(clock_timestamp()), 'stopped_why', left(p_why, 200)), updated_at = clock_timestamp()
+   limits = (coalesce(limits, '{}'::jsonb) - 'told_at') || jsonb_build_object('stopped_at', to_jsonb(clock_timestamp()), 'stopped_why', left(p_why, 200))
+    || CASE WHEN p_payment_id IS NULL OR coalesce(limits->'unsettled', '[]'::jsonb) @> jsonb_build_array(jsonb_build_object('payment', p_payment_id)) THEN '{}'::jsonb ELSE jsonb_build_object('unsettled', coalesce(limits->'unsettled', '[]'::jsonb) || jsonb_build_array(jsonb_build_object('payment', p_payment_id, 'why', left(p_why, 200)))) END,
+   updated_at = clock_timestamp()
   WHERE flag_name = 'deal_auto_hold';
  RETURN FOUND;
+END $$;
+CREATE OR REPLACE FUNCTION public.stop_item_holds(p_why text) RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$ SELECT public.stop_item_holds_for(NULL, p_why) $$;
+-- Everything about this purchase is done.
+CREATE FUNCTION public.hold_stop_settled(p_payment_id uuid) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ UPDATE public."FeatureFlag" SET limits = limits || jsonb_build_object('unsettled', coalesce((SELECT jsonb_agg(e) FROM jsonb_array_elements(limits->'unsettled') e WHERE e->>'payment' IS DISTINCT FROM p_payment_id::text), '[]'::jsonb))
+  WHERE flag_name = 'deal_auto_hold' AND limits->'unsettled' @> jsonb_build_array(jsonb_build_object('payment', p_payment_id))
+$$;
+
+-- What the stop does to the purchase it was for, apart from the switch: that is off already, in a step that waits for nothing of the sale. Whoever has the sale's rows for a while keeps only this
+-- waiting, and it is tried again. As in 20261229020100_item_holds.sql otherwise.
+CREATE FUNCTION public.mark_item_hold_stopped(p_attempt_id uuid, p_payment_id uuid, p_why text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+DECLARE a public."AgentAttempt"; o public."ListingOffer"; p public."Payment"; at timestamptz; said boolean; person boolean := false; go boolean := false; about uuid;
+BEGIN
+ SELECT * INTO a FROM public."AgentAttempt" WHERE id = p_attempt_id;
+ SELECT * INTO p FROM public."Payment" WHERE id = p_payment_id;
+ about := coalesce(p.metadata->>'offer_id', a.provider_ref)::uuid;
+ -- Item, offer, payment, attempt: as every other step.
+ PERFORM FROM public."Listing" WHERE id = (SELECT listing_id FROM public."ListingOffer" WHERE id = about) FOR UPDATE;
+ SELECT * INTO o FROM public."ListingOffer" WHERE id = about FOR UPDATE;
+ SELECT * INTO p FROM public."Payment" WHERE id = p_payment_id FOR UPDATE;
+ SELECT * INTO a FROM public."AgentAttempt" WHERE id = p_attempt_id FOR UPDATE;
+ -- After the waits for all of these.
+ at := clock_timestamp();
+ said := coalesce(p.metadata ? 'hold_stopped_at', false) OR coalesce(jsonb_path_exists(a.events, '$[*] ? (@.did == "stopped")'), false);
+ IF p.id IS NOT NULL AND NOT said THEN UPDATE public."Payment" SET metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('hold_stopped_at', to_jsonb(at)) WHERE id = p.id; END IF;
+ IF a.id IS NOT NULL AND NOT said THEN UPDATE public."AgentAttempt" SET events = events || jsonb_build_array(jsonb_build_object('did', 'stopped', 'at', to_jsonb(at), 'why', left(p_why, 200))), updated_at = at WHERE id = a.id; END IF;
+ person := o.id IS NOT NULL AND (coalesce(o.ending IN ('charging', 'charged'), false) OR (o.ending IS NULL AND o.status = 'accepted' AND public.item_offer_money(o)->>'state' = 'held' AND coalesce(public.item_handover_from(o, public.item_offer_money(o)) <= at, false)));
+ IF person AND (o.handover->'problem' IS NULL OR (o.handover->'problem'->>'solved_at' IS NOT NULL AND o.handover->'problem'->>'what' <> 'pantopus')) THEN
+  UPDATE public."ListingOffer" SET handover = coalesce(handover, '{}'::jsonb) || jsonb_build_object('problem', jsonb_strip_nulls(jsonb_build_object('what', 'pantopus', 'by', 'pantopus', 'at', to_jsonb(at), 'has_it', false, 'after', CASE WHEN ending = 'charged' THEN true END))) WHERE id = o.id;
+ END IF;
+ go := NOT person AND coalesce(p.payment_status::text = 'authorized', false);
+ IF go THEN UPDATE public."Payment" SET metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('leaving_until', to_jsonb(at + interval '2 minutes')) WHERE id = p.id; END IF;
+ RETURN jsonb_build_object('first', NOT said, 'person', person, 'go', go, 'offer_id', o.id);
+END $$;
+
+-- For an older server, which asks for both in one.
+CREATE OR REPLACE FUNCTION public.stop_for_item_hold(p_attempt_id uuid, p_payment_id uuid, p_why text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+BEGIN
+ IF p_why IS NOT NULL THEN PERFORM public.stop_item_holds(p_why); END IF;
+ RETURN public.mark_item_hold_stopped(p_attempt_id, p_payment_id, p_why);
 END $$;
 
 UPDATE public."FeatureFlag" SET description = 'A buyer may let Pantopus hold their card for one item, once, for one search: $250 at most, $500 a month. For everybody, our own people or a list. Needs deal_reserve, deal_items, deal_negotiation, deal_agent, taken_care_of and the Marketplace. After a stop it opens again only with limits.cleared. docs/product/deal-agent/13-spending-rules.md.'
  WHERE flag_name = 'deal_auto_hold';
 
+-- Those that stand there now are as they are since this moment, as far as anybody can know.
+UPDATE public."FeatureFlag" SET limits = coalesce(limits, '{}'::jsonb) || jsonb_build_object('changed_at', to_jsonb(clock_timestamp())) WHERE flag_name IN ('taken_care_of', 'deal_agent', 'deal_items', 'deal_negotiation', 'deal_reserve') AND NOT coalesce(limits, '{}'::jsonb) ? 'changed_at';
+CREATE TRIGGER note_switch_change BEFORE UPDATE ON public."FeatureFlag" FOR EACH ROW WHEN (NEW.flag_name IN ('taken_care_of', 'deal_agent', 'deal_items', 'deal_negotiation', 'deal_reserve') AND ROW(NEW.enabled_globally, NEW.enabled_for_internal_team, NEW.beta_user_ids) IS DISTINCT FROM ROW(OLD.enabled_globally, OLD.enabled_for_internal_team, OLD.beta_user_ids))
+ EXECUTE FUNCTION public.note_switch_change();
 CREATE TRIGGER wait_for_item_holds BEFORE UPDATE ON public."FeatureFlag" FOR EACH STATEMENT EXECUTE FUNCTION public.wait_for_item_holds();
 
 -- ─── What it asks of the two people ────────────────────────────────────────
@@ -105,6 +175,13 @@ CREATE OR REPLACE FUNCTION public.item_rests_until(p_user_id uuid, p_side text, 
   AND e->>'did' = 'ended' AND e->>'late' = 'true' AND e->>'by' = p_side AND ((p_side = 'buyer' AND t.user_id = p_user_id) OR (p_side = 'seller' AND t.terms_snapshot->>'seller_id' = p_user_id::text)))
  SELECT max(second.at) + interval '30 days' FROM late second JOIN late first ON first.id <> second.id AND first.at <= second.at AND first.at > second.at - interval '30 days' WHERE second.at > p_at - interval '30 days' AND second.at <= p_at
 $$;
+
+-- What this hold does to its buyer's month: null when it fits, OVER_MONTH, or MONTH_UNKNOWN when it can't be counted. Then it goes, as with every other doubt.
+CREATE FUNCTION public.item_month_says(p_attempt_id uuid, p_only uuid[] DEFAULT NULL) RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+ RETURN CASE (public.item_month_of_hold(p_attempt_id, p_only)->>'over')::boolean WHEN true THEN 'OVER_MONTH' WHEN false THEN NULL ELSE 'MONTH_UNKNOWN' END;
+EXCEPTION WHEN data_exception THEN RETURN 'MONTH_UNKNOWN';
+END $$;
 
 -- ─── The steps that ask the switch ─────────────────────────────────────────
 
@@ -141,7 +218,7 @@ BEGIN
  IF a.id IS NOT NULL AND (a.watch_id <> w.id OR a.provider_ref IS DISTINCT FROM p_offer_id::text OR a.reserved_cents <> p_total_cents OR a.reservation_state <> 'reserved' OR a.dispatch_state <> 'claiming') THEN
   RETURN jsonb_build_object('ok', false, 'code', 'SENT'); -- done with already, or another one's key
  END IF;
- IF w.status <> 'active' OR least(w.expires_at, (per->>'until')::timestamptz) <= at OR EXISTS (SELECT FROM public."AgentAttempt" WHERE watch_id = w.id AND reservation_state <> 'none' AND id IS DISTINCT FROM a.id) THEN RETURN jsonb_build_object('ok', false, 'code', 'PERMISSION_OVER'); END IF;
+ IF w.status <> 'active' OR NOT public.hold_switch_since(person, w.created_at) OR least(w.expires_at, (per->>'until')::timestamptz) <= at OR EXISTS (SELECT FROM public."AgentAttempt" WHERE watch_id = w.id AND reservation_state <> 'none' AND id IS DISTINCT FROM a.id) THEN RETURN jsonb_build_object('ok', false, 'code', 'PERMISSION_OVER'); END IF;
  IF EXISTS (SELECT FROM public."AgentAttempt" WHERE user_id = person AND reservation_state = 'reserved' AND processor_payment_state IN ('none', 'pending_verification', 'authorized') AND id IS DISTINCT FROM a.id) THEN RETURN jsonb_build_object('ok', false, 'code', 'ONE_OPEN'); END IF;
  -- The bank takes a moment: one that is asked in the last two minutes is always confirmed too late.
  clock := public.item_hold_window(per, at);
@@ -210,10 +287,12 @@ END $$;
 -- As in 20261229020100_item_holds.sql, without TRIAL_OVER, and for whoever has the switch.
 CREATE OR REPLACE FUNCTION public.allow_item_hold(p_user_id uuid, p_rule_id uuid, p_rule_revision integer, p_title text, p_permission jsonb, p_expires_at timestamptz) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
-DECLARE s public."FeatureFlag"; r public."AgentRule"; m public."AgentSpendMandate"; w public."AgentWatch"; at timestamptz := clock_timestamp(); paused timestamptz; per_tx integer; per_month integer;
+DECLARE s public."FeatureFlag"; r public."AgentRule"; m public."AgentSpendMandate"; w public."AgentWatch"; at timestamptz; paused timestamptz; per_tx integer; per_month integer;
 BEGIN
  PERFORM pg_advisory_xact_lock_shared(hashtextextended('deal_auto_hold', 0));
  SELECT * INTO s FROM public."FeatureFlag" WHERE flag_name = 'deal_auto_hold' FOR SHARE;
+ -- After the wait for that: it is given now, and not before an "off" that this has waited for.
+ at := clock_timestamp();
  IF s.id IS NULL OR NOT public.item_holds_on(p_user_id) THEN RETURN jsonb_build_object('ok', false, 'code', 'SWITCH_OFF'); END IF;
  INSERT INTO public."UserNotificationPreferences" (user_id) VALUES (p_user_id) ON CONFLICT (user_id) DO NOTHING;
  SELECT autopilot_paused_at INTO paused FROM public."UserNotificationPreferences" WHERE user_id = p_user_id FOR SHARE;
@@ -250,7 +329,7 @@ BEGIN
    RETURNING * INTO m;
  END IF;
  UPDATE public."AgentWatch" SET status = 'cancelled', updated_at = at WHERE user_id = p_user_id AND permission->>'rule_id' = p_rule_id::text AND status = 'active';
- INSERT INTO public."AgentWatch" (user_id, kind, title, mandate_id, expires_at, permission) VALUES (p_user_id, 'shopping_errand', left(p_title, 120), m.id, p_expires_at, p_permission) RETURNING * INTO w;
+ INSERT INTO public."AgentWatch" (user_id, kind, title, mandate_id, expires_at, permission, created_at) VALUES (p_user_id, 'shopping_errand', left(p_title, 120), m.id, p_expires_at, p_permission, at) RETURNING * INTO w;
  PERFORM public.take_back_rule_offers(p_rule_id);
  RETURN jsonb_build_object('ok', true, 'watch', to_jsonb(w));
 END $$;
@@ -300,7 +379,7 @@ BEGIN
   WHEN EXISTS (SELECT FROM public."Payment" x WHERE x.id <> p.id AND x.payment_type = 'gig_payment' AND x.gig_id IS NULL AND x.payer_id = a.user_id AND x.metadata @> jsonb_build_object('type', 'listing_offer_checkout', 'offer_id', o.id)
    AND x.payment_status::text NOT IN ('canceled', 'failed')) THEN 'BY_HAND'
   WHEN r.id IS NOT NULL AND public.item_goal_met(r, o.id) THEN 'GOAL_MET'
-  WHEN s.id IS NULL OR NOT public.item_holds_on(a.user_id) THEN 'SWITCH_OFF'
+  WHEN s.id IS NULL OR NOT public.item_holds_on(a.user_id) OR NOT public.hold_switch_since(a.user_id, w.created_at) THEN 'SWITCH_OFF'
   WHEN paused IS NOT NULL THEN 'PAUSED'
   WHEN r.id IS NULL OR NOT r.enabled OR r.revision IS DISTINCT FROM (w.permission->>'rule_revision')::integer THEN 'SEARCH_CHANGED'
   WHEN w.status <> 'active' OR m.id IS NULL OR m.revoked_at IS NOT NULL OR m.paused_at IS NOT NULL THEN 'TAKEN_BACK'
@@ -312,7 +391,7 @@ BEGIN
   WHEN NOT (public.item_hold_window(w.permission, coalesce(p.held_at, at))->>'ok')::boolean THEN 'HOURS'
   WHEN p.authorization_expires_at IS NULL OR p.authorization_expires_at < a.occurrence_end_at + interval '24 hours' THEN 'TOO_SHORT'
   -- What the bank approved by hand just before it counts too, and what it approved after it doesn't.
-  WHEN (public.item_month_of_hold(a.id, p_before)->>'over')::boolean THEN 'OVER_MONTH' END;
+  ELSE public.item_month_says(a.id, p_before) END;
  UPDATE public."AgentAttempt" SET dispatch_state = 'sent', provider_state = 'held', processor_payment_state = 'authorized', payment_id = p.id, provider_hold_expires_at = p.authorization_expires_at, updated_at = at,
   events = events || jsonb_build_array(jsonb_build_object('did', 'held', 'at', to_jsonb(coalesce(p.held_at, at)), 'cents', p.amount_total, 'free_until', to_jsonb(coalesce(p.held_at, at) + interval '30 minutes'), 'card_until', to_jsonb(p.authorization_expires_at)))
    || CASE WHEN why IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(jsonb_build_object('did', 'letting_go', 'at', to_jsonb(at), 'why', why)) END WHERE id = a.id;
@@ -327,7 +406,7 @@ END $$;
 CREATE OR REPLACE FUNCTION public.rule_offer_stands(o public."ListingOffer") RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
  SELECT o.sent_by_rule IS NOT NULL AND public.item_holds_on(o.buyer_id)
   AND NOT EXISTS (SELECT FROM public."UserNotificationPreferences" WHERE user_id = o.buyer_id AND autopilot_paused_at IS NOT NULL)
-  AND EXISTS (SELECT FROM public."AgentRule" r JOIN public."AgentWatch" w ON w.user_id = r.user_id AND w.status = 'active' AND w.expires_at > clock_timestamp() AND w.permission->>'rule_id' = r.id::text AND (w.used_for IS NULL OR w.used_for = o.id)
+  AND EXISTS (SELECT FROM public."AgentRule" r JOIN public."AgentWatch" w ON w.user_id = r.user_id AND w.status = 'active' AND public.hold_switch_since(w.user_id, w.created_at) AND w.expires_at > clock_timestamp() AND w.permission->>'rule_id' = r.id::text AND (w.used_for IS NULL OR w.used_for = o.id)
     AND (w.permission->>'rule_revision')::integer = r.revision AND coalesce((w.permission->>'reserve')::boolean, false)
    WHERE r.id = o.sent_by_rule AND r.user_id = o.buyer_id AND r.enabled AND r.ends_at > clock_timestamp() AND r.revision = o.sent_by_revision
     AND coalesce(round(o.amount * 100) BETWEEN 1 AND least((r.config->>'limit_cents')::integer, (w.permission->>'per_purchase_cents')::integer, 25000) AND r.config->>'limit_cents' IS NOT NULL AND w.permission->>'per_purchase_cents' IS NOT NULL, false)
@@ -369,22 +448,36 @@ BEGIN
  RETURN NEW;
 END $$;
 
--- The same, and also the permission of somebody who hasn't got the switch any more, when it couldn't be ended in that very step (guard_auto_hold_switch).
+-- Permissions that are over, for whatever reason: the switch went off since they were given (hold_switch_since), they ran out, or a pause or a change that a lock kept from being written. In
+-- portions, each a step of its own, as there can be very many after a stop. Nothing waits for it: every hold, every offer and every yes asks the same for its own. Answers how many.
+CREATE FUNCTION public.end_permissions_over(p_most integer DEFAULT 5000) RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE everybody boolean; last_off timestamptz; n integer;
+BEGIN
+ SELECT f.enabled_globally, (SELECT max((e->>'at')::timestamptz) FROM jsonb_array_elements(coalesce(f.limits->'offs', '[]'::jsonb)) e) INTO everybody, last_off FROM public."FeatureFlag" f WHERE f.flag_name = 'deal_auto_hold';
+ WITH gone AS (SELECT w.id FROM public."AgentWatch" w WHERE w.permission IS NOT NULL AND w.status = 'active' AND (w.expires_at <= clock_timestamp()
+   -- (With the switch on for everybody, whoever was given one since the last "off" isn't asked about.)
+   OR (NOT (coalesce(everybody, false) AND (last_off IS NULL OR w.created_at > last_off)) AND NOT public.hold_switch_since(w.user_id, w.created_at))
+   OR EXISTS (SELECT FROM public."UserNotificationPreferences" WHERE user_id = w.user_id AND autopilot_paused_at IS NOT NULL)
+   OR NOT EXISTS (SELECT FROM public."AgentRule" r WHERE r.id = (w.permission->>'rule_id')::uuid AND r.enabled AND r.revision = (w.permission->>'rule_revision')::integer)) LIMIT p_most FOR UPDATE OF w SKIP LOCKED)
+ UPDATE public."AgentWatch" w SET status = 'expired', updated_at = clock_timestamp() FROM gone WHERE w.id = gone.id;
+ GET DIAGNOSTICS n = ROW_COUNT;
+ RETURN n;
+END $$;
+
+-- The same, with the permissions that are over ended by themselves (end_permissions_over).
 CREATE OR REPLACE FUNCTION public.take_back_over() RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE one uuid; n integer := 0;
 BEGIN
  UPDATE public."AgentWatch" w SET used_for = o.id FROM public."ListingOffer" o WHERE w.id IN (SELECT id FROM public."AgentWatch" WHERE permission IS NOT NULL AND status = 'active' AND used_for IS NULL FOR UPDATE SKIP LOCKED)
   AND o.sent_by_rule::text = w.permission->>'rule_id' AND o.accepted_until IS NOT NULL AND o.responded_at >= w.created_at AND NOT EXISTS (SELECT FROM public."AgentWatch" y WHERE y.used_for = o.id AND y.id <> w.id);
- UPDATE public."AgentWatch" SET status = 'expired', updated_at = clock_timestamp() WHERE id IN (SELECT w.id FROM public."AgentWatch" w WHERE w.permission IS NOT NULL AND w.status = 'active'
-  AND (w.expires_at <= clock_timestamp() OR NOT public.person_has_switch('deal_auto_hold', w.user_id) OR EXISTS (SELECT FROM public."UserNotificationPreferences" WHERE user_id = w.user_id AND autopilot_paused_at IS NOT NULL)
-   OR NOT EXISTS (SELECT FROM public."AgentRule" r WHERE r.id::text = w.permission->>'rule_id' AND r.enabled AND r.revision = (w.permission->>'rule_revision')::integer)) FOR UPDATE SKIP LOCKED);
+ PERFORM public.end_permissions_over();
  FOR one IN SELECT DISTINCT sent_by_rule FROM public."ListingOffer" WHERE sent_by_rule IS NOT NULL AND (status IN ('pending', 'countered') OR (status = 'accepted' AND ending IS NULL)) LOOP n := n + public.take_back_rule_offers(one); END LOOP;
  RETURN n;
 END $$;
 
 -- As before for those that were replaced.
-REVOKE ALL ON FUNCTION public.item_problem_overdue(uuid, timestamptz), public.item_rests_until(uuid, text, timestamptz), public.stop_item_holds(text), public.reserve_item_hold(uuid, uuid, integer, text, text, uuid[]), public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz),
+REVOKE ALL ON FUNCTION public.note_switch_change(), public.hold_switch_since(uuid, timestamptz), public.stop_item_holds_for(uuid, text), public.hold_stop_settled(uuid), public.mark_item_hold_stopped(uuid, uuid, text), public.stop_for_item_hold(uuid, uuid, text), public.item_month_says(uuid, uuid[]), public.end_permissions_over(integer), public.item_problem_overdue(uuid, timestamptz), public.item_rests_until(uuid, text, timestamptz), public.stop_item_holds(text), public.reserve_item_hold(uuid, uuid, integer, text, text, uuid[]), public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz),
  public.settle_item_hold(uuid, text, uuid, text, text, uuid[]), public.rule_offer_stands(public."ListingOffer"), public.take_back_over(), public.guard_auto_hold_switch(), public.guard_rule_offer(), public.wait_for_item_holds() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.item_problem_overdue(uuid, timestamptz), public.item_rests_until(uuid, text, timestamptz), public.stop_item_holds(text), public.reserve_item_hold(uuid, uuid, integer, text, text, uuid[]), public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz),
+GRANT EXECUTE ON FUNCTION public.hold_switch_since(uuid, timestamptz), public.stop_item_holds_for(uuid, text), public.hold_stop_settled(uuid), public.mark_item_hold_stopped(uuid, uuid, text), public.stop_for_item_hold(uuid, uuid, text), public.item_month_says(uuid, uuid[]), public.end_permissions_over(integer), public.item_problem_overdue(uuid, timestamptz), public.item_rests_until(uuid, text, timestamptz), public.stop_item_holds(text), public.reserve_item_hold(uuid, uuid, integer, text, text, uuid[]), public.allow_item_hold(uuid, uuid, integer, text, jsonb, timestamptz),
  public.settle_item_hold(uuid, text, uuid, text, text, uuid[]), public.rule_offer_stands(public."ListingOffer"), public.take_back_over() TO service_role;
 COMMIT;
