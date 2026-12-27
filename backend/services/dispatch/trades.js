@@ -80,7 +80,7 @@ const TRADES = [
     words: /\b(junk|haul\w* away|haul off|debris removal|dump run|get rid of (an |a |my |our |the |some )?(old )?(couch|sofa|mattress|furniture|appliance|junk|stuff))\b/i,
     business: /junk|hauling|haul|debris|dump/i },
   { key: 'moving', label: 'Moving', group: 'home', licenseRequired: false, log: 'generic',
-    words: /\b(movers?|moving (company|truck|help|day)|help (me |us )?mov(e|ing)|mov(e|ing) (a|an|my|our|the|some) (couch|sofa|piano|fridge|furniture|boxes|bed|dresser|table|desk|mattress|tv)|load (a|the|my) (truck|u-?haul))\b/i,
+    words: /\b(movers?|moving (company|truck|help|day)|help (me |us )?mov(e|ing)|(mov(e|ing)|carry(ing)?|lift(ing)?) (a|an|my|our|the|some) (heavy )?(couch|sofa|piano|fridge|furniture|boxes|bed|dresser|table|desk|mattress|tv)|load (a|the|my) (truck|u-?haul))\b/i,
     business: /mover|moving|relocation/i },
   { key: 'pest_control', label: 'Pest control', group: 'home', licenseRequired: false, log: 'pest',
     words: /\b(pest\w*|exterminat\w*|termites?|ants|wasps?|hornets?|rodents?|mice|rats?|bed ?bugs?|roaches|cockroach\w*|moles?|yellow ?jackets?)\b/i,

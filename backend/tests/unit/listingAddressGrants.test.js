@@ -70,6 +70,11 @@ function seedListing(overrides = {}) {
   }]);
 }
 
+/** The address goes only to whom the seller agreed to sell it. */
+function seedAgreedOffer(status = 'accepted') {
+  seedTable('ListingOffer', [{ id: 'offer-1', listing_id: LISTING_ID, buyer_id: BUYER_ID, seller_id: AUTHOR_ID, status }]);
+}
+
 // ── POST /api/listings/:id/reveal-address ───────────────
 
 describe('POST /api/listings/:id/reveal-address', () => {
@@ -81,8 +86,9 @@ describe('POST /api/listings/:id/reveal-address', () => {
     notificationMock.notifyAddressRevealed.mockClear();
   });
 
-  it('allows author to reveal address to buyer', async () => {
+  it('allows author to reveal address to the buyer of an agreed sale', async () => {
     seedListing();
+    seedAgreedOffer();
     const res = await request(app)
       .post(`/api/listings/${LISTING_ID}/reveal-address`)
       .set('x-test-user-id', AUTHOR_ID)
@@ -142,6 +148,7 @@ describe('POST /api/listings/:id/reveal-address', () => {
 
   it('is idempotent (double reveal succeeds)', async () => {
     seedListing();
+    seedAgreedOffer();
     seedTable('ConversationTopic', [
       {
         id: 'topic-1',

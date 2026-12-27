@@ -152,7 +152,7 @@ export function gigsContent(fees: BusinessFees | null): PillarContent {
         { q: 'How do I find someone to do odd jobs near me?', a: 'Post a task on Pantopus: say what needs doing, when, and what you’d pay. People nearby send bids, you compare them and choose one. Posting is free.' },
         { q: 'How can I make money doing odd jobs near me?', a: 'Look through open tasks on Pantopus by kind of work, distance and pay. Take one at its posted price or send your own bid. You need to be 18 or older and to have set up payouts.' },
         { q: 'What does it cost?', a: fee },
-        { q: 'When is my card charged?', a: 'When you confirm the work is done. When you choose a helper your card is only held for the price. A bank keeps a hold for about a week, so choose within a week of the day you need it done.' },
+        { q: 'When is my card charged?', a: 'When you confirm the work is done. If you don’t answer or report a problem within three days after your helper marks it done, it counts as confirmed. When you choose a helper your card is only held for the price. A bank keeps a hold for about a week; for a job further ahead you hold the amount again near the day.' },
         { q: 'Can I cancel a task?', a: 'Yes. Before you choose somebody it’s free. After that it depends on the task’s cancellation terms, and you see any fee before you confirm that you’re canceling.' },
         { q: 'Who can see my address?', a: 'Only the helper you choose. Everybody else sees the city and an approximate area.' },
         { q: 'Can I hire somebody for electrical or plumbing work?', a: 'Yes, from a business with a license in force for that work. Pantopus checks it in the public registry before the business can bid.' },

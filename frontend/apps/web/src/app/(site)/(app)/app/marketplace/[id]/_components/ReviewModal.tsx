@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
@@ -69,15 +70,16 @@ export default function ReviewModal({
 
   if (!open) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+  // On document.body, over the lower bar: inside the page that bar covered its last button.
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label="Rate your experience" className="fixed inset-0 z-[1000] flex items-end sm:items-center justify-center">
       <div className="absolute inset-0 bg-black/40" onClick={handleClose} />
 
       <div className="relative w-full max-w-md bg-app-surface rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4">
           <h2 className="text-lg font-bold text-app-text">Rate your experience</h2>
-          <button onClick={handleClose} className="p-1 text-app-text-muted hover:text-app-text transition">
+          <button onClick={handleClose} aria-label="Close" className="p-1 text-app-text-muted hover:text-app-text transition">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -116,6 +118,7 @@ export default function ReviewModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

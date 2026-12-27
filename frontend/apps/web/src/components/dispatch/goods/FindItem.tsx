@@ -7,6 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Search } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { apiError, requestId } from '@/components/money/money';
+import { askingAdult } from '@/lib/askingAdult';
 import { dispatchKeys, dispatchPath, useDispatchOn } from '@/lib/dispatch';
 import { CARD, FIELD, PRIMARY } from './itemParts';
 
@@ -27,10 +28,11 @@ export default function FindItem() {
     const text = prompt.trim();
     if (text.length < 2 || busy) return;
     if (!sent.current || sent.current.text !== text) sent.current = { text, id: requestId() };
+    const { id } = sent.current;
     setBusy(true);
     setProblem(null);
     try {
-      const answer = await api.dispatchGoods.createWant({ prompt: text, client_request_id: sent.current.id });
+      const answer = await askingAdult(() => api.dispatchGoods.createWant({ prompt: text, client_request_id: id }));
       queryClient.setQueryData(dispatchKeys.one(answer.dispatch.id), answer);
       router.push(dispatchPath(answer.dispatch.id));
     } catch (error) {

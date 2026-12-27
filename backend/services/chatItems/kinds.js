@@ -337,9 +337,9 @@ const listing = {
   on: () => isLaunchFeatureEnabled('marketplace'),
   async read(ids, viewer) {
     const [rows, blocked] = await Promise.all([
-      rowsBy('Listing', 'id, user_id, title, price, is_free, is_wanted, budget_max, condition, status, media_urls, media_thumbnails', ids), viewer.blocked(),
+      rowsBy('Listing', 'id, user_id, title, price, is_free, is_wanted, budget_max, condition, status, taken_down_at, media_urls, media_thumbnails', ids), viewer.blocked(),
     ]);
-    return new Map([...rows].filter(([, row]) => !blocked.has(String(row.user_id)) && (row.status !== 'draft' || String(row.user_id) === viewer.id))
+    return new Map([...rows].filter(([, row]) => !blocked.has(String(row.user_id)) && ((row.status !== 'draft' && !row.taken_down_at) || String(row.user_id) === viewer.id))
       .map(([id, row]) => [id, card({
         ...(row.is_wanted ? { label: 'Wanted' } : {}),
         title: line(row.title, 90),

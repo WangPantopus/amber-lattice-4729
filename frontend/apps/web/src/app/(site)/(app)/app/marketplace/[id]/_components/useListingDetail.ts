@@ -16,6 +16,7 @@ import type { ListingDetail, ListingQuestion, ListingStatus, User } from '@panto
 import type { ListingOffer } from '@pantopus/api';
 import { fetchMe } from '@/lib/me';
 import { savedChanged, savedToast } from '@/components/saved/saved';
+import { listingDollars } from '@/lib/listingPrice';
 
 export function useListingDetail() {
   const router = useRouter();
@@ -66,6 +67,8 @@ export function useListingDetail() {
   // Offers still waiting on the seller or the handoff (the seller's "View Offers" count). For a seller the
   // offers read returns every offer on the listing; the listing payload carries no offer count.
   const [openOfferCount, setOpenOfferCount] = useState(0);
+  /** A sale that is done and that this person hasn't said anything about yet. */
+  const [toReview, setToReview] = useState<ListingOffer | null>(null);
 
   const isOwner = !!(user?.id && listing?.user_id && String(user.id) === String(listing.user_id));
 
@@ -130,6 +133,7 @@ export function useListingDetail() {
       );
       setExistingOffer(myOffer || null);
       setHandover(handoverOf(offers));
+      setToReview(offers.find((o: ListingOffer) => o.status === 'completed' && o.review_left === false) ?? null);
       setLastOffer(offers.filter((o: ListingOffer) => o.buyer_id === userId).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))[0] ?? null);
       setOpenOfferCount(
         offers.filter((o: ListingOffer) => ['pending', 'countered', 'accepted'].includes(o.status)).length
@@ -262,7 +266,7 @@ export function useListingDetail() {
   };
 
   const handleShare = () => {
-    const price = listing?.is_free ? 'Free' : listing?.price != null ? `$${Number(listing.price).toFixed(0)}` : '';
+    const price = listing?.is_free ? 'Free' : listing?.price != null ? listingDollars(listing.price) : '';
     const title = listing?.title || 'Listing';
     shareStore.open({ kind: 'listing', id: listingId, title, text: `${title}${price ? ` — ${price}` : ''} on Pantopus`, url: buildListingShareUrl(listingId) });
   };
@@ -294,8 +298,8 @@ export function useListingDetail() {
     try {
       await api.listings.shareToFeed(listingId, { content: `Check out: ${listing?.title}` });
       toast.success('Shared nearby!');
-    } catch {
-      toast.error('Failed to share.');
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : 'Failed to share.');
     }
   };
 
@@ -398,6 +402,7 @@ export function useListingDetail() {
     existingOffer,
     lastOffer,
     handover,
+    toReview,
     openOfferCount,
     handleOfferSent,
     refreshOffer,

@@ -2323,6 +2323,51 @@ router.post(
   })
 );
 
+// ─── Report ─────────────────────────────────────────────────
+
+const reportTrainSchema = Joi.object({
+  reason: Joi.string().valid('spam', 'harassment', 'inappropriate', 'misinformation', 'safety', 'other').required(),
+  details: Joi.string().max(1000).optional(),
+});
+
+/**
+ * POST /:id/report. Somebody who can open the train tells Pantopus that something is wrong with it: a report about its organizer that names the
+ * train (Admin > Reports), never told to them. One open report for each person and train.
+ */
+router.post(
+  '/:id/report',
+  verifyToken,
+  supportTrainWriteLimiter,
+  loadSupportTrain,
+  validate(reportTrainSchema),
+  asyncHandler(async (req, res) => {
+    const st = req.supportTrain;
+    const userId = req.user.id;
+    if (st.organizer_user_id === userId) {
+      return res.status(400).json({ error: 'OWN_TRAIN', message: 'This is your own Support Train.' });
+    }
+    if (st.status === 'draft' || !(await canJoinSupportTrain(st, userId))) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Support Train not found.' });
+    }
+    const again = { message: 'You reported this already. We will review it shortly.', already_reported: true };
+    const { data: open, error: openError } = await supabaseAdmin.from('UserReport').select('id').eq('support_train_id', st.id).eq('reported_by', userId)
+      .in('status', ['pending', 'reviewed']).limit(1);
+    if (openError) return supportTrainUnavailable(res, 'Couldn’t send your report just now. Please try again.');
+    if (open.length) return res.json(again);
+    const { data: filed, error } = await supabaseAdmin.from('UserReport').insert({
+      reported_user_id: st.organizer_user_id, support_train_id: st.id, reported_by: userId, reason: req.body.reason, details: req.body.details || null,
+    }).select('id').maybeSingle();
+    // A second tap at the same moment.
+    if (error?.code === '23505') return res.json(again);
+    if (error) {
+      logger.error('Report Support Train failed', { supportTrainId: st.id, error: error.message });
+      return supportTrainUnavailable(res, 'Couldn’t send your report just now. Please try again.');
+    }
+    require('../services/adminAlerts').notifyReportToReview({ kind: 'train', reason: req.body.reason, reportId: filed?.id }).catch(() => {});
+    res.json({ message: 'Reported. We will review it shortly.', already_reported: false });
+  })
+);
+
 // ─── Updates ──────────────────────────────────────────────────────────────
 
 const createUpdateSchema = Joi.object({
@@ -4765,8 +4810,9 @@ router.get(
     }
 
     // Check viewer access based on sharing_mode. A draft (never published, or moved back
-    // to draft) is for its organizers and recipient only: "neighbors stop seeing it".
-    if (viewerLevel === 'none' && st.status !== 'draft') {
+    // to draft) is for its organizers and recipient only: "neighbors stop seeing it". So is
+    // one that Pantopus took down, but for whoever signed up.
+    if (viewerLevel === 'none' && st.status !== 'draft' && !st.taken_down_at) {
       if (st.sharing_mode === 'private_link' || st.sharing_mode === 'direct_share_only') {
         // Nearby neighbors and Link only: anyone with the link can view. A Link only
         // train is simply never listed ("Hidden — share the link with people you trust").
@@ -4980,6 +5026,8 @@ router.get(
       title: activity?.title || null,
       story: st.story,
       status: st.status,
+      // Pantopus took it down after a report.
+      taken_down: Boolean(st.taken_down_at),
       published_at: st.published_at,
       sharing_mode: st.sharing_mode,
 
