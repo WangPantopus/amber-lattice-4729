@@ -13,9 +13,12 @@ const { createHash } = require('node:crypto');
 const db = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { holdEnds, dollars, DAY_MS } = require('./gigHold');
-const { timeWords, priceOf, silenceWords, isWaiting } = require('./gigConfirm');
+const { timeWords, priceOf, silenceWords, isWaiting, isOnItsLastDay, confirmNote } = require('./gigConfirm');
 
 const ANSWER_MS = DAY_MS;
+/** On the last day of a hold: how long its poster has for themself first, unless the hold ends sooner than that. */
+const POSTER_FIRST_MS = 2 * 60 * 60 * 1000;
+const TOO_SOON_MS = 6 * 60 * 60 * 1000;
 const OPEN = ['asked', 'with_support', 'agreed'];
 const REASONS = {
   owner: [['not_as_agreed', 'The work isn’t what we agreed'], ['stopped', 'My helper stopped or didn’t come back'], ['changed_plans', 'My plans changed'], ['other', 'Something else']],
@@ -205,7 +208,7 @@ async function emailOwner(gig, heading, body) {
 }
 
 const escapeHtml = (value) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-/** Support hears which task waits for them, from whom and why, and by when the hold ends. */
+/** Support hears which task waits for them, from whom and why, and by when the hold ends. Answers whether the email went out. */
 async function tellSupport(gig, why, { founder = false } = {}) {
   const { data: payment } = gig.payment_id ? await db.from('Payment').select('id, payment_status, amount_total, authorization_expires_at').eq('id', gig.payment_id).maybeSingle() : { data: null };
   const { data: both } = await db.from('User').select('id, email').in('id', [gig.user_id, gig.accepted_by]);
@@ -221,16 +224,45 @@ async function tellSupport(gig, why, { founder = false } = {}) {
     text: `${why} Nothing is charged by itself before you decide.\n\n${details.map(([k, v]) => `${k}: ${v}`).join('\n')}`,
     html: `<p>${escapeHtml(why)} Nothing is charged by itself before you decide.</p><p>${details.map(([k, v]) => `<strong>${escapeHtml(k)}:</strong> ${k === 'Decide here' ? `<a href="${escapeHtml(v)}">${escapeHtml(v)}</a>` : escapeHtml(v)}`).join('<br>')}</p>` });
   if (!sent?.success) logger.error('A task to decide did not reach support by email', { gigId: gig.id, error: sent?.error });
+  return Boolean(sent?.success);
 }
 
-/** The tasks that wait for support: a suggestion the two don't agree on, or a problem with finished work. For admins alone. */
+/**
+ * Finished work that never counts as confirmed by itself, because its hold ends too soon after it was marked done: when
+ * nobody has confirmed it on the last day of the hold, support gets it, once. Nothing is charged by itself; the poster can
+ * still confirm it, report a problem, or suggest ending it, and both sides read that support looks at it. The email to
+ * support is the one that goes out a day before any hold ends (sweep).
+ */
+async function passLastDays(now) {
+  const { data: rows, error } = await db.from('Gig').select('*, hold:Payment!gig_payment_id_fkey!inner(payment_status, authorization_expires_at)')
+    .eq('status', 'completed').is('owner_confirmed_at', null).is('confirm_by', null).is('completion_problem_at', null).is('ending->>last_day', null).not('accepted_by', 'is', null)
+    .eq('hold.payment_status', 'authorized').gt('hold.authorization_expires_at', new Date(now).toISOString()).lte('hold.authorization_expires_at', new Date(now + DAY_MS).toISOString())
+    .order('worker_completed_at', { ascending: true }).limit(100);
+  if (error) throw new Error(`Holds on their last day could not be read: ${error.message}`);
+  let passed = 0;
+  for (const { hold, ...gig } of rows || []) {
+    const ends = holdEnds(hold);
+    if (isOpen(gig) || !isWaiting(gig) || (ends - now > TOO_SOON_MS && now - Date.parse(gig.worker_completed_at) < POSTER_FIRST_MS)) continue;
+    // Only if nothing has changed since it was read: a confirmation in the same moment comes first.
+    const { data: marked } = await db.from('Gig').update({ ending: { ...(gig.ending || {}), last_day: new Date(ends).toISOString() } })
+      .eq('id', gig.id).eq('updated_at', gig.updated_at).is('owner_confirmed_at', null).select('*').maybeSingle();
+    if (!marked) continue;
+    for (const side of ['owner', 'worker']) {
+      await quietly(gig.id, tell(marked, side, `last_day:${ends}`, (other) => ({ title: `Support looks at ${titleOf(marked)}`, body: confirmNote(marked, { worker: side === 'worker', other }, now) })));
+    }
+    passed += 1;
+  }
+  return passed;
+}
+
+/** The tasks that wait for support: a suggestion the two don't agree on, a problem with finished work, or finished work on the last day of its hold. For admins alone. */
 async function list({ id = null } = {}) {
   let query = db.from('Gig').select('*').in('status', ['in_progress', 'completed']).is('owner_confirmed_at', null)
-    .or('completion_problem_at.not.is.null,ending->>state.eq.with_support').order('updated_at', { ascending: true }).limit(100);
+    .or('completion_problem_at.not.is.null,ending->>state.eq.with_support,and(ending->>last_day.not.is.null,confirm_by.is.null)').order('updated_at', { ascending: true }).limit(100);
   if (id) query = query.eq('id', id);
   const { data: gigs, error } = await query;
   if (error) throw new Error(`The tasks could not be read: ${error.message}`);
-  const waiting = gigs.filter((gig) => gig.ending?.state !== 'agreed');
+  const waiting = gigs.filter((gig) => gig.ending?.state !== 'agreed' && (gig.completion_problem_at || gig.ending?.state === 'with_support' || isOnItsLastDay(gig)));
   const ids = waiting.map((gig) => gig.payment_id).filter(Boolean);
   const { data: payments, error: paymentError } = ids.length ? await db.from('Payment').select('id, payment_status, authorization_expires_at').in('id', ids) : { data: [] };
   if (paymentError) throw new Error(`The payments could not be read: ${paymentError.message}`);
@@ -238,7 +270,7 @@ async function list({ id = null } = {}) {
     const payment = payments.find((one) => one.id === gig.payment_id);
     const ends = holdEnds(payment);
     return { id: gig.id, title: gig.title || 'A task', price_text: priceOf(gig), hold_ends_at: ends ? new Date(ends).toISOString() : null, held: Boolean(ends && ends > Date.now()),
-      done_at: isWaiting(gig) ? gig.worker_completed_at : null, helper_note: gig.completion_note || null, problem_at: gig.completion_problem_at || null,
+      done_at: isWaiting(gig) ? gig.worker_completed_at : null, helper_note: gig.completion_note || null, problem_at: gig.completion_problem_at || null, last_day: !gig.completion_problem_at && isOnItsLastDay(gig),
       suggested_by: gig.ending?.state === 'with_support' ? gig.ending.side : null, why: gig.ending?.state === 'with_support' ? gig.ending.why : null,
       said: gig.ending?.state === 'with_support' ? [reasonWords(gig.ending.side, gig.ending.reason), gig.ending.note].filter(Boolean).join('. ') || null : null,
       poster: { id: gig.user_id, name: await nameOf(gig.user_id, 'The poster', gig.accepted_by) }, helper: { id: gig.accepted_by, name: await nameOf(gig.accepted_by, 'The helper', gig.user_id) } };
@@ -248,7 +280,10 @@ async function list({ id = null } = {}) {
   return rows.sort((x, y) => (order(x) === order(y) ? 0 : order(x) < order(y) ? -1 : 1));
 }
 
-/** What the clock does: no answer within a day goes to support, an end that stopped halfway is finished, and a day before a hold ends support and the founder hear once more. */
+/**
+ * What the clock does: no answer within a day goes to support, and so does finished work on the last day of its hold; an end that stopped halfway is
+ * finished, and a day before a hold ends support and the founder hear once more.
+ */
 async function sweep(now = Date.now()) {
   const { data: passed, error } = await db.rpc('pass_gig_endings_to_support', { p_limit: 100 });
   if (error) throw new Error(`Suggestions could not be passed on: ${error.message}`);
@@ -266,17 +301,22 @@ async function sweep(now = Date.now()) {
   const { data: confirmedLately, error: confirmedError } = await db.from('Gig').select('*').eq('ending->>decision', 'confirm').gte('owner_confirmed_at', new Date(now - 2 * DAY_MS).toISOString()).limit(200);
   if (confirmedError) throw new Error(`Decisions could not be read: ${confirmedError.message}`);
   for (const gig of confirmedLately || []) await quietly(gig.id, tellConfirmed(gig));
+  const lastDays = await passLastDays(now);
   let reminded = 0;
   for (const row of await list()) {
     if (!row.held || Date.parse(row.hold_ends_at) - now > DAY_MS) continue;
     const { gig } = await read(row.id);
     if (gig.ending?.support_reminded) continue;
-    const { data: marked } = await db.from('Gig').update({ ending: { ...(gig.ending || {}), support_reminded: true } }).eq('id', gig.id).eq('updated_at', gig.updated_at).select('id').maybeSingle();
+    const { data: marked } = await db.from('Gig').update({ ending: { ...(gig.ending || {}), support_reminded: true } }).eq('id', gig.id).eq('updated_at', gig.updated_at).select('*').maybeSingle();
     if (!marked) continue;
-    await quietly(gig.id, tellSupport(gig, 'The hold on the card ends within a day, and this task still waits for a decision. After that nothing can be charged from it.', { founder: true }));
-    reminded += 1;
+    const why = row.last_day ? 'This work is done and nobody has confirmed it. The hold on the card ends within a day, too soon for it to count by itself; after that nothing can be charged from it.'
+      : 'The hold on the card ends within a day, and this task still waits for a decision. After that nothing can be charged from it.';
+    const sent = await tellSupport(gig, why, { founder: true }).catch((err) => { logger.warn('Support was not told of a hold that ends', { gigId: gig.id, error: err.message }); return false; });
+    if (sent) reminded += 1;
+    // An email that didn't go out is sent by the next run.
+    else await db.from('Gig').update({ ending: { ...marked.ending, support_reminded: false } }).eq('id', gig.id).eq('updated_at', marked.updated_at);
   }
-  return { passed: passed?.length || 0, finished: agreed?.length || 0, reminded };
+  return { passed: passed?.length || 0, finished: agreed?.length || 0, reminded, lastDays };
 }
 
 module.exports = { REASONS, isOpen, hasStarted, viewFor, ask, answer, finish, decide, list, sweep };
