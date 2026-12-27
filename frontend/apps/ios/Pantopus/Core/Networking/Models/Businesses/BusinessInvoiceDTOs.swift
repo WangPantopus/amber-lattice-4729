@@ -401,6 +401,10 @@ public struct PayInvoiceResponse: Decodable, Sendable, Hashable {
     public let paymentId: String?
     public let amountCents: Int?
     public let feeCents: Int?
+    /// The payer's saved cards, for Stripe's sheet.
+    public let customerId: String?
+    public let ephemeralKey: String?
+    public let publishableKey: String?
 
     private enum CodingKeys: String, CodingKey {
         case clientSecret = "client_secret"
@@ -408,6 +412,9 @@ public struct PayInvoiceResponse: Decodable, Sendable, Hashable {
         case paymentId = "payment_id"
         case amountCents = "amount_cents"
         case feeCents = "fee_cents"
+        case customerId = "customer_id"
+        case ephemeralKey = "ephemeral_key"
+        case publishableKey = "publishable_key"
     }
 
     public init(
@@ -415,21 +422,31 @@ public struct PayInvoiceResponse: Decodable, Sendable, Hashable {
         paymentIntentId: String? = nil,
         paymentId: String? = nil,
         amountCents: Int? = nil,
-        feeCents: Int? = nil
+        feeCents: Int? = nil,
+        customerId: String? = nil,
+        ephemeralKey: String? = nil,
+        publishableKey: String? = nil
     ) {
         self.clientSecret = clientSecret
         self.paymentIntentId = paymentIntentId
         self.paymentId = paymentId
         self.amountCents = amountCents
         self.feeCents = feeCents
+        self.customerId = customerId
+        self.ephemeralKey = ephemeralKey
+        self.publishableKey = publishableKey
     }
 
     /// Adapt to the shared PaymentSheet params so `CheckoutCoordinator.present`
     /// can drive the invoice charge with the same plumbing as gigs / listings.
-    /// The invoice route returns no customer / ephemeral key — PaymentSheet
-    /// still collects a card against the client secret.
     public var sheetParams: PaymentIntentSheetParams {
-        PaymentIntentSheetParams(clientSecret: clientSecret, paymentIntentId: paymentIntentId)
+        PaymentIntentSheetParams(
+            clientSecret: clientSecret,
+            paymentIntentId: paymentIntentId,
+            customer: customerId,
+            ephemeralKey: ephemeralKey,
+            publishableKey: publishableKey
+        )
     }
 }
 

@@ -292,12 +292,13 @@ class InvoiceDetailViewModel
                         _adultAsk.value = null
                         _events.send(
                             InvoiceDetailEvent.PresentCheckout(
-                                // The invoice pay route returns no customer /
-                                // ephemeral key — PaymentSheet still collects a
-                                // card against the client secret.
+                                // The payer's saved cards come along, as in a chat and on a pay link.
                                 PaymentIntentSheetParamsDto(
                                     clientSecret = result.data.clientSecret,
                                     paymentIntentId = result.data.paymentIntentId,
+                                    customer = result.data.customerId,
+                                    ephemeralKey = result.data.ephemeralKey,
+                                    publishableKey = result.data.publishableKey,
                                 ),
                             ),
                         )
