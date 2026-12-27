@@ -272,6 +272,8 @@ On December 26 in the afternoon against the server's second part of the hold (pu
 
 On December 26, back on sale with "Status" (server: pull requests 7531 and 7533), as seller and as another person: put away by hand, run out by the clock, and after "It’s broken or changed". Each is found again in the list, in the search and on the map. **The card of an ended sale went on saying "It’s off sale until you put it back." over a listing that was back, until the page was loaded again. It is read again now with every change of the status.**
 
+After the seller's no, a buyer read "This one went to someone else." also when the listing had only been taken down or had run out. It says "This isn’t for sale any more." then, as Android does. Sold, or held for somebody else, it keeps the sentence. Seen as the buyer in each of these, and on sale again.
+
 ## What a fresh look found
 
 Somebody who hadn't built it read the code against the servers' and found 13 points. All are repaired; the first six were played as they were found, in Chrome.

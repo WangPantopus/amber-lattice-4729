@@ -39,14 +39,14 @@ export function LookAgainCard({ offer, onPress }: { offer: dealItems.SeenOffer; 
 }
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-/** What became of an offer that is over. Who else there was is never said. */
-export function endedWords(offer: dealItems.SeenOffer, forSale: boolean): string {
+/** What became of an offer that is over. Who else there was is never said, and not that there was somebody when its seller only took it down. */
+export function endedWords(offer: dealItems.SeenOffer, forSale: boolean, takenDown: boolean): string {
   const price = offer.view?.total_cents ? `${dollarsOf(offer.view.total_cents)} ` : '';
-  if (offer.status === 'declined') return forSale ? `The seller passed on your ${price}offer.` : 'This one went to someone else.';
+  if (offer.status === 'declined') return forSale ? `The seller passed on your ${price}offer.` : takenDown ? 'This isn’t for sale any more.' : 'This one went to someone else.';
   return offer.status === 'withdrawn' ? `Your ${price}offer was withdrawn.` : `Your ${price}offer ran out.`;
 }
 /** Over the listing, once their offer is over: a sale for good, the rest for a week. */
-export function EndedOffer({ offer, forSale, sellerId }: { offer: dealItems.SeenOffer; forSale: boolean; sellerId: string | null }) {
+export function EndedOffer({ offer, forSale, takenDown, sellerId }: { offer: dealItems.SeenOffer; forSale: boolean; /** Put away by its seller, or its time ran out: nobody has it. */ takenDown: boolean; sellerId: string | null }) {
   const bought = offer.status === 'completed';
   if (!bought && (offer.status === 'withdrawn' || Date.now() - Date.parse(offer.updated_at) > WEEK_MS)) return null;
   const total = offer.view?.total_cents ? dollarsOf(offer.view.total_cents) : null;
@@ -56,7 +56,7 @@ export function EndedOffer({ offer, forSale, sellerId }: { offer: dealItems.Seen
         <InfoCard tone="good" title="It’s yours" line={total ? `You agreed on ${total}. This sale is done.` : 'This one is done.'} testId="myOffer.bought">
           <span className="flex flex-wrap gap-x-3">{sellerId ? <Link href={`/app/chat/conversation/${encodeURIComponent(sellerId)}`} className={TEXT_BUTTON}>Message the seller</Link> : null}<PurchaseReceipt offer={offer} /></span>
         </InfoCard>
-      ) : <InfoCard tone="plain" title={endedWords(offer, forSale)} line={forSale ? 'You can make a new one.' : undefined} testId="myOffer.ended">{offer.receipt ? <PurchaseReceipt offer={offer} /> : null}</InfoCard>}
+      ) : <InfoCard tone="plain" title={endedWords(offer, forSale, takenDown)} line={forSale ? 'You can make a new one.' : undefined} testId="myOffer.ended">{offer.receipt ? <PurchaseReceipt offer={offer} /> : null}</InfoCard>}
     </div>
   );
 }
