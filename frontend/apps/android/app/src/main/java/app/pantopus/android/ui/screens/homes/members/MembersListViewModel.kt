@@ -291,11 +291,14 @@ class MembersListViewModel
         /** 52dp home-green secondary-create FAB. Contextual on Guests:
          *  issue a guest pass; otherwise invite a household member. The
          *  Requests tab is a review queue — no create affordance, and a
-         *  viewer refused the member list can't invite or add a guest. */
+         *  viewer refused the member list can't invite or add a guest, and
+         *  neither can one who reads it but may not manage it. While their
+         *  rights can't be read it stays, to finish an invitation begun before. */
         val fab: FabAction?
             get() {
                 val tab = _selectedTab.value
                 if (memberListRefused || tab == MembersTab.REQUESTS || tab == MembersTab.AUDIT) return null
+                if (access?.canManageMembers == false) return null
                 return FabAction(
                     icon = PantopusIcon.UserPlus,
                     contentDescription = if (tab == MembersTab.GUESTS) "Add guest" else "Invite member",
@@ -691,6 +694,9 @@ class MembersListViewModel
             if (_selectedTab.value in setOf(MembersTab.REQUESTS, MembersTab.AUDIT) && !confirmedManage) {
                 _selectedTab.value = MembersTab.MEMBERS
             }
+            if (_selectedTab.value == MembersTab.PENDING && access?.canManageMembers == false) {
+                _selectedTab.value = MembersTab.MEMBERS
+            }
             applyState()
             _refreshNotice.value =
                 RefreshNotice(reads.roster.fetchedAt, ::refresh).takeIf { reads.roster.showsRefreshFailure(StoreKind.HOMES) }
@@ -748,13 +754,16 @@ class MembersListViewModel
             buildList {
                 add(ListOfRowsTab(id = MembersTab.MEMBERS, label = "Members", count = membersBucket().size.takeIf { rosterConfirmed }))
                 add(ListOfRowsTab(id = MembersTab.GUESTS, label = "Guests", count = guestsBucket().size.takeIf { rosterConfirmed }))
-                add(
-                    ListOfRowsTab(
-                        id = MembersTab.PENDING,
-                        label = "Pending",
-                        count = pendingInvites.size.takeIf { rosterConfirmed && invitationsKnown && invitationReadError == null },
-                    ),
-                )
+                // Invitations on their way are for whoever may send them; the tab stays while the rights aren't known.
+                if (access?.canManageMembers != false) {
+                    add(
+                        ListOfRowsTab(
+                            id = MembersTab.PENDING,
+                            label = "Pending",
+                            count = pendingInvites.size.takeIf { rosterConfirmed && invitationsKnown && invitationReadError == null },
+                        ),
+                    )
+                }
                 if (canManageMembers) {
                     add(
                         ListOfRowsTab(

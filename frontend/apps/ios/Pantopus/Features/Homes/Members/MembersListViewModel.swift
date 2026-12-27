@@ -108,13 +108,18 @@ public final class MembersListViewModel: ListOfRowsDataSource {
                 label: "Members",
                 count: isCurrent && loadedOnce && fetchError == nil ? members.count : nil
             ),
-            ListOfRowsTab(id: MembersTab.guests, label: "Guests", count: isCurrent && loadedOnce && fetchError == nil ? guests.count : nil),
-            ListOfRowsTab(
-                id: MembersTab.pending,
-                label: "Pending",
-                count: isCurrent && invitationsConfirmed && fetchError == nil ? pending.count : nil
-            )
+            ListOfRowsTab(id: MembersTab.guests, label: "Guests", count: isCurrent && loadedOnce && fetchError == nil ? guests.count : nil)
         ]
+        // Invitations on their way are for whoever may send them; the tab stays while the rights aren't known.
+        if access?.canManageMembers != false {
+            out.append(
+                ListOfRowsTab(
+                    id: MembersTab.pending,
+                    label: "Pending",
+                    count: isCurrent && invitationsConfirmed && fetchError == nil ? pending.count : nil
+                )
+            )
+        }
         if canManageMembers {
             out.append(
                 ListOfRowsTab(
@@ -552,6 +557,9 @@ public final class MembersListViewModel: ListOfRowsDataSource {
             fetchError = nil
             memberListRefused = false
             if [MembersTab.requests, MembersTab.audit].contains(selectedTab), !canManageMembers {
+                selectedTab = MembersTab.members
+            }
+            if selectedTab == MembersTab.pending, access?.canManageMembers == false {
                 selectedTab = MembersTab.members
             }
             applyState()

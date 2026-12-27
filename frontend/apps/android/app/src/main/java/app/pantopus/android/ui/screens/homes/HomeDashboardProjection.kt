@@ -334,7 +334,8 @@ object HomeDashboardProjection {
      * The aggregate has no emergency block, so the configured flag comes
      * from the health score's `emergency` dimension
      * (`backend/services/homeHealthService.js:83` — score 0 means "no
-     * emergency contacts set").
+     * emergency contacts set"). Whoever reads the information but can't
+     * change the home gets no score: then the line says what is behind it.
      */
     fun emergency(health: HomeHealthScoreDto?): HomeDashboardEmergencyInfo {
         val dimension = health?.breakdown?.get("emergency")
@@ -343,7 +344,7 @@ object HomeDashboardProjection {
             title = "Emergency info",
             body =
                 if (dimension == null) {
-                    "Current emergency information could not be confirmed. Open Emergency info to check."
+                    "Shut-off valves, contacts and insurance: tap to see what is saved."
                 } else if (configured) {
                     "Tap to access shut-off valves, landlord contacts, insurance."
                 } else {
