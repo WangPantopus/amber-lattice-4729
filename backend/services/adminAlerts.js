@@ -490,7 +490,7 @@ async function notifyClaimsStillWaiting({ count, oldestDays }) {
   return deliver({ to, subject, text, html, label: 'claims-still-waiting' });
 }
 
-const REPORTED = { user: 'person', post: 'post', reply: 'reply', gig: 'task', listing: 'item for sale', message: 'message between homes', card: 'Christmas card' };
+const REPORTED = { user: 'person', post: 'post', reply: 'reply', gig: 'task', listing: 'item for sale', train: 'Support Train', message: 'message between homes', card: 'Christmas card' };
 const REASONS = new Set(['spam', 'harassment', 'inappropriate', 'misinformation', 'safety', 'scam', 'prohibited', 'counterfeit', 'other']);
 
 function reportsQueueUrl() {
@@ -503,7 +503,7 @@ function reportsQueueUrl() {
  * the report id: never the reporter, the reported person, the free-text details or the reported content.
  *
  * @param {object} params
- * @param {'user'|'post'|'gig'|'listing'|'message'} params.kind
+ * @param {'user'|'post'|'gig'|'listing'|'train'|'message'} params.kind
  * @param {string} [params.reason]   A report reason category; anything else (free text) is left out.
  * @param {string} [params.reportId] The report row id (for a neighbor message, the flagged message id).
  * @returns {Promise<boolean>} true when an email was handed to the mailer.

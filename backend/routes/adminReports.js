@@ -10,6 +10,7 @@
  *   POST /:kind/:reportId/resolve    — { outcome: 'resolved' | 'dismissed' }
  *   POST /post/:reportId/remove      — take the reported post down, then close its open reports
  *   POST /reply/:reportId/remove     — take the reported reply down, then close its open reports
+ *   POST /train/:reportId/remove     — take the reported Support Train down for good, then close its open reports
  *   POST /listing/:reportId/remove   — take the reported item off sale for good, then close its open reports
  *   POST /user/:reportId/remove-review — take down the review a report is about, then close its open reports
  *   POST /post|reply/:reportId/writer — who wrote a made-up-name post or reply ({ reason }, logged)
@@ -43,9 +44,10 @@ const STATUSES = new Set(['pending', 'reviewed', 'resolved', 'dismissed']);
 const OUTCOMES = new Set(['resolved', 'dismissed']);
 const REPORT_COLUMNS = 'id, reported_by, reason, details, status, created_at, resolved_at';
 
-// `only` narrows a table shared by two kinds: a post's own reports have no comment_id, a reply's have one.
+// `only` narrows a table shared by two kinds: a post's own reports have no comment_id, a reply's have one; a person's name no Support Train.
 const KINDS = {
-  user: { table: 'UserReport', target: 'reported_user_id', also: 'review_id' },
+  user: { table: 'UserReport', target: 'reported_user_id', also: 'review_id', only: (q) => q.is('support_train_id', null) },
+  train: { table: 'UserReport', target: 'support_train_id', only: (q) => q.not('support_train_id', 'is', null) },
   post: { table: 'PostReport', target: 'post_id', only: (q) => q.is('comment_id', null) },
   reply: { table: 'PostReport', target: 'comment_id', only: (q) => q.not('comment_id', 'is', null) },
   gig: { table: 'GigReport', target: 'gig_id' },
@@ -195,6 +197,22 @@ async function targetsFor(kind, ids) {
       status: l.taken_down_at ? 'taken down' : l.status || null,
       photos: (l.media_urls || []).length,
       seller: sellers[l.user_id] || null,
+    }]));
+  }
+  if (kind === 'train') {
+    const { data } = await supabaseAdmin
+      .from('SupportTrain')
+      .select('id, organizer_user_id, story, status, taken_down_at, activity:activity_id(title), fund:SupportTrainFund(total_amount)')
+      .in('id', unique);
+    const organizers = await usersById((data || []).map((t) => t.organizer_user_id));
+    return Object.fromEntries((data || []).map((t) => [t.id, {
+      id: t.id,
+      title: t.activity?.title || null,
+      excerpt: excerpt(t.story),
+      status: t.taken_down_at ? 'taken down' : t.status || null,
+      // Money that was given already stays given: the question before "Take it down" says so.
+      gifts: [].concat(t.fund || []).some((fund) => fund.total_amount > 0),
+      author: organizers[t.organizer_user_id] || null,
     }]));
   }
   return usersById(unique);
@@ -630,6 +648,65 @@ router.post('/listing/:reportId/remove', async (req, res) => {
     if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     logger.error('Admin item removal error', { error: err.message });
     return res.status(500).json({ error: 'Failed to take the item down' });
+  }
+});
+
+// ============================================================
+// POST /train/:reportId/remove — Take a reported Support Train down for good and close every open report on it
+// ============================================================
+
+router.post('/train/:reportId/remove', async (req, res) => {
+  try {
+    const { reportId } = req.params;
+    if (!UUID_REGEX.test(reportId)) return res.status(400).json({ error: 'Invalid report id' });
+    const { data: report, error: reportError } = await supabaseAdmin.from('UserReport').select('id, support_train_id').eq('id', reportId).maybeSingle();
+    if (reportError) throw new Error(`Report unread: ${reportError.message}`);
+    if (!report) return res.status(404).json({ error: 'Report not found' });
+    if (!report.support_train_id) return res.status(409).json({ error: 'That Support Train is already gone' });
+
+    const { data: train, error: trainError } = await supabaseAdmin.from('SupportTrain')
+      .select('id, activity_id, organizer_user_id, status, taken_down_at, activity:activity_id(title)').eq('id', report.support_train_id).maybeSingle();
+    if (trainError) throw new Error(`Support Train unread: ${trainError.message}`);
+    const now = new Date().toISOString();
+    if (train && !train.taken_down_at) {
+      // Only the request that takes it down tells anybody. A draft was never up.
+      const live = ['published', 'active', 'paused'].includes(train.status);
+      const { data: taken, error: removeError } = await supabaseAdmin.from('SupportTrain')
+        .update({ taken_down_at: now, updated_at: now, ...(train.status === 'draft' ? {} : { status: 'archived' }) }).eq('id', train.id).is('taken_down_at', null).select('id');
+      if (removeError) throw new Error(`Support Train not taken down: ${removeError.message}`);
+      if (taken?.length) {
+        // No more gifts, and nothing of it in lists of activities.
+        const [{ error: fundError }, { error: activityError }] = await Promise.all([
+          supabaseAdmin.from('SupportTrainFund').update({ status: 'disabled' }).eq('support_train_id', train.id),
+          train.status === 'draft' ? { error: null } : supabaseAdmin.from('Activity').update({ status: 'archived' }).eq('id', train.activity_id),
+        ]);
+        if (fundError || activityError) logger.error('Taken-down Support Train not wholly put away', { supportTrainId: train.id, error: (fundError || activityError).message });
+        // Whoever signed up for a day still ahead reads that they aren't needed.
+        if (live) require('../services/supportTrainNotifications').emitSupportTrainEvent({ event: 'support_train.closed', supportTrainId: train.id, actorUserId: train.organizer_user_id, payload: { taken_down: true } });
+        notificationService.createNotification({
+          userId: train.organizer_user_id,
+          type: 'content_removed',
+          title: `${train.activity?.title || 'Your Support Train'} was taken down`,
+          body: 'A Pantopus moderator took it down after a report. Others can no longer see it, and whoever signed up knows that they aren’t needed.',
+          icon: '🛡️',
+          link: `/support-trains/${train.id}`,
+          metadata: { support_train_id: train.id },
+          idempotencyKey: `support-train-removed:${train.id}`,
+        }).catch((err) => logger.warn('Support Train removal notification failed (non-blocking)', { supportTrainId: train.id, error: err.message }));
+      }
+    }
+
+    const { data: closed, error: closeError } = await supabaseAdmin.from('UserReport').update({ status: 'resolved', resolved_at: now })
+      .eq('support_train_id', report.support_train_id).in('status', ['pending', 'reviewed']).select('id');
+    if (closeError) {
+      logger.error('Admin Support Train removal: closing reports failed', { reportId, error: closeError.message });
+      return res.status(500).json({ error: 'It was taken down, but its reports could not be closed' });
+    }
+    logger.warn('[AUDIT] admin.support_train_removed', { report_id: reportId, support_train_id: report.support_train_id, train_found: Boolean(train), reports_closed: (closed || []).length, admin_id: req.user.id });
+    return res.json({ removed: Boolean(train), support_train_id: report.support_train_id, reports_closed: (closed || []).length });
+  } catch (err) {
+    logger.error('Admin Support Train removal error', { error: err.message });
+    return res.status(500).json({ error: 'Failed to take it down' });
   }
 });
 
