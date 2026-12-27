@@ -168,8 +168,12 @@ struct DealPageView: View {
             DealPageView(id: id, onBack: { over = nil }, onChanged: onChanged)
         case .hold:
             HoldPermissionPage(
-                dealId: model.id, onChange: editOverHold, onTask: model.page?.gigId.map { id in { over = .gig(id) } },
-                onBack: { over = nil }, onAllowed: { said($0) }, onTakenBack: { said($0) }
+                dealId: model.id,
+                onChange: editOverHold,
+                onTask: model.page?.gigId.map { id in { over = .gig(id) } },
+                onBack: { over = nil },
+                onAllowed: { said($0) },
+                onTakenBack: { said($0) }
             )
         case let .talk(gigId, id):
             GigTalkScreen(
@@ -475,7 +479,7 @@ private extension DealPageView {
             if let permission = page.permission, permission.takeBack == nil { holdPermission(permission) }
             if !page.isKnown { DealNote(text: DealWords.newer).accessibilityIdentifier("deal.newer") }
             if page.repeats != nil || page.schedule != nil { DealHistory(page: page) }
-            if canRepeat(page) {
+            if page.canRepeat {
                 DealQuietButton(act: DealAct(title: "Repeat for new tasks", identifier: "deal.repeatTasks") { repeatTasks(page) })
             }
             otherButtons(page)
@@ -486,11 +490,6 @@ private extension DealPageView {
     private func running(_ one: RepeatPage.Running, in page: DealPageResponse) -> DealPageOver {
         let gigId = page.role == "poster" ? one.link.components(separatedBy: "/gigs/").last?.components(separatedBy: "/").first : nil
         return gigId.map(DealPageOver.bids) ?? .deal(one.dealId)
-    }
-
-    /// The same instructions for each new task of this kind, from one that is about a task.
-    func canRepeat(_ page: DealPageResponse) -> Bool {
-        page.role == "poster" && page.repeats == nil && page.part == nil && page.state != "paused" && DealLearningFlags.shared.isOn
     }
 
     func repeatTasks(_ page: DealPageResponse) {

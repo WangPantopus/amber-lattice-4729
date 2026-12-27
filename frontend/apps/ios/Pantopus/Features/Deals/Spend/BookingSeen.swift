@@ -3,8 +3,9 @@
 //  Pantopus
 //
 //  Tells the server once that the poster has had "I booked Alex for you" on their screen
-//  (`docs/product/deal-agent/21-hiring-hold-contract.md`, section 7.3): from then on three days of silence can count as a yes and charge their card. So it takes more than a page that was
-//  loaded: the title and the line whole in sight for one second, the app in front and unlocked, and nothing over them.
+//  (`docs/product/deal-agent/21-hiring-hold-contract.md`, section 7.3): from then on three days of silence can count as a yes and
+//  charge their card. So it takes more than a page that was loaded: the title and the line whole in sight for one second, the app
+//  in front and unlocked, and nothing over them.
 //
 
 import SwiftUI

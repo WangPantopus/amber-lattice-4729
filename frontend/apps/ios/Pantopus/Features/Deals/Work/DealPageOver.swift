@@ -18,3 +18,11 @@ enum DealPageOver: Hashable {
     /// "Reserve one match for me", and one hold on a card; or "Book one helper for me".
     case hold
 }
+
+@MainActor
+extension DealPageResponse {
+    /// The same instructions for each new task of this kind, from one that is about a task.
+    var canRepeat: Bool {
+        role == "poster" && repeats == nil && part == nil && state != "paused" && DealLearningFlags.shared.isOn
+    }
+}
