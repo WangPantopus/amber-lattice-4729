@@ -31,17 +31,19 @@ struct ChatLocationCardView: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                Divider()
-                    .overlay(isOutgoing ? Theme.Color.primary500.opacity(0.5) : Theme.Color.appBorder)
-                HStack(spacing: 6) {
-                    Text("🧭")
-                        .pantopusTextStyle(.caption)
-                    Text("Open in Maps")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(isOutgoing ? Theme.Color.appTextInverse : Theme.Color.primaryInk)
+                if card.hasPoint {
+                    Divider()
+                        .overlay(isOutgoing ? Theme.Color.primary500.opacity(0.5) : Theme.Color.appBorder)
+                    HStack(spacing: 6) {
+                        Text("🧭")
+                            .pantopusTextStyle(.caption)
+                        Text("View on map")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(isOutgoing ? Theme.Color.appTextInverse : Theme.Color.primaryInk)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
             }
             .frame(maxWidth: 260, alignment: .leading)
             .background(isOutgoing ? Theme.Color.primarySolid : Theme.Color.appSurface)
@@ -53,6 +55,9 @@ struct ChatLocationCardView: View {
         .buttonStyle(.plain)
         .pointerCardHover(cornerRadius: Radii.xl)
         .accessibilityLabel("Location: \(card.address)")
+        .accessibilityHint(card.hasPoint ? "Opens the map" : "")
+        .accessibilityRemoveTraits(card.hasPoint ? [] : .isButton)
+        .accessibilityIdentifier("chatLocationCard")
     }
 
     private var richCardShape: UnevenRoundedRectangle {

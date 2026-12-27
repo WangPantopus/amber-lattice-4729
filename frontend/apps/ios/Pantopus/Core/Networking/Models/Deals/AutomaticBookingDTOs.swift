@@ -102,3 +102,6 @@ public extension GigCompareResponse {
         bid.beingBooked == true || bid.isBeingPaid && (beforeBooking?.asking ?? (beforeBooking != nil && !bid.review.enabled))
     }
 }
+
+extension AutomaticBooking: ShownIfKnown {}
+extension BeforeBooking: ShownIfKnown {}

@@ -82,8 +82,14 @@ public struct HoldPermissionSheet: Decodable, Sendable, Hashable {
     public struct Blocked: Decodable, Sendable, Hashable {
         public let code: String
         public let line: String
-        /// Where that can be changed: `instructions` or `task`. Nil: nowhere.
+        /// Where that can be changed: `instructions`, `task`, or `verify` with what is missing. Nil: nowhere.
         public let fix: String?
+        /// With `NOT_VERIFIED`: the home and the identity, and the next step.
+        public let needs: [VerifiedNeed]?
+
+        var needsVerified: NeedsVerified? {
+            needs.map { NeedsVerified(code: code, line: line, needs: $0) }
+        }
     }
 
     /// "Reserve one match for me".

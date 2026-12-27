@@ -22,6 +22,8 @@ final class CompareBidsModel {
     private(set) var page: GigCompareResponse?
     /// "Times are at the task: Pacific Time.", where this device has another clock.
     private(set) var clock: String?
+    /// Where the task is.
+    private(set) var zone = TimeZone.current
     /// Someone was hired, or the task was closed: there is nothing left to compare. Nil until the task was asked.
     private(set) var isTaskOver: Bool?
     private var isSetPrice: Bool?
@@ -133,6 +135,7 @@ final class CompareBidsModel {
             return
         }
         clock = DealTimes.note(zone: detail.gig.timeZone)
+        zone = detail.gig.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current
         isSetPrice = detail.gig.priceStyle == .setPrice
         isTaskOver = detail.gig.status.map { $0.lowercased() != "open" } == true
     }

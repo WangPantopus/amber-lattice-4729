@@ -386,7 +386,7 @@ public struct GigDetailView: View {
             blockedCard
             // Launch cut #4 (Open gigs): the bids panels and task Q&A are
             // hidden; the lifecycle panels below stay.
-            if viewModel.comparesBids { GigCompareEntry(viewModel: viewModel, pages: $deals) }
+            if viewModel.comparesBids { GigCompareEntry(viewModel: viewModel, pages: $deals) { toast = ToastMessage(text: $0, kind: $1) } }
             if viewModel.showOwnerBidsPanel, LaunchFeatures.openGigs {
                 GigOwnerBidsPanel(
                     bids: viewModel.ownerBids,

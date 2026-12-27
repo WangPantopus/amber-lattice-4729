@@ -13,7 +13,6 @@
 //  booking or a quote for themselves. Never a customer's button for the business's own team.
 //
 
-import MapKit
 import SwiftUI
 
 struct BusinessMapBusinessCard: View {
@@ -302,9 +301,9 @@ extension BusinessMapBusinessCard {
             })
         }
         if let point = page.directionsPoint {
-            row.append(.init(id: "directions", title: "Directions", icon: .navigation, spoken: "Directions to \(name)") {
+            let maps = MapsPlace.point(latitude: point.lat, longitude: point.lng, name: name)
+            row.append(.init(id: "directions", title: "Directions", icon: .navigation, spoken: "Directions to \(name)", maps: maps) {
                 count(.directions)
-                BusinessMapOpen.directions(to: CLLocationCoordinate2D(latitude: point.lat, longitude: point.lng), name: name)
             })
         }
         return row

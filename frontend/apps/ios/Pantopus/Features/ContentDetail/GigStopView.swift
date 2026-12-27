@@ -57,8 +57,18 @@ struct GigStopView: View {
         model.preview?.reasonNeeded ?? !leavesBooking
     }
 
+    /// Before it is sent, what leaving such a booking does. What came of it is said as for every task.
+    private var consequence: String {
+        guard leavesBooking, model.mayChoose else { return model.consequence }
+        return model.displayedAction == .workerRelease
+            ? "They\u{2019}re told, and the task opens for others again. The hold on their card is let go."
+            : "Your helper is told, and your task opens for offers again. The hold on your card is let go."
+    }
+
     private var lateLine: String? {
-        model.preview?.lateLine ?? (leavesBooking ? leaving?.cancel?.lateLine : nil)
+        // A server that answers for the chosen reason has the last word, also with nothing.
+        if model.preview?.reasonNeeded != nil { return model.preview?.lateLine }
+        return leavesBooking ? leaving?.cancel?.lateLine : nil
     }
 
     private func close() {
@@ -77,7 +87,7 @@ struct GigStopView: View {
         }
         Section {
             if !model.isSaidAtTheSwitch {
-                Text(model.consequence.dotsStay).accessibilityIdentifier(model.completed ? "gigStop.completed" : "gigStop.status")
+                Text(consequence.dotsStay).accessibilityIdentifier(model.completed ? "gigStop.completed" : "gigStop.status")
             }
             if let error = model.error { Text(error).foregroundStyle(Theme.Color.error).accessibilityIdentifier("gigStop.error") }
             if !model.completed {
@@ -93,6 +103,7 @@ struct GigStopView: View {
         if model.mayChoose {
             GigStopReasons(model: model, hasPostersPrice: hasPostersPrice)
             Section {
+                if !needsReason { Text("You don\u{2019}t have to give a reason.").foregroundStyle(Theme.Color.appTextSecondary) }
                 if let lateLine { Text(lateLine).accessibilityIdentifier("gigStop.late") }
                 Button(actionLabel, role: .destructive) { confirming = true }
                     .disabled(!model.maySubmit || needsReason && model.choice == nil)
@@ -100,8 +111,8 @@ struct GigStopView: View {
                     // On the button that asks: the bubble points at it.
                     .confirmationDialog(actionLabel + "?", isPresented: $confirming, titleVisibility: .visible) {
                         Button(actionLabel, role: .destructive) { Task { await model.submit(needsReason: needsReason) } }
-                        Button("Keep task", role: .cancel) {}
-                    } message: { Text(model.consequence) }
+                        Button(leavesBooking ? "Keep the booking" : "Keep task", role: .cancel) {}
+                    } message: { Text(consequence) }
             }
         }
     }

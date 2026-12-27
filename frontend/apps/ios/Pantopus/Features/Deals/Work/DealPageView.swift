@@ -170,8 +170,8 @@ struct DealPageView: View {
         case .hold:
             HoldPermissionPage(
                 dealId: model.id,
+                gigId: model.page?.gigId,
                 onChange: editOverHold,
-                onTask: model.page?.gigId.map { id in { over = .gig(id) } },
                 onBack: { over = nil },
                 onAllowed: { said($0) },
                 onTakenBack: { said($0) }
@@ -418,11 +418,11 @@ private extension DealPageView {
         if HoldAsk.take(model.id), model.page?.permission != nil { over = .hold }
     }
 
-    /// What it may do by itself, and what that waits for.
-    @ViewBuilder
-    func permitted(_ page: DealPageResponse) -> some View {
+    /// What it may do by itself, what that waits for, or what is missing for it.
+    @ViewBuilder func permitted(_ page: DealPageResponse) -> some View {
         if let permission = page.permission, permission.takeBack != nil { holdPermission(permission) }
         if let before = page.saysBeforeBooking { BeforeBookingLine(before: before, dealId: page.id) { hours = $0 } }
+        if let blocked = page.blocked { NeedsVerifiedCard(blocked: blocked, back: .deal(page.id)) { await model.read() } }
     }
 
     func holdPermission(_ permission: HoldPermission) -> some View {
@@ -474,7 +474,7 @@ private extension DealPageView {
             if page.isHelpers, page.state == "on", page.level == .assist, page.repeats == nil {
                 DealNote(text: "I never widen the distance or lower your minimum by myself.")
             }
-            if page.repeats == nil, let promise = page.promise {
+            if page.repeats == nil, page.beforeBooking == nil, let promise = page.promise {
                 DealNote(text: page.isBuyers ? "\(promise) Nobody sees your limit." : promise)
             }
             if let permission = page.permission, permission.takeBack == nil { holdPermission(permission) }

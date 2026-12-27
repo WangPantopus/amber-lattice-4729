@@ -388,6 +388,8 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
     public let permission: HoldPermission?
     /// While nobody is booked: when Pantopus books by itself, and what that waits for.
     public let beforeBooking: BeforeBooking?
+    /// It may say yes by itself, and doesn't until a home or an identity is verified.
+    public let blocked: NeedsVerified?
 
     public var isHelpers: Bool {
         role == "helper"
@@ -428,7 +430,7 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case id, role, state, revision, title, sentence, line, rows, summary, promise, matches, none, terms, controls, history, link, talks
-        case progress, household, yeses, repeats, schedule, permission
+        case progress, household, yeses, repeats, schedule, permission, blocked
         case part = "repeat"
         case beforeBooking = "before_booking"
         case wouldOffer = "would_offer"
@@ -465,6 +467,7 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         // Of a later version it may look different: then it isn't shown, and the page is.
         permission = role == "buyer" || role == "poster" ? try? container.decodeIfPresent(HoldPermission.self, forKey: .permission) : nil
         beforeBooking = role == "poster" ? try? container.decodeIfPresent(BeforeBooking.self, forKey: .beforeBooking) : nil
+        blocked = try? container.decodeIfPresent(NeedsVerified.self, forKey: .blocked)
         item = isKnown && !isWork && !isRepeating ? try ItemGoalPage(from: decoder) : nil
         matches = isWork ? try container.decodeIfPresent([Match].self, forKey: .matches) ?? [] : []
         matchesLine = try container.decodeIfPresent(String.self, forKey: .matchesLine)

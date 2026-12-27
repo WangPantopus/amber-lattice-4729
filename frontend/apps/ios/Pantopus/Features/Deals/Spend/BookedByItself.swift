@@ -15,6 +15,8 @@ struct BookedByItselfCard: View {
     var badge: DealBadge?
     /// Where the task is.
     var zone = TimeZone.current
+    /// Where the card isn't on the task's own page.
+    var onOpenTask: (() -> Void)?
     /// "Cancel this booking", "Can't make it": the sheet that is there for it.
     let onCancel: () -> Void
     @State private var showsReceipt = false
@@ -41,10 +43,15 @@ struct BookedByItselfCard: View {
                         HoldReceiptSheet(about: .init(bidId: receipt.bidId, zone: zone)) { showsReceipt = false }
                     }
             }
+            if let onOpenTask {
+                DealQuietButton(act: DealAct(title: "Open the task", identifier: "booking.task", run: onOpenTask), isTight: true)
+                    .padding(.leading, -Spacing.s3)
+            }
             if let cancel = booking.cancel {
                 if let late = cancel.lateLine { Text(late).scaledFont(15).accessibilityIdentifier("booking.late") }
                 let isOnline = NetworkMonitor.shared.isOnline
-                DecisionButton(act: Decision.Act(id: "cancel", title: cancel.label, style: .outlined, isEnabled: isOnline), action: onCancel)
+                let act = Decision.Act(id: "cancel", title: cancel.label, style: .outlined, isEnabled: isOnline)
+                DecisionButton(act: act, action: onCancel)
                     .disabled(!isOnline)
                     .accessibilityIdentifier("booking.cancel")
                 if let free = cancel.freeLine { DealNote(text: free).accessibilityIdentifier("booking.cancel.free") }

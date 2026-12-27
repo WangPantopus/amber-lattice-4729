@@ -86,13 +86,15 @@ final class HoldPermissionModel {
     /// The first time everything stands as it was offered, but for the two yeses. Read again, what was typed stays.
     private func take(_ fresh: HoldPermissionSheet) {
         let isFirst = sheet == nil
+        // What was missing is there now: it opens as if nothing had been.
+        let isFree = sheet?.blocked != nil && fresh.blocked == nil && step == .reserve
         sheet = fresh
         if isFirst {
             perPurchase = DealMoney.typed(cents: fresh.hold.perPurchase.cents)
             month = DealMoney.typed(cents: fresh.hold.month.cents)
             hours = fresh.hold.hours.hours
         }
-        if isFirst { step = firstStep } else if step == .payment, fresh.isTask, fresh.blocked != nil { step = .reserve }
+        if isFirst || isFree { step = firstStep } else if step == .payment, fresh.isTask, fresh.blocked != nil { step = .reserve }
         // The card stands in sight and in the words. One that can't be used is never the one that is chosen.
         if card?.can != true { cardId = fresh.hold.cards.first(where: \.can)?.id }
     }

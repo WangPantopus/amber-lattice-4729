@@ -225,6 +225,7 @@ private fun simplerTodayRoutes(nav: NavHostController) =
                 onStartPlan = { nav.openOnce(PlansRoutes.host()) },
                 onAsk = { nav.navigate(askInOwnWordsRoute()) },
             ),
+        starts = { TodayStartLinks(nav) },
     )
 
 /** Taken care of at Settings' own address, the page about one thing, Earlier, and Needs you's list. */

@@ -21,20 +21,21 @@ struct HoldPermissionPage: View {
     private let onTakenBack: @MainActor (String) -> Void
     /// "Change instructions": the sheet they were given on.
     private let onChange: (@MainActor () -> Void)?
-    /// Where only the task itself can be changed.
-    private let onTask: (@MainActor () -> Void)?
+    /// The task, for what only it can change.
+    private let gigId: String?
+    @State private var editsTask = false
 
     init(
         dealId: String,
+        gigId: String? = nil,
         onChange: (@MainActor () -> Void)? = nil,
-        onTask: (@MainActor () -> Void)? = nil,
         onBack: @escaping @MainActor () -> Void,
         onAllowed: @escaping @MainActor (String) -> Void,
         onTakenBack: @escaping @MainActor (String) -> Void
     ) {
         _model = State(initialValue: HoldPermissionModel(dealId: dealId))
         self.onChange = onChange
-        self.onTask = onTask
+        self.gigId = gigId
         self.onBack = onBack
         self.onAllowed = onAllowed
         self.onTakenBack = onTakenBack
@@ -85,8 +86,14 @@ struct HoldPermissionPage: View {
                 model.say(words)
             }
         }
+        .changesTask($editsTask, gigId: gigId) { await model.read() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("hold.permission")
+    }
+
+    private var changesTask: (@MainActor () -> Void)? {
+        guard gigId != nil else { return nil }
+        return { editsTask = true }
     }
 
     private func allow() {
@@ -116,7 +123,7 @@ struct HoldPermissionPage: View {
                 switch model.step {
                 case .reserve:
                     HoldReserveStep(
-                        model: model, sheet: sheet, onAsk: onBack, onChange: onChange, onTask: onTask, onTakenBack: onTakenBack
+                        model: model, sheet: sheet, onAsk: onBack, onChange: onChange, onTask: changesTask, onTakenBack: onTakenBack
                     ) {
                         changing = HoursOfDeal(id: model.dealId)
                     }
@@ -187,8 +194,16 @@ private struct HoldReserveStep: View {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 if let given = sheet.given, !model.isChanging {
                     stands(given)
+                } else if let missing = sheet.blocked?.needsVerified {
+                    NeedsVerifiedCard(blocked: missing, back: .deal(model.dealId)) { await model.read() }
+                    DealBottomBar(quiet: DealAct(title: "Back", identifier: "hold.back") { onAsk() }, isInline: true)
                 } else if let blocked = sheet.blocked {
-                    DealCard(title: blocked.line, tone: .warning, identifier: "hold.blocked")
+                    DealCard(
+                        title: blocked.line,
+                        line: sheet.isTask && blocked.fix != nil ? "Until then I can\u{2019}t book by myself." : nil,
+                        tone: .warning,
+                        identifier: "hold.blocked"
+                    )
                     back
                 } else if let reserve = sheet.reserve {
                     DealCard(
@@ -229,9 +244,9 @@ private struct HoldReserveStep: View {
                 isInline: true
             )
         }
-        // Over the task's own page the way there is the way back.
-        if fix == "task" {
-            return DealBottomBar(primary: DealAct(title: "Open the task", identifier: "hold.fix", run: onTask ?? onAsk), isInline: true)
+        // The day, how long it takes, the place: they are the task's own, and its form opens over this.
+        if fix == "task", let onTask {
+            return DealBottomBar(primary: DealAct(title: "Change the task", identifier: "hold.fix", run: onTask), isInline: true)
         }
         return DealBottomBar(
             primary: DealAct(title: sheet.isTask ? "Back" : "Back to your search", identifier: "hold.back") { onAsk() }, isInline: true

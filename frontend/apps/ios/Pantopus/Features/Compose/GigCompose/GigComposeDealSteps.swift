@@ -198,8 +198,8 @@ struct GigInstructionsNote: View {
             DealCard(title: "Saving your instructions\u{2026}", identifier: "gigCompose.success.instructions")
         case let .saved(ends):
             DealCard(
-                title: "You\u{2019}ll pick and pay.",
-                line: [compares, ends].compactMap(\.self).joined(separator: " "),
+                title: said ?? "You\u{2019}ll pick and pay.",
+                line: said == nil ? [compares, ends].compactMap(\.self).joined(separator: " ") : ends,
                 tone: .info,
                 identifier: "gigCompose.success.instructions"
             )
@@ -219,17 +219,19 @@ struct GigInstructionsNote: View {
     @ViewBuilder private var booksToo: some View {
         if let line = viewModel.instructionSaver.thenLine, viewModel.undoSecondsRemaining == 0, let id = viewModel.instructionSaver.ruleId {
             VStack(alignment: .leading, spacing: Spacing.s2) {
-                if let said { DealCard(title: said, tone: .good, identifier: "gigCompose.success.booking") } else {
+                if said == nil {
                     DealNote(text: line)
-                    DecisionButton(act: Decision.Act(id: "book", title: "Choose", style: .outlined)) { booking = BookingAsk(id: id) }
-                        .accessibilityLabel("Choose. \(line)")
+                    DecisionButton(act: Decision.Act(id: "book", title: "Book for me too", style: .outlined)) {
+                        booking = BookingAsk(id: id)
+                    }
+                        .accessibilityLabel("Book for me too. \(line)")
                         .accessibilityIdentifier("gigCompose.success.book")
                 }
             }
             .asksToBook(
                 $booking,
+                gigId: viewModel.createdGigId,
                 onChange: { viewModel.readInstructionsOnTask() },
-                onTask: { viewModel.pendingEvent = viewModel.createdGigId.map { .openGigDetail(gigId: $0) } },
                 onEnd: { words in said = words ?? said }
             )
         }

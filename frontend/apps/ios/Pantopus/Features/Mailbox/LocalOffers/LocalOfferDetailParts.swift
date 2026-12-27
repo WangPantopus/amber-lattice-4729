@@ -5,28 +5,18 @@
 //  Two small parts of the local offer screen (`LocalOfferDetailView`): Directions, and tier E3's read ring.
 //
 
-import CoreLocation
 import SwiftUI
 
-/// Directions to the business in Apple Maps: to its point when the server says the point is exact, to its public
+/// Directions to the business in a maps app: to its point when the server says the point is exact, to its public
 /// street address otherwise, and by name near the person for a business that keeps its address private (its point is
 /// only near it, so it is never used).
 enum LocalOfferDirections {
-    @MainActor
-    static func open(businessName: String, place: LocalOfferPlaceDTO?) {
+    static func place(businessName: String, place: LocalOfferPlaceDTO?) -> MapsPlace {
         if let place, !place.approximate, let latitude = place.latitude, let longitude = place.longitude {
-            BusinessMapOpen.directions(to: CLLocationCoordinate2D(latitude: latitude, longitude: longitude), name: businessName)
-            return
+            return .point(latitude: latitude, longitude: longitude, name: businessName)
         }
-        var components = URLComponents()
-        components.scheme = "https"
-        components.host = "maps.apple.com"
         let exactAddress = place?.approximate == false && place?.address != nil ? place?.addressLine : nil
-        components.queryItems = [
-            URLQueryItem(name: exactAddress == nil ? "q" : "daddr", value: exactAddress ?? businessName),
-            URLQueryItem(name: "dirflg", value: "d")
-        ]
-        if let url = components.url { UIApplication.shared.open(url) }
+        return .words(exactAddress ?? businessName, showsWay: exactAddress != nil, byCar: exactAddress != nil)
     }
 }
 

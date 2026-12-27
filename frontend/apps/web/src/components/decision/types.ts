@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Look } from '@/components/takenCareOf/parts';
+import type { MapsPlace } from '@/lib/mapsApps';
 
 /** A fact that matters before saying yes: the time, the price, who sees it, what can't be undone. */
 export interface Fact { icon: LucideIcon; title: string; line?: string; /** Said, without the weight of the others. */ quiet?: boolean }
@@ -11,6 +12,8 @@ export interface DecisionButton {
   href?: string;
   /** `href` is another website: it opens in a tab of its own, and isn't told where it was opened from. */
   outside?: boolean;
+  /** A place outside Pantopus: the button asks which maps app. */
+  maps?: MapsPlace;
   disabled?: boolean;
   /** What it is doing, in place of its label ("Sending to Pier Kitchen…"). */
   working?: string;

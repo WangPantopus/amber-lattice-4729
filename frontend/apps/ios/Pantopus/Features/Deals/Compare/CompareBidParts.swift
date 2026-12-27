@@ -31,6 +31,8 @@ struct LetPantopusCard: View {
 
     private var level: String {
         switch DealLevel(rawValue: page.liveDeal?.chosenLevel ?? page.liveDeal?.level ?? "") {
+        // They allowed the booking too: when it comes stands right under this.
+        case .handle where page.beforeBooking != nil: "Handle everything. I compare, and book one helper within your rules."
         case .handle: "Handle everything. \(DealLevelChoice.reserve.line)"
         case .negotiate: "Negotiate for me. \(DealLevelChoice.negotiate.line)"
         default: "Assist me. \(DealWords.assist(isOffers: isOffers))"

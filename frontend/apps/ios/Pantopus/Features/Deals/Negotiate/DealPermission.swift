@@ -55,6 +55,8 @@ struct DealLevelChoice: Identifiable, Equatable {
     let isOffered: Bool
     /// What has to be allowed on a page of its own after the sheet.
     var then: String?
+    /// It takes a verified home and a verified identity: a card with the way there stands in its place.
+    var needsVerified: NeedsVerified?
 
     /// As the server words it for a poster, for a sheet that opens with it chosen and has no answer yet.
     static let negotiate = DealLevelChoice(
@@ -90,7 +92,8 @@ struct DealLevelChoice: Identifiable, Equatable {
                 title: level.title,
                 line: level.offered ? line : level.why ?? "",
                 isOffered: level.offered,
-                then: level.asksForHold ? level.then?.line : nil
+                then: level.asksForHold ? level.then?.line : nil,
+                needsVerified: level.offered ? nil : level.blocked
             )
         }
     }
@@ -100,19 +103,27 @@ struct DealLevels: View {
     let choices: [DealLevelChoice]
     let chosen: DealLevel
     let identifier: String
+    /// Where the notice of a check that is decided leads back to.
+    var verifyBack: IdentityCheckBack?
+    /// Something may be verified now.
+    var onVerified: @MainActor () async -> Void = {}
     let onChoose: (DealLevel) -> Void
 
     var body: some View {
         VStack(spacing: Spacing.s3) {
             ForEach(choices) { choice in
-                DealCard(
-                    title: choice.title,
-                    line: choice.line,
-                    isChosen: choice.id == chosen,
-                    identifier: "\(identifier).level.\(choice.id.rawValue)",
-                    action: choice.isOffered ? { onChoose(choice.id) } : nil
-                )
-                .opacity(choice.isOffered ? 1 : 0.55)
+                if let blocked = choice.needsVerified {
+                    NeedsVerifiedCard(title: choice.title, blocked: blocked, back: verifyBack, onChange: onVerified)
+                } else {
+                    DealCard(
+                        title: choice.title,
+                        line: choice.line,
+                        isChosen: choice.id == chosen,
+                        identifier: "\(identifier).level.\(choice.id.rawValue)",
+                        action: choice.isOffered ? { onChoose(choice.id) } : nil
+                    )
+                    .opacity(choice.isOffered ? 1 : 0.55)
+                }
             }
         }
         .accessibilityElement(children: .contain)

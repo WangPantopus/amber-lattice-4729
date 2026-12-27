@@ -24,15 +24,15 @@ extension View {
     /// The permission's page over a task or its bids. `onEnd`: allowed or taken back, in the server's words; nil when it was only closed.
     func asksToBook(
         _ asked: Binding<BookingAsk?>,
+        gigId: String?,
         onChange: (@MainActor () -> Void)? = nil,
-        onTask: (@MainActor () -> Void)? = nil,
         onEnd: @escaping @MainActor (String?) -> Void
     ) -> some View {
         sheet(item: asked) { one in
             HoldPermissionPage(
                 dealId: one.id,
+                gigId: gigId,
                 onChange: after(asked, onChange),
-                onTask: after(asked, onTask),
                 onBack: {
                     asked.wrappedValue = nil
                     onEnd(nil)
@@ -48,6 +48,24 @@ extension View {
             )
             .presentationSizingPageOnIPad()
             .sheetLeavesScreenColumn()
+        }
+    }
+
+    /// The task's own form, as My tasks opens it, over the page that needs something of it. `onSaved`: read again.
+    func changesTask(_ isOpen: Binding<Bool>, gigId: String?, onSaved: @escaping @MainActor () async -> Void) -> some View {
+        sheet(isPresented: isOpen) {
+            if let gigId {
+                PostGigV1View(
+                    viewModel: PostGigV1ViewModel(editGigId: gigId),
+                    onClose: { isOpen.wrappedValue = false },
+                    onPosted: { _ in
+                        isOpen.wrappedValue = false
+                        Task { await onSaved() }
+                    }
+                )
+                .presentationSizingPageOnIPad()
+                .sheetLeavesScreenColumn()
+            }
         }
     }
 

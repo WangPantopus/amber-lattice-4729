@@ -194,6 +194,9 @@ struct GigHelperTalk: View {
 struct GigCompareEntry: View {
     let viewModel: GigDetailViewModel
     @Binding var pages: GigDealPages
+    /// What came of a sheet over this: allowed, taken back, or why it couldn't be.
+    let onSaid: (String, ToastKind) -> Void
+    @Environment(\.scenePhase) private var scenePhase
     @State private var page: GigCompareResponse?
     @State private var instructing: LetPantopusModel?
     @State private var booking: BookingAsk?
@@ -226,6 +229,8 @@ struct GigCompareEntry: View {
         .padding(.top, 22)
         .task(id: bidsKey) { await read() }
         .task { await GigRoom.hearReservations { await read() } }
+        .task { await GigRoom.hearStatus(of: viewModel.gigId) { await read() } }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await read() } } }
         .onChange(of: pages.comparing) { before, after in if before != nil, after == nil { Task { await read() } } }
         .sheet(item: $instructing) { sheet in
             LetPantopusSheet(
@@ -238,8 +243,13 @@ struct GigCompareEntry: View {
                 onClose: { instructing = nil }
             )
         }
-        .asksToBook($booking, onChange: instruct) { _ in Task { await read() } }
-        .changesHoldHours($hours) { _, _ in Task { await read() } }
+        .asksToBook($booking, gigId: viewModel.gigId, onChange: instruct) { words in said(words, .success) }
+        .changesHoldHours($hours) { said($0, $1) }
+    }
+
+    private func said(_ words: String?, _ kind: ToastKind) {
+        if let words { onSaid(words, kind) }
+        Task { await read() }
     }
 
     private func instruct() {

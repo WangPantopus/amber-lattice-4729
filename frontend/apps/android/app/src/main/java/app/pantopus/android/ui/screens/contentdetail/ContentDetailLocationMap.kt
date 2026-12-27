@@ -251,14 +251,18 @@ private fun StaticLocationMapPreview(
 }
 
 @Composable
-private fun TaskMapPin(category: GigsCategory) {
+private fun TaskMapPin(category: GigsCategory) = LocationMapPin(category.color)
+
+/** An exact spot on a small map of ours: a task's, or a location sent in a chat. */
+@Composable
+internal fun LocationMapPin(color: Color) {
     Box(contentAlignment = Alignment.Center) {
         Box(
             modifier =
                 Modifier
                     .size(42.dp)
                     .clip(CircleShape)
-                    .background(category.color.copy(alpha = 0.22f)),
+                    .background(color.copy(alpha = 0.22f)),
         )
         Box(
             modifier =
@@ -266,7 +270,7 @@ private fun TaskMapPin(category: GigsCategory) {
                     .size(24.dp)
                     .pantopusShadow(PantopusElevations.sm, CircleShape)
                     .clip(CircleShape)
-                    .background(category.color)
+                    .background(color)
                     .border(2.5.dp, Color.White, CircleShape),
             contentAlignment = Alignment.Center,
         ) {

@@ -147,7 +147,7 @@ struct CompareBidsView: View {
                 onClose: { instructing = nil }
             )
         }
-        .asksToBook($booking, onChange: instruct, onTask: onOpenTask) { said($0) }
+        .asksToBook($booking, gigId: model.gigId, onChange: instruct) { said($0) }
         .changesHoldHours($hours) { said($0, $1) }
         .modifier(CancelsBooking(stop: $stop, booking: model.page?.automaticBooking) { Task { await model.read() } })
         .accessibilityElement(children: .contain)
@@ -378,7 +378,9 @@ private extension CompareBidsView {
     @ViewBuilder
     func stands(_ page: GigCompareResponse, isBeside: Bool) -> some View {
         if let booking = page.automaticBooking {
-            BookedByItselfCard(gigId: model.gigId, booking: booking, badge: page.booked?.badge) { stop = model.cancelsBooking() }
+            BookedByItselfCard(gigId: model.gigId, booking: booking, badge: page.booked?.badge, zone: model.zone, onOpenTask: onOpenTask) {
+                stop = model.cancelsBooking()
+            }
         } else if let booked = page.booked {
             DealCard(
                 title: booked.title,
