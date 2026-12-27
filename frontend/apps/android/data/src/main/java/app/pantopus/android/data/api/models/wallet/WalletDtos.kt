@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.models.wallet
 
+import app.pantopus.android.data.api.models.connect.PayoutSetupDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -13,6 +14,8 @@ import com.squareup.moshi.JsonClass
 @JsonClass(generateAdapter = true)
 data class WalletBalanceResponse(
     val wallet: WalletDto,
+    /** Money waits here or a paid task is ahead, and there is no bank account yet. */
+    @Json(name = "payout_setup") val payoutSetup: PayoutSetupDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
