@@ -217,7 +217,7 @@ Every rule, screen and sentence of [the design, Revision 2](./design-revision-2.
 | # | What it must do | Ph | On |
 |---|---|---|---|
 | 25.1 | 07A "Reserve one standing desk" and 07B "Allow a hold automatically?" with every row, note and button; manual is the default; the owner is verified before activation | 5 | S all |
-| 25.2 | [13](./13-spending-rules.md) 2 and 3: every limit of the trial in one step under one lock; hours a person can narrow; nothing held outside them | 5 | S all |
+| 25.2 | [13](./13-spending-rules.md) 2 and 3: every limit of a person in one step under one lock; hours a person can narrow; nothing held outside them | 5 | S all |
 | 25.3 | 13.4 and 13.5: the card's brand and kind read before the sheet and before the hold; the hold's real end checked; the words agreed to kept with their number | 5 | S all |
 | 25.4 | 13.6 and 13.7: cancelling until the handover; one winner between two taps; "Checking payment" | 5 | S all |
 | 25.5 | 13.8: "Have you received and looked at the desk?" with what to look at; the code as a fallback; "Don't hand it over until you see Confirmed" | 5 | S all |

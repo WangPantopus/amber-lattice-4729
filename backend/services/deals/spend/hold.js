@@ -70,7 +70,9 @@ const WHY = {
   OVER_PURCHASE: ({ most }) => `It’s over the ${words.dollars(most)} you allowed.`, OVER_SEARCH: () => 'It’s over the limit of your search.', OVER_MONTH: ({ left }) => `It would pass your monthly cap.${left == null ? '' : left ? ` ${words.dollars(left)} is left.` : ' Nothing is left.'}`,
   ONE_OPEN: () => 'One automatic hold is open already.', CARD_CHANGED: () => 'Your card has changed since you allowed it.', CHANGED: () => 'Something about it has changed.', NOT_A_MATCH: () => 'Something you need isn’t confirmed.',
   TOO_SOON: () => 'It’s less than an hour until you get it.', NO_TIME: () => 'No time is set for it.', HOURS: () => 'The bank answered too late for your hours.', TOO_SHORT: () => 'The bank would end the hold too early.',
-  RESTING: ({ who }) => (who === 'buyer' ? 'After two late cancellations I don’t buy by myself for 30 days.' : null), declined: () => 'Your card was declined.', needs_you: () => 'Your bank wants you to approve it yourself.',
+  RESTING: ({ who }) => (who === 'buyer' ? 'After two late cancellations I don’t buy by myself for 30 days.' : null),
+  // (The seller's is never said to the buyer.)
+  PROBLEM_OVERDUE: ({ who }) => (who === 'buyer' ? 'A person at Pantopus still has to look at another sale of yours first.' : null), declined: () => 'Your card was declined.', needs_you: () => 'Your bank wants you to approve it yourself.',
   GOAL_MET: () => 'You have another one already.', PERMISSION_BROKEN: () => null,
   PAUSED: () => 'Everything is paused.', TAKEN_BACK: () => 'Your permission is over.', SEARCH_CHANGED: () => 'Your search is over, paused or changed.', PERMISSION_OVER: () => 'Your permission is over.', ENDS_FIRST: () => 'I couldn’t reserve it in time.', SELLER_NOT_PAYABLE: () => 'The seller can’t take card payments right now.',
 };
@@ -157,9 +159,8 @@ async function isTakenBack(offer) {
 }
 /** Every seller whose yes was taken back so in the last hour: the step that did it tells nobody. Each hears it once. */
 async function tellSellers(now = Date.now()) {
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select('*').not('sent_by_revision', 'is', null).eq('ending_note->>via', 'permission').gte('ending_at', new Date(now - HOUR).toISOString()).limit(PAGE);
-  if (error) throw failed('Offers read failed', error);
-  return each(data, 'hold_taken_back', tellTakenBack);
+  const over = await readAll(() => supabaseAdmin.from('ListingOffer').select('*').not('sent_by_revision', 'is', null).eq('ending_note->>via', 'permission').gte('ending_at', new Date(now - HOUR).toISOString()), 'Offers');
+  return each(over, 'hold_taken_back', tellTakenBack);
 }
 
 /** Why the permission of an offer that a seller said yes to is over, when the person hadn't ended it themself. */
@@ -224,6 +225,16 @@ const tellGone = (offer, attempt, why) => { const after = attempt.events.find((o
 const tellUnknown = (offer) => once(offer, 'unknown', async () => tell(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '💳', key: `item-hold:${offer.id}:unknown`, title: `${await nameOf(offer.seller_id)} said yes: ${await titleOf(offer)}`, body: `I’ve asked your bank to hold ${priceOf(offer)}, and it hasn’t answered yet. You haven’t been charged. I’ll tell you as soon as I know.` }));
 
 const OURS = (query) => query.eq('provider_kind', 'pantopus_native').eq('spend_category', 'shopping');
+/** Every row of a read, a page at a time: whoever is last in it is somebody's hold as well. `make`: the read, new for each page. */
+async function readAll(make, what) {
+  for (const rows = []; ;) {
+    const query = make().order('id').limit(PAGE);
+    const { data, error } = await (rows.length ? query.gt('id', rows[rows.length - 1].id) : query);
+    if (error) throw failed(`${what} read failed`, error);
+    rows.push(...data);
+    if (data.length < PAGE) return rows;
+  }
+}
 
 // ─── Placing one ───────────────────────────────────────────────────────────
 
@@ -460,12 +471,10 @@ async function letGoOverMonth(attempt, now) {
   await tellChanged(await offerOf(attempt), 'OVER_MONTH');
   return true;
 }
-const heldOnes = () => OURS(supabaseAdmin.from('AgentAttempt').select('*')).eq('processor_payment_state', 'authorized').eq('reservation_state', 'reserved').eq('dispatch_state', 'sent').order('reserved_at').limit(PAGE);
+const heldOnes = () => OURS(supabaseAdmin.from('AgentAttempt').select('*')).eq('processor_payment_state', 'authorized').eq('reservation_state', 'reserved').eq('dispatch_state', 'sent');
 /** Right after a correction. What this misses the next sweep finds. */
 async function afterCorrection(listingId) {
-  const { data, error } = await heldOnes().eq('terms_snapshot->>listing_id', listingId);
-  if (error) throw failed('Holds read failed', error);
-  for (const attempt of data) await letGoChanged(attempt);
+  for (const attempt of await readAll(() => heldOnes().eq('terms_snapshot->>listing_id', listingId), 'Holds')) await letGoChanged(attempt);
 }
 
 /** After the seller's yes, without making them wait for Stripe. A stop here is finished by sweep. */
@@ -539,9 +548,8 @@ async function tellRest(attempt) {
 
 /** What the last hour decided and a stop may have kept from being said. Each notice has a key, so whoever heard it hears nothing twice. */
 async function tellLeft(now) {
-  const { data, error } = await OURS(supabaseAdmin.from('AgentAttempt').select('*')).neq('dispatch_state', 'claiming').gte('updated_at', new Date(now - 60 * 60 * 1000).toISOString()).lte('updated_at', new Date(now - STALE_MS).toISOString()).order('updated_at', { ascending: false }).limit(PAGE);
-  if (error) throw failed('Holds read failed', error);
-  return each(data, 'hold_notice', async (attempt) => {
+  const decided = await readAll(() => OURS(supabaseAdmin.from('AgentAttempt').select('*')).neq('dispatch_state', 'claiming').gte('updated_at', new Date(now - 60 * 60 * 1000).toISOString()).lte('updated_at', new Date(now - STALE_MS).toISOString()), 'Holds');
+  return each(decided, 'hold_notice', async (attempt) => {
     // (What was noted of its month isn't anything that anybody hears.)
     const last = attempt.events.filter((one) => one.did !== 'month').pop();
     const gone = attempt.events.find((one) => ['letting_go', 'nothing'].includes(one.did));
@@ -558,16 +566,12 @@ async function tellLeft(now) {
 async function sweep(now = Date.now()) {
   await rpc('catch_up_item_holds', {}).catch((err) => logger.warn('deals.holds_not_caught_up', { error: err.message }));
   await rpc('take_back_over', {}).catch((err) => logger.warn('deals.offers_not_taken_back', { error: err.message }));
-  const { data: left, error } = await OURS(supabaseAdmin.from('AgentAttempt').select('*')).eq('dispatch_state', 'claiming').lte('reserved_at', new Date(now - STALE_MS).toISOString()).order('reserved_at').limit(PAGE);
-  if (error) throw failed('Holds read failed', error);
-  const { data: going, error: goingError } = await OURS(supabaseAdmin.from('AgentAttempt').select('*')).eq('processor_payment_state', 'authorized').contains('events', JSON.stringify([{ did: 'letting_go' }])).order('reserved_at').limit(PAGE);
-  if (goingError) throw failed('Holds read failed', goingError);
+  const left = await readAll(() => OURS(supabaseAdmin.from('AgentAttempt').select('*')).eq('dispatch_state', 'claiming').lte('reserved_at', new Date(now - STALE_MS).toISOString()), 'Holds');
+  const going = await readAll(() => OURS(supabaseAdmin.from('AgentAttempt').select('*')).eq('processor_payment_state', 'authorized').contains('events', JSON.stringify([{ did: 'letting_go' }])), 'Holds');
   // Said yes to, and nobody has asked for the hold yet: the server stopped, or the hours hadn't begun. (Not once its buyer was asked.)
-  const { data: waiting, error: waitingError } = await supabaseAdmin.from('ListingOffer').select('*').not('sent_by_rule', 'is', null).eq('status', 'accepted').is('ending', null).is('rule_told->ask', null).order('id').limit(PAGE * 5);
-  if (waitingError) throw failed('Offers read failed', waitingError);
+  const waiting = await readAll(() => supabaseAdmin.from('ListingOffer').select('*').not('sent_by_rule', 'is', null).eq('status', 'accepted').is('ending', null).is('rule_told->ask', null), 'Offers');
   // Its search was deleted in the very seconds in which the bank was asked: then nothing else finds it.
-  const { data: lost, error: lostError } = await supabaseAdmin.from('ListingOffer').select('*').is('sent_by_rule', null).not('sent_by_revision', 'is', null).eq('status', 'accepted').is('ending', null).is('rule_told->ask', null).order('id').limit(PAGE);
-  if (lostError) throw failed('Offers read failed', lostError);
+  const lost = await readAll(() => supabaseAdmin.from('ListingOffer').select('*').is('sent_by_rule', null).not('sent_by_revision', 'is', null).eq('status', 'accepted').is('ending', null).is('rule_told->ask', null), 'Offers');
   // `had`: the bank was asked for it at some time. `busy`: it is being asked, or holds it.
   const [had, busy] = [new Set(), new Set()];
   const open = [...waiting, ...lost];
@@ -576,8 +580,7 @@ async function sweep(now = Date.now()) {
     if (begunError) throw failed('Holds read failed', begunError);
     for (const one of begun) { had.add(one.provider_ref); if (one.reservation_state === 'reserved') busy.add(one.provider_ref); }
   }
-  const { data: held, error: heldError } = await heldOnes();
-  if (heldError) throw failed('Holds read failed', heldError);
+  const held = await readAll(heldOnes, 'Holds');
   const done = { recovered: await each(left, 'hold_recovery', (attempt) => recover(attempt, now)),
     let_go: await each(going, 'hold_release', async (attempt) => letItGo(await offerOf(attempt), attempt, attempt.events.find((one) => one.did === 'letting_go').why)),
     placed: await each(waiting.filter((offer) => !had.has(offer.id)), 'hold_waiting', place),

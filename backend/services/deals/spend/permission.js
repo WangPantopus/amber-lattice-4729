@@ -288,7 +288,7 @@ async function preview(user, id, body) {
 
 const BODY = ['face', 'fingerprint'];
 const NOT_GIVEN = {
-  SWITCH_OFF: () => OFF.items(), TRIAL_OVER: () => new DealError(409, 'TRIAL_OVER', 'This isn’t available any more.'), PAUSED: () => new DealError(409, 'PAUSED', 'Everything is paused. Start it again first.'),
+  SWITCH_OFF: () => OFF.items(), PAUSED: () => new DealError(409, 'PAUSED', 'Everything is paused. Start it again first.'),
   SEARCH_CHANGED: () => new DealError(409, 'SEARCH_CHANGED', 'Your search has changed. Read it again first.'), MANDATE_OFF: ({ most }) => new DealError(409, 'MANDATE_OFF', most ? `You allow Pantopus ${words.dollars(most)} at most for shopping.` : 'You turned shopping off for Pantopus. Turn it on again first.'),
   REPEATS: () => new DealError(409, 'REPEATS', 'This search is started by one that repeats. Begin one yourself, and I can reserve one, too.'),
   RESTING: ({ until, zone }) => new DealError(409, 'RESTING', restLine(until, zone)),

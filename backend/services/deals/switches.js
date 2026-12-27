@@ -45,7 +45,7 @@ const householdOn = async (user) => Boolean(user) && await isFeatureEnabled(DEAL
 const learningOn = async (user) => await isFeatureEnabled(DEAL_LEARNING, user) && (await dealsOn(user) || itemDealsOn(user));
 const learningOnOrThrow = async (user) => await isFeatureEnabledOrThrow(DEAL_LEARNING, user) && (await dealsOnOrThrow(user) || itemDealsOnOrThrow(user));
 
-// A hold on a card that nobody tapped for (13-spending-rules.md): only the people on its list, and never without reserving, negotiating and the instructions.
+// A hold on a card that nobody tapped for (13-spending-rules.md): never without reserving, negotiating and the instructions.
 const DEAL_AUTO_HOLD = 'deal_auto_hold';
 const AUTO_HOLD_NEEDS = ['deal_reserve', 'deal_negotiation', DEAL_AUTO_HOLD];
 const autoHoldOn = async (user) => await itemDealsOn(user) && (await Promise.all(AUTO_HOLD_NEEDS.map((name) => isFeatureEnabled(name, user)))).every(Boolean);

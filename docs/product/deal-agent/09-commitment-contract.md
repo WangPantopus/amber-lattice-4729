@@ -294,13 +294,13 @@ Drawn in [15-promise-screens.html](./15-promise-screens.html): 1 is 52, 2 is 53,
 
 ## 9. What can be built now
 
-Sections 3 to 7 and 11, each behind its switch, and section 10 behind a switch that only the people on its list have. Not on the server, and without a switch or an address: a hold for hiring (5D).
+Sections 3 to 7 and 11, each behind its switch, and section 10 behind a switch of its own. Not on the server, and without a switch or an address: a hold for hiring (5D).
 
 ## 10. One automatic hold
 
-**The third level.** For a person of the trial a buyer's sheet has "Handle everything" with `then: { kind: "hold_permission", line }`. Choosing it saves the search as one of the two others, and nothing is allowed by that. The app then opens the permission's own page. `chosen_level` on the search's page is `handle` while a permission stands. Everybody else has two levels, and no gray third one.
+**The third level.** For whoever has the switch a buyer's sheet has "Handle everything" with `then: { kind: "hold_permission", line }`. Choosing it saves the search as one of the two others, and nothing is allowed by that. The app then opens the permission's own page. `chosen_level` on the search's page is `handle` while a permission stands. Everybody else has two levels, and no gray third one.
 
-The rules are in [13](./13-spending-rules.md); this is what the apps read and send. Switch `deal_auto_hold`, off, for the people on its list alone. Without it every address here answers `404`, and no page has `permission`.
+The rules are in [13](./13-spending-rules.md); this is what the apps read and send. Switch `deal_auto_hold`, off; for everybody, our own people or a list. Without it every address here answers `404`, and no page has `permission`.
 
 ### 10.1 On the page of a search
 
@@ -351,7 +351,7 @@ The rules are in [13](./13-spending-rules.md); this is what the apps read and se
 - `hold: null` is "Ask me before any hold": it may agree on one, and holds nothing.
 - `verified_by`: `face`, `fingerprint`, `biometric`, `passcode` or null. **Say what it really was.** `biometric` is "by one of the first two, and the phone doesn't say which"; it counts only with the phone's own key (`device_key`), and the receipt says "By your face or fingerprint". Anything less answers `403 STEP_UP_REQUIRED` with `methods: ["password"]`: they sign in again. `methods` is empty for somebody without a password: show the line.
 - A proof that was given for something else (`generic`) doesn't count here.
-- `201 { permission }`. Refused in words: `SEARCH_CHANGED`, `HOLD_OPEN`, `PAUSED`, `TRIAL_OVER`, `CARD_NOT_CREDIT`, `CARD_NOT_FOUND`, `HOURS_INVALID`, `OVER_SEARCH`, `MONTH_INVALID`, `MANDATE_OFF`, `RESTING`, `REPEATS`, `TEXT_CHANGED` (read the words again). A new try needs a new proof.
+- `201 { permission }`. Refused in words: `SEARCH_CHANGED`, `HOLD_OPEN`, `PAUSED`, `CARD_NOT_CREDIT`, `CARD_NOT_FOUND`, `HOURS_INVALID`, `OVER_SEARCH`, `MONTH_INVALID`, `MANDATE_OFF`, `RESTING`, `REPEATS`, `TEXT_CHANGED` (read the words again). A new try needs a new proof.
 - `DELETE` takes it back at once, also while the switch is off, also while the bank is being asked. What it sent goes with it (10.1).
 
 ### 10.4 What happens then
