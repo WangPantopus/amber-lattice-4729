@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import AskSupportAboutTask from '@/components/payments/AskSupportAboutTask';
+import EndTask from './EndTask';
 import * as api from '@pantopus/api';
 import FileUpload, { CompletionProofImage } from '@/components/FileUpload';
 import StripeConnectOnboarding from '@/components/payments/StripeConnectOnboarding';
@@ -38,6 +39,8 @@ interface CompletionGigData {
   owner_confirmed_at?: string | null;
   confirm_note?: string | null;
   completion_problem_at?: string | null;
+  /** Ending it by agreement, once work has started. */
+  ending?: api.gigs.GigEnding | null;
   [key: string]: unknown;
 }
 
@@ -103,6 +106,8 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
   const workerBlockedByPaymentAuth = iAmWorkerAssigned && isPaidGig && paymentLifecycleStatus !== 'authorized';
 
   const [stopAction, setStopAction] = useState<GigStopAction | null>(null);
+  /** Counts the presses on "End this task", which opens its card. */
+  const [endingAsked, setEndingAsked] = useState(0);
 
   // No-show
   const [noShowCheck, setNoShowCheck] = useState<Record<string, any> | null>(null);
@@ -217,7 +222,10 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
     checkNoShowEligibility();
   }, [gigId, gigStatus, currentUserId]);
 
+  const canSuggestEnding = Boolean(gig?.ending?.can.includes('ask'));
   const openCancelModal = () => {
+    // Work has started: it ends by agreement, on its own card.
+    if (gig?.ending) { setEndingAsked((n) => n + 1); return; }
     if (canCancel) setStopAction(isOwner && gigStatus === 'open' ? 'close' : 'cancel');
   };
 
@@ -413,11 +421,11 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
                 Reopen Bidding
               </button>
             )}
-            {canCancel && <button
+            {(gig?.ending ? canSuggestEnding : canCancel) && <button
               onClick={openCancelModal}
               className="w-full bg-app-surface text-red-600 py-2 rounded-lg hover:bg-red-50 font-medium"
             >
-              Close Gig
+              {gig?.ending ? 'End this task' : 'Close Gig'}
             </button>}
           </div>
           {/* Poster report worker no-show */}
@@ -434,6 +442,8 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
           )}
         </div>
       )}
+
+      {(isOwner || isWorker) && gig?.ending && <EndTask gigId={gigId} ending={gig.ending} opened={endingAsked} onChanged={onStatusChange} />}
 
       {/* Owner confirm completion panel */}
       {isOwner && isCompleted && Boolean(gig?.worker_completed_at) && !Boolean(gig?.owner_confirmed_at) && (
@@ -539,12 +549,12 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
           {iAmWorkerAssigned && <button type="button" onClick={() => setStopAction('worker_release')}
             className="w-full mt-3 text-sm text-amber-700 hover:underline">Can’t make it? Leave assignment</button>}
           {/* Worker cancel option */}
-          {(iAmWorkerAssigned || iAmWorkerInProgress) && (
+          {(gig?.ending ? canSuggestEnding : iAmWorkerAssigned || iAmWorkerInProgress) && (
             <button
               onClick={openCancelModal}
               className="w-full mt-3 text-sm text-red-600 hover:text-red-800 hover:underline"
             >
-              Need to cancel?
+              {gig?.ending ? 'End this task' : 'Need to cancel?'}
             </button>
           )}
           {/* Worker report poster no-show */}

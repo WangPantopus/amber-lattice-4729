@@ -23,7 +23,7 @@ const LOOK_BACK_MS = 10 * DAY_MS;
 const LAST_CALL_MS = 36 * 60 * 60 * 1000;
 const JUST_DONE_MS = 2 * 60 * 60 * 1000;
 const PAGE = 200;
-const GIG = 'id, title, price, user_id, accepted_by, payment_id, worker_completed_at, confirm_by, confirm_told_at';
+const GIG = 'id, title, price, user_id, accepted_by, payment_id, worker_completed_at, confirm_by, confirm_told_at, ending';
 
 /** Which reminder is due: the furthest one, so a person never gets two at once. */
 function stageOf(gig, payment, now) {
@@ -118,6 +118,8 @@ async function remindToConfirm(now = Date.now()) {
     if (paymentError) throw new Error(`The payments could not be read: ${paymentError.message}`);
     const byId = new Map(payments.map((payment) => [payment.id, payment]));
     for (const gig of gigs) {
+      // The two talk about ending it, or support looks at it.
+      if (['asked', 'with_support', 'agreed'].includes(gig.ending?.state)) continue;
       const payment = byId.get(gig.payment_id) || null;
       const stage = stageOf(gig, payment, now);
       if (!stage) continue;

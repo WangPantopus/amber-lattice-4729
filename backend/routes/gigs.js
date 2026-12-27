@@ -385,6 +385,8 @@ function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
   // How its price works, for the apps to go by. Which saved card a hold goes on is the server's to know.
   if ('engagement_mode' in safe) safe.price_style = gigPriceRules.priceStyle(safe);
   delete safe.hold_payment_method_id;
+  // A suggestion to end it is read in the reader's own words (GET /:id), never as the row has it.
+  delete safe.ending;
   // A task posted for a business (created_by is the team member who posted it) names the business, never the person
   // behind it: who posted or cancelled it reads as the business, except to that person themselves.
   if (safe.created_by && safe.user_id && String(safe.created_by) !== String(safe.user_id)) {
@@ -3877,6 +3879,8 @@ router.get('/:id', optionalAuth, async (req, res) => {
       const other = worker ? await loadTaskPersonName(gig.user_id, 'The poster', gig.accepted_by) : '';
       shown.confirm_note = confirming.confirmNote(gig, { worker, other });
     }
+    const ending = require('../services/gigEnding');
+    if (canViewPrivateWork && ending.hasStarted(gig)) shown.ending = await endingView(gig, currentUserId);
     res.json({ gig: shown });
   } catch (err) {
     logger.error('Gig fetch error', { error: err.message, gigId: req.params.id });
@@ -6012,6 +6016,32 @@ const answerProblem = (bySupport) => async (req, res) => {
 };
 router.post('/:gigId/problem', verifyToken, supportFeedbackLimiter, validate(problemSchema), answerProblem(false));
 router.post('/:gigId/problem/by-support', verifyToken, requireAdmin, answerProblem(true));
+
+/**
+ * Ending work that has started (services/gigEnding.js):
+ * POST /api/gigs/:gigId/ending { reason, note } suggests it to the other side;
+ * POST /api/gigs/:gigId/ending/answer { answer: 'agree' | 'decline' | 'withdraw' } answers it, or takes it back.
+ * Both answer { gig, ending }: the task, and what the reader can do now.
+ */
+async function endingView(gig, readerId) {
+  const side = String(gig.accepted_by) === String(readerId) ? 'worker' : 'owner';
+  const other = await loadTaskPersonName(...(side === 'worker' ? [gig.user_id, 'The poster', gig.accepted_by] : [gig.accepted_by, 'Your helper', gig.user_id]));
+  return require('../services/gigEnding').viewFor(gig, { side, other });
+}
+const endingRoute = (act) => async (req, res) => {
+  try {
+    const gig = await act(req);
+    for (const event of ['completion-update', 'status-change', 'payment-update']) emitGigUpdate(req, gig.id, event);
+    return res.json({ gig: savedGigReply(gig, true), ending: await endingView(gig, req.user.id) });
+  } catch (err) {
+    if (!err.statusCode) logger.error('Ending a task failed', { gigId: req.params.gigId, error: err.message });
+    return res.status(err.statusCode || 500).json({ ...(err.code ? { code: err.code } : {}), error: err.statusCode ? err.message : 'This couldn’t be saved. Please try again.' });
+  }
+};
+router.post('/:gigId/ending', verifyToken, validate(Joi.object({ reason: Joi.string().trim().max(60).required(), note: Joi.string().trim().max(1000).allow('', null) })),
+  endingRoute((req) => require('../services/gigEnding').ask({ gigId: req.params.gigId, actor: req.user, reason: req.body.reason, note: req.body.note })));
+router.post('/:gigId/ending/answer', verifyToken, validate(Joi.object({ answer: Joi.string().valid('agree', 'decline', 'withdraw').required() })),
+  endingRoute((req) => require('../services/gigEnding').answer({ gigId: req.params.gigId, actor: req.user, answer: req.body.answer, sessionScope: getRequestSessionScope(req).session_scope })));
 
 /**
  * POST /api/gigs/:gigId/complete
