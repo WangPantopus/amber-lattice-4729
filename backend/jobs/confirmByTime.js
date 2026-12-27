@@ -13,7 +13,7 @@ const { createNotification } = require('../services/notificationService');
 const { completionReview, terms } = require('../services/gigPaymentAcceptance');
 const { timeWords, isDaytime, priceOf } = require('../services/gigConfirm');
 const { DAY_MS, holdEnds } = require('../services/gigHold');
-const { posters, remindLast } = require('./remindToConfirm');
+const { posters, remindLast, AFTER_LAST_MS } = require('./remindToConfirm');
 
 const BATCH = 100;
 const HOUR_MS = 60 * 60 * 1000;
@@ -58,6 +58,22 @@ async function giveNewTime(gig, now) {
   if (moved?.confirm_by && daytime) await remindLast(moved, now);
 }
 
+/**
+ * Reminded so late that the hold ends before half a day is over: it never counts by itself any more, and support gets it on
+ * the last day of the hold (services/gigEnding.js). Answers whether that was so.
+ */
+async function remindedTooLate(gig, now) {
+  const earliest = Date.parse(gig.confirm_told_at) + AFTER_LAST_MS;
+  if (!gig.payment_id || earliest <= now) return false;
+  const { data: payment, error } = await supabaseAdmin.from('Payment').select('payment_status, authorization_expires_at').eq('id', gig.payment_id).maybeSingle();
+  if (error) throw new Error(`The payment could not be read: ${error.message}`);
+  if (!(holdEnds(payment) > now) || holdEnds(payment) > earliest) return false;
+  const { error: clearError } = await supabaseAdmin.from('Gig').update({ confirm_by: null, confirm_told_at: null })
+    .eq('id', gig.id).eq('confirm_by', gig.confirm_by).eq('confirm_told_at', gig.confirm_told_at).is('owner_confirmed_at', null).is('completion_problem_at', null);
+  if (clearError) throw new Error(`The time could not be cleared: ${clearError.message}`);
+  return true;
+}
+
 /** The poster reads that it happened, what was charged, and where to go if something was wrong. */
 async function tellPosters(now) {
   const { data: gigs, error } = await supabaseAdmin.from('Gig').select('id, title, user_id, accepted_by, price, payment_id, confirm_by, owner_confirmed_at')
@@ -84,7 +100,7 @@ async function confirmByTime(now = Date.now()) {
     if (['asked', 'with_support', 'agreed'].includes(gig.ending?.state)) continue; // they talk about ending it
     try {
       if (!gig.confirm_told_at) await giveNewTime(gig, now);
-      else if (await confirmOne(gig)) confirmed += 1;
+      else if (!(await remindedTooLate(gig, now)) && (await confirmOne(gig))) confirmed += 1;
     } catch (err) {
       logger.error('[confirmByTime] A task was left for the next run', { gigId: gig.id, paymentId: gig.payment_id, error: err.message });
     }
