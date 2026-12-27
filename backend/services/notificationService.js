@@ -628,7 +628,8 @@ async function notifyHomeInviteAccepted({ inviterUserId, accepterId, accepterNam
     userId: inviterUserId,
     type: 'home_invite_accepted',
     title: `${accepterName} joined your home`,
-    body: `${accepterName} accepted your invitation to ${homeName}.`,
+    // A home without a name of its own arrives as "A home": the title says which home already.
+    body: `${accepterName} accepted your invitation${homeName && homeName !== 'A home' ? ` to ${homeName}` : ''}.`,
     icon: '🎉',
     link: `/app/homes/${homeId}/dashboard?tab=members`,
     metadata: { home_id: homeId, accepter_name: accepterName, ...(accepterId ? { accepter_id: accepterId } : {}) },
