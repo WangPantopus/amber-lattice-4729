@@ -47,7 +47,7 @@ const ROLES = ['buyer', 'seller'];
 // What the job keeps for itself in a goal, beside what its owner said.
 const OWN_NOTES = Object.fromEntries(['card_id', 'accepted_offer', 'agreed', 'agreed_in', 'fresh', 'told', 'found', 'found_private', 'checked', 'checked_private', 'compared_at', 'best_cents', 'before', 'review_why'].map((key) => [key, undefined]));
 const isItemRole = (row) => ROLES.includes(row.config?.role);
-const RUN_KINDS = ['deal_item_found', 'deal_item_asked', 'deal_offers_compared', 'deal_accepted', 'deal_item_ended'];
+const RUN_KINDS = ['deal_item_found', 'deal_item_asked', 'deal_offers_compared', 'deal_accepted', 'deal_sent', 'deal_item_ended'];
 const dealLink = (row) => `pantopus://deals/${row.id}`;
 const offersLink = (listingId) => `pantopus://listings/${listingId}/offers`;
 /** The one thing a seller's goal is about, public or private, and where its offers are. */
@@ -244,6 +244,8 @@ function receiptOf(run, time) {
   if (run.kind === 'deal_item_found') return { kind: 'deal', title: `Found ${run.outcome?.count === 1 ? 'one that fits' : `${words.numberWord(run.outcome?.count || 0).toLowerCase()} that fit`}`, line: `${about} · ${time}`, link: run.rule_id ? `pantopus://deals/${run.rule_id}` : null };
   if (run.kind === 'deal_item_asked') return { kind: 'deal', title: `Asked a seller: ${about}`, line: time, link };
   if (run.kind === 'deal_offers_compared') return { kind: 'deal', title: `Compared ${words.numberWord(run.outcome?.count || 2).toLowerCase()} ${words.plural(run.outcome?.count || 2, 'offer')}: ${about}`, line: time, link: run.outcome?.private_id ? privately().link(run.outcome.private_id) : run.outcome?.listing_id ? offersLink(run.outcome.listing_id) : null };
+  // The offer it sent in their name, inside what they allowed (../spend/reserve.js): the same words as under "What happened" on the search's page.
+  if (run.kind === 'deal_sent') return { kind: 'deal', title: `Sent ${clip(run.outcome?.name, 40) || 'a seller'} your ${run.outcome?.price ? `${run.outcome.price} ` : ''}offer: ${about}`, line: `As you allowed · ${time}`, link };
   if (run.kind === 'deal_accepted') return { kind: 'deal', title: `Accepted ${clip(run.outcome?.name, 40) || 'an'}’s ${run.outcome?.price || ''} offer: ${about}`, line: `As you set it up · ${time}`, link: run.outcome?.listing_id ? offersLink(run.outcome.listing_id) : null };
   return { kind: 'deal', title: `${run.outcome?.role === 'seller' ? 'Comparison' : 'Search'} ended: ${about}`, line: time, link: run.rule_id ? `pantopus://deals/${run.rule_id}` : null };
 }

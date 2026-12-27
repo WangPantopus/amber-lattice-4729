@@ -5,6 +5,8 @@ import app.pantopus.android.data.api.models.listings.CreateListingResponse
 import app.pantopus.android.data.api.models.listings.DeleteItemSearchResponse
 import app.pantopus.android.data.api.models.listings.ListingDetailResponse
 import app.pantopus.android.data.api.models.listings.ListingSaveResponse
+import app.pantopus.android.data.api.models.listings.ListingStatusRequest
+import app.pantopus.android.data.api.models.listings.ListingStatusResponse
 import app.pantopus.android.data.api.models.listings.ListingsBrowseResponse
 import app.pantopus.android.data.api.models.listings.ListingsCategoriesResponse
 import app.pantopus.android.data.api.models.listings.ListingsInBoundsResponse
@@ -126,6 +128,10 @@ class ListingsRepository
             id: String,
             saved: Boolean,
         ): NetworkResult<ListingSaveResponse> = safeApiCall { mutationApi.save(id, PostSaveStateRequest(saved)) }
+
+        /** The seller's own listing goes back on sale. */
+        suspend fun putBackOnSale(id: String): NetworkResult<ListingStatusResponse> =
+            safeApiCall { mutationApi.setStatus(id, ListingStatusRequest("active")) }
 
         suspend fun detail(id: String): NetworkResult<ListingDetailResponse> = safeApiCall { readApi.detail(id) }
 

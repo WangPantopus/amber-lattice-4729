@@ -121,7 +121,7 @@ async function send(row, owner, listing, what) {
 async function tell(row, listing, offer, settled) {
   const name = await require('../talk/tell').firstOf(offer.seller_id);
   const price = words.dollars(Math.round(Number(offer.amount) * 100));
-  await standing.recordRun({ ...row, kind: 'deal_sent' }, { ok: true, name: 'deal_sent', summary: `Sent ${name} your ${price} offer`, outcome: { listing_id: listing.id, offer_id: offer.id, about: listing.title, name, line: `I sent ${name} ${settled ? `the ${price} we settled on` : `their full price, ${price}`}, as you allowed. It’s reserved once they say yes.` } });
+  await standing.recordRun({ ...row, kind: 'deal_sent' }, { ok: true, name: 'deal_sent', summary: `Sent ${name} your ${price} offer`, outcome: { listing_id: listing.id, offer_id: offer.id, about: listing.title, name, price, line: `I sent ${name} ${settled ? `the ${price} we settled on` : `their full price, ${price}`}, as you allowed. It’s reserved once they say yes.` } });
   await standing.notify(row.user_id, { title: `I sent ${name} your ${price} offer`, body: `${listing.title}, as you allowed. It’s reserved once they say yes. Nothing is held on your card yet.`, link: `pantopus://listings/${listing.id}`, key: `deal:${row.id}:sent:${offer.id}`, ruleId: row.id, kind: 'deal_sent' });
 }
 

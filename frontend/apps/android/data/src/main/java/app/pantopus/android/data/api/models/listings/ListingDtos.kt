@@ -119,6 +119,18 @@ data class ListingsCategoriesResponse(
     val conditions: List<String>,
 )
 
+/** Body of `PATCH /api/listings/:id/status`. */
+@JsonClass(generateAdapter = true)
+data class ListingStatusRequest(
+    val status: String,
+)
+
+/** Its answer. What is true is read from the listing itself. */
+@JsonClass(generateAdapter = true)
+data class ListingStatusResponse(
+    val message: String? = null,
+)
+
 /** Save / unsave envelope from `POST /api/listings/:id/save`. */
 @JsonClass(generateAdapter = true)
 data class ListingSaveResponse(

@@ -293,7 +293,7 @@ struct MiniBarChartView: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            HStack(alignment: .bottom, spacing: 4) {
+            HStack(alignment: .bottom, spacing: bars.count > 20 ? 2 : 4) {
                 ForEach(bars) { bar in
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
                         .fill(accent.opacity(bar.value == 0 ? 0.14 : 0.85))
@@ -321,7 +321,7 @@ struct MiniBarChartView: View {
     }
 }
 
-/// A single stacked reliability bar (Honored / Late cancel / No-show) + legend.
+/// A single stacked reliability bar (Honored / Cancelled / No-show) + legend.
 struct StackedBreakdownBar: View {
     let segments: [BreakdownSegment]
 
@@ -359,7 +359,7 @@ struct StackedBreakdownBar: View {
     private func color(for kind: BreakdownSegment.Kind) -> Color {
         switch kind {
         case .honored: Theme.Color.success
-        case .lateCancel: Theme.Color.warning
+        case .cancelled: Theme.Color.warning
         case .noShow: Theme.Color.error
         }
     }
