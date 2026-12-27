@@ -807,6 +807,11 @@ internal fun composeListingRoute(): String = ChildRoutes.COMPOSE_LISTING
 /** Posting a task, as Create or ask's "Post a task" opens it. */
 internal fun postTaskRoute(): String = ChildRoutes.composeGig(GigsCategory.All.key)
 
+/** The Marketplace, and the list of open tasks. */
+internal fun marketplaceRoute(): String = ChildRoutes.MARKETPLACE
+
+internal fun tasksRoute(): String = ChildRoutes.GIGS_FEED
+
 /** A seller's offers on an item. */
 internal fun listingOffersRoute(listingId: String): String = ChildRoutes.listingOffers(listingId)
 
