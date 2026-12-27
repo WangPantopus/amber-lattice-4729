@@ -578,6 +578,20 @@ async function homeClock(read, deviceZone) {
   return away.homeClock({ homeId: read.homeId || (await read.homes()).defaultHomeId, deviceZone, zone: read.timeZone, now: read.now });
 }
 
+/** A new time that was suggested for a task they are booked for: the old one stands until they answer (services/gigNewTime.js). */
+async function newTimeItems(read) {
+  const found = await require('../gigNewTime').waitingFor(read.user.id, read.now.toMillis());
+  return found.map((item) => {
+    const until = inZone(item.until, read.timeZone);
+    const link = `pantopus://gigs/${item.gig_id}`;
+    return {
+      id: `gig_new_time:${item.id}`, type: 'gig_new_time', step: STEP.closing, closes: true, title: `${item.name} suggests a new time: ${item.title}`, subtitle: null,
+      line: `${dealWords.near(inZone(item.start, read.timeZone), read.now)}${item.old ? ` instead of ${dealWords.near(inZone(item.old, read.timeZone), read.now)}` : ''}`,
+      deadline: until, hideAfter: until, link, subject: { type: 'gig', id: item.gig_id }, actions: [open('Answer', link)],
+    };
+  });
+}
+
 /**
  * Bids to compare, jobs that fit, and the person's own bids on tasks that changed (docs/product/deal-agent/02-pilot-contract.md, section 11).
  * Nothing for people without those switches. A limit or a minimum is never in here.
@@ -783,6 +797,7 @@ async function build({ user, homeId = null, opens = null, kept = null, deviceZon
     ['household_request', carried(old.householdRequestItems)],
     ['connection_request', carried(old.connectionItems)],
     ...(dispatch ? dispatchSources.map(([name, run]) => [name, carried(run)]) : []),
+    ['new_times', isLaunchFeatureEnabled('open_gigs') ? newTimeItems : null],
     ['deals', isLaunchFeatureEnabled('open_gigs') ? dealItems : null],
     ['items', isLaunchFeatureEnabled('marketplace') ? itemItems : null],
     ['mail', mail ? mailItems : null],
