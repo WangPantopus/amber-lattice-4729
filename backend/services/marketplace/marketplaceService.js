@@ -18,6 +18,7 @@ const { ilikeContains } = require('../../utils/escapeIlike');
 const { typedWords, holdingWords } = require('../../utils/typedWords');
 const { isUuid, isIsoTime, finiteNumber, invalidPosition } = require('../../utils/pagingValues');
 const s3 = require('../s3Service');
+const { smallOnes } = require('./listingPhotos');
 const {
   applyLocationPrivacyBatch,
   applyLocationPrivacyWithSearchPoints,
@@ -114,7 +115,7 @@ function normalizeListingRow(row, savedIds = new Set()) {
     status: row.status,
     media_urls: mediaUrls,
     media_types: row.media_types || [],
-    media_thumbnails: normalizeMediaUrls(row.media_thumbnails),
+    media_thumbnails: normalizeMediaUrls(smallOnes(row.media_urls, row.media_thumbnails)),
     first_image: firstImage,
     latitude: row.latitude || null,
     longitude: row.longitude || null,
