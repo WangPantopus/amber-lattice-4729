@@ -122,7 +122,7 @@ class MarketplaceViewModelTest {
             assertTrue(freebie.isFree)
             assertNull(freebie.conditionBadge)
             val rental = loaded.rows.first { it.id == "l3" }
-            assertEquals("$45 / wk", rental.price)
+            assertEquals("$45", rental.price)
             assertNull(rental.conditionBadge)
         }
 

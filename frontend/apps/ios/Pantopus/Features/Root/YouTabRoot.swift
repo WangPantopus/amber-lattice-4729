@@ -2602,6 +2602,7 @@ public struct YouTabRoot: View {
                     onVerifyResidency: { homeId in
                         Task { @MainActor in path.append(.residencyStatus(homeId: homeId)) }
                     },
+                    onSendResidencyDocument: { homeId in Task { @MainActor in path.append(.verifyResidency(homeId: homeId)) } },
                     onOpenWaitingRoom: { homeId in
                         Task { @MainActor in path.append(.waitingRoom(homeId: homeId)) }
                     }

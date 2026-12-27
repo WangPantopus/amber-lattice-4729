@@ -27,7 +27,7 @@ const sealing = require('../sealing');
 const store = require('../store');
 const flag = require('../flag');
 const { notFound, unavailable, same } = require('../errors');
-const { LIMITS, isPaid, comesBack, pickupDays, feeOf, disputed, depositSettleable } = require('./policy');
+const { LIMITS, isPaid, comesBack, pickupDays, feeOf, disputed, depositSettleable, pickupBegan } = require('./policy');
 const scope = require('./scope');
 const slots = require('./slots');
 const matching = require('./matching');
@@ -266,7 +266,7 @@ function ownerText(row, offers) {
     case 'routing': return 'Up. Pantopus tells you when someone wants it.';
     case 'offers_ready': return row.scope_packet?.deal ? 'Approved. Waiting for their payment.' : offers.length === 1 ? '1 offer to look at' : `${offers.length} offers to look at`;
     case 'scheduled': return row.completion_proof?.handoff ? 'Handed off. Waiting for them to confirm.'
-      : row.completion_proof?.call_off ? `They called it off. If you still have it, call it off too: their card hold is released. If they have it, ${back ? 'tell us about a problem' : 'say “Handed off”'}.` : `Pickup ${dayOf(row.scheduled_start_at, row) || 'booked'}`;
+      : row.completion_proof?.call_off ? `They called it off. If you still have it, call it off too: their card hold is released. If they have it, ${back ? 'tell us about a problem' : 'say that it was handed off'}.` : `Pickup ${dayOf(row.scheduled_start_at, row) || 'booked'}`;
     case 'changed': return 'They asked for another pickup time';
     case 'in_motion': return back ? `Out. Due back ${dayOf(row.scheduled_end_at, row) || 'soon'}.` : 'On its way';
     case 'reported_done': return 'They say it is back. Confirm when you have looked.';
@@ -295,6 +295,14 @@ function otherText(row) {
     case 'refunded': return 'Refunded';
     default: return '';
   }
+}
+
+/** What "Call it off" on a booking does to the money, for the question before it (handoff.cancel); null when there is none, or nothing is booked. */
+function cancelNote(row, role) {
+  if (!isPaid(row.route_mode) || !['scheduled', 'changed'].includes(row.status)) return null;
+  if (role === 'requester') return 'The hold on their card is released in full.';
+  return pickupBegan(row) ? 'The pickup time has begun, so we ask the owner first whether they still have it. The hold on your card is released as soon as they say so.'
+    : 'The hold on your card is released in full.';
 }
 
 const NO_ACTIONS = Object.freeze({
@@ -360,6 +368,7 @@ function forOwner(row, ctx) {
     ...base(row, 'requester', scope.forViewer(packet, { owner: true }, ctx.photos)),
     status,
     status_text: ownerText(row, offers),
+    cancel_note: cancelNote(row, 'requester'),
     home_id: row.home_id || null,
     routing_expires_at: iso(row.routing_expires_at),
     ...asking(row),
@@ -429,6 +438,7 @@ function forOther(row, ctx) {
       ...base(row, 'fulfiller', scope.forViewer(packet, { owner: false }, ctx.photos)),
       status,
       status_text: otherText(row),
+      cancel_note: cancelNote(row, 'fulfiller'),
       ...agreedAmounts(row),
       scheduled_window: windowOf(row.scheduled_start_at, row.scheduled_end_at),
       terms_digest: row.terms_digest || null,

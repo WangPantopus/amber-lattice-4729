@@ -273,6 +273,11 @@ struct RewardsView: View {
                         .scaledFont(13)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
+                if let held = gift.heldNote {
+                    Text(held)
+                        .scaledFont(13)
+                        .foregroundStyle(Theme.Color.appText)
+                }
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -282,7 +287,7 @@ struct RewardsView: View {
                     .scaledFont(17, weight: .bold)
                     .monospacedDigit()
                     .foregroundStyle(gift.balanceCents > 0 ? Theme.Color.business : Theme.Color.appTextMuted)
-                Text(gift.balanceCents > 0 ? "of \(gift.initialText)" : "Used up")
+                Text(gift.balanceCents > 0 || gift.heldNote != nil ? "of \(gift.initialText)" : "Used up")
                     .scaledFont(12)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }

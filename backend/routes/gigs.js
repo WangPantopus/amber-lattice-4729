@@ -24,6 +24,7 @@ const {
   getTeamMembersWithPermissions,
 } = require('../utils/businessPermissions');
 const { GIG_LIST } = require('../utils/columns');
+const gigAnswers = require('../services/gigAnswers');
 const {
   careDetailsSchema,
   logisticsDetailsSchema,
@@ -442,29 +443,15 @@ function sendDealError(res, err) {
 }
 
 // Exact access and hand-off details, the worker's live acknowledgement, delivery proof and who
-// cancelled, and why, stay with the poster (and their managers) and the assigned worker.
-const PRIVATE_TASK_FIELDS = ['access_notes', 'pickup_address', 'dropoff_address', 'pickup_notes', 'dropoff_notes',
+// cancelled, and why, stay with the poster (and their managers) and the assigned worker. So do the special instructions:
+// the assistant fills them from what the poster said, and no form shows them.
+const PRIVATE_TASK_FIELDS = ['access_notes', 'special_instructions', 'pickup_address', 'dropoff_address', 'pickup_notes', 'dropoff_notes',
   'remote_details', 'worker_ack_status', 'worker_ack_note', 'worker_ack_eta_minutes', 'worker_ack_updated_at',
   'last_worker_reminder_at', 'delivery_proof_qr', 'delivery_proof_photos', 'cancelled_by', 'cancellation_reason',
   'confirm_by', 'confirm_told_at', 'confirmed_by_time', 'completion_problem_at'];
 // Once a worker is assigned, everyone else learns that someone was and which steps happened:
 // not who, not the arrangement's details, and the day rather than the time.
-const ASSIGNED_TASK_FIELDS = ['care_details', 'special_instructions', 'logistics_details', 'event_details'];
-// What is written for whoever does the work, about the people and the place: who is cared for and how, how to get in, the car on
-// the road. Everybody else reads the rest of these answers (how many, how heavy, which hours) and decides by that.
-const PRIVATE_ANSWERS = {
-  care_details: ['agesOrDetails', 'specialNeeds', 'emergencyNotes', 'preferredHelperId'],
-  logistics_details: ['accessInstructions'],
-  event_details: ['venueDetails'],
-  urgent_details: ['roadsideVehicleNotes'],
-};
-function hidePrivateAnswers(shown) {
-  for (const [field, keys] of Object.entries(PRIVATE_ANSWERS)) {
-    if (!shown[field] || typeof shown[field] !== 'object') continue;
-    const open = Object.fromEntries(Object.entries(shown[field]).filter(([key]) => !keys.includes(key)));
-    shown[field] = Object.keys(open).length ? open : null;
-  }
-}
+const ASSIGNED_TASK_FIELDS = ['care_details', 'logistics_details', 'event_details'];
 const TASK_LIFECYCLE_TIMES = ['accepted_at', 'started_at', 'worker_completed_at', 'owner_confirmed_at', 'cancelled_at', 'updated_at'];
 const ASSIGNED_WORKER_HIDDEN = 'assigned';
 // Where a task was entered from and whom its poster had in mind stay with the people of the task, taken or not. So does
@@ -498,7 +485,7 @@ function listedGig(gig, viewerId) {
   const shown = redactGigTracking(gig, partOfIt, viewerId);
   if (partOfIt) return shown;
   for (const key of PRIVATE_TASK_FIELDS) delete shown[key];
-  hidePrivateAnswers(shown);
+  gigAnswers.hidePrivateAnswers(shown);
   hideTaskOrigin(shown);
   if (shown.accepted_by) {
     for (const key of ASSIGNED_TASK_FIELDS) delete shown[key];
@@ -515,7 +502,7 @@ function serializeGigForViewer(gig, { canViewPrivateWork = false, viewerId = nul
     for (const key of ['completion_note', 'completion_photos', 'completion_checklist',
       'owner_confirmation_note', 'owner_satisfaction', 'payment_id', 'payment_status', 'cancellation_fee',
       ...PRIVATE_TASK_FIELDS]) delete safe[key];
-    hidePrivateAnswers(safe);
+    gigAnswers.hidePrivateAnswers(safe);
     hideTaskOrigin(safe);
     if (safe.accepted_by) {
       for (const key of ASSIGNED_TASK_FIELDS) delete safe[key];
@@ -3858,7 +3845,8 @@ router.get('/:id', optionalAuth, async (req, res) => {
       gig.bid_count = bidCount || 0;
     }
 
-    const taskZone = currentUserId && gig.exact_location && await scopeOn(req.user) ? gigZone(gig) : null;
+    const placeZone = gig.exact_location ? gigZone(gig) : null;
+    const taskZone = currentUserId && placeZone && await scopeOn(req.user) ? placeZone : null;
     delete gig.exact_location;
     delete gig.approx_location;
 
@@ -3889,6 +3877,9 @@ router.get('/:id', optionalAuth, async (req, res) => {
         .then(({ error: lookError }) => { if (lookError) logger.warn('gig.look_not_counted', { gigId: gig.id, error: lookError.message }); }, () => {});
     }
     const shown = serializeGigForViewer(gig, { canViewPrivateWork, viewerId: currentUserId });
+    // What the poster filled in, as one list that every app shows the same way.
+    const isHelper = Boolean(currentUserId) && String(gig.accepted_by) === String(currentUserId);
+    Object.assign(shown, gigAnswers.listFor({ ...gig, time_zone: placeZone }, { partOfIt: canViewPrivateWork, poster: canViewPrivateWork && !isHelper }));
     // Between "done" and "confirmed" both sides read what happens without an answer, and until when.
     const confirming = require('../services/gigConfirm');
     if (canViewPrivateWork && confirming.isWaiting(gig)) {

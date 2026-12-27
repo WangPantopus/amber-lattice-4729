@@ -277,6 +277,8 @@ public struct DispatchDTO: Decodable, Sendable, Hashable, Identifiable {
     // The requester and the business doing it:
     public let status: String?
     public let statusText: String?
+    /// What "Call it off" does to the money, for the question before it.
+    public let cancelNote: String?
     public let scheduledWindow: DispatchWindowDTO?
     public let priceText: String?
     public let depositText: String?
@@ -314,6 +316,7 @@ public struct DispatchDTO: Decodable, Sendable, Hashable, Identifiable {
         case areaLabel = "area_label"
         case createdAt = "created_at"
         case statusText = "status_text"
+        case cancelNote = "cancel_note"
         case scheduledWindow = "scheduled_window"
         case priceText = "price_text"
         case depositText = "deposit_text"
@@ -342,6 +345,7 @@ public struct DispatchDTO: Decodable, Sendable, Hashable, Identifiable {
         createdAt = c.lenient(String.self, forKey: .createdAt)
         status = c.lenient(String.self, forKey: .status)
         statusText = c.lenient(String.self, forKey: .statusText)
+        cancelNote = c.lenient(String.self, forKey: .cancelNote)
         scheduledWindow = c.lenient(DispatchWindowDTO.self, forKey: .scheduledWindow)
         priceText = c.lenient(String.self, forKey: .priceText)
         depositText = c.lenient(String.self, forKey: .depositText)

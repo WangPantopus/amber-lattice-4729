@@ -151,11 +151,11 @@ function Body({ value, answer, businessId }: {
   return (
     <div className="space-y-4">
       {value.status_text ? <p data-testid="dispatch.statusText" className="text-[15px] font-medium text-app-text">{value.status_text}</p> : null}
-      {value.confirm_note || value.support_note ? <p data-testid="dispatch.note" className="text-sm text-app-text-secondary">{value.confirm_note || value.support_note}</p> : null}
+      {value.confirm_note || value.support_note || value.money_note ? <p data-testid="dispatch.note" className="text-sm text-app-text-secondary">{value.confirm_note || value.support_note || value.money_note}</p> : null}
 
       {status === 'drafting' && !fulfiller ? (
         <>
-          <div className={CARD}><ScopeSummary scope={value.scope} areaLabel={value.area_label} licenseRequired={value.license_required} hideSummary={value.actions?.route === true && !(answer?.candidates_preview ?? []).some(api.dispatch.isPeopleCount)} /></div>
+          <div className={CARD}><ScopeSummary scope={value.scope} areaLabel={value.area_label} licenseRequired={value.license_required && value.scope?.category !== 'home_other'} hideSummary={value.actions?.route === true && !(answer?.candidates_preview ?? []).some(api.dispatch.isPeopleCount)} /></div>
           <DispatchPicker answer={{ ...(answer ?? {}), dispatch: value }} />
         </>
       ) : (

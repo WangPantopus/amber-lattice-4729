@@ -2,6 +2,8 @@
 
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.listings.ReportListingBody
+import app.pantopus.android.data.api.models.listings.ReportListingResponse
 import app.pantopus.android.data.api.models.support_trains.AddSupportTrainOrganizerBody
 import app.pantopus.android.data.api.models.support_trains.CancelReservationBody
 import app.pantopus.android.data.api.models.support_trains.EnableSupportTrainFundBody
@@ -64,6 +66,13 @@ interface SupportTrainActionsApi {
         @Path("reservationId") reservationId: String,
         @Body body: CancelReservationBody,
     ): ResponseBody
+
+    /** `POST /:id/report` — to Pantopus, never to its organizer; the same body and answer as a listing's report. */
+    @POST("api/activities/support-trains/{id}/report")
+    suspend fun report(
+        @Path("id") supportTrainId: String,
+        @Body body: ReportListingBody,
+    ): ReportListingResponse
 
     /**
      * `POST /:id/reservations/:reservationId/reveal-address` — share the

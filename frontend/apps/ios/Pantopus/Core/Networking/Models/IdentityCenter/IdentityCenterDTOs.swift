@@ -41,7 +41,8 @@ public struct IdentityCenterResponse: Decodable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case privateAccount = "private_account"
+        // The account comes in camel case; under the old name nobody's email read as verified (Android reads this one too).
+        case privateAccount
         case localProfile = "local_profile"
         case audienceProfile = "audience_profile"
         case bridges, homes

@@ -80,6 +80,8 @@ export interface RefusedClaim {
   reason: string | null;
   /** When a new claim with another document can be sent; before that the server turns it away. */
   can_claim_again_at: string;
+  /** You have the home here, but nothing proves yet that you live there. Older servers don't say. */
+  needs_proof?: boolean;
   home: { address: string | null; address2: string | null; city: string | null; state: string | null } | null;
 }
 

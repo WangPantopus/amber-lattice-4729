@@ -20,6 +20,8 @@ import app.pantopus.android.data.api.models.homes.ClaimRoutingClassification
 import app.pantopus.android.data.api.models.homes.SubmitClaimRequest
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.businesses.refusalCode
 import app.pantopus.android.data.homediscovery.HomeDiscoveryRepository
 import app.pantopus.android.data.homes.HOME_EVIDENCE_MAX_BYTES
 import app.pantopus.android.data.homes.HOME_EVIDENCE_MIMES
@@ -864,10 +866,17 @@ open class ClaimOwnershipWizardViewModel
                         // homes" here
                         // (`claim-owner/evidence.tsx:194-212`).
                         val blocked = claimResult.error.code == HTTP_CONFLICT
+                        // Their own last document was turned down: the server says from when another one can be sent.
+                        val tooSoon = claimResult.error.refusalCode() == "CLAIM_TOO_SOON"
                         _state.update {
                             it.copy(
                                 isSubmitting = false,
-                                submitError = if (blocked) null else "Couldn't submit. Retry.",
+                                submitError =
+                                    when {
+                                        blocked -> null
+                                        tooSoon -> claimResult.error.moneyMessage("Couldn't submit. Retry.")
+                                        else -> "Couldn't submit. Retry."
+                                    },
                                 blockedByOtherClaimPrompt =
                                     if (blocked) blockedByOtherClaimCopy else null,
                             )

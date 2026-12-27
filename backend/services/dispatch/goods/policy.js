@@ -149,7 +149,13 @@ const comesBack = (mode) => RETURN_MODES.has(mode);
 /** How many days ahead a pickup of this mode may start. */
 const pickupDays = (mode) => (PAID_MODES.has(mode) ? LIMITS.paid_pickup_within_days : LIMITS.pickup_within_days);
 
+/** From its pickup time on (or the one before it, while another is asked for) somebody may have it already. */
+function pickupBegan(row) {
+  return [row.scheduled_start_at, row.status === 'changed' ? row.scope_packet?.window_ask?.previous?.start_at : null].some((at) => at && Date.parse(at) <= Date.now());
+}
+
 module.exports = {
   MEASURE_WORDS, NOT_A_MEASURE, MODES, PAID_MODES, RETURN_MODES, CATEGORIES, CONDITIONS, LIMITS, CATEGORY_LABELS, CONDITION_LABELS, MODE_LABELS,
   notAllowed, hasContactDetails, isMode, isPaid, comesBack, pickupDays, feeOf, stoodAt, disputed, depositSettleable,
+  pickupBegan,
 };

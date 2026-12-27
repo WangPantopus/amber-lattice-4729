@@ -99,7 +99,7 @@ extension BusinessProfileViewModel {
             )
         }
         if let next = intervals.filter({ $0.start > minutesNow }).min(by: { $0.start < $1.start }) {
-            return closedState(opening: "today", at: next.openTime)
+            return closedState(opening: "today", at: next.openTime, chipDay: "")
         }
         if let next = nextOpening(days) {
             return next
@@ -143,19 +143,22 @@ extension BusinessProfileViewModel {
         return last.closeTime
     }
 
-    private func closedState(opening whenLabel: String, at time: String) -> BusinessOpenState {
+    /// `chipDay`: the day in the short chip, with a space after it; nothing for today.
+    private func closedState(opening whenLabel: String, at time: String, chipDay: String) -> BusinessOpenState {
         BusinessOpenState(
             isOpen: false,
             statusLabel: "Closed now",
             statusDetail: "Opens \(whenLabel) at \(formatTime(time))",
-            chipLabel: "Closed · opens \(formatTime(time))"
+            chipLabel: "Closed · opens \(chipDay)\(formatTime(time))"
         )
     }
 
     private func nextOpening(_ days: BusinessOpenDays) -> BusinessOpenState? {
         for offset in 1...7 {
             guard let open = earliestOpening(days.rows(offset)) else { continue }
-            return closedState(opening: offset == 1 ? "tomorrow" : fullDayName(days.weekday(offset)), at: open)
+            if offset == 1 { return closedState(opening: "tomorrow", at: open, chipDay: "tomorrow ") }
+            let day = fullDayName(days.weekday(offset))
+            return closedState(opening: day, at: open, chipDay: "\(day.prefix(3)) ")
         }
         return nil
     }

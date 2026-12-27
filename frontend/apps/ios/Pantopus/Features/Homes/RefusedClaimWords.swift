@@ -45,11 +45,12 @@ extension RefusedClaimDTO {
 }
 
 extension MyOwnershipClaimsResponse {
-    /// The refused claims still worth showing: not one for a Home the person owns by now, or lives in by now.
+    /// The refused claims still worth showing: not one for a Home the person owns by now, or is known to live in by now.
     func refusedClaims(beside homes: [MyHome]) -> [RefusedClaimDTO] {
         (refused ?? []).filter { claim in
             !homes.contains {
-                $0.id == claim.homeId && ($0.ownershipStatus == "verified" || (claim.isResident && $0.accessKind == "shared"))
+                $0.id == claim.homeId
+                    && ($0.ownershipStatus == "verified" || (claim.isResident && $0.accessKind == "shared" && claim.needsProof != true))
             }
         }
     }
