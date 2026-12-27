@@ -336,12 +336,14 @@ public struct ContentDetailTopBar: View {
             } else {
                 Spacer().frame(width: 44, height: 44)
             }
-            if secondaryAction != nil {
-                // Balance the second trailing button so the title stays centered.
-                Spacer().frame(width: 44, height: 44)
+            // Three buttons leave no room to balance them: the title stands beside Back.
+            if thirdAction == nil {
+                if secondaryAction != nil {
+                    // Balance the second trailing button so the title stays centered.
+                    Spacer().frame(width: 44, height: 44)
+                }
+                Spacer()
             }
-            if thirdAction != nil { Spacer().frame(width: 44, height: 44) }
-            Spacer()
             if let title {
                 Text(title)
                     .pantopusTextStyle(.h3)
