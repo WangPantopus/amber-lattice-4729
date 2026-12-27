@@ -48,6 +48,7 @@ import { lengthText, whenText } from '@/components/deals/times';
 // V2 components (extracted from inline)
 import OffersPanelV2Comp from '@/components/gig-detail-v2/OffersPanelV2';
 import InstantAcceptButtonComp from '@/components/gig-detail-v2/InstantAcceptButton';
+import NewTime from '@/components/gig-detail/NewTime';
 import ETATrackerComp from '@/components/gig-detail-v2/ETATracker';
 import ActiveTaskPanel from '@/components/gig-detail-v2/ActiveTaskPanel';
 import { launchFeatures } from '@/lib/featureFlags';
@@ -664,6 +665,8 @@ function GigDetailV2Content() {
             currentUserId={currentUserId}
             initialSaved={Boolean(gig?.viewer_has_saved)}
           />
+
+          {(isMyGig || iAmWorker) && gig.new_time?.state === 'asked' && <NewTime gigId={gigId!} view={gig.new_time} onChanged={handleStatusChange} />}
 
           {/* ── Gig info card ── */}
           <div className="bg-white border border-gray-200 rounded-2xl p-6 space-y-4">
