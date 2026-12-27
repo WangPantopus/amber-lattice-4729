@@ -172,6 +172,7 @@ fun PlaceDashboardScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     ReportContentShown("place", state is PlaceDashboardUiState.Loaded)
     val unreadCount by viewModel.unreadCount.collectAsStateWithLifecycle()
+    val readingDocument by viewModel.readingDocument.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val refreshNotice by viewModel.refreshNotice.collectAsStateWithLifecycle()
     val homeShortcuts by viewModel.homeShortcuts.collectAsStateWithLifecycle()
@@ -254,6 +255,7 @@ fun PlaceDashboardScreen(
                     homeId = homeId,
                     moveInDate = current.moveInDate,
                     claim = current.claim,
+                    readingDocument = readingDocument,
                     onOpenClaimStatus = onOpenVerificationStatus,
                     onOpenPrivacyMirror = onOpenPrivacyMirror,
                     onOpenHomeTools = {
@@ -394,6 +396,8 @@ internal fun PlaceDashboardContent(
     onAsk: (() -> Unit)? = null,
     /** A claim in review: [intel] is the Home's public view, with no household tools or verify steps. */
     claim: OwnershipClaimDto? = null,
+    /** The bill or lease they sent for this Home is being read: the verify step says so. */
+    readingDocument: Boolean = false,
     /** The claim's Waiting Room: its checklist, documents and withdraw. */
     onOpenClaimStatus: () -> Unit = {},
     /** The household's tasks this viewer can read, for "Worth a look". */
@@ -522,6 +526,7 @@ internal fun PlaceDashboardContent(
                     verified = verifiedMark,
                     onMessageHomes = { onComposeMessage(intel.place.label) },
                     onMailCode = onMailCode,
+                    readingDocument = readingDocument,
                 )
             }
             // Always an item, so the glance keeps its place in the list.

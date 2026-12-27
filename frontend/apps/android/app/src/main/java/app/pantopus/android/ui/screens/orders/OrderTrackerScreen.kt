@@ -128,6 +128,7 @@ fun OrderTrackerScreen(
                                                     businessId = business.id,
                                                     businessName = order.businessName,
                                                     source = "business_page",
+                                                    firstWords = "About order ${order.orderNumber}: ",
                                                 ),
                                             )
                                         }

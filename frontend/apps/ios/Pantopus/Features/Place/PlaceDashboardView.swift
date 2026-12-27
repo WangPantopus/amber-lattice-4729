@@ -375,6 +375,7 @@ struct PlaceDashboardView: View {
             shortcuts: viewModel.homeShortcuts,
             onUnlock: canVerify ? { showVerify = true } : nil,
             showsVerify: showsVerify && claim == nil,
+            isReadingDocument: viewModel.isReadingDocument,
             onOpenTools: {
                 viewModel.reloadOnReturn()
                 viewModel.onOpenHubHome()

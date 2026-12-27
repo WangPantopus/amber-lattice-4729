@@ -10,7 +10,7 @@ import { getAuthToken, storefrontOrders } from '@pantopus/api';
 import type { BuyerOrder, OrderInput, OrderPaymentMode, OrderPreview, OrderWarning } from '@pantopus/api/endpoints/storefrontOrders';
 import GuestDetails, { guestEmailOk, type GuestPerson } from '@/components/money/GuestDetails';
 import PayWithStripe from '@/components/money/PayWithStripe';
-import GiftCardRow, { type BagGiftCard } from '@/components/giftCards/GiftCardRow';
+import GiftCardRow, { type BagGiftCard, GiftCardsNotTaken } from '@/components/giftCards/GiftCardRow';
 import RewardRow, { EarnsLine } from '@/components/loyalty/RewardRow';
 import { MY_CARDS_KEY, MY_GIFT_CARDS_KEY } from '@/components/loyalty/useRewards';
 import PhoneSteps from '@/components/phone/PhoneSteps';
@@ -577,6 +577,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
                 <GiftCardRow businessId={businessId} card={giftCard} answer={priced.gift_card} checking={!settled} signedIn={!guest} disabled={busy}
                   onChange={(next) => { setGiftCard(next); setMessage(null); }} />
               )}
+              {!prepaidOk && !guest && <GiftCardsNotTaken businessId={businessId} />}
               {mode === 'prepaid' && prepaidOk && <TipChips tip={tip} baseCents={base} onChange={setTip} disabled={busy} />}
 
               <div>

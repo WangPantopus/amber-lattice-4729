@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { storefrontOrders } from '@pantopus/api';
 import type { CommerceSettings, CommerceSettingsPatch } from '@pantopus/api/endpoints/storefrontOrders';
 import Drawer from '@/components/storefront/Drawer';
@@ -59,6 +59,14 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
   const set = (change: Partial<typeof draft>) => { setDraft((now) => ({ ...now, ...change })); setProblem(null); };
   const edit = settings.can_edit;
   const money = settings.can_edit && settings.can_edit_money;
+  // What its gift cards still hold: read before card orders are turned off. Asked once, as this opens; without it nothing is said.
+  const [openCards, setOpenCards] = useState<string | null>(null);
+  useEffect(() => {
+    let here = true;
+    if (edit) storefrontOrders.getCommerceSettings(businessId).then((answer) => { if (here) setOpenCards(answer.commerce_settings.gift_cards_note ?? null); }).catch(() => {});
+    return () => { here = false; };
+  }, [businessId, edit]);
+  const stopsCards = settings.ordering_enabled && settings.prepaid_available && !(draft.ordering_enabled && draft.prepaid_enabled);
 
   const save = async () => {
     const cap = parseDollars(draft.cap);
@@ -113,6 +121,7 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
     <Drawer title="Ordering settings" onClose={onClose} locked={busy} footer={edit && (
       <div>
         {problem && !own.has(problem.field ?? '') && <p role="alert" className="mb-2 text-sm text-red-600">{problem.text}</p>}
+        {stopsCards && openCards && <p role="status" data-testid="open-gift-cards" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-app-text">{openCards}</p>}
         <button type="button" disabled={busy} onClick={() => void save()} data-testid="save-ordering" className="h-12 w-full rounded-xl bg-violet-600 text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50">{busy ? 'Saving…' : 'Save'}</button>
       </div>
     )}>
