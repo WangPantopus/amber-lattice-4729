@@ -260,6 +260,13 @@ private struct PlanPageUnsaved: ViewModifier {
 
 // MARK: - The page
 
+/// What a screen over a page beside the plan is made from (`pushedPage`): `path` reads the page under it and its room.
+private struct ScreenBeside: Hashable {
+    let route: PlansRoute
+    let under: PlansRoute
+    let beside: Bool
+}
+
 /// A page beside the plan, and the screens it pushes. Laid over the plan where there is no room for both, where
 /// `PlansTabRoot` slides it in and out.
 struct PlansPageBeside: View {
@@ -289,7 +296,7 @@ struct PlansPageBeside: View {
                 .swipesBackFromEdge()
                 .navigationDestination(for: PlansRoute.self) { route in
                     PlansDestination(route: route, path: path, onHost: onHost)
-                        .pushedPage(route)
+                        .pushedPage(ScreenBeside(route: route, under: page.route, beside: beside))
                         .readableColumn()
                 }
         }
