@@ -335,6 +335,8 @@ export interface AssignedAuthorizationProgress {
   authorizationAvailableAt: string | null;
   recoveryState: 'ready' | 'action_required' | 'pending' | 'needs_review';
   canRetry: boolean;
+  /** The hold stands and ends soon: it can be let go and placed anew. */
+  canRenew?: boolean;
   clientSecret?: string;
 }
 
@@ -346,7 +348,7 @@ export async function retryAuthorization(
 }
 
 export async function continueAuthorization(
-  gigId: string, terms: AssignedAuthorizationTerms,
+  gigId: string, terms: AssignedAuthorizationTerms & { renew?: boolean },
 ): Promise<AssignedAuthorizationProgress> {
   return post(`/api/gigs/${gigId}/continue-authorization`, terms);
 }

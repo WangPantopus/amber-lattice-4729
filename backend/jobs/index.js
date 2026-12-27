@@ -133,6 +133,7 @@ const neighborhoodPreviewRefresh = require('./neighborhoodPreviewRefresh');
 // Assignment coordination jobs
 const autoRemindWorker = require('./autoRemindWorker');
 const remindToConfirm = require('./remindToConfirm');
+const remindAboutHolds = require('./remindAboutHolds');
 // Payment bid expiry
 const expirePendingPaymentBids = require('./expirePendingPaymentBids');
 const lapseGigOffers = require('./lapseGigOffers');
@@ -975,6 +976,14 @@ function startJobs(options = {}) {
   // 9:20 AM and 2:20 PM Pacific. A task marked done and not confirmed: its poster is reminded after one day, after
   // three, and a day before the hold on their card ends.
   scheduleCron('20 9,14 * * *', wrapJob('remindToConfirm', () => remindToConfirm()), {
+    scheduled: true,
+    timezone: 'America/Los_Angeles',
+  });
+
+  // ─── Remind about holds ───
+  // 9:25 AM and 2:25 PM Pacific. A task's card hold ends before the work has started, or is gone: its poster is asked
+  // to renew it or to hold the amount again, and the helper hears when the money isn't held.
+  scheduleCron('25 9,14 * * *', wrapJob('remindAboutHolds', () => remindAboutHolds()), {
     scheduled: true,
     timezone: 'America/Los_Angeles',
   });

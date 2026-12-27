@@ -5907,7 +5907,7 @@ async function confirmCompletionHelper(req, { gigId, userId, satisfaction, note,
   };
   let confirmation, confirmationError;
   if (gig.payment_id) {
-    const holdEnded = () => Object.assign(new Error('The hold on your card has ended, so nothing was charged and the work isn’t confirmed yet. Reload the task to see what to do.'),
+    const holdEnded = () => Object.assign(new Error('The hold on your card has ended, so nothing was charged. Open the task on pantopus.com to hold the amount again, then confirm the work.'),
       { statusCode: 409, code: 'HOLD_ENDED' });
     try {
       await paidGigAcceptance.rpc('prepare_gig_completion_original', {
@@ -5915,7 +5915,7 @@ async function confirmCompletionHelper(req, { gigId, userId, satisfaction, note,
       }, 'payment');
     } catch (error) {
       const { data: held } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', gig.payment_id).maybeSingle();
-      throw held?.payment_status === 'canceled' ? holdEnded() : error;
+      throw require('../services/gigHold').NOT_HELD.includes(held?.payment_status) ? holdEnded() : error;
     }
     let capture;
     try {
@@ -8135,6 +8135,8 @@ for (const [action, mode] of [
       expectedAmountCents: Joi.number().integer().min(50).required(),
       expectedPayeeId: Joi.string().uuid().required(),
       currency: Joi.string().valid('usd').required(),
+      // Lets a hold go that still stands, to place it anew (services/gigHold.js says when that is possible).
+      renew: Joi.boolean(),
     });
     const expected = mode === 'resume' ? expectedSchema.validate(req.body, { convert: false }) : { value: {} };
     if (expected.error) return res.status(400).json({ error: 'Refresh the payment details before retrying authorization.', code: 'authorization_terms_required' });
@@ -8147,7 +8149,7 @@ for (const [action, mode] of [
       const scope = getRequestSessionScope(req);
       const result = await require('../services/legacyGigAuthorization').recover({
         gigId: req.params.gigId, actorId: req.user.id, mode,
-        ...(mode === 'resume' ? { expectedPaymentId: expected.value.expectedPaymentId, expectedTerms: {
+        ...(mode === 'resume' ? { renew: expected.value.renew === true, expectedPaymentId: expected.value.expectedPaymentId, expectedTerms: {
           payerId: expected.value.expectedPayerId, payeeId: expected.value.expectedPayeeId, amount: expected.value.expectedAmountCents, currency: expected.value.currency,
         } } : {}),
       });
@@ -8182,7 +8184,7 @@ router.get('/:gigId/payment', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigFetchErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, accepted_by, payment_id, status, worker_completed_at, owner_confirmed_at')
+      .select('id, user_id, accepted_by, payment_id, status, scheduled_start, worker_completed_at, owner_confirmed_at')
       .eq('id', gigId)
       .maybeSingle();
 
@@ -8265,7 +8267,10 @@ router.get('/:gigId/payment', verifyToken, async (req, res) => {
     const note = returned ? returnedRefunds.payerReads(payment.refunded_amount, returned).note : null;
     const shown = (workerView ? forWorker : { ...publicPayment(payment), ...(note ? { refund_note: `${note}.` } : {}) }) || null;
     // Until when the money is held, for both: after that day nothing can be charged from it.
-    if (shown) shown.hold_note = await holdNoteFor(gig, payment, workerView);
+    if (shown) {
+      shown.hold_note = await holdNoteFor(gig, payment, workerView);
+      if (!workerView) shown.hold_again = require('../services/gigHold').holdAgain(gig, payment);
+    }
     res.json({ payment: shown,
       stateInfo: note && stateInfo ? { ...stateInfo, description: `${note}.` } : stateInfo });
   } catch (err) {

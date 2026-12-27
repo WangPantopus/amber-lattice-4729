@@ -92,4 +92,4 @@ async function remindToConfirm(now = Date.now()) {
   return { tasks: sent };
 }
 
-module.exports = remindToConfirm;
+module.exports = Object.assign(remindToConfirm, { posters });

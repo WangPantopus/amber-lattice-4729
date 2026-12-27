@@ -413,12 +413,20 @@ async function findPaymentByPI(paymentIntentId) {
 // Legacy assigned authorizations use fresh provider proof and their protected
 // receipt. Late webhook payloads must not downgrade or replace that identity.
 async function reconcileLegacyAuthorization(payment, req) {
-  if (payment.payment_type !== 'gig_payment' || !payment.gig_id || payment.metadata?.acceptance_attempt_id) return false;
-  const { data: gig, error } = await supabaseAdmin.from('Gig').select('id, status, payment_id')
+  if (payment.payment_type !== 'gig_payment' || !payment.gig_id) return false;
+  // A task taken from a bid has a receipt of its own, until its amount is held again.
+  const { data: again, error: againError } = await supabaseAdmin.from('GigLegacyAuthorization').select('id')
+    .eq('payment_id', payment.id).eq('superseded', false).maybeSingle();
+  if (againError) throw new Error('Could not verify assigned authorization');
+  const fromBid = Boolean(payment.metadata?.acceptance_attempt_id);
+  if (fromBid && !again) return false;
+  const { data: gig, error } = await supabaseAdmin.from('Gig').select('id, status, payment_id, owner_confirmed_at')
     .eq('id', payment.gig_id).maybeSingle();
   if (error) throw new Error('Could not verify assigned authorization');
-  if (!gig || gig.status !== 'assigned' || gig.payment_id !== payment.id) return true;
-  if (!['ready_to_authorize', 'authorize_pending', 'authorization_failed', 'authorized', 'canceled'].includes(payment.payment_status)) return true;
+  if (!gig || gig.payment_id !== payment.id) return true;
+  // Work under way, or waiting for its confirmation, follows the hold that was made again. Its charge has its own handlers.
+  if (gig.status !== 'assigned' && !(again && ['in_progress', 'completed'].includes(gig.status) && !gig.owner_confirmed_at)) return !fromBid;
+  if (!['ready_to_authorize', 'authorize_pending', 'authorization_failed', 'authorized', 'canceled'].includes(payment.payment_status)) return !fromBid;
   const result = await require('../services/legacyGigAuthorization').recover({ gigId: gig.id, actorId: payment.payer_id,
     expectedPaymentId: payment.id, mode: 'check' });
   if (result.paymentChanged) {
