@@ -274,6 +274,8 @@ On December 26, back on sale with "Status" (server: pull requests 7531 and 7533)
 
 After the seller's no, a buyer read "This one went to someone else." also when the listing had only been taken down or had run out. It says "This isn’t for sale any more." then, as Android does. Sold, or held for somebody else, it keeps the sentence. Seen as the buyer in each of these, and on sale again.
 
+A post for something somebody is looking for has a budget, not a price: its form for changing it, My listings and the public page say so now, also for a post made on a phone, which kept the amount as its price. Seen on December 26 as its owner and as somebody else, with a budget, with only a price, and with neither (server: pull request 7551).
+
 ## What a fresh look found
 
 Somebody who hadn't built it read the code against the servers' and found 13 points. All are repaired; the first six were played as they were found, in Chrome.

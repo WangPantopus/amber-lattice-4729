@@ -220,7 +220,7 @@ function ListingRow({
               {/* Price + condition */}
               <div className="flex items-center gap-2 text-sm mb-1">
                 <span className={`font-semibold ${item.is_free ? 'text-green-600' : 'text-app-text'}`}>
-                  {item.is_free ? 'FREE' : item.price != null ? `$${Number(item.price).toFixed(0)}` : '—'}
+                  {item.is_wanted ? (Number(item.budget_max) > 0 ? `Budget: $${Number(item.budget_max).toFixed(0)}` : 'WANTED') : item.is_free ? 'FREE' : item.price != null ? `$${Number(item.price).toFixed(0)}` : '—'}
                 </span>
                 {item.condition && (
                   <>
