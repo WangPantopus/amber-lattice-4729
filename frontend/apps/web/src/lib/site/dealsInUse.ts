@@ -14,10 +14,12 @@ export interface DealsInUse {
   holds_items_by_itself: boolean;
   /** Pantopus books a helper and holds a card for it by itself, once somebody allowed it for a task. */
   books_helpers_by_itself: boolean;
+  /** Both people need a verified identity before Pantopus books, or says yes to a job, by itself. */
+  checks_identity: boolean;
 }
 
-const NONE: DealsInUse = { says_yes_to_jobs: false, reserves_tasks: false, reserves_items: false, private_matches: false, shared_searches: false, holds_items_by_itself: false, books_helpers_by_itself: false };
-const ALL: DealsInUse = { says_yes_to_jobs: true, reserves_tasks: true, reserves_items: true, private_matches: true, shared_searches: true, holds_items_by_itself: true, books_helpers_by_itself: true };
+const NONE: DealsInUse = { says_yes_to_jobs: false, reserves_tasks: false, reserves_items: false, private_matches: false, shared_searches: false, holds_items_by_itself: false, books_helpers_by_itself: false, checks_identity: false };
+const ALL: DealsInUse = { says_yes_to_jobs: true, reserves_tasks: true, reserves_items: true, private_matches: true, shared_searches: true, holds_items_by_itself: true, books_helpers_by_itself: true, checks_identity: true };
 const KEEP_MS = 30_000;
 
 let kept: { at: number; value: DealsInUse } | null = null;
