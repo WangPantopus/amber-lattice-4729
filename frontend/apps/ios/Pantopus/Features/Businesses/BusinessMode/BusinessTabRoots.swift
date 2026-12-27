@@ -11,7 +11,7 @@ import SwiftUI
 
 // MARK: - Each tab's content
 
-/// Orders · Bookings · Quotes · Inbox.
+/// Orders · Bookings · Crew Days · Quotes · Inbox.
 struct BusinessOrdersTabRoot: View {
     let context: BusinessTabContext
 
@@ -37,6 +37,8 @@ struct BusinessOrdersTabRoot: View {
                     embedded: true,
                     asked: context.asked
                 )
+            case .crewDays:
+                CrewDaysTabView(businessId: context.businessId) { context.push(.crewDay($0)) }
             case .quotes:
                 BusinessQuotesListView(
                     businessId: context.businessId,

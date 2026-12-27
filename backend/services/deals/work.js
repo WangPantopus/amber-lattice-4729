@@ -132,26 +132,52 @@ async function gather(row) {
   return { near: verified ? near.filter((gig) => gigPriceRules.priceStyle(gig) !== 'need_now') : near, home, booked, feePct };
 }
 
-/** Everything that fits this search now: { fits, ask }, best first. Rules alone. */
-async function matchesFor(row, { now = Date.now() } = {}) {
+/** Which of these this helper ever bid on, however it ended, or discussed with its poster: that is between the two of them. */
+async function hadBefore(userId, gigIds) {
+  const had = new Set();
+  for (let i = 0; i < gigIds.length; i += 100) {
+    const some = gigIds.slice(i, i + 100);
+    const [bids, threads] = await Promise.all([
+      supabaseAdmin.from('GigBid').select('gig_id').eq('user_id', userId).in('gig_id', some),
+      supabaseAdmin.from('DealThread').select('subject_id').eq('subject_kind', 'gig').in('subject_id', some).or(`opener_id.eq.${userId},responder_id.eq.${userId}`),
+    ]);
+    if (bids.error || threads.error) throw new Error(`Earlier bids read failed: ${(bids.error || threads.error).message}`);
+    for (const one of bids.data) had.add(one.gig_id);
+    for (const one of threads.data) had.add(one.subject_id);
+  }
+  return had;
+}
+/** Whether this helper may take it, by its licence and by whose business it is. Throws while that can't be said. */
+async function mayTake(userId, gig) {
+  const refusal = await gigEligibility.licenceRefusal(userId, gig);
+  if (refusal?.status === 503) throw new Error('Eligibility could not be checked');
+  return !refusal && !(await onBusinessSide(gig.user_id, userId));
+}
+
+/**
+ * What fits this search now: { fits, ask }, best first. Rules alone. As a page shows it, twenty at most. `fresh`: for whoever begins discussions for them, all that fit and that they never bid
+ * on or discussed, so that twenty old ones don't stand before a new one. The licence isn't asked for these: `mayTake`, for each.
+ */
+async function matchesFor(row, { now = Date.now(), fresh = false } = {}) {
   const terms = row.config;
   const { near, home, booked, feePct, ...without } = await gather(row);
   if (!near) return { fits: [], ask: [], ...without };
   const judged = near.map((gig) => judge(gig, { home, terms, booked, feePct, now })).filter(Boolean).sort(bestFirst);
   // The licence last: it is read for each task, and only for the ones that would be shown.
+  const all = async () => { const had = await hadBefore(row.user_id, judged.map((item) => item.gig.id)); return judged.filter((item) => item.fit === 'yes' && !had.has(item.gig.id)); };
+  if (fresh && !terms.plan) return { fits: await all(), ask: [], compared: near.map((gig) => gig.id) };
   const allowed = [];
   for (const item of judged) {
     if (allowed.length >= SHOWN) break;
-    const refusal = await gigEligibility.licenceRefusal(row.user_id, item.gig);
-    if (refusal?.status === 503) throw new Error('Eligibility could not be checked');
-    if (!refusal && !(await onBusinessSide(item.gig.user_id, row.user_id))) allowed.push(item);
+    if (await mayTake(row.user_id, item.gig)) allowed.push(item);
   }
   // `compared`: every task that was held against these terms, for what the search says of itself (progress.js).
   const found = { fits: allowed.filter((item) => item.fit === 'yes'), ask: allowed.filter((item) => item.fit === 'ask'), compared: near.map((gig) => gig.id) };
   if (!terms.plan) return found;
   // Enough is booked: nothing more is looked for, until something falls through.
   const schedule = await weekend().build(row, found, { now });
-  return { ...(schedule.stopped ? { fits: [], ask: [], compared: found.compared } : found), schedule };
+  if (schedule.stopped) return { fits: [], ask: [], compared: found.compared, schedule };
+  return { ...found, ...(fresh ? { fits: await all() } : {}), schedule };
 }
 
 /** A match as the page shows it. */
@@ -172,4 +198,4 @@ function matchView(item, terms, now) {
   };
 }
 
-module.exports = { gather, matchesFor, matchView, judge, spanOf, bestFirst, firstRoom, hoursOn, SHOWN };
+module.exports = { gather, matchesFor, mayTake, matchView, judge, spanOf, bestFirst, firstRoom, hoursOn, SHOWN };
