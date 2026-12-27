@@ -6108,7 +6108,7 @@ router.post('/:gigId/new-time/:orderId/answer', verifyToken, validate(Joi.object
 router.post('/:gigId/reschedule', verifyToken, async (req, res) => {
   try {
     const gig = await require('../services/gigNewTime').suggest({ gigId: req.params.gigId, actor: req.user, start: req.body?.scheduled_start, note: String(req.body?.note || '').slice(0, 500) });
-    emitGigUpdate(req, gig.id, 'rescheduled');
+    for (const event of ['rescheduled', 'status-change']) emitGigUpdate(req, gig.id, event);
     const view = await require('../services/gigNewTime').viewFor(gig, { worker: false });
     return res.status(409).json({ code: 'NEW_TIME_SUGGESTED', error: `Your suggestion is out. ${view?.line || ''}`.trim() });
   } catch (err) {
@@ -6462,10 +6462,6 @@ async function approveNewPrice(req, res, gig, order) {
     ...(agreed.bidId ? { next: { action: 'accept_offer', bid_id: agreed.bidId, amount: agreed.amount } } : {}) });
 }
 
-/**
- * POST /api/gigs/:gigId/change-orders/:orderId/approve
- * Approve a change order (the OTHER party approves).
- */
 /** A new time in the list of changes: an app that only knows that list answers it by the same rules (services/gigNewTime.js). */
 const answersNewTime = (answer) => async (req, res, next) => {
   try {
@@ -6481,6 +6477,11 @@ const answersNewTime = (answer) => async (req, res, next) => {
     return res.status(err.statusCode || 500).json({ ...(err.code ? { code: err.code } : {}), error: err.statusCode ? err.message : 'This couldn’t be saved. Please try again.' });
   }
 };
+
+/**
+ * POST /api/gigs/:gigId/change-orders/:orderId/approve
+ * Approve a change order (the OTHER party approves).
+ */
 router.post('/:gigId/change-orders/:orderId/approve', verifyToken, answersNewTime('yes'), async (req, res) => {
   try {
     const { gigId, orderId } = req.params;

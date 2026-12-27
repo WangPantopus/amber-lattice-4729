@@ -83,13 +83,12 @@ async function viewFor(gig, { worker }) {
 }
 
 const quietly = (gigId, work) => work.catch((err) => logger.warn('Somebody was not told about a new time', { gigId, error: err.message }));
-/** Everybody on one side: the helper, or the poster and for a business whoever manages its tasks. */
+/** One side hears it: the helper, or the poster and for a business its team. */
 async function tell(gig, order, side, key, { title, body }) {
-  const people = side === 'worker' ? [gig.accepted_by] : await require('../jobs/remindToConfirm').posters(gig.user_id, gig.accepted_by);
-  for (const userId of people) {
-    await require('./notificationService').createNotification({ userId, type: 'gig_new_time', icon: '🗓️', link: `/gigs/${gig.id}`, title, body,
-      metadata: { gig_id: gig.id, change_order_id: order.id, proposed_start: order.proposed_start }, idempotencyKey: `gig-new-time:${order.id}:${key}:${userId}` });
-  }
+  const notice = { type: 'gig_new_time', icon: '🗓️', link: `/gigs/${gig.id}`, title, body,
+    metadata: { gig_id: gig.id, change_order_id: order.id, proposed_start: order.proposed_start }, idempotencyKey: `gig-new-time:${order.id}:${key}` };
+  if (side === 'worker') await require('./notificationService').createNotification({ ...notice, userId: gig.accepted_by });
+  else await require('./gigSides').tellPoster(gig, notice, { actorId: gig.accepted_by });
 }
 
 async function suggest({ gigId, actor, start, note }) {
