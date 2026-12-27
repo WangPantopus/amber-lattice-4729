@@ -86,8 +86,8 @@ import app.pantopus.android.ui.screens.wallet.components.HoldBanner
 import app.pantopus.android.ui.screens.wallet.components.InvoicesRow
 import app.pantopus.android.ui.screens.wallet.components.LifetimeTotalsCard
 import app.pantopus.android.ui.screens.wallet.components.PayoutAccountCard
-import app.pantopus.android.ui.screens.wallet.components.PayoutSetupCard
 import app.pantopus.android.ui.screens.wallet.components.PayoutMethodCard
+import app.pantopus.android.ui.screens.wallet.components.PayoutSetupCard
 import app.pantopus.android.ui.screens.wallet.components.PendingReleaseCard
 import app.pantopus.android.ui.screens.wallet.components.TaxDocsRow
 import app.pantopus.android.ui.theme.PantopusColors
@@ -237,12 +237,7 @@ fun WalletScreen(
                             modifier = Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s3),
                         )
                     },
-                    payoutCard = { setup ->
-                        PayoutSetupCard(setup, modifier = Modifier.padding(bottom = Spacing.s3)) { isReady ->
-                            if (isReady) toastController.success("Your bank account is added.")
-                            viewModel.onReturnFromConnect()
-                        }
-                    },
+                    payoutCard = { WalletPayoutSetup(it, toastController, onRead = viewModel::onReturnFromConnect) },
                 )
             }
             PayoutResultMarker(action)
@@ -286,6 +281,19 @@ fun WalletScreen(
                 onCancel = { showWithdrawSheet = false },
             )
         }
+    }
+}
+
+/** "Add your bank account", above the balance; back from Stripe the wallet is read again. */
+@Composable
+private fun WalletPayoutSetup(
+    setup: PayoutSetupDto,
+    toasts: ToastController,
+    onRead: () -> Unit,
+) {
+    PayoutSetupCard(setup, modifier = Modifier.padding(bottom = Spacing.s3)) { isReady ->
+        if (isReady) toasts.success("Your bank account is added.")
+        onRead()
     }
 }
 

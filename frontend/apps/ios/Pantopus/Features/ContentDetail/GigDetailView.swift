@@ -626,7 +626,7 @@ public struct GigDetailView: View {
         if let setup = viewModel.rawGig?.words?.payoutSetup {
             PayoutSetupCard(setup: setup, gigId: viewModel.gigId) { isReady in
                 if isReady { toast = ToastMessage(text: "Your bank account is added.", kind: .success) }
-                await viewModel.load()
+                await viewModel.refreshSilently()
             }
             .padding(.horizontal, Spacing.s5)
             .padding(.top, Spacing.s4)
