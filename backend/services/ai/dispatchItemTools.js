@@ -93,6 +93,7 @@ const WORDS = {
   NOT_FOUND: "That item isn't one they can see, or it's no longer offered.",
   VERIFIED_HOME_REQUIRED: 'Items between people here need a verified home. Say so, and point them to verifying their home on the Place tab.',
   ADULTS_ONLY: 'Items between people are for adults only. Say so in a sentence.',
+  ADULT_CONFIRM_NEEDED: 'They have not said yet that they are 18 or older. Say in a sentence that "Sell, lend or give away" and "Find something nearby" ask them once.',
   WATCH_LIMIT: 'They already have the most heads-ups Pantopus keeps at once (5). Say so; they can stop one on its screen.',
   CONTACT_DETAILS_NOT_ALLOWED: 'Leave contact details out of what they are looking for, and draft it again.',
   ITEM_NOT_ALLOWED: "That kind of item can't be exchanged through Pantopus. Say so in a sentence.",

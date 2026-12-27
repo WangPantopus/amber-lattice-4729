@@ -23,15 +23,18 @@ const HOME_COLUMNS = 'id, city, state, location, map_center_lat, map_center_lng'
 const key = (id) => String(id || '').toLowerCase();
 
 const adultsOnly = () => fail(403, 'ADULTS_ONLY', 'This is for people 18 and over.');
+// Nobody asked them yet: the apps ask once (POST /api/money/adult-confirm) and send the request again, as for tasks.
+const adultConfirm = () => fail(403, 'ADULT_CONFIRM_NEEDED', "Confirm you're 18 or older to buy, sell or lend things here.");
 
 /**
- * Throws ADULTS_ONLY unless the person counts as an adult in a dispatch. There is one reading of that, the engine's
- * (`people.isAdult`): a date of birth that says so, or their own "I'm 18 or older"; never when the date of birth, or
+ * Throws ADULTS_ONLY unless the person counts as an adult in a dispatch, and ADULT_CONFIRM_NEEDED while nothing says
+ * whether they do. There is one reading of that, the engine's (`people.ageKnown`): a date of birth that says so, or their own "I'm 18 or older"; never when the date of birth, or
  * any home's record of them (a child or a teen), says younger. Unread is a 503, never a pass.
  */
 async function assertAdult(userId) {
   // eslint-disable-next-line global-require
-  if (!(await require('../people').isAdult(userId))) throw adultsOnly();
+  const age = await require('../people').ageKnown(userId);
+  if (age !== 'adult') throw age === 'unsaid' ? adultConfirm() : adultsOnly();
 }
 
 function pointOf(row) {
