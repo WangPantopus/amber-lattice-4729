@@ -126,6 +126,9 @@ const EXPIRATION_RULES = {
   flash_sale: 4,          // 4 hours
 };
 
+/** When a listing of this kind ends, counted from now: a new one, a refreshed one, and one that is put back on sale. */
+const endFor = (listingType) => new Date(Date.now() + (EXPIRATION_RULES[listingType] || 720) * 3600000).toISOString();
+
 // Inventory caps per layer (per address)
 const INVENTORY_CAPS = { goods: 10, vehicles: 3, rentals: 1, gigs: 20 };
 
@@ -556,8 +559,7 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
 
     // Compute expiration from listing type
     const resolvedType = listingType || (isWanted ? 'wanted_request' : (isFree ? 'free_item' : LAYER_TYPE_DEFAULTS[layer || 'goods']));
-    const expirationHours = EXPIRATION_RULES[resolvedType] || 720;
-    const expiresAt = new Date(Date.now() + expirationHours * 3600000).toISOString();
+    const expiresAt = endFor(resolvedType);
 
     // Atomically claim an inventory slot BEFORE inserting the listing.
     // The RPC uses SELECT ... FOR UPDATE to prevent concurrent creates
@@ -1418,8 +1420,7 @@ router.post('/:id/refresh', verifyToken, async (req, res) => {
     }
 
     // Extend expiration based on listing type
-    const expirationHours = EXPIRATION_RULES[listing.listing_type] || 720;
-    const newExpiresAt = new Date(Date.now() + expirationHours * 3600000).toISOString();
+    const newExpiresAt = endFor(listing.listing_type);
 
     const { data: updated, error: updateErr } = await supabaseAdmin
       .from('Listing')
@@ -1783,6 +1784,18 @@ async function takeBack(existing, status) {
 }
 
 /**
+ * What else changes on a listing that goes on sale again, so that others find it: it isn't put away any more, and one that has ended, or would
+ * within a day, gets the time a new one of its kind gets. One that is on sale already only does once it has ended: more time is what a refresh gives.
+ */
+function foundAgain(listing) {
+  const changes = {};
+  if (listing.archived_at) changes.archived_at = null;
+  const atLeast = listing.status === 'active' ? 0 : 24 * 3600000;
+  if (listing.expires_at && Date.parse(listing.expires_at) <= Date.now() + atLeast) changes.expires_at = endFor(listing.listing_type);
+  return changes;
+}
+
+/**
  * PATCH /api/listings/:id/status
  * Change listing status (mark sold, archive, reactivate, etc.)
  */
@@ -1801,7 +1814,7 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     }
 
     const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing')
-      .select('id, user_id, status, sold_at, home_id, is_address_attached, layer').eq('id', id).single();
+      .select('id, user_id, status, sold_at, home_id, is_address_attached, layer, listing_type, archived_at, expires_at').eq('id', id).single();
     if (fetchErr) {
       logger.error('Error fetching listing for status change', { error: fetchErr.message, listingId: id });
       return res.status(500).json({ error: 'Failed to fetch listing' });
@@ -1846,10 +1859,21 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
       }
     }
 
+    // Written while it is still off sale: on sale with an end that is over, the expiry job would put it away again.
+    const again = status === 'active' ? foundAgain(existing) : {};
+    if (existing.status !== 'active' && Object.keys(again).length) {
+      const { error: againErr } = await supabaseAdmin.from('Listing').update(again).eq('id', id).eq('status', existing.status);
+      if (againErr) {
+        logger.error('Error putting a listing back on sale', { error: againErr.message, listingId: id });
+        if (reclaimsSlot) await releaseListingSlot(existing, 'status_update_failed');
+        return res.status(500).json({ error: 'Failed to update listing status' });
+      }
+    }
+
     // Sold to the buyer whose card is held for it: their offer completes with it, and it is sold already.
     const soldToBuyer = status === 'sold' && !alreadySold && await listingOfferService.sellToPayingBuyer(id, { paidAnotherWay });
 
-    const updates = { status, updated_at: new Date().toISOString() };
+    const updates = { status, updated_at: new Date().toISOString(), ...again };
     // When it was sold stays: it is also what says which offer's sale sold it.
     if (status === 'sold' && !alreadySold) updates.sold_at = new Date().toISOString();
     if (status === 'archived') updates.archived_at = new Date().toISOString();
