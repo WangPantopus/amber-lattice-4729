@@ -122,14 +122,20 @@ internal fun ConfirmHomeSheetContent(
                 .testTag("place.verifySheet.confirm"),
     ) {
         VerifySheetHeader("Confirm you live here", address, onDismiss)
-        Text(
-            "It takes about a minute. We check your name and this address against records, only when you ask.",
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
-            color = PantopusColors.appTextSecondary,
-            modifier = Modifier.padding(bottom = 18.dp),
-        )
         if (primary != null) {
+            // A document a person reads takes longer than the sheet's minute, and no record is asked.
+            val byAPerson = primary == PlaceVerifyMethod.DOCUMENT && options.option("document")?.fast == false
+            Text(
+                if (byAPerson) {
+                    "A bill or lease works. It needs your name and this address, and a person at Pantopus reviews it."
+                } else {
+                    "It takes about a minute. We check your name and this address against records, only when you ask."
+                },
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = PantopusColors.appTextSecondary,
+                modifier = Modifier.padding(bottom = 18.dp),
+            )
             PrimaryButton(
                 title = "Confirm I live here",
                 onClick = { onStart(primary) },

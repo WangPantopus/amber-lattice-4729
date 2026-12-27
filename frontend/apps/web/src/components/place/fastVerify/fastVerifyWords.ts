@@ -71,6 +71,8 @@ export const FAST_VERIFY_ROWS = {
 export const CONFIRM_WORDS = {
   sheetTitle: 'Confirm you live here',
   sheetBody: 'It takes about a minute. We check your name and this address against records, only when you ask.',
+  // While a bill or lease is the only way: a person reads it, so no minute and no records.
+  sheetBodyByAPerson: 'A bill or lease works. It needs your name and this address, and a person at Pantopus reviews it.',
   main: 'Confirm I live here',
   otherWays: 'Other ways to confirm',
   noMatchTitle: "We couldn't confirm this automatically",
