@@ -344,6 +344,8 @@ async function place(offer) {
     if (Date.parse(from) < Date.parse(watch.expires_at) && Date.parse(from) <= by) { await tellWaiting(offer, watch, { code: done.code, at: from }); return 'waits'; }
     done.code = 'ENDS_FIRST';
   }
+  // Other hours took its place in this very moment: the new one is asked.
+  if (done.code === 'PERMISSION_OVER') { const other = await permissionFor(offer.sent_by_rule); if (other && other.id !== watch.id) return place(offer); }
   // Being sent by another run, or done with: whoever does that says what became of it, whatever is refused here.
   if (done.code === 'SENT' || await isBegun(offer)) return 'unknown';
   // Any other doubt uses the permission up and asks: one that was refused on Monday must not go through on Friday, when nobody thinks of it any more.
@@ -483,6 +485,15 @@ function afterYes(offer) {
   place(offer).catch((err) => logger.warn('deals.hold_not_placed', { offerId: offer.id, error: err.message }));
 }
 
+/** After other hours: a yes of this search that waited for the old ones is looked at right away. What this misses the next sweep finds. */
+function afterChange(ruleId) {
+  (async () => {
+    const { data, error } = await supabaseAdmin.from('ListingOffer').select('*').eq('sent_by_rule', ruleId).eq('status', 'accepted').is('ending', null).is('rule_told->ask', null).limit(1);
+    if (error) throw failed('Offers read failed', error);
+    if (data.length && !(await isBegun(data[0]))) await place(data[0]);
+  })().catch((err) => logger.warn('deals.hold_not_placed', { ruleId, error: err.message }));
+}
+
 // ─── What a stop left ──────────────────────────────────────────────────────
 
 /** The offer of an attempt. Its listing may have been deleted while the bank was asked: then as it was kept with the attempt, and over. */
@@ -601,7 +612,8 @@ async function sweep(now = Date.now()) {
 
 /**
  * For the page of an offer that a seller has said yes to, while nothing is held for it: when Pantopus holds the card, or why it doesn't. { waits, line, also }, or null when there is
- * nothing to say. The same as the notice said, which may be deleted. `also`: that they can do it themself, for a page that has no button for it beside this.
+ * nothing to say. The same as the notice said, which may be deleted, but the hours as they are now: they may have been changed since. `also`: that they can do it themself, for a page that has
+ * no button for it beside this. `change_hours`: the way to other hours, while it waits for them.
  */
 async function pageLine(offer) {
   const told = offer.rule_told || {};
@@ -610,9 +622,11 @@ async function pageLine(offer) {
   const waits = Object.keys(WAITS).map((code) => told[`waits:${code}`] && { code, ...told[`waits:${code}`] }).filter(Boolean).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
   const watch = waits && offer.sent_by_rule ? await permissionFor(offer.sent_by_rule) : null;
   if (!watch) return null;
-  const { zone } = watch.permission;
-  const from = Date.parse(waits.from) > Date.now() ? `I can reserve it from ${when(zone, waits.from)}${waits.code === 'HOURS' ? ', in your hours' : ', with this card'}.` : 'I reserve it for you in the next minutes.';
-  return { waits: true, line: `${from} Nothing is held yet.`, also: 'You can also reserve it yourself.' };
+  const { zone, rule_id: ruleId } = watch.permission;
+  const forHours = waits.code === 'HOURS';
+  const next = forHours ? await rpc('item_hold_window', { p_permission: watch.permission, p_at: new Date().toISOString() }) : { ok: Date.parse(waits.from) <= Date.now(), next: waits.from };
+  const from = !next.ok && next.next ? `I can reserve it from ${when(zone, next.next)}${forHours ? ', in your hours' : ', with this card'}.` : 'I reserve it for you in the next minutes.';
+  return { waits: true, line: `${from} Nothing is held yet.`, also: 'You can also reserve it yourself.', change_hours: forHours && !next.ok ? { label: 'Change hours', method: 'GET', path: `/api/ai/deals/${ruleId}/hold-permission/hours` } : null };
 }
 
 /** Which of these offers the bank is being asked for right now. Taken back in this moment, a yes is canceled only once the bank has answered (settle_item_hold). */
@@ -652,4 +666,4 @@ async function turnedUp(intent) {
   await itemHold.cancel(intent.id);
 }
 
-module.exports = { pageLine, isBegun, turnedUp, permissionFor, wasForCard, isTakenBack, tellSellers, mayHold, place, afterYes, afterCorrection, heldAmong, askedAmong, sweep, endedByUs, FREE_MS };
+module.exports = { afterChange, pageLine, isBegun, turnedUp, permissionFor, wasForCard, isTakenBack, tellSellers, mayHold, place, afterYes, afterCorrection, heldAmong, askedAmong, sweep, endedByUs, FREE_MS };

@@ -134,7 +134,7 @@ Where the design left something open, or the app already does it another way.
 | 91 | Pantopus may hold a buyer's card for one item by itself, by the rules of [13](./13-spending-rules.md): $250 a purchase, $500 a month. (Until December 27, 2026 also $10,000 for the trial, 20 people, 30 days: 171) | The founder, December 25, 2026. Built switched off, items only. Hiring needs a page and a yes of its own |
 | 92 | Either side can cancel until the handover: free and without a reason for 30 minutes, then with one. Once the handover time has begun, the seller is asked "Do you still have it?" before a buyer's cancellation lets the hold go. This replaces "only an uncanceled order … becomes firm" (13) | The founder: nobody's money is held against their will, when the hold would end a day later anyway |
 | 93 | The buyer's own tap is the main way to confirm; a code of six digits is only the fallback | The founder. A seller who asks for a code early gets nothing |
-| 94 | Holds only from 8 AM to 9 PM with all 30 minutes inside; looking and negotiating go on | The founder. Nobody sleeps through their time to cancel |
+| 94 | Holds only from 8 AM to 9 PM with all 30 minutes inside, unless somebody chooses other hours (173); looking and negotiating go on | The founder. Nobody sleeps through their time to cancel without having chosen it |
 | 95 | Only credit cards for automatic holds | The lead, from two ways the founder left open: a hold on a debit card locks money in the account |
 | 96 | A listing that became private goes to draft, and a draft answers "not found" to everyone but its seller | Archived, its page would stay open to whoever has the link |
 | 97 | What was confirmed privately is only suggested when a thing becomes public | 06.6 |
@@ -213,6 +213,9 @@ Where the design left something open, or the app already does it another way.
 | 170 | Somebody who said "I have it" and wasn't charged is never let go by the clock: a person looks after a day | They have the thing, and its seller is owed |
 | 171 | The automatic hold has no trial any more: no most of people, days or money for all together, no list that it needs, nobody who has to be named first. $250, $500 a month, one open hold and one purchase for a search stay | The founder, December 27, 2026. The switch stays off until a run with Stripe's test cards |
 | 172 | A reported problem that nobody has begun with in time holds back only the two people of that sale | With everybody in it, one late look would have stopped it for everybody (the lead, with 171) |
+| 173 | 8 AM to 9 PM is only the default. Each person can choose other hours or none, is told so before they agree, and can change it later | The founder, December 27, 2026 |
+| 174 | Hours may go past midnight, and belong to the day on which they begin | "6 PM to 2 AM" is what somebody means who works late; refusing it would send them to "Any time", which allows more than they want (the lead) |
+| 175 | Other hours need the same proof as the first yes, also narrower ones | Wider hours allow more, and one way for all is easier to understand. "Take this back" asks for nothing |
 
 ## Kept for later phases
 

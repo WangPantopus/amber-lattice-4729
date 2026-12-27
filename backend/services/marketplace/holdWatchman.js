@@ -43,16 +43,29 @@ const rows = async (query, what) => { const { data, error } = await query; if (e
 const ms = (value) => (value ? Date.parse(value) : NaN);
 const did = (attempt, name) => (attempt?.events || []).find((one) => one.did === name) || null;
 
-/** Whether a hold sent at `at` has its whole half hour inside what they allowed, by their own clock. */
+/** A time of theirs in minutes, or null when it can't be read. */
+const clockOf = (text) => { const [, hour, minute] = /^(\d\d):(\d\d)$/.exec(String(text)) || []; return hour === undefined || Number(hour) > 23 || Number(minute) > 59 ? null : Number(hour) * 60 + Number(minute); };
+/** One kind of day: { any } , { from, to } in minutes, or null for whatever says neither. That is no permission, and never "any time". */
+function dayOf(one) {
+  if (!one || typeof one !== 'object') return null;
+  if ('any' in one) return one.any === true && Object.keys(one).length === 1 ? { any: true } : null;
+  const [from, to] = [clockOf(one.from), clockOf(one.to)];
+  return from === null || to === null || from === to ? null : { from, to };
+}
+/** Whether a hold sent at `at` has its whole half hour inside what they allowed, by their own clock, minute by minute. Hours past midnight belong to the day on which they begin. */
 function inHours(permission, at) {
-  const from = DateTime.fromMillis(at, { zone: permission.zone });
-  if (!from.isValid) return false;
-  const to = from.plus({ minutes: 30 });
-  const allowed = permission.hours?.[from.weekday >= 6 ? 'weekend' : 'week'];
-  if (!allowed || !to.hasSame(from, 'day')) return false;
-  const minutes = (text) => { const [hour, minute] = String(text).split(':').map(Number); return hour * 60 + minute; };
-  const of = (time) => time.hour * 60 + time.minute + time.second / 60 + time.millisecond / 60000;
-  return of(from) >= Math.max(minutes(allowed.from), 8 * 60) && of(to) <= Math.min(minutes(allowed.to), 21 * 60);
+  const days = { week: dayOf(permission.hours?.week), weekend: dayOf(permission.hours?.weekend) };
+  if (!days.week || !days.weekend || !DateTime.fromMillis(at, { zone: permission.zone }).isValid) return false;
+  const on = (date) => (date.weekday >= 6 ? days.weekend : days.week);
+  const has = (ms_) => {
+    const here = DateTime.fromMillis(ms_, { zone: permission.zone });
+    const now = here.hour * 60 + here.minute;
+    const [today, before] = [on(here), on(here.minus({ days: 1 }))];
+    if (today.any || (now >= today.from && (today.to < today.from || now < today.to))) return true;
+    return !before.any && before.to < before.from && now < before.to;
+  };
+  for (let minute = 0; minute < 30; minute += 1) if (!has(at + minute * MINUTE)) return false;
+  return has(at + 30 * MINUTE - 1);
 }
 /** What the seller had confirmed, against what the buyer said they need. What nobody said counts as missing. */
 function hasAll(wants, facts) {

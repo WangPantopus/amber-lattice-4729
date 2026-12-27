@@ -18,7 +18,7 @@ const offers = require('./offers');
 const HELD_LINE = 'Not paid yet. Their card is held, and you’re paid when they confirm that they have it. Don’t hand it over until this page says Paid.';
 const CHECKING_LINE = 'Checking payment. Don’t hand it over yet.';
 
-/** `state`: where the payment stands, from the buyer's checkout. `heldAt`: since when their card is held. `name`: the buyer's first name, for either of them. `byItself`: what Pantopus does about the card, { waits, line } (spend/hold.js, pageLine). Null when nothing is held for them. */
+/** `state`: where the payment stands, from the buyer's checkout. `heldAt`: since when their card is held. `name`: the buyer's first name, for either of them. `byItself`: what Pantopus does about the card, { waits, line, change_hours } (spend/hold.js, pageLine). Null when nothing is held for them. */
 function view(listing, offer, { reader, state = null, name = null, heldAt = null, byItself = null, now: ms = Date.now() }) {
   // Sold for cash, or put away: the offer still reads accepted, and nothing is held any more.
   if (offer.status !== 'accepted' || !offer.accepted_until || listing.status !== 'pending_pickup') return null;
@@ -53,6 +53,8 @@ function view(listing, offer, { reader, state = null, name = null, heldAt = null
       other: { label: 'Other ways to pay', line: 'You can agree on cash or another way with the seller in Messages. Then there’s no card hold and no code, and Pantopus can’t help if something is wrong.' },
     },
     cancel: checking ? null : { label: 'Release reservation' },
+    // Only while it waits for their hours: the way to others, right under the line that says so.
+    change_hours: byItself?.waits && !held && !checking ? byItself.change_hours : null,
     // Read before the hold: without an hour nobody knows whether they have met already.
     before_hold: byItself && !held && !checking ? byItself.line : !held && !checking && !free && !byHand && !offer.terms?.window?.start ? 'No time is agreed yet. If you cancel, we first ask the seller whether they still have it. That can take a day.' : null, others_see: { title: 'What the seller sees', line: `Reserved for ${name || 'you'}${over ? '' : ` until ${until}`}. ${seller}` },
   };

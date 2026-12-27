@@ -17,7 +17,7 @@ Apart for Monday to Friday (`week`) and Saturday and Sunday (`weekend`), one of 
 - Hours that meet are one: "Any time" on weekdays and `00:00` to `12:00` on weekends lets a hold begin on Friday at 11:45 PM.
 - By the clock at the buyer's home. When the clocks change, the clock on the wall counts.
 - The same time twice is refused, since nobody can tell whether it means nothing or all day.
-- Hours that are missing or can't be read are no permission. They are never "Any time".
+- Hours that are missing or can't be read are no permission. They are never "Any time". `any` and a range together are refused (`400`): send one or the other.
 
 **What an app checks itself**, with the same words as the server (`400 HOURS_INVALID`, `field: "hours"`, `day`: `week` or `weekend`):
 
@@ -55,6 +55,7 @@ Apart for Monday to Friday (`week`) and Saturday and Sunday (`weekend`), one of 
 
 - In words an app says "8 AM to 9 PM", "6 PM to 2 AM", "Any time", and where the two differ "8 AM to 9 PM, weekends any time".
 - `hold.notes` has one more entry for every app: "Your hours" · "I reserve only from 8 AM to 9 PM, unless you change that." Draw the list as it comes.
+- **`hours_line`** in the answer of `…/preview` is `any.line` when "Any time" is among them, else `null`. Draw it above the button, beside `line`.
 - The body of `…/preview` and of the yes takes either value in `hold.hours`: `{ "week": { "from": "18:00", "to": "02:00" }, "weekend": { "any": true } }`.
 - **The permission's words are version 4.** Send the `text_version` that the sheet gave. An older one answers `409 TEXT_CHANGED`: read the sheet again. What somebody has allowed already keeps its own words and hours.
 
@@ -79,7 +80,7 @@ Apart for Monday to Friday (`week`) and Saturday and Sunday (`weekend`), one of 
   "send": { "method": "POST", "path": "/api/ai/deals/…/hold-permission/hours", "proof": "allow_item_hold" } }
 ```
 
-`blocked`: `{ code, line }` instead of the button, or `null`. It opens with the hours that they have. `404 PERMISSION_NOT_FOUND` when none stands.
+`blocked`: `{ code, line }` instead of the button, or `null`. It opens with the hours that they have. `404 PERMISSION_NOT_FOUND` when none stands: "There’s nothing to change here any more. You can allow a new one."
 
 **Then as when they allowed it:** the words, the proof, the yes.
 
@@ -92,14 +93,13 @@ Apart for Monday to Friday (`week`) and Saturday and Sunday (`weekend`), one of 
 | Refused | Code | Words |
 |---|---|---|
 | A card is held, or the bank is being asked | `409 HOLD_OPEN` | "Something is held for this search already." |
-| It ended meanwhile, or was used | `409 PERMISSION_OVER` | "This permission is over. You can allow a new one." |
-| The search changed, or everything is paused | `409 SEARCH_CHANGED`, `PAUSED` | As when they allowed it |
+| It was taken back, used, or ended with a pause, a change or the switch | `404 PERMISSION_NOT_FOUND`; in the very same moment `409 PERMISSION_OVER`, `SEARCH_CHANGED` or `PAUSED` | The first one as above, "This permission is over. You can allow a new one.", and as when they allowed it |
 | Nothing was changed | `409 HOURS_SAME` | "These are your hours already." |
 | Not a possible range | `400 HOURS_INVALID` | Section 1 |
 | The words were others | `409 TEXT_CHANGED` | "The words have changed. Read them again first." |
 | Not proved | `403 STEP_UP_REQUIRED` | As when they allowed it |
 
-After any of the 409s: read the page again. A new try needs a new proof.
+After any of the 404s and 409s: read the page again. A new try needs a new proof.
 
 ## 4. What an older app does
 
@@ -107,4 +107,5 @@ After any of the 409s: read the page again. A new try needs a new proof.
 
 ## Changes
 
-- **December 27, 2026:** written before the code, so that the apps can begin. What changes while building stands here.
+- **December 27, 2026:** written before the code, so that the apps can begin.
+- **The same day, on the server:** built as it stands here. Added: `hours_line` in the first preview. Sharper: what ended meanwhile mostly answers `404`, and `any` together with a range is refused.

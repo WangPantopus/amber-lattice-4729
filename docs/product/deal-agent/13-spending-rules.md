@@ -1,7 +1,7 @@
 # How Pantopus may spend: the approved rules
 
 **Approved by the founder on December 25, 2026**, to be built switched off, for Marketplace items only. Turning it on and anything about hiring need a word of their own.
-**Changed by the founder on December 27, 2026:** the limits of the trial are gone (section 2). What protects each person stays.
+**Changed by the founder on December 27, 2026:** the limits of the trial are gone (section 2), and the hours are each person's own (section 3). What protects each person stays.
 **The page for reading:** [13-spending-design.html](./13-spending-design.html). **The design:** [Revision 2](./design-revision-2.html), pages 8, 12, 13, 25 and 26. **The list to tick:** [01-checklist.md](./01-checklist.md), 08.5, 12, 13, 25.1 and 26.1. **What it stands on:** [07-items-contract.md](./07-items-contract.md), section 5.1: only the buyer's own yes charges a held card.
 
 **The founder's words**, sent to the lead in the chat on December 25, 2026, as a table of the five decisions the lead had asked for, each with a mark: "Build it switched off, Marketplace items only: Approve" · "$250 per purchase, $500 monthly: Approve for the pilot" · "No overnight automatic holds: Approve with adjustable hours" · "Pantopus pays for its own mistakes: Approve with safeguards" · "Exclude hiring for now: Approve". And on the first: "Absolutely. We need to develop and test the capability before trusting it with real purchases." The conditions that came with it are worked into the sections below. Until then every page here said that 5C and 5D wait for the founder; for items that is over, for hiring (5D) it still holds.
@@ -31,7 +31,7 @@ Where this page and the design differ, this page is newer. What the lead added t
 - only for people on a list. The switch can be on for everybody, for our own people or for a list, as every other one (section 14);
 - somebody named who looks at problems, without whom the database refused to turn it on. An email comes when something is reported (section 9).
 
-**What stays:** everything in the table above, 8 AM to 9 PM (section 3), credit cards only (section 4), the permission and its record (sections 5 and 11), the thirty days of rest after two late cancellations (section 6), only the buyer's own yes charges, never for hiring, and the stop by itself (section 10).
+**What stays:** everything in the table above, 8 AM to 9 PM unless somebody chooses otherwise (section 3), credit cards only (section 4), the permission and its record (sections 5 and 11), the thirty days of rest after two late cancellations (section 6), only the buyer's own yes charges, never for hiring, and the stop by itself (section 10).
 
 - **A person can choose less, never more.** The numbers above are the most the database accepts, whatever a setting says. The founder can set lower ones for everybody (`per_purchase_cents` and `month_cents` in `FeatureFlag.limits`).
 - **Money counts as free again only when Stripe has confirmed that it went back.** Not because time passed, and not on anybody's word.
@@ -43,7 +43,10 @@ Where this page and the design differ, this page is newer. What the lead added t
 ## 3. When it may buy
 
 - **Default: 8 AM to 9 PM** by the buyer's clock, every day, and **the whole 30 minutes lie inside**. The last hold is confirmed at 8:30 PM. One that the bank confirms later is let go again, and the buyer is asked.
-- A person can **narrow** it, apart for Monday to Friday and Saturday to Sunday: "9 AM to 7 PM" and "10 AM to 8 PM". Never wider than 8 to 9. At least an hour. With "until 7 PM" the last hold is at 6:30 PM.
+- **The hours are the person's own (the founder, December 27, 2026).** Narrower, wider, past midnight, or "Any time", apart for Monday to Friday and Saturday to Sunday. A range has at least an hour. With "until 7 PM" the last hold is at 6:30 PM. Before they agree the sheet says that Pantopus reserves only from 8 AM to 9 PM unless they change that, and that they can turn it off. What the apps read and send: [20](./20-hold-hours-contract.md).
+- **"Any time" says so, and is never understood.** It is a value of its own. Hours that are missing or can't be read are no permission. With it a hold can come while they sleep, and the 30 minutes without a reason may pass before they see it. The sheet and the permission's words say that. Until the handover they can still cancel, with a reason.
+- **Past midnight the hours belong to the day on which they begin** (lead): Friday 6 PM to 2 AM is a weekday's. The clock on the wall counts, also when the clocks change.
+- **They can be changed after they agreed**, on the page of the search or where an offer waits for them: read, proved and allowed like the first time. A new permission takes the place of the old one in one step, with the same card, limits and end. Never while a card is held or the bank is being asked. A yes that waits is looked at again at once.
 - **Outside these hours it goes on looking and negotiating.** Only the hold waits: "I found one. I can reserve it from 9 AM."
 - **If an offer ends during the night,** Pantopus may ask the seller once to keep it open until noon the next day: always noon, so that the seller learns nothing about the buyer's hours. It says no more than that: no yes, no promise, no reason. The seller's quiet hours hold here too. If they don't answer or say no, it is gone and the search goes on.
 - **As built:** the question is never needed. What Pantopus sends is an offer, at any hour, and the seller's yes to it keeps the item for a week without a card. Only the hold waits for the hours. (lead to confirm)
@@ -77,7 +80,7 @@ Two separate yeses, in this order: "Reserve one match for me" (07A) and "Allow o
 - **The agreed hour is at least an hour after the hold,** so that the 30 minutes and the way there fit in between. (lead) "I can reserve it from 8 AM" is only said when that hour can be kept, before the seller's yes ends too.
 - **Only a complete match:** every must-have confirmed by the seller for this version of the listing, the whole total under the limit, a set time for the handover, a public listing, a seller who can be paid by card. No substitute, nothing private, nothing "probably".
 - **Consent.** The words cover what Stripe asks of a payment with nobody there ([Stripe](https://docs.stripe.com/payments/save-and-reuse)): that Pantopus may start it for them, how often and until when (once, until Friday at 6 PM), how the amount comes about (the price, delivery and fees, at most $250), and how to cancel. Each version of the words has a number and never changes afterwards.
-- **A lawyer reads these words before the first real card.** Until then only test cards.
+- **A lawyer reads these words (version 4) before the first real card.** Until then only test cards.
 
 **As built (December 26, 2026):** one agreement uses the permission up. Once a seller has said yes to an offer that Pantopus sent, nothing else is offered under it, whatever became of that one. The permission itself keeps which offer that was (`AgentWatch.used_for`), so it is used also when the offer is older than the permission or its listing is deleted. A yes to something that its seller then sold to somebody else, with no card held, is nobody's agreement. A counter-offer that the buyer accepts is theirs, also at the same price. An hour lies between the bank's yes and the agreed time, so the last hold is asked for 62 minutes before. A card that the bank gave another number isn't the card they allowed: it is read at Stripe right before the hold and compared again with what the bank held, and they are asked.
 
