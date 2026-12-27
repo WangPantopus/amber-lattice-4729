@@ -98,7 +98,7 @@ async function whyNot(row, gig, now = Date.now()) {
   if (never) return never;
   if (times.lastFor(gig) <= now) return no('TOO_SOON', 'It’s less than two hours until the work. Book somebody yourself.');
   const young = await gigEligibility.adultRefusal(row.user_id, 'book somebody');
-  if (young) return no(young.code || 'AGE_NOT_ELIGIBLE', young.error);
+  if (young) return no(young.body.code, young.body.error);
   if (await reserve.liveOf(gig.id, now) || await isPaying(gig.id)) return no('NOT_OPEN', 'Somebody is chosen for this task already.');
   return null;
 }

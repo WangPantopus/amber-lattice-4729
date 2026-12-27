@@ -84,19 +84,22 @@ async function noteRefused(row, gig, bid, { code, line }) {
   await standing.recordRun({ ...row, kind: REFUSED_RUN }, { ok: true, summary: `Didn’t book ${compare.firstName(bid)}`, outcome: { gig_id: gig.id, bid_id: bid.id, code, line } });
 }
 
+/** Asked again with the next round: what can't be read right now is neither a yes nor a reason. */
+const known = (refusal) => { if (refusal?.status === 503) throw new Error(`Not known right now: ${refusal.body.code}`); return refusal; };
+
 // ─── What only the server can ask ──────────────────────────────────────────
 
 /** The poster and their task: null, or { code } that ends the permission. */
 async function posterProblem(row, gig) {
   const mine = await homes.verifiedHomeIds(row.user_id);
   if (gig.task_format !== 'remote' && !mine.includes(gig.origin_home_id)) return { code: 'HOME_LOST' };
-  if (fixedWork.whyNever(gig, { posterId: row.user_id, homes: mine }) || await gigEligibility.adultRefusal(row.user_id, 'book somebody')) return { code: 'TASK_CHANGED' };
+  if (fixedWork.whyNever(gig, { posterId: row.user_id, homes: mine }) || known(await gigEligibility.adultRefusal(row.user_id, 'book somebody'))) return { code: 'TASK_CHANGED' };
   return null;
 }
 /** The helper and their words: null, or { code } that asks the poster. */
 async function helperProblem(gig, bid) {
   if (fixedWork.saysMore(bid)) return { code: 'HELPER_WROTE' };
-  if (await gigEligibility.takeRefusal(bid.user_id, gig)) return { code: 'NOT_SURE' };
+  if (known(await gigEligibility.takeRefusal(bid.user_id, gig)) || known(await gigEligibility.payeeRefusal(bid.user_id))) return { code: 'NOT_SURE' };
   const { data, error } = await supabaseAdmin.from('User').select('account_type').eq('id', bid.user_id).maybeSingle();
   if (error) throw failed('Helper read failed', error);
   // A business has no home of its own, and isn't booked by itself.

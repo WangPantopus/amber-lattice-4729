@@ -63,6 +63,10 @@ CREATE FUNCTION public.helper_is_free(p_helper uuid, p_gig_id uuid, p_hours tstz
    WHERE x.accepted_by = p_helper AND x.status IN ('assigned', 'in_progress') AND x.id <> p_gig_id AND public.deal_gig_hours(x, y) && p_hours)
   AND NOT EXISTS (SELECT FROM public."DealClaim" WHERE claimant_id = p_helper AND kind = 'slot' AND state <> 'released' AND during && p_hours AND NOT (subject_kind = 'gig' AND subject_id = p_gig_id) AND (expires_at IS NULL OR expires_at > clock_timestamp()))
 $$;
+-- Whether Stripe has refused to ever pay them out, as payeeRefusal in services/gigEligibility.js. No account, or a setup that isn't finished, is no reason: the money waits in their wallet.
+CREATE FUNCTION public.helper_cannot_be_paid(p_helper uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ SELECT EXISTS (SELECT FROM public."StripeAccount" WHERE user_id = p_helper AND requirements->>'disabled_reason' LIKE 'rejected%')
+$$;
 -- Until when nobody books them by itself, or null: two booked tasks left late within thirty days, or one no-show that was reported and counted. By hand everything goes on.
 CREATE FUNCTION public.helper_rests_until(p_user_id uuid, p_at timestamptz) RETURNS timestamptz LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
  WITH late AS (SELECT id, created_at AS at FROM public."GigStopRequest" WHERE actor_id = p_user_id AND late AND state = 'completed')
@@ -158,7 +162,7 @@ BEGIN
  IF public.helper_wrote_since(g, b.user_id, b.read_at) THEN RETURN jsonb_build_object('ok', false, 'code', 'HELPER_WROTE'); END IF;
  -- The helper. Why it isn't sure is never said to the poster.
  IF EXISTS (SELECT FROM public."UserBlock" WHERE (blocker_user_id = person AND blocked_user_id = b.user_id) OR (blocker_user_id = b.user_id AND blocked_user_id = person)) THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'block'); END IF;
- IF NOT EXISTS (SELECT FROM public."StripeAccount" WHERE user_id = b.user_id AND stripe_account_id IS NOT NULL AND payouts_enabled) THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'payouts'); END IF;
+ IF public.helper_cannot_be_paid(b.user_id) THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'payouts'); END IF;
  IF NOT public.helper_is_free(b.user_id, g.id, hours) THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'hours'); END IF;
  IF EXISTS (SELECT FROM public."GigStopRequest" WHERE gig_id = g.id AND action IN ('worker_release', 'reopen_bidding') AND terms->>'workerId' = b.user_id::text) THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'left_before'); END IF;
  IF public.helper_rests_until(b.user_id, at) IS NOT NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_SURE', 'why', 'rests'); END IF;
@@ -280,7 +284,7 @@ BEGIN
   WHEN round(b.bid_amount * 100) <> a.reserved_cents OR b.starts_at IS DISTINCT FROM (a.terms_snapshot->'offer'->>'starts_at')::timestamptz OR b.ends_at IS DISTINCT FROM (a.terms_snapshot->'offer'->>'ends_at')::timestamptz OR b.scope IS DISTINCT FROM nullif(a.terms_snapshot->'offer'->'scope', 'null'::jsonb) OR b.read_key IS DISTINCT FROM w.permission->>'read_key' THEN 'OFFER_CHANGED'
   WHEN EXISTS (SELECT FROM public."UserBlock" WHERE (blocker_user_id = a.user_id AND blocked_user_id = b.user_id) OR (blocker_user_id = b.user_id AND blocked_user_id = a.user_id)) THEN 'NOT_SURE'
   WHEN public.helper_wrote_since(g, b.user_id, b.read_at) THEN 'HELPER_WROTE'
-  WHEN NOT EXISTS (SELECT FROM public."StripeAccount" WHERE user_id = b.user_id AND stripe_account_id IS NOT NULL AND payouts_enabled) OR NOT public.helper_is_free(b.user_id, g.id, tstzrange(a.occurrence_start_at, a.occurrence_end_at, '[)')) OR public.helper_rests_until(b.user_id, at) IS NOT NULL THEN 'NOT_SURE'
+  WHEN public.helper_cannot_be_paid(b.user_id) OR NOT public.helper_is_free(b.user_id, g.id, tstzrange(a.occurrence_start_at, a.occurrence_end_at, '[)')) OR public.helper_rests_until(b.user_id, at) IS NOT NULL THEN 'NOT_SURE'
   WHEN p_why IS NOT NULL THEN p_why
   -- (The offer may have run out while the bank was asked: whoever sent it was told that somebody is paying for it.)
   WHEN a.occurrence_start_at < held + interval '2 hours' THEN 'TOO_SOON'
@@ -473,6 +477,11 @@ BEGIN
   IF recipient.kind='bid_accepted' AND auto.id IS NOT NULL THEN
    note_title:='Pantopus booked you for '||(t->>'poster_name')||': '||g.title; note_icon:='🎉';
    note_body:=(t->>'when')||', '||price||'. The money is held. Wait until '||public.near_words((did->>'address_from')::timestamptz,(did->>'at')::timestamptz,auto.local_timezone)||' before you prepare or leave: '||(t->>'poster_name')||' may still look at it. Can’t make it? You can leave it for free.';
+   -- Asked for only now, as after a booking by hand: what waits for them is what is left after the fee.
+   IF NOT EXISTS(SELECT FROM public."StripeAccount" WHERE user_id=a.payee_id AND payouts_enabled) THEN
+    SELECT amount_to_payee INTO cents FROM public."Payment" WHERE id=a.payment_id;
+    note_body:=note_body||' Add your bank account, so you can '||CASE WHEN cents>0 THEN 'get your $'||regexp_replace(to_char(cents/100.0,'FM999999990.00'),'\.00$','')||'.' ELSE 'be paid.' END;
+   END IF;
   ELSIF recipient.kind='bid_reserved' THEN
    note_title:='I booked '||(t->>'helper_name')||': '||g.title; note_icon:='✅';
    note_body:=(t->>'when')||'. '||price||' is held on your '||card||', and you haven’t been charged. Cancel free until '||public.near_words((did->>'free_until')::timestamptz,(did->>'at')::timestamptz,auto.local_timezone)||'.';
@@ -522,11 +531,11 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION public.clock_words(timestamptz, text), public.near_words(timestamptz, timestamptz, text), public.task_address_from(timestamptz, timestamptz, text), public.task_free_until(text, timestamptz, timestamptz, timestamptz), public.gig_bid_is_whole(public."Gig", public."GigBid"),
- public.task_hours_agreed(public."Gig", public."GigBid"), public.helper_wrote_since(public."Gig", uuid, timestamptz), public.helper_is_free(uuid, uuid, tstzrange), public.helper_rests_until(uuid, timestamptz), public.reserve_task_hold(uuid, uuid, timestamptz, integer, text, jsonb, uuid[]), public.close_task_checkout(uuid),
+ public.task_hours_agreed(public."Gig", public."GigBid"), public.helper_wrote_since(public."Gig", uuid, timestamptz), public.helper_is_free(uuid, uuid, tstzrange), public.helper_cannot_be_paid(uuid), public.helper_rests_until(uuid, timestamptz), public.reserve_task_hold(uuid, uuid, timestamptz, integer, text, jsonb, uuid[]), public.close_task_checkout(uuid),
  public.settle_task_hold(uuid, text, uuid, text, text, uuid[]), public.wish_of_task_hold(uuid, text, uuid, jsonb), public.note_task_hold(uuid, text, jsonb), public.follow_task_hold(uuid, public."Payment"), public.hand_over_task_hold(), public.release_task_hold(uuid), public.forget_address_from(),
  public.person_card_month(uuid, text, timestamptz, uuid, uuid[], uuid[]), public.follow_item_hold(), public.end_permission_of_chosen_task(), public.materialize_paid_gig_acceptance(uuid), public.read_gig_acceptance_delivery(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.clock_words(timestamptz, text), public.near_words(timestamptz, timestamptz, text), public.task_address_from(timestamptz, timestamptz, text), public.task_free_until(text, timestamptz, timestamptz, timestamptz), public.gig_bid_is_whole(public."Gig", public."GigBid"),
- public.task_hours_agreed(public."Gig", public."GigBid"), public.helper_wrote_since(public."Gig", uuid, timestamptz), public.helper_is_free(uuid, uuid, tstzrange), public.helper_rests_until(uuid, timestamptz), public.reserve_task_hold(uuid, uuid, timestamptz, integer, text, jsonb, uuid[]), public.close_task_checkout(uuid),
+ public.task_hours_agreed(public."Gig", public."GigBid"), public.helper_wrote_since(public."Gig", uuid, timestamptz), public.helper_is_free(uuid, uuid, tstzrange), public.helper_cannot_be_paid(uuid), public.helper_rests_until(uuid, timestamptz), public.reserve_task_hold(uuid, uuid, timestamptz, integer, text, jsonb, uuid[]), public.close_task_checkout(uuid),
  public.settle_task_hold(uuid, text, uuid, text, text, uuid[]), public.wish_of_task_hold(uuid, text, uuid, jsonb), public.note_task_hold(uuid, text, jsonb), public.follow_task_hold(uuid, public."Payment"), public.release_task_hold(uuid),
  public.person_card_month(uuid, text, timestamptz, uuid, uuid[], uuid[]), public.read_gig_acceptance_delivery(uuid, uuid) TO service_role;
 COMMIT;
