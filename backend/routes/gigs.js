@@ -3894,6 +3894,11 @@ router.get('/:id', optionalAuth, async (req, res) => {
       const blocked = await require('../services/blockedTasks').onTask(gig, currentUserId).catch(() => null);
       if (blocked) shown.blocked = blocked;
     }
+    // Across a block the other's own words stay away (services/blockedTasks.js).
+    if (canViewPrivateWork && gig.accepted_by) {
+      if (shown.cancellation_reason) shown.cancellation_reason = await require('../services/blockedTasks').reasonFor({ ...gig, cancellation_reason: shown.cancellation_reason }, currentUserId);
+      if (shown.owner_confirmation_note && isHelper && !(await require('../services/blockedTasks').wordsPass(gig))) shown.owner_confirmation_note = null;
+    }
     res.json({ gig: shown });
   } catch (err) {
     logger.error('Gig fetch error', { error: err.message, gigId: req.params.id });
@@ -6795,7 +6800,7 @@ router.get('/:gigId/timeline', optionalAuth, async (req, res) => {
     const { data: gig, error } = await supabaseAdmin
       .from('Gig')
       .select(
-        'id, status, created_at, accepted_at, started_at, worker_completed_at, owner_confirmed_at, cancelled_at, cancellation_reason, accepted_by, user_id'
+        'id, status, created_at, accepted_at, started_at, worker_completed_at, owner_confirmed_at, cancelled_at, cancellation_reason, cancelled_by, accepted_by, user_id'
       )
       .eq('id', gigId)
       .single();
@@ -6875,7 +6880,7 @@ router.get('/:gigId/timeline', optionalAuth, async (req, res) => {
       status,
       is_cancelled: isCancelled,
       // Why is for the two people of the task alone, and a private reason for nobody.
-      cancellation_reason: isParticipant ? gigStop.shownReason(gig.cancellation_reason) : null,
+      cancellation_reason: isParticipant ? await require('../services/blockedTasks').reasonFor({ ...gig, cancellation_reason: gigStop.shownReason(gig.cancellation_reason) }, viewerId) : null,
       steps,
     });
   } catch (err) {

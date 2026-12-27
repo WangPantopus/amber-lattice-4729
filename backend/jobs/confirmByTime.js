@@ -92,6 +92,13 @@ async function tellPosters(now) {
   }
 }
 
+const CLOCK = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' });
+/** The one run a day, of those every 15 minutes, between 9:00 and 9:15 AM Pacific. */
+function isMorningRun(now) {
+  const part = Object.fromEntries(CLOCK.formatToParts(new Date(now)).map(({ type, value }) => [type, Number(value)]));
+  return part.hour === 9 && part.minute < 15;
+}
+
 /** Every due task once, page by page: one that can't be confirmed (its hold is gone) never stands in the way of those behind it. */
 async function* dueTasks(now) {
   let after = null;
@@ -124,8 +131,8 @@ async function confirmByTime(now = Date.now()) {
     }
   }
   await tellPosters(now);
-  // Due for more than a day and still not confirmed: mostly a hold that has ended and wasn't placed again. Somebody should look.
-  if (stay.length) logger.error('[confirmByTime] Due tasks stay unconfirmed', { tasks: stay.length, gigIds: stay.slice(0, 10) });
+  // Due for more than a day and still not confirmed: mostly a hold that has ended and wasn't placed again. Said once a day.
+  if (stay.length && isMorningRun(now)) logger.warn('[confirmByTime] Due tasks stay unconfirmed', { tasks: stay.length, gigIds: stay.slice(0, 10) });
   if (confirmed) logger.info('[confirmByTime] Counted as confirmed', { tasks: confirmed });
   return { due, confirmed };
 }

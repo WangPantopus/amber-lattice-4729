@@ -53,10 +53,18 @@ async function onTask(gig, readerId) {
 
 /**
  * Whether what one of the two writes about their task may reach the other. Across a block what they do still counts (running
- * late, a change, ending it), their own words don't; support reads them. Not known counts as no.
+ * late, a change, ending it), their own words don't; support reads them. Not known counts as no. The helper's note with
+ * finished work does pass: it is the proof that the poster judges the work by.
  */
 async function wordsPass(gig) {
   try { return !(await isBlocked(gig.user_id, gig.accepted_by)); } catch { return false; }
 }
 
-module.exports = { after, onTask, wordsPass };
+/** Why a task was called off, as `readerId` may read it: across a block "other" stays, the words after it don't. */
+async function reasonFor(gig, readerId) {
+  const reason = gig.cancellation_reason;
+  const wroteIt = String(gig.cancelled_by) === String(readerId);
+  return wroteIt || !String(reason || '').startsWith('other: ') || (await wordsPass(gig)) ? reason : 'other';
+}
+
+module.exports = { after, onTask, wordsPass, reasonFor };
