@@ -44,7 +44,7 @@ final class HomeTaskMediaViewModelTests: XCTestCase {
         ]
         await model.upload(id: pending.id)
         XCTAssertNil(model.pendingUpload)
-        XCTAssertEqual(model.notice, "Private attachment saved.")
+        XCTAssertEqual(model.notice, "Saved.")
         let posts = requests.filter { $0.httpMethod == "POST" }
         XCTAssertEqual(posts.count, 4)
         for request in posts {
@@ -132,7 +132,7 @@ final class HomeTaskMediaViewModelTests: XCTestCase {
         SequencedURLProtocol.routeResponses["\(f.path)/\(f.upload)"] = [.status(200, body: f.json(["media": retired]))]
         await model.retryRemoval()
         XCTAssertNil(model.pendingRemoval)
-        XCTAssertEqual(model.notice, "Attachment removed. Its history remains.")
+        XCTAssertEqual(model.notice, "Removed.")
         let deletes = requests.filter { $0.httpMethod == "DELETE" }
         XCTAssertEqual(deletes.count, 2)
         XCTAssertTrue(deletes.allSatisfy { $0.url?.path == "\(f.path)/\(f.upload)" })
