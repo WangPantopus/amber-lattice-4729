@@ -238,7 +238,7 @@ struct DealPageView: View {
     private func doing(_ page: DealPageResponse) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealPageHead(page: page, title: isBeside ? title(page) : nil)
-            if let permission = page.permission, permission.takeBack != nil { holdPermission(permission) }
+            permitted(page)
             if let part = page.part {
                 DealCard(title: part.line, opens: true, identifier: "deal.part") { over = .deal(part.dealId) }
             }
@@ -412,6 +412,12 @@ private extension DealPageView {
         await model.read()
         // "Handle everything" was chosen on the sheet: the permission is asked for here, on a page of its own.
         if HoldAsk.take(model.id), model.page?.permission != nil { over = .hold }
+    }
+
+    /// What they allowed, or what a yes by itself still waits for.
+    @ViewBuilder func permitted(_ page: DealPageResponse) -> some View {
+        if let permission = page.permission, permission.takeBack != nil { holdPermission(permission) }
+        if let blocked = page.blocked { NeedsVerifiedCard(blocked: blocked, back: .deal(page.id)) { await model.read() } }
     }
 
     func holdPermission(_ permission: HoldPermission) -> some View {

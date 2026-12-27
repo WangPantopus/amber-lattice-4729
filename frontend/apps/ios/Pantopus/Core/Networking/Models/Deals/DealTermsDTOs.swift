@@ -32,6 +32,8 @@ public struct DealLevelDTO: Decodable, Sendable, Hashable {
     public let chosen: Bool?
     /// What has to be allowed on a page of its own after this sheet.
     public let then: Then?
+    /// Why it isn't offered, with the way to it: a home or an identity that isn't verified yet.
+    public let blocked: NeedsVerified?
 
     public struct Then: Decodable, Sendable, Hashable {
         /// `hold_permission`.

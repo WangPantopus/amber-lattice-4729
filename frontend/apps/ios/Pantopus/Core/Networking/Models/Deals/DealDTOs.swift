@@ -386,6 +386,8 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
     public let schedule: WeekendSchedule?
     /// What a buyer let it agree to by itself, where that is offered to them.
     public let permission: HoldPermission?
+    /// It may say yes by itself, and doesn't until a home or an identity is verified.
+    public let blocked: NeedsVerified?
 
     public var isHelpers: Bool {
         role == "helper"
@@ -426,7 +428,7 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case id, role, state, revision, title, sentence, line, rows, summary, promise, matches, none, terms, controls, history, link, talks
-        case progress, household, yeses, repeats, schedule, permission
+        case progress, household, yeses, repeats, schedule, permission, blocked
         case part = "repeat"
         case wouldOffer = "would_offer"
         case statusLine = "status_line"
@@ -460,6 +462,7 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         part = try? container.decodeIfPresent(RepeatPart.self, forKey: .part)
         schedule = role == "helper" ? try container.decodeIfPresent(WeekendSchedule.self, forKey: .schedule) : nil
         // Of a later version it may look different: then it isn't shown, and the page is.
+        blocked = try? container.decodeIfPresent(NeedsVerified.self, forKey: .blocked)
         permission = role == "buyer" ? try? container.decodeIfPresent(HoldPermission.self, forKey: .permission) : nil
         item = isKnown && !isWork && !isRepeating ? try ItemGoalPage(from: decoder) : nil
         matches = isWork ? try container.decodeIfPresent([Match].self, forKey: .matches) ?? [] : []
