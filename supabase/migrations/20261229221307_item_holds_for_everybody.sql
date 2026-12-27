@@ -2,7 +2,7 @@
 -- together, and nobody who has to be named first. `deal_auto_hold` can be on for everybody, for our own people or for a list, as every other switch. It is off, and this doesn't turn it on.
 -- What stays is each person's: $250 a purchase, $500 a month, one open hold, one purchase for a search, their hours, a credit card, their permission.
 --
--- Backwards compatible: yes. Functions of ours are replaced under the same names and signatures and refuse less, two are new, and so are one trigger on the switches and four indexes. No table or column changes, and what the trial
+-- Backwards compatible: yes. Functions of ours are replaced under the same names and signatures and refuse less, two are new, and so are one trigger on the switches and five indexes. No table or column changes, and what the trial
 -- wrote into `FeatureFlag.limits` (`opened_at`, `ever`, `looks_after`, `total_cents`) stays there and is read by nothing. An older server beside it goes on as before while the switch is off. It must
 -- not be turned on for anybody new before the last older server is gone: its second look still knows the trial, and would take the first hold for one that nobody had allowed.
 BEGIN;
@@ -23,11 +23,12 @@ BEGIN
  RAISE EXCEPTION 'The tables were busy for ten seconds. Nothing was changed: run this step again.' USING ERRCODE = '55P03';
 END $$;
 
--- Twenty people were read through each time. One person's holds, one seller's, the hold of a payment, and the permissions of a search are found by these.
+-- Twenty people were read through each time. One person's holds, one seller's, the hold of a payment, the permissions of a search and the one that an offer used are found by these.
 CREATE INDEX IF NOT EXISTS agent_attempt_native_user_idx ON public."AgentAttempt" (user_id, reserved_at) WHERE provider_kind = 'pantopus_native' AND spend_category = 'shopping';
 CREATE INDEX IF NOT EXISTS agent_attempt_native_seller_idx ON public."AgentAttempt" ((terms_snapshot->>'seller_id')) WHERE provider_kind = 'pantopus_native' AND spend_category = 'shopping';
 CREATE INDEX IF NOT EXISTS agent_attempt_payment_idx ON public."AgentAttempt" (payment_id) WHERE payment_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS agent_watch_permission_rule_idx ON public."AgentWatch" ((permission->>'rule_id'), created_at) WHERE permission IS NOT NULL;
+CREATE INDEX IF NOT EXISTS agent_watch_used_for_idx ON public."AgentWatch" (used_for) WHERE used_for IS NOT NULL;
 
 -- ─── The switch ────────────────────────────────────────────────────────────
 

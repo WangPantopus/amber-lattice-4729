@@ -263,7 +263,7 @@ Read in `20261225191842_autopilot_v2_foundation_restore.sql` on December 25, 202
 6. `end_item_offer(…)`: section 7's one row. **The row is the accepted offer** (`ListingOffer`), because a card held by hand has no attempt; `AgentAttempt` points to it. It answers who won.
 7. `stop_item_holds(why)`: turns the switch off for everybody, in every way in which it can be on. It can't turn it on.
 
-**Without the trial (December 27, 2026):** one step of its own, `20261229221307_item_holds_for_everybody.sql`. It replaces the functions that asked for the trial, adds the turn at the switch, and four indexes, since what was read for twenty people is read for everybody now.
+**Without the trial (December 27, 2026):** one step of its own, `20261229221307_item_holds_for_everybody.sql`. It replaces the functions that asked for the trial, adds the turn at the switch, and five indexes, since what was read for twenty people is read for everybody now.
 
 **What an offer keeps is in the second step.** The first one locks the switches, which every step of the server reads, also from inside a sale. So it touches nothing that people write. The second takes the settings, the searches, the permissions, the payments and the offers at one instant, or none of them, and tries again for ten seconds. If they are never free, it fails and changes nothing: run it again.
 

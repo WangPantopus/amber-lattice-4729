@@ -72,7 +72,8 @@ const WHY = {
   TOO_SOON: () => 'It’s less than an hour until you get it.', NO_TIME: () => 'No time is set for it.', HOURS: () => 'The bank answered too late for your hours.', TOO_SHORT: () => 'The bank would end the hold too early.',
   RESTING: ({ who }) => (who === 'buyer' ? 'After two late cancellations I don’t buy by myself for 30 days.' : null),
   // (The seller's is never said to the buyer.)
-  PROBLEM_OVERDUE: ({ who }) => (who === 'buyer' ? 'A person at Pantopus still has to look at another sale of yours first.' : null), declined: () => 'Your card was declined.', needs_you: () => 'Your bank wants you to approve it yourself.',
+  PROBLEM_OVERDUE: ({ who }) => (who === 'buyer' ? 'A person at Pantopus still has to look at another sale of yours first.' : null),
+  declined: () => 'Your card was declined.', needs_you: () => 'Your bank wants you to approve it yourself.',
   GOAL_MET: () => 'You have another one already.', PERMISSION_BROKEN: () => null,
   PAUSED: () => 'Everything is paused.', TAKEN_BACK: () => 'Your permission is over.', SEARCH_CHANGED: () => 'Your search is over, paused or changed.', PERMISSION_OVER: () => 'Your permission is over.', ENDS_FIRST: () => 'I couldn’t reserve it in time.', SELLER_NOT_PAYABLE: () => 'The seller can’t take card payments right now.',
 };
@@ -557,8 +558,10 @@ async function tellLeft(now) {
     // Something that nobody allowed is told by whoever found it.
     if (attempt.events.some((one) => one.did === 'stopped')) return;
     const offer = await offerOf(attempt);
-    if (last.did === 'held' && !offer.ending) await tellHeld(offer, attempt);
-    else if (gone && attempt.reservation_state === 'released') await tellGone(offer, attempt, gone.why);
+    // What was said already isn't asked about again every two minutes: there are as many of these as the last hour had.
+    const told = offer.rule_told || {};
+    if (last.did === 'held' && !offer.ending) { if (!told.held) await tellHeld(offer, attempt); }
+    else if (gone && attempt.reservation_state === 'released' && !told[gone.after ? 'changed' : 'ask'] && !told.back) await tellGone(offer, attempt, gone.why);
   });
 }
 
