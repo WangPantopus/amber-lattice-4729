@@ -22,9 +22,11 @@ struct MyItemOfferSheet: View {
     /// The step went through, or not: the page behind reads its listing again either way.
     let onStep: (MyItemOfferModel.Step) -> Void
     /// Pantopus may hold the card at other hours now, or not any more: the offer is read again.
-    let onHours: (String, ToastKind) -> Void
+    let onHours: @MainActor (String, ToastKind) -> Void
     let onClose: () -> Void
     @State private var changing: HoursOfDeal?
+    /// "Your hours are changed.", right where they were changed.
+    @State private var hoursSaid: String?
 
     private var outdated: ItemOfferView.Outdated? {
         offer.view?.outdated
@@ -65,6 +67,7 @@ struct MyItemOfferSheet: View {
                     }
                     if let outdated { corrected(outdated) }
                     if isCountered { counter }
+                    if let hoursSaid { DealCard(title: hoursSaid, identifier: "myOffer.hoursSaid") }
                     if let kept {
                         KeptForBuyerLead(kept: kept, canPay: pay != nil, onHandover: onHandover) { changing = $0 }
                     }
@@ -97,7 +100,10 @@ struct MyItemOfferSheet: View {
         }
         .background(Theme.Color.appBg)
         .modifier(AsksAboutOffer(model: model, onYes: onStep))
-        .changesHoldHours($changing, onEnd: onHours)
+        .changesHoldHours($changing) { words, kind in
+            hoursSaid = kind == .success ? words : nil
+            onHours(words, kind)
+        }
         .keepsTypedWords(false, isBusy: model.busy != nil)
         .closesOnEscape(enabled: model.busy == nil, perform: onClose)
         .presentationDetentsFittingContentOnIPad([.large])

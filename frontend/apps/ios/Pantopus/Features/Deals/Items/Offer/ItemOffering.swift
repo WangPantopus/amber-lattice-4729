@@ -170,7 +170,7 @@ struct OffersOnItem: ViewModifier {
             onHandover: { leave(for: .handover(offer.id)) },
             onStep: { step in Task { await run(step, offer, model) } },
             onHours: { words, kind in
-                if kind == .error { model.say(words) } else { onSaid(words, kind) }
+                if kind == .error { model.say(words) }
                 Task { await listing.refresh() }
             },
             onClose: { offering.own = nil }

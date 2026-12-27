@@ -112,8 +112,8 @@ struct HandoverView: View {
         .onChange(of: phase) { _, now in if now == .active, screen.isOnTop { Task { await model.read() } } }
         .sheet(item: $model.sheet) { HandoverSheet(sheet: $0, model: model) }
         .modifier(AsksAtHandover(model: model))
-        .changesHoldHours($changing) { words, kind in
-            if kind == .error { model.said = .init(step: .hold, words: words) }
+        .changesHoldHours($changing) { words, _ in
+            model.said = .init(step: .hold, words: words)
             Task { await model.read() }
         }
         .accessibilityElement(children: .contain)
