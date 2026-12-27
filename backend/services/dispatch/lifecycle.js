@@ -457,6 +457,8 @@ async function releaseAfterConfirm(dispatch) {
       quotes().depositPaymentOf(dispatch.linked_quote_id, { strict: true }), quotes().billPaymentOf(dispatch.linked_quote_id, { strict: true }),
     ]);
     await quotes().releaseHeld([deposit, bill]);
+    // Confirmed: a job left without a visit no longer gives its deposit back after 14 days.
+    await quotes().stopClock(dispatch.linked_quote_id);
   } catch (err) {
     logger.error('dispatch.hold_not_released', { dispatchId: dispatch.id, error: err.message });
   }
@@ -501,6 +503,7 @@ async function complete({ user, dispatchId }) {
     return { dispatchId: (await record(dispatch)).id };
   }
   const held = dispatch.status === 'needs_attention';
+  if (held && dispatch.completion_proof?.decision?.begun) throw invalidState(dispatch.id, 'Support has decided about this already.');
   const from = held ? ['needs_attention'] : ['scheduled', 'in_motion', 'reported_done'];
   // Checked before any money: a dispatch that can't be confirmed as it stands (terms waiting to be approved again,
   // an offer not yet booked, one that is over) is never charged for.
@@ -795,20 +798,25 @@ async function endBetween(first, second) {
 }
 
 async function endForBlock(row) {
-  const paused = row.status === 'in_motion' && onRail(row);
-  const why = 'One of the two blocked the other while the work was under way.';
-  const moved = await store.transition(row.id, [row.status], paused ? 'needs_attention' : 'cancelled', { actor: 'system',
-    ...(paused ? { completion_proof: { ...(row.completion_proof || {}), problem: { by: 'system', kind: 'block', from: row.status, at: new Date().toISOString(), notes: why } } } : {}) });
+  if (row.status === 'in_motion' && onRail(row)) return pauseForSupport(row, 'block', 'One of the two blocked the other while the work was under way.');
+  const moved = await store.transition(row.id, [row.status], 'cancelled', { actor: 'system' });
   if (moved.replayed) return;
-  const both = (text, key) => Promise.all([notices.toRequester(row, { ...text, idempotencyKey: `${key}:${row.id}` }), notices.toPerson(row.accepted_fulfiller_id, row, { ...text, idempotencyKey: `${key}-helper:${row.id}` })]);
-  if (paused) {
-    await payments().freeze(row.id);
-    await require('./problems').tellSupport(moved.dispatch, { side: 'the app', notes: why });
-    await both({ type: 'dispatch_attention', title: `Support looks at it: ${notices.what(row)}`, body: 'This one is paused, and nobody is paid or charged before support has decided. Write to them if they should know something.' }, 'dispatch-paused');
-    return;
-  }
   await releaseHolds(moved.dispatch);
-  await both({ type: 'dispatch_cancelled', title: 'Request called off', body: `${notices.what(row)} was called off.${row.payment_id ? ' Any hold on the card was released.' : ''}` }, 'dispatch-cancelled');
+  await toBoth(row, { type: 'dispatch_cancelled', title: 'Request called off', body: `${notices.what(row)} was called off.${row.payment_id ? ' Any hold on the card was released.' : ''}` }, 'dispatch-cancelled');
+}
+
+const toBoth = (row, text, key) => Promise.all([notices.toRequester(row, { ...text, idempotencyKey: `${key}:${row.id}` }),
+  row.accepted_fulfiller_type === 'person' ? notices.toPerson(row.accepted_fulfiller_id, row, { ...text, idempotencyKey: `${key}-helper:${row.id}` })
+    : notices.toTeam(row.accepted_fulfiller_id, { ...text, link: notices.businessLink(row.accepted_fulfiller_id, row.id), metadata: { dispatch_id: row.id, business_id: row.accepted_fulfiller_id }, idempotencyKeyPrefix: `${key}:${row.id}` })]);
+
+/** Pantopus itself gives a request to support: paused like a reported problem. `why` is read by support alone. */
+async function pauseForSupport(row, kind, why) {
+  const moved = await store.transition(row.id, [row.status], 'needs_attention', { actor: 'system',
+    completion_proof: { ...(row.completion_proof || {}), problem: { by: 'system', kind, from: row.status, at: new Date().toISOString(), notes: why } } });
+  if (moved.replayed) return;
+  await payments().freeze(row.id);
+  await require('./problems').tellSupport(moved.dispatch, { side: 'the app', notes: why });
+  await toBoth(row, { type: 'dispatch_attention', title: `Support looks at it: ${notices.what(row)}`, body: 'This one is paused, and nobody is paid before support has decided. Write to them if they should know something.' }, 'dispatch-paused');
 }
 
 /** Lets every uncaptured hold of a dispatch go. Never throws: the sweep tries again. */
@@ -885,6 +893,8 @@ async function pay({ user, dispatchId }) {
   const dispatch = await forPayer(user, dispatchId);
   const owed = await owedBy(dispatch, user.id);
   if (!owed) return { dispatchId: dispatch.id, pay: null };
+  // Finished work whose hold is gone: once the amount is held again its days begin anew (afterDone.heldAgain).
+  if (dispatch.status === 'reported_done' && owed.payment_status === 'canceled') await afterDone.holdGone(dispatch, owed, { quiet: true });
   const now = await payments().sync(owed.id).catch(() => owed);
   if (now.payment_status === 'authorized') {
     await payments().onPaymentEvent(now, 'authorized');
@@ -916,7 +926,7 @@ async function payConfirm({ user, dispatchId }) {
 }
 
 module.exports = {
-  decline, quote, preview, approve, setAccess, status, complete, completeBySystem, record, releaseAfterConfirm, attention, cancel, endBetween, endForBlock, refund, pay, payConfirm, releaseHolds,
+  decline, quote, preview, approve, setAccess, status, complete, completeBySystem, record, releaseAfterConfirm, attention, cancel, endBetween, endForBlock, pauseForSupport, refund, pay, payConfirm, releaseHolds,
   captureFor, onRail, landConfirm, captureConfirmed, RAIL_MODES,
   ACCESS_KINDS, trades,
 };

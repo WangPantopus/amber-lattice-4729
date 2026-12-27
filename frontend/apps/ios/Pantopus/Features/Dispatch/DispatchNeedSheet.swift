@@ -253,8 +253,10 @@ extension DispatchNeedSheet {
                 DispatchNeedPeoplePanel(model: model)
             } else if let rebook = draft.rebook, !model.showsOthers {
                 rebookCard(rebook)
+                DispatchPostTaskPanel(draft: draft) { path.append(.task($0)) }
             } else if !model.pickable.isEmpty {
                 picker
+                DispatchPostTaskPanel(draft: draft) { path.append(.task($0)) }
             } else if draft.storefrontHandoff == nil {
                 nobody(draft)
             }
@@ -437,16 +439,7 @@ extension DispatchNeedSheet {
                 }
                 .accessibilityIdentifier("dispatch.need.pulseAsk")
             }
-            // Not for something to buy, nor for work a licence covers: a task like that takes bids only from licensed
-            // businesses. It starts from the scrubbed summary, not the words as typed: a task is public.
-            if LaunchFeatures.openGigs, !draft.licenseRequired, draft.suggestedRoute != "wave_d_storefront" {
-                Text("Want to pay someone for it? Post a task and people nearby send offers.")
-                    .scaledFont(13.5)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                GhostButton(title: "Post a task") { path.append(.task(draft.dispatch?.scope?.summary ?? "")) }
-                    .accessibilityIdentifier("dispatch.need.postTask")
-            }
+            DispatchPostTaskRow(draft: draft) { path.append(.task($0)) }
         }
     }
 

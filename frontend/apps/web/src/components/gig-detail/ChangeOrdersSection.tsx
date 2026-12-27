@@ -83,7 +83,8 @@ export default function ChangeOrdersSection({
     setReadError(null);
     try {
       const data = await api.gigs.getChangeOrders(gigId);
-      setOrders((data.change_orders || []).filter((order) =>
+      // A new time has its own card (NewTime.tsx).
+      setOrders((data.change_orders || []).filter((order) => String(order.type) !== 'new_time' &&
         !(newPriceElsewhere && order.status === 'pending' && Number(order.amount_change) > 0)));
     } catch (err: unknown) {
       setReadError(getErrorMessage(err, 'Failed to load change requests'));

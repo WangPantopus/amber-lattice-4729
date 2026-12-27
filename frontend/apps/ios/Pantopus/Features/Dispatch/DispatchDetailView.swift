@@ -300,6 +300,7 @@ extension DispatchDetailView {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("dispatch.detail.statusText")
             }
+            if let note = dispatch.note, !note.isEmpty { DispatchOutcomeNote(text: note) }
             let place = [dispatch.areaLabel, dispatch.distanceText].compactMap { $0 }.filter { !$0.isEmpty }
             if !place.isEmpty, dispatch.address?.shown == nil {
                 HStack(spacing: 6) {

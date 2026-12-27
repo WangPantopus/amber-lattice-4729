@@ -36,6 +36,7 @@ import app.pantopus.android.data.api.models.chats.resolvedType
 import app.pantopus.android.data.api.models.money.MoneyCardDto
 import app.pantopus.android.data.api.models.place.SetPickupDayRequest
 import app.pantopus.android.data.api.models.profile.UserReportRequest
+import app.pantopus.android.data.api.models.settings.BlockedTaskDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
@@ -2484,7 +2485,8 @@ class ChatConversationViewModel
          */
         fun blockUser(
             onFailed: () -> Unit = {},
-            onBlocked: () -> Unit = {},
+            /** With the task the two still have together, if there is one: its way out is offered at once. */
+            onBlocked: (BlockedTaskDto?) -> Unit = {},
         ) {
             val target = mode as? ChatThreadMode.Person ?: return
             if (_isBlocking.value) return
@@ -2492,7 +2494,7 @@ class ChatConversationViewModel
                 _isBlocking.value = true
                 try {
                     when (val result = blocksRepo.block(target.otherUserId)) {
-                        is NetworkResult.Success -> onBlocked()
+                        is NetworkResult.Success -> onBlocked(result.data.tasks?.firstOrNull())
                         is NetworkResult.Failure -> {
                             Timber.w("block user failed: ${result.error.message}")
                             onFailed()

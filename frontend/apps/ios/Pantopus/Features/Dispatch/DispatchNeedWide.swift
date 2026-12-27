@@ -116,7 +116,7 @@ struct DispatchNeedSentPanel: View {
     private var next: String {
         switch routeMode {
         case "favor": "We'll tell you when someone says yes. Nobody sees who else was asked."
-        case "individual_paid": "Held on your card. We'll tell you when someone says yes; you pay when it's done."
+        case "individual_paid": "Held on your card. We'll tell you when someone says yes; you pay when you confirm the work."
         case "crew_day": "The crew prices the day. Nothing is booked until you approve it."
         case let mode? where mode.hasPrefix("item_"): "Watching quietly. You'll hear when one comes up near you."
         default: "Quotes show up in Needs you on Today as they arrive. Nothing is booked until you pick one."

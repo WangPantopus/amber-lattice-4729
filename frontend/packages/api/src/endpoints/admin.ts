@@ -123,7 +123,7 @@ export interface AdminReport {
   /**
    * The reported person, or a post or neighbor message ({ title, excerpt, author }), a reply ({ excerpt, author,
    * moderation_state, post }), task ({ title, status, poster }) item for sale ({ title, excerpt, status, seller }) or Support Train ({ title, excerpt, status, gifts, author }). A post or reply under a made-up name has
-   * `made_up_name` and no author.
+   * `made_up_name` and no author. `deleted`: it was deleted since, and this is what the report kept of it.
    */
   target: (ReportPerson & Record<string, unknown>) | {
     id: string;
@@ -140,6 +140,8 @@ export interface AdminReport {
     deleted?: boolean;
     post?: { id: string; title: string | null; excerpt: string; archived: boolean; missing?: boolean };
   } | null;
+  /** A post, reply or item that was changed since: its title and the first 500 characters of its words when it was reported. */
+  when_reported?: { title: string | null; words: string };
   reporter: ReportPerson | null;
   /** False for neighbor-message reports, which have no review status yet. */
   closable: boolean;

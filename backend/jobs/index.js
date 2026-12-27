@@ -26,6 +26,7 @@
 //   - homeVerifyV2OwnerChecks    → hourly at :27 (VERIFY2, home_verify_v2 only: owner checks whose 7 days are over)
 //   - homeVerifyV2SaleQuestions  → daily at 18:10 UTC (VERIFY2, home_verify_v2 only: "do you still live here?" after a sale)
 //   - fastCheckLocationLapse     → hourly at :17 (FASTVERIFY: a location check that missed its second match, told once)
+//   - closedReportsCleanup       → daily at 4:50 AM UTC (the words kept in reports, 90 days after those were closed)
 //   - momentsCleanup             → every 10 minutes (Moments: checks left behind, files 7 days after the end)
 //   - pulseStrands               → every 10 minutes (Pulse, reinvented: strands, "went because of you")
 //   - pulseMorningMail           → every hour (Pulse, reinvented: tomorrow's mail, at 7 in the morning)
@@ -121,6 +122,7 @@ const mailEscrowExpiry = require('./mailEscrowExpiry');
 const cardEmailSend = require('./cardEmailSend');
 const cardNotice = require('../services/cardNotice');
 const mailDeletedPurge = require('./mailDeletedPurge');
+const closedReportsCleanup = require('./closedReportsCleanup');
 // Home intelligence jobs
 const nfipTractWarm = require('./nfipTractWarm');
 const rateWatchEvaluate = require('./rateWatchEvaluate');
@@ -136,6 +138,7 @@ const remindToConfirm = require('./remindToConfirm');
 const remindAboutHolds = require('./remindAboutHolds');
 const confirmByTime = require('./confirmByTime');
 const { sweep: gigEndings } = require('../services/gigEnding');
+const { sweep: gigNewTimes } = require('../services/gigNewTime');
 const settleHoldRenewals = require('./settleHoldRenewals');
 // Payment bid expiry
 const expirePendingPaymentBids = require('./expirePendingPaymentBids');
@@ -860,6 +863,14 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Closed Reports Cleanup ───
+  // Runs daily at 4:50 AM UTC.
+  // Empties the words and the person kept in a report, 90 days after the admin closed it.
+  scheduleCron('50 4 * * *', wrapJob('closedReportsCleanup', closedReportsCleanup), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // Bill comparisons use current SQL snapshots; the legacy cache writer is retired.
 
   // ─── NFIP Tract Warm (Home Intelligence) ───
@@ -994,7 +1005,7 @@ function startJobs(options = {}) {
   // ─── Task endings ───
   // Every 15 minutes at :12/:27/:42/:57. A suggestion to end a task that nobody answered within a day goes to support, an
   // end that stopped halfway is finished, and support hears when a hold ends on a task that waits for them.
-  scheduleCron('12,27,42,57 * * * *', wrapJob('gigEndings', () => gigEndings()), {
+  scheduleCron('12,27,42,57 * * * *', wrapJob('gigEndings', () => Promise.all([gigEndings(), gigNewTimes()])), {
     scheduled: true,
     timezone: 'UTC',
   });

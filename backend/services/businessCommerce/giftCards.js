@@ -695,6 +695,17 @@ async function onPurchaseRefunded(payment) {
   }
 }
 
+/** An order let go of this card: if its purchase went back to its buyer while the order held it, what is left ends now. Never throws. */
+async function voidIfRefunded(cardId) {
+  try {
+    const card = await readCard(cardId);
+    const payment = card ? await readPayment(card.purchase_payment_id) : null;
+    if (payment) await onPurchaseRefunded(payment);
+  } catch (err) {
+    logger.warn('giftCards.refunded_card_not_voided', { giftCardId: cardId, error: err.message });
+  }
+}
+
 /** Its buyer reads that their money is on its way back, and whoever holds it that it can't be used any more: once each. Never throws. */
 async function tellVoided(card, payment) {
   try {
@@ -757,7 +768,8 @@ async function sweepRefunded({ limit = 1000 } = {}) {
 
 /**
  * Whether a card can't be spent for now: the payment that bought it is in a dispute at the buyer's bank, or went back
- * to its buyer in full (waiting to be voided once an earlier order's hold finishes). Nothing more is held on it until
+ * to its buyer in full (waiting to be voided once an earlier order's hold finishes), or is on its way back. The database asks
+ * the same when an order is accepted (gift_card_purchase_stands). Nothing more is held on it until
  * the bank decides (won: it is good again; lost or refunded in full: it is voided). Throws when it can't be read.
  */
 async function onHold(card) {
@@ -767,7 +779,7 @@ async function onHold(card) {
     .eq('id', card.purchase_payment_id).maybeSingle();
   if (error) throw unavailable();
   return Boolean(data) && (
-    ['disputed', 'refunded_full', 'refunded'].includes(data.payment_status)
+    ['disputed', 'refund_pending', 'refunded_full', 'refunded'].includes(data.payment_status)
     || (data.amount_total > 0 && (data.refunded_amount || 0) >= data.amount_total)
     || (Boolean(data.dispute_id) && data.dispute_status !== 'won')
   );
@@ -821,8 +833,41 @@ async function mine(userId) {
     .in('status', ['active', 'depleted']).order('created_at', { ascending: false }).limit(200);
   if (error) throw unavailable();
   const cards = [...(data || [])].sort((a, b) => (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1));
-  const [views, held] = await Promise.all([viewsOf(cards), heldByOrders(cards)]);
-  return { gift_cards: views.map((view) => ({ ...view, held_note: heldNote(view, held.get(view.id)) })) };
+  const [views, held, closed] = await Promise.all([viewsOf(cards), heldByOrders(cards), closedToCards(cards)]);
+  return { gift_cards: views.map((view) => ({ ...view,
+    // Both apps show this line under the card, whatever it is about.
+    held_note: [closed.has(view.business.id) && view.balance_cents > 0 ? notTaken(view.business.name) : null, heldNote(view, held.get(view.id))].filter(Boolean).join(' ') || null })) };
+}
+
+const notTaken = (name) => `${name} doesn’t take gift cards at the moment. The money stays on the card.`;
+
+/** Which of these cards' businesses take no card orders now, so nothing can be paid with the card: a Set of ids. Unread, it is left out. */
+async function closedToCards(cards) {
+  const settingsOf = require('./settings');
+  const ids = [...new Set(cards.filter((card) => card.balance_cents > 0).map((card) => card.business_user_id))];
+  const open = await Promise.all(ids.map((id) => settingsOf.read(id).then(settingsOf.takesCardOrders)
+    .catch((err) => { logger.warn('giftCards.business_unread', { businessUserId: id, error: err.message }); return true; })));
+  return new Set(ids.filter((id, i) => !open[i]));
+}
+
+/**
+ * What a business reads before it stops taking card orders: how much its gift cards still hold, and for how many people; null
+ * when there is nothing. A card nobody put on an account counts as somebody's. `amount`: whether the reader may know the sum.
+ */
+async function openNote(businessUserId, { amount }) {
+  const people = new Set();
+  let cents = 0;
+  for (let from = 0; ; from += 1000) {
+    // eslint-disable-next-line no-await-in-loop
+    const { data, error } = await supabaseAdmin.from('BusinessGiftCard').select('id, balance_cents, recipient_user_id')
+      .eq('business_user_id', businessUserId).eq('status', 'active').gt('balance_cents', 0).order('id').range(from, from + 999);
+    if (error) throw unavailable();
+    for (const card of data) { cents += card.balance_cents; people.add(card.recipient_user_id || card.id); }
+    if (data.length < 1000) break;
+  }
+  if (!people.size) return null;
+  const who = people.size === 1 ? 'one person' : `${people.size} people`;
+  return `Your gift cards still hold ${amount ? `${money(cents)} for ${who}` : `money for ${who}`}. While you don’t take card orders, they can’t use them.`;
 }
 
 /** What orders that nobody has accepted yet hold of these cards: Map of card id -> { unpaid, placed } in cents. Unread, it is left out. */
@@ -887,6 +932,6 @@ async function pageKeys({ viewer = null, commerce = null }) {
 
 module.exports = {
   FLAG, MIN_CENTS, MAX_CENTS, NOT_FOUND_HERE, enabledFor, configured, normalizeCode, hashCode, masked, isGiftCardPayment, readCard, cardByCode, cardView, viewsOf,
-  ledger, purchase, settlePurchase, sendCode, sweepCodes, sweepRefunded, sweepAbandoned, onPaymentEvent, onPaymentCanceled, onPurchaseRefunded, onHold, releasable, claim, mine, confirm, pageKeys,
-  tooManyWrong, noteWrong,
+  ledger, purchase, settlePurchase, sendCode, sweepCodes, sweepRefunded, sweepAbandoned, onPaymentEvent, onPaymentCanceled, onPurchaseRefunded, voidIfRefunded, onHold, releasable, claim, mine, confirm, pageKeys,
+  tooManyWrong, noteWrong, notTaken, openNote,
 };

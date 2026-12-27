@@ -412,6 +412,13 @@ interface GigsApi {
         @Path("gigId") gigId: String,
     ): app.pantopus.android.data.api.models.gigs.GigAssignedAuthorizationDto
 
+    /** The same check about a renewal: the hold from before stands beside it until the new one is through. */
+    @POST("api/gigs/{gigId}/refresh-payment-status")
+    suspend fun renewalStatus(
+        @Path("gigId") gigId: String,
+        @Body body: app.pantopus.android.data.api.models.gigs.GigRenewalStatusBody,
+    ): app.pantopus.android.data.api.models.gigs.GigAssignedAuthorizationDto
+
     @POST("api/gigs/{gigId}/continue-authorization")
     suspend fun continueAssignedAuthorization(
         @Path("gigId") gigId: String,
