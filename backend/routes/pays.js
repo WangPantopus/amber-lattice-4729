@@ -358,14 +358,15 @@ async function resolveGigCheckout({ payerId, gigId }) {
   };
 }
 
-const BEING_HELD = 'Your card is being held for this right now. Look again in a moment.';
+/** The same words as for a yes in that moment. (Read late: that service reads this one too.) */
+const beingHeld = () => paymentRouteError(409, require('../services/marketplace/listingOfferService').BEING_HELD);
 /** Pantopus is asking the bank for this very item right now, as its buyer allowed (services/deals/spend/hold.js): never a second hold beside it. */
 async function assertNotBeingHeld(offer) {
   // Nearly every one: Pantopus never sent it, and nothing more is asked. (One that its buyer touched while the bank is asked looks the same. That one the database refuses, guard_item_payment.)
   if (!offer.sent_by_rule && offer.sent_by_revision == null && !offer.rule_told) return;
   const { data, error } = await supabaseAdmin.from('AgentAttempt').select('id').eq('provider_ref', offer.id).or('dispatch_state.eq.claiming,processor_payment_state.in.(authorized,settled)').limit(1);
   if (error) throw paymentRouteError(503, 'Payment status is unavailable. Please check the status and try again.');
-  if (data.length) throw paymentRouteError(409, BEING_HELD);
+  if (data.length) throw beingHeld();
 }
 
 async function resolveListingOfferCheckout({ payerId, listingId, offerId }) {
@@ -765,7 +766,7 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
 
   } catch (caught) {
     // Pantopus began to hold the card for it in the same moment (guard_item_payment). What was made at Stripe was never shown to anybody.
-    const err = /ITEM_BEING_HELD/.test(caught.message) ? paymentRouteError(409, BEING_HELD) : caught;
+    const err = /ITEM_BEING_HELD/.test(caught.message) ? beingHeld() : caught;
     logger.error('Payment intent creation error', { error: err.message });
     const status = err.status || 500;
     res.status(status).json({
