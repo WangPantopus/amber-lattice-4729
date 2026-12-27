@@ -14,9 +14,14 @@ export const codeOf = (error: unknown): string | undefined => (error as { code?:
 export const hasRunOut = (error: unknown): boolean => ['CARD_EXPIRED', 'TERMS_CHANGED'].includes(codeOf(error) ?? '');
 /** A clear no from the server. Anything else may have gone through, and only its answer was lost. */
 export const isRefusal = (error: unknown): boolean => { const status = statusOf(error); return !!status && status >= 400 && status < 500 && status !== 408; };
+const NOT_READABLE = 'Something here isn’t right yet. Check what you filled in, then try again.';
+/** The server's own sentence. What its check of a request says ("subject does not match any of the allowed types") is for whoever wrote the page, never for a person. */
+export function wordsIn(error: unknown, fallback = NOT_CONFIRMED): string {
+  if ((error as { data?: { error?: string } } | null)?.data?.error === 'Validation failed') return NOT_READABLE;
+  return (error as { message?: string } | null)?.message || fallback;
+}
 /** Why it didn't happen: the server's own sentence, or that nobody knows. */
 export function reasonOf(error: unknown): string {
   if (codeOf(error) === 'NEGOTIATION_OFF') return TALKS_OFF;
-  const message = (error as { message?: string } | null)?.message;
-  return isRefusal(error) && message ? message : NOT_CONFIRMED;
+  return isRefusal(error) ? wordsIn(error) : NOT_CONFIRMED;
 }

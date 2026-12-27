@@ -14,7 +14,7 @@ import ClockNote from '../ClockNote';
 import { FIELD, FIELDS, FieldRow, InfoCard, Lines, Note, SheetButtons, dollarsOf } from '../parts';
 import { fromField, momentText, toField, whenText } from '../times';
 import { useHeld } from '../useHeld';
-import { NOT_CONFIRMED, NOT_LOADED, NOT_SENT, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from '../words';
+import { NOT_CONFIRMED, NOT_LOADED, NOT_SENT, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf, wordsIn } from '../words';
 import TermsFields from './TermsFields';
 import { termsDraft, termsOf, termsProblem, timesOf, wayOf, type TermsDraft } from './terms';
 
@@ -61,7 +61,7 @@ export default function ItemOffer({ listingId, open, onClose, onSent, onGone, it
     } catch (error) {
       const code = codeOf(error) ?? '';
       if (code === 'LISTING_CHANGED') await changed(error, was);
-      else if (OVER.includes(code)) { latest.current.onClose(); latest.current.onGone(reasonOf(error)); } else setProblem({ words: isRefusal(error) || (statusOf(error) ?? 0) >= 500 ? (error as Error).message : 'We couldn’t check this. Try again.', home: code === 'HOME_NEEDED' });
+      else if (OVER.includes(code)) { latest.current.onClose(); latest.current.onGone(reasonOf(error)); } else setProblem({ words: isRefusal(error) || (statusOf(error) ?? 0) >= 500 ? wordsIn(error) : 'We couldn’t check this. Try again.', home: code === 'HOME_NEEDED' });
     } finally {
       setWorking(false);
     }

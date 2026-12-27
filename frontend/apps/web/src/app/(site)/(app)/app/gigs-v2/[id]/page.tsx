@@ -323,9 +323,6 @@ function InstantAcceptButton({
       if (status === 409) {
         setErrorMsg('This task was just taken by someone else');
         toast.warning('This task was just taken by someone else');
-      } else if (err?.code === 'payout_required') {
-        setErrorMsg('Set up your wallet to accept tasks');
-        toast.error('Set up your wallet to accept tasks');
       } else {
         setErrorMsg(err?.message || 'Something went wrong');
       }

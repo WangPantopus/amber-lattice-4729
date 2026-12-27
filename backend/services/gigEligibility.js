@@ -19,6 +19,7 @@ const { adultStatus } = require('./adultAttestation');
 const { listedAsMinor } = require('./dispatch/homes');
 const { licenceForAll } = require('./dispatch/candidates');
 const { canonicalGigCategory } = require('./magicTaskService');
+const { accountOf, isRejected, REFUSED } = require('./payoutSetup');
 
 const refuse = (status, code, error) => ({ status, body: { error, code } });
 const UNAVAILABLE = refuse(503, 'ELIGIBILITY_UNAVAILABLE', "We couldn't check this right now. Please try again.");
@@ -107,7 +108,22 @@ async function takeRefusal(userId, gig, doing = 'bid on tasks') {
   return (await adultRefusal(userId, doing)) || licenceRefusal(userId, gig);
 }
 
+/**
+ * Whether this person can ever be paid out, before they offer on a paid task or take one. No account, or a setup that isn't
+ * finished, is no reason: the money waits in their wallet and they are asked once they were picked (services/payoutSetup.js).
+ * Only whom Stripe has refused is. reserve_instant_gig asks the same. The poster never reads any of it. The code is its own: the
+ * apps answer `payout_required` with the way to a bank account, which wouldn't help this person.
+ */
+async function payeeRefusal(userId) {
+  try {
+    return isRejected(await accountOf(userId)) ? refuse(403, 'payout_refused', REFUSED.join(' ')) : null;
+  } catch (err) {
+    logger.warn('gig.payee_check_failed', { userId, error: err.message });
+    return UNAVAILABLE;
+  }
+}
+
 /** The columns of a Gig that licenceRefusal reads. */
 const LICENCE_COLUMNS = 'category, description, requires_license, license_type';
 
-module.exports = { adultRefusal, licenceRefusal, takeRefusal, licencesNeeded, LICENCE_COLUMNS };
+module.exports = { adultRefusal, licenceRefusal, takeRefusal, payeeRefusal, licencesNeeded, LICENCE_COLUMNS };

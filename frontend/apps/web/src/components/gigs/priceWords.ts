@@ -13,5 +13,4 @@ export const errorText = (error: unknown, fallback: string): string =>
   (error instanceof Error && error.message) || fallback;
 
 export const isPayoutError = (error: unknown): boolean =>
-  (error as { data?: { code?: string } })?.data?.code === 'payout_onboarding_required'
-  || (error as { data?: { code?: string } })?.data?.code === 'payout_required';
+  (error as { data?: { code?: string } })?.data?.code === 'payout_onboarding_required';

@@ -16,7 +16,6 @@ import EndTask from './EndTask';
 import NewTime from './NewTime';
 import * as api from '@pantopus/api';
 import FileUpload, { CompletionProofImage } from '@/components/FileUpload';
-import StripeConnectOnboarding from '@/components/payments/StripeConnectOnboarding';
 import TipModal, { tipId, tipRecoverySlot, verifyTipPreview } from '@/components/payments/TipModal';
 import { toast } from '@/components/ui/toast-store';
 import GigBusinessPrompts from './GigBusinessPrompts';
@@ -585,11 +584,6 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
             </button>
           )}
         </div>
-      )}
-
-      {/* Stripe Connect Onboarding CTA for workers; a free task pays nothing out. */}
-      {isWorker && !isOwner && isPaidGig && (
-        <StripeConnectOnboarding variant="banner" />
       )}
 
       {isCompleted && <GigBusinessPrompts gig={gig} isOwner={isOwner} isWorker={isWorker} />}

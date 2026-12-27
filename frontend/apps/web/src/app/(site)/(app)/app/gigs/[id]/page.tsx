@@ -53,6 +53,7 @@ import { chosenUsername } from '@pantopus/utils';
 import { fetchMe } from '@/lib/me';
 import ShareButton from '@/components/chat/send/ShareButton';
 import NewTime from '@/components/gig-detail/NewTime';
+import PayoutSetupCard from '@/components/payments/PayoutSetupCard';
 import { buildGigShareUrl } from '@pantopus/utils';
 
 // ─── Lazy Leaflet mini map (SSR-disabled) ───────────────────────────
@@ -551,6 +552,7 @@ export default function GigDetailsPage() {
             </div>
 
             {(isMyGig || iAmWorker) && gig.new_time?.state === 'asked' && <NewTime gigId={gigId} view={gig.new_time} onChanged={handleRefresh} />}
+            {iAmWorker && <PayoutSetupCard setup={gig.payout_setup} gigId={gigId} onReady={handleRefresh} />}
 
             <div className="bg-app-surface rounded-xl p-6 border border-app-border">
               <div className="flex items-center justify-between">

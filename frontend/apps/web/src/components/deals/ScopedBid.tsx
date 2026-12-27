@@ -10,7 +10,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronRight, CircleHelp, X } from 'lucide-react';
 import { deals, gigs } from '@pantopus/api';
 import DecisionSheet from '@/components/decision/DecisionSheet';
-import { errorText, isPayoutError, money, pickBy } from '@/components/gigs/priceWords';
+import { isPayoutError, money, pickBy } from '@/components/gigs/priceWords';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
 import { DANGER_BUTTON, FILLED_BUTTON, FOCUS, QUIET_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
@@ -29,7 +29,7 @@ import { ReviewBody, TripBody, useBidPreview } from './ReviewBid';
 import TimeFields from './TimeFields';
 import { dayText, otherClock, rangeText } from './times';
 import { useMyTalks } from './useTalk';
-import { NOT_CONFIRMED, OFFLINE_NOT_SENT, codeOf, isRefusal, statusOf } from './words';
+import { NOT_CONFIRMED, OFFLINE_NOT_SENT, codeOf, isRefusal, statusOf, wordsIn } from './words';
 
 const WAITING = ['pending', 'countered', 'pending_payment'];
 const ANSWER_WORDS: Record<deals.ScopeAnswer, string> = { included: 'Included', excluded: 'Excluded', unsure: 'Unsure' };
@@ -154,7 +154,7 @@ function BidForm({ gig, bid, suggesting, onCancel, onSent, onTaskChanged, user }
       if (codeOf(failed) === 'SCOPE_CHANGED') { setSheet(null); onTaskChanged(); } else {
         setFailure(isPayoutError(failed)
           ? <InfoCard tone="warn" title="Set up how you get paid first." status><Link href="/app/settings/payments" className={TEXT_BUTTON}>Open payments</Link></InfoCard>
-          : <InfoCard tone="warn" title={isRefusal(failed) ? errorText(failed, NOT_CONFIRMED) : NOT_CONFIRMED} status testId="reviewBid.failure" />);
+          : <InfoCard tone="warn" title={isRefusal(failed) ? wordsIn(failed, NOT_CONFIRMED) : NOT_CONFIRMED} status testId="reviewBid.failure" />);
       }
     } finally {
       setSending(false);
@@ -302,7 +302,7 @@ export default function ScopedBid({ gig, currentUserId, onChanged, onOpenChat, r
       onChanged();
     } catch (failed) {
       const now = await load();
-      if (!isRefusal(failed) && now && went(now.bid)) { toast.success(said); onChanged(); } else setError(isRefusal(failed) ? errorText(failed, NOT_CONFIRMED) : NOT_CONFIRMED);
+      if (!isRefusal(failed) && now && went(now.bid)) { toast.success(said); onChanged(); } else setError(isRefusal(failed) ? wordsIn(failed, NOT_CONFIRMED) : NOT_CONFIRMED);
     } finally {
       if (mounted.current) setBusy(null);
     }

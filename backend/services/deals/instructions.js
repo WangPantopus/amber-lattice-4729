@@ -113,13 +113,16 @@ async function oneVoice(userId, wanted) {
  * clock and the typical price.
  */
 function draftGig(user, { title, category, requirements, location, device_zone: deviceZone, ...rest }) {
-  const name = canonicalGigCategory(category) || category;
+  const name = canonicalGigCategory(category) || category || null;
   return {
     ...rest, id: null, user_id: user.id, status: 'open', title: clip(title, 80) || 'Your task', category: name, scope_version: 1,
-    requirements: scope.cleanRequirements(requirements ?? [], name), engagement_mode: rest.engagement_mode || 'quotes', pay_type: rest.pay_type || 'offers',
+    requirements: name ? scope.cleanRequirements(requirements ?? [], name) : [], engagement_mode: rest.engagement_mode || 'quotes', pay_type: rest.pay_type || 'offers',
     ...(location ? { exact_location: `POINT(${location.longitude} ${location.latitude})` } : {}), draft_zone: deviceZone,
   };
 }
+
+/** What can't be said while nobody knows what kind of job it is. Under "Ends …", where every app shows it, and no part of the permission. */
+const KIND_NOT_SAID = 'Once I know what kind of job it is, I can also say what to ask helpers for and a typical price.';
 
 /** The same preview for a draft. It never has a card, so it can't be turned on: that takes a task that is there. */
 async function previewDraft(user, { subject, terms: raw = {}, device_time_zone: deviceZone = null, live = null, said = [] }, now = new Date()) {
@@ -133,7 +136,7 @@ async function previewDraft(user, { subject, terms: raw = {}, device_time_zone: 
   const { gig_id: _id, scope_version: _version, task_key: _key, ...shown } = read.terms;
   return {
     card_id: null, expires_at: null, rule_id: null, revision: null, draft: true, title: read.title, terms: shown, summary: read.summary, allowed: read.allowed, never: read.never,
-    others_see: read.others_see, ends_line: read.ends_line, problems: read.problems, levels: read.levels, typical: await typicalFor(gig), ...(await beside(user, read, live, now, { said })),
+    others_see: read.others_see, ends_line: gig.category ? read.ends_line : `${read.ends_line} ${KIND_NOT_SAID}`, problems: read.problems, levels: read.levels, typical: await typicalFor(gig), ...(await beside(user, read, live, now, { said })),
   };
 }
 

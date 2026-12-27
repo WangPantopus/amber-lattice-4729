@@ -3842,6 +3842,12 @@ router.get('/:id', optionalAuth, async (req, res) => {
         .catch((err) => { logger.warn('A task is shown without its suggested time', { gigId: gig.id, error: err.message }); return undefined; });
       if (newTime !== undefined) shown.new_time = newTime;
     }
+    // The picked helper of a paid task who can't be paid yet: what to do, in one sentence and a button. Nobody else reads it.
+    if (isHelper) {
+      const setup = await require('../services/payoutSetup').forTask(gig, currentUserId)
+        .catch((err) => { logger.warn('A task is shown without the payout setup', { gigId: gig.id, error: err.message }); return null; });
+      if (setup) shown.payout_setup = setup;
+    }
     // Whoever blocked the other side of the task reads their way out of it; nobody else learns of the block.
     if (canViewPrivateWork && gig.accepted_by && ['assigned', 'in_progress', 'completed'].includes(gig.status) && !gig.owner_confirmed_at) {
       const blocked = await require('../services/blockedTasks').onTask(gig, currentUserId).catch(() => null);
@@ -4054,24 +4060,9 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
     const refusal = await gigEligibility.takeRefusal(userId, gig);
     if (refusal) return res.status(refusal.status).json(refusal.body);
 
-    // A paid proposal needs payout onboarding even when the advertised budget is zero.
-    // They don't need to be fully verified — just need to have begun the process.
-    if (bidAmount > 0) {
-      const { data: stripeAccount, error: stripeAccountError } = await supabaseAdmin
-        .from('StripeAccount')
-        .select('stripe_account_id, details_submitted')
-        .eq('user_id', userId)
-        .maybeSingle();
-
-      if (stripeAccountError) return res.status(503).json({ error: 'Payout setup could not be checked. Please retry.' });
-      if (!stripeAccount || !stripeAccount.stripe_account_id) {
-        return res.status(400).json({
-          error:
-            'You need to set up payout onboarding before bidding on paid gigs. Go to your Wallet to complete Stripe setup.',
-          code: 'payout_onboarding_required',
-        });
-      }
-    }
+    // Nobody needs a bank account to offer: whoever is picked is asked for it then (services/payoutSetup.js).
+    const unpayable = bidAmount > 0 ? await gigEligibility.payeeRefusal(userId) : null;
+    if (unpayable) return res.status(unpayable.status).json(unpayable.body);
 
     // Check for existing active bid (pending/accepted) OR recent withdrawal cooldown
     const { data: existingBids, error: existingBidError } = await supabaseAdmin
@@ -4357,6 +4348,8 @@ router.put('/:gigId/bids/:bidId', verifyToken, validate(createBidSchema), async 
     if (await onBusinessSide(gig.user_id, userId)) {
       return res.status(400).json({ error: 'You cannot bid on your own gig' });
     }
+    const unpayable = bidAmount > 0 ? await gigEligibility.payeeRefusal(userId) : null;
+    if (unpayable) return res.status(unpayable.status).json(unpayable.body);
     const edit = await gigPriceRules.offerEdit(gig, userId, bid, { amount: bidAmount, message });
     if (edit.refusal) return res.status(edit.refusal.status).json(edit.refusal.body);
     const answered = bidScopeFields(gig, req.body, Math.round(bidAmount * 100));
