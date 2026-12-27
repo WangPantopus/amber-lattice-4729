@@ -224,29 +224,31 @@ private fun CardStep(
     val draft = ui.draft
     DealHeading(hold.title)
     Cards(hold, draft, viewModel, onAddCard)
-    DealRowsCard(
-        rows =
-            buildList<@Composable () -> Unit> {
-                add {
-                    DollarsRow("Per purchase", draft.purchase, draft.purchaseProblem(hold), "hold.purchase", placeholder = "") {
-                        viewModel.change(draft.copy(purchase = it))
+    DealGroup {
+        DealRowsCard(
+            rows =
+                buildList<@Composable () -> Unit> {
+                    add {
+                        DollarsRow("Per purchase", draft.purchase, draft.purchaseProblem(hold), "hold.purchase", placeholder = "") {
+                            viewModel.change(draft.copy(purchase = it))
+                        }
                     }
-                }
-                add {
-                    DollarsRow("Monthly cap", draft.month, draft.monthProblem(hold), "hold.month", placeholder = "") {
-                        viewModel.change(draft.copy(month = it))
+                    add {
+                        DollarsRow("Monthly cap", draft.month, draft.monthProblem(hold), "hold.month", placeholder = "") {
+                            viewModel.change(draft.copy(month = it))
+                        }
                     }
-                }
-                hold.used?.let { used -> add { DealRow("Used this month", used.text, Modifier.testTag("hold.used")) } }
-                add {
-                    val words = hoursWords(draft.week, draft.weekend)
-                    DealRow("Hours", words, Modifier.testTag("hold.hours"), onClick = { viewModel.go(HoldStep.Hours) }, does = "Change")
-                }
-            },
-    )
-    // Beside the hours, before anything is allowed: these are only how it begins, and theirs to change.
-    hold.hours.about?.let { DealNote(it, Modifier.testTag("hold.about")) }
-    AnyTimeLine(hold.hours.any, draft.week, draft.weekend)
+                    hold.used?.let { used -> add { DealRow("Used this month", used.text, Modifier.testTag("hold.used")) } }
+                    add {
+                        val words = hoursWords(draft.week, draft.weekend)
+                        DealRow("Hours", words, Modifier.testTag("hold.hours"), onClick = { viewModel.go(HoldStep.Hours) }, does = "Change")
+                    }
+                },
+        )
+        // Beside the hours, before anything is allowed: these are only how it begins, and theirs to change.
+        hold.hours.about?.let { DealNote(it, Modifier.testTag("hold.about")) }
+        AnyTimeLine(hold.hours.any, draft.week, draft.weekend)
+    }
     draft.monthLine(hold)?.let { DealCard(it, null, Modifier.testTag("hold.used.line"), tone = DealTone.Warn) }
     DealChoice(
         hold.option.title.orEmpty(),

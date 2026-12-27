@@ -186,7 +186,8 @@ class HoldHoursViewModel
                     working = false,
                     words = it.words.takeIf { stays },
                     asked = it.asked.takeIf { stays },
-                    problem = error.message.takeIf { now != null },
+                    // In place of the button the page says it already.
+                    problem = error.message.takeIf { said -> now != null && said != now.blocked?.line },
                 )
             }
         }
