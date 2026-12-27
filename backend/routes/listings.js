@@ -1624,7 +1624,8 @@ router.get('/:id', optionalAuth, async (req, res) => {
         .eq('listing_id', id)
         .eq('grantee_user_id', viewerUserId)
         .maybeSingle();
-      if (grant) {
+      // It was given for this sale: it ends with it.
+      if (grant && await boughtBy(id, viewerUserId)) {
         grantedUserIds = new Set([String(viewerUserId)]);
       }
     }
@@ -2717,7 +2718,7 @@ router.delete('/:listingId/questions/:questionId', verifyToken, async (req, res)
 
 /**
  * POST /api/listings/:id/reveal-address
- * Listing author reveals exact address to a specific buyer.
+ * Listing author reveals the exact address to the buyer of an agreed sale.
  * Body: { userId: string }
  */
 router.post('/:id/reveal-address', verifyToken, async (req, res) => {
@@ -2751,6 +2752,11 @@ router.post('/:id/reveal-address', verifyToken, async (req, res) => {
     // One posted without an address has none to share: nobody is told that they have it.
     if (!listing.location_address) {
       return res.status(409).json({ error: 'This listing has no address. Add it under Edit, or write it here in the chat.', code: 'NO_ADDRESS' });
+    }
+
+    // Only to whom they agreed to sell it: where somebody lives is nothing to hand out to whoever writes.
+    if (!(await boughtBy(listingId, granteeUserId))) {
+      return res.status(409).json({ error: 'You can share the address once you’ve accepted their offer.', code: 'NOT_AGREED' });
     }
 
     const { data: existingGrant, error: existingGrantErr } = await supabaseAdmin
@@ -2883,20 +2889,18 @@ router.get('/:id/address-grants', verifyToken, async (req, res) => {
 
     const { data: grants, error: grantsErr } = await supabaseAdmin
       .from('ListingAddressGrant')
-      .select(`
-        id, grantee_user_id, granted_at,
-        grantee:grantee_user_id (id, username, name, profile_picture_url)
-      `)
+      .select('id, grantee_user_id, granted_at')
       .eq('listing_id', listingId)
       .order('granted_at', { ascending: false });
-    const people = await loadChatPeople((grants || []).map((grant) => grant.grantee?.id));
 
     if (grantsErr) {
       logger.error('Error fetching address grants', { error: grantsErr.message, listingId });
       return res.status(500).json({ error: 'Failed to fetch address grants' });
     }
 
-    res.json({ grants: (grants || []).map((grant) => ({ ...grant, grantee: chatPersonRow(grant.grantee, people) })) });
+    // (Its key is to auth.users, so the person is read here and not joined.)
+    const people = await loadChatPeople((grants || []).map((grant) => grant.grantee_user_id));
+    res.json({ grants: (grants || []).map((grant) => ({ ...grant, grantee: chatPersonRow({ id: grant.grantee_user_id, username: null, name: null, profile_picture_url: null }, people) })) });
   } catch (err) {
     logger.error('Fetch address grants error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch address grants' });
