@@ -313,8 +313,8 @@ function Nothing({ listingId, offer, seller, said }: { listingId: string; offer:
   );
 }
 
-/** The state, and whether something can still be said to be wrong in it. */
-const asks = (now: dealItems.HandoverNow) => `${now.state}:${now.problem ? 'open' : ''}`;
+/** The state, and what can still be said in it: that something is wrong, or, while a payment is checked, who has the item. */
+const asks = (now: dealItems.HandoverNow) => `${now.state}:${[now.problem, now.dont_have, now.still_have].map((one) => (one ? 'open' : '')).join()}`;
 
 export default function HandoverPage({ listingId, offerId }: { listingId: string; offerId: string }) {
   const client = useQueryClient();
@@ -330,7 +330,7 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
   /** Why a step didn't happen, in the server's words: in the page's own place, for being second is no failure. */
   const [said, setSaid] = useState<{ what: string; words: string } | null>(null);
   const now = offer?.reservation?.now ?? null;
-  /** What stands: the state, what they can still tell us in it ("We’re looking at it" has the same name before and after), and the one suggestion of another time that waits. */
+  /** What stands: the state, what they can still tell us in it ("We’re looking at it" and "Checking payment" have the same name before and after), and the one suggestion of another time that waits. */
   const standing = (one: dealItems.HandoverNow | null | undefined, aboutTime = true) => (one ? `${asks(one)}:${one.handed_over?.done ? 'given' : ''}:${one.title}:${aboutTime ? one.time?.open?.id ?? '' : ''}` : 'gone');
   const held = useHeld(now ? standing(now) : query.data ? 'gone' : undefined);
   /** The same without a time that was suggested: that moves the page, and changes nothing about a question that is open over it. */
