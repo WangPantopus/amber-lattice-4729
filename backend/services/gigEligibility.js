@@ -110,4 +110,17 @@ async function takeRefusal(userId, gig, doing = 'bid on tasks') {
 /** The columns of a Gig that licenceRefusal reads. */
 const LICENCE_COLUMNS = 'category, description, requires_license, license_type';
 
-module.exports = { adultRefusal, licenceRefusal, takeRefusal, licencesNeeded, LICENCE_COLUMNS };
+/**
+ * Whether this person could ever get the money for a paid task. Nobody needs a payout setup to offer: they add a bank account or a debit card
+ * once they are picked, and what they earn waits in their wallet until then. Only an account that Stripe has rejected refuses.
+ */
+async function payeeRefusal(userId) {
+  const { data, error } = await supabaseAdmin.from('StripeAccount').select('requirements').eq('user_id', userId).maybeSingle();
+  if (error) {
+    logger.error('gig_eligibility.payout_account_unavailable', { userId, error: error.message });
+    return UNAVAILABLE;
+  }
+  return /^rejected\./.test(data?.requirements?.disabled_reason || '') ? refuse(403, 'payout_onboarding_required', 'Stripe can’t pay you out, so you can’t take paid tasks. Open your Wallet to see why.') : null;
+}
+
+module.exports = { payeeRefusal, adultRefusal, licenceRefusal, takeRefusal, licencesNeeded, LICENCE_COLUMNS };
