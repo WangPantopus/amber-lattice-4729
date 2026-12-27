@@ -8,6 +8,7 @@
 import { del, get, post } from '../client';
 import { STEP_UP_HEADER } from './authDevices';
 import type { Badge } from './deals';
+import type { VerifyNeed } from './identityCheck';
 
 /** These pages show their own errors. */
 const QUIET = { suppressDevErrorOverlay: true };
@@ -52,13 +53,13 @@ export interface HoldSheet {
   for?: string;
   labels?: HoldLabels;
   /** This search or task can't have one: the line stands in the place of the buttons. `fix`: where that can be changed. */
-  blocked: { code: string; line: string; fix?: 'instructions' | 'task' | null } | null;
+  blocked: { code: string; line: string; fix?: 'instructions' | 'task' | 'verify' | null; /** With `NOT_VERIFIED`: their home and who they are. */ needs?: VerifyNeed[] } | null;
   /** What stands already. */
   given: HoldPermission | null;
   /** null for a task: its first yes was "Handle everything". */
   reserve: null | { title: string; rows: { label: string; value: string }[]; option: Words; note: Words; footer: string; next: string; ask: string };
   hold: {
-    title: string; cards: HoldCard[]; /** No hold can be allowed now: `RESTING`, after two late cancellations. Reserving without one can. */ blocked?: { code: string; line: string } | null; no_card: string | null;
+    title: string; cards: HoldCard[]; /** No hold can be allowed now: `RESTING`, after two late cancellations. Reserving without one can. */ blocked?: { code: string; line: string; fix?: 'instructions' | 'task' | 'verify' | null; needs?: VerifyNeed[] } | null; no_card: string | null;
     per_purchase: Limit; month: Limit; used: { cents: number; text: string; /** Less of the month is left than one purchase may cost. */ line?: string | null };
     hours: HoursSheet;
     option: Words; notes: { /** `hours`: says what `about` says, for an app that doesn't show that. */ key?: string; title: string | null; line: string }[]; text_version: number; allow: string; ask: string;
@@ -86,7 +87,7 @@ export async function allowHold(dealId: string, choice: HoldChoice, textKey: str
   return post(at(dealId), { ...choice, text_key: textKey, verified_by: null }, { ...QUIET, headers: { [STEP_UP_HEADER]: proof } });
 }
 /** The hours of a permission that stands, also right after a hold has used it: then `blocked`. 404 `PERMISSION_NOT_FOUND` without one. */
-export interface HoldHoursNow { deal_id: string; revision: number; for?: string; labels?: HoldLabels; /** They can't be changed now: the line stands in the place of the button. */ blocked: { code: string; line: string } | null; hours: HoursSheet; text_version: number; save: string }
+export interface HoldHoursNow { deal_id: string; revision: number; for?: string; labels?: HoldLabels; /** They can't be changed now: the line stands in the place of the button. */ blocked: { code: string; line: string; needs?: VerifyNeed[] } | null; hours: HoursSheet; text_version: number; save: string }
 export interface HoursChoice { revision: number; text_version: number; hours: HoldHours }
 export async function getHoldHours(dealId: string): Promise<HoldHoursNow> { return get<HoldHoursNow>(`${at(dealId)}/hours`, undefined, QUIET); }
 /** The exact words of the permission with other hours. Reading them changes nothing. */

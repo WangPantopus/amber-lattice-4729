@@ -7,6 +7,7 @@
 
 import type { HoldPermission, HoursLink } from './dealHolds';
 import type { RepeatTerms, Suggestion, Used } from './dealLearning';
+import type { VerifyNeed } from './identityCheck';
 import { get, post, put } from '../client';
 import type { GigBid } from '@pantopus/types';
 
@@ -417,7 +418,9 @@ export type Priority = 'best_value' | 'lowest_cost' | 'soonest';
  */
 export type Level = 'assist' | 'negotiate' | 'handle';
 /** One of the levels a sheet offers. Exactly one is `chosen`; `also` is a second line under that one. */
-export interface LevelChoice { id: string; title: string; line: string; also?: string | null; chosen?: boolean; offered: boolean; why: string | null; /** What has to be allowed on a page of its own after this sheet. */ then?: { kind: string; line: string } | null }
+/** Why something can't be chosen. `needs`: with `NOT_VERIFIED`, both rows, and at most one button. */
+export interface Blocked { code: string; line: string; needs?: VerifyNeed[] }
+export interface LevelChoice { id: string; title: string; line: string; also?: string | null; chosen?: boolean; offered: boolean; why: string | null; blocked?: Blocked | null; /** What has to be allowed on a page of its own after this sheet. */ then?: { kind: string; line: string } | null }
 /** Where a value could come from that nobody typed (19-short-sheet-contract.md, section 1). It is no term until it is sent. */
 export interface Suggested { value: unknown; from: 'said' | 'preference' | 'typical'; label: string; line: string | null }
 /** What fills the short sheet. */
@@ -479,7 +482,7 @@ export interface HelperTerms {
 type Known<T> = T & { zone?: string; gig_id?: string };
 
 /** `code` "ADULT_CONFIRM_NEEDED": ask "Are you 18 or older?" once, then preview again. */
-export interface DealProblem { field: string | null; line: string; code?: string }
+export interface DealProblem { field: string | null; line: string; code?: string; blocked?: Blocked | null }
 interface PreviewOf<T> extends SheetFill {
   /** null while something isn't right (`problems`). */
   card_id: string | null;
@@ -649,6 +652,8 @@ export interface Deal {
   /** A poster's: whether it may also book a helper by itself, and what that waits for. */
   permission?: HoldPermission | null;
   before_booking?: BeforeBooking | null;
+  /** A helper's: it was told to say yes by itself, and can't for now. It goes on without that. */
+  blocked?: Blocked | null;
 }
 /** `drawsPrivate`: the page shows private matches too (08-private-matches-contract.md, section 3). */
 export async function getDeal(id: string, { drawsPrivate = false }: { drawsPrivate?: boolean } = {}): Promise<Deal> {

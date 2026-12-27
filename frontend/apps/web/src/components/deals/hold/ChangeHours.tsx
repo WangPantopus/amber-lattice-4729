@@ -10,6 +10,7 @@ import { dealHolds } from '@pantopus/api';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { CouldNotLoad, PageFrame, RowsWaiting } from '@/components/takenCareOf/parts';
 import { toast } from '@/components/ui/toast-store';
+import VerifyCard from '@/components/verify/VerifyCard';
 import { useAnyDeal } from '@/lib/takenCareOf';
 import { useDealsChanged } from '../DealControls';
 import { useDealPage } from '../guard';
@@ -81,7 +82,7 @@ function Hours({ dealId, now, notice, onNotice, onAgain, onLeave }: { dealId: st
   if (words) return <ExactWords read={words.read} heading={now.labels?.words} title="Change your hours" confirm="Change hours" saving={busy === 'change'} off={busy !== null || offline} onProof={(proof) => { void change(proof); }} onBack={() => { onNotice(null); setWords(null); }}>{said}</ExactWords>;
   return (
     <HoursFields words={now.hours} value={hours} refused={refused} blocked={!!now.blocked} save={now.save} busy={busy === 'words'} off={offline} onChange={() => { setRefused(null); onNotice(null); }} onSave={(chosen) => { void readWords(chosen); }} onBack={onLeave}>
-      {now.blocked ? <InfoCard tone="warn" title={now.blocked.line} status testId="hold.hours.blocked" /> : said}
+      {now.blocked?.needs?.length ? <VerifyCard blocked={now.blocked} back={hoursPath(dealId)} /> : now.blocked ? <InfoCard tone="warn" title={now.blocked.line} status testId="hold.hours.blocked" /> : said}
     </HoursFields>
   );
 }

@@ -14,17 +14,22 @@ import Link from '@/components/takenCareOf/OnlineLink';
 import { CouldNotLoad, FILLED_BUTTON, PageFrame, QUIET_BUTTON, RowsWaiting, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import { toast } from '@/components/ui/toast-store';
+import VerifyCard from '@/components/verify/VerifyCard';
+import { forgetWayBack } from '@/components/verify/wayBack';
+import { useMe } from '@/lib/me';
 import { useAnyDeal } from '@/lib/takenCareOf';
 import { useDealsChanged } from '../DealControls';
 import { useDealPage } from '../guard';
 import { useDeal } from '../DealView';
 import { DEAL_KEY } from '../keys';
 import { Choice, Dollars, FIELDS, FieldRow, InfoCard, Lines, Note, OpenRow, centsOf } from '../parts';
+import { dropDraft, readDraft, saveDraft } from '../drafts';
 import { dealPath } from '../paths';
+import { useNotices } from '../useNotices';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from '../words';
 import ExactWords from './ExactWords';
 import HoursFields, { bareHours, hasAnyTime, hoursText, nightLine } from './HoursFields';
-import { allowPath, instructionsPath } from './paths';
+import { allowForTaskPath, allowPath, instructionsPath } from './paths';
 import TakeBack from './TakeBack';
 
 /** What was read is no longer so: it is read again, and they choose anew. */
@@ -35,22 +40,32 @@ const FIX: Record<string, 'instructions' | 'task'> = { LIMIT_MISSING: 'instructi
 /** What the apps say around it, until the server does. */
 const TASK_WORDS = { confirm: 'Allow one booking', allowed: 'Allowed, once. I tell you as soon as somebody is booked.', taken_back: 'Taken back. I reserve one helper, and you pay to book.' };
 
-function Sheets({ dealId, back, sheet, notice, onNotice, onAgain }: { dealId: string; /** Where they came from. */ back: string; sheet: dealHolds.HoldSheet; /** Why they choose anew: it outlives the sheet it was said on. */ notice: string | null; onNotice: (words: string | null) => void; onAgain: () => Promise<dealHolds.HoldSheet | null> }) {
+/** What was typed when they left to get verified: on this device alone, and once. The yes itself is never kept. */
+interface KeptChoice { revision: number; card: string | null; purchase: string; month: string; hours: dealHolds.HoldHours }
+
+function Sheets({ user, dealId, back, sheet, notice, onNotice, onAgain }: { user: string | null; dealId: string; /** Where they came from. */ back: string; sheet: dealHolds.HoldSheet; /** Why they choose anew: it outlives the sheet it was said on. */ notice: string | null; onNotice: (words: string | null) => void; onAgain: () => Promise<dealHolds.HoldSheet | null> }) {
   const router = useRouter();
   const changed = useDealsChanged();
   const offline = !useOnlineStatus().isOnline;
   const { reserve, hold, labels } = sheet;
   const task = sheet.for === 'task';
   const first: Step = reserve ? 'reserve' : 'hold';
+  /** This very page, as they come back to it from getting verified, and what they had typed before that was asked. */
+  const from = useSearchParams().get('task');
+  const here = from ? allowForTaskPath(dealId, from) : allowPath(dealId);
+  const name = `allow.${dealId}`;
+  const keep = () => { if (user) saveDraft<KeptChoice>(name, user, { revision: sheet.revision, card, purchase, month, hours }); };
   const gigId = useDeal(dealId, task && !!sheet.blocked).data?.terms.gig_id ?? null;
   const [step, setStep] = useState<Step>(first);
   // By hand is what it opens with, every time.
   const [one, setOne] = useState(false);
   const [automatic, setAutomatic] = useState(false);
-  const [card, setCard] = useState<string | null>(null);
-  const [purchase, setPurchase] = useState(String(hold.per_purchase.cents / 100));
-  const [month, setMonth] = useState(String(hold.month.cents / 100));
-  const [hours, setHours] = useState(() => bareHours(hold.hours));
+  const [kept] = useState(() => { const was = user ? readDraft<KeptChoice>(`allow.${dealId}`, user)?.data : null; return was?.revision === sheet.revision ? was : null; });
+  useEffect(() => { if (!sheet.blocked) { dropDraft(`allow.${dealId}`); forgetWayBack(); } }, [sheet.blocked, dealId]);
+  const [card, setCard] = useState<string | null>(kept?.card ?? null);
+  const [purchase, setPurchase] = useState(kept?.purchase ?? String(hold.per_purchase.cents / 100));
+  const [month, setMonth] = useState(kept?.month ?? String(hold.month.cents / 100));
+  const [hours, setHours] = useState(() => kept?.hours ?? bareHours(hold.hours));
   const [words, setWords] = useState<{ choice: dealHolds.HoldChoice; read: dealHolds.HoldWords } | null>(null);
   const [busy, setBusy] = useState<'words' | 'allow' | null>(null);
   const [problem, setTrouble] = useState<string | null>(null);
@@ -129,12 +144,12 @@ function Sheets({ dealId, back, sheet, notice, onNotice, onAgain }: { dealId: st
   // This task can't have one, or not now: the line in the place of everything that would be chosen.
   const no = task ? sheet.blocked ?? hold.blocked ?? null : null;
   if (no) {
-    const fix = 'fix' in no && no.fix !== undefined ? no.fix : FIX[no.code] ?? null;
+    const fix = no.fix !== undefined ? no.fix : FIX[no.code] ?? null;
     return (
       <div className="space-y-4" data-testid="hold.taskBlocked">
         <h2 id="hold-title" tabIndex={-1} className="px-1 text-[22px] font-bold leading-8 text-app-text outline-none [overflow-wrap:anywhere]">{hold.title}</h2>
         {given}
-        <InfoCard tone="warn" title={no.line} status testId="hold.blocked" />
+        {no.needs?.length ? <VerifyCard blocked={no} back={here} onLeave={keep} /> : <InfoCard tone="warn" title={no.line} status testId="hold.blocked" />}
         {said}
         <div className="space-y-2.5">
           {fix === 'instructions' ? <Link href={instructionsPath(dealId)} className={`w-full text-center ${FILLED_BUTTON}`} data-testid="hold.fix">{labels?.change ?? 'Change instructions'}</Link>
@@ -221,13 +236,16 @@ export default function AllowPage({ dealId }: { dealId: string }) {
   const back = from ? `/app/gigs/${encodeURIComponent(from)}` : dealPath(dealId);
   const [notice, setNotice] = useState<string | null>(null);
   const allowed = useDealPage(useAnyDeal(), allowPath(dealId), dealPath(dealId));
-  const read = useQuery({ queryKey: [...DEAL_KEY, dealId, 'hold'], queryFn: () => dealHolds.getHoldSheet(dealId), enabled: allowed, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false, retry: (count, error) => count < 1 && (statusOf(error) ?? 500) >= 500 });
+  const read = useQuery({ queryKey: [...DEAL_KEY, dealId, 'hold'], queryFn: () => dealHolds.getHoldSheet(dealId), enabled: allowed, staleTime: 0, gcTime: 0, refetchOnWindowFocus: (now) => !!now.state.data?.blocked?.needs, retry: (count, error) => count < 1 && (statusOf(error) ?? 500) >= 500 });
+  const me = useMe();
+  // Verified on another device, or Stripe was done: it is said by a notice, and when they come back to the page.
+  useNotices(allowed && !!read.data?.blocked?.needs, () => { void read.refetch(); });
   // Without its switch there is nothing here: back to the search, without a word about it.
   const none = read.isError && statusOf(read.error) === 404;
   useEffect(() => { if (none) router.replace(dealPath(dealId)); }, [none, router, dealId]);
   return (
     <PageFrame title={read.data?.labels?.page ?? 'Handle everything'} back={back} testId="hold.screen">
-      {read.data ? <Sheets key={read.data.revision} dealId={dealId} back={back} sheet={read.data} notice={notice} onNotice={setNotice} onAgain={async () => (await read.refetch()).data ?? null} />
+      {read.data && !me.isLoading ? <Sheets key={read.data.revision} user={me.data?.id ?? null} dealId={dealId} back={back} sheet={read.data} notice={notice} onNotice={setNotice} onAgain={async () => (await read.refetch()).data ?? null} />
         : read.isError && !none ? <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us. Nothing was allowed." trying={read.isFetching} onRetry={() => { void read.refetch(); }} testId="hold.error" /> : <RowsWaiting rows={4} label="Loading" />}
     </PageFrame>
   );
