@@ -250,7 +250,7 @@ export default function MemberDetail({
   };
 
   const handleTransfer = async () => {
-    if (!member || saving || loading || readError || transferConfirmText !== 'TRANSFER') return;
+    if (!member || saving || loading || readError || transferConfirmText.trim() !== 'TRANSFER') return;
     const revision = generation.current;
     setSaving(true);
     setError('');
@@ -510,7 +510,7 @@ export default function MemberDetail({
                       <div className="flex gap-2">
                         <button
                           onClick={handleTransfer}
-                          disabled={saving || transferConfirmText !== 'TRANSFER'}
+                          disabled={saving || transferConfirmText.trim() !== 'TRANSFER'}
                           className="px-3 py-1.5 bg-amber-600 text-white text-xs font-semibold rounded-lg hover:bg-amber-700 disabled:opacity-50"
                         >
                           {saving ? 'Transferring...' : 'Transfer Ownership'}

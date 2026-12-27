@@ -355,17 +355,18 @@ public final class GuestPassesListViewModel: ListOfRowsDataSource {
         return expiryLabel(endAt: pass.endAt, now: now)
     }
 
-    /// RN parity — `share.tsx:93-99` (`formatExpiry`).
     /// `nil` end stamp renders "No expiry"; a past stamp renders
-    /// "Expired"; otherwise m / h / d remaining.
+    /// "Expired"; otherwise the days, hours and minutes left, a started
+    /// minute counted whole: a pass just made for two hours says two hours.
     static func expiryLabel(endAt: String?, now: Date) -> String {
         guard let endAt, let end = parseISO(endAt) else { return "No expiry" }
         let diff = end.timeIntervalSince(now)
         if diff < 0 { return "Expired" }
-        let hours = Int(diff / 3600)
-        if hours < 1 { return "\(Int(diff / 60))m remaining" }
-        if hours < 24 { return "\(hours)h remaining" }
-        return "\(hours / 24)d remaining"
+        let minutes = Int((diff / 60).rounded(.up))
+        let hours = minutes / 60
+        let parts = hours >= 24 ? [(hours / 24, "d"), (hours % 24, "h")] : [(hours, "h"), (minutes % 60, "m")]
+        let said = parts.filter { $0.0 > 0 }.map { "\($0.0)\($0.1)" }.joined(separator: " ")
+        return "\(said.isEmpty ? "1m" : said) remaining"
     }
 
     /// Backend stamps are Postgres `timestamptz` serialised by Supabase —

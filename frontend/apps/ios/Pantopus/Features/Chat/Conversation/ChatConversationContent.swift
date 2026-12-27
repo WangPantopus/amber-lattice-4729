@@ -727,11 +727,14 @@ public struct ChatPromptChip: Identifiable, Sendable, Hashable {
     public let id: String
     public let label: String
     public let icon: PantopusIcon
+    /// The words the composer takes for the person to finish; the label itself when there are none.
+    public let opening: String?
 
-    public init(id: String, label: String, icon: PantopusIcon) {
+    public init(id: String, label: String, icon: PantopusIcon, opening: String? = nil) {
         self.id = id
         self.label = label
         self.icon = icon
+        self.opening = opening
     }
 }
 

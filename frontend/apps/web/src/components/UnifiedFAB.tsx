@@ -46,12 +46,15 @@ const ROUTES_WITHOUT_FAB = ['/app/chat', '/app/mailbox', '/app/moments', '/app/p
 /** A business's own chats (its inbox's conversations): chat, under the business's address, the older one too. */
 export const isBusinessChat = (pathname: string) => /^\/app\/business(?:es)?\/[^/]+\/(?:chat|inbox)(?:\/|$)/.test(pathname);
 
-/** Whether a quick-actions button (global or page-level) floats over this route. */
 // The deal agent's pages, and the composers and a task's page while they hold its list, sheets and bid form: the button covered their words and ticks.
 const isDealPage = (pathname: string) => isDealRoom(pathname) || (/^\/app\/gigs(?:-v2)?\/(?:new|[0-9a-f-]{36})\/?$/.test(pathname) && gigScopeOn());
 
+// An order has its own buttons down to its last line ("Take it back", "Something was wrong"), and the button sat on them.
+const isOneOrder = (pathname: string) => /^\/app\/orders\/[^/]+\/?$/.test(pathname);
+
+/** Whether a quick-actions button (global or page-level) floats over this route. */
 export function routeHasFab(pathname: string): boolean {
-  return !isBusinessChat(pathname) && !isDealPage(pathname) && !ROUTES_WITHOUT_FAB.some((r) => pathname === r || pathname.startsWith(`${r}/`));
+  return !isBusinessChat(pathname) && !isDealPage(pathname) && !isOneOrder(pathname) && !ROUTES_WITHOUT_FAB.some((r) => pathname === r || pathname.startsWith(`${r}/`));
 }
 
 interface UnifiedFABProps {

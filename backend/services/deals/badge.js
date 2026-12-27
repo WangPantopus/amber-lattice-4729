@@ -75,9 +75,10 @@ const REVERSED = { disputed: 'attention', cancelled: 'canceled', refunded: 'canc
 /**
  * An offer on a listing. `payment`: where the buyer's payment stands (listingOfferService.buyerCheckoutSummary, `state`). `hand`: what the handover says
  * (handover.view, `state`), and `open`: whether an agreed hour has come, by the database's own rule (handover.handoverFrom). `answer`: the other one suggests a
- * new time, and this one hasn't said yes or no. `underway`: money goes back, and the bank hasn't said that it is there; how much of it isn't said before.
+ * new time, and this one hasn't said yes or no. `underway`: money goes back, and the bank hasn't said that it is there; how much of it isn't said before. `waits`: Pantopus holds the buyer's card for
+ * it by itself, later or in these seconds: there is nothing for them to do. The seller's word stays, as no money is there yet.
  */
-function forOffer(offer, { reader, payment = null, hand = null, open = false, answer = false, underway = false, outdated = false, free = false, now = Date.now() }) {
+function forOffer(offer, { reader, payment = null, hand = null, open = false, answer = false, underway = false, waits = false, outdated = false, free = false, now = Date.now() }) {
   const seller = reader === 'seller';
   const way = offer.terms?.handoff || null;
   if (hand === 'problem') return badge('attention');
@@ -98,7 +99,7 @@ function forOffer(offer, { reader, payment = null, hand = null, open = false, an
     // Not once they have called it off, or didn't take it: the seller is asked whether they still have it, and nobody is on the way. Nor once the seller says they have it.
     if (payment === 'authorized') return open && !seller && hand !== 'asked' && !offer.handover?.handed_over_at ? badge('ready', { way }) : badge('held', { cents: total });
     if (['processing', 'unavailable'].includes(payment)) return badge('checking');
-    return badge(payment === 'paid' ? 'paid' : 'reserved');
+    return badge(payment === 'paid' ? 'paid' : 'reserved', { free: waits && !seller });
   }
   if (!['pending', 'countered'].includes(offer.status) || (offer.expires_at && Date.parse(offer.expires_at) <= now)) return badge('ended');
   // The seller's counter-offer can be accepted as it stands, and so can the buyer's offer. One that was corrected since waits for the buyer.
@@ -108,9 +109,9 @@ function forOffer(offer, { reader, payment = null, hand = null, open = false, an
 
 /**
  * The same with what it needs read: only an accepted one has a payment, and only a held card a handover. `payment` and `held` spare a second reading
- * where the caller has them. Never throws: unread, it is being checked.
+ * where the caller has them, and so does `waits` (spend/hold.js, pageLine). Never throws: unread, it is being checked.
  */
-async function ofOffer(listing, offer, { reader, payment: said = undefined, held: hold = undefined, now = Date.now() }) {
+async function ofOffer(listing, offer, { reader, payment: said = undefined, held: hold = undefined, waits: waiting = undefined, now = Date.now() }) {
   const facts = require('./items/facts');
   const known = { reader, outdated: facts.isOutdated(listing, offer), free: Boolean(listing.is_free) || !(Number(offer.amount) > 0), now };
   const handover = require('../marketplace/handover');
@@ -122,7 +123,9 @@ async function ofOffer(listing, offer, { reader, payment: said = undefined, held
     const payment = said || (await require('../marketplace/listingOfferService').buyerCheckoutSummary({ offer, listing, buyerId: offer.buyer_id }))?.state || null;
     const held = payment === 'authorized' ? hold || await handover.heldFor(offer) : null;
     const hand = handover.view(listing, offer, { reader, held, now });
-    return forOffer(offer, { ...known, payment, hand: hand?.state || null, answer: hand?.time?.open?.mine === false,
+    const byItself = reader === 'buyer' && offer.sent_by_rule && !held && payment !== 'paid';
+    const waits = byItself ? waiting ?? Boolean((await require('./spend/hold').pageLine(offer))?.waits) : false;
+    return forOffer(offer, { ...known, payment, waits, hand: hand?.state || null, answer: hand?.time?.open?.mine === false,
       // Only where an hour was agreed: without one the handover time is the moment of the hold, and that is nobody's hour.
       open: Boolean(held && offer.terms?.window?.start) && Date.parse(handover.handoverFrom(offer, held)) <= now });
   } catch (err) {

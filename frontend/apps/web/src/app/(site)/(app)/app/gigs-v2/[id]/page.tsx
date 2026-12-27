@@ -37,6 +37,7 @@ import NewPrice from '@/components/gigs/NewPrice';
 import DetailRow from '@/components/gig-detail/DetailRow';
 import { useGigScope } from '@/lib/takenCareOf';
 import JobRows from '@/components/deals/JobRows';
+import TaskAnswers from '@/components/gig-detail/TaskAnswers';
 import PosterCard from '@/components/deals/PosterCard';
 import ScopedBid from '@/components/deals/ScopedBid';
 import { bidGigOf } from '@/components/deals/bid';
@@ -672,6 +673,7 @@ function GigDetailV2Content() {
               <p className="text-gray-600 leading-relaxed whitespace-pre-line">{gig.description}</p>
             )}
             {scope ? <JobRows rows={gig.requirements} /> : null}
+            <TaskAnswers answers={gig.answers} note={gig.answers_note} showLocks={isMyGig} />
             <div className="flex flex-wrap gap-2">
               {gig.category && (
                 <span className="px-3 py-1 rounded-full text-sm font-medium border border-primary-500 text-primary-600">

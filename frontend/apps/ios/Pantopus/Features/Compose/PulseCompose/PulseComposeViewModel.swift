@@ -506,6 +506,8 @@ public final class PulseComposeViewModel {
     private(set) var timesAskedWhere = 0
     /// Why the device's place couldn't be used, under "Where is this?".
     var placeError: String?
+    /// What is typed stays on this phone until the post goes out (`PulseUnsentPost`): a new post opened on its words.
+    @ObservationIgnored var keepsUnsent = false
     /// The device's place and the person's homes, for who sees a short Post.
     let places: PulsePostTargetPickerViewModel
     /// The place was looked for as the composer opened: a screen rebuilt by a fold or a turn doesn't look again.
@@ -903,7 +905,8 @@ public final class PulseComposeViewModel {
             if titleOptional || (opensOnWords && composePurpose?.hasOwnFields != true) {
                 .maxLength(FieldLimits.title)
             } else {
-                .all([.required("Title"), .maxLength(FieldLimits.title)])
+                // The kinds call it a title or a headline.
+                .all([.required(message: "Please fill this in."), .maxLength(FieldLimits.title)])
             }
         case .body:
             // A plain quote's box is "Your words": its messages say so, not "Description".

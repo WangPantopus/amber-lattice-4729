@@ -1,7 +1,7 @@
 'use client';
 
 // Tasks that wait for a decision (backend/services/gigEnding.js): the two don't agree on ending work that has started, nobody answered within a day, or
-// the poster reported a problem with finished work. Nothing is charged while one is here. What each answer does is said before it is given.
+// the poster reported a problem with finished work, or nobody has confirmed it on the last day of its hold. Nothing is charged while one is here. What each answer does is said before it is given.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -64,8 +64,9 @@ function OneTask({ task, onDone }: { task: Task; onDone: () => void }) {
       </div>
       <dl className="mt-2 space-y-1 text-sm text-app-text">
         <div>{poster.name} posted it, {helper.name} {task.done_at ? `marked it done ${when(task.done_at)}` : 'is at work'}.{task.helper_note ? ` “${task.helper_note}”` : ''}</div>
-        {task.suggested_by ? <div>{by} suggests ending it{task.said ? `: “${task.said}”` : '.'} {task.why === 'no_answer' ? 'Nobody answered within a day.' : task.why === 'again' ? 'They suggested it before and took it back.' : 'The other one doesn’t agree.'}</div> : null}
+        {task.suggested_by ? <div>{by} suggests ending it{task.said ? `: “${task.said}”` : '.'} {task.why === 'no_answer' ? 'Nobody answered within a day.' : task.why === 'again' ? 'They suggested it before and took it back.' : task.why === 'last_day' ? 'There’s no time to wait a day for an answer.' : 'The other one doesn’t agree.'}</div> : null}
         {task.problem_at ? <div>{poster.name} reported a problem {when(task.problem_at)}. Their message is in the support inbox.</div> : null}
+        {task.last_day ? <div>{poster.name} hasn’t confirmed it, and it doesn’t count by itself: the hold {task.held ? 'ends' : 'ended'} too soon after the work was done. {poster.name} can still {task.held ? 'confirm it' : 'hold the amount again'}.</div> : null}
       </dl>
       <label htmlFor={`${task.id}-note`} className="mt-3 block text-sm font-semibold text-app-text">Why? Both read this sentence.</label>
       <textarea id={`${task.id}-note`} rows={2} maxLength={500} value={note} onChange={(event) => { setNote(event.target.value); setRefused(''); }} className={INPUT} />
@@ -93,7 +94,7 @@ export default function TaskEndings({ only }: { only: string | null }) {
   return (
     <section aria-labelledby="task-endings" className="space-y-4">
       <h2 id="task-endings" className="pt-2 text-lg font-bold text-app-text">Tasks</h2>
-      <p className="text-sm text-app-text-secondary">The two don’t agree on ending a task, or something is wrong with finished work. Write to both, then say here what happens. Nothing is charged before you do, and nothing can be charged after its hold has ended: that one comes first.</p>
+      <p className="text-sm text-app-text-secondary">The two don’t agree on ending a task, something is wrong with finished work, or its hold ends before anybody confirmed it. Write to both, then say here what happens. Nothing is charged before you do, and nothing can be charged after its hold has ended: that one comes first.</p>
       {only ? <Link href={PATH} className="inline-block py-2 text-sm font-semibold text-violet-700 hover:underline">See all of them</Link> : null}
       {failed ? <div role="alert" className="rounded-xl border border-app-border p-4 text-sm text-app-text">We couldn’t read these. <button type="button" onClick={() => void load()} className="font-semibold text-violet-700 hover:underline">Try again</button></div> : null}
       {!tasks ? (failed ? null : <div role="status" aria-label="Loading" className="h-24 animate-pulse rounded-xl bg-app-surface-sunken motion-reduce:animate-none" />)

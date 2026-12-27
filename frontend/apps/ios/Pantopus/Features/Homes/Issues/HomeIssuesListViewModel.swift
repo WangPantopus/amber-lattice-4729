@@ -418,7 +418,7 @@ final class HomeIssuesListViewModel: ListOfRowsDataSource {
         case .open:
             actions.append(
                 RowFooterAction(
-                    title: "Schedule",
+                    title: "Mark as scheduled",
                     icon: .calendar,
                     variant: .primary,
                     identifier: "homeIssues.row_\(issueId).schedule"
@@ -457,16 +457,20 @@ final class HomeIssuesListViewModel: ListOfRowsDataSource {
         return actions.isEmpty ? nil : RowFooter(actions: actions)
     }
 
+    /// How bad it is, where somebody said so: "medium" is what a report has that nobody was asked about.
+    static func saidSeverity(_ issue: HomeIssueDTO) -> String? {
+        guard let severity = issue.severity?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfBlank,
+              severity.lowercased() != "medium" else { return nil }
+        return severity.capitalized
+    }
+
     /// Pure projection — `static` so tests can assert the derivation.
     static func project(issue: HomeIssueDTO) -> HomeIssueRowProjection {
         let status = chipStatus(for: issue)
         let detail = issue.description?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .nilIfBlank
-        let severity = issue.severity?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .nilIfBlank
-        let subtitle: String? = detail ?? severity.map { "\($0.capitalized) severity" }
+        let subtitle: String? = detail ?? saidSeverity(issue).map { "\($0) severity" }
         switch status {
         case .open:
             return HomeIssueRowProjection(

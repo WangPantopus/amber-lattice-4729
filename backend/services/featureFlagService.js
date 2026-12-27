@@ -140,6 +140,17 @@ async function isFeatureEnabledOrThrow(flagName, user) {
   return _flagAllowsUser(await _heldFlag(flagName, { orThrow: true }), user);
 }
 
+/**
+ * Whether this person has had it without a break since then, for a switch that notes when it went off and who kept it (`limits.offs`, the automatic hold's). For a page: the database decides before
+ * anything is done (hold_switch_since). Unread, nothing speaks against it.
+ */
+async function hadSince(flagName, userId, since) {
+  const flag = await _heldFlag(flagName);
+  const offs = (flag?.limits?.offs || []).filter((off) => Date.parse(off.at) > Date.parse(since) && !(off.keep || []).includes(userId));
+  if (!offs.length) return true;
+  return offs.every((off) => off.team) && INTERNAL_ROLES.has(String((await _fetchUserMinimal(userId))?.role || '').toLowerCase());
+}
+
 /** Whether anybody at all has it: everyone, the internal team or a list of chosen people. For what is said to everybody (the privacy page). Throws when unread. */
 async function isOnForSomebody(flagName) {
   const flag = await _heldFlag(flagName, { orThrow: true });
@@ -177,6 +188,7 @@ module.exports = {
   isFeatureEnabled,
   isFeatureEnabledOrThrow,
   isOnForSomebody,
+  hadSince,
   getFlag,
   setFlag,
   invalidateFlagCache,

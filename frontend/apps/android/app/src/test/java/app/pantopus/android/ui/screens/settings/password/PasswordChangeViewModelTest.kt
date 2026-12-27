@@ -94,8 +94,7 @@ class PasswordChangeViewModelTest {
             val vm = viewModel()
             vm.load()
             vm.update(PasswordChangeViewModel.FieldKey.New, "Bake-Sourdough-Friday-77")
-            assertEquals(4, vm.strength.rulesMet)
-            assertTrue(vm.strength.isStrong)
+            assertEquals("Strong", vm.strength.label)
             assertFalse(vm.isNewPasswordBreached)
             assertTrue(vm.isNewValid)
         }
@@ -110,7 +109,7 @@ class PasswordChangeViewModelTest {
             vm.update(PasswordChangeViewModel.FieldKey.New, "password123")
             vm.update(PasswordChangeViewModel.FieldKey.Confirm, "password123")
             assertTrue(vm.isNewPasswordBreached)
-            assertTrue(vm.strength.breached)
+            assertEquals("Weak", vm.strength.label)
             assertFalse(vm.isValid)
             assertEquals(
                 "Too common. Choose a less predictable password.",

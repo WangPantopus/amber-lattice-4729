@@ -10,6 +10,7 @@ import { toast } from '@/components/ui/toast-store';
 import { shareStore } from '@/components/chat/send/share-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { handoverOf } from '@/components/deals/items/useHandover';
+import { useNotices } from '@/components/deals/useNotices';
 import { changeListingStatus } from '@/lib/listingStatus';
 import { REFRESH_COOLDOWN_DAYS, STATUS_OPTIONS } from './listing-detail.types';
 import type { ListingDetail, ListingQuestion, ListingStatus, User } from '@pantopus/types';
@@ -124,25 +125,28 @@ export function useListingDetail() {
     }
   }, [listingId]);
 
+  const takeOffers = useCallback((offers: ListingOffer[], userId?: string) => {
+    const myOffer = offers.find(
+      (o: ListingOffer) => o.buyer_id === userId && ['pending', 'countered', 'accepted'].includes(o.status)
+    );
+    setExistingOffer(myOffer || null);
+    setHandover(handoverOf(offers));
+    setToReview(offers.find((o: ListingOffer) => o.status === 'completed' && o.review_left === false) ?? null);
+    setLastOffer(offers.filter((o: ListingOffer) => o.buyer_id === userId).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))[0] ?? null);
+    setOpenOfferCount(
+      offers.filter((o: ListingOffer) => ['pending', 'countered', 'accepted'].includes(o.status)).length
+    );
+  }, []);
+
   const fetchExistingOffer = useCallback(async (userId?: string) => {
     if (!listingId) return;
     try {
-      const { offers } = await api.listings.getListingOffers(listingId);
-      const myOffer = offers.find(
-        (o: ListingOffer) => o.buyer_id === userId && ['pending', 'countered', 'accepted'].includes(o.status)
-      );
-      setExistingOffer(myOffer || null);
-      setHandover(handoverOf(offers));
-      setToReview(offers.find((o: ListingOffer) => o.status === 'completed' && o.review_left === false) ?? null);
-      setLastOffer(offers.filter((o: ListingOffer) => o.buyer_id === userId).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))[0] ?? null);
-      setOpenOfferCount(
-        offers.filter((o: ListingOffer) => ['pending', 'countered', 'accepted'].includes(o.status)).length
-      );
+      takeOffers((await api.listings.getListingOffers(listingId)).offers, userId);
     } catch {
       setExistingOffer(null);
       setOpenOfferCount(0);
     }
-  }, [listingId]);
+  }, [listingId, takeOffers]);
 
   const retryLoad = useCallback(async () => {
     setLoading(true);
@@ -155,6 +159,18 @@ export function useListingDetail() {
   const refreshOffer = useCallback(async () => {
     await Promise.all([fetchListing(), user?.id ? fetchExistingOffer(user.id) : null]);
   }, [fetchListing, fetchExistingOffer, user?.id]);
+
+  // What was agreed goes on without them: a hold that Pantopus places, or the seller's step. Read again with its notice, and when the window
+  // comes back; when that fails, what stands here stays.
+  const agreed = existingOffer?.status === 'accepted';
+  const lookAgain = useCallback(() => { api.listings.getListingOffers(listingId).then(({ offers }) => takeOffers(offers, user?.id), () => {}); }, [listingId, takeOffers, user?.id]);
+  useNotices(agreed, lookAgain);
+  useEffect(() => {
+    if (!agreed) return undefined;
+    const back = () => { if (document.visibilityState === 'visible') lookAgain(); };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [agreed, lookAgain]);
 
   const handleOfferSent = useCallback(async () => {
     setShowOfferModal(false);

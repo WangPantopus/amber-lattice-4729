@@ -57,7 +57,10 @@ const placeOf = (row) => ({
  * @throws VERIFIED_HOME_REQUIRED (the engine's own refusal) when it isn't theirs as a verified resident, or they have none
  */
 async function homeOf(userId, homeId = null) {
-  const home = await homes.resolve(userId, homeId);
+  const home = await homes.resolve(userId, homeId).catch((err) => {
+    // The same rule in words that fit a thing: "where the work is" is about a job.
+    throw err.code === 'VERIFIED_HOME_REQUIRED' ? fail(403, err.code, 'Add and verify your home first, so we know who is near you.') : err;
+  });
   return placeOf(home.row);
 }
 

@@ -236,8 +236,8 @@ struct PulseConversationDetailContent: View {
                     }
                 }
                 CommentComposer(
-                    avatarName: "You",
-                    avatarURL: nil,
+                    avatarName: SignedInFace.name,
+                    avatarURL: SignedInFace.pictureURL,
                     text: $viewModel.composerText,
                     placeholder: composerPlaceholder,
                     isFocusedPresentation: false,
