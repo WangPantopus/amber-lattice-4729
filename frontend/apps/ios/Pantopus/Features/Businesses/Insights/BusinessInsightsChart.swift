@@ -2,156 +2,232 @@
 //  BusinessInsightsChart.swift
 //  Pantopus
 //
-//  Business Insights' daily bars (Wave F, spec §5.2): one bar per server calendar day, drawn as the server sent the
-//  days (zero-filled, never re-bucketed). A tap on a bar says its exact day and count above the chart; with VoiceOver
-//  the chart is one element that is swiped up and down through the days.
+//  Business Insights' pictures: bars over time (page views by day, and the server's revenue bars) and the busy-hours grid.
+//  Each bar is one of the server's points, drawn as sent, never re-bucketed. A tap on a bar says its exact day and
+//  number above the chart; with VoiceOver the chart is one element that is swiped up and down through its bars.
 //
 
 import SwiftUI
 
+/// One bar: how it reads when it is picked, and how high it stands.
+struct BizInsightsBar: Hashable {
+    let label: String
+    let text: String
+    let fraction: Double
+}
+
 @MainActor
-struct BizInsightsDailyBars: View {
-    let days: [BusinessInsightsDayDTO]
-    let period: BusinessInsightsPeriod
-    /// "view" / "views".
-    var singular = "view"
-    var plural = "views"
+struct BizInsightsBarChart: View {
+    let bars: [BizInsightsBar]
+    /// The number the axis ends at.
+    let top: String
+    let from: String
+    let to: String
+    let color: Color
+    /// What the line above says until a bar is picked.
+    let hint: String
+    /// The chart in one line, for VoiceOver.
+    let spoken: String
+    let identifier: String
 
     @State private var selected: Int?
-    @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 112
+    @ScaledMetric(relativeTo: .body) private var height: CGFloat = 104
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text(readout)
-                .scaledFont(13, weight: hasSelection ? .semibold : .regular)
-                .foregroundStyle(hasSelection ? Theme.Color.appText : Theme.Color.appTextSecondary)
+            Text(picked.map { "\($0.label) \u{00B7} \($0.text)" } ?? hint)
+                .scaledFont(13, weight: picked == nil ? .regular : .semibold)
+                .foregroundStyle(picked == nil ? Theme.Color.appTextSecondary : Theme.Color.appText)
                 .monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)
-            bars
-                .frame(height: chartHeight)
-            if let first = days.first, let last = days.last {
-                HStack {
-                    Text(BusinessInsightsFormat.day(first.date))
-                    Spacer(minLength: Spacing.s2)
-                    Text(BusinessInsightsFormat.day(last.date))
-                }
-                .scaledFont(11)
-                .foregroundStyle(Theme.Color.appTextMuted)
-                .accessibilityHidden(true)
+            // The line is where a bar as high as the number ends.
+            VStack(spacing: 0) {
+                Text(top)
+                    .scaledFont(11)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+                drawing.frame(height: height)
             }
+            HStack {
+                Text(from)
+                Spacer(minLength: Spacing.s2)
+                Text(to)
+            }
+            .scaledFont(11)
+            .foregroundStyle(Theme.Color.appTextSecondary)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(plural.capitalized) by day, \(period.phrase)")
-        .accessibilityValue(spokenValue)
-        .accessibilityHint("Swipe up or down to hear each day")
+        .accessibilityLabel(spoken)
+        .accessibilityValue(picked.map { "\($0.label), \($0.text)" } ?? "\(from) to \(to)")
+        .accessibilityHint("Swipe up or down to hear each one")
         .accessibilityAdjustableAction { direction in
-            guard !days.isEmpty else { return }
-            let current = selected ?? -1
+            guard !bars.isEmpty else { return }
             switch direction {
-            case .increment: selected = min(days.count - 1, current + 1)
-            case .decrement: selected = max(0, current < 0 ? days.count - 1 : current - 1)
+            case .increment: selected = min(bars.count - 1, (selected ?? -1) + 1)
+            case .decrement: selected = max(0, (selected ?? bars.count) - 1)
             @unknown default: break
             }
         }
-        .accessibilityIdentifier("insights.viewsChart")
-        // Another window's days: the tapped day no longer exists.
-        .onChange(of: period) { _, _ in selected = nil }
+        .accessibilityIdentifier(identifier)
+        // Another window's bars: the picked one no longer exists.
+        .onChange(of: bars) { _, _ in selected = nil }
     }
 
-    private var bars: some View {
+    private var picked: BizInsightsBar? {
+        selected.flatMap { bars.indices.contains($0) ? bars[$0] : nil }
+    }
+
+    private var drawing: some View {
         GeometryReader { geo in
-            let count = max(days.count, 1)
-            let gap: CGFloat = count > 45 ? 1 : 2
+            let count = max(bars.count, 1)
+            let gap: CGFloat = count > 45 ? 1 : 3
             let width = max(1, (geo.size.width - gap * CGFloat(count - 1)) / CGFloat(count))
-            let peak = max(days.map(\.count).max() ?? 0, 1)
             HStack(alignment: .bottom, spacing: gap) {
-                ForEach(Array(days.enumerated()), id: \.offset) { index, day in
-                    let height = day.count >= 1 ? max(3, CGFloat(day.count) / CGFloat(peak) * geo.size.height) : 1
+                ForEach(Array(bars.enumerated()), id: \.offset) { index, bar in
+                    let isDimmed = picked != nil && selected != index
                     RoundedRectangle(cornerRadius: min(width / 2, 3), style: .continuous)
-                        .fill(fill(for: index, count: day.count))
-                        .frame(width: width, height: height)
+                        .fill(bar.fraction > 0 ? color.opacity(isDimmed ? 0.45 : 1) : Theme.Color.appBorder)
+                        .frame(width: width, height: bar.fraction > 0 ? max(3, min(1, bar.fraction) * geo.size.height) : 1)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .bottomLeading)
             .contentShape(Rectangle())
             .onTapGesture { location in
-                let slot = width + gap
-                let index = Int((location.x / slot).rounded(.down))
-                guard days.indices.contains(index) else { return }
+                let index = Int((location.x / (width + gap)).rounded(.down))
+                guard bars.indices.contains(index) else { return }
                 selected = selected == index ? nil : index
             }
         }
     }
+}
 
-    private func fill(for index: Int, count: Int) -> Color {
-        if count == 0 { return Theme.Color.appBorder }
-        guard let selected, days.indices.contains(selected) else { return Theme.Color.business }
-        return selected == index ? Theme.Color.businessSolid : Theme.Color.business.opacity(0.45)
-    }
+/// Page views by day: one bar per server calendar day (zero-filled), against a round number just above the busiest.
+@MainActor
+struct BizInsightsDailyBars: View {
+    let days: [BusinessInsightsDayDTO]
+    let period: BusinessInsightsPeriod
+    /// The IANA zone the server counted the days in.
+    var timezone: String?
 
-    private var hasSelection: Bool {
-        selected.map { days.indices.contains($0) } ?? false
-    }
-
-    private var total: Int {
-        days.reduce(0) { $0 + $1.count }
-    }
-
-    /// The tapped day, or a hint while none is.
-    private var readout: String {
-        if let selected, days.indices.contains(selected) {
-            let day = days[selected]
-            return "\(BusinessInsightsFormat.day(day.date)) \u{00B7} \(BusinessInsightsFormat.count(day.count, singular, plural))"
+    var body: some View {
+        let top = Self.roundTop(days.map(\.count).max() ?? 0)
+        let total = days.reduce(0) { $0 + $1.count }
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            BizInsightsBarChart(
+                bars: days.map {
+                    BizInsightsBar(
+                        label: BusinessInsightsFormat.day($0.date),
+                        text: BusinessInsightsFormat.count($0.count, "view"),
+                        fraction: Double($0.count) / Double(top)
+                    )
+                },
+                top: BusinessInsightsFormat.count(top),
+                from: days.first.map { BusinessInsightsFormat.day($0.date) } ?? "",
+                to: days.last.map { BusinessInsightsFormat.day($0.date) } ?? "",
+                color: Theme.Color.primary600,
+                hint: total == 0 ? "No views in \(period.phrase) yet." : "Tap a day for its exact count",
+                spoken: "Page views by day, \(period.phrase): \(BusinessInsightsFormat.count(total, "view")) in all",
+                identifier: "insights.viewsChart"
+            )
+            if let zone { BizInsightsWords.quiet("Days in \(zone)") }
         }
-        return total == 0 ? "No \(plural) in \(period.phrase) yet." : "Tap a day to see its exact count."
     }
 
-    private var spokenValue: String {
-        if let selected, days.indices.contains(selected) {
-            let day = days[selected]
-            return "\(BusinessInsightsFormat.spokenDay(day.date)): \(BusinessInsightsFormat.count(day.count, singular, plural))"
-        }
-        return "\(BusinessInsightsFormat.count(total, singular, plural)) over \(days.count) days"
+    /// The business's zone, named only when it isn't the reader's.
+    private var zone: String? {
+        guard let timezone = timezone.flatMap(TimeZone.init(identifier:)),
+              timezone.secondsFromGMT() != TimeZone.current.secondsFromGMT() else { return nil }
+        return timezone.localizedName(for: .generic, locale: Locale(identifier: "en_US"))
+    }
+
+    static func roundTop(_ peak: Int) -> Int {
+        guard peak > 0 else { return 1 }
+        let step = pow(10, floor(log10(Double(peak))))
+        return Int(([1, 1.5, 2, 3, 4, 5, 6, 8, 10].map { $0 * step }.first { $0 >= Double(peak) } ?? 10 * step).rounded(.up))
     }
 }
 
-/// Where page views came from: one row per source, a bar in proportion to the largest.
+/// The server's bars, in Business violet.
 @MainActor
-struct BizInsightsSourceBars: View {
-    let sources: [BusinessInsightsSourceDTO]
+struct BizInsightsBars: View {
+    let bars: BusinessInsightsPageDTO.Bars
+    let title: String
 
     var body: some View {
-        let peak = max(sources.map(\.count).max() ?? 0, 1)
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            ForEach(Array(sources.enumerated()), id: \.offset) { _, source in
-                let label = source.label ?? BusinessInsightsFormat.sourceLabel(source.source)
-                VStack(alignment: .leading, spacing: Spacing.s1) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(label)
-                            .scaledFont(13.5)
-                            .foregroundStyle(Theme.Color.appText)
-                        Spacer(minLength: Spacing.s2)
-                        Text(BusinessInsightsFormat.count(source.count))
-                            .scaledFont(13.5, weight: .semibold)
+        BizInsightsBarChart(
+            bars: bars.points.map { BizInsightsBar(label: $0.label, text: $0.text, fraction: $0.fraction) },
+            top: bars.top,
+            from: bars.from,
+            to: bars.to,
+            color: Theme.Color.businessSolid,
+            hint: "Tap a bar for its exact amount",
+            spoken: title,
+            identifier: "insights.bars"
+        )
+    }
+}
+
+/// Busy hours: weekdays by parts of the day. Quiet to busy is pale to deep on a light screen, and dark to bright on a
+/// dark one: the same violet over the card's own ground.
+@MainActor
+struct BizInsightsGrid: View {
+    let grid: BusinessInsightsPageDTO.Grid
+    private static let strengths: [Double] = [0.07, 0.24, 0.45, 0.72, 1]
+    @ScaledMetric(relativeTo: .caption) private var dayWidth: CGFloat = 32
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            VStack(spacing: Spacing.s1) {
+                HStack(spacing: Spacing.s1) {
+                    Color.clear.frame(width: dayWidth, height: 1)
+                    ForEach(grid.columns, id: \.self) { column in
+                        Text(column)
+                            .scaledFont(11, weight: .semibold)
                             .monospacedDigit()
-                            .foregroundStyle(Theme.Color.appText)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .frame(maxWidth: .infinity)
                     }
-                    GeometryReader { geo in
-                        Capsule()
-                            .fill(Theme.Color.businessBg)
-                            .overlay(alignment: .leading) {
-                                Capsule()
-                                    .fill(Theme.Color.business)
-                                    .frame(width: max(4, geo.size.width * CGFloat(source.count) / CGFloat(peak)))
-                            }
-                    }
-                    .frame(height: 6)
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(label): \(BusinessInsightsFormat.count(source.count, "view"))")
+                .accessibilityHidden(true)
+                ForEach(grid.rows, id: \.label) { row in
+                    HStack(spacing: Spacing.s1) {
+                        Text(row.label)
+                            .scaledFont(12, weight: .medium)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .frame(width: dayWidth, alignment: .leading)
+                        ForEach(Array(row.levels.enumerated()), id: \.offset) { _, level in cell(level).frame(height: 24) }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(row.spoken)
+                }
             }
+            HStack(spacing: Spacing.s1) {
+                Text(grid.legend.first ?? "")
+                ForEach(Self.strengths.indices, id: \.self) { cell($0).frame(width: 20, height: 12) }
+                Text(grid.legend.last ?? "")
+            }
+            .scaledFont(11)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .accessibilityHidden(true)
         }
-        .accessibilityIdentifier("insights.sources")
+        .accessibilityIdentifier("insights.busyHours")
+    }
+
+    @ViewBuilder
+    private func cell(_ level: Int?) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Radii.sm, style: .continuous)
+        if let level {
+            shape
+                .fill(Theme.Color.business.opacity(Self.strengths[min(max(level, 0), Self.strengths.count - 1)]))
+                .overlay(shape.stroke(Theme.Color.business.opacity(0.35), lineWidth: 1))
+        } else {
+            shape.stroke(Theme.Color.appBorder, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        }
     }
 }

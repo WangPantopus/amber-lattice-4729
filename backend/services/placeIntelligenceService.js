@@ -1903,6 +1903,7 @@ module.exports = {
   readAccess,
   // The home record page's promise names the viewer's own next step (services/homeRecord).
   hasPendingOwnership,
+  hasOpenClaim,
   readHome,
   composeTodayForPoint,
   // The per-section time budget, shared with the anonymous preview.

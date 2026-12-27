@@ -30,6 +30,7 @@ public struct EditBusinessPageView: View {
     @State private var needsForegroundRead = false
     /// The page as it will be stands beside the fields.
     @State private var isPageBeside = false
+    @State private var ownerLetter: OwnerLetterModel
     private let businessId: String
 
     private enum EditorExit {
@@ -54,6 +55,7 @@ public struct EditBusinessPageView: View {
             businessId: businessId,
             preview: preview
         ))
+        _ownerLetter = State(initialValue: OwnerLetterModel(businessId: businessId))
         self.onBack = onBack
         self.onPreview = onPreview
         self.onClosed = onClosed ?? onBack
@@ -62,6 +64,8 @@ public struct EditBusinessPageView: View {
     public var body: some View {
         ZStack(alignment: .bottom) {
             content
+                .environment(\.ownerLetter, ownerLetter)
+                .task { await ownerLetter.load() }
             if let toast = viewModel.toastMessage, viewModel.accessError == nil {
                 ToastView(message: ToastMessage(text: toast, kind: .neutral))
                     .allowsHitTesting(false)
@@ -379,6 +383,7 @@ public struct EditBusinessPageLoadedView: View {
     private var rest: EditBusinessPageRest?
     /// The page stands beside the fields.
     @Binding private var isPageBeside: Bool
+    @Environment(\.ownerLetter) private var ownerLetter
 
     public init(
         content: EditBusinessPageContent,
@@ -619,9 +624,13 @@ extension EditBusinessPageLoadedView {
                     unpublishSection(onUnpublish)
                         .sectionGap(.trailing, order: 7)
                 }
+                if let ownerLetter, ownerLetter.choice != nil {
+                    OwnerLetterSection(model: ownerLetter)
+                        .sectionGap(.trailing, order: 8)
+                }
                 if let onCloseBusiness {
                     closeBusinessSection(onCloseBusiness)
-                        .sectionGap(.trailing, order: 8)
+                        .sectionGap(.trailing, order: 9)
                 }
             }
         }

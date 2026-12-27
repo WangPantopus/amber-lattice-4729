@@ -89,6 +89,7 @@ fun ListingDetailScreen(
     // The buyer's open offer ("Your offer $X"): shown with Withdraw, as on web.
     var myOfferSheetVisible by remember { mutableStateOf(false) }
     var confirmVisible by rememberSaveable { mutableStateOf(false) }
+    var putBackVisible by rememberSaveable { mutableStateOf(false) }
     var toastText by remember { mutableStateOf<String?>(null) }
     var toastKind by remember { mutableStateOf(ToastKind.Success) }
 
@@ -164,7 +165,7 @@ fun ListingDetailScreen(
 
     ContentDetailShell(
         state = state.suggestingTerms(talks?.list?.start),
-        onQuietAction = { talks?.onSuggest?.invoke() },
+        onQuietAction = { onListingQuietAction(viewModel, onViewOffers, onSuggest = { talks?.onSuggest?.invoke() }) },
         onBack = onBack,
         onPrimaryAction = {
             onListingPrimaryAction(
@@ -172,6 +173,7 @@ fun ListingDetailScreen(
                 items = items,
                 continueCheckout = continueCheckout,
                 askHaveIt = { confirmVisible = true },
+                askPutBack = { putBackVisible = true },
                 onFindSimilar = onFindSimilar,
                 onViewOffers = onViewOffers,
                 showMyOffer = { myOfferSheetVisible = true },
@@ -239,6 +241,17 @@ fun ListingDetailScreen(
             onClose = { confirmVisible = false },
         )
     }
+
+    PutBackQuestion(
+        viewModel,
+        isAsked = putBackVisible,
+        onDone = {
+            toastKind = ToastKind.Success
+            toastText = "It’s back on sale."
+        },
+        onError = showCheckoutError,
+        onClose = { putBackVisible = false },
+    )
 
     if (myOfferSheetVisible) {
         MyOfferSheet(
@@ -348,6 +361,41 @@ private fun HaveIt(
     )
 }
 
+/** Before the seller's own listing goes back on sale. */
+@Composable
+private fun PutBackQuestion(
+    viewModel: ListingDetailViewModel,
+    isAsked: Boolean,
+    onDone: () -> Unit,
+    onError: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    if (!isAsked) return
+    CareQuestion(
+        AICareConfirmDto(
+            "Put it back on sale?",
+            "Buyers can find it again and make offers. Offers that ended stay ended.",
+            "Put it back",
+            "Not now",
+        ),
+        onYes = {
+            onClose()
+            viewModel.putBackOnSale(onDone, onError)
+        },
+        onNo = onClose,
+    )
+}
+
+/** The dock's text button: the offers of something that is off sale, or a buyer's "Suggest terms first". */
+private fun onListingQuietAction(
+    viewModel: ListingDetailViewModel,
+    onViewOffers: ((app.pantopus.android.data.api.models.listings.ListingDto) -> Unit)?,
+    onSuggest: () -> Unit,
+) {
+    val own = viewModel.listingSnapshot()?.takeIf { viewModel.canPutBack() }
+    if (own != null) onViewOffers?.invoke(own) else onSuggest()
+}
+
 /**
  * The dock's primary button: checkout once an offer is accepted, "Find similar" on a sold listing, the seller's
  * offers, the buyer's open offer, or a new offer.
@@ -358,6 +406,7 @@ private fun onListingPrimaryAction(
     items: ListingItemRoutes?,
     continueCheckout: () -> Unit,
     askHaveIt: () -> Unit,
+    askPutBack: () -> Unit,
     onFindSimilar: (() -> Unit)?,
     onViewOffers: ((app.pantopus.android.data.api.models.listings.ListingDto) -> Unit)?,
     showMyOffer: () -> Unit,
@@ -365,7 +414,9 @@ private fun onListingPrimaryAction(
 ) {
     if (openedItemOffer(viewModel, items)) return
     val listing = viewModel.listingSnapshot()
-    if (viewModel.hasCheckoutAction() && viewModel.confirmSnapshot() != null) {
+    if (viewModel.canPutBack()) {
+        askPutBack()
+    } else if (viewModel.hasCheckoutAction() && viewModel.confirmSnapshot() != null) {
         askHaveIt()
     } else if (viewModel.hasCheckoutAction()) {
         continueCheckout()

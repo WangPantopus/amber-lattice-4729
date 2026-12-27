@@ -141,7 +141,7 @@ internal fun InsightsNote(
     text: String,
     modifier: Modifier = Modifier,
 ) {
-    Text(text = text, color = insightsPalette.textSecondary, fontSize = 12.5.sp, modifier = modifier)
+    Text(text = text, color = insightsPalette.textSecondary, fontSize = 12.5.sp, lineHeight = 17.sp, modifier = modifier)
 }
 
 /** A section the server answered as null (it failed or took too long): a quiet line, never a crash or a zero. */

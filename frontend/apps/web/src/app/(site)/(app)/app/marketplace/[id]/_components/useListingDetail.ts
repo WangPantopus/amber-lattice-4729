@@ -280,12 +280,13 @@ export function useListingDetail() {
     }
     try {
       if (!(await changeListingStatus(listingId, status as ListingStatus))) return;
-      await fetchListing();
+      // With the offers: a sale's card above says that it is off sale, or whom it is kept for, and that may be over now.
+      await refreshOffer();
       toast.success(`Listing marked ${status.replace(/_/g, ' ')}.`);
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : 'Failed to update status.');
       // Refused: the listing stands differently now, such as sold while its buyer's card payment goes through.
-      if ((err as { statusCode?: number } | null)?.statusCode === 409) await fetchListing();
+      if ((err as { statusCode?: number } | null)?.statusCode === 409) await refreshOffer();
     }
   };
 
