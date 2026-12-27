@@ -1013,7 +1013,7 @@ private object ChildRoutes {
     fun neighborCompose(
         homeId: String,
         address: String,
-    ): String = "place/$homeId/message?$NEIGHBOR_COMPOSE_ADDRESS_KEY=${java.net.URLEncoder.encode(address, "UTF-8")}"
+    ): String = "place/$homeId/message?$NEIGHBOR_COMPOSE_ADDRESS_KEY=${words(address)}"
 
     /** W7 — the verified-neighbor inbox list. */
     const val NEIGHBOR_INBOX = "place/neighbor-inbox"
@@ -1079,7 +1079,7 @@ private object ChildRoutes {
                 if (prefilledCategory != null) {
                     add(
                         "$ADD_EVENT_PREFILLED_CATEGORY_KEY=" +
-                            java.net.URLEncoder.encode(prefilledCategory, "UTF-8"),
+                            words(prefilledCategory),
                     )
                 }
             }
@@ -1214,7 +1214,7 @@ private object ChildRoutes {
         homeId: String,
         homeName: String?,
     ): String {
-        val encoded = homeName?.let { java.net.URLEncoder.encode(it, "UTF-8") } ?: ""
+        val encoded = homeName?.let(::words) ?: ""
         return "homes/$homeId/access?$ACCESS_CODES_HOME_NAME_KEY=$encoded"
     }
 
@@ -2264,7 +2264,7 @@ private object ChildRoutes {
     fun gigDetail(gigId: String): String = "gigs/$gigId"
 
     /** Build the compose-gig path with the active category pre-fill. */
-    fun composeGig(category: String): String = "gigs/compose?$COMPOSE_GIG_CATEGORY_KEY=${java.net.URLEncoder.encode(category, "UTF-8")}"
+    fun composeGig(category: String): String = "gigs/compose?$COMPOSE_GIG_CATEGORY_KEY=${words(category)}"
 
     /** The composer with a saved draft, where it was left. */
     fun composeGigDraft(draftId: String): String = composeGig(GigsCategory.All.key) + "&${GigComposeViewModel.DRAFT_KEY}=$draftId"
@@ -2280,7 +2280,7 @@ private object ChildRoutes {
     ): String = composeGig(category) + "&$COMPOSE_GIG_CHECKLIST_HOME_KEY=${link.homeId}&$COMPOSE_GIG_CHECKLIST_ITEM_KEY=${link.itemId}"
 
     fun quickPostGig(category: String): String =
-        "gigs/quick-post?$QUICK_POST_GIG_CATEGORY_KEY=${java.net.URLEncoder.encode(category, "UTF-8")}"
+        "gigs/quick-post?$QUICK_POST_GIG_CATEGORY_KEY=${words(category)}"
 
     /** P4 — open the quick-post V1 screen as the owner's gig editor. */
     fun editGig(gigId: String): String = "gigs/quick-post?$QUICK_POST_GIG_EDIT_ID_KEY=${java.net.URLEncoder.encode(gigId, "UTF-8")}"
@@ -2289,7 +2289,7 @@ private object ChildRoutes {
     fun nearbyMapForGigs(category: String): String = tasksMap(category)
 
     /** Build the Tasks-map path with the active category seed. */
-    fun tasksMap(category: String): String = "tasks/map?$TASKS_MAP_CATEGORY_KEY=${java.net.URLEncoder.encode(category, "UTF-8")}"
+    fun tasksMap(category: String): String = "tasks/map?$TASKS_MAP_CATEGORY_KEY=${words(category)}"
 
     /** Build the listing-detail path. */
     fun listingDetail(listingId: String): String = "listings/$listingId"
