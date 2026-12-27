@@ -30,11 +30,11 @@ export interface AnyTime { any: true }
 export type HoldDay = HoldRange | AnyTime;
 export interface HoldHours { week: HoldDay; weekend: HoldDay }
 /** "Change hours", on the search's page and on an offer that waits for them. */
-export interface HoursLink { label: string; method?: string; path: string }
+export interface HoursLink { label: string; method?: string; path: string; /** The search it is for. */ deal_id?: string }
 /** The hours as they stand, and the texts of their sheet. */
 export interface HoursSheet {
   title: string; week: HoldDay & { text: string }; weekend: HoldDay & { text: string }; any_hour: Words; /** null when both are "Any time". */ waits: Words | null;
-  /** Beside the row "Hours", before they agree. */ about?: string | null; /** An older server's, in its place. */ line?: string;
+  /** Beside the row "Hours", before they agree; not there when they change them. */ about?: string | null; /** An older server's, in its place. */ line?: string;
   any?: Words; past_midnight?: string; step_minutes?: number; least_minutes?: number;
 }
 export interface HoldCard { id: string; label: string; can: boolean; /** Why it can't be chosen. */ why: string | null; /** Under the chosen one: from when it can reserve. */ line: string | null }
@@ -53,7 +53,7 @@ export interface HoldSheet {
     title: string; cards: HoldCard[]; /** No hold can be allowed now: `RESTING`, after two late cancellations. Reserving without one can. */ blocked?: { code: string; line: string } | null; no_card: string | null;
     per_purchase: Limit; month: Limit; used: { cents: number; text: string; /** Less of the month is left than one purchase may cost. */ line?: string | null };
     hours: HoursSheet;
-    option: Words; notes: { title: string | null; line: string }[]; text_version: number; allow: string; ask: string;
+    option: Words; notes: { /** `hours`: says what `about` says, for an app that doesn't show that. */ key?: string; title: string | null; line: string }[]; text_version: number; allow: string; ask: string;
   };
 }
 /** What they chose. `hold` null: "Ask me before any hold". */
@@ -76,7 +76,7 @@ export async function readHoldWords(dealId: string, choice: HoldChoice): Promise
 export async function allowHold(dealId: string, choice: HoldChoice, textKey: string, proof: string): Promise<{ permission: HoldPermission | null }> {
   return post(at(dealId), { ...choice, text_key: textKey, verified_by: null }, { ...QUIET, headers: { [STEP_UP_HEADER]: proof } });
 }
-/** The hours of a permission that stands. 404 `PERMISSION_NOT_FOUND` without one. */
+/** The hours of a permission that stands, also right after a hold has used it: then `blocked`. 404 `PERMISSION_NOT_FOUND` without one. */
 export interface HoldHoursNow { deal_id: string; revision: number; /** They can't be changed now: the line stands in the place of the button. */ blocked: { code: string; line: string } | null; hours: HoursSheet; text_version: number; save: string }
 export interface HoursChoice { revision: number; text_version: number; hours: HoldHours }
 export async function getHoldHours(dealId: string): Promise<HoldHoursNow> { return get<HoldHoursNow>(`${at(dealId)}/hours`, undefined, QUIET); }

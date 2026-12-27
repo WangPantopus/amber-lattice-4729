@@ -128,7 +128,7 @@ function Sheets({ dealId, sheet, notice, onNotice, onAgain }: { dealId: string; 
       <Note testId="hold.about">{hold.hours.about ?? hold.hours.line}</Note>
       {hold.hours.any && hasAnyTime(hours) ? <InfoCard tone="warn" title={hold.hours.any.title} line={hold.hours.any.line} testId="hold.anyLine" /> : null}
       <Choice on={automatic} title={hold.option.title} line={hold.option.line} onChange={(on) => { setProblem(null); setAutomatic(on); }} testId="hold.option" />
-      {hold.notes.map((note) => (note.title ? <InfoCard key={note.line} tone="plain" title={note.title} line={note.line} /> : <Note key={note.line}>{note.line}</Note>))}
+      {hold.notes.filter((note) => note.key !== 'hours' || !hold.hours.about).map((note) => (note.title ? <InfoCard key={note.line} tone="plain" title={note.title} line={note.line} /> : <Note key={note.line}>{note.line}</Note>))}
       {hold.used.line ? <InfoCard tone="warn" title={hold.used.line} testId="hold.monthLine" /> : null}
       {said}
       <div className="space-y-2.5">

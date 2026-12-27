@@ -27,7 +27,7 @@ export default function TakeBack({ dealId, permission, opens = false, onChanged 
   return (
     <div className="space-y-2.5" data-testid="deal.permission" data-state={permission.state}>
       <InfoCard tone={permission.state === 'none' ? 'plain' : 'info'} title={permission.title} line={permission.line} href={opens ? allowPath(dealId) : null} testId="deal.permission.card" />
-      {hours ? <Lines rows={[{ label: 'Hours', value: hours.change ? <>{hours.text}<span className="sr-only">. {hours.change.label}</span></> : hours.text, onPress: hours.change ? () => router.push(hoursPath(dealId)) : undefined, testId: 'deal.permission.hours' }]} /> : null}
+      {hours ? <Lines rows={[{ label: 'Hours', value: hours.change ? <>{hours.text}<span className="sr-only">. {hours.change.label}</span></> : hours.text, onPress: hours.change ? () => router.push(hoursPath(dealId, true)) : undefined, testId: 'deal.permission.hours' }]} /> : null}
       {back ? <button type="button" onClick={() => { void take(); }} disabled={busy || offline} className={`w-full ${QUIET_BUTTON}`} data-testid="deal.permission.takeBack">{busy ? 'Saving…' : back.label}</button> : null}
       {problem ? <InfoCard tone="warn" title={problem} status testId="deal.permission.problem" /> : null}
     </div>

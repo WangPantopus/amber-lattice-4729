@@ -15,7 +15,7 @@ import Badge from '../Badge';
 import ClockNote from '../ClockNote';
 import { Caption, FIELDS, InfoCard, Lines, Note, OpenRow, SheetButtons, dollarsOf } from '../parts';
 import { momentText } from '../times';
-import { hoursPathOf } from '../hold/paths';
+import { hoursPath } from '../hold/paths';
 import PurchaseReceipt from '../hold/PurchaseReceipt';
 import { useHeld } from '../useHeld';
 import { NOT_CONFIRMED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from '../words';
@@ -127,8 +127,7 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
   const pay = handover && !holdEnded ? null : kept?.pay ?? null;
   const byItself = kept ? cardWords(offer) : null;
   /** Pantopus waits for their hours: the way to change them, right under the sentence that says so. */
-  const hoursTo = kept?.change_hours ? hoursPathOf(kept.change_hours.path) : null;
-  const changeHours = kept?.change_hours && hoursTo ? <Link href={hoursTo} className={TEXT_BUTTON} data-testid="myOffer.changeHours">{kept.change_hours.label}</Link> : null;
+  const changeHours = kept?.change_hours?.deal_id ? <Link href={hoursPath(kept.change_hours.deal_id, true)} className={TEXT_BUTTON} data-testid="myOffer.changeHours">{kept.change_hours.label}</Link> : null;
   const [holding, setHolding] = useState(false);
   const letGo = async () => {
     if (!(await askFirst({ title: 'Release this reservation?', description: 'It’s on sale again, and the seller is told. Nothing was charged.', confirmLabel: kept?.cancel?.label ?? 'Release reservation', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
