@@ -2951,6 +2951,7 @@ class GigDetailViewModel
                 val statStrip = statRows(gig)
                 val modules =
                     buildList {
+                        if (isForViewer(gig, viewerUserId)) add(awardedModule(gig, bids, viewerUserId))
                         gig.description?.takeIf { it.isNotEmpty() }?.let {
                             add(
                                 ContentDetailModule.Description(
@@ -3222,19 +3223,7 @@ class GigDetailViewModel
                     )
                 val modules =
                     buildList {
-                        if (awarded) {
-                            add(
-                                ContentDetailModule.Callout(
-                                    id = "awarded",
-                                    style = ContentDetailModule.Callout.Style.Banner,
-                                    tone = ContentDetailModule.Callout.Tone.Success,
-                                    icon = PantopusIcon.Check,
-                                    iconTone = ContentDetailModule.Callout.IconTone.Success,
-                                    title = awardedTitle(gig, bids, viewerUserId),
-                                    subtitle = awardedLine(gig, viewerUserId),
-                                ),
-                            )
-                        }
+                        if (awarded || isForViewer(gig, viewerUserId)) add(awardedModule(gig, bids, viewerUserId))
                         gig.description?.takeIf { it.isNotEmpty() }?.let {
                             add(ContentDetailModule.Description(id = "desc", title = "Description", icon = null, body = it))
                         }
@@ -3265,6 +3254,28 @@ class GigDetailViewModel
                 )
             }
 
+            /** Somebody was picked, and the viewer is one of the two. */
+            private fun isForViewer(
+                gig: GigDto,
+                viewer: String?,
+            ): Boolean =
+                viewer != null && !gig.acceptedBy.isNullOrEmpty() && !gig.status.equals("cancelled", ignoreCase = true) &&
+                    viewer in listOf(gig.acceptedBy, gig.userId)
+
+            private fun awardedModule(
+                gig: GigDto,
+                bids: List<GigBidDto>,
+                viewer: String?,
+            ) = ContentDetailModule.Callout(
+                id = "awarded",
+                style = ContentDetailModule.Callout.Style.Banner,
+                tone = ContentDetailModule.Callout.Tone.Success,
+                icon = PantopusIcon.Check,
+                iconTone = ContentDetailModule.Callout.IconTone.Success,
+                title = awardedTitle(gig, bids, viewer),
+                subtitle = awardedLine(gig, viewer),
+            )
+
             /** The two who have the task read whose it is; everybody else, that it is taken. */
             private fun awardedTitle(
                 gig: GigDto,
@@ -3274,7 +3285,8 @@ class GigDetailViewModel
                 val name = awardWinnerName(gig, bids)
                 return when {
                     viewer != null && viewer == gig.acceptedBy -> "You’re the helper"
-                    viewer != null && viewer == gig.userId && name != null -> "You picked $name"
+                    // The name comes with the offers, a moment after the page.
+                    viewer != null && viewer == gig.userId -> "You picked ${name ?: "a helper"}"
                     else -> name?.let { "Awarded to $it" } ?: "Awarded"
                 }
             }

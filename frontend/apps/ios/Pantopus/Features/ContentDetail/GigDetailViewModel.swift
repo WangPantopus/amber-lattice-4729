@@ -2814,7 +2814,7 @@ extension GigDetailViewModel {
             // The poster's own price is the price, not a budget to bid against.
             priceCaption: gig.price != nil && !openToOffers && gig.priceStyle?.hasPostersPrice != true ? "budget" : nil
         )
-        var modules: [ContentDetailModule] = []
+        var modules = isForViewer(gig, viewerUserId) ? [awardedModule(gig: gig, bids: bids, viewer: viewerUserId)] : []
         if let body = gig.description, !body.isEmpty {
             modules.append(.description(ContentDetailDescription(title: "What needs doing", icon: .clipboardList, body: body)))
         }
@@ -3032,17 +3032,8 @@ extension GigDetailViewModel {
                 ? nil : (awarded ? "winning bid" : "budget")
         )
         var modules: [ContentDetailModule] = []
-        if awarded {
-            let (awardTitle, awardSubtitle) = awardedWords(gig: gig, name: awardWinnerName(gig: gig, bids: bids), viewer: viewerUserId)
-            modules.append(.callout(ContentDetailCallout(
-                identifier: "awarded",
-                style: .banner,
-                tone: .success,
-                icon: .check,
-                iconTone: .success,
-                title: awardTitle,
-                subtitle: awardSubtitle
-            )))
+        if awarded || isForViewer(gig, viewerUserId) {
+            modules.append(awardedModule(gig: gig, bids: bids, viewer: viewerUserId))
         }
         if let body = gig.description, !body.isEmpty {
             modules.append(.description(ContentDetailDescription(title: "Description", icon: nil, body: body)))
@@ -3073,12 +3064,32 @@ extension GigDetailViewModel {
         )
     }
 
+    /// Somebody was picked, and the viewer is one of the two.
+    private static func isForViewer(_ gig: GigDTO, _ viewer: String?) -> Bool {
+        guard let viewer, let helper = gig.acceptedBy, !helper.isEmpty else { return false }
+        return gig.status?.lowercased() != "cancelled" && [helper, gig.userId].contains(viewer)
+    }
+
+    private static func awardedModule(gig: GigDTO, bids: [GigBidDTO], viewer: String?) -> ContentDetailModule {
+        let words = awardedWords(gig: gig, name: awardWinnerName(gig: gig, bids: bids), viewer: viewer)
+        return .callout(ContentDetailCallout(
+            identifier: "awarded",
+            style: .banner,
+            tone: .success,
+            icon: .check,
+            iconTone: .success,
+            title: words.title,
+            subtitle: words.line
+        ))
+    }
+
     /// The two who have the task read whose it is; everybody else, that it is taken.
     private static func awardedWords(gig: GigDTO, name: String?, viewer: String?) -> (title: String, line: String) {
         let ago = relativeAge(gig.acceptedAt).map { $0 == "now" ? "just now" : "\($0) ago" }
         let picked = ago.map { "Picked \($0)" } ?? ""
         if let viewer, viewer == gig.acceptedBy { return ("You’re the helper", picked) }
-        if let viewer, viewer == gig.userId, let name { return ("You picked \(name)", picked) }
+        // The name comes with the offers, a moment after the page.
+        if let viewer, viewer == gig.userId { return ("You picked \(name ?? "a helper")", picked) }
         let closed = gig.priceStyle?.hasPostersPrice == true ? "no longer open" : "bidding now closed"
         return (name.map { "Awarded to \($0)" } ?? "Awarded", [ago, closed].compactMap { $0 }.joined(separator: " · "))
     }

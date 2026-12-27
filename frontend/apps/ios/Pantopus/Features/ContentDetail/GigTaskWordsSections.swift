@@ -105,7 +105,7 @@ struct GigEndSheet: View {
     @State private var failure: String?
 
     var body: some View {
-        GigStepSheet(title: "End this task", text: ending.rule ?? "", identifier: "gigDetail.endSheet") {
+        GigStepSheet(title: "End this task", text: ending.rule ?? "", height: 580, identifier: "gigDetail.endSheet") {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 Text("Why?").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.Color.appText)
                 ForEach(ending.reasons ?? []) { choice in
@@ -194,6 +194,8 @@ struct GigProblemSheet: View {
 private struct GigStepSheet<Content: View>: View {
     let title: String
     let text: String
+    /// For a sheet with more than half a screen holds: its buttons stay in sight.
+    var height: CGFloat?
     let identifier: String
     @ViewBuilder let content: () -> Content
 
@@ -214,7 +216,7 @@ private struct GigStepSheet<Content: View>: View {
             }
             .padding(Spacing.s5)
         }
-        .presentationDetentsFittingContentOnIPad([.medium, .large])
+        .presentationDetentsFittingContentOnIPad([height.map { .height($0) } ?? .medium, .large])
         .accessibilityIdentifier(identifier)
     }
 }
@@ -259,6 +261,37 @@ private struct GigStepButtons: View {
     }
 }
 
+// MARK: - Before the card is held
+
+/// "Hold $55.00 for Lena Hart?": one question and one text before the card form, on every way to pick somebody. The same words
+/// as on the website.
+enum GigHoldFirst {
+    static let words = "It’s held on your card now, and charged when you confirm the work. If you don’t answer or report a "
+        + "problem within three days after it’s marked done, it counts as confirmed."
+
+    static func title(amount: Double?, name: String?) -> String {
+        let money = String(format: "$%.2f", amount ?? 0)
+        return name.map { "Hold \(money) for \($0)?" } ?? "Hold \(money)?"
+    }
+}
+
+extension View {
+    func asksToHold<Pick>(
+        _ pick: Binding<Pick?>, title: (Pick) -> String, onGo: @escaping @MainActor (Pick) -> Void
+    ) -> some View {
+        alert(
+            pick.wrappedValue.map(title) ?? "Hold the money?",
+            isPresented: Binding(get: { pick.wrappedValue != nil }, set: { if !$0 { pick.wrappedValue = nil } }),
+            presenting: pick.wrappedValue
+        ) { chosen in
+            Button("Go on") { onGo(chosen) }
+            Button("Not now", role: .cancel) {}
+        } message: { _ in
+            Text(GigHoldFirst.words)
+        }
+    }
+}
+
 // MARK: - The sheets on the task's page
 
 /// Kept apart from the page so its body stays readable.
@@ -270,10 +303,6 @@ struct GigStepSheets: ViewModifier {
     @Binding var pickToHold: GigBidDTO?
     @Binding var toast: ToastMessage?
     let onHold: @MainActor (GigBidDTO) -> Void
-
-    /// What a hold means, before the card. The same words as on the website.
-    static let holdWords = "It’s held on your card now, and charged when you confirm the work. If you don’t answer or report a "
-        + "problem within three days after it’s marked done, it counts as confirmed."
 
     func body(content: Content) -> some View {
         content
@@ -301,22 +330,11 @@ struct GigStepSheets: ViewModifier {
                     onDismiss: { isReportingProblem = false }
                 )
             }
-            .alert(
-                holdTitle,
-                isPresented: Binding(get: { pickToHold != nil }, set: { if !$0 { pickToHold = nil } }),
-                presenting: pickToHold
-            ) { bid in
-                Button("Go on") { onHold(bid) }
-                Button("Not now", role: .cancel) {}
-            } message: { _ in
-                Text(Self.holdWords)
-            }
-    }
-
-    private var holdTitle: String {
-        guard let bid = pickToHold else { return "Hold the money?" }
-        let amount = String(format: "$%.2f", bid.bidAmount ?? 0)
-        return bid.bidder.map { "Hold \(amount) for \($0.resolvedDisplayName)?" } ?? "Hold \(amount)?"
+            .asksToHold(
+                $pickToHold,
+                title: { GigHoldFirst.title(amount: $0.bidAmount, name: $0.bidder?.resolvedDisplayName) },
+                onGo: onHold
+            )
     }
 
     /// Nil when it went through, else the sentence for the sheet.

@@ -504,7 +504,10 @@ public struct GigDetailView: View {
                 if viewModel.canOpenAssignedAuthorization { authorizationButton(payment) }
                 if viewModel.canOpenRefunds {
                     Button { refundTarget = viewModel.makeRefundViewModel() } label: {
-                        Text("Refunds and hold releases").pointerHighlight(outset: Spacing.s2)
+                        Text("Refunds and hold releases")
+                            .font(.system(size: 15, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .pointerHighlight(outset: Spacing.s2)
                     }
                     .accessibilityIdentifier("gigDetail.refunds")
                 }

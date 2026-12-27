@@ -20,6 +20,7 @@ struct CompareBidPage: View {
     @Environment(\.isOpenedBesideList) private var isBeside
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var asksToRelease: GigReservation?
+    @State private var asksToHold: GigCompareBid?
 
     /// This is the one Pantopus reserved: paid for or released, nothing else. A change would end that on the way.
     private var reserved: GigReservation? {
@@ -46,6 +47,7 @@ struct CompareBidPage: View {
         }
         .background(Theme.Color.appBg)
         .modifier(AsksToRelease(model: model, asked: $asksToRelease))
+        .asksToHold($asksToHold, title: \.holdTitle) { bid in Task { await model.book(bid) } }
         // Withdrawn while it was open, or booked: back to the list, which says what there is.
         .onChange(of: model.bid(bidId) == nil || model.hired != nil) { _, gone in if gone { onBack() } }
         .accessibilityElement(children: .contain)
@@ -173,7 +175,7 @@ struct CompareBidPage: View {
                 isEnabled: bid.review.enabled && mayTap,
                 isBusy: isBusy,
                 identifier: "compareBid.review"
-            ) { Task { await model.book(bid) } },
+            ) { asksToHold = bid },
             quiet: quiet,
             why: NetworkMonitor.shared.isOnline ? bid.review.why ?? model.unfinished(bid) : DealWords.offline
         )
