@@ -446,9 +446,9 @@ public struct GigsFeedView: View {
                 .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
-            Spacer()
+            Spacer(minLength: Spacing.s0)
             if barsInRows {
-                quickLinks
+                HStack(spacing: Spacing.s2) { quickLinks }
                     .padding(.trailing, Spacing.s3)
             }
             GigsViewModeToggle { onOpenMap(viewModel.activeCategory) }
@@ -1174,6 +1174,8 @@ private struct GigsViewModeToggle: View {
                 Text(label)
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(active ? Theme.Color.appTextInverse : Theme.Color.appTextSecondary)
+                    .lineLimit(1)
+                    .fixedSize()
             }
             .padding(.horizontal, Spacing.s3)
             .frame(height: 32)
