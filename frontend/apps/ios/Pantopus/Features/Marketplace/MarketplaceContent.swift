@@ -61,7 +61,7 @@ public struct MarketplaceCardContent: Identifiable, Sendable, Hashable {
     public let imageUrl: URL?
     public let placeholderGradient: ListingGradient
     public let placeholderIcon: PantopusIcon
-    /// Free-form price string ("$320", "$45 / wk").
+    /// Free-form price string ("$320", "$45.50").
     public let price: String
     public let isFree: Bool
     public let metaLine: String

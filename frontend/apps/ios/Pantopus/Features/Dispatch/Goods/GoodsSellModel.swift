@@ -100,7 +100,7 @@ final class GoodsSellModel {
         problem = nil
         let body = GoodsPhotoDraftBody(photoFileIds: Array(photos.fileIds.prefix(3)), hint: nil, homeId: homeId)
         do {
-            let answer: GoodsPhotoDraftAnswer = try await api.request(DispatchGoodsEndpoints.draftFromPhotos(body))
+            let answer: GoodsPhotoDraftAnswer = try await GigAdultAsk.send(DispatchGoodsEndpoints.draftFromPhotos(body), api: api)
             if let specs = answer.suggested {
                 title = specs.title ?? title
                 category = specs.category ?? category
@@ -165,7 +165,7 @@ final class GoodsSellModel {
         }
         let body = GoodsItemBody(routeMode: mode.rawValue, homeId: homeId, itemSpecs: specs, terms: terms, clientRequestId: requestId)
         do {
-            let made: DispatchEnvelope = try await api.request(DispatchGoodsEndpoints.createItem(body))
+            let made: DispatchEnvelope = try await GigAdultAsk.send(DispatchGoodsEndpoints.createItem(body), api: api)
             guard let item = made.dispatch else { throw APIError.invalidResponse }
             let floor = mode == .sale ? BusinessMoneyFormat.cents(fromDollars: floorText) : nil
             let _: DispatchEnvelope = try await api.request(DispatchGoodsEndpoints.publish(id: item.id, floorCents: floor))
