@@ -700,7 +700,7 @@ public struct ChatConversationView: View {
             return "Message \(first)… (uses 1 of \(entitlement.messageLimit))"
         }
         switch viewModel.counterparty {
-        case let .person(name, _, _, _, _): return "Message \(firstWord(name))…"
+        case let .person(name, _, _, _, _, isBusiness): return "Message \(isBusiness ? name : firstWord(name))…"
         // A group chat people started: its name's first word says little ("Message The…").
         case .group where viewModel.group != nil: return "Message the group…"
         // A business's name is said whole: its first word may be anybody's ("Message The…").
@@ -867,7 +867,7 @@ public struct ChatConversationView: View {
     var incomingInitials: String? {
         guard mode == .dm else { return nil }
         switch viewModel.counterparty {
-        case let .person(_, initials, _, _, _): return initials
+        case let .person(_, initials, _, _, _, _): return initials
         case let .group(name, _): return initials(of: name)
         case .ai: return nil
         }
@@ -1000,9 +1000,10 @@ public struct ChatConversationView: View {
             switch viewModel.counterparty {
             case .ai:
                 aiWelcomeFrame
-            case let .person(name, initials, locality, verified, _):
+            case let .person(name, initials, locality, verified, _, isBusiness):
                 personEmptyFrame(
                     name: name,
+                    called: isBusiness ? name : nil,
                     initials: initials,
                     locality: locality,
                     verified: verified,

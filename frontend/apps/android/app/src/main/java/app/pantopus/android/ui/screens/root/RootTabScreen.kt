@@ -8463,6 +8463,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     verified = verified,
                                     online = online,
                                     avatarUrl = avatarUrl,
+                                    isBusiness = args.getString(ChildRoutes.CHAT_IDENTITY_KEY) == "business",
                                 )
                         }
                     val conversationMode: ChatConversationMode =
