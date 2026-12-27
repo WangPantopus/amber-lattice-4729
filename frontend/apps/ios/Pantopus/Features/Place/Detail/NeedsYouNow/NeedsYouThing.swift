@@ -378,7 +378,8 @@ struct NeedsYouLook: Equatable {
         "offer_outdated": amber(.alertCircle),
         // A receipt doesn't say whether it was a search or a comparison.
         "deal": sky(.sparkles),
-        "bid_outdated": amber(.alertCircle)
+        "bid_outdated": amber(.alertCircle),
+        "gig_new_time": sky(.calendar)
     ]
 
     static let off = NeedsYouLook(.pause, Theme.Color.appTextSecondary, Theme.Color.appHover)

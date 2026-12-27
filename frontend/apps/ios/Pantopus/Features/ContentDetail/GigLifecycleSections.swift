@@ -1092,8 +1092,8 @@ struct ReportReasonsSheet: View {
 struct GigCancelSheet: View {
     let preview: GigCancellationPreview?
     /// Phase 6b — non-nil when the viewer is the poster of an `assigned`
-    /// gig; combined with the preview's `can_reschedule` it surfaces the
-    /// "Reschedule instead" path (→ `POST /:gigId/reschedule`).
+    /// gig; combined with the preview's `can_reschedule` it surfaces
+    /// "Suggest a new time instead".
     var onReschedule: (@MainActor () -> Void)?
     let onConfirm: @MainActor (CancelGigReason?) async -> Void
     let onDismiss: @MainActor () -> Void
@@ -1128,7 +1128,7 @@ struct GigCancelSheet: View {
                     Button(action: onReschedule) {
                         HStack(spacing: 6) {
                             Icon(.calendar, size: 14, strokeWidth: 2.2, color: Theme.Color.primaryInk)
-                            Text("Reschedule instead")
+                            Text("Suggest a new time instead")
                                 .font(.system(size: 13.5, weight: .bold))
                                 .foregroundStyle(Theme.Color.primaryInk)
                         }
@@ -1196,44 +1196,47 @@ struct GigCancelSheet: View {
     }
 }
 
-// MARK: - Phase 6b — reschedule sheet
+// MARK: - Phase 6b — a new time
 
-/// Future-only date+time picker + optional note →
-/// `POST /:gigId/reschedule`. Reached from the cancel sheet's
-/// "Reschedule instead" button (poster, assigned gig, zone <= 1).
+/// The poster of a booked task suggests another start; the helper answers.
 struct GigRescheduleSheet: View {
+    /// What stands until the helper says yes, in the server's words.
+    let rule: String?
     let onSubmit: @MainActor (Date, String?) async -> String?
     let onDismiss: @MainActor () -> Void
 
-    @State private var newStart = Self.defaultStart()
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var newStart: Date
     /// Another day or time was picked than the one it opens with.
     @State private var startPicked = false
     @State private var noteText = ""
     @State private var submitting = false
     @State private var errorText: String?
 
+    init(
+        rule: String?,
+        startsWith: Date?,
+        onSubmit: @escaping @MainActor (Date, String?) async -> String?,
+        onDismiss: @escaping @MainActor () -> Void
+    ) {
+        self.rule = rule
+        self.onSubmit = onSubmit
+        self.onDismiss = onDismiss
+        _newStart = State(initialValue: startsWith.flatMap { $0 > .now ? $0 : nil } ?? Self.defaultStart())
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             VStack(alignment: .leading, spacing: Spacing.s1) {
-                Text("Reschedule this task")
+                Text("Suggest a new time")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
-                Text("Pick a new start time. Your helper is notified and their \"on my way\" status resets.")
+                Text("Your helper says yes or no. \(rule ?? "")")
+                    .fixedSize(horizontal: false, vertical: true)
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
-            DatePicker(
-                "New start",
-                selection: $newStart,
-                in: Date.now...,
-                displayedComponents: [.date, .hourAndMinute]
-            )
-            .datePickerStyle(.compact)
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(Theme.Color.appText)
-            .tint(Theme.Color.primary600)
-            .accessibilityIdentifier("gigDetail.rescheduleSheet.date")
-            .onChange(of: newStart) { _, _ in startPicked = true }
+            startPicker
             TextField("Add a note for your helper (optional)", text: $noteText, axis: .vertical)
                 .lineLimit(2...3)
                 .font(.system(size: 13.5))
@@ -1253,7 +1256,7 @@ struct GigRescheduleSheet: View {
                     onDismiss()
                 }
                 SheetButton(
-                    title: submitting ? "Rescheduling…" : "Reschedule task",
+                    title: submitting ? "Sending…" : "Suggest it",
                     style: .primary,
                     enabled: !submitting && newStart > Date.now,
                     identifier: "gigDetail.rescheduleSheet.confirm"
@@ -1263,14 +1266,43 @@ struct GigRescheduleSheet: View {
             }
         }
         .padding(Spacing.s5)
-        .presentationDetentsFittingContentOnIPad([.height(360)])
+        .presentationDetentsFittingContentOnIPad([.height(typeSize.isAccessibilitySize ? 560 : 420), .large])
         .accessibilityIdentifier("gigDetail.rescheduleSheet")
-        .sendsOnCommandReturn("Reschedule Task", enabled: newStart > Date.now, isSending: submitting) {
+        .sendsOnCommandReturn("Suggest It", enabled: newStart > Date.now, isSending: submitting) {
             Task { await submit() }
         }
         // While it is being sent it stays, on a phone too: only it says when that failed.
         .keepsTypedWords(!closesFreely, isBusy: submitting)
         .closesOnEscape("Back", enabled: closesFreely, perform: onDismiss)
+    }
+
+    /// With large text the date alone fills the width: its name stands above it.
+    @ViewBuilder private var startPicker: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                Text("New start").accessibilityHidden(true)
+                picker.labelsHidden()
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Theme.Color.appText)
+        } else {
+            picker
+        }
+    }
+
+    private var picker: some View {
+        DatePicker(
+            "New start",
+            selection: $newStart,
+            in: Date.now...,
+            displayedComponents: [.date, .hourAndMinute]
+        )
+        .datePickerStyle(.compact)
+        .font(.system(size: 14, weight: .semibold))
+        .foregroundStyle(Theme.Color.appText)
+        .tint(Theme.Color.primary600)
+        .accessibilityIdentifier("gigDetail.rescheduleSheet.date")
+        .onChange(of: newStart) { _, _ in startPicked = true }
     }
 
     /// Nothing picked, typed or on its way: Esc closes the sheet, and so does a tap beside it on a big screen.

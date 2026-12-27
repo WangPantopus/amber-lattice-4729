@@ -480,6 +480,8 @@ export interface GigNewTime {
   answer_by: string | null;
   can: ('suggest' | 'withdraw' | 'yes' | 'no')[];
   line: string | null;
+  /** Before the poster sends one: what stands meanwhile, and what a later time means for the hold on their card. */
+  rule?: string | null;
 }
 export async function suggestNewTime(gigId: string, data: { start: string; note?: string }): Promise<{ gig: GigSchema; new_time: GigNewTime | null }> {
   return post(`/api/gigs/${gigId}/new-time`, data);

@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.gigs.GigStepResponse
 import app.pantopus.android.data.api.models.gigs.RebookableGigsResponse
 import app.pantopus.android.data.api.models.gigs.ReportProblemBody
 import app.pantopus.android.data.api.models.gigs.SuggestEndingBody
+import app.pantopus.android.data.api.models.gigs.SuggestNewTimeBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -73,6 +74,21 @@ interface GigExtrasApi {
      */
     @GET("api/gigs/rebookable")
     suspend fun rebookable(): RebookableGigsResponse
+
+    /** `POST /api/gigs/:gigId/new-time`: suggests a new time for a booked task to the helper. */
+    @POST("api/gigs/{gigId}/new-time")
+    suspend fun suggestNewTime(
+        @Path("gigId") gigId: String,
+        @Body body: SuggestNewTimeBody,
+    ): GigStepResponse
+
+    /** `POST /api/gigs/:gigId/new-time/:id/answer`: yes, no or withdraw. */
+    @POST("api/gigs/{gigId}/new-time/{id}/answer")
+    suspend fun answerNewTime(
+        @Path("gigId") gigId: String,
+        @Path("id") id: String,
+        @Body body: AnswerEndingBody,
+    ): GigStepResponse
 
     /** `POST /api/gigs/:gigId/problem`: something is wrong with work marked done. Nothing is charged by itself from then on. */
     @POST("api/gigs/{gigId}/problem")

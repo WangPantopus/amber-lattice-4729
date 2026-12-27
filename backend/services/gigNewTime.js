@@ -12,6 +12,7 @@ const db = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { timeWords } = require('./gigConfirm');
 const { agreedStartOf } = require('./gigAgreedStart');
+const { holdEnds, lastDay, dollars } = require('./gigHold');
 
 const TYPE = 'new_time';
 const fail = (code, message, statusCode = 409) => Object.assign(new Error(message), { code, statusCode });
@@ -57,6 +58,18 @@ async function latest(gig) {
 const askedLine = (order, old, poster) => `${poster} suggests ${timeWords(order.proposed_start)}${old ? ` instead of ${timeWords(old)}` : ''}.`;
 const noteOf = async (order, gig) => (order.description && (await require('./blockedTasks').wordsPass(gig)) ? ` “${order.description}”` : '');
 
+/** What the poster reads before they send it: what stands meanwhile, and what a later time means for the money on their card. */
+const ruleOf = (old, hold) => `${old ? 'The time you agreed on stands until they say yes.' : 'It counts once they say yes.'}${hold
+  ? ` The hold on your card lasts until ${hold.day}. If the new time is later, we ask you to hold ${hold.amount} again near the day.` : ''}`;
+/** The poster's card hold on this task, while it stands: when it ends, its last day and the amount in words. */
+async function holdOf(gig) {
+  if (!gig.payment_id) return null;
+  const { data, error } = await db.from('Payment').select('payment_status, authorization_expires_at, amount_total').eq('id', gig.payment_id).maybeSingle();
+  if (error) throw new Error(`The hold could not be read: ${error.message}`);
+  const ends = holdEnds(data);
+  return ends && { ends, day: lastDay(ends), amount: dollars(data.amount_total) };
+}
+
 /**
  * What one side of a booked task reads about its time, and what they can do; null when there is nothing.
  * @param {object} gig     the task's row
@@ -73,12 +86,14 @@ async function viewFor(gig, { worker }) {
       return { ...base, mine: false, can: ['yes', 'no'],
         line: `${askedLine(order, old, await posterName(gig))}${await noteOf(order, gig)} ${old ? `Until you say yes, ${timeWords(old)} stands.` : 'It counts once you say yes.'}` };
     }
-    return { ...base, mine: true, can: ['suggest', 'withdraw'],
-      line: `You suggested ${timeWords(order.proposed_start)} to ${await helperName(gig)}. ${old ? `${timeWords(old)} stands until they say yes.` : 'It counts once they say yes.'}` };
+    const hold = await holdOf(gig);
+    const outlasts = hold && Date.parse(order.proposed_start) > hold.ends;
+    return { ...base, mine: true, can: ['suggest', 'withdraw'], rule: ruleOf(old, hold),
+      line: `You suggested ${timeWords(order.proposed_start)} to ${await helperName(gig)}. ${old ? `${timeWords(old)} stands until they say yes.` : 'It counts once they say yes.'}${outlasts ? ` The hold on your card lasts until ${hold.day}, so for that time we ask you to hold ${hold.amount} again near the day.` : ''}` };
   }
   if (worker || (old && Date.parse(old) <= Date.now())) return null;
   const answered = { rejected: 'no', withdrawn: order?.rejection_reason === 'no_answer' ? 'no_answer' : null }[order?.status] || null;
-  return { id: null, state: answered || 'none', mine: true, start: null, old_start: old, answer_by: null, can: ['suggest'],
+  return { id: null, state: answered || 'none', mine: true, start: null, old_start: old, answer_by: null, can: ['suggest'], rule: ruleOf(old, await holdOf(gig)),
     line: !answered ? null : `${await helperName(gig)} ${answered === 'no' ? `can’t on ${timeWords(order.proposed_start)}` : 'didn’t answer your suggestion'}. ${stays(old)}` };
 }
 
