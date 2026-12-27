@@ -94,6 +94,8 @@ const extras = launchFeatures.householdExtras;
 const ROLE_OPTIONS = [
   { value: 'admin', label: 'Admin', description: `Everything except ownership: settings, members, door codes, repairs${extras ? ', bills' : ''}` },
   { value: 'manager', label: 'Manager', description: `Repairs${extras ? ', bills and the calendar' : ''}, and what a member sees. No member control` },
+  // For somebody who rents the home from its owner: without the household's documents.
+  { value: 'lease_resident', label: 'Resident', description: `Rents the home. Tasks, and sees members, Wi-Fi${extras ? ', the calendar, packages' : ''} and emergency info, not the documents` },
   { value: 'member', label: 'Member', description: `Tasks, and sees members, documents${extras ? ', emergency info and the calendar' : ' and emergency info'}` },
   { value: 'restricted_member', label: 'Restricted', description: 'Basic home information; additional access by permission' },
   { value: 'guest', label: 'Guest', description: 'Read-only access to shared info' },

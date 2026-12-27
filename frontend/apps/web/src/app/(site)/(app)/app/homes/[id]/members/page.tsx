@@ -505,7 +505,9 @@ function MembersContent() {
                                     return (
                                       <button key={r} onClick={() => handleRoleChange(member, r)} role="menuitem"
                                         className="w-full text-left px-3 py-2 text-sm text-app-text hover:bg-app-hover transition-colors focus-visible:outline-none focus-visible:bg-app-hover flex items-center gap-2">
-                                        <ChoiceIcon className={`w-4 h-4 ${ACCENT_TEXT}`} style={accentStyle(ROLE_META[r])} /> {ROLE_META[r].label}
+                                        <ChoiceIcon className={`w-4 h-4 ${ACCENT_TEXT}`} style={accentStyle(ROLE_META[r])} />
+                                        {/* Beside "Member" the word alone doesn't say what sets the two apart. */}
+                                        {r === 'lease_resident' ? 'Resident (tenant)' : ROLE_META[r].label}
                                       </button>
                                     );
                                   })}
