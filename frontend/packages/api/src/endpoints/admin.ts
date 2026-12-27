@@ -1065,7 +1065,7 @@ export interface TaskEndingRow {
   helper_note: string | null;
   problem_at: string | null;
   suggested_by: 'owner' | 'worker' | null;
-  why: 'declined' | 'no_answer' | null;
+  why: 'declined' | 'no_answer' | 'again' | null;
   said: string | null;
   poster: { id: string; name: string };
   helper: { id: string; name: string };
