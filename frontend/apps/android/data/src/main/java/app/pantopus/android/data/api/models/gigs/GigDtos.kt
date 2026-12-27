@@ -274,6 +274,8 @@ data class GigBidDto(
     @Json(name = "bid_amount") val bidAmount: Double? = null,
     val amount: Double? = null,
     val status: String? = null,
+    /** Pantopus is booking this one for its poster, and asks their bank. [status] says something else to every version of the app. */
+    @Json(name = "being_booked") val beingBooked: Boolean? = null,
     /** On a task that says what it includes: where the bid stands, in the server's one word for it. */
     val badge: DealBadgeDto? = null,
     val message: String? = null,

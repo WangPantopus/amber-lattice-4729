@@ -203,6 +203,8 @@ private fun BookingHere(
     routes: BookingRoutes,
 ) {
     page.automaticBooking?.let { BookedHere(it, page, online, viewModel, routes) }
+    // It stays for what became of it, also once the booking is gone from the page.
+    GigStopSheet(viewModel.taskStop)
     ui.hoursEnd?.let { HoursEnded(it) }
     page.beforeBooking?.let { BeforeBooking(it, routes.onHours) }
 }
@@ -223,7 +225,6 @@ private fun BookedHere(
         onSeen = viewModel::bookingSeen,
         onTime = viewModel::load,
     )
-    GigStopSheet(viewModel.taskStop)
 }
 
 /** Somebody is booked: it stands where the recommendation stood. */

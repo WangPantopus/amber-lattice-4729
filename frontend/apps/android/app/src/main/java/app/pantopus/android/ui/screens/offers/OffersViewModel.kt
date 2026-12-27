@@ -637,7 +637,7 @@ class OffersViewModel
                     chips =
                         listOf(
                             RowChip(
-                                text = status.label,
+                                text = dto.badge?.label?.takeIf { dto.beingBooked == true } ?: status.label,
                                 icon = status.icon,
                                 tint = RowChip.Tint.Status(status.chipVariant),
                             ),
@@ -663,6 +663,8 @@ class OffersViewModel
                 onWithdraw: () -> Unit,
             ): RowFooter? {
                 val status = (dto.status ?: "").lowercase(Locale.ROOT)
+                // Pantopus is paying for this one: the poster has nothing to tap.
+                if (dto.beingBooked == true) return null
                 return when (perspective) {
                     OfferPerspective.Received -> {
                         val counterAccepted = dto.counterStatus == "accepted"
@@ -698,7 +700,7 @@ class OffersViewModel
                         }
                     }
                     OfferPerspective.Sent ->
-                        if (status != "pending" && status != "countered") {
+                        if (status !in listOf("pending", "countered", "pending_payment")) {
                             null
                         } else {
                             RowFooter(
@@ -750,6 +752,8 @@ class OffersViewModel
                     (dto.counterAmount ?: 0.0) > 0 || (dto.counterStatus?.isNotEmpty() == true)
                 if (hasLiveCounter && isPending(dto.status)) return OfferStatus.Countered
 
+                // Pantopus is asking the poster's bank for it: neither accepted yet nor declined.
+                if (dto.beingBooked == true) return OfferStatus.Pending
                 return when ((dto.status ?: "").lowercase(Locale.ROOT)) {
                     "accepted", "assigned" -> OfferStatus.Accepted
                     "rejected", "declined" -> OfferStatus.Declined

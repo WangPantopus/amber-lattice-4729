@@ -182,12 +182,13 @@ class CompareBidsViewModel
 
         private var sayingSeen = false
 
-        /** The card of a booking that Pantopus made stood on the screen. When it couldn't be said, it is said the next time it does. */
+        /** The card of a booking that Pantopus made stood on the screen. It is said until the server has it, and then the page says so. */
         fun bookingSeen() {
             if (sayingSeen) return
             sayingSeen = true
             viewModelScope.launch {
-                if (gigs.bookingSeen(gigId) is NetworkResult.Failure) sayingSeen = false
+                gigs.bookingSeen(gigId)
+                sayingSeen = false
             }
         }
 

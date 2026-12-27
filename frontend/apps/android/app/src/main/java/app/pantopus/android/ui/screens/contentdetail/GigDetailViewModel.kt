@@ -1308,11 +1308,14 @@ class GigDetailViewModel
 
         private var sayingSeen = false
 
-        /** "I booked Alex for you" stood on the poster's screen. When it couldn't be said, it is said the next time it does. */
+        /** "I booked Alex for you" stood on the poster's screen. It is said until the server has it, and then the page says so. */
         fun bookingSeen() {
             if (sayingSeen || !viewerIsOwner) return
             sayingSeen = true
-            viewModelScope.launch { if (repo.bookingSeen(gigId) is NetworkResult.Failure) sayingSeen = false }
+            viewModelScope.launch {
+                repo.bookingSeen(gigId)
+                sayingSeen = false
+            }
         }
 
         /**
