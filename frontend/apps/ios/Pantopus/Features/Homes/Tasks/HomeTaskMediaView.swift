@@ -36,7 +36,7 @@ struct HomeTaskMediaView: View {
                             if !model.isCurrent {
                                 Text("Your session changed. Reopen the task to continue.")
                             } else if !model.isActive {
-                                Text("Attachment content is hidden.")
+                                Text("The files are hidden.")
                             } else {
                                 content
                             }
@@ -46,7 +46,7 @@ struct HomeTaskMediaView: View {
             }
             .readableColumnBesideFoldWhereAlone()
             .readableColumn()
-            .navigationTitle("Private attachments")
+            .navigationTitle("Photos and files")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
             .accessibilityIdentifier("homeTaskMedia")
@@ -78,17 +78,17 @@ struct HomeTaskMediaView: View {
     /// Asked at the attachment's own Remove.
     private func removalQuestion(_ view: some View, of id: String) -> some View {
         view.confirmationDialog(
-            "Remove this attachment?",
+            "Remove this file?",
             isPresented: DialogPlace.button(id).isPresented($removal),
             titleVisibility: .visible
         ) {
             if let record = removal {
-                Button("Remove attachment", role: .destructive) {
+                Button("Remove", role: .destructive) {
                     removal = nil
                     Task { await model.remove(record) }
                 }
             }
-        } message: { Text("The private file will be removed. Its history remains.") }
+        } message: { Text("Nobody can open it any more. The task still shows that it was there.") }
     }
 
     private var content: some View {
@@ -96,7 +96,7 @@ struct HomeTaskMediaView: View {
             attachments(beside: false)
             if let preview = model.visiblePreview, let mime = preview.record.mimeType {
                 Divider()
-                Text(preview.record.fileName).font(.headline)
+                Text(preview.record.shownName).font(.headline)
                 PrivateHomeFilePreview(data: preview.bytes, mimeType: mime, textLimit: 200_000).frame(minHeight: 280)
                 closeButton
             }
@@ -107,7 +107,7 @@ struct HomeTaskMediaView: View {
     /// The open attachment in its own pane beside the files.
     @ViewBuilder private var openAttachment: some View {
         if let preview = model.visiblePreview, let mime = preview.record.mimeType {
-            PrivateHomeFilePane(fileName: preview.record.fileName) {
+            PrivateHomeFilePane(fileName: preview.record.shownName) {
                 closeButton
             } file: {
                 PrivateHomeFilePreview(data: preview.bytes, mimeType: mime, textLimit: 200_000)
@@ -115,7 +115,7 @@ struct HomeTaskMediaView: View {
         } else if model.busy {
             ProgressView().centeredClearOfFold()
         } else {
-            PrivateHomeFilePaneNote(words: "Open an attachment to see it here.")
+            PrivateHomeFilePaneNote(words: "Open a file to see it here.")
         }
     }
 
@@ -126,19 +126,19 @@ struct HomeTaskMediaView: View {
     }
 
     private var closeButton: some View {
-        Button("Close preview") { model.closePreview()
+        Button("Close file") { model.closePreview()
             Task { await model.load() }
         }
     }
 
     private var reloadButton: some View {
-        Button("Reload attachments") { Task { await model.load() } }.disabled(model.busy)
+        Button("Reload") { Task { await model.load() } }.disabled(model.busy)
     }
 
     /// What the task can take, then its files.
     private func attachments(beside: Bool) -> some View {
         Group {
-            Text("PDF, text or supported images up to 25 MB. Files stay private to people with current task access.")
+            Text("Photos, PDFs and text files up to 25 MB. Only people who can see this task can open them.")
                 .font(.subheadline)
             // Beside an empty pane the wait shows there.
             if model.busy, !beside || model.visiblePreview != nil { ProgressView() }
@@ -146,41 +146,39 @@ struct HomeTaskMediaView: View {
             if let notice = model.notice { Text(notice).accessibilityIdentifier("homeTaskMedia.notice") }
             if let pickerError { Text(pickerError).foregroundStyle(Theme.Color.error) }
             if model.mayChoose {
-                Button("Choose attachment") {
+                Button("Add a photo or file") {
                     pickerRevision = model.activationRevision
                     showPicker = true
                 }.accessibilityIdentifier("homeTaskMedia.choose")
             }
             if let pending = model.pendingUpload {
-                Text("Selected: \(pending.file.filename)")
-                Text(
-                    "Retry this same file until upload is confirmed. After leaving the task, reopen attachments to check its status."
-                )
-                .font(.caption)
+                Text("Chosen: \(pending.file.filename)")
                 if model.mayAcknowledgeRemovedUpload {
-                    Text("The server confirms this upload was removed. Clear its saved request before choosing another file.")
-                    Button("Clear removed upload request") { Task { await model.acknowledgeRemovedUpload(id: pending.id) } }
+                    Text("This file was removed. Clear it before you choose another one.")
+                    Button("Clear it") { Task { await model.acknowledgeRemovedUpload(id: pending.id) } }
                         .accessibilityIdentifier("homeTaskMedia.clearRemovedUpload")
                 } else {
-                    Button("Save or retry this attachment") { Task { await model.upload(id: pending.id) } }
+                    Text("It isn't saved yet. If saving doesn't go through, press Save again.")
+                        .font(.caption)
+                    Button("Save") { Task { await model.upload(id: pending.id) } }
                         .disabled(!model.mayRetryUpload).accessibilityIdentifier("homeTaskMedia.retryUpload")
                 }
-                if model.mayDiscardUnsent { Button("Discard unsubmitted file") { model.discardUnsent(id: pending.id) } }
+                if model.mayDiscardUnsent { Button("Don't add it") { model.discardUnsent(id: pending.id) } }
             }
             if model.pendingRemoval != nil {
-                Text("Removal is unconfirmed. Retry removal of the same attachment.")
-                Button("Retry attachment removal") { Task { await model.retryRemoval() } }
+                Text("We couldn't tell whether it was removed.")
+                Button("Try again") { Task { await model.retryRemoval() } }
                     .disabled(!model.mayRetryRemoval)
             }
             ForEach(files(beside: beside)) { record in
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(record.fileName).font(.headline)
+                    Text(record.shownName).font(.headline)
                     Text(status(record)).font(.subheadline)
                     if record.available {
-                        Button("Open attachment") { Task { await model.open(record) } }.disabled(model.busy)
+                        Button("Open") { Task { await model.open(record) } }.disabled(model.busy)
                     }
                     if model.mayRemove(record) {
-                        Button(record.cleanupPending == true ? "Retry file cleanup" : "Remove attachment", role: .destructive) {
+                        Button(record.cleanupPending == true ? "Finish removing" : "Remove", role: .destructive) {
                             removal = record
                         }
                         .dialogsOpenHere { removalQuestion($0, of: record.id) }
@@ -200,10 +198,10 @@ struct HomeTaskMediaView: View {
 
     private func status(_ record: HomeTaskMediaDTO) -> String {
         switch record.state {
-        case "legacy": "Older attachment unavailable. Verified reupload is required."
-        case "reserved": "Upload incomplete. Retry the original selected file, or remove this reservation before choosing it again."
-        case "retired": record.cleanupPending == true ? "Hidden · private file cleanup needs a retry" : "Removed · history retained"
-        default: "Private file · \(ByteCountFormatter.string(fromByteCount: Int64(record.fileSize), countStyle: .file))"
+        case "legacy": "This older file can't be opened. Add it again."
+        case "reserved": "Saving didn't finish. Remove it, then add the file again."
+        case "retired": record.cleanupPending == true ? "Removing it isn't finished." : "Removed"
+        default: ByteCountFormatter.string(fromByteCount: Int64(record.fileSize), countStyle: .file)
         }
     }
 
