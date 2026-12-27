@@ -88,8 +88,10 @@ export default function ChangeHours({ dealId }: { dealId: string }) {
   const allowed = useDealPage(useItemDeals(), hoursPath(dealId), dealPath(dealId));
   const read = useQuery({ queryKey: [...DEAL_KEY, dealId, 'hold-hours'], queryFn: () => dealHolds.getHoldHours(dealId), enabled: allowed, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false, retry: (count, error) => count < 1 && (statusOf(error) ?? 500) >= 500 });
   // Back to where they came from: the search, or the offer that waits.
-  const leave = () => (window.history.length > 1 ? router.back() : router.replace(dealPath(dealId)));
-  const missing = read.isError && statusOf(read.error) === 404;
+  const [left, setLeft] = useState(false);
+  const leave = () => { setLeft(true); if (window.history.length > 1) router.back(); else router.replace(dealPath(dealId)); };
+  // On the way out nothing is said any more: with new hours the card may be held already, and that permission is used.
+  const missing = !left && read.isError && statusOf(read.error) === 404;
   // Nothing stands any more: said, with the way to the search. Without the switch there is nothing here at all.
   const over = missing && codeOf(read.error) === 'PERMISSION_NOT_FOUND';
   const none = missing && !over;
@@ -98,7 +100,7 @@ export default function ChangeHours({ dealId }: { dealId: string }) {
     <PageFrame title="Change hours" back={dealPath(dealId)} testId="hold.screen">
       {over ? <InfoCard tone="warn" title={notice ?? reasonOf(read.error)} status testId="hold.hours.over"><Link href={dealPath(dealId)} className={TEXT_BUTTON}>Your search</Link></InfoCard>
         : read.data ? <Hours dealId={dealId} now={read.data} notice={notice} onNotice={setNotice} onAgain={async () => (await read.refetch()).data ?? null} onLeave={leave} />
-          : read.isError && !none ? <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us. Your hours are as they were." trying={read.isFetching} onRetry={() => { void read.refetch(); }} testId="hold.error" /> : <RowsWaiting rows={4} label="Loading" />}
+          : read.isError && !none && !left ? <CouldNotLoad title={NOT_LOADED} body="It may be your connection, or it may be us. Your hours are as they were." trying={read.isFetching} onRetry={() => { void read.refetch(); }} testId="hold.error" /> : <RowsWaiting rows={4} label="Loading" />}
     </PageFrame>
   );
 }
