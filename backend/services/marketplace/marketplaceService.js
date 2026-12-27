@@ -18,6 +18,7 @@ const { ilikeContains } = require('../../utils/escapeIlike');
 const { typedWords, holdingWords } = require('../../utils/typedWords');
 const { isUuid, isIsoTime, finiteNumber, invalidPosition } = require('../../utils/pagingValues');
 const s3 = require('../s3Service');
+const { smallOnes } = require('./listingPhotos');
 const {
   applyLocationPrivacyBatch,
   applyLocationPrivacyWithSearchPoints,
@@ -114,7 +115,7 @@ function normalizeListingRow(row, savedIds = new Set()) {
     status: row.status,
     media_urls: mediaUrls,
     media_types: row.media_types || [],
-    media_thumbnails: normalizeMediaUrls(row.media_thumbnails),
+    media_thumbnails: normalizeMediaUrls(smallOnes(row.media_urls, row.media_thumbnails)),
     first_image: firstImage,
     latitude: row.latitude || null,
     longitude: row.longitude || null,
@@ -480,9 +481,13 @@ async function browseListings({
   }
 
   // 6. Limit (fetch extra to determine hasMore). Located rows are tested on
-  //    shown points after the query, so read up to the candidate limit.
+  //    shown points after the query, so read up to the candidate limit. So is
+  //    whatever this viewer's mutes, blocks and hides leave out: counted after
+  //    it, a page isn't the last one because some of its items were left out.
+  const filters = userId ? await getMuteAndBlockFilters(userId) : null;
   const fetchLimit = parsedLimit + 1;
-  const queryLimit = remoteOnly ? fetchLimit : AREA_SEARCH_CANDIDATE_LIMIT;
+  const leavesOut = filters && (filters.hiddenListingIds.size || filters.mutedUserIds.size || filters.blockedUserIds.size);
+  const queryLimit = remoteOnly && !leavesOut ? fetchLimit : AREA_SEARCH_CANDIDATE_LIMIT;
   query = query.limit(queryLimit);
 
   // Execute query
@@ -541,6 +546,9 @@ async function browseListings({
       fuzzyMatch = true;
     }
   }
+
+  listings = applyListingExclusions(listings, filters);
+  if (remoteOnly) listings = listings.slice(0, fetchLimit);
 
   // 6a. Keep the located listings whose point, as this viewer is shown it, is
   //     in the box, and order "nearest" by the distance to that point, so neither
@@ -634,14 +642,10 @@ async function browseListings({
       }
     }
 
-    if (remoteFinal.length > 0) {
-      listings = listings.concat(remoteFinal);
-    }
+    listings = listings.concat(applyListingExclusions(remoteFinal, filters));
   }
 
-  // 7. Apply mute/block exclusions
-  const filters = userId ? await getMuteAndBlockFilters(userId) : null;
-  listings = applyListingExclusions(listings, filters);
+  // 7. Name the sellers
   await hydrateListingCreatorIdentities(listings);
 
   // 8. Get saved status

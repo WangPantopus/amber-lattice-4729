@@ -598,12 +598,14 @@ describe('Today', () => {
         expect(intel).not.toHaveBeenCalled();
       });
 
-      it('a viewer with ballot_p0 has the home and election reads under way before the briefing arrives', async () => {
+      it('a viewer with ballot_p0 has the home read under way before the briefing arrives; the election waits for it', async () => {
         flag.mockResolvedValue({ flagName: 'ballot_p0', enabled: true });
         primaryHome.mockResolvedValue({ home: { id: 'home-1' } });
-        intel.mockResolvedValue(intelligence(WEEK));
         renderWithClient(<HubTodayPage />);
-        await waitFor(() => expect(intel).toHaveBeenCalledWith('home-1', ['civic_election']));
+        await waitFor(() => expect(primaryHome).toHaveBeenCalled());
+        await settle();
+        // The briefing says whether Today reads the home whole, which has the election in it.
+        expect(intel).not.toHaveBeenCalled();
         expect(briefing).toHaveBeenCalledTimes(1);
       });
     });

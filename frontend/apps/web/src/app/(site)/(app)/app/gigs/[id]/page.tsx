@@ -22,6 +22,7 @@ import PaymentStatusBadge from '@/components/payments/PaymentStatusBadge';
 import UserAvatarLink from '@/components/user/UserAvatarLink';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import GigTimeline from '@/components/gig-detail/GigTimeline';
+import { gigChatHref } from '@/components/gig-detail/gigChatHref';
 import MediaLightbox from '@/components/gig-detail/MediaLightbox';
 import DetailRow from '@/components/gig-detail/DetailRow';
 import QASection from '@/components/gig-detail/QASection';
@@ -407,16 +408,13 @@ export default function GigDetailsPage() {
 
   const handleOpenGigChat = async () => {
     try {
-      const resp = await api.gigs.getGigChatRoom(gigId);
-      const roomId = resp?.roomId;
-      if (!roomId) {
+      const href = gigChatHref(await api.gigs.getGigChatRoom(gigId));
+      if (!href) {
         const { toast } = await import('@/components/ui/toast-store');
         toast.info('Chat thread not available yet for this gig.');
         return;
       }
-      // A business's owner and staff answer its task's room as the business.
-      const asBusiness = resp.asBusinessUserId ? `?asBusinessUserId=${encodeURIComponent(resp.asBusinessUserId)}` : '';
-      router.push(`/app/chat/${roomId}${asBusiness}`);
+      router.push(href);
     } catch (err: unknown) {
       console.error('Open gig chat failed:', err);
       const { toast } = await import('@/components/ui/toast-store');
@@ -777,7 +775,7 @@ export default function GigDetailsPage() {
                         ({
                           flexible: 'Free cancellation anytime before work starts.',
                           standard: 'Free within 1 hour of acceptance. 5% fee after.',
-                          strict: '10% fee after acceptance. 50% after work starts.',
+                          strict: 'Free within 10 minutes of acceptance. 10% fee after.',
                         } as Record<string, string>)[gig.cancellation_policy] || ''
                       }
                     </p>
@@ -848,12 +846,15 @@ export default function GigDetailsPage() {
                   )}
                 </div>
               </div>
-              <button
-                onClick={handleOpenGigChat}
-                className="w-full bg-app-surface-sunken text-app-text-strong py-2 rounded-lg hover:bg-app-hover font-medium"
-              >
-                Send Message
-              </button>
+              {/* On their own task the poster writes to the helper they picked; before that there is nobody to write to. */}
+              {(!isMyGig || gig.accepted_by) && (
+                <button
+                  onClick={handleOpenGigChat}
+                  className="w-full bg-app-surface-sunken text-app-text-strong py-2 rounded-lg hover:bg-app-hover font-medium"
+                >
+                  Send Message
+                </button>
+              )}
             </div>
 
             {/* Completion/cancellation/worker/owner panels */}

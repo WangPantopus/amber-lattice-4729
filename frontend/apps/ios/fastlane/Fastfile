@@ -88,7 +88,9 @@ platform :ios do
 
   desc "Build a signed Release archive without uploading (CI dry run / verification)"
   lane :build_release do
-    setup_ci if is_ci
+    # No keychain time-out: it locks after an hour by default, and a longer build then waits at signing for a
+    # password nobody can type (ios-v3.0.0, December 27, 2026).
+    setup_ci(timeout: 0) if is_ci
     api_key = appstore_api_key
     app_store_signing(api_key: api_key)
 
@@ -106,7 +108,7 @@ platform :ios do
   desc "Build and upload to TestFlight (via match for signing)"
   lane :beta do
     version = tag_marketing_version
-    setup_ci if is_ci
+    setup_ci(timeout: 0) if is_ci # as in build_release
     api_key = appstore_api_key
     app_store_signing(api_key: api_key)
 

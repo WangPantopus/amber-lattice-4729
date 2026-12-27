@@ -2957,6 +2957,7 @@ router.post('/refresh', refreshLimiter, refreshDpop, async (req, res) => {
 // Required here, not at the top (scripts/ci/check-legacy-identity-aliases.js allowlists a line number further up).
 const directDb = require('../config/directDb');
 const { onlyHousehold } = require('../utils/homeMailAccess');
+const { CURRENT_COLUMNS } = require('../utils/homeAccessPolicy');
 
 // The profile's parts through the Data API: read alongside the User row. Mail preferences a person doesn't have yet
 // are created only once the row is known to exist (by the route, after this).
@@ -2994,7 +2995,7 @@ select
   (select to_json(m) from "MailPreferences" m where m.user_id = $1) as mail,
   (select count(*) from "UserReferral" r where r.referrer_id = $1) as invited,
   (select count(*) from "UserReferral" r where r.referrer_id = $1 and r.referred_user_id is not null) as converted,
-  (select coalesce(json_agg(json_build_object('home_id', o.home_id, 'user_id', o.user_id, 'is_active', o.is_active,
+  (select coalesce(json_agg(json_build_object('home_id', o.home_id, 'user_id', o.user_id, ${CURRENT_COLUMNS.split(', ').map((column) => `'${column}', o.${column}`).join(', ')},
        'verification_status', o.verification_status, 'verification_source', o.verification_source,
        'verified_at', o.verified_at, 'fast_check_kind', o.fast_check_kind, 'fast_check_at', o.fast_check_at,
        'fast_check_expires_at', o.fast_check_expires_at, 'fast_check_recheck_due_at', o.fast_check_recheck_due_at,
@@ -6977,6 +6978,9 @@ router.post('/:userId/report', verifyToken, validate(reportUserSchema), async (r
       .select('id')
       .eq('reported_user_id', targetUser.id)
       .eq('reported_by', reporterId)
+      // One about a review or a Support Train of theirs isn't one about the person.
+      .is('review_id', null)
+      .is('support_train_id', null)
       .limit(1);
     const existingReport = existingReports?.[0] || null;
 

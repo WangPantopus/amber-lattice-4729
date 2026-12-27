@@ -100,11 +100,11 @@ export async function todayFirstContent(session: FirstContentSession): Promise<D
   }
   const { homes } = setHomes(session, entries, homesReply);
   // The home's day goes with a briefing about that home (the page reads it only then).
-  if (place && isHubTodayPayload(today) && today.location?.source === 'primary_home') {
-    entries.set(queryKeys.placeIntelligence(place.homeId), place.intelligence);
-    // Without a homes list that says whose copy it is, the page reads the home's day again (gatedStaleTime).
-    if (!homes) leaveToBrowser(session, `/api/homes/${place.homeId}/intelligence?ballot=1&vocabulary=2`);
-  }
+  const homesDay = !!place && isHubTodayPayload(today) && today.location?.source === 'primary_home';
+  if (place && homesDay) entries.set(queryKeys.placeIntelligence(place.homeId), place.intelligence);
+  // The page asks for it itself once a briefing that comes later says so, and where no homes list says whose copy it is
+  // (gatedStaleTime).
+  if (place && (!homesDay || !homes)) leaveToBrowser(session, `/api/homes/${place.homeId}/intelligence?ballot=1&vocabulary=2`);
   // The hub's place, as lib/aroundYou.ts keys it (an area view reads its own in the browser).
   if (around && typeof around.available === 'boolean' && Array.isArray(around.sections)) {
     entries.set(queryKeys.aroundYou(null, null, null), around);

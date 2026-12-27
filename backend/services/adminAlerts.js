@@ -490,20 +490,20 @@ async function notifyClaimsStillWaiting({ count, oldestDays }) {
   return deliver({ to, subject, text, html, label: 'claims-still-waiting' });
 }
 
-const REPORTED = { user: 'person', post: 'post', reply: 'reply', gig: 'task', message: 'message between homes', card: 'Christmas card' };
-const REASONS = new Set(['spam', 'harassment', 'inappropriate', 'misinformation', 'safety', 'other']);
+const REPORTED = { user: 'person', post: 'post', reply: 'reply', gig: 'task', listing: 'item for sale', train: 'Support Train', message: 'message between homes', card: 'Christmas card' };
+const REASONS = new Set(['spam', 'harassment', 'inappropriate', 'misinformation', 'safety', 'scam', 'prohibited', 'counterfeit', 'other']);
 
 function reportsQueueUrl() {
   return `${appBaseUrl()}/app/admin/reports`;
 }
 
 /**
- * People who report someone, a post, a task or a neighbor message are told their report will be reviewed.
+ * People who report someone, a post, a task, an item or a neighbor message are told their report will be reviewed.
  * One email per new report with a link to the report queue. It carries only the kind, the reason category and
  * the report id: never the reporter, the reported person, the free-text details or the reported content.
  *
  * @param {object} params
- * @param {'user'|'post'|'gig'|'message'} params.kind
+ * @param {'user'|'post'|'gig'|'listing'|'train'|'message'} params.kind
  * @param {string} [params.reason]   A report reason category; anything else (free text) is left out.
  * @param {string} [params.reportId] The report row id (for a neighbor message, the flagged message id).
  * @returns {Promise<boolean>} true when an email was handed to the mailer.

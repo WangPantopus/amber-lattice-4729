@@ -20,6 +20,7 @@ const s3 = require('../services/s3Service');
 // Letters' enclosures are kept privately (Mail tab, SRV-4).
 const mailEnclosures = require('../services/mailEnclosures');
 const imageResizeService = require('../services/marketplace/imageResizeService');
+const listingPhotos = require('../services/marketplace/listingPhotos');
 const { MediaNotCleanedError, cleanUploadedPhoto, cleanUploadedMedia } = require('../services/photoMetadata');
 const { photoReference, pdfFacts, MAX_PDF_BYTES, MAX_PDF_PAGES } = require('../services/ai/photos');
 const { calculateAndStoreCompleteness } = require('../utils/businessCompleteness');
@@ -1632,22 +1633,6 @@ router.post('/listing-media/:listingId', uploadLimiter, verifyToken, authorizeLi
   }
 });
 
-// The storage key of a listing photo, when `url` is in this deployment's public storage and the file is one
-// uploadListingMedia wrote for this listing (listings/<listing id>/<uploader id>/<file>). Null for anything else.
-function listingMediaKey(url, listingId) {
-  if (typeof url !== 'string' || !s3.isPublicStorageUrl(url)) return null;
-  let key;
-  try {
-    key = decodeURIComponent(new URL(url).pathname.slice(new URL(s3.getPublicUrl('')).pathname.length));
-  } catch {
-    return null;
-  }
-  const parts = key.split('/');
-  const plain = (part) => /^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(part) && !part.includes('..');
-  return parts.length === 4 && parts[0] === 'listings' && parts[1] === String(listingId) && parts.slice(2).every(plain)
-    ? key : null;
-}
-
 // True when `key` names a file in this person's own folder, in one of the layouts uploads are written in:
 // <folder>/<user id>/<file> (s3Service.generateS3Key) or <folder>/<user id>/<upload id>/<file> (uploads that can be
 // retried). No part is empty, "." or "..".
@@ -1673,7 +1658,7 @@ router.delete('/listing-media/:listingId', verifyToken, async (req, res) => {
 
     const { data: listing, error: fetchErr } = await supabaseAdmin
       .from('Listing')
-      .select('user_id, media_urls, media_types')
+      .select('user_id, media_urls, media_types, media_thumbnails')
       .eq('id', listingId)
       .single();
 
@@ -1687,17 +1672,25 @@ router.delete('/listing-media/:listingId', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Invalid media index' });
     }
 
-    // The stored file goes too when the entry is one this listing uploaded; any other entry only leaves the list.
-    const key = listingMediaKey(urls[index], listingId);
-    if (key) await s3.deleteFromS3(key);
-
-    urls.splice(index, 1);
+    const [taken] = urls.splice(index, 1);
     types.splice(index, 1);
 
-    await supabaseAdmin
+    const { error: updateErr } = await supabaseAdmin
       .from('Listing')
-      .update({ media_urls: urls, media_types: types, updated_at: new Date().toISOString() })
+      .update({
+        media_urls: urls,
+        media_types: types,
+        media_thumbnails: listingPhotos.smallOnes(urls, listing.media_thumbnails),
+        updated_at: new Date().toISOString(),
+      })
       .eq('id', listingId);
+    if (updateErr) {
+      logger.error('Listing media delete update error', { error: updateErr.message, listingId });
+      return res.status(500).json({ error: 'Failed to delete media' });
+    }
+
+    // The stored files go too when the entry is one this listing uploaded; any other entry only leaves the list.
+    if (!urls.includes(taken)) await listingPhotos.removeFiles(listingId, [taken]);
 
     res.json({ message: 'Media removed', media_urls: urls, media_types: types });
   } catch (err) {

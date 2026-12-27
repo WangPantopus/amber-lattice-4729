@@ -101,7 +101,7 @@ export async function reviewClaim(
 
 // ── Report review queue ─────────────────────────────────────
 
-export type ReportKind = 'user' | 'post' | 'reply' | 'gig' | 'message';
+export type ReportKind = 'user' | 'post' | 'reply' | 'gig' | 'listing' | 'train' | 'message';
 export type ReportStatus = 'pending' | 'reviewed' | 'resolved' | 'dismissed';
 
 export interface ReportPerson {
@@ -121,7 +121,7 @@ export interface AdminReport {
   target_id: string;
   /**
    * The reported person, or a post or neighbor message ({ title, excerpt, author }), a reply ({ excerpt, author,
-   * moderation_state, post }) or task ({ title, status, poster }). A post or reply under a made-up name has
+   * moderation_state, post }), task ({ title, status, poster }) item for sale ({ title, excerpt, status, seller }) or Support Train ({ title, excerpt, status, gifts, author }). A post or reply under a made-up name has
    * `made_up_name` and no author.
    */
   target: (ReportPerson & Record<string, unknown>) | {
@@ -133,6 +133,7 @@ export interface AdminReport {
     status?: string | null;
     author?: ReportPerson | null;
     poster?: ReportPerson | null;
+    seller?: ReportPerson | null;
     made_up_name?: string;
     moderation_state?: 'live' | 'held' | 'removed';
     deleted?: boolean;
@@ -219,6 +220,16 @@ export async function removeReportedReply(reportId: string): Promise<{
   reports_closed: number;
 }> {
   return post(`/api/admin/reports/reply/${reportId}/remove`, {});
+}
+
+/** Take a reported item off sale for good and close every open report on it; its seller is told. 409 while its buyer's card is being charged. */
+export async function removeReportedListing(reportId: string): Promise<{ removed: boolean; listing_id: string; reports_closed: number }> {
+  return post(`/api/admin/reports/listing/${reportId}/remove`, {});
+}
+
+/** Take a reported Support Train down for good: whoever signed up is told they aren't needed, its organizer that it was taken down. Every open report on it closes. */
+export async function removeReportedTrain(reportId: string): Promise<{ removed: boolean; support_train_id: string; reports_closed: number }> {
+  return post(`/api/admin/reports/train/${reportId}/remove`, {});
 }
 
 /** Take a reported post down (moderation) and close every open report on it. */

@@ -85,6 +85,7 @@ describe('personal user report retries', () => {
       id: `44444444-4444-4444-8444-44444444444${index}`,
       reported_by: reporter, reported_user_id: target, reason: 'safety',
       details: `Original legacy ${index}`, status, resolved_at: '2026-09-01T00:00:00Z',
+      review_id: null, support_train_id: null,
     }));
     seedTable('UserReport', legacy);
     const res = await submit(createApp());

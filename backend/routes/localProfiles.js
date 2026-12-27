@@ -22,6 +22,7 @@ const {
 } = require('../serializers/identitySerializers');
 const { applyLocationPrecision, leastPrecise } = require('../utils/locationPrivacy');
 const { applyLocationPrivacy } = require('../services/marketplace/locationPrivacy');
+const { smallOnes } = require('../services/marketplace/listingPhotos');
 const { requireIdentityFirewallEnabled } = require('../utils/featureFlags');
 const { isSearchable, isScopedBlocked, isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 const { hasBlocked } = require('../services/blockService');
@@ -381,7 +382,7 @@ function serializeProfileListing(listing, profile, viewerUserId) {
   const safe = serializeLocalOwnedRecord(listing, profile, 'author', viewerUserId);
   const place = applyLocationPrivacy({ ...listing, location_precision: safe.location_precision }, viewerUserId);
   const { reveal_policy: _policy, ...shown } = safe;
-  return { ...withBudget(shown), latitude: place.latitude, longitude: place.longitude, location_name: place.location_name, locationUnlocked: place.locationUnlocked };
+  return { ...withBudget(shown), media_thumbnails: smallOnes(shown.media_urls, shown.media_thumbnails), latitude: place.latitude, longitude: place.longitude, location_name: place.location_name, locationUnlocked: place.locationUnlocked };
 }
 
 // How neighbors see you: the name and photo a person shows on posts, comments, chats, tasks and notices. The rest of

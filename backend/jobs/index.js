@@ -132,6 +132,7 @@ const ownerLetters = require('./ownerLetters');
 const neighborhoodPreviewRefresh = require('./neighborhoodPreviewRefresh');
 // Assignment coordination jobs
 const autoRemindWorker = require('./autoRemindWorker');
+const remindToConfirm = require('./remindToConfirm');
 // Payment bid expiry
 const expirePendingPaymentBids = require('./expirePendingPaymentBids');
 const lapseGigOffers = require('./lapseGigOffers');
@@ -968,6 +969,14 @@ function startJobs(options = {}) {
   scheduleCron('2,7,12,17,22,27,32,37,42,47,52,57 * * * *', wrapJob('autoRemindWorker', autoRemindWorker), {
     scheduled: true,
     timezone: 'UTC',
+  });
+
+  // ─── Remind to confirm ───
+  // 9:20 AM and 2:20 PM Pacific. A task marked done and not confirmed: its poster is reminded after one day, after
+  // three, and a day before the hold on their card ends.
+  scheduleCron('20 9,14 * * *', wrapJob('remindToConfirm', () => remindToConfirm()), {
+    scheduled: true,
+    timezone: 'America/Los_Angeles',
   });
 
   // ─── Support Train Reminders ───

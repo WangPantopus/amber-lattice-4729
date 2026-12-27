@@ -8,6 +8,7 @@
 const supabaseAdmin = require('../../../config/supabaseAdmin');
 const logger = require('../../../utils/logger');
 const { resolveStoredMediaUrl } = require('../../marketplace/marketplaceService');
+const { smallOnes } = require('../../marketplace/listingPhotos');
 const words = require('../words');
 const offers = require('./offers');
 
@@ -17,7 +18,8 @@ const centsOf = (listing) => Math.round(Number(listing.price || 0) * 100);
 /** The small ones where there are any. A video without a picture of its own is left out: an app can't draw it here. */
 function picturesIn({ id, media_urls: urls, media_types: types, media_thumbnails: small }) {
   // As the Marketplace reads them: a stored one may be only a key.
-  return (urls || []).map((url, i) => small?.[i] || (types?.[i] === 'video' ? null : url)).map((url) => url && resolveStoredMediaUrl(url)).filter(Boolean)
+  // Each photo with its own small one: a video has none, so their places in the two lists differ.
+  return (urls || []).map((url, i) => smallOnes([url], small)[0] || (types?.[i] === 'video' ? null : url)).map((url) => url && resolveStoredMediaUrl(url)).filter(Boolean)
     .slice(0, PICTURES).map((url, i) => ({ id: `${id}:${i}`, url }));
 }
 /** The pictures of these public listings: Map id → [{ id, url }], the fields of a private match's. Unread: none, and the page goes on without. */

@@ -262,6 +262,7 @@ describe('Location Resolver', () => {
         chain.data = [
           {
             home_id: 'home-1',
+            is_active: true,
             home: {
               id: 'home-1',
               city: 'Portland',

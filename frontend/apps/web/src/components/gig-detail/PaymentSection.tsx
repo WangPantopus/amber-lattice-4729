@@ -68,6 +68,9 @@ function ScopedPaymentSection({ gigId, isOwner, isWorker, paymentStatusFromGig, 
       {actorId && gigPayment && (isOwner || isWorker) && (
         <PaymentBreakdown payment={gigPayment} perspective={isOwner ? 'payer' : 'payee'} />
       )}
+      {actorId && gigPayment?.hold_note && (isOwner || isWorker) && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{gigPayment.hold_note}</p>
+      )}
       {actorId && isOwner && gigPayment?.payer_id === actorId && (
         <GigPaymentRefundPanel actorId={actorId} payment={gigPayment} onPaymentChanged={(updated) => {
           setGigPayment((current) => current?.id === updated.id ? { ...current, ...updated } : current);

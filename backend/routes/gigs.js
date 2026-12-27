@@ -862,7 +862,7 @@ const CANCELLATION_POLICIES = {
   },
   strict: {
     label: 'Strict',
-    description: '10% fee after acceptance. 50% after work starts.',
+    description: 'Free within 10 minutes of acceptance. After that, 10% fee.',
     grace_minutes_after_accept: 10,
     fee_zone1_pct: 0.1, // 10% after grace
     fee_zone2_pct: 0.5, // 50% after start
@@ -1905,7 +1905,7 @@ router.get('/my-bids', verifyToken, async (req, res) => {
       const gig = gigsById[b.gig_id] || null;
       const viewerIsWorker = Boolean(gig?.accepted_by) && String(gig.accepted_by) === String(userId);
       // How the payment stands is only read for the badge of a bid.
-      const { requirements: _asked, scope_version: _version, payment_status: _payment, owner_confirmed_at: _confirmed, ...shown } = gig || {};
+      const { requirements: _asked, scope_version: _version, payment_status: _payment, owner_confirmed_at: confirmedAt, ...shown } = gig || {};
       return {
         ...ownBid(gig, b, 'helper', { reserved: kept.has(b.id) }),
         status: b.status === 'assigned' ? 'accepted' : b.status,
@@ -1913,6 +1913,8 @@ router.get('/my-bids', verifyToken, async (req, res) => {
           ...shown,
           accepted_at: viewerIsWorker ? gig.accepted_at ?? null : null,
           payment_id: viewerIsWorker ? gig.payment_id ?? null : null,
+          // The helper's own: done and not confirmed yet is money still to come.
+          owner_confirmed_at: viewerIsWorker ? confirmedAt ?? null : null,
         } : null,
       };
     });
@@ -5907,9 +5909,16 @@ async function confirmCompletionHelper(req, { gigId, userId, satisfaction, note,
   };
   let confirmation, confirmationError;
   if (gig.payment_id) {
-    await paidGigAcceptance.rpc('prepare_gig_completion_original', {
-      ...approval, p_review: expectedReview,
-    }, 'payment');
+    const holdEnded = () => Object.assign(new Error('The hold on your card has ended, so nothing was charged and the work isn’t confirmed yet. Reload the task to see what to do.'),
+      { statusCode: 409, code: 'HOLD_ENDED' });
+    try {
+      await paidGigAcceptance.rpc('prepare_gig_completion_original', {
+        ...approval, p_review: expectedReview,
+      }, 'payment');
+    } catch (error) {
+      const { data: held } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', gig.payment_id).maybeSingle();
+      throw held?.payment_status === 'canceled' ? holdEnded() : error;
+    }
     let capture;
     try {
       capture = await stripeService.capturePayment(gig.payment_id,
@@ -5918,7 +5927,7 @@ async function confirmCompletionHelper(req, { gigId, userId, satisfaction, note,
       if (error.statusCode) throw error;
       throw Object.assign(new Error('Completion payment could not be verified. Please retry.'), { statusCode: 503 });
     }
-    if (capture.canceled) throw Object.assign(new Error('The payment authorization expired or was canceled. No completion was confirmed.'), { statusCode: 409 });
+    if (capture.canceled) throw holdEnded();
     confirmation = capture.confirmation;
   } else {
     ({ data: confirmation, error: confirmationError } = await supabaseAdmin.rpc('confirm_gig_completion', approval));
@@ -5969,7 +5978,7 @@ router.post('/:gigId/confirm-completion', verifyToken, async (req, res) => {
     return res.json({ gig: savedGigReply(updatedGig, true) });
   } catch (err) {
     logger.error('Confirm completion error', { error: err.message });
-    return res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Failed to confirm completion' });
+    return res.status(err.statusCode || 500).json({ ...(err.code === 'HOLD_ENDED' ? { code: err.code } : {}), error: err.statusCode ? err.message : 'Failed to confirm completion' });
   }
 });
 
@@ -7817,6 +7826,7 @@ async function openOwnerConversation(userId, gig) {
   const gigOwnerId = gig.user_id;
   let directRoomId = null;
   let topicId = null;
+  let isNewTopic = false;
   try {
     // Create direct room between current user and gig owner
     if (String(userId) !== String(gigOwnerId)) {
@@ -7865,7 +7875,10 @@ async function openOwnerConversation(userId, gig) {
           })
           .select('id')
           .single();
-        if (newTopic) topicId = newTopic.id;
+        if (newTopic) {
+          topicId = newTopic.id;
+          isNewTopic = true;
+        }
       }
     }
   } catch (topicErr) {
@@ -7875,7 +7888,7 @@ async function openOwnerConversation(userId, gig) {
       gigId,
     });
   }
-  return { directRoomId, topicId };
+  return { directRoomId, topicId, isNewTopic };
 }
 
 // For the owner and staff of the business that posted a task: they answer its room as the business
@@ -7901,13 +7914,32 @@ async function taskBusinessChatContext(gig) {
   return context;
 }
 
+// The task's card at the start of a conversation about it, sent "from" the owner.
+async function sendTaskCard(roomId, gig, topicId = null) {
+  const { error } = await supabaseAdmin.from('ChatMessage').insert({
+    room_id: roomId,
+    user_id: gig.user_id,
+    message: `Gig: ${gig.title || 'Untitled'}`,
+    type: 'gig_offer',
+    ...(topicId ? { topic_id: topicId } : {}),
+    metadata: {
+      gigId: gig.id,
+      title: gig.title || 'Untitled',
+      category: gig.category || null,
+      status: gig.status || 'open',
+      price: gig.price != null ? `$${gig.price}` : null,
+      auto_generated: true,
+    },
+  });
+  // The conversation opens without its card too.
+  if (error) logger.warn('Gig chat-room: failed to send the task card', { gigId: gig.id, roomId, error: error.message });
+}
+
 /**
  * GET /api/gigs/:gigId/chat-room
- * Get (or create) the gig chat room, ensuring participants exist.
- * Access: gig owner, accepted worker, OR any authenticated user for pre-bid chat.
- * Pre-bid users get added as participants but are message-limited.
- * Once a worker is assigned, the room is the owner's and the worker's conversation:
- * anyone else gets their direct room with the owner and is never added to it.
+ * The conversation about a task. The gig room is the owner's and the accepted worker's, and is made (or
+ * found) once somebody is picked. Anyone else, whether they have offered or not, gets their own direct room
+ * with the owner (`isDirect`), never a room with the others who ask, and nobody across a block.
  * A business owner's staff are never added either: they answer as the business through its
  * own row (services/chatBusinessAccess), so the worker and askers never see who they are.
  * For them the response adds `asBusinessUserId` and, once assigned, `workerName` (taskBusinessChatContext).
@@ -7939,28 +7971,22 @@ router.get('/:gigId/chat-room', verifyToken, async (req, res) => {
       return res.status(403).json({ error: "You don't have access to this business's conversations.", code: 'INBOX_ACCESS_REQUIRED' });
     }
 
-    // Check if user has a bid on this gig
-    const { data: userBid } = await supabaseAdmin
-      .from('GigBid')
-      .select('id, status')
-      .eq('gig_id', gigId)
-      .eq('user_id', userId)
-      .in('status', ['pending', 'accepted', 'countered'])
-      .maybeSingle();
-
-    const hasBid = !!userBid;
-    const isPreBid = !isOwner && !isAcceptedWorker && !hasBid;
-
-    // An assigned task's room holds the owner's and the worker's messages: anyone else
-    // talks to the owner in their own direct room instead of joining it.
-    if (gig.accepted_by && !isOwner && !isAcceptedWorker) {
-      const { directRoomId, topicId } = await openOwnerConversation(userId, gig);
+    // Whoever asks talks to the owner in a conversation of their own, before and after somebody is picked.
+    if (!isOwner && !isAcceptedWorker) {
+      if (await blockService.isBlocked(gig.user_id, userId)) {
+        return res.status(403).json({ error: "You can't message this person." });
+      }
+      const { directRoomId, topicId, isNewTopic } = await openOwnerConversation(userId, gig);
       if (!directRoomId) return res.status(500).json({ error: 'Failed to get chat room' });
-      return res.json({ roomId: directRoomId, preBidInfo: null, topicId, gigOwnerId: gig.user_id });
+      if (isNewTopic) await sendTaskCard(directRoomId, gig, topicId);
+      return res.json({ roomId: directRoomId, preBidInfo: null, topicId, gigOwnerId: gig.user_id, isDirect: true });
     }
 
-    // Anyone authenticated can open gig chat for pre-bid questions
-    // (but will be message-limited — see POST /api/chat/messages)
+    // There is nobody in the task's own room yet: what the owner wrote there would reach no one.
+    if (!gig.accepted_by) {
+      return res.status(409).json({ code: 'NOBODY_PICKED',
+        error: 'Nobody has been picked for this task yet. People who asked you about it are in Messages.' });
+    }
 
     const { data: roomId, error: rpcErr } = await supabaseAdmin.rpc('get_or_create_gig_chat', {
       p_gig_id: gigId,
@@ -7976,11 +8002,10 @@ router.get('/:gigId/chat-room', verifyToken, async (req, res) => {
       return res.status(500).json({ error: 'Failed to get chat room' });
     }
 
-    // Ensure participants: the owner, the worker, and anyone asking before the task is assigned.
+    // Ensure participants: the owner and the worker.
     const participants = [
       { room_id: roomId, user_id: gig.user_id, role: 'owner' },
-      ...(gig.accepted_by ? [{ room_id: roomId, user_id: gig.accepted_by, role: 'member' }] : []),
-      ...(!isOwner && !isAcceptedWorker ? [{ room_id: roomId, user_id: userId, role: 'member' }] : []),
+      { room_id: roomId, user_id: gig.accepted_by, role: 'member' },
     ];
 
     const { error: partErr } = await supabaseAdmin
@@ -8010,21 +8035,7 @@ router.get('/:gigId/chat-room', verifyToken, async (req, res) => {
       }
       if (!msgCountErr && (msgCount || 0) === 0) {
         // New room — send an auto gig card message
-        const gigPrice = gig.price != null ? `$${gig.price}` : null;
-        await supabaseAdmin.from('ChatMessage').insert({
-          room_id: roomId,
-          user_id: gig.user_id, // sent "from" the gig owner
-          message: `Gig: ${gig.title || 'Untitled'}`,
-          type: 'gig_offer',
-          metadata: {
-            gigId: gig.id,
-            title: gig.title || 'Untitled',
-            category: gig.category || null,
-            status: gig.status || 'open',
-            price: gigPrice,
-            auto_generated: true,
-          },
-        });
+        await sendTaskCard(roomId, gig);
       }
     } catch (cardErr) {
       // Non-fatal — don't block room access if card fails
@@ -8035,29 +8046,12 @@ router.get('/:gigId/chat-room', verifyToken, async (req, res) => {
       });
     }
 
-    // Return pre-bid status so frontend can show the limit UI
-    let preBidInfo = null;
-    if (isPreBid) {
-      const { count } = await supabaseAdmin
-        .from('ChatMessage')
-        .select('id', { count: 'exact', head: true })
-        .eq('room_id', roomId)
-        .eq('user_id', userId);
-
-      preBidInfo = {
-        is_pre_bid: true,
-        messages_sent: count || 0,
-        messages_limit: 3,
-        messages_remaining: Math.max(0, 3 - (count || 0)),
-      };
-    }
-
     // ─── Unified conversation: also create direct room + task topic ───
     // Not for the owner's staff: theirs would be a conversation with their own business.
     const { topicId } = isOwner ? { topicId: null } : await openOwnerConversation(userId, gig);
     const businessContext = viaBusiness && !isAcceptedWorker ? await taskBusinessChatContext(gig) : {};
 
-    return res.json({ roomId, preBidInfo, topicId, gigOwnerId: gig.user_id, ...businessContext });
+    return res.json({ roomId, preBidInfo: null, topicId, gigOwnerId: gig.user_id, ...businessContext });
   } catch (err) {
     logger.error('Gig chat-room: unexpected error', {
       error: err?.message,
@@ -8172,6 +8166,13 @@ for (const [action, mode] of [
   });
 }
 
+const holdNoteFor = async (gig, payment, worker) => {
+  const { holdNote } = require('../services/gigHold');
+  if (!holdNote(gig, payment, { worker, other: '' })) return null;
+  const other = await loadTaskPersonName(...(worker ? [gig.user_id, 'the poster', gig.accepted_by] : [gig.accepted_by, 'your helper', gig.user_id]));
+  return holdNote(gig, payment, { worker, other });
+};
+
 /**
  * GET /api/gigs/:gigId/payment
  * Get payment details for a gig. Visible to poster and worker.
@@ -8183,7 +8184,7 @@ router.get('/:gigId/payment', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigFetchErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, accepted_by, payment_id')
+      .select('id, user_id, accepted_by, payment_id, status, worker_completed_at, owner_confirmed_at')
       .eq('id', gigId)
       .maybeSingle();
 
@@ -8234,8 +8235,8 @@ router.get('/:gigId/payment', verifyToken, async (req, res) => {
         return res.status(409).json({ error: 'Payment ownership needs verification' });
       }
       // Whoever paid also reads why a hold can't be let go now.
-      Object.assign(payment, await require('../services/walletSettlementService').readProjection(payment),
-        isWorker ? null : await require('../services/paymentRefundService').heldForTask(payment));
+      const stands = await require('../services/walletSettlementService').readProjection(payment);
+      Object.assign(payment, isWorker ? stands : await require('../services/paymentRefundService').payerReads(payment, stands));
       // A charged poster-fault fee: the fee, the released rest and the worker share.
       payment.gig_fee = publicGigFee(payment);
       payment.tip_amount = (successfulTips || []).reduce((sum, tip) => {
@@ -8264,7 +8265,10 @@ router.get('/:gigId/payment', verifyToken, async (req, res) => {
     const returnedRefunds = require('../services/returnedRefunds');
     const returned = isPoster && payment?.refunded_amount > 0 ? (await returnedRefunds.shownFor([payment.id])).get(payment.id) : null;
     const note = returned ? returnedRefunds.payerReads(payment.refunded_amount, returned).note : null;
-    res.json({ payment: (workerView ? forWorker : { ...publicPayment(payment), ...(note ? { refund_note: `${note}.` } : {}) }) || null,
+    const shown = (workerView ? forWorker : { ...publicPayment(payment), ...(note ? { refund_note: `${note}.` } : {}) }) || null;
+    // Until when the money is held, for both: after that day nothing can be charged from it.
+    if (shown) shown.hold_note = await holdNoteFor(gig, payment, workerView);
+    res.json({ payment: shown,
       stateInfo: note && stateInfo ? { ...stateInfo, description: `${note}.` } : stateInfo });
   } catch (err) {
     logger.error('Get gig payment error', { error: err.message });
