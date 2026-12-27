@@ -17,6 +17,7 @@ const { setListingSaved } = require('../services/saved/listingSaves');
 const savedSearchService = require('../services/marketplace/savedSearchService');
 const { assertListingInteractionAllowed } = require('../services/marketplace/listingBlocks');
 const listingOfferService = require('../services/marketplace/listingOfferService');
+const listingPhotos = require('../services/marketplace/listingPhotos');
 const { LISTING_LIST } = require('../utils/columns');
 const { budgetOf, withBudget } = require('../utils/wantedBudget');
 const { typedWords, holdingWords } = require('../utils/typedWords');
@@ -1694,7 +1695,7 @@ router.patch('/:id', verifyToken, validate(updateListingSchema), async (req, res
     const { id } = req.params;
     const userId = req.user.id;
 
-    const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing').select('user_id, media_urls, title, category, condition, is_free, is_wanted, listing_type, latitude, longitude, item_facts, handoff, facts_version, facts_changed').eq('id', id).single();
+    const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing').select('user_id, status, layer, price, media_urls, media_types, media_thumbnails, title, category, condition, is_free, is_wanted, listing_type, latitude, longitude, item_facts, handoff, facts_version, facts_changed').eq('id', id).single();
     if (fetchErr) {
       logger.error('Error fetching listing for edit', { error: fetchErr.message, listingId: id });
       return res.status(500).json({ error: 'Failed to fetch listing' });
@@ -1709,6 +1710,23 @@ router.patch('/:id', verifyToken, validate(updateListingSchema), async (req, res
     const updates = { updated_at: new Date().toISOString() };
     for (const [camel, snake] of Object.entries(FIELD_MAP)) {
       if (req.body[camel] !== undefined) updates[snake] = req.body[camel];
+    }
+    // A photo that was taken off leaves the listing with its small copy, and what each of the others is stays beside it.
+    const takenOff = updates.media_urls ? (existing.media_urls || []).filter((url) => !updates.media_urls.includes(url)) : [];
+    if (updates.media_urls) {
+      updates.media_types = updates.media_types?.length === updates.media_urls.length ? updates.media_types : listingPhotos.typesOf(updates.media_urls, existing);
+      updates.media_thumbnails = listingPhotos.smallOnes(updates.media_urls, existing.media_thumbnails);
+    } else delete updates.media_types;
+    if (updates.is_free === true && !existing.is_wanted) updates.price = 0;
+    // Given away or sold is also what kind of listing it is: by that buyers say "I'm interested" or name a price, and it ends after two
+    // days or thirty. A thing that was free and is sold now is listed as sold from now on, and the other way around.
+    if (!existing.is_wanted && updates.is_free === false && existing.listing_type === 'free_item') {
+      updates.listing_type = LAYER_TYPE_DEFAULTS[existing.layer] || 'sell_item';
+      if (existing.status === 'active') updates.expires_at = endFor(updates.listing_type);
+      // It never had a price: none is said for it until its seller names one.
+      if (updates.price === undefined && !(existing.price > 0)) updates.price = null;
+    } else if (!existing.is_wanted && updates.is_free === true && existing.listing_type === 'sell_item') {
+      updates.listing_type = 'free_item';
     }
     // As a new listing keeps it: 0 is no budget.
     if (updates.budget_max === 0) updates.budget_max = null;
@@ -1746,6 +1764,7 @@ router.patch('/:id', verifyToken, validate(updateListingSchema), async (req, res
 
     const fieldsUpdated = Object.keys(updates).filter(k => k !== 'updated_at');
     logger.info('marketplace.edit', { listingId: id, userId, fieldsUpdated });
+    if (takenOff.length) void listingPhotos.removeFiles(id, takenOff);
     // Whoever made an offer on what isn't so any more is told.
     await dealItems.changed(req.user, existing, listing);
     // A card that Pantopus held by itself was held for what the page said before.
@@ -1922,7 +1941,7 @@ router.delete('/:id', verifyToken, async (req, res) => {
     const userId = req.user.id;
 
     const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing')
-      .select('id, user_id, status, home_id, is_address_attached, layer').eq('id', id).single();
+      .select('id, user_id, status, home_id, is_address_attached, layer, media_urls').eq('id', id).single();
     if (fetchErr) {
       logger.error('Error fetching listing for deletion', { error: fetchErr.message, listingId: id });
       return res.status(500).json({ error: 'Failed to fetch listing' });
@@ -1946,6 +1965,9 @@ router.delete('/:id', verifyToken, async (req, res) => {
     if (!deleted?.length) {
       return res.status(409).json({ error: 'This listing changed a moment ago. Reload it and try again.', code: 'LISTING_CHANGED' });
     }
+
+    // Its photos go with it, as a post's do.
+    void listingPhotos.removeFiles(id, existing.media_urls);
 
     res.json({ message: 'Listing deleted successfully' });
   } catch (err) {

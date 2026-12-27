@@ -26,6 +26,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
+const { smallOnes } = require('../marketplace/listingPhotos');
 const { loadChatPeople } = require('../chatPeople');
 const { holdingWords, holdsWord, namesHold } = require('../../utils/typedWords');
 const { ilikeContains, quoteFilterValue } = require('../../utils/escapeIlike');
@@ -344,7 +345,7 @@ const listing = {
         title: line(row.title, 90),
         detail: join(row.is_wanted ? wantedText(row) : row.is_free ? 'Free' : dollars(row.price), words(row.condition)) || null,
         ...(row.status === 'active' ? {} : { note: words(row.status), tone: 'warn' }),
-        image_url: picture(row.media_thumbnails?.[0], row.media_urls?.[0]),
+        image_url: picture(smallOnes(row.media_urls, row.media_thumbnails)[0], row.media_urls?.[0]),
         href: `/listing/${id}`,
       })]));
   },
