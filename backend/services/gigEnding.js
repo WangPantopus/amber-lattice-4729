@@ -25,7 +25,7 @@ const REASONS = {
   worker: [['cant_finish', 'I can’t finish it'], ['not_as_described', 'The job isn’t as described'], ['cant_reach', 'I can’t get in or reach them'], ['other', 'Something else']],
 };
 /** Why support looks at it. */
-const WHY = { no_answer: 'Nobody answered within a day', declined: 'You don’t agree on ending this task', again: 'This was suggested before and taken back' };
+const WHY = { no_answer: 'Nobody answered within a day', declined: 'You don’t agree on ending this task', again: 'This was suggested before and taken back', last_day: 'The hold on the card ends within a day' };
 const reasonWords = (side, key) => (key === 'other' ? null : REASONS[side]?.find(([k]) => k === key)?.[1] || null);
 const isOpen = (gig) => OPEN.includes(gig?.ending?.state);
 const hasStarted = (gig) => gig?.status === 'in_progress' || isWaiting(gig);
@@ -109,7 +109,8 @@ async function ask({ gigId, actor, reason, note }) {
   if (first) {
     const side = otherSide(gig.ending.side);
     await quietly(gigId, tell(gig, side, 'asked', (other) => ({ title: `${other} suggests ending ${titleOf(gig)}`, body: viewFor(gig, { side, other }).line })));
-    if (gig.ending.state === 'with_support') await quietly(gigId, tellSupport(gig, 'The same side suggested ending it before and took it back.'));
+    // On the last day of a hold the email about it goes out by itself (sweep).
+    if (gig.ending.why === 'again') await quietly(gigId, tellSupport(gig, 'The same side suggested ending it before and took it back.'));
   }
   return gig;
 }
@@ -288,10 +289,12 @@ async function sweep(now = Date.now()) {
   const { data: passed, error } = await db.rpc('pass_gig_endings_to_support', { p_limit: 100 });
   if (error) throw new Error(`Suggestions could not be passed on: ${error.message}`);
   for (const gig of passed || []) {
+    const lastDay = gig.ending.why === 'last_day';
     for (const side of ['owner', 'worker']) {
-      await quietly(gig.id, tell(gig, side, 'no_answer', () => ({ title: `Support looks at ${titleOf(gig)}`, body: 'Nobody answered the suggestion to end it within a day, so support decides. You can still agree yourselves on the task’s page.' })));
+      await quietly(gig.id, tell(gig, side, gig.ending.why, () => ({ title: `Support looks at ${titleOf(gig)}`, body: `${lastDay ? 'The hold on the card ends within a day' : 'Nobody answered the suggestion to end it within a day'}, so support decides. You can still agree yourselves on the task’s page.` })));
     }
-    await quietly(gig.id, tellSupport(gig, 'Nobody answered the suggestion to end it within a day.'));
+    // The email about a hold on its last day goes out below.
+    if (!lastDay) await quietly(gig.id, tellSupport(gig, 'Nobody answered the suggestion to end it within a day.'));
   }
   const { data: agreed, error: agreedError } = await db.from('Gig').select('*').eq('ending->>state', 'agreed').in('status', ['in_progress', 'completed'])
     .lte('ending->>agreed_at', new Date(now - 60 * 1000).toISOString()).limit(50);
