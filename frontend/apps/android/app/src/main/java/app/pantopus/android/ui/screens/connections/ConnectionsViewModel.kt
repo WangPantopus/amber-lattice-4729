@@ -270,7 +270,13 @@ class ConnectionsViewModel
             val request = pending.firstOrNull { it.id == requestId } ?: return
             val user = request.requester ?: return
             // Connected people read each other's whole name: the row has it at once, not only at the next visit.
-            val readAgain: suspend () -> Unit = { if (fetchAccepted(force = true)) applyState() }
+            val readAgain: suspend () -> Unit = {
+                val fresh = (repo.accepted(force = true) as? NetworkResult.Success)?.data?.relationships.orEmpty()
+                if (fresh.any { it.id == requestId }) {
+                    accepted = fresh
+                    applyState()
+                }
+            }
             performAction(requestId, "Accepting…", "Couldn't accept request.", { repo.accept(requestId) }, readAgain) {
                 val nowIso = isoString(Instant.now())
                 pending = pending.filterNot { it.id == requestId }
