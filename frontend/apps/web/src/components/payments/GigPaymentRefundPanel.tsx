@@ -216,7 +216,8 @@ function ScopedRefundPanel({ actorId, payment, onPaymentChanged }: Props) {
     <section className="rounded-xl border border-app-border bg-app-surface p-4 space-y-3" aria-label="Refunds and hold releases">
       <h4 className="font-semibold text-app-text">Refunds and hold releases</h4>
       {ready && releaseNotice && <p className="text-sm text-app-text-secondary">{releaseNotice}</p>}
-      {ready && summary.support_asks && payment.gig_id && <AskSupportAboutTask gigId={payment.gig_id} paymentId={payment.id}
+      {/* Finished work has "Report a problem" beside its confirmation. */}
+      {ready && summary.support_asks && !summary.problem_asks && payment.gig_id && <AskSupportAboutTask gigId={payment.gig_id} paymentId={payment.id}
         charged={summary.payment_status !== 'authorized'} amount={money(remaining)} />}
       {requests.map((r) => <p key={r.requestId} className="text-sm text-app-text-secondary">{receiptText(r, returned)}</p>)}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}

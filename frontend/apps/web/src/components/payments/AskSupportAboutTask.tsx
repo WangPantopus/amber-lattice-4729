@@ -5,18 +5,21 @@ import * as api from '@pantopus/api';
 
 /**
  * The way to support from a task's payment, for whoever paid. The message goes out with the task, the payment and the
- * amount in it, so nobody has to look them up; the answer comes by email.
+ * amount in it, so nobody has to look them up; the answer comes by email. For work marked done (`problem`) it also stops
+ * the clock: nothing is confirmed or charged by itself from then on.
  */
-export default function AskSupportAboutTask({ gigId, paymentId, charged, amount }: { gigId: string; paymentId: string; charged: boolean; amount: string }) {
+export default function AskSupportAboutTask({ gigId, paymentId, charged, amount, problem = false, again = false, onSent }: {
+  gigId: string; paymentId?: string; charged?: boolean; amount?: string; problem?: boolean; again?: boolean; onSent?: () => void;
+}) {
   const field = useId();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [error, setError] = useState('');
 
-  if (state === 'sent') return <p role="status" className="text-sm text-app-text">We have your message and answer by email.</p>;
+  if (state === 'sent') return <p role="status" className="text-sm text-app-text">{problem ? 'We have your message and answer by email. Nothing happens by itself until it’s settled.' : 'We have your message and answer by email.'}</p>;
   if (!open) return (
-    <button type="button" onClick={() => setOpen(true)} className="block text-sm font-medium text-primary-600">Write to support about this task</button>
+    <button type="button" onClick={() => setOpen(true)} className="block text-sm font-medium text-primary-600">{problem && !again ? 'Report a problem' : 'Write to support about this task'}</button>
   );
 
   async function send() {
@@ -25,13 +28,20 @@ export default function AskSupportAboutTask({ gigId, paymentId, charged, amount 
     setState('sending');
     setError('');
     try {
+      if (problem) {
+        await api.gigs.reportProblem(gigId, said);
+        setState('sent');
+        onSent?.();
+        return;
+      }
       const about = [charged ? 'A refund for a task' : 'A task whose payment is still held', `Task: ${window.location.origin}/gigs/${gigId}`,
-        `Payment: ${paymentId}`, `Amount: ${amount}`];
+        `Payment: ${paymentId ?? 'none'}`, `Amount: ${amount ?? 'none'}`];
       await api.support.sendFeedback(`${about.join('\n')}\n\n${said}`, 'problem');
       setState('sent');
-    } catch {
+    } catch (cause) {
       setState('idle');
-      setError('Your message didn’t go out. Please try again.');
+      // The server says what holds: that it is confirmed already, or that the clock stopped and the message has to go again.
+      setError(problem && cause instanceof Error && cause.message ? cause.message : 'Your message didn’t go out. Please try again.');
     }
   }
 

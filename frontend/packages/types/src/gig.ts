@@ -83,6 +83,9 @@ export interface Gig {
   started_at?: string | null;
   worker_completed_at?: string | null;
   owner_confirmed_at?: string | null;
+  /** Between "done" and "confirmed": what happens without an answer, and until when, in the reader's own words. */
+  confirm_note?: string | null;
+  completion_problem_at?: string | null;
   scheduled_start?: string | null;
 
   // Assignment coordination
