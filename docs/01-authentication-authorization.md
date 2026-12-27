@@ -433,6 +433,11 @@ req.businessUserId      // The business account's user ID
 | restricted_member, guest | the home's overview |
 | service_provider | the overview, repairs and tasks they work on |
 
+**Invited as "Tenant / Roommate"** (the website's choice until December 26, 2026): stored as a member, with the documents
+closed (a refusal of `docs.view` without a `created_by`) until somebody who may manage members says which it is.
+`GET /api/homes/:id/occupants` marks them for those people with `role_question: 'tenant_or_roommate'`; the answer is a role
+given on Members, `member` again or `lease_resident`, and it takes the refusal away (`mutate_home_member`).
+
 **Emergency information** is a right of its own, `emergency.view`. The server works it out from the role
 (`seesEmergencyInfo` in `utils/homeAccessPolicy.js`): owners, admins, managers, members and tenants have it, and whoever has
 `sensitive.view`; never a child, a guest or a helper, nor somebody `sensitive.view` was refused to. It isn't in the
