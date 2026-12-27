@@ -335,10 +335,7 @@ final class MembersListViewModelTests: XCTestCase {
         let vm = makeVM()
         await vm.load()
         XCTAssertFalse(vm.canManageMembers)
-        XCTAssertEqual(
-            vm.tabs.map(\.id),
-            [MembersTab.members, MembersTab.guests, MembersTab.pending]
-        )
+        XCTAssertEqual(vm.tabs.map(\.id), [MembersTab.members, MembersTab.guests])
     }
 
     func testRequestsTabAppearsForOwnerAndRendersInviteDeclinePair() async {

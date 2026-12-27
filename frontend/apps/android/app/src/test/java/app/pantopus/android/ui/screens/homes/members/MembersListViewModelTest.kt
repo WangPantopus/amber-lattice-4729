@@ -484,7 +484,7 @@ class MembersListViewModelTest {
             vm.load()
             assertEquals(false, vm.canManageMembers)
             assertEquals(
-                listOf(MembersTab.MEMBERS, MembersTab.GUESTS, MembersTab.PENDING),
+                listOf(MembersTab.MEMBERS, MembersTab.GUESTS),
                 vm.tabs.value.map { it.id },
             )
         }
@@ -872,8 +872,7 @@ class MembersListViewModelTest {
             vm.selectTab(MembersTab.PENDING)
             assertTrue(vm.state.value is ListOfRowsUiState.Error)
             assertEquals(false, vm.canManageMembers)
-            assertNull(vm.tabs.value.single { it.id == MembersTab.PENDING }.count)
-            assertTrue(vm.tabs.value.none { it.id == MembersTab.REQUESTS || it.id == MembersTab.AUDIT })
+            assertEquals(listOf(MembersTab.MEMBERS, MembersTab.GUESTS), vm.tabs.value.map { it.id })
             vm.cancelInvite("inv_1")
             assertNull(vm.pendingEvent.value)
         }
