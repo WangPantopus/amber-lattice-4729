@@ -100,6 +100,9 @@ import java.util.UUID
 import javax.inject.Inject
 import kotlin.random.Random
 
+/** The server's code for a chat whose other person this one blocked. */
+private const val YOU_BLOCKED_THEM = "YOU_BLOCKED_THEM"
+
 /** The details' Mute row: how it stands, and whether the server is being asked. */
 data class ChatMuteState(
     val muted: Boolean = false,
@@ -3015,7 +3018,7 @@ class ChatConversationViewModel
         ) {
             if (!refreshRoomAvailability(context) && page != null) {
                 _composerClosedNote.value = page.sendRefusal?.error
-                _hasBlockedThem.value = page.sendRefusal?.code == "YOU_BLOCKED_THEM"
+                _hasBlockedThem.value = page.sendRefusal?.code == YOU_BLOCKED_THEM
             }
         }
 
@@ -3205,6 +3208,7 @@ class ChatConversationViewModel
             deletedMessageVersions.putAll(copy.deletedMessageVersions)
             messages = copy.messages.filter(::canMerge).toMutableList()
             _composerClosedNote.value = copy.sendRefusal?.error
+            _hasBlockedThem.value = copy.sendRefusal?.code == YOU_BLOCKED_THEM
             hasMore = copy.hasMore ?: false
             oldestCursor = copy.nextCursor ?: paginationCursor(messages.firstOrNull())
             updateActiveRooms(copy)
@@ -3721,6 +3725,14 @@ class ChatConversationViewModel
             if (isForeground && context == historyContext()) catchUpMessages()
         }
 
+        /** A block made since this chat was last read shows its sentence, and one that ended gives the message box back. */
+        private fun takeBlock(refusal: ChatSendRefusal?) {
+            if (refusal == null && !_hasBlockedThem.value) return
+            historyPage = historyPage?.copy(sendRefusal = refusal)
+            _composerClosedNote.value = refusal?.error
+            _hasBlockedThem.value = refusal != null
+        }
+
         /** Apply a complete, fixed server revision window before advancing the durable recovery anchor. */
         @Suppress("ReturnCount") // Scope changes, access refusal and server reset each end this recovery attempt.
         private suspend fun recoverChanges(context: HistoryReadContext): Boolean {
@@ -3766,6 +3778,7 @@ class ChatConversationViewModel
                             removedRoomIds = (page.removedRoomIds + removedRooms).distinct(),
                         )
                     applyChanges(admitted, changes.values, receipts.values, messageReceipts.values, receiptVersion == receiptRevision)
+                    takeBlock(page.blockRefusal)
                     refreshRoomAvailability(context)
                     return true
                 }

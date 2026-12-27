@@ -654,6 +654,7 @@ public final class ChatConversationViewModel {
     public private(set) var isChangingMute = false
     /// This person blocked the other one: the details offer no second block.
     private(set) var hasBlockedCounterparty = false
+    private static let youBlockedThem = "YOU_BLOCKED_THEM"
     /// What the details changed, for as long as this chat is open.
     private var mutedHere: Bool?
 
@@ -2723,6 +2724,13 @@ public final class ChatConversationViewModel {
         return await HiddenChats.shared.hide(otherUserId: otherUserId, api: api)
     }
 
+    /// A block made since this chat was last read shows its sentence, and one that ended gives the message box back.
+    private func takeBlock(_ refusal: ChatSendRefusal?) {
+        guard refusal != nil || hasBlockedCounterparty else { return }
+        sendRefusalNote = refusal?.error
+        hasBlockedCounterparty = refusal != nil
+    }
+
     /// Whether this chat is muted, as the list last heard from the server or as it was changed here.
     var isMuted: Bool {
         guard case let .person(otherUserId) = mode else { return false }
@@ -3764,6 +3772,7 @@ public final class ChatConversationViewModel {
             return false
         }
         guard let finalPage else { return false }
+        takeBlock(finalPage.blockRefusal)
         let rooms = Set(finalPage.roomIds)
         mergeChanges(staged: staged, deleted: deleted, rooms: rooms)
         retireConfirmedClientIds(in: Array(confirmations.values))
@@ -4242,7 +4251,7 @@ public final class ChatConversationViewModel {
         switch kind {
         case .reload, .merge:
             sendRefusalNote = response.sendRefusal?.error
-            hasBlockedCounterparty = response.sendRefusal?.code == "YOU_BLOCKED_THEM"
+            hasBlockedCounterparty = response.sendRefusal?.code == Self.youBlockedThem
         case .older: break
         }
         // Events received after the request started are newer than its snapshot.

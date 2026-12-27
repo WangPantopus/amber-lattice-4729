@@ -1075,7 +1075,22 @@ async function personChatRoomIds(userId, otherUserId, asBusinessUserId) {
 }
 
 // `holdCursor` answers with no changes and the reader's own cursor: see roomChatChanges.
-async function respondWithChatChanges(req, res, roomIds, identityUserId, snapshot, { holdCursor = false } = {}) {
+/**
+ * What whoever blocked the other person reads where the message box is, or null. Only they get it: the other one never
+ * learns of it. With nobody blocked either way (remembered for a minute, never past a block or an unblock) nothing is
+ * read. A check that fails leaves it out: sends are still checked when they arrive.
+ */
+async function blockedByMe(userId, otherUserId) {
+  try {
+    if (!(await recentBlockedUserIds(userId)).has(otherUserId) || !await hasBlocked(userId, otherUserId)) return null;
+    return { code: 'YOU_BLOCKED_THEM', error: 'You blocked this person. To write to each other again, unblock them in Settings, under Blocked users.' };
+  } catch (_) {
+    return null;
+  }
+}
+
+/** @param {object} o.extra  Added to the answer: `blockRefusal` of a chat with one person. */
+async function respondWithChatChanges(req, res, roomIds, identityUserId, snapshot, { holdCursor = false, extra = null } = {}) {
   const params = req.method === 'POST' ? (req.body || {}) : req.query;
   let receiptIds = params.readMessageIds;
   if (receiptIds !== undefined) {
@@ -1119,7 +1134,7 @@ async function respondWithChatChanges(req, res, roomIds, identityUserId, snapsho
     messageReadReceipts.push(...authorized.map((m) => ({ messageId: m.id, readAt: m.read_at || null })));
   }
   res.set('Cache-Control', 'private, no-store');
-  return res.json({ ...changes, readReceipts, ...(receiptIds ? { messageReadReceipts } : {}), messages: changes.messages.map((message) => message.deleted
+  return res.json({ ...changes, ...(extra ? await extra : {}), readReceipts, ...(receiptIds ? { messageReadReceipts } : {}), messages: changes.messages.map((message) => message.deleted
     ? { id: message.id, room_id: message.room_id, deleted: true, sync_version: message.sync_version }
     : { ...serializeChatMessageForViewer(message, { people, viewerId: req.user.id, moments, cards }),
       reactions: reactions.get(message.id) || [] }) });
@@ -2038,11 +2053,13 @@ async function personChatChanges(req, res) {
     const params = req.method === 'POST' ? (req.body || {}) : req.query;
     const asBusinessUserId = params.asBusinessUserId ? String(params.asBusinessUserId) : null;
     // The scope read carries each room's revisions, so the catch-up needs no second snapshot read.
+    // A chat the app knows already asks only for what is new: a block, and its end, belong to that.
+    const extra = asBusinessUserId ? null : blockedByMe(req.user.id, req.params.otherUserId).then((blockRefusal) => ({ blockRefusal }));
     const rooms = await personChatRooms(req.user.id, req.params.otherUserId, asBusinessUserId);
     return await respondWithChatChanges(req, res, rooms.map((room) => room.id), asBusinessUserId || req.user.id, {
       cursors: Object.fromEntries(rooms.map((room) => [room.id, room.message_revision])),
       resets: Object.fromEntries(rooms.map((room) => [room.id, room.history_reset_revision])),
-    });
+    }, { extra });
   } catch (error) {
     return chatChangesFailure(req, res, error);
   }
@@ -2094,12 +2111,9 @@ router.get('/conversations/:otherUserId/messages', verifyToken, async (req, res)
     const sync = req.query.sync === 'true' ? {
       cursors: Object.fromEntries(sharedRooms.map((room) => [room.id, room.message_revision])),
     } : null;
-    // Whoever blocked the other person reads so where the message box is. Only they do: the other one never learns it.
-    const blockedByMe = asBusinessUserId ? null : hasBlocked(userId, otherUserId).then((blocked) => (blocked ? {
-      code: 'YOU_BLOCKED_THEM', error: 'You blocked this person. To write to each other again, unblock them in Settings, under Blocked users.',
-    } : null)).catch(() => null); // sends are still checked when they arrive
+    const block = asBusinessUserId ? null : blockedByMe(userId, otherUserId);
     if (sharedRoomIds.length === 0) {
-      return res.json({ messages: [], hasMore: false, roomIds: [], ...(sync ? { syncCursors: sync.cursors } : {}), sendRefusal: await blockedByMe });
+      return res.json({ messages: [], hasMore: false, roomIds: [], ...(sync ? { syncCursors: sync.cursors } : {}), sendRefusal: await block });
     }
 
     const runQuery = async ({ senderKey }) => {
@@ -2164,7 +2178,7 @@ router.get('/conversations/:otherUserId/messages', verifyToken, async (req, res)
       unpublishedDirectRoomRefusal(asBusinessUserId || userId, [otherUserId]).catch((refusalError) => {
         logger.warn('chat.send_refusal_unavailable', { requestId: req.requestId, userId, error: refusalError.message });
         return null; // sends are still checked when they arrive
-      }).then(async (refusal) => refusal || blockedByMe),
+      }).then(async (refusal) => refusal || block),
       applyDirectReadReceipts(visibleMessages, userId, { identityUserId: asBusinessUserId || userId }),
       momentQuotes(visibleMessages, userId),
       cardsForChat(visibleMessages, asBusinessUserId || userId, userId),
