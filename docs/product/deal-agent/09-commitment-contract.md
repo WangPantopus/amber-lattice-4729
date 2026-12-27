@@ -332,7 +332,7 @@ The rules are in [13](./13-spending-rules.md); this is what the apps read and se
 | `hold.no_card` | A line when there is no credit card, or the line of `hold.blocked`, else null |
 | `hold.per_purchase`, `hold.month` | `{ cents, most_cents, text }`: they can choose less, never more |
 | `hold.used` | What they paid or have held by card this month, by hand too. `line`: a sentence when less is left than one purchase may cost, else null. Draw it above the buttons |
-| `hold.hours` | `week` and `weekend` of `{ from, to, text }`, `widest`, and the texts of the hours' sheet. In steps of a quarter of an hour, an hour at least |
+| `hold.hours` | `week` and `weekend` of `{ from, to, text }`, `widest`, and the texts of the hours' sheet. In steps of a quarter of an hour, an hour at least. **"Any time", hours past midnight and changing them later: [20](./20-hold-hours-contract.md)** |
 | `given` | The permission that stands, as on the page, with `text`: the words they allowed. Else null |
 | `hold.option`, `notes`, `allow`, `ask`, `text_version` | 07B's words |
 
