@@ -26,6 +26,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.core.routing.DeepLinkRouter
+import app.pantopus.android.core.routing.MapsPlace
+import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.data.api.models.ideas.IdeaActionDto
 import app.pantopus.android.data.api.models.ideas.IdeaDto
 import app.pantopus.android.ui.components.CareTextAction
@@ -145,7 +147,7 @@ internal class IdeaWays(
 ) {
     fun way(action: IdeaActionDto): (() -> Unit)? =
         when (action.kind) {
-            "directions" -> destination(action)?.let { to -> { context.openMaps(to) } }
+            "directions" -> destination(action)?.let { to -> { context.openInMapsApp(to) } }
             // The shop's own page, with the bag filled: nothing is ordered before the person's own tap in it.
             "open", "checkout", "choose", "order_from" ->
                 action.link?.takeIf(DeepLinkRouter::canRoute)?.let { link -> { onOpenLink(link) } }
@@ -200,25 +202,13 @@ internal data class IdeaButton(
     val onClick: () -> Unit,
 )
 
-/** The place itself, never where the person is: the phone's own maps app works the way there out. */
-private class Destination(
-    val app: Uri,
-    val web: Uri,
-)
-
-private fun destination(action: IdeaActionDto): Destination? {
-    val point = if (action.latitude != null && action.longitude != null) "${action.latitude},${action.longitude}" else null
+/** The place itself, never where the person is: the maps app they pick works the way there out. */
+private fun destination(action: IdeaActionDto): MapsPlace? {
+    val latitude = action.latitude
+    val longitude = action.longitude
+    if (latitude != null && longitude != null) return MapsPlace.point(latitude, longitude, action.name, showsWay = false)
     val words = listOfNotNull(action.name, action.address).joinToString(", ")
-    if (point == null && words.isBlank()) return null
-    val pin = if (point == null) Uri.encode(words) else "$point(${Uri.encode(action.name.orEmpty())})"
-    return Destination(
-        Uri.parse("geo:0,0?q=$pin"),
-        Uri.parse("https://www.google.com/maps/dir/?api=1&destination=" + Uri.encode(point ?: words)),
-    )
-}
-
-private fun Context.openMaps(to: Destination) {
-    if (!view(to.app)) view(to.web)
+    return words.takeIf { it.isNotBlank() }?.let { MapsPlace.words(it, showsWay = false) }
 }
 
 private fun webPage(url: String?): Uri? = url?.let(Uri::parse)?.takeIf { it.scheme == "https" || it.scheme == "http" }

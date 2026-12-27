@@ -2,8 +2,9 @@ package app.pantopus.android.ui.screens.crewday
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.provider.CalendarContract
+import app.pantopus.android.core.routing.MapsPlace
+import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.data.api.models.crewday.CrewDayAddressDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
@@ -40,9 +41,8 @@ fun Context.addCrewDayToCalendar(visit: CrewDayVisitDto): Boolean {
 
 private fun millis(at: String): Long? = runCatching { OffsetDateTime.parse(at).toInstant().toEpochMilli() }.getOrNull()
 
-/** The way to a home, in the maps app. */
+/** The way to a home, in the maps app the person picks. */
 fun Context.openCrewDayDirections(address: CrewDayAddressDto): Boolean {
     val place = listOfNotNull(address.line, address.city, address.state, address.zip).filter(String::isNotBlank).joinToString(", ")
-    val uri = Uri.parse("https://www.google.com/maps/dir/?api=1&destination=${Uri.encode(place)}")
-    return runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+    return openInMapsApp(MapsPlace.words(place))
 }

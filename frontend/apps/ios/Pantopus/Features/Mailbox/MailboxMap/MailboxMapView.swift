@@ -24,7 +24,6 @@ import SwiftUI
 public struct MailboxMapView: View {
     @State private var viewModel: MailboxMapViewModel
     @State private var dragTranslation: CGFloat = 0
-    @Environment(\.openURL) private var openURL
     private let onBack: (@MainActor () -> Void)?
 
     /// Selected-mode map strip height (A11.4 spec — "230px context strip").
@@ -347,20 +346,22 @@ public struct MailboxMapView: View {
                 .foregroundStyle(Theme.Color.appText)
             Spacer()
             if let spot = headerDirectionsSpot {
-                Button { openDirections(to: spot) } label: {
-                    HStack(spacing: Spacing.s1) {
-                        Icon(.navigation, size: 14, strokeWidth: 2.2, color: Theme.Color.primary700)
-                        Text("Directions")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(Theme.Color.primary700)
+                MapsAsk { ask in
+                    Button { ask(.words(spot.address)) } label: {
+                        HStack(spacing: Spacing.s1) {
+                            Icon(.navigation, size: 14, strokeWidth: 2.2, color: Theme.Color.primary700)
+                            Text("Directions")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Theme.Color.primary700)
+                        }
+                        .frame(minHeight: 32)
+                        .padding(.horizontal, Spacing.s2)
+                        .pointerHighlight()
                     }
-                    .frame(minHeight: 32)
-                    .padding(.horizontal, Spacing.s2)
-                    .pointerHighlight()
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("mailboxMapHeaderDirections")
+                    .accessibilityLabel("Directions to nearest mailbox spot")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("mailboxMapHeaderDirections")
-                .accessibilityLabel("Directions to nearest mailbox spot")
             }
         }
         .padding(.horizontal, 18)
@@ -389,12 +390,7 @@ public struct MailboxMapView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(Array(spots.enumerated()), id: \.element.id) { index, spot in
-                        MailboxSpotCard(
-                            spot: spot,
-                            active: index == 0,
-                            onTap: { select(spot.id) },
-                            onDirections: { openDirections(to: spot) }
-                        )
+                        MailboxSpotCard(spot: spot, active: index == 0) { select(spot.id) }
                     }
                 }
                 .padding(.horizontal, Spacing.s4)
@@ -409,11 +405,7 @@ public struct MailboxMapView: View {
         ScrollView {
             LazyVStack(spacing: Spacing.s0) {
                 ForEach(spots) { spot in
-                    MailboxSpotRow(
-                        spot: spot,
-                        onTap: { select(spot.id) },
-                        onDirections: { openDirections(to: spot) }
-                    )
+                    MailboxSpotRow(spot: spot) { select(spot.id) }
                 }
                 Spacer(minLength: 80)
             }
@@ -469,13 +461,8 @@ public struct MailboxMapView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 ForEach(0..<3, id: \.self) { _ in
-                    MailboxSpotCard(
-                        spot: MailboxMapSampleData.spots[0],
-                        active: false,
-                        onTap: {},
-                        onDirections: {}
-                    )
-                    .redacted(reason: .placeholder)
+                    MailboxSpotCard(spot: MailboxMapSampleData.spots[0], active: false) {}
+                        .redacted(reason: .placeholder)
                 }
             }
             .padding(.horizontal, Spacing.s4)
@@ -690,23 +677,25 @@ public struct MailboxMapView: View {
 
     private func detailActionBar(_ spot: MailboxSpot) -> some View {
         HStack(spacing: Spacing.s2) {
-            Button { openDirections(to: spot) } label: {
-                HStack(spacing: 7) {
-                    Icon(.navigation, size: 16, strokeWidth: 2.4, color: Theme.Color.appTextInverse)
-                    Text("Directions")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Theme.Color.appTextInverse)
+            MapsAsk { ask in
+                Button { ask(.words(spot.address)) } label: {
+                    HStack(spacing: 7) {
+                        Icon(.navigation, size: 16, strokeWidth: 2.4, color: Theme.Color.appTextInverse)
+                        Text("Directions")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(Theme.Color.appTextInverse)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .background(Theme.Color.primarySolid)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .shadow(color: Theme.Color.primary600.opacity(0.32), radius: 8, x: 0, y: 6)
+                    .pointerLift(cornerRadius: 14)
                 }
-                .frame(maxWidth: .infinity)
-                .frame(height: 46)
-                .background(Theme.Color.primarySolid)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .shadow(color: Theme.Color.primary600.opacity(0.32), radius: 8, x: 0, y: 6)
-                .pointerLift(cornerRadius: 14)
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("mailboxMapDetailDirections")
+                .accessibilityLabel("Directions to \(spot.name)")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("mailboxMapDetailDirections")
-            .accessibilityLabel("Directions to \(spot.name)")
         }
         .padding(.horizontal, 14)
         .padding(.top, 10)
@@ -740,15 +729,6 @@ public struct MailboxMapView: View {
             viewModel.backToList()
             dragTranslation = 0
         }
-    }
-
-    /// Open Apple Maps with the spot's address as the directions
-    /// destination. The screen's primary action — works without backend
-    /// or live-map plumbing.
-    private func openDirections(to spot: MailboxSpot) {
-        let query = spot.address.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        guard let url = URL(string: "https://maps.apple.com/?daddr=\(query)") else { return }
-        openURL(url)
     }
 
     private func weekdayName(_ weekday: Int) -> String {
@@ -969,7 +949,6 @@ private struct MailboxSpotCard: View {
     let spot: MailboxSpot
     let active: Bool
     let onTap: () -> Void
-    let onDirections: () -> Void
 
     var body: some View {
         Button(action: onTap) {
@@ -996,20 +975,22 @@ private struct MailboxSpotCard: View {
                     }
                 }
                 Spacer(minLength: Spacing.s0)
-                Button(action: onDirections) {
-                    Icon(.navigation, size: 16, strokeWidth: 2.2, color: active ? Theme.Color.appTextInverse : Theme.Color.primary700)
-                        .frame(width: 36, height: 36)
-                        .background(active ? Theme.Color.primarySolid : Theme.Color.primary50)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .stroke(active ? Color.clear : Theme.Color.primary200, lineWidth: 1)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .pointerLift(cornerRadius: 10)
+                MapsAsk { ask in
+                    Button { ask(.words(spot.address)) } label: {
+                        Icon(.navigation, size: 16, strokeWidth: 2.2, color: active ? Theme.Color.appTextInverse : Theme.Color.primary700)
+                            .frame(width: 36, height: 36)
+                            .background(active ? Theme.Color.primarySolid : Theme.Color.primary50)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(active ? Color.clear : Theme.Color.primary200, lineWidth: 1)
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .pointerLift(cornerRadius: 10)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Directions to \(spot.name)")
+                    .accessibilityIdentifier("mailboxMapCardDirections_\(spot.id)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Directions to \(spot.name)")
-                .accessibilityIdentifier("mailboxMapCardDirections_\(spot.id)")
             }
             .padding(11)
             .frame(width: 248, alignment: .leading)
@@ -1037,7 +1018,6 @@ private struct MailboxSpotCard: View {
 private struct MailboxSpotRow: View {
     let spot: MailboxSpot
     let onTap: () -> Void
-    let onDirections: () -> Void
 
     var body: some View {
         Button(action: onTap) {
@@ -1063,20 +1043,22 @@ private struct MailboxSpotRow: View {
                     }
                 }
                 Spacer(minLength: Spacing.s0)
-                Button(action: onDirections) {
-                    Icon(.navigation, size: 16, strokeWidth: 2.2, color: Theme.Color.primary700)
-                        .frame(width: 36, height: 36)
-                        .background(Theme.Color.primary50)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .stroke(Theme.Color.primary200, lineWidth: 1)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .pointerLift(cornerRadius: 10)
+                MapsAsk { ask in
+                    Button { ask(.words(spot.address)) } label: {
+                        Icon(.navigation, size: 16, strokeWidth: 2.2, color: Theme.Color.primary700)
+                            .frame(width: 36, height: 36)
+                            .background(Theme.Color.primary50)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(Theme.Color.primary200, lineWidth: 1)
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .pointerLift(cornerRadius: 10)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Directions to \(spot.name)")
+                    .accessibilityIdentifier("mailboxMapRowDirections_\(spot.id)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Directions to \(spot.name)")
-                .accessibilityIdentifier("mailboxMapRowDirections_\(spot.id)")
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)

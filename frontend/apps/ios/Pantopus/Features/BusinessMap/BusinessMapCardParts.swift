@@ -6,7 +6,6 @@
 //  under it, the small grey lines, and what the card's buttons hand back to the screen that holds the map.
 //
 
-import MapKit
 import SwiftUI
 
 /// What the business map opens on when the door that opened it asked for something ("Order, book & shop", the search
@@ -45,6 +44,8 @@ struct BusinessMapCardButton: Identifiable {
     let spoken: String
     /// What the button shares, for one whose `action` opens the share sheet: it opens from the button itself.
     var shares: (isOpen: Binding<Bool>, words: String)?
+    /// Where the button leads outside Pantopus: it asks which maps app.
+    var maps: MapsPlace?
     let action: () -> Void
 }
 
@@ -77,13 +78,20 @@ struct BusinessMapButtonRow: View {
         if let shares = button.shares {
             face(button, filled: filled)
                 .systemShareSheet(isPresented: shares.isOpen, detents: [.medium, .large]) { [shares.words] }
+        } else if let maps = button.maps {
+            MapsAsk { ask in
+                face(button, filled: filled) {
+                    button.action()
+                    ask(maps)
+                }
+            }
         } else {
             face(button, filled: filled)
         }
     }
 
-    private func face(_ button: BusinessMapCardButton, filled: Bool) -> some View {
-        Button(action: button.action) {
+    private func face(_ button: BusinessMapCardButton, filled: Bool, action: (() -> Void)? = nil) -> some View {
+        Button(action: action ?? button.action) {
             Text(button.title)
                 .pulseFont(sized: 14, weight: .semibold)
                 .lineLimit(1)
@@ -139,14 +147,6 @@ struct BusinessMapSmallLine: View {
 }
 
 enum BusinessMapOpen {
-    /// Directions in Apple Maps, to the business's point.
-    @MainActor
-    static func directions(to coordinate: CLLocationCoordinate2D, name: String) {
-        let item = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
-        item.name = name
-        item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDefault])
-    }
-
     /// "tel:" for a number as the listing or the owner gave it.
     static func call(_ number: String) -> URL? {
         let digits = number.filter { $0.isNumber || $0 == "+" }

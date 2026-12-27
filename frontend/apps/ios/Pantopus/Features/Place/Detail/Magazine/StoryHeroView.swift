@@ -292,8 +292,8 @@ private struct StoryMapHero: View {
     private var buttons: some View {
         HStack(spacing: Spacing.s2) {
             mapButton("Expand", icon: .map, hint: "Opens the map full screen.", action: onExpand)
-            mapButton("Directions", icon: .navigation, hint: "Opens directions in Maps.") {
-                StoryDirections.open(map)
+            MapsAsk { ask in
+                mapButton("Directions", icon: .navigation, hint: "Asks which maps app to open.") { ask(map.mapsPlace) }
             }
         }
     }
@@ -415,8 +415,10 @@ private struct StoryMapSheet: View {
                             .accessibilityIdentifier("storyMapClose")
                     }
                     ToolbarItem(placement: .primaryAction) {
-                        Button("Directions") { StoryDirections.open(map) }
-                            .accessibilityIdentifier("storyMapSheetDirections")
+                        MapsAsk { ask in
+                            Button("Directions") { ask(map.mapsPlace) }
+                                .accessibilityIdentifier("storyMapSheetDirections")
+                        }
                     }
                 }
                 .overlay(alignment: .bottom) {
@@ -446,13 +448,9 @@ private struct StoryMapSheet: View {
     }
 }
 
-enum StoryDirections {
-    /// Opens directions to the story's place in Maps.
-    @MainActor
-    static func open(_ map: AroundYouHeroDTO.Map) {
-        let point = CLLocationCoordinate2D(latitude: map.latitude, longitude: map.longitude)
-        let item = MKMapItem(placemark: MKPlacemark(coordinate: point))
-        item.name = map.label.isEmpty ? nil : map.label
-        item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDefault])
+private extension AroundYouHeroDTO.Map {
+    /// The way to the story's place.
+    var mapsPlace: MapsPlace {
+        .point(latitude: latitude, longitude: longitude, name: label.isEmpty ? nil : label)
     }
 }
