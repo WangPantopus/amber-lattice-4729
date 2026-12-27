@@ -8233,7 +8233,9 @@ router.get('/:gigId/payment', verifyToken, async (req, res) => {
         || (isWorker && payment.payee_id !== userId)) {
         return res.status(409).json({ error: 'Payment ownership needs verification' });
       }
-      Object.assign(payment, await require('../services/walletSettlementService').readProjection(payment));
+      // Whoever paid also reads why a hold can't be let go now.
+      Object.assign(payment, await require('../services/walletSettlementService').readProjection(payment),
+        isWorker ? null : await require('../services/paymentRefundService').heldForTask(payment));
       // A charged poster-fault fee: the fee, the released rest and the worker share.
       payment.gig_fee = publicGigFee(payment);
       payment.tip_amount = (successfulTips || []).reduce((sum, tip) => {
