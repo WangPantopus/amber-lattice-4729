@@ -107,6 +107,7 @@ private struct GigStopSafety: View {
     private func block(_ personId: String) async {
         do {
             _ = try await APIClient.shared.request(BlocksEndpoints.block(userId: personId), as: EmptyResponse.self)
+            ReinventedViewerPresenter.shared.authorChanged()
             isBlocked = true
             words = nil
         } catch {

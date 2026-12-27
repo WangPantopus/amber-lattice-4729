@@ -4,7 +4,8 @@
 // Describes ONLY live features (business_claim and business_file turned on globally Dec 4, 2026; business pages,
 // invoices, Plans and Mail live; importing a catalog and orders for pickup since Wave D, December 2026, and pickup at a
 // chosen time, punch cards and a verified phone for paying at pickup since Phase C1, December 2026, with no switch:
-// they are live wherever this page is. Gift cards are not named while their switch is off. Square and Shopify are not named until the server has their keys). The directory (/businesses/explore) is linked only
+// they are live wherever this page is. Gift cards are named only while the server says anybody can buy one (`gift_cards` on GET /api/public/business-fees).
+// Square and Shopify are not named until the server has their keys). The directory (/businesses/explore) is linked only
 // while its launch key is on.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -108,6 +109,20 @@ const GROUPS = [
   },
 ];
 
+// A business's own gift cards (backend/services/businessCommerce/giftCards.js): $5 to $500, for card orders, at one business.
+const GIFT_CARD_ITEM = {
+  text: 'Sell gift cards for your shop',
+  small: 'Customers buy one on your page, from $5 to $500, and it goes out by email. It pays for orders at your business only.',
+};
+const GIFT_CARD_QUESTION = {
+  q: 'How do I buy and use a gift card for a local business?',
+  a: 'Open the business’s page on Pantopus and choose Gift cards: pick an amount from $5 to $500, say who it’s for and pay by card. Pantopus emails the code to them, or to you. They enter it when they order from that business, for all or part of the order, and what is left stays on the card. A gift card works at the one business it was bought for.',
+};
+/** What a business gets, with gift cards beside the punch card while they are on sale. */
+const groups = (fees: BusinessFees | null) => (fees?.gift_cards
+  ? GROUPS.map((group) => (group.title === 'Get paid and stay local' ? { ...group, items: [...group.items.slice(0, 3), GIFT_CARD_ITEM, ...group.items.slice(3)] } : group))
+  : GROUPS);
+
 const steps = (fees: BusinessFees | null) => [
   { title: 'Search your business above — no account needed', text: 'Type your business name or state license number right on this page to see what official records are already on file.' },
   { title: 'Claim and verify in minutes', text: 'Prove ownership by phone, domain email, DNS or postcard. Official license, bond, health inspection and registration records link straight to your page.' },
@@ -135,6 +150,7 @@ const questions = (fees: BusinessFees | null) => [
     q: 'Can customers schedule a pickup for another day?',
     a: 'Yes, if you turn it on. They choose a day and time from your opening hours, up to 14 days ahead, and can order while you’re closed. You set how much notice you need and how many orders each time takes. They pay by card, or at pickup if you allow it: for that they need a verified home, or a phone number verified with a code.',
   },
+  ...(fees?.gift_cards ? [GIFT_CARD_QUESTION] : []),
   {
     q: 'How do I put my menu or price list on Pantopus?',
     a: 'Paste your website, take up to six photos of your menu or price list, or upload a PDF or a spreadsheet. Pantopus reads the items and the prices printed on them, you check the list, and one tap publishes it. A price that isn’t printed is left blank, never guessed.',
@@ -273,7 +289,7 @@ export default async function BusinessesPage() {
         title={<>Everything a real local business needs <em>to earn trust.</em></>}
         intro="Built for crews, trades, shops, practices and nonprofits that serve real households."
       >
-        <FeatureGroups groups={GROUPS} />
+        <FeatureGroups groups={groups(fees)} />
       </Section>
 
       <Section id="how-it-works" kicker="How it works" title={<>Claim your page <em>in minutes.</em></>}>

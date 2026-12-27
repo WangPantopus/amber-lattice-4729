@@ -14,7 +14,9 @@ import {
   newsStoryImagePath,
   newsStoryWhereOf,
 } from '@/lib/site/news';
+import { fetchSearchPages } from '@/lib/site/publicListing';
 import { PILLAR_PAGES } from '@/lib/site/pillarPages';
+import { absoluteMediaUrl } from '@/lib/publicShare';
 import { publicReadLimit } from '@/lib/publicReadLimit';
 
 // The pages search engines may read, at the address every page's canonical link uses. robots.ts points to this file
@@ -186,13 +188,26 @@ async function directoryPages(): Promise<string[]> {
   ]);
 }
 
+// The listings and open tasks the server lets a search engine hold (never one that names an address, a private match or a
+// sold one), from one cached answer; none while the Marketplace or Gigs is off.
+async function listedPages(): Promise<{ paths: string[]; pictures: Map<string, string> }> {
+  const { listings, gigs } = await fetchSearchPages();
+  const pictures = new Map<string, string>();
+  for (const { path, photo } of listings) {
+    const url = absoluteMediaUrl(photo);
+    if (url) pictures.set(path, url);
+  }
+  return { paths: [...listings, ...gigs].map((page) => page.path), pictures };
+}
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [cards, counties, news, businesses, directory] = await Promise.all([
+  const [cards, counties, news, businesses, directory, listed] = await Promise.all([
     cardPages(),
     countyPages(),
     newsPages(),
     businessPages(),
     directoryPages(),
+    listedPages(),
   ]);
   const pages = [
     ...PUBLIC_PAGES,
@@ -203,6 +218,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...news.paths,
     ...businesses.paths,
     ...directory,
+    ...listed.paths,
   ];
   // A page listed twice (a pillar page also named in PUBLIC_PAGES) is listed once; a switched-off feature's pages,
   // which redirect home, not at all.
@@ -210,7 +226,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     .filter((path) => !isLaunchCutPath(path))
     .map((path) => {
       const changed = GUIDE_CHECKED.get(path) ?? news.changed.get(path) ?? businesses.changed.get(path);
-      const picture = cards.pictures.get(path) ?? news.pictures.get(path) ?? businesses.pictures.get(path);
+      const picture = cards.pictures.get(path) ?? news.pictures.get(path) ?? businesses.pictures.get(path) ?? listed.pictures.get(path);
       return { url: `${SITE_URL}${path}`, ...(changed ? { lastModified: changed } : {}), ...(picture ? { images: [picture] } : {}) };
     });
 }

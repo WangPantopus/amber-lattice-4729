@@ -3,15 +3,25 @@
 // and every guide with its questions and cited official sources. Built statically from src/lib/site data.
 import { ANDROID_PLAY_STORE_URL, IOS_APP_STORE_URL } from '@pantopus/utils';
 import { isLaunchCutPath } from '@/lib/featureFlags';
+import { fetchBusinessFees } from '@/lib/site/businessFees';
 import { GUIDES, plainText } from '@/lib/site/guides';
 import { TOPICS } from '@/lib/site/topics';
+import { gigsContent } from '../(public)/gigs/content';
+import { marketplaceContent } from '../(public)/marketplace/content';
 
+// Written again within the hour, for the fees and gift cards the server says.
 export const dynamic = 'force-static';
+export const revalidate = 3600;
 
 const SITE_URL = 'https://pantopus.com';
 const CARDS_ON = !isLaunchCutPath('/cards');
 
-function body(): string {
+async function body(): Promise<string> {
+  const fees = await fetchBusinessFees();
+  const sections = [
+    { on: !isLaunchCutPath('/gigs'), page: gigsContent(fees) },
+    { on: !isLaunchCutPath('/marketplace'), page: marketplaceContent(fees) },
+  ].filter((section) => section.on);
   const lines: string[] = [
     '# Pantopus — Complete Reference',
     '',
@@ -58,6 +68,11 @@ function body(): string {
     '- Tools: bring in a menu or catalog from a website, photos, a PDF or a spreadsheet, take orders for pickup now or at a chosen time up to 14 days ahead, paid by card or at pickup (by people with a verified home or a verified phone number), offer a punch card with a reward after so many orders or so much spent, send invoices and payment links, host local Plans and send business Mail to real homes.',
     '- Crew Day: a home-service crew serves up to eight homes on one street in one trip. The crew shares one link or a printed QR card. Each household gets its own private price, with no account needed to ask, reserves with a card that is held 24 to 48 hours before the visit, and is charged only after the work is reported and reviewed. A day is either guaranteed or goes ahead once enough homes join; if it falls short, nobody pays.',
     '',
+    ...(fees?.gift_cards ? ['- Gift cards: a business that takes card orders sells its own, from $5 to $500. The card is bought on the business’s page, its code goes out by email, and it pays for orders at that one business only.', ''] : []),
+    ...sections.flatMap(({ page }) => [
+      `## ${page.name} (${SITE_URL}${page.path})`, '', page.lede, '',
+      ...page.questions.items.map((one) => `- **${one.q}** ${one.a}`), '',
+    ]),
     '## Topics',
     '',
   ];
@@ -109,8 +124,8 @@ function body(): string {
   return lines.join('\n');
 }
 
-export function GET() {
-  return new Response(body(), {
+export async function GET() {
+  return new Response(await body(), {
     headers: {
       'Content-Type': 'text/plain; charset=utf-8',
       'Cache-Control': 'public, max-age=3600, s-maxage=86400',

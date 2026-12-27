@@ -1,6 +1,7 @@
 const { createClient } = require('@supabase/supabase-js');
 const WebSocket = require('ws');
 const dbTiming = require('../utils/dbTiming');
+const sharedReads = require('../utils/sharedReads');
 
 function withNodeRealtimeTransport(options = {}) {
   const realtime = options.realtime || {};
@@ -33,7 +34,8 @@ function createServerSupabaseClient(url, key, options = {}) {
     ...options,
     global: {
       ...options.global,
-      fetch: async (input, init = {}) => {
+      // One request may have its reads shared and sent in turn (utils/sharedReads.js); any other call goes straight on.
+      fetch: sharedReads.through(async (input, init) => {
         const requestUrl = new URL(input instanceof Request ? input.url : input);
         // Database/auth operations must finish before the apps' normal 20s
         // request timeout. Attachments can be up to 25 MB and get more time.
@@ -61,7 +63,7 @@ function createServerSupabaseClient(url, key, options = {}) {
           }
           throw error;
         }
-      },
+      }),
     },
   }));
 }

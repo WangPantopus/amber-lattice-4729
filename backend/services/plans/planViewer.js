@@ -168,11 +168,9 @@ async function loadViewer(user, opts = {}) {
     origin = { latitude: ownPlace.latitude, longitude: ownPlace.longitude };
   } else if (gps) {
     origin = { latitude: gps.latitude, longitude: gps.longitude };
-  } else if (opts.point && Number.isFinite(opts.point.latitude) && Number.isFinite(opts.point.longitude)) {
-    origin = { latitude: opts.point.latitude, longitude: opts.point.longitude };
   }
 
-  return {
+  return lookingFrom({
     id: userId,
     role: user.role || null,
     scopeAccess,
@@ -215,11 +213,18 @@ async function loadViewer(user, opts = {}) {
     blockedUserIds: filters.blockedUserIds || new Set(),
     mutedUserIds: filters.mutedUserIds || new Set(),
     hiddenPostIds: filters.hiddenPostIds || new Set(),
-  };
+  }, opts.point);
+}
+
+/** A loaded viewer as `opts.point` makes it: distances from that point, for somebody with no place of their own and no fresh fix. */
+function lookingFrom(viewer, point) {
+  if (viewer.origin || !point || !Number.isFinite(point.latitude) || !Number.isFinite(point.longitude)) return viewer;
+  return { ...viewer, origin: { latitude: point.latitude, longitude: point.longitude } };
 }
 
 module.exports = {
   loadViewer,
+  lookingFrom,
   verifiedUserIds,
   homePoint,
   parseGps,

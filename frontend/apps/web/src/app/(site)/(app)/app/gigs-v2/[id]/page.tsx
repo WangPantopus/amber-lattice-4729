@@ -23,6 +23,7 @@ import { useBadges } from '@/contexts/BadgeContext';
 // Import existing web gig-detail components
 import GigHeader from '@/components/gig-detail/GigHeader';
 import GigTimeline from '@/components/gig-detail/GigTimeline';
+import { gigChatHref } from '@/components/gig-detail/gigChatHref';
 import BidPanel from '@/components/gig-detail/BidPanel';
 import OffersPanel from '@/components/gig-detail/OffersPanel';
 import CompletionFlow, { type CompletionFlowHandle } from '@/components/gig-detail/CompletionFlow';
@@ -599,10 +600,8 @@ function GigDetailV2Content() {
     try {
       const res = await api.gigs.getGigChatRoom(gigId);
       if (!isSessionCurrent()) return;
-      // The chat page reads the room from its path; the Mailbox ignores `?roomId=`. A business's owner and staff
-      // answer its task's room as the business.
-      const asBusiness = res?.asBusinessUserId ? `?asBusinessUserId=${encodeURIComponent(res.asBusinessUserId)}` : '';
-      if (res?.roomId) router.push(`/app/chat/${res.roomId}${asBusiness}`);
+      const href = gigChatHref(res);
+      if (href) router.push(href);
       else toast.info('Chat thread not available yet for this task.');
     } catch (err: unknown) {
       if (isSessionCurrent()) toast.error(err instanceof Error ? err.message : "Couldn't open the chat.");
