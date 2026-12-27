@@ -568,7 +568,7 @@ class ListingDetailViewModel
                     }
                 val hasOwn = listOf(checkoutButton, myOffer).any { it != null }
                 val dock =
-                    dock(sold, onHold, isViewerOwner, checkoutButton, myOffer)
+                    dock(listing, sold, onHold, isViewerOwner, checkoutButton, myOffer)
                         .whereNobodyCanOffer(listing, isViewerOwner, isPuttingBack, hasOwn)
                 return ContentDetailContent(
                     kind = ContentDetailKind.Listing,
@@ -618,6 +618,7 @@ class ListingDetailViewModel
             private const val AS_FAR_AS_IT_IS_MOVED = 1_250.0
 
             private fun dock(
+                listing: ListingDto,
                 sold: Boolean,
                 onHold: Boolean,
                 isViewerOwner: Boolean,
