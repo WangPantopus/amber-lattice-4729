@@ -4,7 +4,6 @@ package app.pantopus.android.ui.screens.plans.detail
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.provider.CalendarContract
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -46,6 +45,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.pantopus.android.core.routing.MapsPlace
+import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.data.api.models.plans.PlanDto
 import app.pantopus.android.data.plans.PlanFormat
 import app.pantopus.android.data.plans.isOnline
@@ -336,8 +337,7 @@ fun Context.openDirections(plan: PlanDto) {
     val place = plan.place ?: return
     val lat = place.latitude ?: return
     val lng = place.longitude ?: return
-    val uri = Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$lat,$lng")
-    runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    openInMapsApp(MapsPlace.point(lat, lng, place.name ?: plan.title))
 }
 
 /** Adds the plan to the person's calendar through the system calendar app. */

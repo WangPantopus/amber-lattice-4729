@@ -7,7 +7,6 @@
 //  host (requests, who's going, message guests, share, change, cancel).
 //
 
-import MapKit
 import SwiftUI
 
 // MARK: - J7
@@ -81,10 +80,14 @@ struct PlanGoingSection: View {
         if let bring = card.bring { PlanBringGuestCard(viewModel: viewModel, bring: bring).id(PlanBringScroll<EmptyView>.anchor) }
         HStack(spacing: Spacing.s2) {
             if !card.isOnline { // nowhere to go for an online plan
-                Button(action: openDirections) { PlanButtonLabel(title: "Directions", icon: .locationArrow, kind: .tonal, stacked: true) }
+                MapsAsk { ask in
+                    Button { mapsPlace.map(ask) } label: {
+                        PlanButtonLabel(title: "Directions", icon: .locationArrow, kind: .tonal, stacked: true)
+                    }
                     .planButton(.tonal, size: .stack)
-                    .disabled(viewModel.plan?.place?.coordinate == nil)
+                    .disabled(mapsPlace == nil)
                     .accessibilityIdentifier("planDirections")
+                }
             }
             Button { showsCalendar = true } label: {
                 PlanButtonLabel(title: "Calendar", icon: .calendar, kind: .tonal, stacked: true)
@@ -190,11 +193,8 @@ struct PlanGoingSection: View {
         }
     }
 
-    private func openDirections() {
-        guard let place = viewModel.plan?.place, let point = place.coordinate else { return }
-        let item = MKMapItem(placemark: MKPlacemark(coordinate: point))
-        item.name = place.name ?? card.title
-        item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDefault])
+    private var mapsPlace: MapsPlace? {
+        viewModel.plan?.place.flatMap { place in place.coordinate.map { .point($0, name: place.name ?? card.title) } }
     }
 }
 

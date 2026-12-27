@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Lock, MapPin, Navigation } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
+import MapsButton from '@/components/map/MapsMenu';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError, parseDollars } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
@@ -14,7 +15,7 @@ import DatesForm from './DatesForm';
 type Home = crewDays.CrewDayHomePage;
 export type Step = 'quote' | 'decline' | 'release' | 'extra' | 'new_time' | 'on_the_way' | 'cant_get_in' | 'done' | null;
 
-export const mapsLink = (address: NonNullable<crewDays.CrewDayHome['address']>) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent([address.line, address.city, address.state, address.zip].filter(Boolean).join(', '))}`;
+export const mapsPlaceOf = (address: NonNullable<crewDays.CrewDayHome['address']>) => ({ words: [address.line, address.city, address.state, address.zip].filter(Boolean).join(', ') });
 
 /** Tells one home when to expect the crew: from then, for half an hour. */
 export const sayOnTheWay = (homeId: string, minutes: number) => { const from = Date.now() + minutes * 60_000; return crewDays.onTheWay(homeId, new Date(from).toISOString(), new Date(from + 30 * 60_000).toISOString()); };
@@ -81,7 +82,7 @@ export default function HomePanel({ homeId, first = null, onChanged, onReported,
       <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h2 className="text-xl font-bold leading-7 text-app-text">{home.address?.line ?? home.label}</h2>
         <p className="text-sm leading-5 text-app-text-secondary">{[home.address ? home.label : null, home.details, home.visit_text].filter(Boolean).join(', ')}</p></div><Chip tone={home.state.tone}>{home.state.label}</Chip></div>
       {home.state.line && <p className="text-sm leading-5 text-app-text-strong">{home.state.line}</p>}
-      {home.address ? <a href={mapsLink(home.address)} target="_blank" rel="noreferrer" className={secondaryButton}><Navigation className="h-4 w-4" aria-hidden />Directions</a>
+      {home.address ? <MapsButton place={mapsPlaceOf(home.address)} className={secondaryButton}><Navigation className="h-4 w-4" aria-hidden />Directions</MapsButton>
         : ['reserved', 'ready', 'waiting'].includes(home.state.group) && home.price_cents !== null && <p className="flex items-center gap-2 text-sm leading-5 text-app-text-secondary"><MapPin className="h-4 w-4 flex-none" aria-hidden />The address opens to the people on the route at 5 PM the evening before.</p>}
       {home.access_note ? <p className="flex gap-2 rounded-xl bg-app-info-bg p-3 text-sm leading-5 text-app-text"><Lock className="mt-0.5 h-4 w-4 flex-none text-app-info" aria-hidden /><span className="whitespace-pre-wrap">{home.access_note}</span></p>
         : home.has_access_note && <p className="flex items-center gap-2 text-sm text-app-text-secondary"><Lock className="h-4 w-4" aria-hidden />Access instructions added. They open with the address.</p>}

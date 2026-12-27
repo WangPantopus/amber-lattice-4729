@@ -69,7 +69,6 @@ public struct TransactionalDetailShell: View {
     private var lead: AnyView?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.isOpenedBesideList) private var isOpenedBesideList
-    @Environment(\.openURL) private var openURL
     @Environment(\.appSceneID) private var sceneID
     /// The Duo's fold where it runs down the page (held sideways): the side panel starts past it.
     @State private var hinge: PlaceHinge?
@@ -1202,21 +1201,20 @@ public struct TransactionalDetailShell: View {
             .accessibilityHidden(true)
     }
 
-    /// A row that shows the way to its address in Apple Maps; without an address it stays as it is.
+    /// A row that shows the way to its address in a maps app; without an address it stays as it is.
     @ViewBuilder
     private func opensMaps(_ address: String?, @ViewBuilder row: () -> some View) -> some View {
         if let address, !address.isEmpty {
-            Button {
-                var maps = URLComponents(string: "https://maps.apple.com/")
-                maps?.queryItems = [URLQueryItem(name: "daddr", value: address)]
-                if let url = maps?.url { openURL(url) }
-            } label: {
-                row().frame(minHeight: 44).contentShape(Rectangle()).pointerRowHover(cornerRadius: Radii.md)
+            let row = row()
+            MapsAsk { ask in
+                Button { ask(.words(address)) } label: {
+                    row.frame(minHeight: 44).contentShape(Rectangle()).pointerRowHover(cornerRadius: Radii.md)
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint("Asks which maps app to open")
+                .accessibilityIdentifier("contentDetailOpenInMaps")
             }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint("Opens Maps")
-            .accessibilityIdentifier("contentDetailOpenInMaps")
         } else {
             row()
         }

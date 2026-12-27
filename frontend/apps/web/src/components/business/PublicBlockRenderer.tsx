@@ -11,6 +11,8 @@ import Image from 'next/image';
 import { formatHoursInterval } from './public/hoursText';
 import HolidayHours, { type SpecialDay } from './public/HolidayHours';
 import { streetLine } from './shared/streetLine';
+import MapsButton from '@/components/map/MapsMenu';
+import type { MapsPlace } from '@/lib/mapsApps';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { ServiceAction, businessBookPath } from './public/AskForQuote';
 import SaveProductButton from '@/components/saved/SaveProduct';
@@ -127,7 +129,7 @@ export function videoEmbedUrl(value: unknown): string | null {
   return null;
 }
 
-type CtaTarget = { href: string; external?: boolean; cta?: string } | { onClick: () => void | Promise<void> };
+type CtaTarget = { href: string; external?: boolean; cta?: string } | { maps: MapsPlace } | { onClick: () => void | Promise<void> };
 
 /**
  * Where a hero or CTA-block button goes, from the action picked in the page editor. A button whose target
@@ -146,7 +148,7 @@ function ctaTarget(c: Record<string, any>, ctx: BusinessContext): CtaTarget | nu
     // A home-based business's public point is deliberately approximate, so it gets no directions.
     const point = primary && !primary.is_home_based ? primary.location : null;
     return point?.latitude != null && point?.longitude != null
-      ? { href: `https://maps.google.com/?q=${point.latitude},${point.longitude}`, external: true }
+      ? { maps: { latitude: Number(point.latitude), longitude: Number(point.longitude), name: ctx.business?.name } }
       : null;
   }
   if (action === 'link') {
@@ -161,6 +163,7 @@ function ctaTarget(c: Record<string, any>, ctx: BusinessContext): CtaTarget | nu
 }
 
 function CtaButton({ target, className, children }: { target: CtaTarget; className: string; children: React.ReactNode }) {
+  if ('maps' in target) return <MapsButton place={target.maps} className={`${className} text-center`}>{children}</MapsButton>;
   if ('href' in target) {
     return (
       <a
@@ -399,14 +402,12 @@ function PublicLocationsMap({ data, locations }: { data: Record<string, any>; lo
               )}
             </div>
             {loc.location && !loc.is_home_based && (
-              <a
-                href={`https://maps.google.com/?q=${(loc.location as Record<string, any>).latitude},${(loc.location as Record<string, any>).longitude}`}
-                target="_blank"
-                rel="noopener noreferrer"
+              <MapsButton
+                place={{ latitude: (loc.location as Record<string, any>).latitude, longitude: (loc.location as Record<string, any>).longitude }}
                 className="px-3 py-1.5 rounded-lg border border-app-border text-xs font-medium text-app-text-secondary hover:bg-app-hover transition flex-shrink-0"
               >
                 Directions
-              </a>
+              </MapsButton>
             )}
           </div>
         ))}

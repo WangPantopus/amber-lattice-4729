@@ -42,7 +42,8 @@ extension RightNowIdea {
             lines: [idea.line].compactMap(\.self) + (idea.facts ?? []).prefix(3),
             yes: IdeaActs.shown(idea.actions).first?.label,
             no: no,
-            source: idea.source
+            source: idea.source,
+            maps: IdeaActs.shown(idea.actions).first?.mapsPlace
         )
     }
 }
