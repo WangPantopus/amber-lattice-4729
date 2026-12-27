@@ -94,8 +94,6 @@ data class AddHomeUiState(
      * confirm modal instead of advancing (RN `useHomeForm.ts:611`).
      */
     val showsClaimedModal: Boolean = false,
-    /** Second page of that modal ("Confirm this is your address"). */
-    val showsConfirmAddressSheet: Boolean = false,
     /** Submit resolves against the existing home, not `POST /api/homes`. */
     val isClaimingExistingHome: Boolean = false,
     /** `home_id` returned by `check-address` for the matched home. */
@@ -378,7 +376,7 @@ open class AddHomeWizardViewModel
                     postalNotice = null, offersNoUnitAttestation = false, unitChoices = emptyList(), noUnitAttested = false,
                     validatedAddressId = null, addressCheck = null, geocodedAddress = null,
                     existingHomeId = null, isClaimingExistingHome = false,
-                    showsClaimedModal = false, showsConfirmAddressSheet = false,
+                    showsClaimedModal = false,
                     isCheckingAddress = false, isFindingAddress = false, propertySuggestions = null, floorPlanAnswer = null,
                     propertyLookupComplete = false, isLoadingPropertySuggestions = false,
                     propertyLookupPending = false, lateDetailsAdded = false,
@@ -1271,7 +1269,6 @@ open class AddHomeWizardViewModel
             _state.update {
                 it.copy(
                     showsClaimedModal = false,
-                    showsConfirmAddressSheet = false,
                     isClaimingExistingHome = false,
                     existingHomeId = null,
                 )
@@ -1279,14 +1276,8 @@ open class AddHomeWizardViewModel
             transitionTo(AddHomeStep.Address)
         }
 
-        /** "This address is correct" → show the confirm page. */
-        fun showConfirmAddressStep() {
-            if (!session.isCurrent || _state.value.validatedAddressId == null || _state.value.existingHomeId == null) return
-            _state.update { it.copy(showsConfirmAddressSheet = true) }
-        }
-
         /**
-         * "Confirm address" — commit to joining the existing home. RN
+         * "Ask to join" — commit to joining the existing home. RN
          * skips the details step and lands on role selection
          * (`useHomeForm.ts:700-705`).
          */
@@ -1300,7 +1291,6 @@ open class AddHomeWizardViewModel
                             address = AddHomeAddressFields(address.line1, address.line2, address.city, address.state, address.postalCode),
                         ),
                     showsClaimedModal = false,
-                    showsConfirmAddressSheet = false,
                     isClaimingExistingHome = true,
                 )
             }
@@ -1319,7 +1309,6 @@ open class AddHomeWizardViewModel
                     existingHomeId = null,
                     isClaimingExistingHome = false,
                     showsClaimedModal = false,
-                    showsConfirmAddressSheet = false,
                     errorMessage =
                         "This address does not match the Home you opened. Check its street and apartment, " +
                             "or return to My Homes to choose a different Home.",
@@ -1775,7 +1764,13 @@ open class AddHomeWizardViewModel
         private fun primaryCtaLabel(step: AddHomeStep): String =
             when (step) {
                 AddHomeStep.Address, AddHomeStep.Confirm, AddHomeStep.Role -> "Continue"
-                AddHomeStep.Review -> if (_state.value.isClaimingExistingHome) "Submit claim" else "Submit"
+                AddHomeStep.Review ->
+                    when {
+                        !_state.value.isClaimingExistingHome -> "Submit"
+                        // An owner goes on to show that they own it; everybody else asks the people there.
+                        _state.value.form.role == AddHomeRole.Owner -> "Continue"
+                        else -> "Send request"
+                    }
                 AddHomeStep.Success -> if (_state.value.completionOpensYourPlace) "Open Your Place" else "View home"
             }
 

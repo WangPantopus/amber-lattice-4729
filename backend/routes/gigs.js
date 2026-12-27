@@ -55,7 +55,8 @@ const { DealError, scopeOn, scopeRoute, dealRoute, dealsOn } = require('../servi
 const { tellOutdated } = require('../services/deals/outdated');
 const dealTalks = require('../services/deals/talk/talks');
 const { gigZone } = require('../services/deals/places');
-const { dealQuestionLimiter, supportFeedbackLimiter } = require('../middleware/rateLimiter');
+const { dealQuestionLimiter, taskProblemLimiter } = require('../middleware/rateLimiter');
+const { getGigOwnerAccess, sideOf } = require('../services/gigSides');
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
@@ -1072,34 +1073,6 @@ const parsePostGISPoint = (point) => {
   }
   return null;
 };
-
-/**
- * Check whether actor can operate as gig owner.
- * Supports direct owner access and business team delegation.
- */
-async function getGigOwnerAccess(ownerUserId, actorUserId, permission = 'gigs.manage') {
-  if (String(ownerUserId) === String(actorUserId)) {
-    return { allowed: true, viaBusiness: false, ownerUserId };
-  }
-
-  const { data: owner } = await supabaseAdmin
-    .from('User')
-    .select('id, account_type')
-    .eq('id', ownerUserId)
-    .maybeSingle();
-
-  if (!owner || owner.account_type !== 'business') {
-    return { allowed: false, viaBusiness: false, ownerUserId };
-  }
-
-  let allowed = await hasPermission(ownerUserId, actorUserId, permission);
-  // For gig ownership actions, allow posting teams to act when manage isn't explicitly granted.
-  if (!allowed && permission === 'gigs.manage') {
-    allowed = await hasPermission(ownerUserId, actorUserId, 'gigs.post');
-  }
-
-  return { allowed, viaBusiness: allowed, ownerUserId };
-}
 
 /**
  * Resolve which user IDs should receive gig-owner notifications.
@@ -4448,6 +4421,23 @@ router.put('/:gigId/bids/:bidId', verifyToken, validate(createBidSchema), async 
 });
 
 /**
+ * This helper can't be booked: one of the two may have blocked the other since the bid, which isn't said, or they may not take
+ * this task any more. When its poster is paying already, the card is let go at once and the task takes others again.
+ */
+async function helperGone(req, res, gig, bid, error = "This bidder can't take tasks right now. Choose someone else.") {
+  if (bid.status !== 'pending_payment') return res.status(409).json({ code: 'BIDDER_NOT_ELIGIBLE', error });
+  try {
+    await paidGigAcceptance.abort(gig, bid, req.user.id);
+  } catch (err) {
+    logger.warn('A pick that cannot be booked was not let go yet', { gigId: gig.id, bidId: bid.id, error: err.message });
+    return res.status(503).json({ code: 'payment_cancellation_retry', error: "This helper isn't available any more. We're letting go of the hold on your card. Try again in a moment." });
+  }
+  void dealReserve.payingChanged(req.user, gig.id);
+  emitGigUpdate(req, gig.id, 'status-change');
+  return res.status(409).json({ code: 'BIDDER_NOT_ELIGIBLE', error: "This helper isn't available any more, so nobody is booked and nothing is held on your card. Choose someone else." });
+}
+
+/**
  * POST /api/gigs/:gigId/bids/:bidId/accept
  * Accept a bid (poster only)
  */
@@ -4508,18 +4498,13 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'You cannot accept your own task' });
     }
     // One of the two may have blocked the other since the bid; which of them isn't said.
-    if (await blockService.isBlocked(gig.user_id, bid.user_id)) {
-      return res.status(409).json({ code: 'BIDDER_NOT_ELIGIBLE', error: "This bidder can't take tasks right now. Choose someone else." });
-    }
+    if (await blockService.isBlocked(gig.user_id, bid.user_id)) return await helperGone(req, res, gig, bid);
     // The task may have been edited, or the bidder's age or licence changed, since the bid.
     const refusal = await gigEligibility.takeRefusal(bid.user_id, gig);
     if (refusal) {
-      return res.status(refusal.status === 503 ? 503 : 409).json(refusal.status === 503 ? refusal.body : {
-        code: 'BIDDER_NOT_ELIGIBLE',
-        error: refusal.body.code === 'LICENSE_REQUIRED'
-          ? 'This work needs a license, and we have none on file for this bidder. Choose someone else.'
-          : "This bidder can't take tasks right now. Choose someone else.",
-      });
+      if (refusal.status === 503) return res.status(503).json(refusal.body);
+      return await helperGone(req, res, gig, bid, refusal.body.code === 'LICENSE_REQUIRED'
+        ? 'This work needs a license, and we have none on file for this bidder. Choose someone else.' : undefined);
     }
 
     const agreedPrice = Number(bid.bid_amount);
@@ -4779,10 +4764,15 @@ router.post('/:gigId/bids/:bidId/finalize-accept', verifyToken, async (req, res)
       return res.status(400).json({ error: 'You cannot accept your own task' });
     }
 
+    // The poster has paid, and one of the two has blocked the other since they were picked: nobody is booked.
+    const isGone = async () => bid.status === 'pending_payment' && blockService.isBlocked(gig.user_id, bid.user_id);
+    if (await isGone()) return await helperGone(req, res, gig, bid);
     let finalized;
     try {
       finalized = await paidGigAcceptance.finalize(gig, bid, actorUserId);
     } catch (error) {
+      // Or in this very moment: the booking's first line in their chat is refused then, and the booking with it.
+      if (await isGone().catch(() => false)) return await helperGone(req, res, gig, bid);
       return res.status(error.statusCode || 503).json({ error: error.statusCode ? error.message : 'Payment authorization could not be confirmed. Please retry.', code: error.code || 'payment_authorization_retry' });
     }
     const updatedGig = finalized.gig;
@@ -4808,6 +4798,7 @@ router.post('/:gigId/bids/:bidId/finalize-accept', verifyToken, async (req, res)
       reused: finalized.reused === true,
     });
   } catch (err) {
+    if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Finalize accept: unexpected error', { error: err?.message, stack: err?.stack });
     return res.status(500).json({ error: 'Failed to finalize acceptance' });
   }
@@ -6009,22 +6000,30 @@ router.post('/:gigId/confirm-completion', verifyToken, async (req, res) => {
  * POST /api/gigs/:gigId/problem
  * The poster (or whoever manages a business's tasks) says that something is wrong with work marked done: from then on
  * nothing is confirmed or charged by itself, support gets the message with the task in it, and the helper is told.
+ * The clock stops before anything else can hold the report back; only further messages have a limit (taskProblemLimiter).
  * Body: { message: string }
  * POST /api/gigs/:gigId/problem/by-support stops the clock without a message, for support.
  */
 const problemSchema = Joi.object({ message: Joi.string().trim().min(5).max(4000).required() });
-const answerProblem = (bySupport) => async (req, res) => {
+const problemStep = (act) => async (req, res, next) => {
   try {
-    const gig = await require('../services/gigConfirm').reportProblem({ gigId: req.params.gigId, actor: req.user, message: req.body?.message, bySupport });
-    emitGigUpdate(req, gig.id, 'completion-update');
-    return res.json({ gig: savedGigReply(gig, true) });
+    return await act(req, res, next);
   } catch (err) {
     if (!err.statusCode) logger.error('Reporting a problem failed', { gigId: req.params.gigId, error: err.message });
     return res.status(err.statusCode || 500).json({ ...(err.code ? { code: err.code } : {}), error: err.statusCode ? err.message : 'This couldn’t be saved. Please try again.' });
   }
 };
-router.post('/:gigId/problem', verifyToken, supportFeedbackLimiter, validate(problemSchema), answerProblem(false));
-router.post('/:gigId/problem/by-support', verifyToken, requireAdmin, answerProblem(true));
+const stopTheClock = (bySupport) => problemStep(async (req, res, next) => {
+  req.taskProblem = await require('../services/gigConfirm').stopForProblem({ gigId: req.params.gigId, actor: req.user, bySupport });
+  emitGigUpdate(req, req.params.gigId, 'completion-update');
+  return next();
+});
+const answerProblem = (req, res) => res.json({ gig: savedGigReply(req.taskProblem.gig, true) });
+router.post('/:gigId/problem', verifyToken, validate(problemSchema), stopTheClock(false), taskProblemLimiter, problemStep(async (req, res) => {
+  await require('../services/gigConfirm').sendProblem({ gig: req.taskProblem.gig, actor: req.user, message: req.body.message });
+  return answerProblem(req, res);
+}));
+router.post('/:gigId/problem/by-support', verifyToken, requireAdmin, stopTheClock(true), answerProblem);
 
 /**
  * Ending work that has started (services/gigEnding.js):
@@ -6087,8 +6086,7 @@ router.get('/:gigId/cancellation-preview', verifyToken, async (req, res) => {
 
     if (gigError || !gig) return res.status(404).json({ error: 'Gig not found' });
 
-    const isPoster = String(gig.user_id) === String(userId);
-    const isWorker = gig.accepted_by && String(gig.accepted_by) === String(userId);
+    const { isPoster, isWorker } = await sideOf(gig, userId);
     if (!isPoster && !isWorker) {
       return res.status(403).json({ error: 'Only the poster or worker can preview cancellation' });
     }
@@ -6140,7 +6138,7 @@ router.post('/:gigId/reschedule', verifyToken, async (req, res) => {
       .single();
     if (gigError || !gig) return res.status(404).json({ error: 'Gig not found' });
 
-    if (String(gig.user_id) !== String(userId)) {
+    if (!(await sideOf(gig, userId)).isPoster) {
       return res.status(403).json({ error: 'Only the poster can reschedule' });
     }
     if (gig.status !== 'assigned') {
@@ -6222,6 +6220,20 @@ router.post('/:gigId/cancel', verifyToken, stopCommand('cancel'));
 // CHANGE ORDERS
 // ================================
 
+/** To its helper, whoever asked or answered for a business is the business. Somebody with an offer on this task was its helper before, and keeps their name. */
+async function readsTheBusiness(gig, orders) {
+  const parts = (orders || []).flatMap((order) => [['requested_by', 'requester'], ['reviewed_by', 'reviewer']].map(([key, person]) => ({ order, key, person })))
+    .filter(({ order, key }) => order[key] && ![gig.user_id, gig.accepted_by].some((known) => String(known) === String(order[key])));
+  if (!parts.length) return;
+  const { data: bids, error } = await supabaseAdmin.from('GigBid').select('user_id').eq('gig_id', gig.id)
+    .in('user_id', [...new Set(parts.map(({ order, key }) => order[key]))]);
+  if (error) throw new Error(`Who asked could not be read: ${error.message}`);
+  const helpers = new Set((bids || []).map((bid) => String(bid.user_id)));
+  for (const { order, key, person } of parts) {
+    if (!helpers.has(String(order[key]))) Object.assign(order, { [key]: gig.user_id, [person]: { id: gig.user_id } });
+  }
+}
+
 /**
  * GET /api/gigs/:gigId/change-orders
  * List change orders for a gig. Visible to poster and worker.
@@ -6242,8 +6254,7 @@ router.get('/:gigId/change-orders', verifyToken, async (req, res) => {
     }
     if (!gig) return res.status(404).json({ error: 'Gig not found' });
 
-    const isPoster = String(gig.user_id) === String(userId);
-    const isWorker = gig.accepted_by && String(gig.accepted_by) === String(userId);
+    const { isPoster, isWorker } = await sideOf(gig, userId);
     if (!isPoster && !isWorker) {
       return res.status(403).json({ error: 'Only the poster or worker can view change orders' });
     }
@@ -6265,6 +6276,7 @@ router.get('/:gigId/change-orders', verifyToken, async (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch change orders' });
     }
 
+    if (isWorker) await readsTheBusiness(gig, orders);
     await hydrateTaskPeople(orders, ['requester', 'reviewer']);
     res.json({ change_orders: (orders || []).map(serializeGigChangeOrderForViewer) });
   } catch (err) {
@@ -6320,8 +6332,7 @@ router.post('/:gigId/change-orders', verifyToken, async (req, res) => {
         .json({ error: 'Change orders can only be made on assigned or in-progress gigs' });
     }
 
-    const isPoster = String(gig.user_id) === String(userId);
-    const isWorker = gig.accepted_by && String(gig.accepted_by) === String(userId);
+    const { isPoster, isWorker, shownAs } = await sideOf(gig, userId);
     if (!isPoster && !isWorker) {
       return res
         .status(403)
@@ -6439,7 +6450,7 @@ router.post('/:gigId/change-orders', verifyToken, async (req, res) => {
 
     // Notify the other party
     const otherUserId = isPoster ? gig.accepted_by : gig.user_id;
-    const requesterName = await loadTaskPersonName(userId, isPoster ? 'The poster' : 'The worker', otherUserId);
+    const requesterName = await loadTaskPersonName(shownAs, isPoster ? 'The poster' : 'The worker', otherUserId);
     const gigTitle = gig.title || 'a gig';
 
     const changeLabel =
@@ -6576,8 +6587,7 @@ router.post('/:gigId/change-orders/:orderId/approve', verifyToken, async (req, r
       return res.status(403).json({ error: 'You cannot approve your own change order' });
     }
 
-    const isPoster = String(gig.user_id) === String(userId);
-    const isWorker = gig.accepted_by && String(gig.accepted_by) === String(userId);
+    const { isPoster, isWorker } = await sideOf(gig, userId);
     if (!isPoster && !isWorker) {
       return res.status(403).json({ error: 'Only the poster or worker can approve' });
     }
@@ -6665,8 +6675,7 @@ router.post('/:gigId/change-orders/:orderId/reject', verifyToken, async (req, re
         .json({ error: 'You cannot reject your own change order. Use withdraw instead.' });
     }
 
-    const isPoster = String(gig.user_id) === String(userId);
-    const isWorker = gig.accepted_by && String(gig.accepted_by) === String(userId);
+    const { isPoster, isWorker } = await sideOf(gig, userId);
     if (!isPoster && !isWorker) {
       return res.status(403).json({ error: 'Only the poster or worker can reject' });
     }
@@ -7302,10 +7311,7 @@ function noShowConsequences(gig, { isPoster, agreed }) {
   if (isPoster || !held || fee < 50) return [over, 'It counts as a no-show: their reliability score goes down.'];
   return [`The task is called off. A no-show fee of $${(fee / 100).toFixed(2)} is charged from the hold on their card, and the rest is released.`, 'It counts as a no-show: their reliability score goes down.'];
 }
-function noShowEligibility(gig, userId, now = Date.now()) {
-  const isPoster = String(gig.user_id) === String(userId);
-  const isWorker = gig.accepted_by && String(gig.accepted_by) === String(userId);
-
+function noShowEligibility(gig, { isPoster, isWorker }, now = Date.now()) {
   if (!isPoster && !isWorker) {
     return { can_report: false, reason: 'Not involved' };
   }
@@ -7432,8 +7438,7 @@ router.post('/:gigId/report-no-show', verifyToken, async (req, res) => {
 
     if (gigErr || !gig) return res.status(404).json({ error: 'Gig not found' });
 
-    const isPoster = String(gig.user_id) === String(userId);
-    const isWorker = gig.accepted_by && String(gig.accepted_by) === String(userId);
+    const { isPoster, isWorker, shownAs } = await sideOf(gig, userId);
 
     if (!isPoster && !isWorker) {
       return res
@@ -7456,7 +7461,7 @@ router.post('/:gigId/report-no-show', verifyToken, async (req, res) => {
     }
 
     const agreedStart = await agreedStartOf(gig);
-    const eligibility = resumingPosterNoShow ? { can_report: true } : noShowEligibility({ ...gig, scheduled_start: agreedStart }, userId);
+    const eligibility = resumingPosterNoShow ? { can_report: true } : noShowEligibility({ ...gig, scheduled_start: agreedStart }, { isPoster, isWorker });
     if (!eligibility.can_report) {
       return res.status(409).json({ code: 'NO_SHOW_NOT_ELIGIBLE', error: eligibility.reason });
     }
@@ -7656,14 +7661,14 @@ router.post('/:gigId/report-no-show', verifyToken, async (req, res) => {
     // 4) Notify the no-show party. The worker's report shares one notice per
     // task with its recovery paths, so a retry or a recorded webhook never repeats it.
     if (!agreed) {
-      const reporterName = await loadTaskPersonName(userId, 'The other party', reportedAgainst);
+      const reporterName = await loadTaskPersonName(shownAs, 'The other party', reportedAgainst);
       createNotification({
         userId: reportedAgainst, type: 'gig_cancelled', icon: 'ℹ️', link: `/gigs/${gigId}`, title: `“${gig.title || 'Your task'}” was called off`,
         body: `${reporterName} says that ${isPoster ? 'nobody came' : 'they couldn’t reach you'}. No time was agreed, so nobody pays a fee and it doesn’t count against you.${!isPoster && gig.payment_id ? ' The hold on your card is released.' : ''}`,
         metadata: { gig_id: gigId, incident_id: incident?.id, fee: 0 }, idempotencyKey: `gig-no-show:${gigId}:${reportedAgainst}`,
       });
     } else if (isPoster) {
-      const reporterName = await loadTaskPersonName(userId, 'The other party', reportedAgainst);
+      const reporterName = await loadTaskPersonName(shownAs, 'The other party', reportedAgainst);
       createNotification({
         userId: reportedAgainst,
         type: 'no_show_reported',
@@ -7722,10 +7727,11 @@ router.get('/:gigId/no-show-check', verifyToken, async (req, res) => {
     if (error || !gig) return res.status(404).json({ error: 'Gig not found' });
 
     const agreedStart = await agreedStartOf(gig);
-    const check = noShowEligibility({ ...gig, scheduled_start: agreedStart }, userId);
+    const side = await sideOf(gig, userId);
+    const check = noShowEligibility({ ...gig, scheduled_start: agreedStart }, side);
     // What it leads to, before anybody presses it.
     return res.json({ ...check, agreed_time: Boolean(agreedStart),
-      ...(check.can_report ? { consequences: noShowConsequences(gig, { isPoster: String(gig.user_id) === String(userId), agreed: Boolean(agreedStart) }) } : {}) });
+      ...(check.can_report ? { consequences: noShowConsequences(gig, { isPoster: side.isPoster, agreed: Boolean(agreedStart) }) } : {}) });
   } catch (err) {
     logger.error('No-show check error', { error: err.message });
     res.status(500).json({ error: 'Failed to check no-show status' });
@@ -8492,8 +8498,7 @@ router.post('/:gigId/status', verifyToken, validate(urgentStatusSchema), async (
       return res.status(400).json({ error: 'This endpoint is only for urgent tasks' });
     }
 
-    const isPoster = String(gig.user_id) === String(userId);
-    const isWorker = gig.accepted_by && String(gig.accepted_by) === String(userId);
+    const { isPoster, isWorker } = await sideOf(gig, userId);
 
     if (!isPoster && !isWorker) {
       return res.status(403).json({ error: 'Only the poster or assigned worker can update status' });
@@ -8637,8 +8642,7 @@ router.get('/:gigId/active-status', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'This endpoint is only for urgent tasks' });
     }
 
-    const isPoster = String(gig.user_id) === String(userId);
-    const isWorker = gig.accepted_by && String(gig.accepted_by) === String(userId);
+    const { isPoster, isWorker } = await sideOf(gig, userId);
 
     if (!isPoster && !isWorker) {
       return res.status(403).json({ error: 'Only the poster or assigned worker can view active status' });

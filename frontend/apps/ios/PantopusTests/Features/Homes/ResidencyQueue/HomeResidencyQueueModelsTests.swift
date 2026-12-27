@@ -11,7 +11,7 @@ final class HomeResidencyQueueModelsTests: XCTestCase {
         }
         let claim = try HomeResidencyQueueClaim.parse(row, homeId: Fixtures.home)
         XCTAssertEqual(claim.applicantLabel, "Applicant identity unavailable")
-        XCTAssertEqual(claim.roleLabel, "Requested relationship unspecified")
+        XCTAssertEqual(claim.roleLabel, "Didn’t say how they live here")
         XCTAssertEqual(claim.dateLabel, "Date unavailable")
         let valid = try Fixtures.parsedPage()
         XCTAssertEqual(valid.claims.first?.applicantLabel, "@public_handle")

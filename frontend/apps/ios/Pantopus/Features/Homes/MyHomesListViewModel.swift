@@ -580,8 +580,8 @@ private extension MyHomesListViewModel {
         if !history.isEmpty {
             sections.append(RowSection(
                 id: "residency-history",
-                header: "Your residency requests",
-                footer: "Saved requests do not grant current household access.",
+                header: "Homes you asked to join",
+                footer: "You see a home once somebody there lets you in, or you have shown that you live there.",
                 rows: history
             ))
         }

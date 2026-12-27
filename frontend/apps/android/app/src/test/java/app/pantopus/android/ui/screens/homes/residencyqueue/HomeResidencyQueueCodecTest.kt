@@ -19,7 +19,7 @@ class HomeResidencyQueueCodecTest {
         val row = f.item() + mapOf("claimant" to null, "created_at" to null, "claimed_role" to null)
         val claim = f.codec.page(f.json(f.envelope(listOf(row))), f.home, f.scope).claims.single()
         assertEquals("Applicant identity unavailable", claim.applicantLabel)
-        assertEquals("Requested relationship unspecified", claim.roleLabel)
+        assertEquals("Didn’t say how they live here", claim.roleLabel)
         assertEquals("Date unavailable", claim.dateLabel)
         assertEquals("@public_handle", f.decoded().claims.single().applicantLabel)
         val here = Instant.parse("2026-09-13T01:02:03Z").atZone(ZoneId.systemDefault()).toLocalDate()
