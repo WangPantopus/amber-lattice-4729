@@ -55,20 +55,22 @@ REVOKE ALL ON FUNCTION public.post_report_says_what() FROM PUBLIC, anon, authent
 DROP TRIGGER IF EXISTS post_report_says_what ON public."PostReport";
 CREATE TRIGGER post_report_says_what BEFORE INSERT ON public."PostReport" FOR EACH ROW EXECUTE FUNCTION public.post_report_says_what();
 
--- As in 20261125083000, and the reports about them go too. Only when the account goes: a writer who deletes one post deletes it first, so there is
--- nothing left here to delete or empty, and its reports stay.
+-- As in 20261125083000, and when the account is gone, the reports about them go too. What is asked is whether the account is still there, not whether
+-- the post or reply is: a reply may have gone long before, with the post or the reply above it that somebody else deleted. A writer who deletes one
+-- post or reply is still there, so its reports stay.
 CREATE OR REPLACE FUNCTION public.pen_name_owner_removed() RETURNS trigger LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE account_gone boolean := NOT EXISTS (SELECT 1 FROM public."User" WHERE id = OLD.owner_user_id);
 BEGIN
   IF OLD.content_kind = 'post' THEN
     DELETE FROM public."Post" WHERE id = OLD.content_id AND identity_context_type = 'pen_name';
-    IF FOUND THEN DELETE FROM public."PostReport" WHERE post_id = OLD.content_id AND comment_id IS NULL; END IF;
+    IF account_gone THEN DELETE FROM public."PostReport" WHERE post_id = OLD.content_id AND comment_id IS NULL; END IF;
   ELSIF OLD.content_kind = 'comment' THEN
     UPDATE public."PostComment"
     SET comment = '', is_deleted = true, is_edited = false, edited_at = NULL,
         mentioned_business_ids = '{}'::uuid[], like_count = 0,
         moderation_state = 'live', moderation_rule = NULL
     WHERE id = OLD.content_id AND identity_context_type = 'pen_name';
-    IF FOUND THEN DELETE FROM public."PostReport" WHERE comment_id = OLD.content_id; END IF;
+    IF account_gone THEN DELETE FROM public."PostReport" WHERE comment_id = OLD.content_id; END IF;
   ELSIF OLD.content_kind = 'pen_name' THEN
     UPDATE public."AudienceIdentity" SET status = 'disabled', retired_at = COALESCE(retired_at, now())
     WHERE id = OLD.content_id AND kind = 'pen_name';
