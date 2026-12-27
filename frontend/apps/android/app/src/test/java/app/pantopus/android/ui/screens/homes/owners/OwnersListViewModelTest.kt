@@ -241,7 +241,7 @@ class OwnersListViewModelTest {
             val maria = loaded.sections.first().rows.first()
             assertEquals("Maria Kovács", maria.title)
             assertEquals("Primary owner", maria.subtitle)
-            assertEquals("Deed on file", maria.body)
+            assertEquals("Ownership confirmed", maria.body)
             assertEquals(PantopusIcon.ShieldCheck, maria.bodyIcon)
             assertEquals("You", maria.inlineChip?.text)
             assertTrue(maria.trailing is RowTrailing.Kebab)
@@ -261,7 +261,7 @@ class OwnersListViewModelTest {
             val jamie = loaded.sections.first().rows.first { it.id == "o2" }
             assertEquals("Jamie Patel", jamie.title)
             assertEquals("Co-owner", jamie.subtitle)
-            assertEquals("Title on file", jamie.body)
+            assertEquals("Ownership confirmed", jamie.body)
             assertEquals(PantopusIcon.File, jamie.bodyIcon)
             assertNull(jamie.inlineChip)
         }

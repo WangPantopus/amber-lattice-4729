@@ -283,7 +283,7 @@ private struct HomeStrip: View {
             Spacer(minLength: Spacing.s0)
             HStack(spacing: 3) {
                 Icon(.alertTriangle, size: 9, color: Theme.Color.warning)
-                Text("IRREVERSIBLE")
+                Text("CAN'T BE UNDONE")
                     .font(.system(size: 9.5, weight: .bold))
                     .tracking(0.6)
                     .foregroundStyle(Theme.Color.warning)

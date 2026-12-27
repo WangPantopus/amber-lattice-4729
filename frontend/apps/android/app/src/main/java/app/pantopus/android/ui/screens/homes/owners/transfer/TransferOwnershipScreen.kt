@@ -294,7 +294,7 @@ private fun HomeStrip(
                 tint = PantopusColors.warning,
             )
             Text(
-                text = "IRREVERSIBLE",
+                text = "CAN'T BE UNDONE",
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.6.sp,

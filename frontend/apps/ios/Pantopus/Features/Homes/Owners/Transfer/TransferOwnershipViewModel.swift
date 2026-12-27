@@ -208,14 +208,14 @@ public final class TransferOwnershipViewModel {
     }
 
     public var ctaLabel: String {
-        recipientIsValid ? "Transfer ownership to \(recipientShortName)" : "Initiate transfer"
+        recipientIsValid ? "Transfer ownership to \(recipientShortName)" : "Transfer ownership"
     }
 
     /// Mirrors RN's confirm-dialog body (`owners/transfer.tsx:32`) plus
     /// the co-owner-quorum note the backend applies at line 1547.
     public var warningCopy: String {
-        var copy = "The new owner must verify ownership before the transfer completes. "
-            + "Your owner record is revoked as soon as this is initiated."
+        var copy = "You stop being an owner at once and stay a household member. "
+            + "The new owner has to show that they own the home before they become its owner."
         if !approver.isEmpty { copy += " \(approver) must approve before it takes effect." }
         return copy
     }
