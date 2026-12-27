@@ -627,7 +627,7 @@ router.post('/task-fees/:requestId', async (req, res) => {
 
 // ============================================================
 // Tasks that wait for a decision (services/gigEnding.js): the two don't agree on ending work that has started, or the poster reported a problem with
-// finished work. Ending it lets the hold go; going on gives finished work three new days. No card is charged from here.
+// finished work. Ending it lets the hold go. Finished work can count as confirmed instead: then the held amount is charged, once. Both read the note.
 // ============================================================
 router.get('/task-endings', async (req, res) => {
   res.set('Cache-Control', 'no-store');
@@ -643,11 +643,15 @@ router.get('/task-endings', async (req, res) => {
 
 router.post('/task-endings/:gigId', async (req, res) => {
   const { what } = req.body || {};
-  if (!REFUND_ROW.test(req.params.gigId) || !['end', 'go_on'].includes(what)) return res.status(400).json({ error: 'Look at this again.', code: 'INVALID_REQUEST' });
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+  if (REFUND_ROW.test(req.params.gigId) && ['end', 'confirm', 'go_on'].includes(what) && (note.length < 5 || note.length > 500)) {
+    return res.status(400).json({ error: 'Write a sentence that both will read (at most 500 characters).', code: 'NOTE' });
+  }
+  if (!REFUND_ROW.test(req.params.gigId) || !['end', 'confirm', 'go_on'].includes(what)) return res.status(400).json({ error: 'Look at this again.', code: 'INVALID_REQUEST' });
   try {
-    const gig = await require('../services/gigEnding').decide({ gigId: req.params.gigId, adminId: req.user.id, end: what === 'end' });
+    const gig = await require('../services/gigEnding').decide({ gigId: req.params.gigId, adminId: req.user.id, what, note });
     auditLog(`task_ending_${what}`, req.user.id, { gig_id: gig.id });
-    return res.json({ id: gig.id, over: gig.status === 'cancelled' });
+    return res.json({ id: gig.id, over: gig.status === 'cancelled' || Boolean(gig.owner_confirmed_at) });
   } catch (err) {
     if (err.statusCode && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.message, code: err.code });
     logger.error('payment-ops task ending error', { error: err.message, gigId: req.params.gigId });

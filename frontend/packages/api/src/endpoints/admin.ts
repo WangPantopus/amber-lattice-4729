@@ -1068,8 +1068,9 @@ export interface TaskEndingRow {
 export async function getTaskEndings(taskId?: string | null): Promise<{ tasks: TaskEndingRow[] }> {
   return get('/api/admin/payment-ops/task-endings', taskId ? { task: taskId } : undefined);
 }
-export async function decideTaskEnding(id: string, what: 'end' | 'go_on'): Promise<{ id: string; over: boolean }> {
-  return post(`/api/admin/payment-ops/task-endings/${encodeURIComponent(id)}`, { what });
+/** `note`: the sentence both sides read. `over`: it has ended, or the work was charged and confirmed. */
+export async function decideTaskEnding(id: string, what: 'end' | 'confirm' | 'go_on', note: string): Promise<{ id: string; over: boolean }> {
+  return post(`/api/admin/payment-ops/task-endings/${encodeURIComponent(id)}`, { what, note });
 }
 
 export async function decideTaskFee(id: string, what: 'waive' | 'stand', note: string): Promise<{ fee: TaskFeeRow }> {
