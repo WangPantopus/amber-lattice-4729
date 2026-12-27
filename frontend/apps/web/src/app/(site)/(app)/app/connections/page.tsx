@@ -420,6 +420,7 @@ function UserCard({
           <p className="text-xs text-app-text-muted mt-0.5">{[user.city, user.state].filter(Boolean).join(', ')}</p>
         )}
         <p className="text-xs text-app-text-muted">{subtitle}</p>
+        {note ? <p className="mt-1.5 whitespace-pre-line break-words text-sm text-app-text">“{note}”</p> : null}
       </div>
     </>
   );
@@ -438,7 +439,6 @@ function UserCard({
 
       {/* Actions */}
       <div className="flex-shrink-0 ml-auto">{actions}</div>
-      {note ? <p className="w-full whitespace-pre-line break-words text-sm text-app-text">“{note}”</p> : null}
     </div>
   );
 }
