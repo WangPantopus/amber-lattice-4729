@@ -1323,7 +1323,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
               </div>
               {isClaimingExistingHome ? (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-900 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
-                  Somebody already added {addressCheckResult?.formatted_address || normalized?.label || normalized?.address}. If you own it, you show that next. Otherwise the people who live there decide whether you join.
+                  Somebody already added {addressCheckResult?.formatted_address || normalized?.label || normalized?.address}. If you own it, you show that next. Otherwise somebody there lets you in, or you show that you live there.
                 </div>
               ) : (
                 <p className="flex items-start gap-2 rounded-xl bg-app-surface-sunken px-3.5 py-3 text-[13.5px] text-app-text-secondary">
@@ -1802,7 +1802,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
 
               {isClaimingExistingHome ? (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                  Somebody already added {addressCheckResult?.formatted_address || normalized?.label || normalized?.address}. If you own it, you show that next. Otherwise the people who live there decide whether you join.
+                  Somebody already added {addressCheckResult?.formatted_address || normalized?.label || normalized?.address}. If you own it, you show that next. Otherwise somebody there lets you in, or you show that you live there.
                 </div>
               ) : null}
 
@@ -1954,7 +1954,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
                 </h2>
                 <p className="text-sm text-app-text-secondary">
                   {isClaimingExistingHome
-                    ? isOwner ? 'Next you show that you own it.' : 'We tell the people who live there. You see nothing of the home until they let you in.'
+                    ? isOwner ? 'Next you show that you own it.' : 'We tell the people there who can let you in. Until then you see nothing of the home.'
                     : 'This saves your Home and optional setup together. Ownership and residency still need verification.'}
                 </p>
                 {lateDetailsLine}

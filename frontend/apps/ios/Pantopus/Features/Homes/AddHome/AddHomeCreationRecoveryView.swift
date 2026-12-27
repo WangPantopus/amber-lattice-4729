@@ -86,7 +86,10 @@ struct AddHomeCreationRecoveryView: View {
         switch viewModel.creationOutcome?.state {
         case .completed:
             if viewModel.pendingCreation?.residencyHomeId != nil {
-                return "We told the people who live there. You’ll get a notice when they answer. My Homes shows where it stands."
+                return viewModel.creationOutcome?.nextStep == "household_review"
+                    ? "We told the people there who can let you in. You’ll get a notice when they answer. My Homes shows where it stands."
+                    : "Nobody there can let you in right now. Open My Homes and show that you live there: "
+                    + "a bill or lease with your name and this address works."
             }
             return viewModel.completionOpensYourPlace
                 ? "Open Your Place to see your Home and its verification options. Saving a Home does not verify residency or ownership."

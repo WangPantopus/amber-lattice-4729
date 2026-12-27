@@ -338,7 +338,7 @@ internal fun AddressClaimedModal(
                         .testTag("addHomeClaimedAddressLabel"),
             )
             Text(
-                text = "If you live there too, ask to join. The people there decide.",
+                text = "If you live there too, ask to join. Somebody there lets you in, or you show that you live there.",
                 style = PantopusTextStyle.small,
                 color = PantopusColors.appTextSecondary,
                 textAlign = TextAlign.Center,
@@ -574,7 +574,7 @@ private fun ReviewHeading(asksToJoin: Boolean) {
     HeadlineBlock(if (asksToJoin) "Ask to join" else "Review and submit")
     SubcopyBlock(
         if (asksToJoin) {
-            "We tell the people who live there. You see nothing of the home until they let you in."
+            "We tell the people there who can let you in. Until then you see nothing of the home."
         } else {
             "Make sure everything below looks right before submitting."
         },

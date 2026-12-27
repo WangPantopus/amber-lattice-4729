@@ -17,7 +17,9 @@ export default function HomeCreationRecoveryView({ recovery, onContinue }: {
     : state === 'rejected' ? joining ? 'Check your request to join' : 'Review your Home request'
       : pending ? joining ? 'Finish your request to join' : 'Recover your Home request' : 'Preparing Home recovery';
   const explanation = state === 'completed' ? joining
-    ? 'We told the people who live there. You’ll get a notice when they answer. My Homes shows where it stands.'
+    ? pending?.outcome?.next_step === 'household_review'
+      ? 'We told the people there who can let you in. You’ll get a notice when they answer. My Homes shows where it stands.'
+      : 'Nobody there can let you in right now. Open My Homes and show that you live there: a bill or lease with your name and this address works.'
     : 'Your Home and optional setup were saved together. Open My Homes to check current access and verification options.'
     : state === 'cancelled' ? joining ? 'This request wasn’t sent. You can change it and start again.'
       : 'The server confirmed cancellation. This request cannot create a Home. You can edit the original details.'

@@ -292,7 +292,7 @@ private struct AddressClaimedModal: View {
                 .background(Theme.Color.appSurfaceSunken)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 .accessibilityIdentifier("addHomeClaimedAddressLabel")
-            Text("If you live there too, ask to join. The people there decide.")
+            Text("If you live there too, ask to join. Somebody there lets you in, or you show that you live there.")
                 .pantopusTextStyle(.small)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
@@ -538,7 +538,7 @@ private struct ReviewStep: View {
             VStack(alignment: .leading, spacing: Spacing.s5) {
                 HeadlineBlock(viewModel.asksToJoin ? "Ask to join" : "Review and submit")
                 SubcopyBlock(viewModel.asksToJoin
-                    ? "We tell the people who live there. You see nothing of the home until they let you in."
+                    ? "We tell the people there who can let you in. Until then you see nothing of the home."
                     : "Make sure everything below looks right before submitting.")
                 if viewModel.lateDetailsAdded, !viewModel.isClaimingExistingHome {
                     AddedDetailsLine { viewModel.reviewAddedDetails() }

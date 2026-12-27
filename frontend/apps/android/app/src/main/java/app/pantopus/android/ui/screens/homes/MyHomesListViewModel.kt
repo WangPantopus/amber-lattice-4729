@@ -501,8 +501,8 @@ class MyHomesListViewModel
             } else {
                 RowSection(
                     id = "residency-history",
-                    header = "Your residency requests",
-                    footer = "Saved requests do not grant current household access.",
+                    header = "Homes you asked to join",
+                    footer = "You see a home once the people there let you in.",
                     rows = history,
                 )
             }

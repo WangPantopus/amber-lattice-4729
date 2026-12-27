@@ -578,15 +578,15 @@ export default function HomesPage() {
               </section>
             ) : null}
             {(visibleRequests.length > 0 || residencyCursor) && <section aria-labelledby="residency-requests-heading">
-              <h2 id="residency-requests-heading" className="text-xs font-bold uppercase tracking-wide text-app-text-secondary mb-3">Your residency requests</h2>
-              <p className="mb-4 text-sm text-app-text-secondary">These addresses come from your requests. Check status for current access and the next step.</p>
+              <h2 id="residency-requests-heading" className="text-xs font-bold uppercase tracking-wide text-app-text-secondary mb-3">Homes you asked to join</h2>
+              <p className="mb-4 text-sm text-app-text-secondary">You see a home once the people there let you in.</p>
               <div className="space-y-4">
                 {visibleRequests.map(request => (
                   <div key={request.id} className="rounded-xl border border-app-border bg-app-surface p-5">
                     <p className="font-semibold text-app-text break-words">{residencyRequestLabel(request)}</p>
-                    <p className="mt-2 text-sm text-app-text-secondary">{residencyReviewLabel(request.status)}</p>
+                    <p className="mt-2 text-sm text-app-text-secondary">{residencyReviewLabel(request)}</p>
                     {request.home_id ? <Link href={`/app/homes/${request.home_id}/residency`} className="mt-3 inline-block rounded-lg border border-app-border px-3 py-2 text-sm font-semibold text-app-text hover:bg-app-hover">Check status</Link>
-                      : <p className="mt-2 text-sm text-app-text-secondary">This historical request no longer has a Home destination.</p>}
+                      : <p className="mt-2 text-sm text-app-text-secondary">This home isn’t on Pantopus anymore.</p>}
                   </div>
                 ))}
               </div>
