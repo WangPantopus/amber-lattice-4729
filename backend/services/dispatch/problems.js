@@ -18,7 +18,7 @@ const logger = require('../../utils/logger');
 const { money } = require('../businessMoney/shared');
 const store = require('./store');
 const notices = require('./notices');
-const { fail, notFound, invalidState } = require('./errors');
+const { fail, notFound, unavailable, invalidState } = require('./errors');
 
 const payments = () => require('./payments');
 const quotes = () => require('../quotes/quotes');
@@ -94,12 +94,13 @@ async function decide({ dispatchId, adminId, what, note }) {
   const before = row.completion_proof?.decision;
   // The same press again finishes what stopped halfway; anything else has been decided, or settled between the two.
   if (row.status !== 'needs_attention' && before?.what !== what) throw invalidState(row.id, 'This has changed. It doesn’t wait for a decision any more.');
-  if (before?.begun && before.what !== what) throw invalidState(row.id, 'This was decided already, and some of the money has gone back. The rest follows by itself.');
+  if (before?.begun && before.what !== what) throw invalidState(row.id, 'This was decided already. What is left of it follows by itself.');
   const all = await paymentsOf(row);
   const { state, stop } = moneyOf(all, row);
   const decision = before?.what === what ? before : { what, note, by: adminId, at: new Date().toISOString(), cents: centsOf(all), money: state };
   if (stop && row.status === 'needs_attention') throw fail(409, 'NOT_NOW', stop, { dispatchId: row.id });
   const proof = { ...(row.completion_proof || {}), decision: { ...decision, begun: undefined } };
+  if (row.linked_quote_id && !isItem(row) && row.status === 'needs_attention' && !before?.begun) await begin(row, proof);
   const after = isItem(row) ? await decideItem(row, proof) : what === 'confirm' ? await confirm(row, proof, all) : await giveBack(row, proof);
   await tell(after, decision).catch((err) => logger.warn('dispatch.decision_not_told', { dispatchId: row.id, error: err.message }));
   return after;
@@ -124,8 +125,8 @@ async function giveBack(row, proof) {
     try {
       await quotes().endBySupport({ quoteId: row.linked_quote_id });
     } catch (err) {
-      // Some of it has gone back: the decision stands from now on, and the sweep finishes it (jobs/dispatchSweep.js).
-      if (err.begun && row.status === 'needs_attention') await markBegun(row, proof);
+      // Refused before anything went back (its customer is paying right now, say): it waits for a decision as before.
+      if (!err.begun && row.status === 'needs_attention' && !row.completion_proof?.decision?.begun) await undoBegin(row);
       throw err;
     }
   }
@@ -136,10 +137,20 @@ async function giveBack(row, proof) {
   return now;
 }
 
-async function markBegun(row, proof) {
-  const { error } = await supabaseAdmin.from('Dispatch').update({ completion_proof: { ...proof, decision: { ...proof.decision, begun: true } } })
-    .eq('id', row.id).eq('status', 'needs_attention');
-  if (error) logger.error('dispatch.begun_decision_not_kept', { dispatchId: row.id, error: error.message });
+/**
+ * A business's job has two payments and a quote of its own, so what is decided about it takes several steps. The decision is
+ * written down before the first: only one can be made, no new bill goes out from then on (quotes.bill), and the sweep
+ * finishes one that stopped halfway, also after this server did.
+ */
+async function begin(row, proof) {
+  const { data, error } = await supabaseAdmin.from('Dispatch').update({ completion_proof: { ...proof, decision: { ...proof.decision, begun: true } } })
+    .eq('id', row.id).eq('status', 'needs_attention').is('completion_proof->decision->>begun', null).select('id');
+  if (error) throw unavailable();
+  if (!data?.length) throw invalidState(row.id, 'This has changed. Look at it again.');
+}
+async function undoBegin(row) {
+  const { error } = await supabaseAdmin.from('Dispatch').update({ completion_proof: row.completion_proof || {} }).eq('id', row.id).eq('status', 'needs_attention');
+  if (error) logger.error('dispatch.decision_not_taken_back', { dispatchId: row.id, error: error.message });
 }
 
 /** A decision that stopped halfway, made again by the sweep. */

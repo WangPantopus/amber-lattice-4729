@@ -577,6 +577,7 @@ async function endBySupport({ quoteId }) {
       for (const paymentId of [await billPaymentOf(quoteId, { strict: true }), await depositPaymentOf(quoteId, { strict: true })].filter(Boolean)) {
         const { data: payment, error } = await supabaseAdmin.from('Payment').select('id, payment_status').eq('id', paymentId).maybeSingle();
         if (error) throw fail(503, 'UNAVAILABLE', "We couldn't read this payment. Please try again.");
+        if (payment?.payment_status === 'refunded_full') begun = true;
         if (!payment || payment.payment_status === 'refunded_full') continue;
         const { payment: after } = await refunds.refundBusinessPayment({ businessId: row.quote.business_user_id, paymentId, amountCents: null, reason: 'other',
           note: 'Support ended the job', clientRequestId: `support-end:${paymentId}`, actorId: null });
@@ -1790,6 +1791,7 @@ async function bill({ businessId, quoteId, actorId, body }) {
     throw fail(409, 'QUOTE_ALREADY_BILLED', 'The final bill was already sent.', { quoteId });
   }
   if (quote.status !== 'accepted') throw closedError(quote.status, quoteId, 'business');
+  if (await dispatchLink().beingEnded(quoteId)) throw fail(409, 'QUOTE_CLOSED', 'Support has ended this job, and its payments go back.', { quoteId });
   const due = billOf(row, { extraLines: body.extra_lines, taxCents: body.tax_cents ?? null });
   if (due.lines.length === 0) throw fail(409, 'NOTHING_TO_BILL', 'This quote is already paid in full. Mark it as done.', { quoteId });
   // The basis its preview showed: the one its deposit was charged at, or the one quoteFeeBasis gives (for a quote with

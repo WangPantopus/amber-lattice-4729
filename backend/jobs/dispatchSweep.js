@@ -37,17 +37,14 @@ const HOUR = 60 * 60 * 1000;
 const FAVOR_MS = 72 * HOUR;
 // A card hold on a paid request that could not be sent (or on a Crew Day home nobody is chosen for) is let go after this.
 const STRAY_HOLD_MS = 24 * HOUR;
-const LIMIT = 200;
 const RAIL_MODES = ['individual_paid', 'crew_day'];
 // A card hold lives seven days: nothing on the rail older than this still has one to look after.
 const RAIL_WINDOW_MS = 10 * 24 * HOUR;
 
+/** Every row a step looks at (page by page: store.everyRow), the last changed first; `oldestFirst`: the longest waiting first. */
 async function rows(build, { oldestFirst = false } = {}) {
-  // Newest first, so rows that can't be helped (and are tried again every run) never crowd out fresh ones.
-  // `oldestFirst`: for a step whose query already reads only rows that are due, so the longest-waiting come first.
-  const { data, error } = await build(supabaseAdmin.from('Dispatch').select('*')).order('updated_at', { ascending: oldestFirst }).limit(LIMIT);
-  if (error) throw new Error(error.message);
-  return data || [];
+  const list = await require('../services/dispatch/store').everyRow(() => build(supabaseAdmin.from('Dispatch').select('*')));
+  return list.sort((a, b) => (Date.parse(a.updated_at) - Date.parse(b.updated_at)) * (oldestFirst ? 1 : -1));
 }
 
 async function each(list, step, name) {
@@ -121,6 +118,8 @@ async function runDispatchSweep({ now = Date.now() } = {}) {
       return false;
     }, 'hold_authorized');
 
+  // First what became of charges whose end this server didn't hear.
+  result.learned = await payments.learnStalled(now);
   result.kept = await each(await payments.endingSoon(now), async (row) => {
     if (!(await payments.keepBeforeLapse(row, now))) return false;
     await require('../services/dispatch/notices').toRequester(row, {

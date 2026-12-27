@@ -503,6 +503,7 @@ async function complete({ user, dispatchId }) {
     return { dispatchId: (await record(dispatch)).id };
   }
   const held = dispatch.status === 'needs_attention';
+  if (held && dispatch.completion_proof?.decision?.begun) throw invalidState(dispatch.id, 'Support has decided about this already.');
   const from = held ? ['needs_attention'] : ['scheduled', 'in_motion', 'reported_done'];
   // Checked before any money: a dispatch that can't be confirmed as it stands (terms waiting to be approved again,
   // an offer not yet booked, one that is over) is never charged for.

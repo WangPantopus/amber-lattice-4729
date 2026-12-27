@@ -91,7 +91,7 @@ async function remind(dispatch, now = Date.now()) {
   }
   const told = new Date(now).toISOString();
   const { data: saved, error } = await supabaseAdmin.from('Dispatch')
-    .update({ completion_proof: { ...(dispatch.completion_proof || {}), confirm_at: new Date(at).toISOString(), ...(last ? { last_told_at: told } : { reminded_at: told }) } })
+    .update({ updated_at: told, completion_proof: { ...(dispatch.completion_proof || {}), confirm_at: new Date(at).toISOString(), ...(last ? { last_told_at: told } : { reminded_at: told }) } })
     .eq('id', dispatch.id).eq('status', 'reported_done').eq('updated_at', dispatch.updated_at).select('id');
   if (error) throw new Error(`The reminder could not be written down: ${error.message}`);
   return Boolean(saved?.length);
@@ -106,9 +106,9 @@ async function emailRequester(dispatch, heading, paragraphs) {
   if (!sent?.success) throw new Error('The email could not be sent');
 }
 
-/** What is written on the proof, only while nothing else has changed. */
+/** What is written on the proof, only while nothing else has changed: each note moves `updated_at`, which the database does by itself only with the status. */
 async function write(dispatch, proof) {
-  const { data, error } = await supabaseAdmin.from('Dispatch').update({ completion_proof: proof })
+  const { data, error } = await supabaseAdmin.from('Dispatch').update({ completion_proof: proof, updated_at: new Date().toISOString() })
     .eq('id', dispatch.id).eq('status', 'reported_done').eq('updated_at', dispatch.updated_at).select('id');
   if (error) throw new Error(`The hold could not be written down: ${error.message}`);
   return Boolean(data?.length);

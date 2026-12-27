@@ -786,6 +786,14 @@ async function pauseState(quoteId) {
   return 'unread';
 }
 
+/** Whether support has decided about this job and the decision is being carried out: no new bill then. Throws when unread. */
+async function beingEnded(quoteId) {
+  const { data, error } = await supabaseAdmin.from('Dispatch').select('id').eq('linked_quote_id', quoteId).eq('status', 'needs_attention')
+    .eq('completion_proof->decision->>begun', 'true').eq('completion_proof->decision->>what', 'give_back').limit(1);
+  if (error) throw unavailable();
+  return data.length > 0;
+}
+
 /**
  * Whether a hold on this job's payouts may NOT be lifted: it is paused, or that could not be read (a hold is never
  * lifted on a guess). Only for "may I let it go?"; a caller that would MAKE a hold asks `pauseState` and holds on
@@ -798,6 +806,7 @@ async function payoutsPaused(quoteId) {
 module.exports = {
   payoutsPaused,
   pauseState,
+  beingEnded,
   NOT_CHOSEN, termsDigest, inviteTerms, windowOfQuote, readQuotes, linkOf, accessWindow, quoteRequestId, openRequestId, closeChosenQuote, adopt,
   approveInDatabase, finishApproval, afterScheduled, cancelledNotices, reconcile,
   beforeAccept, quoteAccepted, quoteClosed, quoteReplaced,

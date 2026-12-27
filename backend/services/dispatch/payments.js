@@ -374,18 +374,44 @@ async function releaseOrphans(now = Date.now(), limit = 200) {
  * The requests whose card hold ends within half a day, or ended within the last one, the first to end first: read from the
  * payment's side, because a request nothing happened to for days is among the last a list by change would reach.
  */
-async function endingSoon(now = Date.now(), limit = 200) {
-  const { data, error } = await supabaseAdmin.from('Payment').select('id, sold_id')
+async function endingSoon(now = Date.now()) {
+  const list = await require('./store').everyRow(() => supabaseAdmin.from('Payment').select('id, sold_id, authorization_expires_at')
     .eq('sold_type', META_TYPE).in('payment_status', ['authorized', 'capture_pending']).is('gig_id', null)
-    .gte('authorization_expires_at', new Date(now - 24 * HOUR).toISOString()).lte('authorization_expires_at', new Date(now + LAPSE_MARGIN_MS).toISOString())
-    .order('authorization_expires_at', { ascending: true }).limit(limit);
-  if (error) throw new Error(error.message);
+    .gte('authorization_expires_at', new Date(now - 24 * HOUR).toISOString()).lte('authorization_expires_at', new Date(now + LAPSE_MARGIN_MS).toISOString()));
+  list.sort((a, b) => Date.parse(a.authorization_expires_at) - Date.parse(b.authorization_expires_at));
   const out = [];
-  for (const payment of data || []) {
-    const dispatch = payment.sold_id ? await readDispatch(payment.sold_id) : null;
-    if (dispatch && RAIL_MODES.includes(dispatch.route_mode) && !dispatch.linked_quote_id && same(dispatch.payment_id, payment.id)) out.push(dispatch);
+  for (const payment of list) {
+    const dispatch = await railDispatchOf(payment);
+    if (dispatch) out.push(dispatch);
   }
   return out;
+}
+
+/** The request for work whose price this payment is, or null. */
+async function railDispatchOf(payment) {
+  const dispatch = payment.sold_id ? await readDispatch(payment.sold_id) : null;
+  return dispatch && RAIL_MODES.includes(dispatch.route_mode) && !dispatch.linked_quote_id && same(dispatch.payment_id, payment.id) ? dispatch : null;
+}
+
+/**
+ * Charges that began and whose end nobody here heard (Stripe didn't answer, or this server stopped): Stripe is asked what
+ * became of each, and that is written down. None is made again here. Answers how many Stripe had charged or let go.
+ */
+async function learnStalled(now = Date.now()) {
+  const list = await require('./store').everyRow(() => supabaseAdmin.from('Payment').select('id, sold_id')
+    .eq('sold_type', META_TYPE).eq('payment_status', 'capture_pending').is('gig_id', null).lte('updated_at', new Date(now - STALLED_MS).toISOString()));
+  let learned = 0;
+  for (const payment of list) {
+    try {
+      const dispatch = await railDispatchOf(payment);
+      if (!dispatch || (await stripeService().resumeStalledCapture(payment.id, { beforeCapture: () => false })) === 'capture_pending') continue;
+      learned += 1;
+      if (dispatch.status === 'needs_attention') await freeze(dispatch.id);
+    } catch (err) {
+      logger.warn('dispatch.stalled_charge_unread', { paymentId: payment.id, error: err.message });
+    }
+  }
+  return learned;
 }
 
 /**
@@ -873,5 +899,5 @@ module.exports = {
   META_TYPE, MIN_CENTS, MAX_CENTS, HOLD_STATES, CAPTURED_STATES, TAKEABLE,
   isDispatchPayment, readPayment, payeeReady, priceFor, saleRateOf, hold, assignPayee, rebind, stateOf, stateName, sync, capture, release, refund,
   freeze, unfreeze, releasable, paymentsOf, titlesFor, viewFor, onPaymentEvent, sheetOf,
-  stalled, mayTryAgain, endingSoon, matchesTerms, holdCovers, dropDraftHolds, dropHolds, goneAtStripe, moneyStands, keepBeforeLapse, voidAll, releaseAfterPartRefund, releaseOrphans,
+  stalled, mayTryAgain, endingSoon, learnStalled, matchesTerms, holdCovers, dropDraftHolds, dropHolds, goneAtStripe, moneyStands, keepBeforeLapse, voidAll, releaseAfterPartRefund, releaseOrphans,
 };
