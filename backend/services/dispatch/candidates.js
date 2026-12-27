@@ -292,4 +292,4 @@ async function eligible({ userId, home, category, licenseRequired, businessIds, 
   return businessIds.filter((id) => passed.has(String(id).toLowerCase()));
 }
 
-module.exports = { poolC, eligible, distanceOf, licenceOf, licenceForAll, RADIUS_MILES };
+module.exports = { poolC, eligible, nearby, ownBusinesses, distanceOf, licenceOf, licenceForAll, RADIUS_MILES };

@@ -32,6 +32,9 @@ const limiter = (name, windowMs, limit) => rateLimit({ windowMs, limit, standard
 const startLimiter = limiter('start', 10 * 60 * 1000, 20);
 const codeLimiter = limiter('code', 10 * 60 * 1000, 40);
 const privateLimiter = limiter('private', 60 * 1000, 120);
+// Asking tells local businesses, so one person asks a few times a day, however often they take it back.
+const askLimiter = rateLimit({ windowMs: 24 * 60 * 60 * 1000, limit: 10, standardHeaders: 'draft-7', legacyHeaders: false, keyGenerator: (req) => `crew-day-ask:${req.user.id}`,
+  message: { error: 'You have asked for a lot of days today. Please try again tomorrow.', code: 'TOO_MANY_REQUESTS' } });
 
 // ── The invitation (no account) ────────────────────────────────
 
@@ -123,7 +126,7 @@ router.post('/claim', verifyToken, answer('claim', async (req) => {
 }));
 
 router.get('/requests/crew/:businessId', verifyToken, answer('request_crew', async (req) => ({ nearby: await reads.forBusiness(req.params.businessId, req.user.id) })));
-router.post('/requests', verifyToken, answer('request', async (req) => ({ id: (await requests.create(req.user.id, req.body || {})).id }), 201));
+router.post('/requests', verifyToken, askLimiter, answer('request', async (req) => ({ id: (await requests.create(req.user.id, req.body || {})).id }), 201));
 router.post('/requests/:id/withdraw', verifyToken, answer('request_withdraw', (req) => requests.withdraw(req.params.id, req.user.id)));
 router.post('/requests/:id/decline', verifyToken, answer('request_decline', async (req) => { await requests.decline(req.params.id, req.user.id, req.body || {}); return { declined: true }; }));
 router.post('/:id/dismiss', verifyToken, answer('dismiss', (req) => bookings.dismiss(req.params.id, req.user.id)));

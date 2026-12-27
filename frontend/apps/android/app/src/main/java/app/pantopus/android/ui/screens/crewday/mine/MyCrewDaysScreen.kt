@@ -6,7 +6,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -27,6 +30,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
+import app.pantopus.android.ui.screens.crewday.CrewDaySheet
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.semibold
 import app.pantopus.android.ui.theme.PantopusColors
@@ -46,9 +50,9 @@ class MyCrewDaysViewModel
     ) : CrewDayStepsViewModel<MyCrewDaysResponse>() {
         override suspend fun read(): NetworkResult<MyCrewDaysResponse> = repository.mine()
 
-        fun withdraw(requestId: String) =
-            step(requestId, "Taken back.") {
-                when (val result = repository.withdrawRequest(requestId)) {
+        fun withdraw(request: CrewDayRequestDto) =
+            step(request.id, if (request.isWaiting) "Taken back." else "Removed.") {
+                when (val result = repository.withdrawRequest(request.id)) {
                     is NetworkResult.Success -> repository.mine()
                     is NetworkResult.Failure -> result
                 }
@@ -75,6 +79,8 @@ fun MyCrewDaysScreen(
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
+    // Being taken back or removed: asked first, since it can't be undone.
+    var leaving by rememberSaveable { mutableStateOf<String?>(null) }
     LifecycleResumeEffect(Unit) {
         viewModel.arrive()
         onPauseOrDispose { }
@@ -112,10 +118,16 @@ fun MyCrewDaysScreen(
             }
             Section("Coming up", list.upcoming) { CrewDayVisitRow(it, { actions.onOpenVisit(it.id) }) }
             Section("Days you asked for", list.requests) { request ->
-                RequestCard(request, withdrawing = busy == request.id, actions.onOpenInvitation) { viewModel.withdraw(request.id) }
+                RequestCard(request, withdrawing = busy == request.id, actions) { leaving = request.id }
             }
             Section("Coming near your home", list.nearby) { CrewDayNearbyRow(it, { actions.onOpenInvitation(it.code) }) }
             Section("Past", list.past) { CrewDayVisitRow(it, { actions.onOpenVisit(it.id) }) }
+        }
+        list.requests.firstOrNull { it.id == leaving }?.let { request ->
+            LeaveSheet(request, onKeep = { leaving = null }) {
+                leaving = null
+                viewModel.withdraw(request)
+            }
         }
     }
 }
@@ -137,7 +149,7 @@ internal fun <T> Section(
 private fun RequestCard(
     request: CrewDayRequestDto,
     withdrawing: Boolean,
-    onOpenInvitation: (String) -> Unit,
+    actions: MyCrewDaysActions,
     onWithdraw: () -> Unit,
 ) {
     val offer = request.offer
@@ -160,9 +172,39 @@ private fun RequestCard(
             String::isNotBlank,
         )?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         if (offer != null) {
-            CrewDayButton("Check my price and share", { onOpenInvitation(offer.code) })
-        } else if (request.status == "requested") {
-            CrewDayButton("Take back this request", onWithdraw, style = CrewDayButtonStyle.Quiet, busy = withdrawing)
+            CrewDayButton("Check my price and share", { actions.onOpenInvitation(offer.code) })
+        } else {
+            if (request.status == "no_crew") CrewDayButton("Ask again", actions.onAsk, style = CrewDayButtonStyle.Secondary)
+            CrewDayButton(
+                if (request.isWaiting) "Take back this request" else "Remove",
+                onWithdraw,
+                style = CrewDayButtonStyle.Quiet,
+                busy = withdrawing,
+            )
         }
+    }
+}
+
+private val CrewDayRequestDto.isWaiting get() = status == "requested"
+
+@Composable
+private fun LeaveSheet(
+    request: CrewDayRequestDto,
+    onKeep: () -> Unit,
+    onLeave: () -> Unit,
+) {
+    CrewDaySheet(
+        if (request.isWaiting) "Take back this request?" else "Remove this from your list?",
+        onKeep,
+        "crewDays.leaveRequest",
+        subhead =
+            if (request.isWaiting) {
+                "It leaves your list, and crews stop seeing your street. You can ask again any time."
+            } else {
+                "You can ask for a day again any time."
+            },
+    ) {
+        CrewDayButton(if (request.isWaiting) "Take it back" else "Remove", onLeave)
+        CrewDayButton("Keep it", onKeep, style = CrewDayButtonStyle.Secondary)
     }
 }

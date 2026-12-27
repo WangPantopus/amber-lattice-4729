@@ -52,7 +52,7 @@ struct FirstVisitView<Before: View, After: View, Start: View>: View {
                 FirstVisitChoices(choices: choices, onChoose: onChoose)
                     .padding(.top, Spacing.s4)
                     .placeColumn(.trailing, order: 2, trimsTop: Spacing.s1)
-                TodayAskBar(words: "Or say it in your own words", onAsk: onAsk)
+                TodayAsk(words: "Or say it in your own words", onAsk: onAsk)
                     .padding(.top, Spacing.s4)
                     .placeColumn(.trailing, order: 3)
                 after()

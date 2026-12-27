@@ -35,11 +35,12 @@ export default function AskForDay() {
       router.push('/app/crew-days');
     } catch (error) { setProblem(apiError(error).message); setBusy(false); }
   };
+  const mustSay = service === 'other';
   const who = crewId ? crewName ?? 'this crew' : 'a local crew';
   return (
     <div className="mx-auto max-w-xl space-y-5 px-4 py-6">
       <div><h1 className="text-2xl font-bold tracking-tight text-app-text">Ask {who} for a day</h1>
-        <p className="mt-1 text-sm leading-5 text-app-text-secondary">One crew does several homes on one trip. If they say yes, you get an invitation to share. You don&apos;t chase replies or collect money, and nothing is booked until you accept a price.</p></div>
+        <p className="mt-1 text-sm leading-5 text-app-text-secondary">One crew does several homes on one trip. If they say yes, you get an invitation to share. You don&apos;t chase replies or collect money, and nothing is booked until you accept a price.{!crewId && ' Local crews that do this work hear about your street, and the first to open a day answers you.'}</p></div>
       {!isLoading && list.length === 0 ? (
         <Card><p className="text-sm leading-5 text-app-text-strong">Add your home first, so the crew knows which street.</p><Link href="/app/homes" className={`${primaryButton} mt-3`}>Add my home</Link></Card>
       ) : (
@@ -50,9 +51,9 @@ export default function AskForDay() {
             const on = months.includes(month.key);
             return <button key={month.key} type="button" aria-pressed={on} onClick={() => setMonths(on ? months.filter((k) => k !== month.key) : [...months, month.key])} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${on ? 'border-primary-600 bg-primary-600 text-white' : 'border-app-border-strong bg-app-surface text-app-text hover:bg-app-hover'}`}>{month.label}</button>;
           })}</div></fieldset>
-          <Field label="Anything they should know? (optional)" hint="They see your street and this note, not your name or house.">{(p) => <TextArea {...p} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
+          <Field label={mustSay ? 'What work do you need?' : 'Anything they should know? (optional)'} hint="They see your street and this note, not your name or house.">{(p) => <TextArea {...p} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
           <Problem>{problem}</Problem>
-          <button type="submit" className={primaryButton} disabled={busy || !chosen}><Busy on={busy}>Ask for a day</Busy></button>
+          <button type="submit" className={primaryButton} disabled={busy || !chosen || (mustSay && !note.trim())}><Busy on={busy}>Ask for a day</Busy></button>
           <Link href="/app/crew-days" className={secondaryButton}>Not now</Link>
         </form>
       )}

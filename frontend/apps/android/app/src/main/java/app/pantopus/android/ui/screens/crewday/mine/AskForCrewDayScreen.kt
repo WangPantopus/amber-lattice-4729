@@ -89,6 +89,9 @@ class AskForCrewDayViewModel
             }
         }
 
+        /** Asked of any local crew, not of one by name. */
+        val isOpen: Boolean = crewId == null
+
         private fun unnamed() = if (crewId == null) "a local crew" else "this crew"
 
         private val _state = MutableStateFlow<CrewDayUiState<List<CrewDayOwnHome>>>(CrewDayUiState.Loading)
@@ -154,6 +157,7 @@ private val SERVICES =
     )
 
 private const val MONTHS = 6L
+private const val ANY_CREW_WORDS = " Local crews that do this work hear about your street, and the first to open a day answers you."
 
 @Composable
 fun AskForCrewDayScreen(
@@ -183,7 +187,8 @@ fun AskForCrewDayScreen(
                 CrewDayHeading("Ask $asked for a day", style = PantopusTextStyle.h2)
                 CrewDayQuiet(
                     "One crew does several homes on one trip. If they say yes, you get an invitation to share. You don't chase replies " +
-                        "or collect money, and nothing is booked until you accept a price.",
+                        "or collect money, and nothing is booked until you accept a price." +
+                        if (viewModel.isOpen) ANY_CREW_WORDS else "",
                 )
             }
             if (homes.isEmpty()) {
@@ -241,7 +246,8 @@ private fun AskForm(
         }
     }
     CrewDayField(
-        label = "Anything they should know? (optional)",
+        // "Something else" says nothing by itself: the right crews hear by these words.
+        label = if (service == "other") "What work do you need?" else "Anything they should know? (optional)",
         value = note,
         onValue = { note = it },
         hint = "They see your street and this note, not your name or house.",

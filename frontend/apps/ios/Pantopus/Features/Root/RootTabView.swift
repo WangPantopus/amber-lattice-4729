@@ -415,6 +415,13 @@ public final class RootTabModel {
         businessModeAsked = businessId
     }
 
+    /// A link under Today's Ask bar ("Buy something", `TodayStarts`): the page it names, in the Place stack.
+    func openStart(_ route: HubRoute) {
+        comesBackHere()
+        pendingMenuAction = .start(route)
+        selected = .place
+    }
+
     /// The bell on Today: the notices, in the Place stack.
     func openNotifications() {
         comesBackHere()

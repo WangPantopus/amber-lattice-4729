@@ -2,6 +2,7 @@ package app.pantopus.android.ui.screens.crewday.crew
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,11 +14,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
+import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
+import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 
@@ -54,6 +57,10 @@ fun CrewDayEditorScreen(
                         else -> "One street, one date, one invitation. Homes see the offer; each one books privately."
                     },
                 )
+            }
+            // Who hears when it opens, and what they said.
+            ui.list.requests.firstOrNull { it.id == viewModel.requestId }?.setupNote?.let {
+                CrewDayCard { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
             }
             CrewDayFormFields(ui, viewModel)
             CrewDayQuiet(
