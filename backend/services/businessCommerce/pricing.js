@@ -164,8 +164,9 @@ async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCe
  *   paymentMode: 'prepaid'|'pay_at_pickup', paymentIntentId?: string|null, network?: string|null, locationId?: string|null }} input
  *   `network`: where the request came from, for counting wrong gift-card codes of someone signed out.
  *   `locationId`: where the order is picked up, when the business has a location.
+ *   `cardOrders`: false while the business takes no card orders, so no gift card either (settings.takesCardOrders).
  */
-async function price({ businessUserId, settings, body, viewer, paymentMode, paymentIntentId = null, network = null, locationId = null }) {
+async function price({ businessUserId, settings, body, viewer, paymentMode, paymentIntentId = null, network = null, locationId = null, cardOrders = true }) {
   const bag = bagFrom(body.items);
   // One discount an order: a reward asked for beside a coupon is refused before anything is read.
   loyalty().assertOneSource(body);
@@ -224,7 +225,7 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
   const tip = paymentMode === 'prepaid' ? checkedTip(body.tip_cents, sale) : 0;
   const total = sale + tax + tip;
   // A gift card pays after everything else is worked out, and changes none of it.
-  const giftCard = await tender().tenderFor({ businessUserId, body, viewer, paymentMode, totalCents: total, network, keepCard: Boolean(coupon?.applied) });
+  const giftCard = await tender().tenderFor({ businessUserId, body, viewer, paymentMode, totalCents: total, network, keepCard: Boolean(coupon?.applied), cardOrders });
   const due = total - (giftCard?.applied ? giftCard.appliedCents : 0);
   // Nothing due (a gift card, or a reward, covers it all) asks nothing of a card; anything else must be chargeable.
   if (paymentMode === 'prepaid' && due !== 0 && due < MIN_CARD_CENTS) throw invalid('items', `A card order needs to be at least ${shared.money(MIN_CARD_CENTS)}.`);

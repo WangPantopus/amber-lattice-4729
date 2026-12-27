@@ -3,6 +3,7 @@
 package app.pantopus.android.data.api.models.gigs
 
 import app.pantopus.android.core.identity.MadeUpUsername
+import app.pantopus.android.data.api.models.connect.PayoutSetupDto
 import app.pantopus.android.data.api.models.deals.BidScopeDto
 import app.pantopus.android.data.api.models.deals.DealBadgeDto
 import app.pantopus.android.data.api.models.deals.GigRequirementDto
@@ -97,6 +98,22 @@ data class GigDto(
     @Json(name = "started_at") val startedAt: String? = null,
     // Set when the poster confirms completion — gates the Block 3D tip affordance.
     @Json(name = "owner_confirmed_at") val ownerConfirmedAt: String? = null,
+    /** Work marked done: what happens without an answer, for its two sides, in the server's words. */
+    @Json(name = "confirm_note") val confirmNote: String? = null,
+    /** The poster reported a problem with work marked done: nothing is confirmed by itself. */
+    @Json(name = "completion_problem_at") val completionProblemAt: String? = null,
+    /** Ending a started task by agreement: where it stands for this reader. */
+    val ending: GigEndingDto? = null,
+    /** Before the start: a new time that was suggested, or the way to suggest one. */
+    @Json(name = "new_time") val newTime: GigNewTimeDto? = null,
+    /** The picked helper alone, on a paid task: they can't be paid out yet. */
+    @Json(name = "payout_setup") val payoutSetup: PayoutSetupDto? = null,
+    /** The reader blocked the other side of the task: their way out of it. */
+    val blocked: GigBlockedDto? = null,
+    @Json(name = "delivery_proof_required") val deliveryProofRequired: Boolean? = null,
+    /** What the poster filled in for this kind of task, as this reader may read it, and a line under it. */
+    val answers: List<GigAnswerDto>? = null,
+    @Json(name = "answers_note") val answersNote: String? = null,
     @Json(name = "scheduled_start") val scheduledStart: String? = null,
     @Json(name = "payment_status") val paymentStatus: String? = null,
     @Json(name = "payment_id") val paymentId: String? = null,

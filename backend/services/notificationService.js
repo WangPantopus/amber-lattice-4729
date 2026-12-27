@@ -215,6 +215,10 @@ async function isPushEnabled(userId) {
 const GIG_NEEDS_PERSON = new Set([
   'payment_auth_failed', 'payment_action_required', 'payment_setup_failed', 'payment_auth_expiring',
   'payout_failed', 'payout_reversed',
+  // Somebody suggests ending a task under way, and an answer is waited for (services/gigEnding.js).
+  'gig_ending',
+  // A new time for a booked task: the old one stands until somebody answers (services/gigNewTime.js).
+  'gig_new_time',
   'dispute_created', 'dispute_resolved', 'dispute_evidence_failed',
 ]);
 const GIG_TYPES = new Set([
@@ -628,7 +632,8 @@ async function notifyHomeInviteAccepted({ inviterUserId, accepterId, accepterNam
     userId: inviterUserId,
     type: 'home_invite_accepted',
     title: `${accepterName} joined your home`,
-    body: `${accepterName} accepted your invitation to ${homeName}.`,
+    // A home without a name of its own arrives as "A home": the title says which home already.
+    body: `${accepterName} accepted your invitation${homeName && homeName !== 'A home' ? ` to ${homeName}` : ''}.`,
     icon: '🎉',
     link: `/app/homes/${homeId}/dashboard?tab=members`,
     metadata: { home_id: homeId, accepter_name: accepterName, ...(accepterId ? { accepter_id: accepterId } : {}) },
@@ -724,8 +729,7 @@ async function notifyBidReceived({ gigOwnerId, bidderName, gigTitle, gigId, isFi
     ? `${bidderName} wants to help with '${gigTitle}'`
     : `${bidderName} placed a bid on your gig.`;
 
-  return createNotification({
-    userId: gigOwnerId,
+  return require('./gigSides').tellPoster({ id: gigId, user_id: gigOwnerId }, {
     type: isFirstBid ? 'first_bid_received' : 'bid_received',
     title,
     body,

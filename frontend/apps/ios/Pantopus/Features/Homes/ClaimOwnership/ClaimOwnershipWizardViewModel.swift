@@ -61,6 +61,8 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
     private(set) var startContent: ClaimOwnershipStartContent
     private(set) var isSubmitting: Bool = false
     private(set) var submitError: String?
+    /// The last document for this Home wasn't approved, and from when another can be sent; nil once it can.
+    private(set) var waitWords: String?
     var pendingEvent: ClaimOwnershipOutboundEvent?
 
     // MARK: - Start-step method picker (A12.3)
@@ -200,7 +202,7 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
     /// The success step's note after an upload. A bill the server couldn't read at all: the sheet offers another
     /// photo (the web's words); one it wasn't sure of goes to a person (SPEC 6).
     /// A claim on a Home that already has an owner says who reviews it and what the owner sees (the web's words).
-    static func outcomeNote(isBillCheck: Bool, billResult: String?, homeHasOwner: Bool = false) -> String {
+    static func outcomeNote(isBillCheck: Bool, billResult: String?, homeHasOwner: Bool = false) -> String? {
         if homeHasOwner {
             return "Someone already owns this home on Pantopus, so Pantopus reviews your claim. "
                 + "The current owner knows a claim was made, but can’t see your documents."
@@ -208,8 +210,7 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
         return switch (isBillCheck, billResult) {
         case (true, "unreadable"?): "We couldn't read this photo. Take another one, or verify another way."
         case (true, .some(_)): "We couldn't read this clearly, so a person will review it. You can also verify another way."
-        default: "Your private document is saved as pending evidence. "
-            + "A reviewer must inspect it before making a separate claim decision."
+        default: nil
         }
     }
 
@@ -523,7 +524,8 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
         submitError = nil
         async let billCheckAsked: Void = askForBillCheck()
         do {
-            _ = try await client.claims()
+            let claims = try await client.claims()
+            waitWords = claims.refused?.first { $0.homeId == homeId && $0.isResident == (verificationType == .residency) }?.waitsOnUpload
             // Nothing can be picked before the page knows who reads it.
             await billCheckAsked
             try client.requireCurrent()

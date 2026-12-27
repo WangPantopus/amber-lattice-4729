@@ -245,7 +245,8 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
   const ctx = await context(businessUserId);
   const location = await pickupLocation(ctx, body.location_id || null);
   const want = slots.asked(body);
-  const priced = await pricing.price({ businessUserId, settings: ctx.settings, body, viewer, paymentMode: mode, network, locationId: location?.id || null });
+  const priced = await pricing.price({ businessUserId, settings: ctx.settings, body, viewer, paymentMode: mode, network, locationId: location?.id || null,
+    cardOrders: settingsOf.takesCardOrders(ctx) });
   // What paying at pickup would come to: the bag with no tip (and no coupon, which is the card's).
   const pickupTotal = mode === 'pay_at_pickup' ? priced.totalCents
     : priced.subtotalCents + Math.round((priced.subtotalCents * ctx.settings.tax_rate_bps) / 10000);
@@ -505,7 +506,8 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   const refusals = [...await storeRefusals(ctx, location, { scheduled: Boolean(want) }), ...await buyerRefusals(ctx, viewer)];
   if (refusals.length) throw refusalError(refusals[0]);
 
-  const priced = await pricing.price({ businessUserId, settings: ctx.settings, body, viewer, paymentMode: mode, network, locationId: location?.id || null });
+  const priced = await pricing.price({ businessUserId, settings: ctx.settings, body, viewer, paymentMode: mode, network, locationId: location?.id || null,
+    cardOrders: settingsOf.takesCardOrders(ctx) });
   if (priced.outOfStock.length) throw fail(409, 'OUT_OF_STOCK', 'Some of your bag just sold out.', { details: { items: priced.outOfStock } });
   if (priced.coupon && !priced.coupon.applied) {
     throw fail(409, 'COUPON_INVALID', priced.coupon.error, { details: { reason: priced.coupon.reason } });
@@ -767,6 +769,9 @@ async function accept(order, { actorId = null, prepMinutes = null, source = 'bus
   if (prepMinutes !== null && prepMinutes !== undefined && !(Number.isSafeInteger(prepMinutes) && prepMinutes >= 1 && prepMinutes <= 240)) {
     throw invalid('prep_minutes', 'Prep time can be 1 to 240 minutes.');
   }
+  // The gift card's purchase went back to its buyer, or is disputed, since this order was placed. Asked before a card is
+  // charged, and once more by the database in the step that accepts it.
+  if (await tender.cardEnded(order)) throw await endForGiftCard(order);
   // An order with nothing due has no card to charge: its gift card's money was set aside when it was placed.
   if (order.payment_mode === 'prepaid' && !tender.nothingDue(order)) {
     let status;
@@ -797,6 +802,21 @@ async function accept(order, { actorId = null, prepMinutes = null, source = 'bus
 }
 
 /**
+ * Nobody would pay the business for this order: it ends as a declined one, what it took goes back, and whoever wanted to
+ * accept it reads why. Answers the error to throw.
+ */
+async function endForGiftCard(order) {
+  try {
+    await close(order, 'declined', { from: ['placed'], patch: { decline_reason: 'The gift card on this order can’t be used.' }, by: 'business' });
+  } catch (err) {
+    if (err.code === 'ORDER_ALREADY_CLOSED') return err;
+    throw err;
+  }
+  logger.info('businessOrders.gift_card_ended', { orderId: order.id });
+  return fail(409, 'GIFT_CARD_ENDED', 'Please don’t make this order. The gift card it was paid with was refunded or is disputed, so you wouldn’t be paid. We ended the order and told the customer.');
+}
+
+/**
  * Marks a charged (or pay-at-pickup) order accepted and does what follows, once. An order that ended while its card
  * was being charged stays ended, and the money goes back.
  */
@@ -813,6 +833,8 @@ async function finishAccept(order, { actorId = null, prepMinutes = null, source 
   }
   const moved = await transition(order.id, ['placed'], 'accepted', patch);
   if (!moved.ok) {
+    // Its gift card's purchase went back in this very moment. What the buyer's own card was charged goes back with the order.
+    if (moved.error === 'GIFT_CARD_ENDED') throw await endForGiftCard(order);
     if (moved.order && views.RELEASED.includes(moved.current_status)) await payments.settleClosed(moved.order);
     if (['accepted', 'preparing', 'ready', 'completed'].includes(moved.current_status)) return moved.order;
     throw moved.error === 'ORDER_NOT_FOUND' ? notFound() : closedError(moved.current_status);
@@ -974,7 +996,14 @@ async function cancelPaid(order, words, actorId) {
   // The refund's own follow-up may have cancelled the order already (orderPayments.onRefundRecorded); either way it
   // is cancelled now, with the reason the business gave.
   const moved = await transition(order.id, ['accepted', 'preparing', 'ready'], 'cancelled', { decline_reason: words });
-  if (!moved.ok && moved.current_status !== 'cancelled') throw moved.error === 'ORDER_NOT_FOUND' ? notFound() : closedError(moved.current_status);
+  if (!moved.ok && moved.current_status !== 'cancelled') {
+    if (moved.error === 'ORDER_NOT_FOUND') throw notFound();
+    // A colleague said "picked up" (or "didn't come") while the refund was on its way. Its own code: under ORDER_ALREADY_CLOSED the apps say only that
+    // the order moved on, and whoever called it off has to know that its money is with the customer again.
+    const said = { completed: 'picked up', no_show: 'not picked up' }[moved.current_status];
+    throw fail(409, 'ORDER_CLOSED_AND_REFUNDED', `${said ? `Somebody marked this order as ${said} at the same moment.` : 'This order moved on at the same moment.'} The card payment has already gone back to your customer.`,
+      { details: { current_status: moved.current_status } });
+  }
   let ended = moved.order;
   if (!moved.ok || !moved.changed) {
     // Already cancelled by the refund's follow-up: a repeat move writes nothing, so the reason is noted on its own.
@@ -1196,6 +1225,13 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   if (giftPart > 0 && !earlier.data) {
     const credited = await tender.creditBack(order, giftPart, cardPart > 0 ? splitKey : giftKey, { actorId });
     if (!credited.ok) {
+      // Two people at once: the other one's refund is there already.
+      const since = credited.reason === 'card_voided' ? 0 : ((await tender.refundedOf([order]).catch(() => new Map())).get(order.id) || 0) - giftBack;
+      if (since > 0) {
+        throw fail(409, 'REFUND_STATE_CHANGED', giftBack + since >= order.gift_card_applied_cents && all
+          ? 'This order was refunded a moment ago, by somebody else on your team. Nothing more went back.'
+          : `${shared.money(since)} of this order went back a moment ago, by somebody else on your team. Look at the order again before you refund more.`, { partly: false });
+      }
       throw fail(409, 'NOT_REFUNDABLE', credited.reason === 'card_voided' ? "The gift card this order was paid with is no longer active, so its part can't go back to it."
         : "We couldn't put the refund back on the gift card. Please try again.");
     }
@@ -1453,6 +1489,12 @@ async function dashboardKeys(businessUserId, perms = {}) {
     const waiting = await tables.waitingAt([businessUserId]).then((found) => found.get(businessUserId) || [])
       .catch((err) => { logger.warn('tables.count_unread', { businessUserId, error: err.message }); return []; });
     if (waiting.length) out.table_requests = { count: waiting.length, line: tables.countWords(waiting), request_id: waiting.length === 1 ? waiting[0].id : null };
+  }
+  // "3 streets want a Crew Day", for whoever may set one up (crewDay/requests.js); nothing while none waits.
+  if (perms.crewDays) {
+    const streets = await require('../crewDay/requests').waitingLine(businessUserId)
+      .catch((err) => { logger.warn('crewDay.count_unread', { businessUserId, error: err.message }); return null; });
+    if (streets) out.crew_day_requests = streets;
   }
   return out;
 }

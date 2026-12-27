@@ -492,8 +492,9 @@ struct BusinessProfileLoadedView: View {
                     BizBannerHeader(
                         identity: .business,
                         name: content.header.displayName,
-                        handle: content.header.handle.map { "@\($0)" } ?? "",
-                        locality: content.header.locality ?? "",
+                        handle: content.header.handle.map { "@\($0)" },
+                        // Without a place no pin either, as in the owner's own view.
+                        locality: content.header.locality.flatMap { $0.isEmpty ? nil : $0 },
                         logoIcon: content.header.logoIcon,
                         logoImageURL: content.header.logoImageURL,
                         bannerImageURL: content.header.bannerImageURL,
@@ -1148,10 +1149,10 @@ struct ServiceAreaCard: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.businessPageTap) private var countTap
 
-    /// Apple Maps directions to the crew's exact point; none for a home-based crew's approximate one.
-    private var directionsURL: URL? {
+    /// Directions to the crew's exact point; none for a home-based crew's approximate one.
+    private var mapsPlace: MapsPlace? {
         guard area.offersDirections, let latitude = area.latitude, let longitude = area.longitude else { return nil }
-        return URL(string: "https://maps.apple.com/?daddr=\(latitude),\(longitude)")
+        return .point(latitude: latitude, longitude: longitude, name: area.detail)
     }
 
     var body: some View {
@@ -1198,14 +1199,16 @@ struct ServiceAreaCard: View {
                     }
                 }
                 Spacer(minLength: Spacing.s0)
-                if let directionsURL {
-                    Button {
-                        countTap?.count(.directions)
-                        openURL(directionsURL)
-                    } label: { directionsButton }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Opens Maps")
-                        .accessibilityIdentifier("businessProfile.directions")
+                if let mapsPlace {
+                    MapsAsk { ask in
+                        Button {
+                            countTap?.count(.directions)
+                            ask(mapsPlace)
+                        } label: { directionsButton }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Asks which maps app to open")
+                            .accessibilityIdentifier("businessProfile.directions")
+                    }
                 }
             }
             .padding(.horizontal, 14)

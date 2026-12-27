@@ -22,6 +22,7 @@ import PaymentStatusBadge from '@/components/payments/PaymentStatusBadge';
 import UserAvatarLink from '@/components/user/UserAvatarLink';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import GigTimeline from '@/components/gig-detail/GigTimeline';
+import { gigChatHref } from '@/components/gig-detail/gigChatHref';
 import MediaLightbox from '@/components/gig-detail/MediaLightbox';
 import DetailRow from '@/components/gig-detail/DetailRow';
 import QASection from '@/components/gig-detail/QASection';
@@ -44,12 +45,15 @@ import { whenText } from '@/components/deals/times';
 import { bidGigOf } from '@/components/deals/bid';
 import { bidsPath } from '@/components/deals/paths';
 import PaymentSection from '@/components/gig-detail/PaymentSection';
+import TaskAnswers from '@/components/gig-detail/TaskAnswers';
 import { launchFeatures } from '@/lib/featureFlags';
 import { formatTimeAgo as timeAgo } from '@pantopus/ui-utils';
 import type { GigWithDetails, UserProfile } from '@pantopus/types';
 import { chosenUsername } from '@pantopus/utils';
 import { fetchMe } from '@/lib/me';
 import ShareButton from '@/components/chat/send/ShareButton';
+import NewTime from '@/components/gig-detail/NewTime';
+import PayoutSetupCard from '@/components/payments/PayoutSetupCard';
 import { buildGigShareUrl } from '@pantopus/utils';
 
 // ─── Lazy Leaflet mini map (SSR-disabled) ───────────────────────────
@@ -407,16 +411,13 @@ export default function GigDetailsPage() {
 
   const handleOpenGigChat = async () => {
     try {
-      const resp = await api.gigs.getGigChatRoom(gigId);
-      const roomId = resp?.roomId;
-      if (!roomId) {
+      const href = gigChatHref(await api.gigs.getGigChatRoom(gigId));
+      if (!href) {
         const { toast } = await import('@/components/ui/toast-store');
-        toast.info('Chat thread not available yet for this gig.');
+        toast.info('There’s no chat for this task yet.');
         return;
       }
-      // A business's owner and staff answer its task's room as the business.
-      const asBusiness = resp.asBusinessUserId ? `?asBusinessUserId=${encodeURIComponent(resp.asBusinessUserId)}` : '';
-      router.push(`/app/chat/${roomId}${asBusiness}`);
+      router.push(href);
     } catch (err: unknown) {
       console.error('Open gig chat failed:', err);
       const { toast } = await import('@/components/ui/toast-store');
@@ -471,7 +472,7 @@ export default function GigDetailsPage() {
       <div className="flex items-center justify-center py-20">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600 mx-auto" />
-          <p className="mt-4 text-app-text-secondary">Loading gig details...</p>
+          <p className="mt-4 text-app-text-secondary">Loading the task…</p>
         </div>
       </div>
     );
@@ -490,8 +491,8 @@ export default function GigDetailsPage() {
     return (
       <div className="flex items-center justify-center py-20">
         <div className="text-center">
-          <h2 className="text-2xl font-bold text-app-text mb-2">Gig not found</h2>
-          <p className="text-app-text-secondary mb-4">This gig may have been removed or doesn&apos;t exist.</p>
+          <h2 className="text-2xl font-bold text-app-text mb-2">Task not found</h2>
+          <p className="text-app-text-secondary mb-4">It may have been taken down.</p>
           <GigStopRecoveryEntry key={gigId} gigId={gigId} />
           <button onClick={() => router.push('/app')} className="bg-primary-600 text-white px-6 py-2 rounded-lg hover:bg-primary-700">
             Back to Home
@@ -531,8 +532,8 @@ export default function GigDetailsPage() {
             </ErrorBoundary>
 
             <div>
-              <div className="flex items-start justify-between gap-4">
-                <h1 className="text-3xl font-bold text-app-text mb-2">{gig.title}</h1>
+              <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 sm:flex-nowrap">
+                <h1 className="w-full text-3xl font-bold text-app-text mb-2 sm:w-auto">{gig.title}</h1>
                 <ShareButton kind="task" id={String(gig.id)} title={gig.title} url={buildGigShareUrl(String(gig.id))} className="mb-2" />
                 <GigHeader
                   gigId={gigId}
@@ -549,6 +550,9 @@ export default function GigDetailsPage() {
               </div>
               {scoped && !isMyGig && currentUserId && gigStatus === 'open' ? <ToYourBid /> : null}
             </div>
+
+            {(isMyGig || iAmWorker) && gig.new_time?.state === 'asked' && <NewTime gigId={gigId} view={gig.new_time} onChanged={handleRefresh} />}
+            {iAmWorker && <PayoutSetupCard setup={gig.payout_setup} gigId={gigId} onReady={handleRefresh} />}
 
             <div className="bg-app-surface rounded-xl p-6 border border-app-border">
               <div className="flex items-center justify-between">
@@ -589,6 +593,8 @@ export default function GigDetailsPage() {
               <p className="text-app-text-strong whitespace-pre-wrap leading-relaxed">{gig.description}</p>
               {scope ? <JobRows rows={gig.requirements} className="mt-5 border-t border-app-border-subtle pt-5" /> : null}
             </div>
+
+            <TaskAnswers answers={gig.answers} note={gig.answers_note} showLocks={isPoster} />
 
             {/* ─── Media Gallery ─── */}
             {allMediaUrls.length > 0 && (
@@ -755,7 +761,7 @@ export default function GigDetailsPage() {
                     value={new Date(gig.deadline).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
                   />
                 )}
-                {gig.estimated_duration && <DetailRow label="Estimated Duration" value={`${gig.estimated_duration} hours`} />}
+                {gig.estimated_duration && <DetailRow label="Estimated duration" value={`${gig.estimated_duration} ${Number(gig.estimated_duration) === 1 ? 'hour' : 'hours'}`} />}
                 {gig.cancellation_policy && (
                   <div className="py-2 border-b border-app-border-subtle last:border-0">
                     <div className="flex justify-between items-center">
@@ -777,7 +783,7 @@ export default function GigDetailsPage() {
                         ({
                           flexible: 'Free cancellation anytime before work starts.',
                           standard: 'Free within 1 hour of acceptance. 5% fee after.',
-                          strict: '10% fee after acceptance. 50% after work starts.',
+                          strict: 'Free within 10 minutes of acceptance. 10% fee after.',
                         } as Record<string, string>)[gig.cancellation_policy] || ''
                       }
                     </p>
@@ -848,12 +854,15 @@ export default function GigDetailsPage() {
                   )}
                 </div>
               </div>
-              <button
-                onClick={handleOpenGigChat}
-                className="w-full bg-app-surface-sunken text-app-text-strong py-2 rounded-lg hover:bg-app-hover font-medium"
-              >
-                Send Message
-              </button>
+              {/* On their own task the poster writes to the helper they picked; before that there is nobody to write to. */}
+              {(!isMyGig || gig.accepted_by) && (
+                <button
+                  onClick={handleOpenGigChat}
+                  className="w-full bg-app-surface-sunken text-app-text-strong py-2 rounded-lg hover:bg-app-hover font-medium"
+                >
+                  Send Message
+                </button>
+              )}
             </div>
 
             {/* Completion/cancellation/worker/owner panels */}
@@ -883,6 +892,7 @@ export default function GigDetailsPage() {
                 isOwner={isMyGig}
                 isWorker={iAmWorker}
                 paymentStatusFromGig={paymentStatusFromGig}
+                gigStatus={gigStatus}
                 onRefundReturned={setRefundReturned}
               />
             </ErrorBoundary>

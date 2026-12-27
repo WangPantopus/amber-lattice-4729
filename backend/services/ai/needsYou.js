@@ -199,14 +199,26 @@ async function inviteItems(ctx) {
 
 async function householdRequestItems(ctx) {
   const { homes } = await ctx.homes();
-  const perHome = await Promise.all(homes.map((home) => homeInvitationService.listRequests(home.id, ctx.userId)
+  // Both ways to ask: from the home's page, and by adding the address and saying that they live there.
+  const asked = (home) => [
+    homeInvitationService.listRequests(home.id, ctx.userId),
+    require('../homeResidencyClaimsService').list({ homeId: home.id, actorId: ctx.userId })
+      .then(({ claims }) => claims.map((claim) => ({ id: claim.id, status: claim.status, requester: { id: claim.user_id } }))),
+  ];
+  const perHome = await Promise.all(homes.flatMap((home) => asked(home).map((requests) => requests
     // Only homes where they manage members answer; the others refuse. Any other failure is told apart where the
     // caller needs that (needsYouToday.js: `strict`).
-    .then((requests) => requests.map((request) => ({ home, request }))).catch((err) => {
+    .then((list) => list.map((request) => ({ home, request }))).catch((err) => {
       if (ctx.strict && ![403, 404].includes(err?.statusCode)) throw err;
       return [];
-    })));
-  const rows = perHome.flat().filter(({ request }) => !request.status || request.status === 'pending');
+    }))));
+  // Somebody who asked in both ways stands there once.
+  const seen = new Set();
+  const rows = perHome.flat().filter(({ home, request }) => {
+    if (request.status && request.status !== 'pending') return false;
+    const who = `${home.id}:${request.requester?.id || request.id}`;
+    return !seen.has(who) && Boolean(seen.add(who));
+  });
   const names = await namesOf(rows.map(({ request }) => request.requester?.id));
   return rows.map(({ home, request }) => ({
     id: `household_request:${request.id}`, type: 'household_request',
@@ -382,5 +394,5 @@ async function runNeedsYou(ctx) {
 module.exports = {
   needsYou, needsYouDefinition, runNeedsYou, ORDER,
   // For the simpler Today's own view (needsYouToday.js), which reads the same sources.
-  sources: { myPlans, planItems, openTasks, otherHomes, inviteItems, householdRequestItems, connectionItems, openNudges, questionItems }, withinTime,
+  sources: { planItems, openTasks, otherHomes, inviteItems, householdRequestItems, connectionItems, openNudges, questionItems }, withinTime,
 };

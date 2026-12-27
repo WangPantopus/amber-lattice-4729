@@ -203,18 +203,23 @@ function MembersContent() {
     return () => { document.removeEventListener('mousedown', pointer); document.removeEventListener('keydown', key); };
   }, [roleMenuFor]);
 
-  const handleRoleChange = useCallback(async (member: any, nextRole: string) => {
+  // `role_question`: somebody invited as "Tenant / Roommate". Giving them a role, also the member's again, says which.
+  const handleRoleChange = useCallback(async (member: any, nextRole: string, answers = false) => {
     setRoleMenuFor(null);
-    if (!canManage || !assignableRolesFor(myAccess, member).includes(nextRole)) return;
+    const asked = answers && member.role_question === 'tenant_or_roommate';
+    if (!canManage || !(assignableRolesFor(myAccess, member).includes(nextRole) || (asked && nextRole === 'member'))) return;
     const roleLabel = ROLE_META[nextRole]?.label || nextRole;
+    const name = member.display_name || chosenUsername(member.user?.username || member.username) || 'this member';
     const revision = generation.current, token = api.getAuthToken(), origin = api.getApiBaseUrl();
     const marker = localStorage.getItem(api.AUTH_SESSION_CHANGE_KEY);
     const current = () => generation.current === revision && api.getAuthToken() === token && api.getApiBaseUrl() === origin
       && localStorage.getItem(api.AUTH_SESSION_CHANGE_KEY) === marker && document.visibilityState !== 'hidden';
     const confirmation = confirmStore.open({
-      title: 'Change Role',
-      description: `Change ${member.display_name || member.email || 'this member'} to ${roleLabel}?`,
-      confirmLabel: `Set as ${roleLabel}`,
+      title: !asked ? 'Change Role' : nextRole === 'member' ? 'Roommate' : 'Tenant',
+      description: !asked ? `Change ${member.display_name || member.email || 'this member'} to ${roleLabel}?`
+        : nextRole === 'member' ? `Does ${name} share this home with the household? They can then also open the documents marked for members.`
+        : `Does ${name} rent this home? They become a resident: tasks, who lives here, the Wi-Fi and the emergency information, without the documents.`,
+      confirmLabel: !asked ? `Set as ${roleLabel}` : nextRole === 'member' ? 'Yes, a roommate' : 'Yes, a tenant',
       variant: 'primary',
     });
     const dialog = confirmStore.getSnapshot();
@@ -225,7 +230,7 @@ function MembersContent() {
     try {
       await api.homeIam.updateMemberRole(homeId!, member.user_id || member.id, { role_base: nextRole });
       if (!current()) return;
-      toast.success(`Role changed to ${roleLabel}`);
+      toast.success(asked ? `${name} is ${nextRole === 'member' ? 'a roommate' : 'a tenant'}` : `Role changed to ${roleLabel}`);
       await fetchData();
     } catch (err: any) { if (current()) toast.error(err?.message || 'Failed to update role'); }
   }, [homeId, canManage, myAccess, fetchData]);
@@ -461,9 +466,24 @@ function MembersContent() {
                             {member.claim_review.reason === 'unanswered'
                               ? 'Proved the address by mail, and nobody at home answered. They see only the overview and tasks until you confirm they live here.'
                               : member.claim_review.set_aside
-                              ? 'Claimed this home before you verified your address. They see only the overview and tasks until you confirm they live here.'
+                              ? 'Joined this home before you verified your address. They see only the overview and tasks until you confirm they live here.'
                               : 'Claimed this home. A verified resident confirmed they live here.'}
                           </p>
+                        )}
+                        {canManage && member.role_question === 'tenant_or_roommate' && (
+                          <div className="mt-1.5">
+                            <p className="text-xs text-amber-800 dark:text-amber-300">
+                              Invited as tenant or roommate. Which is it? Until you say so, the documents stay closed to them.
+                            </p>
+                            <div className="flex gap-2 mt-1.5">
+                              {[['member', 'Roommate'], ['lease_resident', 'Tenant']].map(([role, label]) => (
+                                <button key={role} type="button" onClick={() => void handleRoleChange(member, role, true)}
+                                  className="px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 border border-emerald-600 rounded-lg hover:bg-emerald-50 dark:hover:bg-emerald-950 transition">
+                                  {label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
                         )}
                         {movedOut?.reported.includes(member.user_id) && (
                           <p className="text-xs text-app-text-secondary mt-1">You said they moved out. Pantopus is looking into it.</p>
@@ -505,7 +525,9 @@ function MembersContent() {
                                     return (
                                       <button key={r} onClick={() => handleRoleChange(member, r)} role="menuitem"
                                         className="w-full text-left px-3 py-2 text-sm text-app-text hover:bg-app-hover transition-colors focus-visible:outline-none focus-visible:bg-app-hover flex items-center gap-2">
-                                        <ChoiceIcon className={`w-4 h-4 ${ACCENT_TEXT}`} style={accentStyle(ROLE_META[r])} /> {ROLE_META[r].label}
+                                        <ChoiceIcon className={`w-4 h-4 ${ACCENT_TEXT}`} style={accentStyle(ROLE_META[r])} />
+                                        {/* Beside "Member" the word alone doesn't say what sets the two apart. */}
+                                        {r === 'lease_resident' ? 'Resident (tenant)' : ROLE_META[r].label}
                                       </button>
                                     );
                                   })}

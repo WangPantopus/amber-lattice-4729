@@ -283,8 +283,30 @@ async function invite(day, userId) {
 // ── Requests ───────────────────────────────────────────────────
 
 const monthsText = (months) => (months || []).map((month) => (month === 'any' ? 'any time' : rules.formatMonth(month))).join(', ');
-async function requestForCrew(request) {
-  await crew(request, { type: visit('request'), title: `${request.street_label} asked for a Crew Day`, body: `${rules.SERVICES[request.service].label}, ${monthsText(request.request_months)}.${request.request_note ? ` "${request.request_note}"` : ''}`, link: links.crewList(request), mail: true, button: 'Set up a day' });
+async function requestForCrew(request, { reminder = false } = {}) {
+  await crew(request, { type: visit('request'), title: reminder ? `${request.street_label} is waiting for your answer` : `${request.street_label} asked for a Crew Day`, body: `${rules.SERVICES[request.service].label}, ${monthsText(request.request_months)}.${request.request_note ? ` "${request.request_note}"` : ''}`, link: links.crewList(request), mail: true, button: 'Set up a day' });
+}
+// A business hears of a few new streets a day at most; the rest wait in its Crew Days.
+const NEARBY_A_DAY = 3;
+/** An open request, to one local business that does this work. */
+async function requestNearby(request, businessUserId, away) {
+  // The household is never one of the crew's people, and its id never leaves here.
+  const asked = { ...request, business_user_id: businessUserId, created_by: null, assigned_user_ids: [] };
+  const people = [];
+  for (const id of await crewPeople(asked)) {
+    // eslint-disable-next-line no-await-in-loop -- an owner
+    const { count } = await supabaseAdmin.from('Notification').select('id', { count: 'exact', head: true }).eq('user_id', id).eq('type', visit('request_near'))
+      .gte('created_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
+    if ((count || 0) < NEARBY_A_DAY) people.push(id);
+  }
+  if (!people.length) return;
+  const work = rules.SERVICES[request.service];
+  await crew(asked, { type: visit('request_near'), title: request.service === 'other' ? 'A street near you is looking for a crew' : `${work.label} wanted on ${request.street_label}`,
+    body: `${request.street_label}, ${request.city}, ${away} from you. ${monthsText(request.request_months).replace(/^a/, 'A')}.${request.request_note ? ` "${request.request_note}"` : ''} Open a day there and serve several homes on one trip.`,
+    link: links.crewList(asked), mail: true, button: 'See the street', to: people, key: `crew-day-request:${request.id}:${businessUserId}` });
+}
+async function requestWithdrawn(request, day) {
+  await crew(day, { type: visit('request_withdrawn'), title: `${request.street_label} took its request back`, body: `You can still open ${day.title}, or leave it as it is.`, push: false });
 }
 async function requestAnswered(request, day) {
   if (!request.created_by) return;
@@ -311,8 +333,8 @@ async function team(subject, day, { type, body }) {
 async function reviewNeeded(day, { businessName }) {
   await team('Crew Day to approve', day, { type: visit('review_needed'), body: `${businessName || 'A crew'} sent ${day.title}. Its documents aren't verified yet, so the link works once you approve it.` });
 }
-async function requestNew(request) {
-  await team('A street asked for a Crew Day', request, { type: visit('request_new'), body: `${request.title}, ${monthsText(request.request_months)}. No crew was named.` });
+async function requestNew(request, told) {
+  await team(told ? 'A street asked for a Crew Day' : 'A street needs a crew', request, { type: visit('request_new'), body: `${request.title}, ${monthsText(request.request_months)}. ${told ? `${told} local ${told === 1 ? 'crew was' : 'crews were'} told.` : 'No local crew on Pantopus does this yet, so nobody was told. It needs one found.'}` });
 }
 async function chargeStuck(day, booking, why) {
   await team('Crew Day charge stuck', day, { type: visit('charge_stuck'), body: `A finished home on ${day.title} couldn't be charged after three tries, and not because of its card (${String(why).slice(0, 160)}). It is tried again every six hours.` });
@@ -324,4 +346,4 @@ async function problemOpened(day, booking) {
 module.exports = { settled, linkForGuest, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn, extraProposed,
   newDates, missed, workDone, charged, chargeFailed, problemUpdate, ended, householdMessage, crewMessage, quoteNeeded, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard,
   extraAnswered, dateAnswered, gateReady, reportWork, problemReported, dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite,
-  requestForCrew, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened };
+  requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck, problemOpened };

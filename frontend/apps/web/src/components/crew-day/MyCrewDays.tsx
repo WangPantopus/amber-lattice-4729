@@ -6,7 +6,8 @@ import { CalendarDays, ChevronRight, Plus } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
-import { Card, Chip, Problem, dollars, primaryButton, quietButton, secondaryButton } from './parts';
+import BottomSheet from '@/components/ui/BottomSheet';
+import { Busy, Card, Chip, Problem, dollars, primaryButton, quietButton, secondaryButton } from './parts';
 import { takeClaim } from './visitExtras';
 
 export function VisitRow({ visit }: { visit: crewDays.CrewDayVisitCard }) {
@@ -36,6 +37,8 @@ export function NearbyRow({ day }: { day: crewDays.CrewDayNearby }) {
 export default function MyCrewDays() {
   const [list, setList] = useState<Awaited<ReturnType<typeof crewDays.mine>> | null>(null);
   const [problem, setProblem] = useState('');
+  const [leaving, setLeaving] = useState<crewDays.CrewDayRequest | null>(null);
+  const [busy, setBusy] = useState(false);
   const load = useCallback(() => { setProblem(''); crewDays.mine().then(setList).catch((error) => setProblem(apiError(error).message)); }, []);
   useEffect(() => {
     // A visit booked without an account, brought along by whoever just signed in.
@@ -44,6 +47,12 @@ export default function MyCrewDays() {
     crewDays.claim(waiting).then(({ booking_id: id }) => { toast.success('Your visit is in your account.'); window.location.replace(`/app/crew-days/bookings/${id}`); })
       .catch((error) => { toast.error(apiError(error).message); load(); });
   }, [load]);
+  const takeBack = async () => {
+    if (!leaving) return;
+    setBusy(true);
+    try { await crewDays.withdrawRequest(leaving.id); toast.success(leaving.status === 'requested' ? 'Taken back.' : 'Removed.'); setLeaving(null); load(); } catch (error) { toast.error(apiError(error).message); }
+    setBusy(false);
+  };
   const section = (title: string, children: React.ReactNode) => <section className="space-y-2.5"><h2 className="text-base font-bold text-app-text">{title}</h2>{children}</section>;
   return (
     <div className="mx-auto max-w-3xl space-y-7 px-4 py-6">
@@ -60,7 +69,8 @@ export default function MyCrewDays() {
                 <p className="text-sm leading-5 text-app-text-secondary">{request.crew?.name ?? 'Any local crew'}</p></div><Chip tone={request.offer ? 'good' : request.status === 'no_crew' ? 'neutral' : 'info'}>{request.status_text}</Chip></div>
               {request.answer_note && <p className="mt-2 text-sm leading-5 text-app-text-strong">{request.answer_note}</p>}
               {request.offer ? <Link href={`/crew-day/${request.offer.code}`} className={`${primaryButton} mt-3`}>Check my price and share</Link>
-                : request.status === 'requested' && <button type="button" className={`${quietButton} -ml-3 mt-1`} onClick={() => void crewDays.withdrawRequest(request.id).then(load).catch((error) => toast.error(apiError(error).message))}>Take back this request</button>}
+                : <div className="-ml-3 mt-1 flex flex-wrap gap-x-2">{request.status === 'no_crew' && <Link href="/app/crew-days/ask" className={quietButton}>Ask again</Link>}
+                  <button type="button" className={quietButton} onClick={() => setLeaving(request)}>{request.status === 'requested' ? 'Take back this request' : 'Remove'}</button></div>}
             </Card>
           )))}
           {list.nearby.length > 0 && section('Coming near your home', list.nearby.map((day) => <NearbyRow key={day.id} day={day} />))}
@@ -72,6 +82,11 @@ export default function MyCrewDays() {
           )}
         </>
       )}
+      <BottomSheet open={leaving !== null} onClose={() => setLeaving(null)} title={leaving?.status === 'requested' ? 'Take back this request?' : 'Remove this from your list?'}>
+        <div className="space-y-4 pb-4"><p className="text-sm leading-5 text-app-text-secondary">{leaving?.status === 'requested' ? 'It leaves your list, and crews stop seeing your street. You can ask again any time.' : 'You can ask for a day again any time.'}</p>
+          <button type="button" className={primaryButton} disabled={busy} onClick={() => void takeBack()}><Busy on={busy}>{leaving?.status === 'requested' ? 'Take it back' : 'Remove'}</Busy></button>
+          <button type="button" className={secondaryButton} disabled={busy} onClick={() => setLeaving(null)}>Keep it</button></div>
+      </BottomSheet>
     </div>
   );
 }

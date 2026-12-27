@@ -32,7 +32,7 @@ const {
   dropStaffMembership,
 } = require('../services/chatBusinessAccess');
 const s3Service = require('../services/s3Service');
-const { isBlocked, blockedUserIds, recentBlockedUserIds, blockCheckUnavailable } = require('../services/blockService');
+const { isBlocked, hasBlocked, blockedUserIds, recentBlockedUserIds, blockCheckUnavailable } = require('../services/blockService');
 const {
   getGigOwnerMessagingContext,
   closedGigRoomIds,
@@ -309,7 +309,7 @@ async function verifiedBusinessIdentity(asBusinessUserId, actorUserId) {
   return (await canReplyAsBusiness(asBusinessUserId, actorUserId)) ? [String(asBusinessUserId)] : [];
 }
 
-// Whether an assigned task's gig room is closed to this actor (services/chatGigRoomAccess).
+// Whether a task's gig room is closed to this actor (services/chatGigRoomAccess).
 async function gigRoomClosed(roomId, actorUserId, asBusinessUserId) {
   return isGigRoomClosedTo(roomId, actorUserId, await verifiedBusinessIdentity(asBusinessUserId, actorUserId));
 }
@@ -1009,7 +1009,8 @@ function serializeChatMessageForViewer(message, options = {}) {
     && String(message.actor_user_id) === String(options.viewerId));
   const base = options.includeActorIdentity || viewerWroteIt ? message : stripActorIdentity(message);
   const { sender, push_delivery_requested: _pushDelivery, read_topic_id: _readTopic, ...safe } = base;
-  const bodyText = safe.message_text ?? safe.message ?? null;
+  const toThem = groupChats.addedYou(safe, options.viewerId);
+  const bodyText = toThem ?? safe.message_text ?? safe.message ?? null;
   const bodyType = safe.message_type ?? safe.type ?? 'text';
   const senderId = sender?.id || safe.user_id;
   const moment = momentField(safe.metadata, options.moments);
@@ -1018,7 +1019,7 @@ function serializeChatMessageForViewer(message, options = {}) {
   return {
     ...safe,
     // Emit both canonical DB columns and legacy aliases so all clients decode reliably.
-    message: safe.message ?? bodyText,
+    message: toThem ?? safe.message ?? bodyText,
     message_text: bodyText,
     type: safe.type ?? bodyType,
     message_type: bodyType,
@@ -1075,7 +1076,22 @@ async function personChatRoomIds(userId, otherUserId, asBusinessUserId) {
 }
 
 // `holdCursor` answers with no changes and the reader's own cursor: see roomChatChanges.
-async function respondWithChatChanges(req, res, roomIds, identityUserId, snapshot, { holdCursor = false } = {}) {
+/**
+ * What whoever blocked the other person reads where the message box is, or null. Only they get it: the other one never
+ * learns of it. With nobody blocked either way (remembered for a minute, never past a block or an unblock) nothing is
+ * read. `undefined` when the check fails, which isn't "nobody is blocked": sends are still checked when they arrive.
+ */
+async function blockedByMe(userId, otherUserId) {
+  try {
+    if (!(await recentBlockedUserIds(userId)).has(otherUserId) || !await hasBlocked(userId, otherUserId)) return null;
+    return { code: 'YOU_BLOCKED_THEM', error: 'You blocked this person. To write to each other again, unblock them in Settings, under Blocked users.' };
+  } catch (_) {
+    return undefined;
+  }
+}
+
+/** @param {object} o.extra  Added to the answer: `block` of a chat with one person. */
+async function respondWithChatChanges(req, res, roomIds, identityUserId, snapshot, { holdCursor = false, extra = null } = {}) {
   const params = req.method === 'POST' ? (req.body || {}) : req.query;
   let receiptIds = params.readMessageIds;
   if (receiptIds !== undefined) {
@@ -1119,7 +1135,7 @@ async function respondWithChatChanges(req, res, roomIds, identityUserId, snapsho
     messageReadReceipts.push(...authorized.map((m) => ({ messageId: m.id, readAt: m.read_at || null })));
   }
   res.set('Cache-Control', 'private, no-store');
-  return res.json({ ...changes, readReceipts, ...(receiptIds ? { messageReadReceipts } : {}), messages: changes.messages.map((message) => message.deleted
+  return res.json({ ...changes, ...(extra ? await extra : {}), readReceipts, ...(receiptIds ? { messageReadReceipts } : {}), messages: changes.messages.map((message) => message.deleted
     ? { id: message.id, room_id: message.room_id, deleted: true, sync_version: message.sync_version }
     : { ...serializeChatMessageForViewer(message, { people, viewerId: req.user.id, moments, cards }),
       reactions: reactions.get(message.id) || [] }) });
@@ -2038,11 +2054,15 @@ async function personChatChanges(req, res) {
     const params = req.method === 'POST' ? (req.body || {}) : req.query;
     const asBusinessUserId = params.asBusinessUserId ? String(params.asBusinessUserId) : null;
     // The scope read carries each room's revisions, so the catch-up needs no second snapshot read.
+    // A chat the app knows already asks only for what is new: a block, and its end, belong to that. Left out when the
+    // check failed, so the app keeps what it shows.
+    const extra = asBusinessUserId ? null : blockedByMe(req.user.id, req.params.otherUserId)
+      .then((refusal) => (refusal === undefined ? {} : { block: { refusal } }));
     const rooms = await personChatRooms(req.user.id, req.params.otherUserId, asBusinessUserId);
     return await respondWithChatChanges(req, res, rooms.map((room) => room.id), asBusinessUserId || req.user.id, {
       cursors: Object.fromEntries(rooms.map((room) => [room.id, room.message_revision])),
       resets: Object.fromEntries(rooms.map((room) => [room.id, room.history_reset_revision])),
-    });
+    }, { extra });
   } catch (error) {
     return chatChangesFailure(req, res, error);
   }
@@ -2094,8 +2114,9 @@ router.get('/conversations/:otherUserId/messages', verifyToken, async (req, res)
     const sync = req.query.sync === 'true' ? {
       cursors: Object.fromEntries(sharedRooms.map((room) => [room.id, room.message_revision])),
     } : null;
+    const block = asBusinessUserId ? null : blockedByMe(userId, otherUserId);
     if (sharedRoomIds.length === 0) {
-      return res.json({ messages: [], hasMore: false, roomIds: [], ...(sync ? { syncCursors: sync.cursors } : {}) });
+      return res.json({ messages: [], hasMore: false, roomIds: [], ...(sync ? { syncCursors: sync.cursors } : {}), sendRefusal: await block });
     }
 
     const runQuery = async ({ senderKey }) => {
@@ -2160,7 +2181,7 @@ router.get('/conversations/:otherUserId/messages', verifyToken, async (req, res)
       unpublishedDirectRoomRefusal(asBusinessUserId || userId, [otherUserId]).catch((refusalError) => {
         logger.warn('chat.send_refusal_unavailable', { requestId: req.requestId, userId, error: refusalError.message });
         return null; // sends are still checked when they arrive
-      }),
+      }).then(async (refusal) => refusal || block),
       applyDirectReadReceipts(visibleMessages, userId, { identityUserId: asBusinessUserId || userId }),
       momentQuotes(visibleMessages, userId),
       cardsForChat(visibleMessages, asBusinessUserId || userId, userId),
@@ -2371,7 +2392,6 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     }
     logger.info('message_send_start', { requestId, roomId, userId, messageType });
     let senderUserId = userId;
-    let committedRetryMessage = null;
 
     // Everything that can be read before the message is written starts at once: each round trip here is time both
     // people wait. The answers are still applied in the order below, so each refusal is the one the sequential
@@ -2404,9 +2424,6 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     if (settled(await closedCheck)) {
       return res.status(403).json({ error: 'Not a participant' });
     }
-
-    // ─── Pre-bid message limit for gig chats ───
-    const PRE_BID_MESSAGE_LIMIT = 3;
 
     const room = settled(await roomRead);
     if (!room) return res.status(404).json({ error: 'Room not found' });
@@ -2477,53 +2494,17 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     }
 
     if (room && room.type === 'gig' && room.gig_id) {
-      // Check if user is the gig poster or has a bid
+      // The room is the owner's and the accepted worker's (closedCheck above). A business's people write as it.
       const { gig } = room;
-
       const ownerCtx = gig
         ? await getGigOwnerMessagingContext(gig.user_id, userId)
-        : { isOwnerActor: false, messageSenderUserId: userId };
-      const isGigOwner = ownerCtx.isOwnerActor;
+        : { messageSenderUserId: userId };
       if (asBusinessUserId && String(asBusinessUserId) !== String(ownerCtx.messageSenderUserId || userId)) {
         return res.status(403).json({ error: 'This business cannot send in this task chat' });
       }
       senderUserId = ownerCtx.messageSenderUserId || userId;
-      const isAcceptedWorker = gig && gig.accepted_by && String(gig.accepted_by) === String(userId);
-
-      if (!isGigOwner && !isAcceptedWorker) {
-        // Check for a bid
-        const { data: userBid } = await supabaseAdmin
-          .from('GigBid')
-          .select('id')
-          .eq('gig_id', room.gig_id)
-          .eq('user_id', userId)
-          .in('status', ['pending', 'accepted', 'countered'])
-          .maybeSingle();
-
-        if (!userBid) {
-          // Pre-bid user — enforce message limit
-          const { count } = await supabaseAdmin
-            .from('ChatMessage')
-            .select('id', { count: 'exact', head: true })
-            .eq('room_id', roomId)
-            .eq('user_id', userId);
-
-          if ((count || 0) >= PRE_BID_MESSAGE_LIMIT) {
-            // The accepted last message can be retried after its response was lost.
-            committedRetryMessage = clientMessageId ? await retryMessage(clientMessageId, roomId, senderUserId, userId) : null;
-            if (!committedRetryMessage) {
-              return res.status(429).json({
-                error: `You can send up to ${PRE_BID_MESSAGE_LIMIT} messages before placing a bid. Place a bid to continue chatting.`,
-                code: 'PRE_BID_LIMIT',
-                messages_sent: count || 0,
-                messages_limit: PRE_BID_MESSAGE_LIMIT,
-              });
-            }
-          }
-        }
-      }
     }
-    
+
     // Validate and expand attachment payload.
     let attachmentPayload = [];
     if (fileIds && fileIds.length > 0) {
@@ -2644,7 +2625,6 @@ router.post('/messages', verifyToken, messageSendLimiter, messageBurstLimiter, v
     const answerRetry = async (existing) => res.json({ message: serializeChatMessageForViewer(existing,
       { people: await senderPeople || new Map(), viewerId: userId }) });
     // A retry whose first try was stored finds it when the insert below meets the same client_message_id (23505).
-    if (committedRetryMessage) return answerRetry(committedRetryMessage);
 
     // Insert message
     const messageId = randomUUID();
@@ -3282,9 +3262,10 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
     // All of this hangs only on the page above, so it is read together: the list opens two round trips sooner.
     // Who wrote each group's last line.
     const groupWriters = page.entries.filter((entry) => entry.room?.type === 'group').map((entry) => entry.last_message?.user_id).filter(Boolean);
-    const [identities, planStates, trains, lastMoments, writers, blocks] = await Promise.all([
-      loadLocalIdentityMapForIds(peopleIds, peopleIds.length ? supabaseAdmin.from('User')
-        .select('id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type').in('id', peopleIds) : { data: [] }),
+    const peopleRead = Promise.resolve(peopleIds.length ? supabaseAdmin.from('User')
+      .select('id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type').in('id', peopleIds) : { data: [] });
+    const [identities, planStates, trains, lastMoments, writers, blocks, addedLines] = await Promise.all([
+      loadLocalIdentityMapForIds(peopleIds, peopleRead),
       loadPlanChatStates(visibleRooms),
       trainIds.length ? supabaseAdmin.from('SupportTrain').select('id, Activity(title)').in('id', trainIds) : { data: [] },
       // A last message that replies to a Moment brings its quote (CONTRACT "Chat": last_message_moment).
@@ -3299,8 +3280,10 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
         supabaseAdmin.from('UserBlock').select('blocked_user_id').eq('blocker_user_id', userId).in('blocked_user_id', peopleIds),
         supabaseAdmin.from('Relationship').select('requester_id, addressee_id').eq('status', 'blocked').eq('blocked_by', userId),
       ]) : [],
+      groupChats.addedYouLines(page.entries, userId),
     ]);
     if (trains.error) throw trains.error;
+    const businesses = new Set(((await peopleRead).data || []).filter((row) => row.account_type === 'business').map((row) => row.id));
     const trainTitles = new Map((trains.data || []).map((train) => [train.id, train.Activity?.title]));
     const muted = new Set(preferences.data?.chat_muted_user_ids || []);
     const blocked = new Set([...(blocks[0]?.data || []).map((row) => row.blocked_user_id),
@@ -3324,6 +3307,8 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
           other_participant_username: identity?.handle || null,
           other_participant_avatar: identity?.avatarUrl || null,
           other_participant_identity: identity || null,
+          // A chat with a business: the apps call it by its whole name, a person by the first.
+          ...(businesses.has(entry.other_id) ? { other_participant_is_business: true } : {}),
           ...(blocked.has(entry.other_id) ? { blocked: true, last_message_preview: 'You blocked them', last_message_moment: null } : {}),
           room_ids: entry.room_ids, _type: 'conversation' };
       }
@@ -3337,7 +3322,7 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
         ...(room.type === 'plan' ? { plan_id: planStates.get(room.id)?.post_id || null,
           is_active: roomIsActive(room, planStates) } : {}),
         ...(room.type === 'group' ? { is_active: room.is_active !== false,
-          last_message_preview: groupChats.listLine({ text: common.last_message_preview, type: entry.last_message?.type,
+          last_message_preview: groupChats.listLine({ text: addedLines.get(String(room.id)) || common.last_message_preview, type: entry.last_message?.type,
             writerId: entry.last_message?.user_id, viewerId: userId, people: writers }) } : {}),
       };
     });
@@ -3622,10 +3607,9 @@ router.get('/files/:fileId', tokenFromQuery, verifyToken, async (req, res) => {
     const [{ data: participant, error: membershipError }, room, { data: deletedWith, error: deletedWithError }, posterRead] = await Promise.all([
       supabaseAdmin
         .from('ChatParticipant')
-        .select('id, history_from')
+        .select('id, history_from, is_active, left_at')
         .eq('room_id', roomId)
         .eq('user_id', userId)
-        .eq('is_active', true)
         .maybeSingle(),
       readRoomForWrite(roomId),
       // A deleted message's files are gone for everyone, from a link saved before the delete too, even where the
@@ -3642,19 +3626,25 @@ router.get('/files/:fileId', tokenFromQuery, verifyToken, async (req, res) => {
       poster ? readFile(poster) : null,
     ]);
     if (membershipError) return res.status(503).json({ error: 'File access is temporarily unavailable. Please retry.' });
-    const actingFor = participant ? null : await actingBusinessInRoom(roomId, userId);
+    // Someone who left keeps what was sent until then, as they keep its messages. Without a leave time there is nothing to keep.
+    const leftAt = participant?.is_active === false ? participant.left_at : null;
+    const member = participant && (participant.is_active !== false || leftAt) ? participant : null;
+    const actingFor = member && !leftAt ? null : await actingBusinessInRoom(roomId, userId);
 
-    if (!participant && !actingFor) {
+    if (!member && !actingFor) {
       return res.status(403).json({ error: 'Not authorized to access this file' });
     }
     if (!room || (await closedGigRoomIds([room], userId, actingFor ? [actingFor] : [])).size) {
       return res.status(403).json({ error: 'Not authorized to access this file' });
     }
-    // A file from before this person joined the group: theirs to see only where a message since then carries it.
-    if (participant && !mayReadFrom(participant, file.created_at)) {
-      const { data: sentSince, error: sentError } = await supabaseAdmin.from('ChatMessage').select('id')
-        .eq('room_id', roomId).eq('deleted', false).gte('created_at', participant.history_from)
-        .contains('attachments', JSON.stringify([{ id: file.id }])).limit(1);
+    // A file from before this person joined the group, or for someone who left: theirs to see only where a message they
+    // can read carries it.
+    if (!actingFor && (leftAt || !mayReadFrom(member, file.created_at))) {
+      let carried = supabaseAdmin.from('ChatMessage').select('id').eq('room_id', roomId).eq('deleted', false)
+        .contains('attachments', JSON.stringify([{ id: file.id }]));
+      if (member.history_from) carried = carried.gte('created_at', member.history_from);
+      if (leftAt) carried = carried.lte('created_at', leftAt);
+      const { data: sentSince, error: sentError } = await carried.limit(1);
       if (sentError) return res.status(503).json({ error: 'File access is temporarily unavailable. Please retry.' });
       if (!sentSince?.length) return res.status(403).json({ error: 'Not authorized to access this file' });
     }

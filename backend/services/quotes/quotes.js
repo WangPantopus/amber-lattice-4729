@@ -561,6 +561,42 @@ async function withdraw({ businessId, businessName, quoteId, actorId, expectedSt
   if (waitForVisit) await visitCancelled;
 }
 
+/**
+ * Support ends a job over a problem one of the two reported (services/dispatch/problems.js): what the customer paid and the
+ * business wasn't paid out yet goes back in full, a final bill nobody paid is taken back, and the job and its visit are over.
+ * Both hear from support's own notice. Asked again, it finishes what is left. Throws a refund's own refusal, the job untouched.
+ */
+async function endBySupport({ quoteId }) {
+  let row = await readRow(quoteId, null);
+  if (!row) throw notFound();
+  let begun = false;
+  try {
+    if (row.quote.status === 'done') {
+      // Paid in full: every payment of it goes back by itself. Without them the job is open again, and closed below.
+      const refunds = require('../businessMoney/refunds');
+      for (const paymentId of [await billPaymentOf(quoteId, { strict: true }), await depositPaymentOf(quoteId, { strict: true })].filter(Boolean)) {
+        const { data: payment, error } = await supabaseAdmin.from('Payment').select('id, payment_status').eq('id', paymentId).maybeSingle();
+        if (error) throw fail(503, 'UNAVAILABLE', "We couldn't read this payment. Please try again.");
+        if (payment?.payment_status === 'refunded_full') begun = true;
+        if (!payment || payment.payment_status === 'refunded_full') continue;
+        const { payment: after } = await refunds.refundBusinessPayment({ businessId: row.quote.business_user_id, paymentId, amountCents: null, reason: 'other',
+          note: 'Support ended the job', clientRequestId: `support-end:${paymentId}`, actorId: null });
+        begun = true;
+        await require('../paymentRefundService').settleInvoiceAfterRefund(after);
+      }
+      row = (await readRow(quoteId, null)) || row;
+    }
+    if (row.quote.status !== 'accepted') return void (await cancelVisit(row.quote, null));
+    await settlePayments(row.quote, 'business');
+    await refundDeposit(row, { side: 'system', why: 'Support ended the job' });
+    const done = await close(row.quote, 'withdrawn', { side: 'business', from: 'accepted', fromDispatch: true });
+    if (done.closed === 'accepted') await cancelVisit(done.quote, null);
+  } catch (err) {
+    // `begun`: some of it is back, or on its way back.
+    throw Object.assign(err, { begun: begun || err.code === 'refund_pending' });
+  }
+}
+
 /** The row with its deposit's payment caught up: one paid a moment ago makes the quote accepted. */
 async function caughtUp(row, actorId) {
   if (row.quote.status !== 'sent' || row.deposit?.status !== 'paid') return row;
@@ -575,7 +611,7 @@ async function caughtUp(row, actorId) {
  * untouched; one that names support carries what that opens (`support_url`).
  * @returns {Promise<number>} the cents given back now (0: nothing was held)
  */
-async function refundDeposit(row, { actorId, side }) {
+async function refundDeposit(row, { actorId, side, why = 'No new visit was booked within 14 days' }) {
   if (row.deposit?.status !== 'paid') return 0;
   const invoice = await invoicePayments.readInvoice(row.deposit.id);
   if (!invoice?.payment_id || invoice.status !== 'paid') return 0;
@@ -589,7 +625,7 @@ async function refundDeposit(row, { actorId, side }) {
     const { refund, payment } = await refunds.refundBusinessPayment({
       businessId: row.quote.business_user_id, paymentId: invoice.payment_id, amountCents: null,
       reason: side === 'customer' ? 'requested_by_customer' : 'other',
-      note: side === 'system' ? 'No new visit was booked within 14 days' : 'The job was cancelled',
+      note: side === 'system' ? why : 'The job was cancelled',
       clientRequestId, actorId: side === 'business' ? actorId : null,
     });
     // Its invoice is void once all of it is back (the refund does that; done again here, harmlessly, before the close).
@@ -1292,6 +1328,8 @@ async function followDroppedVisit(quoteId, now) {
     if (now - Date.parse(row.quote.visit_dropped_at) > 60 * 1000) await stopClock(quoteId);
     return false;
   }
+  // Support looks at a problem with it: nothing is given back by a clock before they have decided.
+  if ((await dispatchLink().pauseState(quoteId)) !== 'clear') return false;
   const clock = row.quote.visit_dropped_at;
   const days = Math.floor((now - Date.parse(clock)) / DAY_MS);
   // The end of day 14 calls the job off even when its deposit came back another way meanwhile (or a refund made last time
@@ -1753,6 +1791,7 @@ async function bill({ businessId, quoteId, actorId, body }) {
     throw fail(409, 'QUOTE_ALREADY_BILLED', 'The final bill was already sent.', { quoteId });
   }
   if (quote.status !== 'accepted') throw closedError(quote.status, quoteId, 'business');
+  if (await dispatchLink().beingEnded(quoteId)) throw fail(409, 'QUOTE_CLOSED', 'Support has ended this job, and its payments go back.', { quoteId });
   const due = billOf(row, { extraLines: body.extra_lines, taxCents: body.tax_cents ?? null });
   if (due.lines.length === 0) throw fail(409, 'NOTHING_TO_BILL', 'This quote is already paid in full. Mark it as done.', { quoteId });
   // The basis its preview showed: the one its deposit was charged at, or the one quoteFeeBasis gives (for a quote with
@@ -1796,12 +1835,12 @@ async function markDone({ businessId, quoteId, actorId }) {
 }
 
 module.exports = {
-  listMine,
+  listMine, endBySupport,
   cardFor, detail, list, preview, send, withdraw, accept, decline, billPreview, bill, markDone,
   customerCancel, setVisitAddress, sweepHeldVisits, letGoForVisit, bookVisitFor, cancelQuoteVisit, visitChoices, sweepDroppedVisits, jobForCustomer,
   checkVisitFree,
   checkDepositPayable, checkDepositCapture, depositCalledOff, depositPayoutAfter, depositPaymentOf, billPaymentOf, billPayoutAfter, feeBasisOf, onInvoicePaid, onInvoiceRefunded,
   quoteFeeBasis, wayInOf, firstDiscoveryViewSource, DISCOVERED_SOURCES,
   // For a dispatch that needs attention: the payout hold an unscheduled visit already uses.
-  holdPayouts, restorePayouts, releaseHeld,
+  holdPayouts, restorePayouts, releaseHeld, stopClock,
 };

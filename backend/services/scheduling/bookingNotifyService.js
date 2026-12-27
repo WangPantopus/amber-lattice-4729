@@ -38,6 +38,14 @@ function formatWhen(startIso, endIso, tz) {
   return `${s.toFormat('cccc, LLL d, yyyy')} · ${s.toFormat('h:mm a')} – ${e.toFormat('h:mm a')} (${s.toFormat('ZZZZ')})`;
 }
 
+/** The clock of whoever hosts, their booking page's; the guest's only when that isn't known. The guest reads their own. */
+async function hostZone(booking, page) {
+  if (page && page.timezone) return page.timezone;
+  const { data } = booking.page_id
+    ? await supabaseAdmin.from('BookingPage').select('timezone').eq('id', booking.page_id).maybeSingle() : { data: null };
+  return (data && data.timezone) || booking.invitee_timezone || 'UTC';
+}
+
 // The address our own emails come from (SMTP_FROM, "Name <address>").
 function platformSenderAddress() {
   const from = process.env.SMTP_FROM || 'Pantopus <hello@pantopus.com>';
@@ -288,6 +296,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
     const { booking, onTeam } = await withCurrentTeam(given, { orOwners: true });
     const inviteeTz = booking.invitee_timezone || (page && page.timezone) || 'UTC';
     const whenInvitee = formatWhen(booking.start_at, booking.end_at, inviteeTz);
+    const whenHost = formatWhen(booking.start_at, booking.end_at, await hostZone(booking, page));
     const eventName = serviceNameOf(booking, eventType) || 'Appointment';
     const manageUrl = manageToken ? `${APP_URL}/booking/${manageToken}` : null;
 
@@ -295,7 +304,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
     const copy = {
       request: {
         hostTitle: `New booking request: ${eventName}`,
-        hostBody: `${booking.invitee_name || 'Someone'} requested ${eventName} — ${whenInvitee}.`,
+        hostBody: `${booking.invitee_name || 'Someone'} requested ${eventName} — ${whenHost}.`,
         invSubject: `Request received: ${eventName}`,
         invHeading: 'Request received',
         invIntro: `Thanks${booking.invitee_name ? `, ${escapeHtml(booking.invitee_name)}` : ''}! Your request for <strong>${escapeHtml(eventName)}</strong> is pending the host's approval. We'll email you when it's confirmed.`,
@@ -304,7 +313,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
       },
       confirmed: {
         hostTitle: `Booking confirmed: ${eventName}`,
-        hostBody: `${booking.invitee_name || 'A guest'} — ${whenInvitee}.`,
+        hostBody: `${booking.invitee_name || 'A guest'} — ${whenHost}.`,
         invSubject: `Confirmed: ${eventName}`,
         invHeading: "You're booked!",
         invIntro: `Your booking for <strong>${escapeHtml(eventName)}</strong> is confirmed. The invite is attached — add it to your calendar.`,
@@ -314,7 +323,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
       },
       rescheduled: {
         hostTitle: `Booking rescheduled: ${eventName}`,
-        hostBody: `${booking.invitee_name || 'A guest'} — now ${whenInvitee}.`,
+        hostBody: `${booking.invitee_name || 'A guest'} — now ${whenHost}.`,
         invSubject: `Rescheduled: ${eventName}`,
         invHeading: 'Your booking moved',
         invIntro: `Your booking for <strong>${escapeHtml(eventName)}</strong> has been rescheduled. The updated invite is attached.`,
@@ -324,7 +333,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
       },
       cancelled: {
         hostTitle: `Booking cancelled: ${eventName}`,
-        hostBody: `${booking.invitee_name || 'A guest'} — was ${whenInvitee}.`,
+        hostBody: `${booking.invitee_name || 'A guest'} — was ${whenHost}.`,
         invSubject: `Cancelled: ${eventName}`,
         invHeading: 'Booking cancelled',
         invIntro: `Your booking for <strong>${escapeHtml(eventName)}</strong> (${escapeHtml(whenInvitee)}) has been cancelled.`,
@@ -335,7 +344,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
       declined: {
         hostTitle: `Booking declined: ${eventName}`,
         // A business's owners read this too, whoever of its people declined it.
-        hostBody: booking.owner_type === 'business' ? `${booking.invitee_name || 'A guest'} — asked for ${whenInvitee}.`
+        hostBody: booking.owner_type === 'business' ? `${booking.invitee_name || 'A guest'} — asked for ${whenHost}.`
           : `You declined a request for ${eventName}.`,
         invSubject: `Not confirmed: ${eventName}`,
         invHeading: 'Request not confirmed',
@@ -451,7 +460,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
       await notifyAppUser(att.user_id, {
         type: copy.invType,
         title: copy.invSubject,
-        body: whenInvitee,
+        body: whenHost,
         link,
         metadata: { booking_id: booking.id, kind, role: 'attendee' },
       });
@@ -473,7 +482,7 @@ async function notifyNewTimeAnswer({ booking: given, answer }) {
     const { data: eventType } = await supabaseAdmin.from('EventType').select('name').eq('id', booking.event_type_id).maybeSingle();
     const eventName = serviceNameOf(booking, eventType) || 'Appointment';
     const who = booking.invitee_name || 'The customer';
-    const when = formatWhen(booking.start_at, booking.end_at, booking.invitee_timezone || 'UTC');
+    const when = formatWhen(booking.start_at, booking.end_at, await hostZone(booking));
     const people = [...new Set([...await appRecipients(booking.host_user_id), ...await appRecipients(booking.owner_user_id)])];
     for (const userId of people) {
       if (!(await notifyPrefs.hostWants(userId, 'rescheduled'))) continue;
@@ -524,7 +533,7 @@ function formatLead(min) {
  */
 async function notifyBookingReassigned({ booking, eventType, page, actorUserId, was, previousHostId = null }) {
   try {
-    const when = formatWhen(booking.start_at, booking.end_at, booking.invitee_timezone || (page && page.timezone) || 'UTC');
+    const when = formatWhen(booking.start_at, booking.end_at, await hostZone(booking, page));
     const eventName = serviceNameOf(booking, eventType) || 'Appointment';
     const guest = booking.invitee_name || 'A guest';
     const metadata = { booking_id: booking.id, event_type_id: booking.event_type_id, kind: 'reassigned' };
@@ -585,6 +594,7 @@ async function sendBookingReminder({ booking: given, eventType, page, kind, offs
   const eventName = serviceNameOf(booking, eventType) || 'Appointment';
   const inviteeTz = booking.invitee_timezone || (page && page.timezone) || 'UTC';
   const whenInvitee = formatWhen(booking.start_at, booking.end_at, inviteeTz);
+  const whenHost = formatWhen(booking.start_at, booking.end_at, await hostZone(booking, page));
   const label = Number.isFinite(offsetMinutes) ? formatLead(offsetMinutes) : (kind === 'reminder_1h' ? 'in about an hour' : 'tomorrow');
   const link = hostBookingLink(booking);
 
@@ -611,7 +621,7 @@ async function sendBookingReminder({ booking: given, eventType, page, kind, offs
     await notifyReminderUser(hostId, booking, kind, {
       type: 'booking_reminder',
       title: `Reminder: ${eventName} ${label}`,
-      body: standIns.length ? `${whenInvitee}. ${HOST_LEFT}` : whenInvitee,
+      body: standIns.length ? `${whenHost}. ${HOST_LEFT}` : whenHost,
       link,
       metadata: { booking_id: booking.id, kind },
     });
@@ -622,7 +632,7 @@ async function sendBookingReminder({ booking: given, eventType, page, kind, offs
       heading: `Reminder: ${eventName}`,
       intro: standIns.length ? `<strong>${escapeHtml(eventName)}</strong> is ${label}. ${HOST_LEFT}`
         : `You are hosting <strong>${escapeHtml(eventName)}</strong>, ${label}.`,
-      whenLabel: whenInvitee,
+      whenLabel: whenHost,
       locationLabel: placeForHost(booking),
       manageUrl: `${APP_URL}${link}`,
       footerNote: standIns.length ? 'You enabled email reminders for bookings.' : 'You enabled email reminders for your hosted bookings.',

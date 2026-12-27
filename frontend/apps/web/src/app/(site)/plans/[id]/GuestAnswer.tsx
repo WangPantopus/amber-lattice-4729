@@ -5,6 +5,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import Link from 'next/link';
 import { plans } from '@pantopus/api';
 import { useRouter } from 'next/navigation';
+import MapsButton from '@/components/map/MapsMenu';
 import type { PublicPlan, PublicPlanBring, PublicPlanChipIn, PublicPlanDates, PublicPlanGift, PublicPlanGuestState } from '@/lib/publicShare';
 import { rememberCardTo } from '@/components/mailbox/cards/guestCards';
 import { Icon, KindGlyph, kindColors } from '@/components/plans/planKind';
@@ -46,7 +47,6 @@ export type GuestAnswerProps = {
   /** For an email invitation, the hint of the address the host typed ("d•••@example.com"). */
   emailHint: string | null;
   storeHref: string | null;
-  mapsBase: 'apple' | 'google';
   pageUrl: string;
 };
 
@@ -885,7 +885,7 @@ export default function GuestAnswer(props: GuestAnswerProps) {
 }
 
 function GuestAnswerPage(props: GuestAnswerProps) {
-  const { planId, plan, hostFirst, when, area, open, invite, emailHint, storeHref, mapsBase, pageUrl } = props;
+  const { planId, plan, hostFirst, when, area, open, invite, emailHint, storeHref, pageUrl } = props;
   const router = useRouter();
   const answer = plan.answer!;
   const mine = answer.mine;
@@ -1107,10 +1107,6 @@ function GuestAnswerPage(props: GuestAnswerProps) {
     // An online plan's link opens only as a web address; anything else is shown as text.
     const placeHref = safeHttpUrl(place.link);
     const location = [place.name, place.address].filter(Boolean).join(' · ');
-    const mapsQuery = encodeURIComponent(place.address || place.name);
-    const directions = place.link ? null : mapsBase === 'apple'
-      ? `https://maps.apple.com/?q=${mapsQuery}`
-      : `https://www.google.com/maps/search/?api=1&query=${mapsQuery}`;
     const changed = forGuest.changed === 'both' ? 'the time and the place' : forGuest.changed === 'place' ? 'the place' : forGuest.changed === 'time' ? 'the time' : null;
     return (
       <div ref={top} tabIndex={-1} {...settling} className="flex flex-col gap-4 outline-none">
@@ -1138,10 +1134,10 @@ function GuestAnswerPage(props: GuestAnswerProps) {
             <p className="break-all text-sm font-semibold text-app-text-strong">{place.link}</p>
           ) : null}
           <div className="grid grid-cols-2 gap-[10px] pt-1">
-            {directions ? (
-              <a href={directions} target="_blank" rel="noopener noreferrer" className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-app-surface-sunken text-[15px] font-semibold text-app-text">
+            {!place.link ? (
+              <MapsButton place={{ words: place.address || place.name, pinOnly: true }} className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-app-surface-sunken text-[15px] font-semibold text-app-text">
                 {Glyph.nav()}Directions
-              </a>
+              </MapsButton>
             ) : <span />}
             <button
               type="button"

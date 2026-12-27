@@ -24,7 +24,8 @@ export default function GiftCardRow({ businessId, card, answer, checking, signed
   const [code, setCode] = useState('');
   const [short, setShort] = useState(false);
   const mine = useMyGiftCards({ enabled: signedIn });
-  const usable = (mine.data ?? []).filter((one) => one.business.id === businessId && one.status === 'active' && one.balance_cents > 0);
+  const here = (mine.data ?? []).filter((one) => one.business.id === businessId);
+  const usable = here.filter((one) => one.status === 'active' && one.balance_cents > 0);
 
   if (card) {
     const applied = answer?.applied === true;
@@ -57,6 +58,7 @@ export default function GiftCardRow({ businessId, card, answer, checking, signed
             className="h-9 shrink-0 rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50">Use</button>
         </div>
       ))}
+      {here.filter((one) => one.held_note).map((one) => <p key={one.id} className="text-xs text-app-text-secondary" data-testid="bag-gift-card-held">Gift card ending {one.last4}: {one.held_note}</p>)}
       {typing ? (
         <form className="flex items-start gap-2" onSubmit={(event) => {
           event.preventDefault();
@@ -79,4 +81,15 @@ export default function GiftCardRow({ businessId, card, answer, checking, signed
       )}
     </div>
   );
+}
+
+/** In a bag no card can pay for: what became of this person's gift cards here, in the server's words. */
+export function GiftCardsNotTaken({ businessId }: { businessId: string }) {
+  const mine = useMyGiftCards({ enabled: true });
+  const here = (mine.data ?? []).filter((one) => one.business.id === businessId && one.balance_cents > 0 && one.held_note);
+  if (!here.length) return null;
+  const which = here.length === 1 ? `Your gift card, ${here[0].balance_text}` : `Your ${here.length} gift cards`;
+  // Each says the same of the business; one that also has money set aside says more, in Rewards.
+  const note = here.map((one) => one.held_note ?? '').sort((a, b) => a.length - b.length)[0];
+  return <p className="text-sm text-app-text-secondary" data-testid="bag-gift-card-not-taken">{which}: {note}</p>;
 }

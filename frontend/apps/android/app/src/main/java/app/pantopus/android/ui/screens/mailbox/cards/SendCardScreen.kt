@@ -268,8 +268,8 @@ fun SendCardScreen(
                     modifier = Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s1),
                 )
             }
-            // A photo shared to Mail from another app waits for "Write on the back".
-            ShareInCardPhotoNote()
+            // A photo shared to Mail from another app waits for "Write on the back": only while a card can be written.
+            if (onSteps) ShareInCardPhotoNote()
             // "Make a photo card" under the heading (cards-next 4.2), while `photo_card` is offered; the catalog is untouched.
             val onPick = onSteps && form.step == SendCardStep.Pick
             if (onPick && !collectionOpen && season?.photoCardDesign() != null) {

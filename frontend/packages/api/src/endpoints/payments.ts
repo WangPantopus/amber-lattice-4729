@@ -55,6 +55,29 @@ export async function getStripeAccount(): Promise<{
 }
 
 /**
+ * Where somebody's bank account stands, for what they earn with tasks: the sentence, the line under it and the button, as every app
+ * shows them. `action`: `setup` opens Stripe's page (openPayoutSetup), `support` is a refusal by Stripe. Null once they can be paid.
+ */
+export interface PayoutSetup {
+  state: 'start' | 'unfinished' | 'more_needed' | 'checking' | 'refused';
+  title: string;
+  line: string;
+  button: string | null;
+  action: 'setup' | 'support' | null;
+  amount_cents: number | null;
+}
+
+/** Stripe's page for the bank account. With `gigId` it leads back to that task, else to the wallet. */
+export async function openPayoutSetup(gigId?: string): Promise<{ url: string; expires_at: number | null }> {
+  return post('/api/payments/payout-setup', gigId ? { gig_id: gigId } : {});
+}
+
+/** Back from Stripe: how things stand now, asked of Stripe itself. */
+export async function readPayoutSetup(gigId?: string): Promise<{ ready: boolean; payout_setup: PayoutSetup | null }> {
+  return get('/api/payments/payout-setup', gigId ? { gig_id: gigId } : undefined);
+}
+
+/**
  * Refresh Stripe account link (if expired or continuing onboarding)
  */
 export async function refreshStripeAccountLink(): Promise<{ 
@@ -204,7 +227,7 @@ export interface PaymentRefundReceipt {
 
 export type RefundPaymentSummary = Pick<Payment,
   'id' | 'payment_status' | 'amount_total' | 'refunded_amount' | 'currency' | 'captured_at'
-  | 'payee_release_status' | 'wallet_settlement' | 'gig_fee'>;
+  | 'payee_release_status' | 'release_note' | 'support_asks' | 'problem_asks' | 'wallet_settlement' | 'gig_fee'>;
 
 export interface PaymentRefundHistory {
   requests: PaymentRefundRequest[];
@@ -335,6 +358,10 @@ export interface AssignedAuthorizationProgress {
   authorizationAvailableAt: string | null;
   recoveryState: 'ready' | 'action_required' | 'pending' | 'needs_review';
   canRetry: boolean;
+  /** The hold stands and ends soon: it can be renewed. */
+  canRenew?: boolean;
+  /** The last day of the hold that stands now, in words, while a renewal is under way. */
+  holdUntil?: string | null;
   clientSecret?: string;
 }
 
@@ -346,14 +373,17 @@ export async function retryAuthorization(
 }
 
 export async function continueAuthorization(
-  gigId: string, terms: AssignedAuthorizationTerms,
+  gigId: string, terms: AssignedAuthorizationTerms & { renew?: boolean },
 ): Promise<AssignedAuthorizationProgress> {
   return post(`/api/gigs/${gigId}/continue-authorization`, terms);
 }
 
-/** Read provider state and reconcile its exact receipt; never creates an intent. */
-export async function refreshPaymentStatus(gigId: string): Promise<AssignedAuthorizationProgress> {
-  return post(`/api/gigs/${gigId}/refresh-payment-status`);
+/**
+ * Read provider state and reconcile its exact receipt; never creates an intent. With `renewal`, about the renewal of a
+ * standing hold that this page started (its authorizationAttemptId).
+ */
+export async function refreshPaymentStatus(gigId: string, renewal?: string): Promise<AssignedAuthorizationProgress> {
+  return post(`/api/gigs/${gigId}/refresh-payment-status`, ...(renewal ? [{ renewal }] : []));
 }
 
 export interface GigTipTerms {

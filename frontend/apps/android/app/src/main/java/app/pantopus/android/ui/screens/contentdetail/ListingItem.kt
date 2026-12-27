@@ -85,6 +85,7 @@ internal fun ListingItemNotice(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s5).padding(top = Spacing.s4),
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
+        if (viewModel.isSold()) ListingReviewHere(listing.title)
         if (viewModel.isOwnedByMe()) {
             if (listing.status == "active") WaitingQuestions({ routes.onQuestion(listing.id, it) })
             KeptHere(listing.id, { routes.onKept(listing.id, it) }, viewModel::onSellersBadge)
@@ -109,6 +110,8 @@ private fun OwnOfferCard(
     val outdated = offer.view?.outdated
     val price = offer.price
     val asked = offer.reservation?.now?.time?.open?.takeUnless { it.mine }
+    // For two days the server says what became of it and of the hold on their card.
+    val over = offer.reservation?.now?.takeIf { !offer.stands && offer.status != "completed" }
     when {
         outdated != null && offer.stands ->
             DealCard(
@@ -138,6 +141,8 @@ private fun OwnOfferCard(
                 Modifier.testTag("listingDetail.open"),
                 onClick = onOpen,
             ) { DealBadge(offer.badge) }
+        over != null ->
+            DealCard(over.title, over.line, Modifier.testTag("listingDetail.over"), onClick = onOpen) { DealBadge(offer.badge) }
         offer.isCanceled ->
             DealCard(CANCELED, null, Modifier.testTag("listingDetail.canceled"), onClick = onOpen.takeIf { offer.hasPage }) {
                 DealBadge(offer.badge)

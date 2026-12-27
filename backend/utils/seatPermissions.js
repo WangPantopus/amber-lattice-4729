@@ -269,11 +269,12 @@ async function checkSeatPermission(businessUserId, userId, permission = null) {
  * Returns seat data enriched with business info.
  *
  * @param {string} userId
+ * @param {Array<{seat_id: string}>|null} held - the person's SeatBinding rows, when the caller has just read them
  * @returns {Promise<object[]>}
  */
-async function getAllSeatsForUser(userId) {
+async function getAllSeatsForUser(userId, held = null) {
   // Step 1: Get all seat IDs for this user
-  const { data: bindings, error: bindErr } = await supabaseAdmin
+  const { data: bindings, error: bindErr } = held ? { data: held } : await supabaseAdmin
     .from('SeatBinding')
     .select('seat_id')
     .eq('user_id', userId);

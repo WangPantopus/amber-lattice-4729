@@ -67,6 +67,7 @@ public struct SupportTrainDetailView: View {
     /// an alert naming the slot (`src/app/support-trains/[id].tsx:331`).
     @State private var pendingLeave: SlotRowContent?
     @State private var sendingInChat: ChatItemRef?
+    @State private var isReporting = false
     /// Confirm target for "Mark delivered" on a slot whose day hasn't come yet.
     @State private var pendingEarlyDelivery: SlotRowContent?
     /// Sections whose "See all N" was tapped.
@@ -117,6 +118,7 @@ public struct SupportTrainDetailView: View {
         }
         .overlay(alignment: .bottom) { toastOverlay }
         .refreshFailureToast($viewModel.refreshFailureMessage)
+        .modifier(ReportsSupportTrain(trainId: viewModel.trainId, isPresented: $isReporting, toast: $viewModel.toast))
         .sheet(item: $viewModel.reserveSelection, onDismiss: { viewModel.dismissReserve() }, content: { selection in
             reserveSheet(selection)
         })
@@ -717,14 +719,10 @@ public struct SupportTrainDetailView: View {
             }
             // Directions and a copy, so a helper doesn't retype the address (B16).
             HStack(spacing: Spacing.s2) {
-                rowActionButton(title: "Directions", icon: .navigation, identifier: "supportTrainAddressDirections") {
-                    // URLComponents encodes "&" and "#" inside the value (.urlQueryAllowed left them in); "+" is
-                    // encoded by hand, or Maps reads it as a space.
-                    var components = URLComponents(string: "https://maps.apple.com/")
-                    components?.queryItems = [URLQueryItem(name: "daddr", value: address)]
-                    let encoded = components?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-                    components?.percentEncodedQuery = encoded
-                    if let url = components?.url { UIApplication.shared.open(url) }
+                MapsAsk { ask in
+                    rowActionButton(title: "Directions", icon: .navigation, identifier: "supportTrainAddressDirections") {
+                        ask(.words(address))
+                    }
                 }
                 rowActionButton(title: "Copy", icon: .copy, identifier: "supportTrainAddressCopy") {
                     UIPasteboard.general.string = address
@@ -920,6 +918,12 @@ public struct SupportTrainDetailView: View {
         return onOpenManage
     }
 
+    /// Somebody else's train, once it is read.
+    private var reportAction: (@MainActor () -> Void)? {
+        guard case .loaded = viewModel.state, !viewerIsOrganizer else { return nil }
+        return { isReporting = true }
+    }
+
     private var loadedMessageHostAction: (@MainActor () -> Void)? {
         guard case let .loaded(content) = viewModel.state else { return nil }
         return messageHostAction(content)
@@ -927,7 +931,8 @@ public struct SupportTrainDetailView: View {
 
     private func moreMenu(
         manage: (@MainActor () -> Void)?,
-        messageHost: (@MainActor () -> Void)?
+        messageHost: (@MainActor () -> Void)?,
+        report: (@MainActor () -> Void)?
     ) -> some View {
         Menu {
             if let manage {
@@ -939,6 +944,12 @@ public struct SupportTrainDetailView: View {
                 Button(action: messageHost) {
                     Label("Message the host", systemImage: "message")
                 }
+            }
+            if let report {
+                Button(action: report) {
+                    Label("Report", systemImage: "flag")
+                }
+                .accessibilityIdentifier("supportTrainDetail.report")
             }
         } label: {
             Icon(.moreHorizontal, size: 22, color: Theme.Color.appText)
@@ -990,10 +1001,9 @@ public struct SupportTrainDetailView: View {
                 .accessibilityLabel("Share train")
                 .accessibilityIdentifier("supportTrainDetailShareButton")
             }
-            // Only live actions: "Report this train" had no backend route and
-            // did nothing, so it's gone; the menu hides when it would be empty.
-            if manageAction != nil || loadedMessageHostAction != nil {
-                moreMenu(manage: manageAction, messageHost: loadedMessageHostAction)
+            // Only live actions: the menu hides when it would be empty.
+            if manageAction != nil || loadedMessageHostAction != nil || reportAction != nil {
+                moreMenu(manage: manageAction, messageHost: loadedMessageHostAction, report: reportAction)
             }
         }
         .padding(.horizontal, Spacing.s2)

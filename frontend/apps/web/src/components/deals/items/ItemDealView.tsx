@@ -28,6 +28,7 @@ import ItemOffer from './ItemOffer';
 import { Receives } from './YouReceive';
 import { itemTalkPath, listingPath, offerPath, offersPath } from './paths';
 import Trail, { ProgressLine, StartedBy } from '../Trail';
+import { useNotices } from '../useNotices';
 
 interface Reviewing { listingId: string; terms: dealItems.ItemTerms; known: Record<string, string> }
 const BOX = 'rounded-xl border border-app-border bg-app-surface px-3.5 py-3';
@@ -179,6 +180,8 @@ export default function ItemDealView({ deal, titled, busy, readAt, updating, onG
   const wide = useBeside();
   const buyer = deal.role === 'buyer';
   const over = deal.state === 'over';
+  // What it may do by itself it does while they look: a hold, or one that can't be.
+  useNotices(deal.role === 'buyer' && !!deal.permission?.take_back && !over, changed);
   const withAll = deal.state === 'paused' && !deal.controls.some((control) => control.kind === 'deal_resume');
   const listing = buyer ? null : deal.ref?.type === 'private' ? privatePath(deal.ref.id) : listingPath(deal.listing_id);
   const now = (

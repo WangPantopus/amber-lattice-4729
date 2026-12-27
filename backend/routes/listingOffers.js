@@ -177,6 +177,12 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
     const seen = on ? offers : (offers || []).filter((offer) => heldByUs.has(offer.id));
     const views = seen.length ? await dealItems.viewsOf(listing, seen, { reader: isSeller ? 'seller' : 'buyer' }) : null;
     const reserving = on && await itemReserveOn(req.user);
+    // Of a sale that is done: whether this person said already how it was. Unread, their page doesn't ask.
+    const over = (offers || []).filter((offer) => offer.status === 'completed').map((offer) => offer.id);
+    const { data: said, error: saidErr } = over.length
+      ? await supabaseAdmin.from('TransactionReview').select('offer_id').eq('reviewer_id', userId).in('offer_id', over.slice(0, 100)) : { data: [], error: null };
+    if (saidErr) logger.warn('Reviews of a sale unread', { listingId, error: saidErr.message });
+    const reviewed = saidErr ? null : new Set(said.map((one) => one.offer_id));
     const receipts = views && !isSeller ? await require('../services/deals/spend/permission').receiptsFor(userId, offers.map((offer) => offer.id)).catch(unread(null)) : null;
     const enriched = await Promise.all(
       (offers || []).map(async (offer, i) => {
@@ -193,12 +199,14 @@ router.get('/:listingId/offers', verifyToken, async (req, res) => {
         const opens = held && offer.terms?.window?.start ? handover.handoverFrom(offer, held) : null;
         if (held && checkout?.confirm) checkout.confirm = { ...checkout.confirm, opens_at: opens, enabled: !opens || Date.parse(opens) <= Date.now(), ...(!shown ? {} : { title: 'Have you received and looked at it?', checks: await handover.checksFor(req.user, listing), yes: `Confirm receipt and pay ${checkout.confirm.yes.split(' ').pop()}` }) };
         // While nothing is held: when Pantopus does it, or why it doesn't. The buyer's alone.
-        const byItself = shown && !isSeller && offer.rule_told && !held && offer.status === 'accepted' && !offer.ending ? await holds.pageLine(offer).catch(unread(null)) : null;
+        const byItself = shown && !isSeller && offer.sent_by_revision != null && !held && offer.status === 'accepted' && !offer.ending ? await holds.pageLine(offer).catch(unread(null)) : null;
         const kept = shown ? itemReserve.view(listing, offer, { reader, byItself, heldAt: held?.held_at, state: isSeller ? views.get(offer.id).payment?.state : checkout?.state, name: isSeller ? name : String(serializeTaskPerson(people[i].buyer.creator)?.displayName || '').split(/\s+/)[0] || null }) : null;
         return {
         ...shownOffer(offer, userId),
-        ...(read ? { view: viewBeside(views.get(offer.id), now), badge: await badges.ofOffer(listing, offer, { reader, payment: isSeller ? views.get(offer.id).payment?.state : checkout?.state, held }) } : {}),
-        ...(!isSeller ? { checkout } : {}),
+        ...(offer.status === 'completed' && reviewed ? { review_left: reviewed.has(offer.id) } : {}),
+        ...(read ? { view: viewBeside(views.get(offer.id), now), badge: await badges.ofOffer(listing, offer, { reader, payment: isSeller ? views.get(offer.id).payment?.state : checkout?.state, held, ...(shown && !isSeller ? { waits: Boolean(byItself?.waits) } : {}) }) } : {}),
+        // While Pantopus asks the bank there is nothing for them to pay or to finish by hand: as with every payment that is being checked. (The badge and the page's words stay: "Reserved".)
+        ...(!isSeller ? { checkout: byItself?.asking ? { state: 'processing', can_continue: false } : checkout } : {}),
         // "See permission and receipt", for good: the buyer's alone, and null for a card they held themself.
         ...(receipts ? { receipt: receipts.get(offer.id) || null } : {}),
         // The item is held for them: until when, and what happens then, for each side in its own words.

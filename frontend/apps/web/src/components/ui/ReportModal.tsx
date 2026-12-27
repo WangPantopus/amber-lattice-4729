@@ -35,13 +35,14 @@ const ENTITY_LABELS: Record<string, string> = {
   message: 'Message',
   review: 'Review',
   card: 'this card',
+  train: 'Support Train',
 };
 
 interface ReportModalProps {
   open: boolean;
   onClose: () => void;
   onSubmit: (reason: string, details?: string) => Promise<void>;
-  entityType: 'post' | 'reply' | 'gig' | 'listing' | 'user' | 'message' | 'review' | 'card';
+  entityType: 'post' | 'reply' | 'gig' | 'listing' | 'user' | 'message' | 'review' | 'card' | 'train';
   /** Its stacking layer, when it opens over something above the app (the card on the table). */
   layerClassName?: string;
   /** Said plainly under the heading: what the report shares ("Report this card" shares that one card with admins). */

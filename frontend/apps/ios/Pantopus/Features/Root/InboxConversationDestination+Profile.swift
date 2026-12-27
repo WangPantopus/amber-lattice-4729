@@ -63,7 +63,14 @@ extension InboxConversationDestination {
         case .room:
             .group(name: displayName, memberCount: nil)
         case .person:
-            .person(name: displayName, initials: initials, locality: nil, verified: verified, online: false)
+            .person(
+                name: displayName,
+                initials: initials,
+                locality: nil,
+                verified: verified,
+                online: false,
+                isBusiness: identityKind == "business"
+            )
         }
     }
 }

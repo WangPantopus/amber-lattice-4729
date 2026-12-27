@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.data.api.models.deals.HandoverCancelDto
 import app.pantopus.android.data.api.models.deals.HandoverNowDto
+import app.pantopus.android.data.api.models.deals.HoldChangeDto
+import app.pantopus.android.data.api.models.deals.KeptCheckoutDto
 import app.pantopus.android.data.api.models.deals.KeptConfirmDto
 import app.pantopus.android.data.api.models.deals.KeptOfferDto
 import app.pantopus.android.data.api.models.deals.KeptPayDto
@@ -55,6 +57,7 @@ internal class BuyerRoutes(
     val onCode: () -> Unit,
     val onMessage: (() -> Unit)?,
     val onReceipt: () -> Unit,
+    val onHours: (dealId: String) -> Unit,
 )
 
 /** No card is held: not yet, or not any more, because the bank ended the hold or it couldn't be charged. Then it can be held again. */
@@ -82,7 +85,7 @@ internal fun BuyerPart(
     }
     val now = kept.now
     if (now == null || ui.isBeforeTheHold) {
-        BeforeTheHold(ui, kept, free, viewModel, routes.onMessage)
+        BeforeTheHold(ui, kept, free, viewModel, routes)
     } else {
         offer.checkout?.confirm?.let { confirm ->
             Confirm(
@@ -289,6 +292,7 @@ internal fun HoldFirst(
     ui: HandoverUi,
     online: Boolean,
     viewModel: HandoverViewModel,
+    onHours: (dealId: String) -> Unit,
 ) {
     val offer = ui.offer ?: return
     val pay = offer.reservation?.pay ?: return
@@ -300,6 +304,7 @@ internal fun HoldFirst(
         modifier = Modifier.testTag("handover.first"),
         // All of it is read before the hold (17-founder-review.md, 1.2).
         lines = said.drop(1),
+        underLine = offer.reservation?.changeHours?.let { change -> { ChangeHours(change, onHours) } },
         photo = { ThingPhoto(ui.photo, Modifier.fillMaxWidth().height(PHOTO.dp), ui.category) },
         action =
             DealAction(
@@ -310,6 +315,16 @@ internal fun HoldFirst(
                 tag = "handover.hold",
             ).takeIf { ui.canHold },
     )
+}
+
+/** Pantopus waits for their hours: here they want to change them most. */
+@Composable
+private fun ChangeHours(
+    change: HoldChangeDto?,
+    onHours: (dealId: String) -> Unit,
+) {
+    val deal = change?.dealId ?: return
+    CareTextAction(change.label, { onHours(deal) }, Modifier.testTag("handover.hours"))
 }
 
 private const val PHOTO = 170
@@ -324,15 +339,15 @@ private fun BeforeTheHold(
     kept: KeptReservationDto,
     free: Boolean,
     viewModel: HandoverViewModel,
-    onMessage: (() -> Unit)?,
+    routes: BuyerRoutes,
 ) {
     var asks by rememberSaveable { mutableStateOf<String?>(null) }
     // Nobody pays over a correction they haven't looked at: that comes first.
     kept.pay?.takeIf {
         ui.offer?.view?.outdated == null && !(ui.isToPay && ui.canHold)
-    }?.let { HoldStep(ui, it, kept.beforeHold, free, viewModel::holdCard) }
+    }?.let { HoldStep(ui, it, kept, free, routes.onHours, viewModel::holdCard) }
     kept.whatHappens?.takeIf { kept.pay == null }?.let { DealCard(it.title, it.line) }
-    OtherWays(ui, kept, free, onMessage) { asks = it }
+    OtherWays(ui, kept, free, routes.onMessage) { asks = it }
     when (asks) {
         RECEIVED ->
             Ask(
@@ -356,14 +371,20 @@ private fun BeforeTheHold(
 private const val STILL_CHECKING = "Your bank hasn’t answered yet. Don’t enter your card again: this page changes as soon as we know."
 
 @Composable
+@Suppress("LongParameterList")
 private fun HoldStep(
     ui: HandoverUi,
     pay: KeptPayDto,
-    beforeHold: String?,
+    kept: KeptReservationDto,
     free: Boolean,
+    onHours: (dealId: String) -> Unit,
     onHold: () -> Unit,
 ) = DealGroup(Modifier.testTag("handover.pay")) {
-    if (!ui.isToPay) listOfNotNull(beforeHold, pay.note.ifBlank { null }).forEach { DealNote(it) }
+    if (!ui.isToPay) {
+        kept.beforeHold?.let { DealNote(it) }
+        ChangeHours(kept.changeHours, onHours)
+        pay.note.ifBlank { null }?.let { DealNote(it) }
+    }
     when {
         ui.waitsForBank -> DealCard(STILL_CHECKING, null, Modifier.testTag("handover.waits"), tone = DealTone.Info, live = true)
         !ui.canHold ->
@@ -399,7 +420,9 @@ private fun OtherWays(
     // Nobody knows, or a card is held and its page couldn't be read: nothing here may end the sale beside it.
     val asksBank = kept.state != KeptReservationDto.RESERVED
     // Once a card was tried only the seller can say that it was paid another way: the server refuses the buyer's word.
-    val byHand = !asksBank && ui.now == null && ui.offer?.checkout?.paymentStatus == null
+    val checkout = ui.offer?.checkout
+    // Nor while Pantopus is asking the bank by itself: no card was tried on this page then, and the server refuses it too.
+    val byHand = !asksBank && ui.now == null && checkout?.paymentStatus == null && checkout?.state != KeptCheckoutDto.PROCESSING
     val rows =
         listOfNotNull<@Composable () -> Unit>(
             onMessage?.let {

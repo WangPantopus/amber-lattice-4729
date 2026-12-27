@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import { Camera } from 'lucide-react';
 import type { ListingCategoryCluster } from '@pantopus/api';
+import { listingDollars } from '@/lib/listingPrice';
 
 // Accent colors — deterministic by category name hash
 const ACCENT_COLORS = [
@@ -41,8 +42,8 @@ export default function ListingCategoryClusterCard({ cluster, onClick }: Listing
     cluster.price_min == null
       ? null
       : cluster.price_min === cluster.price_max || cluster.price_max == null
-        ? `$${cluster.price_min.toFixed(0)}`
-        : `$${cluster.price_min.toFixed(0)} – $${cluster.price_max.toFixed(0)}`;
+        ? listingDollars(cluster.price_min)
+        : `${listingDollars(cluster.price_min)} – ${listingDollars(cluster.price_max)}`;
 
   return (
     <button

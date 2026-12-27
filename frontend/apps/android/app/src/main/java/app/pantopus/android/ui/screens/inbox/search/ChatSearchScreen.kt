@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.screens.inbox.chat.ConversationIdentityChip
+import app.pantopus.android.ui.screens.inbox.chat.asSentences
 import app.pantopus.android.ui.screens.shared.search_list.EmptyStateContent
 import app.pantopus.android.ui.screens.shared.search_list.SearchListMore
 import app.pantopus.android.ui.screens.shared.search_list.SearchListShell
@@ -164,7 +165,7 @@ private fun description(result: ChatSearchResult): String =
         result.identityChip?.let { add(it.label) }
         if (result.verified) add("verified")
         add(result.snippet)
-    }.joinToString(". ")
+    }.asSentences()
 
 @Composable
 private fun ResultAvatar(

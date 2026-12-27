@@ -35,13 +35,14 @@ data class HomeResidencyReviewUiState(
     val action: HomeResidencyDecision = HomeResidencyDecision.Approve,
     val role: HomeResidencyReviewRole = HomeResidencyReviewRole.Member,
     val reason: String = "",
-    val reviewed: Boolean = false,
     val error: String? = null,
     val acknowledgedHistory: HomeResidencyHistoryReference? = null,
+    /** Done was pressed on the answer to this request: the page closes. After one left over from another request it stays. */
+    val finished: Boolean = false,
 ) {
     val canEdit: Boolean get() = !working && !storageFailed && pending == null && review?.canDecide(review.actorId) == true
     val canSubmit: Boolean get() =
-        canEdit && reviewed && (action == HomeResidencyDecision.Approve || reason.length <= HomeResidencyReviewCodec.MAX_REASON)
+        canEdit && (action == HomeResidencyDecision.Approve || reason.length <= HomeResidencyReviewCodec.MAX_REASON)
     val canRetry: Boolean get() = !working && review != null && pending != null && pending.receiptJson == null
     val canAcknowledge: Boolean get() =
         !working && !storageFailed && review != null && pending != null && (pending.receiptJson != null || canDiscard)
@@ -120,25 +121,21 @@ class HomeResidencyReviewViewModel
         }
 
         fun changeAction(value: HomeResidencyDecision) {
-            if (_state.value.canEdit) _state.update { it.copy(action = value, reviewed = false) }
+            if (_state.value.canEdit) _state.update { it.copy(action = value) }
         }
 
         fun changeRole(value: HomeResidencyReviewRole) {
-            if (_state.value.canEdit) _state.update { it.copy(role = value, reviewed = false) }
+            if (_state.value.canEdit) _state.update { it.copy(role = value) }
         }
 
         fun changeReason(value: String) {
-            if (_state.value.canEdit) _state.update { it.copy(reason = value, reviewed = false) }
-        }
-
-        fun confirm(value: Boolean) {
-            if (_state.value.canEdit) _state.update { it.copy(reviewed = value) }
+            if (_state.value.canEdit) _state.update { it.copy(reason = value) }
         }
 
         fun submit() {
             val selected = _state.value
             if (!selected.canSubmit) return
-            _state.update { it.copy(reason = "", reviewed = false) }
+            _state.update { it.copy(reason = "") }
             perform {
                 coordinator.prepare(selected.action, selected.role, selected.reason)
                 coordinator.resolve()
@@ -163,12 +160,15 @@ class HomeResidencyReviewViewModel
                         }.getOrNull()
                     }
                 }
+            val finishes = reference != null && !recoveringAnotherClaim
             val revision = generation
-            _state.update { it.copy(action = initialAction, role = HomeResidencyReviewRole.Member, reason = "", reviewed = false) }
+            _state.update { it.copy(action = initialAction, role = HomeResidencyReviewRole.Member, reason = "") }
             perform {
                 coordinator.acknowledge(requestedClaim)
                 session.requireCurrent()
-                if (current(revision) && coordinator.pending == null) _state.update { it.copy(acknowledgedHistory = reference) }
+                if (current(revision) && coordinator.pending == null) {
+                    _state.update { it.copy(acknowledgedHistory = reference, finished = finishes) }
+                }
             }
         }
 
@@ -191,6 +191,7 @@ class HomeResidencyReviewViewModel
                     pending = null,
                     receiptJson = null,
                     acknowledgedHistory = null,
+                    finished = false,
                 )
             }
             job =
@@ -221,7 +222,7 @@ class HomeResidencyReviewViewModel
                                     HomeResidencyReviewFailureKind.SessionChanged
                                 }
                             val failure = error as? HomeResidencyReviewFailure ?: HomeResidencyReviewFailure(fallback)
-                            _state.update { it.copy(error = failure.message, reviewed = false) }
+                            _state.update { it.copy(error = failure.message) }
                         }
                     } finally {
                         if (visible && revision == generation) {

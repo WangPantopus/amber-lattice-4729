@@ -194,7 +194,7 @@ struct HouseholdTaskDetailView: View {
                     ))
                 }.accessibilityIdentifier("householdTaskDetail.recurrence")
             }
-            Button("Private attachments") {
+            Button("Photos and files") {
                 guard viewModel.isCurrent, isVisible else { return }
                 if mediaModel == nil { mediaModel = HomeTaskMediaViewModel(homeId: homeId, taskId: taskId) }
                 if let mediaModel { attachmentPresentation = AttachmentPresentation(model: mediaModel) }

@@ -15,6 +15,8 @@ struct BookingChat: Identifiable, Hashable {
     var roomId: String?
     /// The business its team member writes as.
     var asBusinessId: String?
+    /// Put in an empty message box, unsent: what the chat was opened about ("About order P-105: ").
+    var firstWords = ""
 
     var id: String {
         personId
@@ -30,14 +32,9 @@ struct BookingChatScreen: View {
         ChatConversationView(
             viewModel: ChatConversationViewModel(
                 mode: threadMode,
-                counterparty: .person(
-                    name: chat.name,
-                    initials: ConfirmFormat.initials(from: chat.name),
-                    locality: nil,
-                    verified: false,
-                    online: false
-                ),
+                counterparty: counterparty,
                 currentUserId: viewerId,
+                initialComposerText: chat.firstWords,
                 asBusinessUserId: chat.asBusinessId
             ),
             mode: .dm
@@ -46,6 +43,18 @@ struct BookingChatScreen: View {
             // Pushed or a full-screen cover, never beside a list itself: it keeps its Back when the order it is opened from
             // is open beside My orders and has none.
             .environment(\.isOpenedBesideList, false)
+    }
+
+    /// A business goes by its whole name, as from the list of chats; a person by their first.
+    private var counterparty: ChatCounterparty {
+        if chat.roomId != nil, chat.asBusinessId == nil { return .group(name: chat.name, memberCount: nil) }
+        return .person(
+            name: chat.name,
+            initials: ConfirmFormat.initials(from: chat.name),
+            locality: nil,
+            verified: false,
+            online: false
+        )
     }
 
     private var threadMode: ChatThreadMode {

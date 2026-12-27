@@ -15,7 +15,9 @@ import app.pantopus.android.data.privacy.PrivacyRepository
 import app.pantopus.android.data.storage.ImageDiskCache
 import app.pantopus.android.data.storage.StorageLimit
 import app.pantopus.android.ui.screens.audience_profile.compose_broadcast.BroadcastDraftStore
+import app.pantopus.android.ui.screens.compose.pulse.PulseUnsentPostStore
 import app.pantopus.android.ui.screens.inbox.conversation.ChatMediaUrl
+import app.pantopus.android.ui.screens.mailbox.cards.table.CardAnswerStore
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.memory.MemoryCache
@@ -66,6 +68,8 @@ class PantopusApplication :
         // Workstream 1.4 — persist pre-auth deep links across process death.
         PendingDeepLinkStore.init(this)
         BroadcastDraftStore.init(this)
+        CardAnswerStore.init(this)
+        PulseUnsentPostStore.init(this)
         app.pantopus.android.core.routing.PlacePendingStore.init(this)
         // The photo card's decorated styles: read on first use from the app's own styles.json.
         app.pantopus.android.ui.screens.mailbox.cards.table.PhotoStyles.attach(this)

@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.plans.host
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -77,6 +78,7 @@ import java.util.Locale
 internal fun HostDetailsStep(
     ui: HostUi,
     vm: HostFlowViewModel,
+    scroll: ScrollState,
     onBack: () -> Unit,
 ) {
     val kind = ui.draft.kind ?: return
@@ -95,6 +97,7 @@ internal fun HostDetailsStep(
             ui.error?.let { Text(text = it, style = PantopusTextStyle.small, color = PantopusColors.error) }
             HostFooterButton(title = "Preview", onClick = vm::preview)
         },
+        scroll = scroll,
     ) {
         when {
             business != null -> BusinessFields(ui, vm)

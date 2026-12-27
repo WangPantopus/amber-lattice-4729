@@ -77,6 +77,7 @@ internal fun LazyListScope.shopResults(
             items(SKELETON_ROWS, key = { "skeleton$it" }) { RowSkeleton() }
         state.needsPlace -> {
             item(key = "needsPlace") { WhereToLook(state, useMyLocation, routes.onAddHome) }
+            marketplace(routes)
             item(key = "globalSearch") { SearchEverything(state, routes) }
         }
         else -> {
@@ -93,6 +94,7 @@ internal fun LazyListScope.shopResults(
             placeRows(state, routes)
             if (nothing && !state.unread && !state.noneFit) {
                 item(key = "empty") { NothingHere(state, viewModel::clearFilters, routes.onInviteBusiness) }
+                marketplace(routes)
             }
             item(key = "globalSearch") { SearchEverything(state, routes) }
         }
@@ -303,6 +305,14 @@ private fun ShopLink(
     ) {
         PantopusIconImage(icon, contentDescription = null, size = 16.dp, tint = PantopusColors.primary600)
         Text(words, color = PantopusColors.primary600, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Under "No businesses nearby yet": the way on. It never says that something is for sale, because this page hasn't looked. */
+private fun LazyListScope.marketplace(routes: OrderBookShopRoutes) {
+    val onOpen = routes.onMarketplace ?: return
+    item(key = "marketplace") {
+        ShopLink("See what people sell in the Marketplace", PantopusIcon.Tag, "orderBookShop.marketplace", onOpen)
     }
 }
 

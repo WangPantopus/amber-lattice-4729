@@ -390,7 +390,7 @@ class OwnersListViewModel
          *  - subtitle: role ("Sole owner" / "Primary owner" /
          *      "Co-owner" / "Invited · awaiting verification") with a
          *      shield prefix.
-         *  - body: verbose proof label ("Deed on file" / "Pending
+         *  - body: verbose proof label ("Ownership confirmed" / "Pending
          *      review") with the proof glyph prefix.
          *  - trailing: kebab → confirms removal. "View claim" + "Edit"
          *      deferred (no `claim_id` exposed on the owner row; no

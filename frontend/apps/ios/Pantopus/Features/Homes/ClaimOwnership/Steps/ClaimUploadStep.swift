@@ -212,6 +212,10 @@ struct ClaimUploadStep: View {
                     ClaimRetryLoadButton { viewModel.retryLoad() }
                 }
             }
+            if let waitWords = viewModel.waitWords {
+                InfoBanner(text: waitWords)
+                    .accessibilityIdentifier("claimUpload.waits")
+            }
             if viewModel.needsUploadRecovery {
                 Text("This file may already be saved. Retry the same upload, or open My claims to inspect and remove its private record.")
                 Button { viewModel.manageSavedDocuments() } label: {
@@ -317,6 +321,9 @@ private struct EncryptionFooter: View {
 }
 
 struct ClaimUploadErrorBanner: View {
+    /// Where the wizard scrolls to when something went wrong.
+    static let place = "claimUploadError"
+
     let message: String
 
     var body: some View {
@@ -331,6 +338,7 @@ struct ClaimUploadErrorBanner: View {
         .background(Theme.Color.errorBg)
         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         .accessibilityIdentifier("claimOwnership_errorBanner")
+        .id(Self.place)
     }
 }
 

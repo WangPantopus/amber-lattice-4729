@@ -91,6 +91,8 @@ class SimplerTodayRoutes(
     val plan: NeedsPlanWays,
     /** "Finding things": what an idea opens. */
     val ideas: IdeaRoutes,
+    /** "Buy something", "Sell something", "Find help" and "Find work", under the Ask bar. */
+    val starts: @Composable () -> Unit = {},
 )
 
 /** Which group is told, and about what: the forecast, or a table that fell through. */
@@ -435,6 +437,7 @@ internal fun needsNowIcon(type: String): PantopusIcon =
         "listing_talk" -> PantopusIcon.MessageCircle
         "deal_talk" -> PantopusIcon.MessageCircle
         "bid_outdated" -> PantopusIcon.ClipboardList
+        "gig_new_time" -> PantopusIcon.Calendar
         "suggestion", "check_back", "plan_weather" -> PantopusIcon.Sparkles
         else -> needsYouIcon(type)
     }

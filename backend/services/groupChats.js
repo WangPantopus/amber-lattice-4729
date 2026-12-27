@@ -141,6 +141,29 @@ async function people({ user, roomId = null }) {
 }
 
 /**
+ * "added Milo L." is written once for everybody in the group; to Milo it says "added you". The words for this reader, or null when they stay.
+ * With several people: "added you and 2 others".
+ */
+function addedYou(message, viewerId) {
+  const { group_event: event, user_ids: ids } = message?.metadata || {};
+  if (!viewerId || (message.message_type ?? message.type) !== 'system' || event !== 'added' || !Array.isArray(ids) || !ids.some((id) => same(id, viewerId))) return null;
+  const others = ids.length - 1;
+  return others ? `added you and ${others} other${others === 1 ? '' : 's'}` : 'added you';
+}
+
+/** The same for the Messages list, whose page carries a line's words alone: the rooms whose last line says that this person was added. */
+async function addedYouLines(entries, viewerId) {
+  const last = new Map(entries.filter((entry) => entry.room?.type === 'group' && entry.last_message?.type === 'system'
+    && /^added /.test(entry.last_message.message || '')).map((entry) => [String(entry.room.id), Date.parse(entry.last_message_at)]));
+  if (!last.size) return new Map();
+  const { data, error } = await supabaseAdmin.from('ChatMessage').select('room_id, type, metadata, created_at').in('room_id', [...last.keys()])
+    .eq('type', 'system').contains('metadata', { group_event: 'added', user_ids: [viewerId] });
+  // Without it the line keeps the words everybody reads.
+  if (error) return new Map();
+  return new Map(data.filter((row) => Date.parse(row.created_at) === last.get(String(row.room_id))).map((row) => [String(row.room_id), addedYou(row, viewerId)]));
+}
+
+/**
  * A group's last line as the Messages list shows it, with who wrote it: "Maria: See you at six", "Maria started the group",
  * "You: On my way". `text`: the line as any chat's list shows it. Someone whose name can't be read is left out.
  */
@@ -170,4 +193,4 @@ async function forViewer({ user, room, participants }) {
   };
 }
 
-module.exports = { GROUP_LIMIT, NAME_LIMIT, start, add, remove, rename, close, people, forViewer, listLine };
+module.exports = { GROUP_LIMIT, NAME_LIMIT, start, add, remove, rename, close, people, forViewer, addedYou, addedYouLines, listLine };

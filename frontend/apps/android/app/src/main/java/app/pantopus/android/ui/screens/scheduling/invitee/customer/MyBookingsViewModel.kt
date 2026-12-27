@@ -20,6 +20,7 @@ import app.pantopus.android.ui.screens.scheduling.bookings.initialsOf
 import app.pantopus.android.ui.screens.scheduling.invitee.edge.formatDate
 import app.pantopus.android.ui.screens.scheduling.invitee.edge.formatWhenRange
 import app.pantopus.android.ui.screens.scheduling.invitee.edge.parseInstant
+import app.pantopus.android.ui.screens.scheduling.invitee.edge.tzShortLabel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -368,13 +369,19 @@ class MyBookingsViewModel
         }
 
         private fun BookingDto.toRow(
-            zone: ZoneId,
+            here: ZoneId,
             dimmed: Boolean = false,
         ): MyBookingRow {
             val pillar = pillarFor(ownerType)
+            // By the clock it was booked with; where that isn't the phone's clock now, the row says whose.
+            val zone = inviteeTimezone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: here
+            val start = parseInstant(startAt)
+            val elsewhere = start != null && zone.rules.getOffset(start) != here.rules.getOffset(start)
             val whenRange = formatWhenRange(startAt, endAt, zone)
             val date = formatDate(startAt, zone)
-            val time = whenRange.substringAfter("· ", whenRange)
+            val time =
+                whenRange.substringAfter("· ", whenRange) +
+                    if (start != null && elsewhere) " ${tzShortLabel(zone, start)}" else ""
             val service = serviceName?.takeIf { it.isNotBlank() }
             val business = withName?.takeIf { it.isNotBlank() }
             return MyBookingRow(

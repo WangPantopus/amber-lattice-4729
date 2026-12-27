@@ -119,7 +119,9 @@ struct HolidayCardNoteText: UIViewRepresentable {
         context.coordinator.parent = self
         context.coordinator.sealItem?.isEnabled = keyboardBar?.canSeal ?? false
         view.setStyle(cardWidth: cardWidth)
-        if view.editor.text != text {
+        if view.editor.text == text {
+            context.coordinator.given = []
+        } else if !context.coordinator.given.contains(text) {
             view.editor.attributedText = NSAttributedString(string: text, attributes: view.inkAttributes)
         }
         view.restyle()
@@ -135,6 +137,9 @@ struct HolidayCardNoteText: UIViewRepresentable {
         var parent: HolidayCardNoteText
         /// The keyboard bar's "Seal it", enabled while the note can be sealed.
         var sealItem: UIBarButtonItem?
+        /// The words given on as they were typed, until the last of them come back: older ones that come back late, on a
+        /// busy phone, aren't put over newer typing (the cursor would jump to the end).
+        var given: [String] = []
 
         init(_ parent: HolidayCardNoteText) {
             self.parent = parent
@@ -184,6 +189,7 @@ struct HolidayCardNoteText: UIViewRepresentable {
         }
 
         func textViewDidChange(_ textView: UITextView) {
+            given.append(textView.text)
             parent.text = textView.text
             let view = textView.superview as? HolidayCardNoteView
             view?.restyle()

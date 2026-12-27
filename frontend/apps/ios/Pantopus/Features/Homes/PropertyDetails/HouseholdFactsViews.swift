@@ -268,8 +268,12 @@ struct HouseholdFactEditorSheet: View {
     /// Opened from "Is this right?" after the county's page: what's saved is checked there, the facts left as they were too.
     var checkGroup: String?
     let onSave: ([HouseholdFactChange]) async -> Bool
+    /// What the server said when it refused the save, read right after it.
+    var refusal: () -> String? = { nil }
 
     @Environment(\.dismiss) private var dismiss
+    /// The refusal's words, and the one of many boxes they are about: "Year built: Use a year between 1600 and 2100."
+    @State private var wrong: (key: String, words: String)?
     @State private var drafts: [String: String] = [:]
     @State private var typing: Set<String> = []
     @State private var saving = false
@@ -293,22 +297,28 @@ struct HouseholdFactEditorSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s5) {
-                    Text(group.lead ?? "Tap what's right. The county's own record stays as it is.")
-                        .pantopusTextStyle(.small)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if failed {
-                        Text("Couldn't save that. Check it and try again.")
+            ScrollViewReader { page in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Spacing.s5) {
+                        Text(group.lead ?? "Tap what's right. The county's own record stays as it is.")
                             .pantopusTextStyle(.small)
-                            .foregroundStyle(Theme.Color.error)
-                            .accessibilityIdentifier("household_editor_error")
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if failed, wrong == nil {
+                            Text("Couldn't save that. Check it and try again.")
+                                .pantopusTextStyle(.small)
+                                .foregroundStyle(Theme.Color.error)
+                                .accessibilityIdentifier("household_editor_error")
+                        }
+                        facts
                     }
-                    facts
+                    .padding(Spacing.s4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(Spacing.s4)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                // A form of many boxes may have the wrong one out of sight.
+                .onChange(of: wrong?.key) { _, key in
+                    if let key { withAnimation { page.scrollTo(key, anchor: .center) } }
+                }
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.Color.appBg.ignoresSafeArea())
@@ -364,9 +374,14 @@ struct HouseholdFactEditorSheet: View {
     private func save(_ changes: [HouseholdFactChange]) async {
         saving = true
         failed = false
+        wrong = nil
         let saved = await onSave(changes)
         saving = false
-        if saved { dismiss() } else { failed = true }
+        if saved { return dismiss() }
+        failed = true
+        guard let words = refusal(), let fact = group.facts.first(where: { words.hasPrefix("\($0.label): ") }) else { return }
+        wrong = (fact.key, words)
+        AccessibilityNotification.Announcement(words).post()
     }
 
     private func factField(_ fact: HouseholdFactDTO) -> some View {
@@ -417,12 +432,20 @@ struct HouseholdFactEditorSheet: View {
                 .accessibilityLabel(fact.label)
                 .accessibilityIdentifier("household_fact_\(fact.key)_field")
             }
+            if let wrong, wrong.key == fact.key {
+                Text(wrong.words)
+                    .pantopusTextStyle(.small)
+                    .foregroundStyle(Theme.Color.error)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("household_fact_\(fact.key)_wrong")
+            }
             if let note = fact.note {
                 Text(note)
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appTextMuted)
             }
         }
+        .id(fact.key)
     }
 
     private func chipSelection(_ fact: HouseholdFactDTO, value: String, known: Bool, showsField: Bool) -> Binding<String?> {

@@ -67,9 +67,11 @@ export function useOpenChoice(base: string): { want: IdeaWant | null; choose: (w
 const Opening = () => <Loader2 aria-hidden className="h-4 w-4 animate-spin motion-reduce:animate-none" />;
 
 /** The first visit itself. `opening`: the choice just pressed, until there is something to show for it. */
-export function FirstVisitPage({ top, before, after, opening, onChoose }: {
+export function FirstVisitPage({ top, before, after, underAsk, opening, onChoose }: {
   /** Today's title; what comes before the question; what comes after it. */
-  top: ReactNode; before: ReactNode; after: ReactNode; opening: IdeaWant | null; onChoose: (want: IdeaWant) => void;
+  top: ReactNode; before: ReactNode; after: ReactNode;
+  /** Right under "Or say it in your own words". */
+  underAsk?: ReactNode; opening: IdeaWant | null; onChoose: (want: IdeaWant) => void;
 }) {
   return (
     <div className="mx-auto min-h-screen max-w-2xl px-4 pb-16 pt-6">
@@ -77,6 +79,7 @@ export function FirstVisitPage({ top, before, after, opening, onChoose }: {
       <div className="space-y-4">
         {before}
         <FirstVisit picture={FIELDS} choices={choicesNow().map((choice) => ({ ...choice, tag: choice.id === opening ? <Opening /> : undefined }))} onChoose={(id) => onChoose(id as IdeaWant)} askHref={askAboutToday(null)} />
+        {underAsk}
         {after}
       </div>
     </div>

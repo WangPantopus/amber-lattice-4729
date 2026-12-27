@@ -47,6 +47,27 @@ enum CardReplyWords {
     }
 }
 
+// MARK: - Keeping it
+
+/// A half-written answer kept on this phone (`CardAnswerStore`), for whoever is signed in: back on the card's page the
+/// next time it opens.
+@MainActor
+enum KeptCardAnswer {
+    static func read(_ cardId: String) -> String {
+        user.map { CardAnswerStore.read(card: cardId, user: $0) } ?? ""
+    }
+
+    /// Empty words: it went, or there's nothing of it to keep.
+    static func save(_ words: String, for cardId: String) {
+        if let user { CardAnswerStore.save(words, card: cardId, user: user) }
+    }
+
+    private static var user: String? {
+        if case let .signedIn(user) = AuthManager.shared.state { return user.id }
+        return nil
+    }
+}
+
 // MARK: - Writing it
 
 /// The cream sheet to write back on, over the table.
@@ -116,6 +137,8 @@ struct CardTableReplySheet: View {
         }
         .task { await readSignature() }
         .onAppear { sounds.preload() }
+        // Kept from here, where the words are read anyway: the card's page below isn't made anew with every letter.
+        .onChange(of: text) { KeptCardAnswer.save(text, for: cardId) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("cardReplySheet")
     }

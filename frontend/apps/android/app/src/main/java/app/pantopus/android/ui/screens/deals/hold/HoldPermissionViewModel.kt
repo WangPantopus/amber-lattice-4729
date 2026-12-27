@@ -5,9 +5,7 @@ package app.pantopus.android.ui.screens.deals.hold
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.pantopus.android.core.security.AppLockManager
-import app.pantopus.android.core.security.StepUpCoordinator
-import app.pantopus.android.data.api.models.auth.AuthErrorBodyParser
+import app.pantopus.android.data.api.models.deals.CardHoldSheetDto
 import app.pantopus.android.data.api.models.deals.HoldPermissionDto
 import app.pantopus.android.data.api.models.deals.HoldSheetDto
 import app.pantopus.android.data.api.models.deals.HoldWordsDto
@@ -45,9 +43,14 @@ data class HoldPermissionUi(
     val asked: HoldYes? = null,
     val working: Boolean = false,
     val problem: String? = null,
+    /** What became of changing the hours of what stands. */
+    val hoursEnd: HoursEnd? = null,
     /** Allowed, or taken back: the search's own page says it. */
     val done: Boolean = false,
 ) {
+    /** The hours are being chosen. */
+    val hoursToChoose: CardHoldSheetDto? get() = sheet?.takeIf { step == HoldStep.Hours && it.blocked == null && !gone }?.hold
+
     override fun toString(): String = "HoldPermissionUi($step)"
 }
 
@@ -60,8 +63,7 @@ class HoldPermissionViewModel
     @Inject
     constructor(
         private val holds: HoldsRepository,
-        private val stepUp: StepUpCoordinator,
-        private val lock: AppLockManager,
+        private val proof: HoldProof,
         saved: SavedStateHandle,
         network: NetworkMonitor,
     ) : ViewModel() {
@@ -69,6 +71,12 @@ class HoldPermissionViewModel
         val online: StateFlow<Boolean> = network.isOnline
         private val _ui = MutableStateFlow(HoldPermissionUi())
         val ui: StateFlow<HoldPermissionUi> = _ui.asStateFlow()
+
+        /** The page is in front, also after the hours' sheet over it. */
+        fun shown() {
+            _ui.update { it.copy(hoursEnd = HoursSaid.take()) }
+            load()
+        }
 
         /** Also on coming back: a card may have been added, and the search may be another one by now. */
         fun load() {
@@ -157,44 +165,22 @@ class HoldPermissionViewModel
             val asked = now.asked ?: return
             if (now.working) return
             _ui.update { it.copy(working = true, problem = null) }
-            viewModelScope.launch { prove(asked, null) }
-        }
-
-        private suspend fun prove(
-            asked: HoldYes,
-            ways: List<String>?,
-        ) {
-            when (val proof = stepUp.obtainToken(HoldsRepository.PURPOSE, ways)) {
-                StepUpCoordinator.Outcome.Cancelled -> _ui.update { it.copy(working = false) }
-                is StepUpCoordinator.Outcome.Failed -> _ui.update { it.copy(working = false, problem = proof.message) }
-                is StepUpCoordinator.Outcome.Token -> {
-                    val byPhone = proof.method == StepUpCoordinator.METHOD_DEVICE_KEY
-                    val yes = asked.copy(verifiedBy = sensor().takeIf { byPhone })
-                    val answer =
-                        withContext(NonCancellable) {
-                            holds.allow(dealId, yes, proof.stepUpToken).also { settle(yes, it, byPhone) }
+            viewModelScope.launch {
+                val outcome =
+                    proof.ask({ nowStands(asked) }) { token, verifiedBy ->
+                        holds.allow(dealId, asked.copy(verifiedBy = verifiedBy), token)
+                    }
+                when (outcome) {
+                    HoldProof.Outcome.Went -> _ui.update { it.copy(working = false, done = true) }
+                    HoldProof.Outcome.Closed -> _ui.update { it.copy(working = false) }
+                    is HoldProof.Outcome.NotProven -> _ui.update { it.copy(working = false, problem = outcome.message) }
+                    is HoldProof.Outcome.Refused ->
+                        if (outcome.error.dealCode == TEXT_CHANGED) {
+                            askWords(asked.copy(textKey = null), outcome.error.message)
+                        } else {
+                            refused(outcome.error)
                         }
-                    // The phone's own check wasn't enough: once, they sign in again.
-                    if (byPhone && answer.wantsPassword && !_ui.value.done) prove(asked, BY_PASSWORD)
                 }
-            }
-        }
-
-        private suspend fun settle(
-            yes: HoldYes,
-            answer: NetworkResult<HoldPermissionDto?>,
-            byPhone: Boolean,
-        ) {
-            val error = (answer as? NetworkResult.Failure)?.error
-            when {
-                error == null -> _ui.update { it.copy(working = false, done = true) }
-                // Only the answer may have been lost. A phone sends such a request again by itself, and a proof is good once: then
-                // the second one is refused, although the first went through.
-                (error.isUnheard || error.code == FORBIDDEN) && nowStands(yes) -> _ui.update { it.copy(working = false, done = true) }
-                byPhone && answer.wantsPassword -> Unit
-                error.isUnheard -> _ui.update { it.copy(working = false, problem = DealWords.UNHEARD) }
-                error.dealCode == TEXT_CHANGED -> askWords(yes.copy(textKey = null, verifiedBy = null), error.message)
-                else -> refused(error)
             }
         }
 
@@ -240,23 +226,10 @@ class HoldPermissionViewModel
             }
         }
 
-        /** Which sensor a strong proof of this phone comes from. A phone with both doesn't tell an app which one it was. */
-        private fun sensor(): String = SENSORS[lock.biometricLabel.value] ?: EITHER
-
         companion object {
             const val DEAL_KEY = "dealId"
             private const val TEXT_CHANGED = "TEXT_CHANGED"
             private const val FORBIDDEN = 403
             private const val CHANGED = "Your search has changed. Look at it again first."
-            private val BY_PASSWORD = listOf(StepUpCoordinator.METHOD_PASSWORD)
-            private const val EITHER = "biometric"
-            private val SENSORS = mapOf("Fingerprint" to "fingerprint", "Face Unlock" to "face")
-
-            /** `403 STEP_UP_REQUIRED`, and signing in again is the way. */
-            private val NetworkResult<*>.wantsPassword: Boolean
-                get() {
-                    val body = ((this as? NetworkResult.Failure)?.error as? NetworkError.Forbidden)?.body
-                    return StepUpCoordinator.METHOD_PASSWORD in AuthErrorBodyParser.parseStepUp(body)?.methods.orEmpty()
-                }
         }
     }

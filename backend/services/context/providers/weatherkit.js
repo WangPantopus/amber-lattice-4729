@@ -16,7 +16,7 @@ const jwt = require('jsonwebtoken');
 const ngeohash = require('ngeohash');
 const logger = require('../../../utils/logger');
 const { readCappedJson } = require('../../../utils/cappedBody');
-const { getContextCache, setContextCache } = require('../contextCacheService');
+const { getContextCache, getContextCaches, setContextCache } = require('../contextCacheService');
 
 const PROVIDER = 'WEATHERKIT';
 const BASE_URL = 'https://weatherkit.apple.com/api/v1';
@@ -268,11 +268,8 @@ async function fetchWeather(latitude, longitude, { keep = true } = {}) {
   const geohash = ngeohash.encode(latitude, longitude, GEOHASH_PRECISION);
 
   // ── Check cache for all three data sets ──
-  const [cachedCurrent, cachedHourly, cachedDaily] = keep ? await Promise.all([
-    getContextCache(PROVIDER, 'weather_current', geohash),
-    getContextCache(PROVIDER, 'weather_hourly', geohash),
-    getContextCache(PROVIDER, 'weather_daily', geohash),
-  ]) : [];
+  const [cachedCurrent, cachedHourly, cachedDaily] = keep
+    ? await getContextCaches(PROVIDER, ['weather_current', 'weather_hourly', 'weather_daily'], geohash) : [];
 
   if (cachedCurrent && cachedHourly && cachedDaily) {
     logger.debug('WeatherKit: all cache hit', { geohash });

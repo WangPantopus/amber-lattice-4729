@@ -468,5 +468,9 @@ private fun buildA11yLabel(content: ConversationRowContent): String {
     content.momentReply?.let { parts.add(it.label) }
     parts.add(content.preview)
     if (content.unread > 0) parts.add("${content.unread} unread")
-    return parts.joinToString(". ")
+    if (content.isMuted) parts.add("muted")
+    return parts.asSentences()
 }
+
+/** One sentence after the other for a screen reader; what ends with a dot already ("Maya T.") gets no second one. */
+internal fun List<String>.asSentences(): String = joinToString(" ") { if (it.endsWith(".")) it else "$it." }.removeSuffix(".")

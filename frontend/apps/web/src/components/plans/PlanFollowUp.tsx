@@ -4,8 +4,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { plans } from '@pantopus/api';
+import { MapsMenu } from '@/components/map/MapsMenu';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
 import { launchFeatures } from '@/lib/featureFlags';
+import type { MapsPlace } from '@/lib/mapsApps';
 import { useHolidayCards } from '@/lib/mailbox-queries';
 import { sendOneBackPath } from '@/components/mailbox/cards/sendOneBack';
 import { detailPath, plansPath, secondaryClass } from './PlansWorkspace';
@@ -159,8 +161,9 @@ export default function TodayPlans() {
     mutationFn: plans.onMyWay,
     onSuccess: () => client.invalidateQueries({ queryKey: ['plans'] }),
   });
+  const [maps, setMaps] = useState<{ place: MapsPlace; at: HTMLElement } | null>(null);
   const open = useMutation({
-    mutationFn: async ({ card, intent }: { card: plans.Card; intent: 'meeting' | 'chat' }) => {
+    mutationFn: async ({ card, intent, button }: { card: plans.Card; intent: 'meeting' | 'chat'; button: HTMLElement }) => {
       const plan = await plans.detail(card.id);
       if (plan.viewer.role === 'guest' || plan.viewer.role === 'host') {
         if (intent === 'chat' && plan.chat_open && plan.chat_room_id) {
@@ -179,10 +182,7 @@ export default function TodayPlans() {
             return;
           }
           if (place.latitude != null && place.longitude != null) {
-            window.location.assign(
-              'https://www.google.com/maps/dir/?api=1&destination=' +
-                encodeURIComponent(place.latitude + ',' + place.longitude),
-            );
+            setMaps({ place: { latitude: place.latitude, longitude: place.longitude, name: place.name || card.title }, at: button });
             return;
           }
         }
@@ -200,7 +200,8 @@ export default function TodayPlans() {
   if (!current.length && !recent.length) return null;
   const pastIds = new Set((past.data?.plans || []).map((p) => p.post_id));
   return (
-    <section className="space-y-3">
+    <section className="mb-4 space-y-3">
+      {maps ? <MapsMenu place={maps.place} at={maps.at} onClose={() => setMaps(null)} /> : null}
       {current.map((c) => (
         <div key={c.id} className="space-y-2 rounded-xl border border-app bg-surface p-4">
           <p className="text-sm">{c.viewer.role === 'host' ? 'You’re hosting today' : 'Going today'}</p>
@@ -214,7 +215,7 @@ export default function TodayPlans() {
             <button
               className={secondaryClass}
               disabled={open.isPending}
-              onClick={() => open.mutate({ card: c, intent: 'meeting' })}
+              onClick={(event) => open.mutate({ card: c, intent: 'meeting', button: event.currentTarget })}
             >
               {c.place_kind === 'online' ? 'Join online' : 'Directions'}
             </button>
@@ -223,7 +224,7 @@ export default function TodayPlans() {
             <button
               className={secondaryClass}
               disabled={open.isPending}
-              onClick={() => open.mutate({ card: c, intent: 'chat' })}
+              onClick={(event) => open.mutate({ card: c, intent: 'chat', button: event.currentTarget })}
             >
               Message guests
             </button>

@@ -44,6 +44,12 @@ struct CrewDayFormView: View {
             : "One street, one date, one invitation. Homes see the offer; each one books privately."
     }
 
+    /// The street this day is for: who hears when it opens, and what they said.
+    private func asked(_ list: CrewDayListDTO) -> String? {
+        guard case let .request(id) = model.start else { return nil }
+        return list.requests.first { $0.id == id }?.setupNote
+    }
+
     var body: some View {
         Group {
             if let list = model.list {
@@ -74,6 +80,9 @@ struct CrewDayFormView: View {
             onCommit: commit,
             content: {
                 CrewDayWords(text: line, isQuiet: true).padding(.horizontal, Spacing.s4)
+                if let asked = asked(list) {
+                    CrewDayPanel(identifier: "crewDay.form.asked") { CrewDayWords(text: asked) }.padding(.horizontal, Spacing.s4)
+                }
                 CrewDayFormSections(model: model, list: list)
                 CrewDayWords(
                     text: "Homes can cancel free any time before you start the work. Their card is held 24 to 48 hours before, and "

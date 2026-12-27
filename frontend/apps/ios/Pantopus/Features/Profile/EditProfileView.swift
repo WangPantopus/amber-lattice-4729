@@ -28,6 +28,8 @@ public struct EditProfileView: View {
     @State var showsCityChoices = false
     /// Leaving for My homes with unsaved edits asks first.
     @State var showsLeaveWithChanges = false
+    /// The wheel for a birth date is open; until then a button stands where there is none.
+    @State var isChoosingBirthDate = false
     /// The prompt picker, and the answer being changed.
     @State var showsPromptPicker = false
     @State var editingPrompt: ProfilePrompt?

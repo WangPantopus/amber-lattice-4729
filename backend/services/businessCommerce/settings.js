@@ -150,6 +150,9 @@ function teamView(settings, { payoutReady, perms = {} }) {
   return out;
 }
 
+/** Whether this business takes card orders, which is what a gift card pays for: a pause or a closed door aside. `read`: read's answer. */
+const takesCardOrders = ({ settings, profile, payoutReady }) => Boolean(profile?.is_published && settings.ordering_enabled && settings.prepaid_enabled && payoutReady);
+
 /** The public page's `commerce` object (wire contract 3.1). `openNow`: the pickup location's hours say open (or unknown). */
 function publicView(settings, { payoutReady, openNow = true }) {
   const paused = pausedUntil(settings);
@@ -258,6 +261,6 @@ async function patch(businessUserId, body, perms) {
 }
 
 module.exports = {
-  DEFAULTS, CAP_MIN, CAP_MAX, SCHEDULE_DAYS_MAX, SLOT_INTERVALS, resolve, read, teamView, publicView, scheduleView, patch, pausedUntil, pauseEnd,
+  DEFAULTS, CAP_MIN, CAP_MAX, SCHEDULE_DAYS_MAX, SLOT_INTERVALS, resolve, read, takesCardOrders, teamView, publicView, scheduleView, patch, pausedUntil, pauseEnd,
   smsAvailable, fail,
 };

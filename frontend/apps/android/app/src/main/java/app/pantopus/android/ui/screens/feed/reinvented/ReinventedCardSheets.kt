@@ -18,6 +18,7 @@ import app.pantopus.android.ui.components.ToastAction
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.rememberShareTextWithCompletion
 import app.pantopus.android.ui.components.toastDurationMillis
+import app.pantopus.android.ui.screens.feed.pulse.PULSE_ACTION_TOAST_MILLIS
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.feed.pulse.PulseRepostChooserSheet
 import app.pantopus.android.ui.screens.feed.pulse.PulseToastAction
@@ -121,7 +122,8 @@ internal fun ReinventedToast(
 ) {
     LaunchedEffect(toast) {
         if (toast != null) {
-            delay(toastDurationMillis(toast, minimumMillis = TOAST_MIN_MS))
+            // A toast with a button stays long enough to reach it.
+            delay(toastDurationMillis(toast, minimumMillis = if (action != null) PULSE_ACTION_TOAST_MILLIS else TOAST_MIN_MS))
             onDismiss()
         }
     }

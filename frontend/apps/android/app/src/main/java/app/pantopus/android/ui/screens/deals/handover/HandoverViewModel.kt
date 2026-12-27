@@ -22,11 +22,14 @@ import app.pantopus.android.data.deals.HandoverCodeStore
 import app.pantopus.android.data.deals.HandoverRepository
 import app.pantopus.android.data.deals.HandoverStep
 import app.pantopus.android.data.deals.HandoverWent
+import app.pantopus.android.data.deals.OfferNews
 import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.payments.PaymentsRepository
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.bid.otherClockName
+import app.pantopus.android.ui.screens.deals.hold.HoursEnd
+import app.pantopus.android.ui.screens.deals.hold.HoursSaid
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -36,6 +39,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -65,6 +69,8 @@ data class HandoverUi(
     /** The step that is under way. */
     val busy: String? = null,
     val said: HandoverSaid? = null,
+    /** What became of changing the hours. It stays when the page becomes another one: the card may be held by that. */
+    val hoursEnd: HoursEnd? = null,
     /** The page has just become another one: no button answers for a moment. */
     val rests: Boolean = false,
     /** Counts how often it became another one: the page goes back to its top. */
@@ -112,6 +118,7 @@ class HandoverViewModel
         private val listings: ListingsRepository,
         private val payments: PaymentsRepository,
         private val auth: AuthRepository,
+        private val news: OfferNews,
         network: NetworkMonitor,
         saved: SavedStateHandle,
     ) : ViewModel() {
@@ -148,6 +155,12 @@ class HandoverViewModel
         private val me: String? get() = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
 
         // ---- Reading ----
+
+        /** The page is in front, also after the hours' sheet over it. */
+        fun shown() {
+            _ui.update { it.copy(hoursEnd = HoursSaid.take()) }
+            load()
+        }
 
         fun load() {
             if (reading?.isActive == true) return
@@ -263,6 +276,8 @@ class HandoverViewModel
             if (following?.isActive == true) return
             following =
                 viewModelScope.launch {
+                    // The card is held, or the other one did something: read at once, not in a minute.
+                    launch { news.offers.filter { it == offerId && _ui.value.busy == null }.collect { read() } }
                     while (isActive) {
                         // Asked again each second: how soon is known only once the page is read, and a step can change it.
                         val since = Instant.now()
@@ -289,7 +304,7 @@ class HandoverViewModel
             onDone: (Boolean) -> Unit = {},
         ) {
             if (!isFree) return
-            _ui.update { it.copy(busy = what, said = null) }
+            _ui.update { it.copy(busy = what, said = null, hoursEnd = null) }
             viewModelScope.launch {
                 // Whoever leaves the page meanwhile has still sent it.
                 withContext(NonCancellable) {

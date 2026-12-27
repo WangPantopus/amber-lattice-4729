@@ -58,6 +58,11 @@ final class MyItemOfferModel {
         problem = nil
     }
 
+    /// Something else on this page came to nothing.
+    func say(_ words: String) {
+        problem = words
+    }
+
     // MARK: Asking first
 
     static func leaves(_ offer: ListingOfferDTO) -> Question {

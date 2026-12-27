@@ -92,7 +92,7 @@ import { hubTodayQuery } from '@/lib/hubToday';
 import { doorwayHref } from '@/lib/doorway';
 import { useChristmasMail, useMenuCardRow, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
 import type { CSSProperties } from 'react';
-import { CalendarDays, Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, Sparkles, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, Scale, HelpCircle, MoreHorizontal, ChevronDown, HandHeart, type LucideIcon } from 'lucide-react';
+import { BriefcaseBusiness, CalendarDays, Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, Tags, Sparkles, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, Scale, HelpCircle, MoreHorizontal, ChevronDown, HandHeart, type LucideIcon } from 'lucide-react';
 import MessagesGlyph from '@/components/MessagesGlyph';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { useOfflineSaid } from '@/components/takenCareOf/offlineSaid';
@@ -1144,7 +1144,7 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
       <SidebarItem icon={NavIcons.place} label="Place" active={startsWith('/app/place') || startsWith('/app/nearby') || startsWith('/app/neighborhood')} onClick={() => go('/app/place')} onPrefetch={prefetchPlace} showLabel={showLabels} accent="home" testId="sidebar-place" />
       <SidebarItem icon={NavIcons.today} label="Today" active={startsWith('/app/today') || startsWith('/app/hub/today')} onClick={() => go('/app/today')} onPrefetch={prefetchToday} showLabel={showLabels} testId="sidebar-today" />
       {/* The Pulse tab, named Nearby until the founder's November 7 decision (its test id stays). */}
-      <SidebarItem icon={NavIcons.pulse} label="Pulse" active={startsWith('/app/feed') || startsWith('/app/beacons') || startsWith('/app/gigs') || startsWith('/app/marketplace')} onClick={() => go('/app/feed')} onPrefetch={prefetchNearby} showLabel={showLabels} testId="sidebar-nearby" />
+      <SidebarItem icon={NavIcons.pulse} label="Pulse" active={startsWith('/app/feed') || startsWith('/app/beacons')} onClick={() => go('/app/feed')} onPrefetch={prefetchNearby} showLabel={showLabels} testId="sidebar-nearby" />
       {momentsOn && !reinventedOn && <SidebarItem icon={NavIcons.moments} label="Moments" active={startsWith('/app/moments')} onClick={() => go('/app/moments')} onPrefetch={() => router.prefetch('/app/moments', { kind: 'full' })} showLabel={showLabels} accent="teal" accessory={newMoments ? <span aria-label="New Moments" className="h-2 w-2 rounded-full bg-teal-500"/> : undefined} testId="sidebar-moments" />}
       {plansOn && <SidebarItem icon={NavIcons.plans} label="Plans" active={startsWith('/app/plans')} onClick={() => go('/app/plans')} onPrefetch={() => router.prefetch('/app/plans', { kind: 'full' })} showLabel={showLabels} testId="sidebar-plans" />}
       {launchFeatures.mailbox ? <SidebarItem icon={christmasMail ? NavIcons.christmasMail : NavIcons.mail} label="Mail" active={startsWith('/app/mailbox') && !(desktop && cardRow && onCards)} onClick={() => go('/app/mailbox/personal')} onPrefetch={prefetchMail} showLabel={showLabels} count={mailUnread} countLabel="unopened" testId="sidebar-mail" /> : null}
@@ -1201,7 +1201,7 @@ type PersonalMenuRows = {
 
 /**
  * Where the menu's rows are drawn. `docked`: the wide sidebar beside the page, a little tighter so a 1080 px high window
- * holds it. `over`: the narrow sidebar while it is open over the page, its rows where they were closed, not a pixel lower.
+ * holds most of it. `over`: the narrow sidebar while it is open over the page, its rows where they were closed, not a pixel lower.
  */
 const MenuPlace = createContext<'phone' | 'docked' | 'over'>('phone');
 
@@ -1244,6 +1244,9 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
     <div className="space-y-0.5" data-testid="personal-menu-sections">
       <SidebarSectionLabel label="Do" showLabel={showLabels} />
       <SidebarItem icon={Store} label="Order, book & shop" active={onDoorway} onClick={() => go(doorwayHref())} onPrefetch={() => router.prefetch(doorwayHref(), { kind: 'full' })} showLabel={showLabels} testId="menu-order-book-shop" />
+      {/* The Marketplace and the open tasks (founder, 2026-12-27), each while its launch key is on. */}
+      {launchFeatures.marketplace && <SidebarItem icon={Tags} label="Marketplace" active={currentPath === '/app/marketplace' || currentPath.startsWith('/app/marketplace/')} onClick={() => go('/app/marketplace')} onPrefetch={() => router.prefetch('/app/marketplace', { kind: 'full' })} showLabel={showLabels} testId="menu-marketplace" />}
+      {launchFeatures.openGigs && <SidebarItem icon={BriefcaseBusiness} label="Tasks" active={currentPath.startsWith('/app/gigs')} onClick={() => go('/app/gigs')} onPrefetch={() => router.prefetch('/app/gigs', { kind: 'full' })} showLabel={showLabels} testId="menu-tasks" />}
       <SidebarItem icon={PlusCircle} label="Post or ask" onClick={() => { onNavigate(); openCreateSheet(); }} showLabel={showLabels} testId="menu-post-or-ask" />
       <SidebarItem icon={Wallet} label="Pay & Wallet" active={onWallet} onClick={() => go('/app/wallet')} onPrefetch={() => router.prefetch('/app/wallet', { kind: 'full' })} showLabel={showLabels} count={rows.toPayCount} countLabel="to pay" testId="menu-pay-wallet" />
 

@@ -16,6 +16,7 @@ data class HomeTaskMediaDto(
     val state: String,
     val available: Boolean,
     @Json(name = "cleanup_pending") val cleanupPending: Boolean? = null,
+    @Json(name = "created_at") val createdAt: String? = null,
 ) {
     fun sameFile(other: HomeTaskMediaDto): Boolean {
         val sameIdentity = id == other.id && homeId == other.homeId && taskId == other.taskId

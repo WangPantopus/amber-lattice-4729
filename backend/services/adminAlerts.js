@@ -490,20 +490,20 @@ async function notifyClaimsStillWaiting({ count, oldestDays }) {
   return deliver({ to, subject, text, html, label: 'claims-still-waiting' });
 }
 
-const REPORTED = { user: 'person', post: 'post', reply: 'reply', gig: 'task', message: 'message between homes', card: 'Christmas card' };
-const REASONS = new Set(['spam', 'harassment', 'inappropriate', 'misinformation', 'safety', 'other']);
+const REPORTED = { user: 'person', post: 'post', reply: 'reply', gig: 'task', listing: 'item for sale', train: 'Support Train', message: 'message between homes', card: 'Christmas card' };
+const REASONS = new Set(['spam', 'harassment', 'inappropriate', 'misinformation', 'safety', 'scam', 'prohibited', 'counterfeit', 'other']);
 
 function reportsQueueUrl() {
   return `${appBaseUrl()}/app/admin/reports`;
 }
 
 /**
- * People who report someone, a post, a task or a neighbor message are told their report will be reviewed.
+ * People who report someone, a post, a task, an item or a neighbor message are told their report will be reviewed.
  * One email per new report with a link to the report queue. It carries only the kind, the reason category and
  * the report id: never the reporter, the reported person, the free-text details or the reported content.
  *
  * @param {object} params
- * @param {'user'|'post'|'gig'|'message'} params.kind
+ * @param {'user'|'post'|'gig'|'listing'|'train'|'message'} params.kind
  * @param {string} [params.reason]   A report reason category; anything else (free text) is left out.
  * @param {string} [params.reportId] The report row id (for a neighbor message, the flagged message id).
  * @returns {Promise<boolean>} true when an email was handed to the mailer.
@@ -670,7 +670,8 @@ async function notifyHandoverProblem({ offerId, stage, beginBy = null, holdEndsA
   const say = {
     new: ['A Marketplace handover needs a look', 'Something is wrong with a handover. Somebody has to begin within 24 hours, and at the latest 12 hours before the bank ends the hold.'],
     half: ['Nobody has begun: a Marketplace handover', 'Half of the time is over, and nobody has begun to look at this handover.'],
-    overdue: ['Overdue: a Marketplace handover', 'Nobody began in time. Until somebody does, nothing is bought automatically for anybody.'],
+    ended: ['The hold has ended: a Marketplace handover', 'The hold on the card is over while this handover is still open. Nothing was charged. The seller says that the buyer has the item: then the seller has neither the item nor the money. Whether Pantopus pays a seller is decided for each one by itself, outside this page. This comes once a day until somebody has settled it.'],
+    overdue: ['Overdue: a Marketplace handover', 'Nobody began in time. Until somebody does, nothing is bought automatically for the buyer or the seller of this one.'],
   }[stage];
   const times = [...(beginBy ? [['Begin by', beginBy]] : []), ...(holdEndsAt ? [['The bank ends the hold', holdEndsAt]] : [])];
   return deliver({ to, subject: `[Pantopus] ${say[0]}`, text: [say[1], times.map(([name, at]) => `${name}: ${at}`).join('\n'), url].filter(Boolean).join('\n\n'),

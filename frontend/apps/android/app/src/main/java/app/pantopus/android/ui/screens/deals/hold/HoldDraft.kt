@@ -48,7 +48,7 @@ data class HoldDraft(
     /** Everything is right for a hold; null until then. */
     fun choice(sheet: CardHoldSheetDto): HoldChoice? {
         val card = sheet.cards.firstOrNull { it.id == cardId && it.can }?.takeIf { sheet.blocked == null } ?: return null
-        val problems = listOfNotNull(purchaseProblem(sheet), monthProblem(sheet), hoursProblem(week, weekend, sheet.hours.widest))
+        val problems = listOfNotNull(purchaseProblem(sheet), monthProblem(sheet), week.problem, weekend.problem)
         return if (problems.isNotEmpty()) {
             null
         } else {
@@ -57,7 +57,7 @@ data class HoldDraft(
     }
 
     companion object {
-        /** As the server fills it in: the most, the widest hours, and the card they use first, where it can be used for this. */
+        /** As the server fills it in: the most, 8 AM to 9 PM, and the card they use first, where it can be used for this. */
         fun of(sheet: CardHoldSheetDto) =
             HoldDraft(
                 cardId = sheet.cards.firstOrNull(HoldCardDto::can)?.id,
@@ -85,6 +85,8 @@ data class HoldDraft(
 
 private const val QUARTER = 15
 private const val LEAST_MINUTES = 60L
+private const val DAY_MINUTES = 24 * 60L
+private const val ANY_TIME = "Any time"
 
 /** A hold comes with thirty minutes to cancel, and they lie inside the hours too. */
 private const val CANCEL_MINUTES = 30L
@@ -92,42 +94,55 @@ private val WIRE = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
 private val HOUR = DateTimeFormatter.ofPattern("h a", Locale.US)
 private val CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 
-internal fun LocalTime.asHour(): String = format(if (minute == 0) HOUR else CLOCK)
+/** "4 PM", "4:30 PM", "noon", "midnight": as the server says an hour. */
+internal fun LocalTime.asHour(): String =
+    when (this) {
+        LocalTime.NOON -> "noon"
+        LocalTime.MIDNIGHT -> "midnight"
+        else -> format(if (minute == 0) HOUR else CLOCK)
+    }
 
-/** "9 AM to 7 PM" */
-internal val HoldRangeDto.words: String get() = "${from.time().asHour()} to ${to.time().asHour()}"
+/** "9 AM to 7 PM", "6 PM to 2 AM", "Any time" */
+internal val HoldRangeDto.words: String get() = if (any) ANY_TIME else "${from.time().asHour()} to ${to.time().asHour()}"
 
-/** One line for both, or each with its days. */
+/** One line for both, or each with its days: "8 AM to 9 PM, weekends any time". */
 internal fun hoursWords(
     week: HoldRangeDto,
     weekend: HoldRangeDto,
-): String = if (week == weekend) week.words else "${week.words}, weekends ${weekend.words}"
+): String {
+    val ends = if (weekend.any) ANY_TIME.lowercase() else weekend.words
+    return if (week.sameAs(weekend)) week.words else "${week.words}, weekends $ends"
+}
 
 /** To the quarter before it: the server takes no other minutes. */
 internal fun LocalTime.toQuarter(): String = withMinute(minute / QUARTER * QUARTER).format(WIRE)
 
-/** What is wrong with the hours, or null: at least an hour, and never wider than anybody may have them. */
-internal fun hoursProblem(
+/** What is wrong with these hours, or null: at least one, counted past midnight. */
+internal val HoldRangeDto.problem: String?
+    get() =
+        when {
+            any -> null
+            from.time() == to.time() -> "Choose two different times, or “Any time”."
+            Math.floorMod(Duration.between(from.time(), to.time()).toMinutes(), DAY_MINUTES) < LEAST_MINUTES -> "Leave at least an hour."
+            else -> null
+        }
+
+/** They end on the next morning. "Until midnight" is still the end of the same day. */
+internal val HoldRangeDto.isPastMidnight: Boolean get() = !any && to.time() < from.time() && to.time() != LocalTime.MIDNIGHT
+
+/** What waits for the hours, with the last moment a hold can still begin; null where nothing waits. */
+internal fun waitsWords(
     week: HoldRangeDto,
     weekend: HoldRangeDto,
-    widest: HoldRangeDto,
 ): String? {
-    val both = listOf(week, weekend)
-    return when {
-        both.any { it.from.time() < widest.from.time() || it.to.time() > widest.to.time() } ->
-            "Never before ${widest.from.time().asHour()} or after ${widest.to.time().asHour()}."
-        both.any { Duration.between(it.from.time(), it.to.time()).toMinutes() < LEAST_MINUTES } -> "Leave at least an hour."
-        else -> null
-    }
-}
-
-/** What waits for the hours, with the last moment of a weekday that a hold can still begin. */
-internal fun waitsWords(week: HoldRangeDto): String {
-    val until = week.to.time()
+    val until = listOf(week, weekend).firstOrNull { !it.any }?.to?.time() ?: return null
     val last = until.minusMinutes(CANCEL_MINUTES)
     return "Every hold, with all of its 30 minutes. With “until ${until.asHour()}” the last one is at ${last.asHour()}."
 }
 
-/** While the hours are chosen: kept through a turn of the phone, as "09:00-19:00". */
+/** While the hours are chosen: kept through a turn of the phone, as "09:00-19:00", with the times behind an "Any time" too. */
 internal val RangeSaver: Saver<HoldRangeDto, String> =
-    Saver(save = { "${it.from}-${it.to}" }, restore = { kept -> HoldRangeDto(kept.substringBefore('-'), kept.substringAfter('-')) })
+    Saver(
+        save = { "${it.from}-${it.to}-${it.any}" },
+        restore = { kept -> kept.split('-').let { (from, to, any) -> HoldRangeDto(from, to, any.toBoolean()) } },
+    )

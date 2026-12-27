@@ -11,7 +11,7 @@ import { needsYouChanged } from '@/components/takenCareOf/keys';
 import { useBadges } from '@/contexts/BadgeContext';
 import { askingAdult } from '@/lib/askingAdult';
 import { COMPARE_KEY, DEAL_KEY, TALKS_KEY, TALK_KEY } from './keys';
-import { NOT_CONFIRMED, NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from './words';
+import { NOT_CONFIRMED, NOT_SENT, codeOf, isRefusal, reasonOf, statusOf, wordsIn } from './words';
 
 const EVENTS = ['gig:bid-update', 'gig:bid-accepted', 'gig:status-change'];
 const again = (count: number, error: unknown) => count < 1 && (statusOf(error) ?? 500) >= 500;
@@ -104,7 +104,7 @@ export function useStepOf<T extends TalkLike>(changed: (talk: T | null) => Promi
         await changed(data?.talk ?? null);
         return { talk: data?.talk ?? null, words: reasonOf(error), stale: statusOf(error) === 409, other: data?.talk_id, error };
       }
-      if (codeOf(error) === 'TALK_UNAVAILABLE') return { talk: null, words: (error as Error).message, stale: false, error };
+      if (codeOf(error) === 'TALK_UNAVAILABLE') return { talk: null, words: wordsIn(error), stale: false, error };
       // Only the answer was lost, or all of it: what the page says now decides. The same tap keeps its id either way.
       let now: T | null;
       try { now = await lookUp(); } catch { return { talk: null, words: NOT_CONFIRMED, stale: false, error }; }

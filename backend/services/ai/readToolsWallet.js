@@ -265,7 +265,7 @@ function payoutsForModel(account, zone) {
   if (account === undefined) return { status: "Couldn't be checked just now" };
   const checked = account?.last_synced_at ? { last_checked: dayLabel(account.last_synced_at, zone) } : {};
   if (!account) {
-    return { set_up: false, status: 'Not set up', screen_says: 'Set up payouts on the Wallet screen to withdraw. Stripe handles payouts.' };
+    return { set_up: false, status: 'Not set up', screen_says: 'Add a bank account on the Wallet screen to withdraw. Stripe, our payment partner, pays it out.' };
   }
   if (account.charges_enabled && account.payouts_enabled) {
     return { set_up: true, status: 'Stripe account connected', screen_says: 'Payouts enabled · Card payments enabled', ...checked };
@@ -285,7 +285,7 @@ function withdrawForModel({ availableCents, owedCents, frozen, payouts }) {
   if (frozen) return { can_now: false, screen_says: 'Your wallet is frozen. Please contact support.' };
   const owed = owedCents > 0 ? `Withdrawals paused while ${money(owedCents)} is owed; their next earnings pay it first.` : null;
   if (owed && availableCents < 100) return { can_now: false, screen_says: owed };
-  if (payouts?.set_up === false) return { can_now: false, screen_says: 'Set up payouts before withdrawing.' };
+  if (payouts?.set_up === false) return { can_now: false, screen_says: 'Add your bank account before withdrawing.' };
   if (availableCents <= 0) return { can_now: false, screen_says: 'No funds to withdraw.' };
   if (availableCents < 100) return { can_now: false, screen_says: 'The minimum withdrawal is $1.00.' };
   const up = [

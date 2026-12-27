@@ -457,7 +457,8 @@ export default function DiscoverListView({
                     category={filters.categories.length === 1 ? filters.categories[0] : undefined}
                     scope={scope}
                     needsLocation={noLocation}
-                    searched={!!searched}
+                    words={searched}
+                    narrowed={!!intent || filterCount > 0}
                   />
                 ))}
 
@@ -537,7 +538,7 @@ export default function DiscoverListView({
 
           {/* No results */}
           {!uniSearching && uniShown && !uniError && scope !== 'items' && uniNothing && (
-            answered ? <NothingElse /> : <EmptyState scope={scope} searched={!!searched} />
+            answered ? <NothingElse /> : <EmptyState scope={scope} words={searched} />
           )}
 
           {/* "All" scope: grouped sections */}

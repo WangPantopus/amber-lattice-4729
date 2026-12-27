@@ -95,7 +95,12 @@ data class KeptCheckoutDto(
     @Json(name = "can_continue") val canContinue: Boolean = false,
     @Json(name = "payment_status") val paymentStatus: String? = null,
     val confirm: KeptConfirmDto? = null,
-)
+) {
+    companion object {
+        /** The bank is being asked, by this buyer's card form or by Pantopus itself. */
+        const val PROCESSING = "processing"
+    }
+}
 
 /** The buyer's own yes: the only thing that charges the card, beside their code. */
 @JsonClass(generateAdapter = true)
@@ -132,6 +137,8 @@ data class KeptReservationDto(
     val cancel: KeptLabelDto? = null,
     /** Read before the hold, where no hour was agreed. */
     @Json(name = "before_hold") val beforeHold: String? = null,
+    /** Pantopus waits for the buyer's hours: where they change them, right under [beforeHold]. */
+    @Json(name = "change_hours") val changeHours: HoldChangeDto? = null,
     @Json(name = "others_see") val othersSee: TitledLineDto? = null,
     /** With a card held, and for two days after it ended. */
     val now: HandoverNowDto? = null,

@@ -71,7 +71,7 @@ export default function StripeConnectOnboarding({
       if (link) {
         window.location.href = link;
       } else {
-        setError('Failed to get onboarding link.');
+        setError('Stripe can’t be reached right now. Try again in a moment.');
       }
     } catch (err: unknown) {
       const errData = (err as Record<string, any>)?.data as Record<string, any> | undefined;
@@ -132,10 +132,10 @@ export default function StripeConnectOnboarding({
             {loadError
               ? loadError
               : !hasAccount
-              ? 'Set up payouts to get paid for your work.'
+              ? 'Add your bank account to get paid for your work.'
               : needsInfo
-                ? 'Complete your account setup to receive payouts.'
-                : 'Your account is being verified.'}
+                ? 'Your bank account isn’t added yet.'
+                : 'Stripe is checking your details.'}
           </p>
         </div>
         <button
@@ -148,10 +148,10 @@ export default function StripeConnectOnboarding({
             : connecting
             ? '...'
             : !hasAccount
-              ? 'Set Up'
+              ? 'Add it'
               : pendingVerification
                 ? 'Update details'
-                : 'Continue Setup'}
+                : 'Go on'}
         </button>
       </div>
     );
@@ -169,19 +169,19 @@ export default function StripeConnectOnboarding({
             {loadError
               ? 'Payout status unavailable'
               : !hasAccount
-              ? 'Start receiving payouts'
+              ? 'Add your bank account'
               : needsInfo
-                ? 'Complete your payout setup'
-                : 'Account verification in progress'}
+                ? 'Your bank account isn’t added yet'
+                : 'Stripe is checking your details'}
           </h4>
           <p className="text-sm text-app-text-secondary mt-1">
             {loadError
               ? loadError
               : !hasAccount
-              ? 'Connect your bank account through Stripe to get paid. Setup takes about 5 minutes.'
+              ? 'Stripe, our payment partner, checks who you are and pays you. It takes about 5 minutes.'
               : needsInfo
-                ? 'Your Stripe account needs more information before you can receive payouts.'
-                : 'Stripe is verifying your identity. This usually takes 1-2 business days. You can still return to Stripe to update documents, your bank account, or anything Stripe requests.'}
+                ? 'You began, but Stripe doesn’t have everything it needs to pay you.'
+                : 'This usually takes 1-2 business days. You can go back to Stripe to change your documents, your bank account or anything it asks for.'}
           </p>
 
           {error && (
@@ -216,11 +216,11 @@ export default function StripeConnectOnboarding({
                   Opening Stripe…
                 </span>
               ) : !hasAccount ? (
-                'Connect with Stripe'
+                'Add bank account'
               ) : pendingVerification ? (
                 'Update details in Stripe'
               ) : (
-                'Continue setup'
+                'Go on'
               )}
             </button>
             {hasAccount && (

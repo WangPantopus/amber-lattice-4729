@@ -46,6 +46,14 @@ const CLOSED = ['cancelled', 'unfilled', 'refunded'];
 const RAIL_MODES = ['individual_paid', 'crew_day'];
 // A hold about to lapse at Stripe is taken and kept back this long before it would.
 const LAPSE_MARGIN_MS = 12 * HOUR;
+// A charge Stripe never answered: nobody is carrying it out any more after two minutes (stripeService.resumeStalledCapture
+// says the same). The clock tries it again at longer and longer distances, so its five tries outlast an outage.
+const STALLED_MS = 2 * 60 * 1000;
+const TRY_AGAIN_MS = [STALLED_MS, 10 * 60 * 1000, 30 * 60 * 1000, 2 * HOUR];
+const quietMs = (payment, now) => now - Date.parse(payment.updated_at);
+const stalled = (payment, now = Date.now()) => payment.payment_status === 'capture_pending' && quietMs(payment, now) >= STALLED_MS;
+const mayTryAgain = (payment, now = Date.now()) => payment.payment_status !== 'capture_pending'
+  || quietMs(payment, now) >= TRY_AGAIN_MS[Math.min(Math.max((payment.capture_attempts || 1) - 1, 0), TRY_AGAIN_MS.length - 1)];
 
 const isDispatchPayment = (payment) => payment?.metadata?.type === META_TYPE && !payment.gig_id;
 
@@ -363,6 +371,50 @@ async function releaseOrphans(now = Date.now(), limit = 200) {
 }
 
 /**
+ * The requests whose card hold ends within half a day, or ended within the last one, the first to end first: read from the
+ * payment's side, because a request nothing happened to for days is among the last a list by change would reach.
+ */
+async function endingSoon(now = Date.now()) {
+  const list = await require('./store').everyRow(() => supabaseAdmin.from('Payment').select('id, sold_id, authorization_expires_at')
+    .eq('sold_type', META_TYPE).in('payment_status', ['authorized', 'capture_pending']).is('gig_id', null)
+    .gte('authorization_expires_at', new Date(now - 24 * HOUR).toISOString()).lte('authorization_expires_at', new Date(now + LAPSE_MARGIN_MS).toISOString()));
+  list.sort((a, b) => Date.parse(a.authorization_expires_at) - Date.parse(b.authorization_expires_at));
+  const out = [];
+  for (const payment of list) {
+    const dispatch = await railDispatchOf(payment);
+    if (dispatch) out.push(dispatch);
+  }
+  return out;
+}
+
+/** The request for work whose price this payment is, or null. */
+async function railDispatchOf(payment) {
+  const dispatch = payment.sold_id ? await readDispatch(payment.sold_id) : null;
+  return dispatch && RAIL_MODES.includes(dispatch.route_mode) && !dispatch.linked_quote_id && same(dispatch.payment_id, payment.id) ? dispatch : null;
+}
+
+/**
+ * Charges that began and whose end nobody here heard (Stripe didn't answer, or this server stopped): Stripe is asked what
+ * became of each, and that is written down. None is made again here. Answers how many Stripe had charged or let go.
+ */
+async function learnStalled(now = Date.now()) {
+  const list = await require('./store').everyRow(() => supabaseAdmin.from('Payment').select('id, sold_id')
+    .eq('sold_type', META_TYPE).eq('payment_status', 'capture_pending').is('gig_id', null).lte('updated_at', new Date(now - STALLED_MS).toISOString()));
+  let learned = 0;
+  for (const payment of list) {
+    try {
+      const dispatch = await railDispatchOf(payment);
+      if (!dispatch || (await stripeService().resumeStalledCapture(payment.id, { beforeCapture: () => false })) === 'capture_pending') continue;
+      learned += 1;
+      if (dispatch.status === 'needs_attention') await freeze(dispatch.id);
+    } catch (err) {
+      logger.warn('dispatch.stalled_charge_unread', { paymentId: payment.id, error: err.message });
+    }
+  }
+  return learned;
+}
+
+/**
  * Whether the money a booked dispatch on the rail stands on is there: its price is held or taken. A dispatch that is
  * not on the rail (a favor, a Wave C quote) has nothing to check. The address and the access note of a paid dispatch
  * open only while this is true (D2-INV-2). Unread is no.
@@ -502,7 +554,8 @@ async function capture(paymentId, { frozen = false, keep = false } = {}) {
 /**
  * A hold that would lapse at Stripe within half a day, on work that is booked, under way, reported done or paused for
  * a problem: taken now and kept back from payout until the dispatch is confirmed (or given back in full if it is
- * called off). Without this the card's cover would simply end. Answers whether it took one.
+ * called off). Without this the card's cover would simply end. A try Stripe never answered is made again. Never after the
+ * hold's end: then Stripe is asked whether it is gone. Answers whether it took one.
  */
 async function keepBeforeLapse(dispatch, now = Date.now()) {
   if (!['scheduled', 'in_motion', 'reported_done', 'needs_attention'].includes(dispatch.status)) return false;
@@ -511,10 +564,14 @@ async function keepBeforeLapse(dispatch, now = Date.now()) {
   let took = false;
   for (const payment of await paymentsOf(dispatch)) {
     const expires = payment.authorization_expires_at ? Date.parse(payment.authorization_expires_at) : null;
-    if (payment.payment_status !== 'authorized' || !expires || expires - now > LAPSE_MARGIN_MS) continue;
+    if (!['authorized', 'capture_pending'].includes(payment.payment_status) || !expires || expires - now > LAPSE_MARGIN_MS || !mayTryAgain(payment, now)) continue;
     if (payment.metadata?.payee_pending && !dispatch.accepted_fulfiller_id) continue;
-    await capture(payment.id, { keep: true });
-    took = true;
+    if (expires <= now) {
+      if (payment.payment_status === 'authorized') await goneAtStripe(payment.id);
+      else await stripeService().resumeStalledCapture(payment.id, { release: true });
+      continue;
+    }
+    if (['captured', 'frozen'].includes(await capture(payment.id, { keep: true }))) took = true;
   }
   return took;
 }
@@ -558,7 +615,12 @@ async function voidAll(dispatch) {
   let clean = true;
   for (const payment of await paymentsOf(dispatch).catch(() => [])) {
     try {
-      const status = payment.payment_status;
+      let status = payment.payment_status;
+      if (status === 'capture_pending') {
+        // A charge that began: Stripe says what became of it, and one nobody is carrying out any more is let go.
+        await stripeService().resumeStalledCapture(payment.id, { release: true });
+        status = (await readPayment(payment.id)).payment_status;
+      }
       if (['canceled', 'refunded_full'].includes(status)) continue;
       if (HOLD_STATES.includes(status) || status === 'authorization_failed') { await release(payment.id); continue; }
       if (status === 'capture_pending') { clean = false; continue; }
@@ -618,6 +680,32 @@ async function recountCustomer(payment) {
   } catch (err) {
     logger.warn('dispatch.customer_not_recounted', { paymentId: payment?.id, error: err.message });
   }
+}
+
+/**
+ * What each of these payments was for, for a payment history: "Moving · Lena H." (a business by its name) to whoever paid, "Moving" to whoever was
+ * paid; an item goes by its title. Only the payments of requests are in the answer, and one that can't be read is left out.
+ * @returns {Promise<Map<string, string>>} payment id → its title
+ */
+async function titlesFor(list, viewerId) {
+  const out = new Map();
+  const mine = (list || []).filter((payment) => isDispatchPayment(payment) && isUuid(payment.metadata?.dispatch_id));
+  if (!mine.length) return out;
+  const { data, error } = await supabaseAdmin.from('Dispatch').select('id, dispatch_kind, accepted_fulfiller_type, scope_packet').in('id', [...new Set(mine.map((payment) => payment.metadata.dispatch_id))]);
+  if (error) {
+    logger.warn('dispatch.titles_unread', { error: error.message });
+    return out;
+  }
+  const rows = new Map((data || []).map((row) => [row.id, row]));
+  for (const payment of mine) {
+    const row = rows.get(payment.metadata.dispatch_id);
+    const what = row?.dispatch_kind === 'item' ? row.scope_packet?.item_specs?.title : row?.scope_packet?.category_label;
+    if (!what) continue;
+    const doer = same(payment.payer_id, viewerId) && !payment.metadata.payee_pending && payment.payee
+      ? (row.accepted_fulfiller_type === 'business' ? payment.payee.name : require('./people').firstNameOf(payment.payee)) : null;
+    out.set(payment.id, [String(what).slice(0, 80), row.dispatch_kind === 'item' ? null : doer].filter(Boolean).join(' · '));
+  }
+  return out;
 }
 
 /** The payments a dispatch carries (its price or rental fee; its deposit). */
@@ -797,6 +885,7 @@ async function onPaymentEvent(payment, event) {
       if (goods?.onPaymentEvent) await goods.onPaymentEvent({ payment, event });
       return;
     }
+    if (event === 'authorized' && dispatch.status === 'reported_done' && same(dispatch.payment_id, payment.id)) return void (await require('./afterDone').heldAgain(dispatch, payment));
     if (event === 'disputed') return void (await pauseForDispute(dispatch, payment));
     if (event === 'dispute_won' || event === 'dispute_lost') return void (await afterDispute(dispatch, payment, event === 'dispute_won'));
     if (dispatch.route_mode === 'crew_day') await require('./crewDays').onPaymentEvent({ dispatch, payment, event });
@@ -809,6 +898,6 @@ async function onPaymentEvent(payment, event) {
 module.exports = {
   META_TYPE, MIN_CENTS, MAX_CENTS, HOLD_STATES, CAPTURED_STATES, TAKEABLE,
   isDispatchPayment, readPayment, payeeReady, priceFor, saleRateOf, hold, assignPayee, rebind, stateOf, stateName, sync, capture, release, refund,
-  freeze, unfreeze, releasable, paymentsOf, viewFor, onPaymentEvent, sheetOf,
-  matchesTerms, holdCovers, dropDraftHolds, dropHolds, goneAtStripe, moneyStands, keepBeforeLapse, voidAll, releaseAfterPartRefund, releaseOrphans,
+  freeze, unfreeze, releasable, paymentsOf, titlesFor, viewFor, onPaymentEvent, sheetOf,
+  stalled, mayTryAgain, endingSoon, learnStalled, matchesTerms, holdCovers, dropDraftHolds, dropHolds, goneAtStripe, moneyStands, keepBeforeLapse, voidAll, releaseAfterPartRefund, releaseOrphans,
 };

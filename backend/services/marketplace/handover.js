@@ -25,6 +25,8 @@ const TRIES = 5;
 // What became of it stays on the page this long.
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SHOWN_MS = 2 * DAY_MS;
+/** So long the two are still at the door; after that the seller has nothing left to hand over. */
+const AT_THE_DOOR_MS = 60 * 60 * 1000;
 // People come early: this long before the agreed time everything about the handover opens at once.
 const EARLY_MS = 30 * 60 * 1000;
 
@@ -188,7 +190,7 @@ function endedView(listing, offer, { seller, who, price, problem, ms }) {
     if (offer.reversal) return null;
     const paidLine = `You paid ${price}. The seller’s money waits until somebody at Pantopus has looked at it.`;
     if (problem) return { state: 'problem', title: 'We’re looking at it', line: seller ? `${problem.what === 'pantopus' ? 'We made a mistake with this one.' : 'The buyer says something is wrong.'} Your money for it waits until somebody has looked at it.` : paidLine };
-    return { state: 'paid', title: `Paid ${price}`, line: seller ? 'You can hand it over.' : 'The seller sees that it’s paid.',
+    return { state: 'paid', title: `Paid ${price}`, line: !seller ? 'The seller sees that it’s paid.' : ms - Date.parse(offer.ending_at) < AT_THE_DOOR_MS ? 'You can hand it over.' : 'This sale is done.',
       problem: seller ? null : { label: 'Something is wrong', title: 'What’s wrong?', warning: null, choices: listed([NOT_RECEIVED, ...PROBLEMS.slice(0, 3)]), has_it: { question: 'Do you have it?', yes: 'Yes', no: 'No', yes_line: paidLine, no_line: paidLine }, line: paidLine } };
   }
   if (offer.status === 'completed') return null;
@@ -201,6 +203,8 @@ function endedView(listing, offer, { seller, who, price, problem, ms }) {
   const off = seller && note.by === 'seller' ? { sold_elsewhere: listing.status === 'sold' ? ' It’s marked as sold.' : '', broken_or_changed: away ? ' It’s off sale until you put it back.' : '' }[note.why] || '' : '';
   // They have it, the charge failed until the bank's end, and nobody was paid: it isn't put back on sale by itself (end_item_offer).
   if (seller && note.by === 'clock' && offer.handover?.received_at) return { state: 'canceled', title: 'The time is over', line: `${who} said that they have it, and the payment didn’t go through. You haven’t been paid.${away ? ' It isn’t back on sale: if you still have it, you can put it back.' : ''}` };
+  // Their seller said that they have it, and nobody confirmed: "Don't hand it over" would come too late (end_item_offer).
+  if (seller && note.by === 'clock' && offer.handover?.handed_over_at) return { state: 'canceled', title: 'The time is over', line: `You said that ${who === 'The buyer' ? 'the buyer' : who} has it, and they didn’t confirm. You haven’t been paid.${problem ? ' Somebody at Pantopus still looks at it.' : ''}${away ? ' It isn’t back on sale: if you still have it, you can put it back.' : ''}` };
   // Nobody called it off when only the time ran out (17-founder-review.md, 1.4).
   return { state: 'canceled', title: note.by === 'clock' ? 'The time is over' : 'This was canceled', line: `${said}${seller ? `Don’t hand it over.${off}` : card}` };
 }

@@ -13,6 +13,8 @@ import { getAuthToken } from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import TaskFees from './TaskFees';
+import TaskEndings from './TaskEndings';
+import RequestProblems from './RequestProblems';
 
 type Problem = api.admin.HandoverProblemRow;
 
@@ -20,7 +22,7 @@ const PATH = '/app/admin/handovers';
 const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
 const statusOf = (err: unknown) => (err as { statusCode?: number } | null)?.statusCode;
 const when = (at: string) => new Date(at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-const STATES: Record<string, string> = { held: 'The card is held', charged: 'The card was charged', checking: 'Waiting for Stripe', over: 'Settled' };
+const STATES: Record<string, string> = { held: 'The card is held', charged: 'The card was charged', checking: 'Waiting for Stripe', ended: 'The hold has ended, nothing was charged', over: 'Settled' };
 /** `asks`: what stands between the button and the step. A note goes into the log, for admins alone. */
 const STEPS: Record<string, { label: string; done: string; note?: string; sure?: { title: string; body: string; yes: string } }> = {
   begin: { label: 'I’m looking at it', done: 'Both were told that somebody is looking.' },
@@ -40,6 +42,10 @@ export default function AdminHandoversPage() {
   const one = params.get('offer');
   /** One late fee, from the email about it. */
   const fee = params.get('fee');
+  /** One task that waits for a decision, from the email about it. */
+  const task = params.get('task');
+  /** One request, from the email about it. */
+  const request = params.get('request');
   const [denied, setDenied] = useState(false);
   const [problems, setProblems] = useState<Problem[] | null>(null);
   const [failed, setFailed] = useState('');
@@ -57,10 +63,10 @@ export default function AdminHandoversPage() {
     }
   }, [one]);
   useEffect(() => {
-    if (!getAuthToken()) { router.push(`/login?redirectTo=${encodeURIComponent(`${PATH}${one ? `?offer=${one}` : fee ? `?fee=${fee}` : ''}`)}`); return; }
+    if (!getAuthToken()) { router.push(`/login?redirectTo=${encodeURIComponent(`${PATH}${one ? `?offer=${one}` : fee ? `?fee=${fee}` : task ? `?task=${task}` : request ? `?request=${request}` : ''}`)}`); return; }
     setProblems(null);
     void load();
-  }, [router, load, one, fee]);
+  }, [router, load, one, fee, task, request]);
 
   return (
     <div className="min-h-screen bg-app-surface">
@@ -78,9 +84,11 @@ export default function AdminHandoversPage() {
           </div>
         ) : (
           <>
-            <TaskFees only={fee} />
-            {fee ? null : <h2 className="pt-2 text-lg font-bold text-app-text">Handovers</h2>}
-            {fee ? null : <>
+            {fee || task ? null : <RequestProblems only={request} />}
+            {fee || request ? null : <TaskEndings only={task} />}
+            {task || request ? null : <TaskFees only={fee} />}
+            {fee || task || request ? null : <h2 className="pt-2 text-lg font-bold text-app-text">Handovers</h2>}
+            {fee || task || request ? null : <>
             <p className="text-sm text-app-text-secondary">A buyer or a seller says that something went wrong with an item. Talk to both, then say here what happens. Nobody can charge a card from here: only the buyer’s own yes does.</p>
             {one && <Link href={PATH} className="inline-block py-2 text-sm font-semibold text-violet-700 hover:underline">See all of them</Link>}
             {failed ? <div role="alert" className="rounded-xl border border-app-border p-4 text-sm text-app-text">{failed} <button type="button" onClick={() => void load()} className="font-semibold text-violet-700 hover:underline">Try again</button></div> : null}
@@ -117,7 +125,7 @@ function OneProblem({ problem, onChanged, onStale }: { problem: Problem; onChang
     setBusy(true); setRefused('');
     try {
       const { problem: next } = await api.admin.lookAtHandoverProblem(problem.offer_id, {
-        what, ...(step.note && note.trim() ? { note: note.trim() } : {}), ...(what === 'new_time' ? { starts_at: new Date(from).toISOString(), ends_at: new Date(to).toISOString() } : {}), ...(what === 'give_back' && refundKey.current ? { request_id: refundKey.current } : {}),
+        what, ...(step.note && note.trim() ? { note: note.trim() } : {}), ...(what === 'settle' && toBoth ? { to_both: true } : {}), ...(what === 'new_time' ? { starts_at: new Date(from).toISOString(), ends_at: new Date(to).toISOString() } : {}), ...(what === 'give_back' && refundKey.current ? { request_id: refundKey.current } : {}),
       });
       onChanged(next);
       if (next.refund === 'pending') { setRefused('The money isn’t back yet. Press “Give the money back” again in a few minutes.'); return; }
@@ -133,6 +141,8 @@ function OneProblem({ problem, onChanged, onStale }: { problem: Problem; onChang
     }
   };
   const press = (what: string) => { setRefused(''); if (STEPS[what].note) { setOpen(what); } else void send(what); };
+  // Nothing is held any more: what is written here goes to the buyer and the seller, and not only into the log.
+  const toBoth = open === 'settle' && problem.state === 'ended';
   const timed = open !== 'new_time' || (!!from && !!to && to > from);
 
   return (
@@ -149,6 +159,7 @@ function OneProblem({ problem, onChanged, onStale }: { problem: Problem; onChang
         {problem.agreed_text ? <div><dt className="inline text-app-text-secondary">Agreed: </dt><dd className="inline">{problem.agreed_text}, by the clock there</dd></div> : null}
         {problem.hold_ends_at ? <div><dt className="inline text-app-text-secondary">The bank ends the hold: </dt><dd className="inline">{when(problem.hold_ends_at)}</dd></div> : null}
       </dl>
+      {problem.state === 'ended' ? <p className="mt-2 text-sm text-app-text" data-testid="admin-handover-ended">Nothing is held any more. {names.seller} says that {names.buyer} has it: then the seller has neither the item nor the money. The buyer can’t be charged for this sale now. Whether Pantopus pays the seller is decided for each one by itself, not here.</p> : null}
       <p className="mt-2 break-all text-xs text-app-text-secondary">Offer {problem.offer_id}{problem.payment_id ? ` · Payment ${problem.payment_id}` : ''}</p>
       {problem.log.length > 0 && <ul className="mt-3 space-y-1 border-t border-app-border-subtle pt-3 text-sm text-app-text" data-testid="admin-handover-log">{problem.log.map((step) => <li key={`${step.at}${step.did}`} className="break-words">{step.text}{step.note ? `: ${step.note}` : ''} <span className="text-app-text-secondary">{step.by}, {when(step.at)}</span></li>)}</ul>}
       {open ? (
@@ -161,9 +172,9 @@ function OneProblem({ problem, onChanged, onStale }: { problem: Problem; onChang
             </div>
           ) : null}
           <div>
-            <label htmlFor={`${id}-note`} className="block text-sm font-semibold text-app-text">{STEPS[open].note}</label>
+            <label htmlFor={`${id}-note`} className="block text-sm font-semibold text-app-text">{toBoth ? 'What do both of them read?' : STEPS[open].note}</label>
             <textarea id={`${id}-note`} rows={2} maxLength={500} value={note} onChange={(event) => { setNote(event.target.value); setRefused(''); }} className={INPUT} data-testid="admin-handover-note" />
-            <p className="mt-1 text-xs text-app-text-secondary">Only admins read this.{open === 'settle' ? (problem.state === 'charged' ? ' The sale stands, and the seller is paid.' : ' It goes on as before, with the card still held.') : ''}</p>
+            <p className="mt-1 text-xs text-app-text-secondary">{toBoth ? 'The buyer and the seller get exactly this, and that nothing was charged. It stays in the log.' : 'Only admins read this.'}{toBoth ? '' : open === 'settle' ? (problem.state === 'charged' ? ' The sale stands, and the seller is paid.' : ' It goes on as before, with the card still held.') : ''}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="submit" disabled={busy || !note.trim() || !timed} className={MAIN} data-testid="admin-handover-send">{busy ? 'Saving…' : STEPS[open].label}</button>

@@ -16,6 +16,7 @@ import { toast } from '@/components/ui/toast-store';
 import ReportModal from '@/components/ui/ReportModal';
 import ErrorState from '@/components/ui/ErrorState';
 import { confirmStore } from '@/components/ui/confirm-store';
+import { offerTaskAfterBlock } from '@/lib/offerTaskAfterBlock';
 import { ConnectSheet, ProfileHeader, ProfileMenu, RelationshipActions, TabButton } from '@/components/profile/public';
 import { firstWord, joinedRecently } from '@/components/profile/public/ProfileHeader';
 import { AccountSection, MonthLine, OwnerTips } from '@/components/profile/public/OwnerSections';
@@ -1026,8 +1027,9 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
 
     setActionLoading(true);
     try {
-      await api.blocks.blockUser(targetId);
+      const { tasks } = await api.blocks.blockUser(targetId);
       forgetPerson(targetId);
+      void offerTaskAfterBlock(tasks).then((task) => { if (task && current()) router.push(task); });
       // Their posts leave every kept Pulse list too, as a mute's do, so going back to the feed doesn't show them.
       void removeUserFromFeedCaches(queryClient, targetId);
       if (!current()) return;

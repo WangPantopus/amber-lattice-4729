@@ -25,7 +25,7 @@
 | `booked` | Booked | green | The work is confirmed; a private match's pickup is |
 | `held` | Card held · $230 | blue | The bank has confirmed the hold and nothing is charged. A seller stays on it until "Paid" |
 | `reserved` | Reserved · Payment needed | amber | A yes was given and no money is held, also while the payment page is open, and again when the bank has ended a hold. Paid in person it stays so until it is marked done |
-| `reserved` | Reserved | blue | The same for something free on a public listing |
+| `reserved` | Reserved | blue | The same for something free on a public listing. **And for the buyer only,** while Pantopus holds the card by itself: it waits for their hours, or the bank is being asked. There is nothing for them to do then. The seller reads "Reserved · Payment needed" meanwhile, since no money is there. Ends the wait without a hold, the buyer reads that again, too |
 | `approval` | Ready for approval | blue | This person's decision is what is missing: a bid to look at, an offer or a change to answer, settled terms to send, a bid or offer to look at again after a change, work that is said to be done |
 | `sent` | Offer sent | gray | This person's own bid, offer or automatic yes is out and can be accepted without asking them again. A seller's counter-offer too |
 | `discussing` | Discussing | gray | They talk about terms, and nobody has an open offer or bid |
@@ -44,7 +44,7 @@
 | `GET /api/gigs/{id}/bids`, `…/my-bid`, `/api/gigs/my-bids`, and what every step on a bid answers | `bid.badge`, on tasks that say what they include. `my-bid` also `reservation.badge` |
 | `GET /api/gigs/{id}/bids/{b}/reservation` | `receipt.badge` |
 | `GET /api/gigs/{id}/talks` and `…/talks/{t}`, `GET /api/listings/{id}/talks` and `…/talks/{t}` | `talks[].badge`, `badge` |
-| `GET /api/listings/{id}/offers` | `offers[].badge`, while `view` is there. It is the badge of `reservation` and `reservation.now` too: those have none of their own |
+| `GET /api/listings/{id}/offers` | `offers[].badge`, while `view` is there. It is the badge of `reservation` and `reservation.now` too: those have none of their own. `reservation.pay.title` goes with it: "Reserved" while Pantopus holds the card by itself |
 | `GET /api/listings/{id}/inbox`, `…/private/{id}/inbox` | `offers[].badge`, `talks[].badge`. On a private match `null` for another offer while one was said yes to, because it can't be accepted then; and "Ready for approval" when who collects it asks for another time |
 | `GET /api/listings/selling` | `items[].badge`: of the offer that waits for an answer, else of the one that was promised; `null` without either. `items[].offers[].badge`: `null` for another offer on a private match while one was said yes to, because it can't be accepted then |
 | `GET /api/ai/deals/{id}` | `offers[].badge`, `talks[].badge`, `yeses[].badge`, and `proposal.badge`, "Ready for approval": what it waits for is a decision, also at the seller's own price. A row of `matches[]` or `ask[]` has none |

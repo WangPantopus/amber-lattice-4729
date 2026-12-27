@@ -9,7 +9,7 @@
 const { isFeatureEnabledOrThrow } = require('../featureFlagService');
 const planService = require('../plans/planService');
 const rules = require('../plans/planRules');
-const { loadViewer } = require('../plans/planViewer');
+const { loadViewer, lookingFrom } = require('../plans/planViewer');
 const { clip } = require('../ai/assistantKit');
 const { dayAndTime, inZone, capital } = require('../ai/plainTimes');
 const { gridBox, metersBetween } = require('./where');
@@ -23,16 +23,18 @@ const MOST = 40;
 const plansOn = (user) => isFeatureEnabledOrThrow('plans', { id: user.id, role: user.role || null });
 
 /**
- * Plans the person may ask to join, starting between `from` and `to`, soonest first.
+ * Plans the person may ask to join, starting between `from` and `to`, soonest first. `reader`: who they are to Plans, from a
+ * caller that loads it anyway (needsYouToday.js).
  * @returns {Promise<Array<{ at: DateTime, friend: boolean, idea: object }>>}
  */
-async function plansToJoin({ user, where, now, from, to }) {
+async function plansToJoin({ user, where, now, from, to, reader = null }) {
   if (!user || !(await plansOn(user))) return [];
   // A location they just gave counts as Plans' own fresh fix: it lets them ask to join what is near it.
   const here = where.basis === 'here' ? { ...where.point, timestamp: new Date().toISOString() } : null;
   const [viewer, graph] = await Promise.all([
     // The four things the Plans routes hear from apps that draw every kind of plan, as in needsYouToday.js.
-    loadViewer({ id: user.id, role: user.role || null, plansBiz: true, plansMore: true, plansGuests: true, plansExtras: true }, { gps: here, point: where.point }),
+    reader && !here ? reader().then((viewer) => lookingFrom(viewer, where.point))
+      : loadViewer({ id: user.id, role: user.role || null, plansBiz: true, plansMore: true, plansGuests: true, plansExtras: true }, { gps: here, point: where.point }),
     planService.connectionIdsByUser([user.id]),
   ]);
   const friends = graph.get(String(user.id)) || new Set();

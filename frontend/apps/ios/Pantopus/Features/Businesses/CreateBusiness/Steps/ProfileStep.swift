@@ -278,7 +278,8 @@ struct ProfileStep: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(day.shortLabel) hours")
-            .accessibilityValue(day.isClosed ? "Closed" : "Open, \(day.openTime) to \(day.closeTime)")
+            .accessibilityValue(day.isClosed ? "Closed" : "Open, " + [day.openTime, day.closeTime]
+                .map(BusinessHolidayRow.clock).joined(separator: " to "))
             .accessibilityHint(day.isClosed ? "Mark this day open" : "Mark this day closed")
             .accessibilityIdentifier("createBusiness_hoursDay_\(day.dayOfWeek)")
 
@@ -293,7 +294,7 @@ struct ProfileStep: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .italic()
             } else {
-                Text("\(day.openTime) – \(day.closeTime)")
+                Text("\(BusinessHolidayRow.clock(day.openTime)) – \(BusinessHolidayRow.clock(day.closeTime))")
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appText)
             }

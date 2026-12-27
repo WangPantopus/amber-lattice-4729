@@ -68,7 +68,7 @@ final class GigBidAcceptanceCoordinator {
                 return await finalize(gigId: gigId, bidId: bidId, scope: scope)
             }
             guard response.sheetParams.clientSecret?.isEmpty == false else { throw APIError.invalidResponse }
-            let outcome = await checkout.present(response.sheetParams)
+            let outcome = await checkout.presentHold(response.sheetParams, amountCents: amount)
             try requireIdentity(scope)
             switch outcome {
             case .paid:

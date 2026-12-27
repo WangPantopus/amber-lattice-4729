@@ -23,15 +23,13 @@ public struct ConnectCreateAccountRequest: Encodable, Sendable, Hashable {
     }
 }
 
-/// Body for `POST /api/payments/connect/onboarding`. The return / refresh URLs
-/// default to the backend's hosted pages; the client may pass app-aware ones.
+/// Body of every request for Stripe's setup page: opened from an app, Stripe leads back to a page that says to go back to it, since
+/// the browser in the app isn't signed in.
 public struct ConnectOnboardingRequest: Encodable, Sendable, Hashable {
-    public let returnUrl: String?
-    public let refreshUrl: String?
+    public let platform: String
 
-    public init(returnUrl: String? = nil, refreshUrl: String? = nil) {
-        self.returnUrl = returnUrl
-        self.refreshUrl = refreshUrl
+    public init(platform: String = "ios") {
+        self.platform = platform
     }
 }
 
@@ -80,6 +78,45 @@ public struct ConnectAccountDTO: Decodable, Sendable, Hashable {
     }
 }
 
+/// Where somebody's bank account stands, in the server's words (`backend/services/payoutSetup.js`): on the task they were picked for,
+/// and in the wallet while money waits there. Nobody else gets it, and nobody who can be paid out.
+public struct PayoutSetupDTO: Decodable, Sendable, Hashable {
+    /// start, unfinished, more_needed, checking or refused.
+    public let state: String
+    public let title: String
+    public let line: String
+    public let button: String?
+    /// setup opens Stripe's page, support writes to us.
+    public let action: String?
+}
+
+/// `POST /api/payments/payout-setup`: Stripe's page.
+struct PayoutSetupLinkResponse: Decodable {
+    let url: String
+}
+
+/// `GET /api/payments/payout-setup`: how things stand now, asked of Stripe itself.
+struct PayoutSetupStatusResponse: Decodable {
+    let ready: Bool
+    let payoutSetup: PayoutSetupDTO?
+
+    enum CodingKeys: String, CodingKey {
+        case ready
+        case payoutSetup = "payout_setup"
+    }
+}
+
+struct PayoutSetupBody: Encodable {
+    let gigId: String?
+    /// Where Stripe leads back to: `ConnectOnboardingRequest`.
+    var platform = "ios"
+
+    enum CodingKeys: String, CodingKey {
+        case gigId = "gig_id"
+        case platform
+    }
+}
+
 /// `POST /api/payments/connect/account` — route `backend/routes/pays.js:161`.
 public struct ConnectCreateAccountResponse: Decodable, Sendable, Hashable {
     public let stripeAccountId: String?
@@ -94,6 +131,13 @@ public struct ConnectCreateAccountResponse: Decodable, Sendable, Hashable {
 /// `GET /api/payments/connect/account` — route `backend/routes/pays.js:243`.
 public struct ConnectAccountStatusResponse: Decodable, Sendable, Hashable {
     public let account: ConnectAccountDTO
+    /// How an unfinished one stands, in the server's words. Nil once this person can be paid, and from an older server.
+    public var payoutSetup: PayoutSetupDTO?
+
+    private enum CodingKeys: String, CodingKey {
+        case account
+        case payoutSetup = "payout_setup"
+    }
 }
 
 /// `POST /api/payments/connect/onboarding` — route `backend/routes/pays.js:213`.

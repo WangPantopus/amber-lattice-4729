@@ -88,12 +88,14 @@ const ROLE_CONFIG: Record<string, { color: string; icon: string; label: string }
   service_provider:  { color: 'bg-app-surface-raised text-app-text-secondary border-app-border', icon: '🔧', label: 'Service provider' },
 };
 
-// What each role gives (supabase/migrations/20261229030100_household_roles.sql). Bills and the calendar are named only where
+// What each role gives (supabase/migrations/20261229400000_household_roles.sql). Bills and the calendar are named only where
 // the website shows them (launch cut #7, Household extras).
 const extras = launchFeatures.householdExtras;
 const ROLE_OPTIONS = [
   { value: 'admin', label: 'Admin', description: `Everything except ownership: settings, members, door codes, repairs${extras ? ', bills' : ''}` },
   { value: 'manager', label: 'Manager', description: `Repairs${extras ? ', bills and the calendar' : ''}, and what a member sees. No member control` },
+  // For somebody who rents the home from its owner: without the household's documents.
+  { value: 'lease_resident', label: 'Resident', description: `Rents the home. Tasks, and sees members, Wi-Fi${extras ? ', the calendar, packages' : ''} and emergency info, not the documents` },
   { value: 'member', label: 'Member', description: `Tasks, and sees members, documents${extras ? ', emergency info and the calendar' : ' and emergency info'}` },
   { value: 'restricted_member', label: 'Restricted', description: 'Basic home information; additional access by permission' },
   { value: 'guest', label: 'Guest', description: 'Read-only access to shared info' },
@@ -250,7 +252,7 @@ export default function MemberDetail({
   };
 
   const handleTransfer = async () => {
-    if (!member || saving || loading || readError || transferConfirmText !== 'TRANSFER') return;
+    if (!member || saving || loading || readError || transferConfirmText.trim() !== 'TRANSFER') return;
     const revision = generation.current;
     setSaving(true);
     setError('');
@@ -510,7 +512,7 @@ export default function MemberDetail({
                       <div className="flex gap-2">
                         <button
                           onClick={handleTransfer}
-                          disabled={saving || transferConfirmText !== 'TRANSFER'}
+                          disabled={saving || transferConfirmText.trim() !== 'TRANSFER'}
                           className="px-3 py-1.5 bg-amber-600 text-white text-xs font-semibold rounded-lg hover:bg-amber-700 disabled:opacity-50"
                         >
                           {saving ? 'Transferring...' : 'Transfer Ownership'}

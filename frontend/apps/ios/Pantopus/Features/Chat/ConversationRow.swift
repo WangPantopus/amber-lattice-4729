@@ -225,7 +225,8 @@ public struct ConversationRow: View {
         if let reply = content.momentReply { parts.append(reply.label) }
         parts.append(content.preview)
         if content.unread > 0 { parts.append("\(content.unread) unread") }
-        return parts.joined(separator: ". ")
+        if content.isMuted { parts.append("muted") }
+        return parts.asSentences
     }
 }
 
@@ -530,5 +531,13 @@ private struct ConversationHorizontalPan: UIGestureRecognizerRepresentable {
             let velocity = pan.velocity(in: pan.view)
             return abs(velocity.x) > abs(velocity.y)
         }
+    }
+}
+
+extension [String] {
+    /// One sentence after the other for a screen reader; what ends with a dot already ("Maya T.") gets no second one.
+    var asSentences: String {
+        let read = map { $0.hasSuffix(".") ? $0 : "\($0)." }.joined(separator: " ")
+        return read.hasSuffix(".") ? String(read.dropLast()) : read
     }
 }

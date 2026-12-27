@@ -52,13 +52,7 @@ struct ReinventedPulseList: View {
             ScrollView { ReinventedTilesSkeleton().modifier(ReinventedRaisesSheet()) }
                 .accessibilityLabel("Loading Pulse")
         case let .failed(message):
-            EmptyState(
-                icon: .alertTriangle,
-                headline: "Pulse didn't load",
-                subcopy: message,
-                cta: EmptyState.CTA(title: "Try again") { await model.refresh() }
-            )
-            .padding(.top, Spacing.s5)
+            ReinventedPulseDidntLoad(message: message) { await model.refresh() }
         case .needsPlace:
             EmptyState(
                 icon: .mapPin,

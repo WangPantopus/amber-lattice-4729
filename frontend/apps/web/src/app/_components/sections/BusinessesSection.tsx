@@ -19,6 +19,7 @@ export function businessFeeCopy(fees: BusinessFees | null): BusinessFeeCopy {
     const unread = [FEES_UNREAD];
     return {
       read: false,
+      giftCards: false,
       claim: unread,
       steps: [unread, unread, unread, unread],
     };
@@ -26,6 +27,7 @@ export function businessFeeCopy(fees: BusinessFees | null): BusinessFeeCopy {
   const { summary } = fees;
   return {
     read: true,
+    giftCards: fees.gift_cards === true,
     claim: [summary.founding, summary.customers],
     steps: [
       saleLine(fees, 'invoices'),

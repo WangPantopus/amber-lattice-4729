@@ -6,6 +6,7 @@ import * as api from '@pantopus/api';
 import PaymentBreakdown from '@/components/payments/PaymentBreakdown';
 import ErrorState from '@/components/ui/ErrorState';
 import GigPaymentRefundPanel from '@/components/payments/GigPaymentRefundPanel';
+import AssignedGigAuthorization from '@/components/payments/AssignedGigAuthorization';
 import GigBidCheckout from './GigBidCheckout';
 import type { Payment } from '@pantopus/types';
 
@@ -15,6 +16,7 @@ interface PaymentSectionProps {
   isOwner: boolean;
   isWorker: boolean;
   paymentStatusFromGig: string;
+  gigStatus?: string;
   actorId?: string;
   onChanged?: () => void;
   /** Whether the payer's bank has sent a refund of it back: "Refunded" isn't the whole of it then. */
@@ -25,7 +27,7 @@ export default function PaymentSection(props: PaymentSectionProps) {
   return <ScopedPaymentSection key={`${props.actorId ?? ''}:${props.gigId}`} {...props} />;
 }
 
-function ScopedPaymentSection({ gigId, isOwner, isWorker, paymentStatusFromGig, actorId, onChanged, onRefundReturned }: PaymentSectionProps) {
+function ScopedPaymentSection({ gigId, isOwner, isWorker, paymentStatusFromGig, gigStatus, actorId, onChanged, onRefundReturned }: PaymentSectionProps) {
   const search = useSearchParams();
   const paymentReturn = search.get('payment');
   const [gigPayment, setGigPayment] = useState<Payment | null>(null);
@@ -35,10 +37,11 @@ function ScopedPaymentSection({ gigId, isOwner, isWorker, paymentStatusFromGig, 
 
   useEffect(() => {
     let active = true;
-    setGigPayment(null);
     setError(false);
     setLoading(false);
-    if (actorId && (isOwner || isWorker)) {
+    // What is shown stays while it is read again: a card form that is open must not close when the hold changes.
+    if (!actorId || !(isOwner || isWorker)) setGigPayment(null);
+    else {
       setLoading(true);
       void api.payments.getPaymentForGig(gigId).then((result) => {
         if (active) setGigPayment(result.payment || null);
@@ -48,6 +51,9 @@ function ScopedPaymentSection({ gigId, isOwner, isWorker, paymentStatusFromGig, 
     return () => { active = false; };
   }, [gigId, actorId, isOwner, isWorker, paymentStatusFromGig, paymentReturn, refresh]);
 
+  // Before the start an amount that was never held; for work under way a hold that ends soon or is gone.
+  const toHold = Boolean(gigPayment?.hold_again) || (gigStatus === 'assigned'
+    && ['authorization_failed', 'authorize_pending', 'ready_to_authorize'].includes(gigPayment?.payment_status ?? ''));
   const returned = Boolean(gigPayment?.refund_note);
   useEffect(() => { onRefundReturned?.(returned); }, [returned, onRefundReturned]);
 
@@ -57,7 +63,7 @@ function ScopedPaymentSection({ gigId, isOwner, isWorker, paymentStatusFromGig, 
         setRefresh((value) => value + 1);
         onChanged?.();
       }} />}
-      {actorId && (isOwner || isWorker) && loading && (
+      {actorId && (isOwner || isWorker) && loading && !gigPayment && (
         <p className="text-sm text-app-text-secondary text-center py-4">Loading payment details...</p>
       )}
       {actorId && (isOwner || isWorker) && error && (
@@ -67,6 +73,13 @@ function ScopedPaymentSection({ gigId, isOwner, isWorker, paymentStatusFromGig, 
       )}
       {actorId && gigPayment && (isOwner || isWorker) && (
         <PaymentBreakdown payment={gigPayment} perspective={isOwner ? 'payer' : 'payee'} />
+      )}
+      {actorId && gigPayment?.hold_note && (isOwner || isWorker) && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{gigPayment.hold_note}</p>
+      )}
+      {actorId && isOwner && gigPayment && toHold && (
+        <AssignedGigAuthorization actorId={actorId} gigId={gigId} payeeId={gigPayment.payee_id} again={gigPayment.hold_again ?? undefined} done={gigStatus === 'completed'}
+          onAuthorized={() => { setRefresh((value) => value + 1); onChanged?.(); }} />
       )}
       {actorId && isOwner && gigPayment?.payer_id === actorId && (
         <GigPaymentRefundPanel actorId={actorId} payment={gigPayment} onPaymentChanged={(updated) => {

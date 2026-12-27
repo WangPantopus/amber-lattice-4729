@@ -76,21 +76,19 @@ router.get('/', verifyToken, async (req, res) => {
       .select('business_user_id, role_base, title, business:business_user_id(id, username, name, profile_picture_url)')
       .eq('user_id', userId)
       .eq('is_active', true)).then((value) => ({ value }), (error) => ({ error }));
-    const [userResult, walletResult, earningsRpcResult, occupancyResult, bizTeamResult, skillsResult, stripeResult,
-      ownerResult] =
+    // The person's row brings what hangs on it alone, in one read: their wallet, their payout account, whether they have
+    // a skill (one is enough to know) and their business seats.
+    const userRead = Promise.resolve(supabaseAdmin
+      .from('User')
+      .select('id, email, username, name, first_name, last_name, profile_picture_url, bio, account_type, average_rating, review_count, '
+        + 'wallet:Wallet!user_id(balance, lifetime_received), payouts:StripeAccount!user_id(id, payouts_enabled), '
+        + 'skills:UserSkill!user_id(id), seats:SeatBinding!user_id(seat_id)')
+      .eq('id', userId)
+      .limit(1, { referencedTable: 'skills' })
+      .single());
+    const [userResult, earningsRpcResult, occupancyResult, bizTeamResult, ownerResult] =
       await Promise.all([
-        supabaseAdmin
-          .from('User')
-          .select('id, email, username, name, first_name, last_name, profile_picture_url, bio, account_type, average_rating, review_count')
-          .eq('id', userId)
-          .single(),
-        Promise.resolve(
-          supabaseAdmin
-            .from('Wallet')
-            .select('balance, lifetime_received')
-            .eq('user_id', userId)
-            .maybeSingle()
-        ).catch(() => ({ data: null })),
+        userRead,
         Promise.resolve(
           require('../services/earningsService').getEarningsForUser(userId, null, null)
         ).catch(() => null),
@@ -102,7 +100,8 @@ router.get('/', verifyToken, async (req, res) => {
         // Seat-based business memberships (with fallback to BusinessTeam format)
         (async () => {
           const { getAllSeatsForUser } = require('../utils/seatPermissions');
-          const seats = await getAllSeatsForUser(userId);
+          const { data: person } = await userRead;
+          const seats = await getAllSeatsForUser(userId, person?.seats || []);
           if (seats.length > 0) {
             return { data: seats.map(s => ({
               business_user_id: s.business_user_id,
@@ -121,17 +120,6 @@ router.get('/', verifyToken, async (req, res) => {
           return value;
         })(),
         supabaseAdmin
-          .from('UserSkill')
-          .select('id', { count: 'exact', head: true })
-          .eq('user_id', userId),
-        Promise.resolve(
-          supabaseAdmin
-            .from('StripeAccount')
-            .select('id, payouts_enabled')
-            .eq('user_id', userId)
-            .maybeSingle()
-        ).catch(() => ({ data: null })),
-        supabaseAdmin
           .from('HomeOwner')
           .select('home_id')
           .eq('subject_id', userId)
@@ -143,17 +131,20 @@ router.get('/', verifyToken, async (req, res) => {
       logger.error('Hub: user lookup failed', { userId, error: userErr?.message });
       return res.status(404).json({ error: 'User not found' });
     }
+    // One wallet and one payout account a person: PostgREST gives such a row itself, or a list where it can't tell.
+    const [wallet] = [user.wallet].flat();
+    const [payoutAccount] = [user.payouts].flat();
 
     // What can be withdrawn: income held for an open payment dispute is not ready, and what is still owed for a
     // refunded or disputed payment is paid first. Both are read alongside the Home states below.
     const walletService = require('../services/walletService');
-    const walletHoldsRead = walletResult.data?.balance
+    const walletHoldsRead = wallet?.balance
       ? Promise.all([
         walletService.getDisputeHold(userId).then((hold) => hold.cents).catch(() => 0),
         walletService.getOpenDebt(userId).catch(() => 0),
       ])
       : Promise.resolve([0, 0]);
-    const lifetimeReceived = walletResult.data?.lifetime_received ?? 0;
+    const lifetimeReceived = wallet?.lifetime_received ?? 0;
     const earningsFromPayments = (earningsRpcResult && typeof earningsRpcResult === 'object' && earningsRpcResult.total_earned != null)
       ? Number(earningsRpcResult.total_earned) || 0
       : 0;
@@ -219,8 +210,9 @@ router.get('/', verifyToken, async (req, res) => {
     // Home data follows the Home list's access state (GET /api/homes/my-homes
     // and /primary). The states are read in the same round as the owner-only
     // Homes' rows; a state counts only for a Home that ends up in the list.
+    const roles = homeListService.roleRowsOnce();
     const stateReads = new Map([...homes.map((home) => home.id), ...ownerHomeIds].map((homeId) => [homeId,
-      homeListService.readAccessState(homeId, userId).then((value) => ({ value }), (error) => ({ error }))]));
+      homeListService.readAccessState(homeId, userId, { roles }).then((value) => ({ value }), (error) => ({ error }))]));
     const [ownerHomesResult, [disputeHoldCents, owedCents]] = await Promise.all([
       ownerHomeIds.length > 0
         ? supabaseAdmin
@@ -230,7 +222,7 @@ router.get('/', verifyToken, async (req, res) => {
         : null,
       walletHoldsRead,
     ]);
-    const walletBalance = Math.max(0, (walletResult.data?.balance || 0) - disputeHoldCents - owedCents);
+    const walletBalance = Math.max(0, (wallet?.balance || 0) - disputeHoldCents - owedCents);
     if (ownerHomesResult) {
       const { data: ownerHomes, error: homeErr } = ownerHomesResult;
       if (homeErr) {
@@ -279,13 +271,13 @@ router.get('/', verifyToken, async (req, res) => {
         roleBase: t.role_base,
       }));
 
-    if (skillsResult.error || skillsResult.count == null) {
+    if (!Array.isArray(user.skills)) {
       return res.status(503).json({ error: 'Could not load your profile setup. Please retry.' });
     }
-    const hasSkills = skillsResult.count > 0;
+    const hasSkills = user.skills.length > 0;
     // An account row exists from the moment onboarding starts; the step is done only once Stripe can pay out.
-    const hasPayoutAccount = !!stripeResult.data;
-    const hasPayoutMethod = !!stripeResult.data?.payouts_enabled;
+    const hasPayoutAccount = !!payoutAccount;
+    const hasPayoutMethod = !!payoutAccount?.payouts_enabled;
 
     // ── Personal profile completeness ──────────────────────────
     const profileChecks = {
@@ -438,16 +430,6 @@ router.get('/', verifyToken, async (req, res) => {
             radius_meters: 1609, // ~1 mile
           })
         ).catch(() => ({ data: 0 }));
-
-        batch2.densityMilestone = Promise.resolve(
-          supabaseAdmin
-            .from('HomeOccupancy')
-            .select('density_milestone_seen')
-            .eq('home_id', primaryHome.id)
-            .eq('user_id', userId)
-            .eq('is_active', true)
-            .maybeSingle()
-        ).catch(() => ({ data: null }));
       }
     }
 
@@ -684,7 +666,8 @@ router.get('/', verifyToken, async (req, res) => {
       const count = typeof b2.neighborDensity.data === 'number'
         ? b2.neighborDensity.data
         : (Number(b2.neighborDensity.data) || 0);
-      const milestoneSeen = b2.densityMilestone?.data?.density_milestone_seen || 0;
+      // The person's own row at this Home, read with its access state above.
+      const milestoneSeen = homeStates[primaryIndex].access.occupancy?.density_milestone_seen || 0;
 
       const MILESTONES = [500, 200, 100, 50, 25, 10];
       let milestone = null;

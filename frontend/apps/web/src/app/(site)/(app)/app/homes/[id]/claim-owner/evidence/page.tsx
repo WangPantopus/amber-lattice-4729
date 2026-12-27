@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useClaimUploadSession } from '@/components/home/useClaimUploadSession';
 import { openInfoRequest } from '@/components/homes/ClaimApprovalChecklist';
 import ClaimInfoRequestNote from '@/components/homes/ClaimInfoRequestNote';
+import { NextDocumentNote } from '@/components/homes/RefusedHomes';
 import { myClaimsQuery } from '@/lib/myHomes';
 import { toast } from '@/components/ui/toast-store';
 import { useHomeAccess } from '@/hooks/useHomeAccess';
@@ -164,7 +165,7 @@ export default function ClaimEvidencePage() {
     try {
       await uploadSession.assertCurrent();
       let claimId = savedClaim.current || existingClaimId;
-      let claimCreateErr: { statusCode?: number; data?: { code?: string } } | null = null;
+      let claimCreateErr: { statusCode?: number; data?: { code?: string; error?: string } } | null = null;
       let routingClassification: string | undefined;
 
       if (!claimId) {
@@ -178,7 +179,7 @@ export default function ClaimEvidencePage() {
           savedClaim.current = claimId;
           routingClassification = claimRes.claim?.routing_classification || undefined;
         } catch (claimErr: unknown) {
-          claimCreateErr = claimErr as { statusCode?: number; data?: { code?: string } };
+          claimCreateErr = claimErr as { statusCode?: number; data?: { code?: string; error?: string } };
           console.warn('[Evidence] Failed to create claim:', claimErr);
         }
       }
@@ -205,6 +206,7 @@ export default function ClaimEvidencePage() {
         toast.error(
           blockedByOther
             ? 'Another household member\'s ownership verification is already in progress, so you can\'t upload on this screen. Use Find homes to request to join, or Support if this seems wrong.'
+            : code === 'CLAIM_TOO_SOON' && claimCreateErr?.data?.error ? claimCreateErr.data.error
             : 'Could not create or find your ownership claim. Please try again.'
         );
         setSubmitting(false);
@@ -318,6 +320,7 @@ export default function ClaimEvidencePage() {
         </p>
 
         {asked ? <ClaimInfoRequestNote request={asked} className="mb-6" /> : null}
+        <NextDocumentNote homeId={homeId} claimType="owner" className="mb-6" />
 
         <div className="flex gap-3 p-4 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-xl mb-6">
           <FileText className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />

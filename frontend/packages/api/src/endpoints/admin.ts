@@ -101,7 +101,7 @@ export async function reviewClaim(
 
 // ── Report review queue ─────────────────────────────────────
 
-export type ReportKind = 'user' | 'post' | 'reply' | 'gig' | 'message';
+export type ReportKind = 'user' | 'post' | 'reply' | 'gig' | 'listing' | 'train' | 'message';
 export type ReportStatus = 'pending' | 'reviewed' | 'resolved' | 'dismissed';
 
 export interface ReportPerson {
@@ -118,11 +118,12 @@ export interface AdminReport {
   status: ReportStatus;
   created_at: string;
   resolved_at: string | null;
-  target_id: string;
+  /** null: an item for sale that its seller deleted since; `target` says what the report kept of it. */
+  target_id: string | null;
   /**
    * The reported person, or a post or neighbor message ({ title, excerpt, author }), a reply ({ excerpt, author,
-   * moderation_state, post }) or task ({ title, status, poster }). A post or reply under a made-up name has
-   * `made_up_name` and no author.
+   * moderation_state, post }), task ({ title, status, poster }) item for sale ({ title, excerpt, status, seller }) or Support Train ({ title, excerpt, status, gifts, author }). A post or reply under a made-up name has
+   * `made_up_name` and no author. `deleted`: it was deleted since, and this is what the report kept of it.
    */
   target: (ReportPerson & Record<string, unknown>) | {
     id: string;
@@ -133,11 +134,14 @@ export interface AdminReport {
     status?: string | null;
     author?: ReportPerson | null;
     poster?: ReportPerson | null;
+    seller?: ReportPerson | null;
     made_up_name?: string;
     moderation_state?: 'live' | 'held' | 'removed';
     deleted?: boolean;
     post?: { id: string; title: string | null; excerpt: string; archived: boolean; missing?: boolean };
   } | null;
+  /** A post, reply or item that was changed since: its title and the first 500 characters of its words when it was reported. */
+  when_reported?: { title: string | null; words: string };
   reporter: ReportPerson | null;
   /** False for neighbor-message reports, which have no review status yet. */
   closable: boolean;
@@ -219,6 +223,16 @@ export async function removeReportedReply(reportId: string): Promise<{
   reports_closed: number;
 }> {
   return post(`/api/admin/reports/reply/${reportId}/remove`, {});
+}
+
+/** Take a reported item off sale for good and close every open report on it; its seller is told. 409 while its buyer's card is being charged. */
+export async function removeReportedListing(reportId: string): Promise<{ removed: boolean; listing_id: string; reports_closed: number }> {
+  return post(`/api/admin/reports/listing/${reportId}/remove`, {});
+}
+
+/** Take a reported Support Train down for good: whoever signed up is told they aren't needed, its organizer that it was taken down. Every open report on it closes. */
+export async function removeReportedTrain(reportId: string): Promise<{ removed: boolean; support_train_id: string; reports_closed: number }> {
+  return post(`/api/admin/reports/train/${reportId}/remove`, {});
 }
 
 /** Take a reported post down (moderation) and close every open report on it. */
@@ -993,7 +1007,7 @@ export interface HandoverProblemRow {
   listing_id: string;
   payment_id: string | null;
   title: string;
-  /** "held", "charged", "checking" or "over". */
+  /** "held", "charged", "checking", "ended" (the hold is over, and the seller had given it away) or "over". */
   state: string;
   amount_text: string | null;
   buyer: { id: string; name: string | null };
@@ -1043,9 +1057,60 @@ export interface TaskFeeRow {
 export async function getTaskFees(requestId?: string | null): Promise<{ fees: TaskFeeRow[] }> {
   return get('/api/admin/payment-ops/task-fees', requestId ? { request: requestId } : undefined);
 }
+/** A task that waits for a decision: the two don't agree on ending it, or its poster reported a problem with finished work. */
+export interface TaskEndingRow {
+  id: string;
+  title: string;
+  price_text: string | null;
+  held: boolean;
+  hold_ends_at: string | null;
+  done_at: string | null;
+  helper_note: string | null;
+  problem_at: string | null;
+  /** Nobody has confirmed it, and its hold ends too soon for it to count by itself. */
+  last_day?: boolean;
+  suggested_by: 'owner' | 'worker' | null;
+  why: 'declined' | 'no_answer' | 'again' | 'last_day' | null;
+  said: string | null;
+  poster: { id: string; name: string };
+  helper: { id: string; name: string };
+}
+export async function getTaskEndings(taskId?: string | null): Promise<{ tasks: TaskEndingRow[] }> {
+  return get('/api/admin/payment-ops/task-endings', taskId ? { task: taskId } : undefined);
+}
+/** `note`: the sentence both sides read. `over`: it has ended, or the work was charged and confirmed. */
+export async function decideTaskEnding(id: string, what: 'end' | 'confirm' | 'go_on', note: string): Promise<{ id: string; over: boolean }> {
+  return post(`/api/admin/payment-ops/task-endings/${encodeURIComponent(id)}`, { what, note });
+}
+/** A request that waits for a decision: one of the two said that something is wrong. `stop`: why nothing can be decided right now. */
+export interface RequestProblemRow {
+  id: string;
+  item: boolean;
+  title: string;
+  summary: string | null;
+  amount_text: string | null;
+  money: 'held' | 'charged' | 'checking' | 'disputed' | 'paid_out' | 'none';
+  stop: string | null;
+  hold_ends_at: string | null;
+  since: string;
+  done_at: string | null;
+  done_note: string | null;
+  said: string | null;
+  asked_by: { id: string; name: string };
+  done_by: { id: string; name: string };
+}
+export async function getRequestProblems(requestId?: string | null): Promise<{ requests: RequestProblemRow[] }> {
+  return get('/api/admin/payment-ops/request-problems', requestId ? { request: requestId } : undefined);
+}
+/** `note`: the sentence both sides read. */
+export async function decideRequestProblem(id: string, what: 'confirm' | 'give_back', note: string): Promise<{ id: string; status: string }> {
+  return post(`/api/admin/payment-ops/request-problems/${encodeURIComponent(id)}`, { what, note });
+}
+
 export async function decideTaskFee(id: string, what: 'waive' | 'stand', note: string): Promise<{ fee: TaskFeeRow }> {
   return post(`/api/admin/payment-ops/task-fees/${encodeURIComponent(id)}`, { what, note });
 }
-export async function lookAtHandoverProblem(offerId: string, step: { what: string; note?: string; starts_at?: string; ends_at?: string; request_id?: string }): Promise<{ problem: HandoverProblemRow }> {
+/** `to_both`: the note goes to the buyer and the seller (only "settle" once the hold has ended). */
+export async function lookAtHandoverProblem(offerId: string, step: { what: string; note?: string; to_both?: boolean; starts_at?: string; ends_at?: string; request_id?: string }): Promise<{ problem: HandoverProblemRow }> {
   return post(`/api/admin/payment-ops/item-problems/${encodeURIComponent(offerId)}`, step);
 }

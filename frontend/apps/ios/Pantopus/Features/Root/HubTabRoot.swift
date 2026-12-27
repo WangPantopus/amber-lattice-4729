@@ -863,12 +863,15 @@ public struct HubTabRoot: View {
         // The business map while `business_map` is on for the person.
         var openMap: (@MainActor (BusinessMapOpening?) -> Void)?
         if BusinessMapFlags.shared.isOn { openMap = { push($0.map(HubRoute.businessMapAt) ?? .businessMap) } }
+        var openMarketplace: (@MainActor () -> Void)?
+        if LaunchFeatures.marketplace { openMarketplace = { push(.marketplace) } }
         let actions = OrderBookShopActions(
             openBusiness: { businessId in push(HubRoute.businessProfile(businessId: businessId)) },
             openMap: openMap,
             openSearch: { words in push(words.isEmpty ? HubRoute.universalSearch : .universalSearchFor(words: words)) },
             openRewards: { push(HubRoute.rewards) },
             addHome: { push(HubRoute.addHome) },
+            openMarketplace: openMarketplace,
             openCard: { kind, going in push(kind.map { HubRoute.card($0, going) } ?? .cardSheet) },
             goTo: { place in Self.open(place, tabs: rootTabs, push: push) }
         )
@@ -1686,6 +1689,7 @@ public struct HubTabRoot: View {
         return BusinessHomeActions(
             openOrders: open(.orders, waiting: true),
             openBookingRequests: open(.bookings, waiting: true),
+            openCrewDays: open(.crewDays),
             openQuoteRequests: open(.quotes, waiting: true),
             takePayment: takesPayment ? sheet(.takePayment) : open(.money) ?? open(.invoices),
             openInbox: open(.inbox),
@@ -1732,6 +1736,8 @@ public struct HubTabRoot: View {
             navDrawerIdentityCenter = LaunchFeatures.personas
         case .notifications:
             openMenuRow(.notifications)
+        case let .start(route):
+            openMenuRow(route)
         case let .christmasCard(toUserId, toName, draft):
             openMenuRow(.christmasCards(toUserId: toUserId, toName: toName, draft: draft))
         }
@@ -1742,7 +1748,7 @@ public struct HubTabRoot: View {
     /// A form, or a page asked for at one of its parts, opens afresh each time; any other page is the one asked for.
     private static func startsAnew(_ route: HubRoute) -> Bool {
         switch route {
-        case .addHome, .createBusiness, .quickPostGig, .christmasCards: true
+        case .addHome, .createBusiness, .quickPostGig, .christmasCards, .composeGig, .composeListing, .findItem, .findWork: true
         case let .activityHub(segment): segment != nil
         default: false
         }
@@ -1885,6 +1891,8 @@ public struct HubTabRoot: View {
         case .postTask: return .quickPostGig(category: GigsCategory.all.rawValue)
         case .walletAndPayments: return .wallet
         case .orderBookShop: return .orderBookShop
+        case .marketplace: return .marketplace
+        case .openTasks: return .gigsFeed
         case .activityHub: return .activityHub(segment: nil)
         case .crewDays: return .crewDay(.mine)
         case .activeNow: return .activityHub(segment: .active)
@@ -2761,6 +2769,7 @@ public struct HubTabRoot: View {
                     onVerifyResidency: { homeId in
                         Task { @MainActor in push(.residencyStatus(homeId: homeId)) }
                     },
+                    onSendResidencyDocument: { homeId in Task { @MainActor in push(.verifyResidency(homeId: homeId)) } },
                     onOpenWaitingRoom: { homeId in
                         Task { @MainActor in push(.waitingRoom(homeId: homeId)) }
                     }
@@ -3429,6 +3438,7 @@ public struct HubTabRoot: View {
             HomeResidencyProgressView(viewModel: HomeResidencyProgressViewModel(homeId: homeId)) { destination in
                 switch destination {
                 case .home: push(.homeDashboard(homeId: homeId))
+                case .document: push(.verifyResidency(homeId: homeId))
                 case .mail: push(.postcardVerification(homeId: homeId))
                 case .ownership: push(.claimOwnership(homeId: homeId))
                 case .addHome: push(.joinHome(homeId: homeId))
@@ -4367,6 +4377,7 @@ public struct HubTabRoot: View {
                     asBusinessUserId: dest.asBusinessUserId
                 ),
                 mode: dest.kind,
+                roomPersonUserId: dest.personUserId,
                 onOpenProfile: { userId in
                     Task { @MainActor in push(.publicProfile(userId: userId)) }
                 },
@@ -4542,7 +4553,11 @@ public struct HubTabRoot: View {
                     currentUserId: transferUser?.id,
                     currentUserName: transferUser?.displayName ?? MadeUpUsername.chosen(transferUser?.username)
                 )
-            )
+            ) {
+                // Handed over: past the owners' list too, which only owners may open.
+                pop()
+                if path.last == .homeOwners(homeId: homeId) { pop() }
+            }
         case let .tasksMap(categoryKey):
             TasksMapView(
                 viewModel: TasksMapViewModel(
@@ -4725,7 +4740,9 @@ public struct HubTabRoot: View {
             )
         case let .cardPage(page):
             CardPageView(
-                model: mailScreenModels.model(for: route) { CardPageModel(page: page, account: currentUserId) },
+                model: mailScreenModels.model(for: route) {
+                    CardPageModel(page: page, account: currentUserId, fromName: HolidayCardWords.ownFirstName)
+                },
                 onSheet: {
                     pop()
                     if path.last != .cardSheet { push(.cardSheet) }

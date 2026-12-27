@@ -169,9 +169,15 @@ struct OffersOnItem: ViewModifier {
             onMessage: { leave(for: .message) },
             onHandover: { leave(for: .handover(offer.id)) },
             onStep: { step in Task { await run(step, offer, model) } },
+            onHours: { words, kind in
+                if kind == .error { model.say(words) }
+                Task { await listing.refresh() }
+            },
             onClose: { offering.own = nil }
         )
         .onAppear { if steps == nil { steps = model } }
+        // A card that Pantopus holds a moment later is told, and nothing else on this page would say so.
+        .task { await GigRoom.hearItemOffers { if model.busy == nil { await listing.refresh() } } }
     }
 
     private func leave(for next: ItemOffering.Next) {

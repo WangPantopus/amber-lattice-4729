@@ -938,20 +938,24 @@ public final class PublicProfileViewModel {
         guard blockState != .inFlight else { return }
         blockState = .inFlight
         do {
-            _ = try await client.request(
+            let response = try await client.request(
                 BlocksEndpoints.block(userId: resolvedUserId),
-                as: EmptyResponse.self
+                as: BlockUserResponse.self
             )
             blockState = .succeeded
             // Blocked lists, the profile's block count and chats change.
             store.markStale(topics: [ScreenTopic.profileMe, ScreenTopic.chats, ScreenTopic.posts])
+            ReinventedViewerPresenter.shared.authorChanged()
             // RN flips `connectionState` to 'blocked' on the same success,
             // which is what drops the Connect / Follow row
             // (`src/app/user/[id].tsx:322`).
             connection = .blocked
             isBlockedByViewer = true
             profileChanged()
-            toastMessage = "User blocked"
+            NotificationCenter.default.post(name: .pantopusBlocksDidChange, object: nil)
+            // The way out of a task they still share waits on the task and among the notices.
+            let sharesTask = response.tasks?.isEmpty == false
+            toastMessage = sharesTask ? "Blocked. You still have a task together: see your notifications." : "User blocked"
         } catch let error as APIError {
             let message = friendlyMessage(for: error)
             blockState = .failed(message: message)
@@ -980,7 +984,9 @@ public final class PublicProfileViewModel {
             connection = .none
             toastMessage = "User unblocked"
             store.markStale(topics: [ScreenTopic.profileMe, ScreenTopic.chats, ScreenTopic.posts])
+            ReinventedViewerPresenter.shared.authorChanged()
             profileChanged()
+            NotificationCenter.default.post(name: .pantopusBlocksDidChange, object: nil)
             await fetch(force: true)
         } catch let error as APIError {
             let message = friendlyMessage(for: error)

@@ -130,7 +130,9 @@ class InviteeConfirmViewModel
          */
         private fun readCredits(a: InviteeConfirmArgs) {
             creditJob?.cancel()
-            if (!signedIn || !flags.paidSchedulingEnabled || (a.eventType.priceCents ?: 0) <= 0) return
+            // What it costs counts, not only what is paid now: a service paid after the visit uses a session too.
+            val costsNothing = (a.eventType.priceCents ?: 0) <= 0 && a.eventType.priceText == null
+            if (!signedIn || !flags.paidSchedulingEnabled || costsNothing) return
             val couponCame = offers?.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty()) != null
             creditJob =
                 viewModelScope.launch {

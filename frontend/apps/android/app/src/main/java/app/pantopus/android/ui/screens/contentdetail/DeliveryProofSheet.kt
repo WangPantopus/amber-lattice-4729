@@ -71,8 +71,8 @@ import java.util.Locale
 import java.util.UUID
 
 /**
- * §1B-4 — Proof-of-delivery / completion sheet a hired worker uses to
- * mark a V2 task delivered. Presented over the A09.1 Task-V2 detail
+ * §1B-4 — The sheet a helper marks their work done with. A photo is asked
+ * for, and needed only where the poster wanted one. Presented over the A09.1 Task-V2 detail
  * (`GigDetailScreen`). Design: docs/design/new/Delivery Proof Sheet.html
  * + delivery-proof-frames.jsx. One sheet · two states (Entry · Submitted).
  *
@@ -89,6 +89,8 @@ data class DeliveryProofTarget(
     val gigTitle: String,
     /** False on a $0 task: there is no payment to release. */
     val paid: Boolean = true,
+    /** The poster asked for a photo of the finished work (`delivery_proof_required`). */
+    val photoRequired: Boolean = false,
 )
 
 /**
@@ -152,6 +154,7 @@ fun DeliveryProofSheet(
         photos = photos,
         note = note,
         paid = target.paid,
+        photoRequired = target.photoRequired,
         submitting = submitting,
         submitted = submitted,
         errorText = errorText,
@@ -162,7 +165,7 @@ fun DeliveryProofSheet(
         onRemovePhoto = { photo -> photos.removeAll { it.id == photo.id } },
         onNoteChange = { note = it },
         onSubmit = {
-            if (photos.isNotEmpty() && !submitting) {
+            if ((photos.isNotEmpty() || !target.photoRequired) && !submitting) {
                 submitting = true
                 errorText = null
                 scope.launch {
@@ -171,7 +174,7 @@ fun DeliveryProofSheet(
                     if (ok) {
                         submitted = true
                     } else {
-                        errorText = "Couldn't send your proof. Check your connection and try again."
+                        errorText = "That didn't go out. Check your connection and try again."
                     }
                 }
             }
@@ -186,6 +189,7 @@ fun DeliveryProofSheetContent(
     photos: List<DeliveryProofPhoto>,
     note: String,
     paid: Boolean = true,
+    photoRequired: Boolean = false,
     submitting: Boolean,
     submitted: Boolean,
     errorText: String?,
@@ -210,6 +214,7 @@ fun DeliveryProofSheetContent(
                 photos = photos,
                 note = note,
                 paid = paid,
+                photoRequired = photoRequired,
                 submitting = submitting,
                 errorText = errorText,
                 canAddMore = canAddMore,
@@ -230,6 +235,7 @@ private fun EntryBody(
     photos: List<DeliveryProofPhoto>,
     note: String,
     paid: Boolean,
+    photoRequired: Boolean,
     submitting: Boolean,
     errorText: String?,
     canAddMore: Boolean,
@@ -253,17 +259,17 @@ private fun EntryBody(
                 verticalArrangement = Arrangement.spacedBy(Spacing.s1),
             ) {
                 Text(
-                    text = "Confirm delivery",
+                    text = "Mark as done",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = PantopusColors.appText,
                 )
                 Text(
                     text =
-                        if (paid) {
-                            "Add a photo so the poster can release your payment."
+                        if (photoRequired) {
+                            "The poster asked for a photo of the finished work."
                         } else {
-                            "Add a photo so the poster can see it's done."
+                            "Photos and a note help the poster confirm faster."
                         },
                     fontSize = 12.5.sp,
                     color = PantopusColors.appTextSecondary,
@@ -291,20 +297,20 @@ private fun EntryBody(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            Overline("Photo proof *")
+            Overline(if (photoRequired) "Photo *" else "Photos (optional)")
             PhotoGrid(
                 photos = photos,
                 canAddMore = canAddMore,
                 onAddPhoto = onAddPhoto,
                 onRemovePhoto = onRemovePhoto,
             )
-            HelperText("Show the completed work or the drop-off spot. At least one photo.")
+            HelperText("Show the finished work or the drop-off spot." + if (photoRequired) " At least one photo." else "")
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             Overline("Note (optional)")
             NoteField(value = note, onValueChange = onNoteChange)
-            HelperText("The poster sees this with your proof.")
+            HelperText("The poster reads this.")
         }
 
         TrustLine(paid)
@@ -319,9 +325,9 @@ private fun EntryBody(
         }
 
         PrimaryActionButton(
-            label = "Mark as delivered",
+            label = "Mark as done",
             icon = PantopusIcon.CheckCheck,
-            enabled = photos.isNotEmpty() && !submitting,
+            enabled = (photos.isNotEmpty() || !photoRequired) && !submitting,
             loading = submitting,
             modifier = Modifier.fillMaxWidth().testTag("deliveryProof.submit"),
             onClick = onSubmit,
@@ -555,9 +561,10 @@ private fun TrustLine(paid: Boolean) {
         Text(
             text =
                 if (paid) {
-                    "Once the poster confirms, your payment is held for 48 hours, then added to your wallet."
+                    "Once the poster confirms, your payment is held for 48 hours, then added to your wallet. If they don’t answer " +
+                        "or report a problem within three days, your work counts as confirmed."
                 } else {
-                    "The poster confirms the task once they've seen your proof."
+                    "The poster confirms the task. If they don’t answer within three days, your work counts as confirmed."
                 },
             style = PantopusTextStyle.small,
             color = PantopusColors.primary700,
@@ -605,7 +612,7 @@ private fun SubmittedBody(
             verticalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
             Text(
-                text = "Marked as delivered",
+                text = "Marked as done",
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
                 color = PantopusColors.appText,
@@ -618,14 +625,14 @@ private fun SubmittedBody(
                         "We’ve let the poster know. Once they confirm, your payment is held for 48 hours, " +
                             "then added to your wallet."
                     } else {
-                        "We’ve let the poster know. They confirm the task once they’ve seen your proof."
+                        "We’ve let the poster know. They look at it and confirm the task."
                     },
                 fontSize = 13.5.sp,
                 color = PantopusColors.appTextSecondary,
                 textAlign = TextAlign.Center,
             )
         }
-        RecapCard(photos = photos, note = note)
+        if (photos.isNotEmpty() || note.isNotBlank()) RecapCard(photos = photos, note = note)
         PrimaryActionButton(
             label = "Back to task",
             icon = PantopusIcon.ArrowRight,
@@ -645,7 +652,8 @@ private fun RecapCard(
     val timestamp = remember { "Today at " + SimpleDateFormat("h:mm a", Locale.US).format(Date()) }
     val count = photos.size
     val photoLabel = "$count photo" + if (count == 1) "" else "s"
-    val title = if (note.trim().isEmpty()) "Proof sent · $photoLabel" else "Proof sent · $photoLabel, note"
+    val sent = listOfNotNull(photoLabel.takeIf { count > 0 }, "a note".takeIf { note.isNotBlank() }).joinToString(" and ")
+    val title = "Sent: $sent"
     Row(
         modifier =
             Modifier

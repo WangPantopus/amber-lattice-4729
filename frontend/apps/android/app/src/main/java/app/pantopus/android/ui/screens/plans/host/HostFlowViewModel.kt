@@ -1769,7 +1769,8 @@ private fun filledFrom(
     val roomMax = if (ui.guestAnswersOn && privateHere && draft.kind?.countsPeople == true) ROOM_FOR_MAX else MAX_SPOTS
     val spots = fills?.spots?.takeIf { it > 0 }?.coerceAtMost(roomMax) ?: draft.spots
     return draft.copy(
-        title = title ?: draft.title,
+        // A title the draft came with ("Make it a plan": what the two agreed on) stays, as on the iPhone.
+        title = if (draft.titleEdited) draft.title else title ?: draft.title,
         titleEdited = title != null || draft.titleEdited,
         isPrivate = isPrivate,
         spots = spots,

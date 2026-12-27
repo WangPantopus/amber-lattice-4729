@@ -188,6 +188,8 @@ fun ChatConversationScreen(
     val selectedMessageIds by viewModel.selectedMessageIds.collectAsStateWithLifecycle()
     val isBlocking by viewModel.isBlocking.collectAsStateWithLifecycle()
     val isHidingChat by viewModel.isHidingChat.collectAsStateWithLifecycle()
+    val hasBlockedThem by viewModel.hasBlockedThem.collectAsStateWithLifecycle()
+    val mute by viewModel.mute.collectAsStateWithLifecycle()
     val isReporting by viewModel.isReporting.collectAsStateWithLifecycle()
     val reportNotice by viewModel.reportNotice.collectAsStateWithLifecycle()
     val actionFailure by viewModel.actionFailure.collectAsStateWithLifecycle()
@@ -274,7 +276,9 @@ fun ChatConversationScreen(
     var showEmojiPanel by remember { mutableStateOf(false) }
     var showBlockConfirm by remember { mutableStateOf(false) }
     var showBlockFailed by remember { mutableStateOf(false) }
+    var taskAfterBlock by remember { mutableStateOf<app.pantopus.android.data.api.models.settings.BlockedTaskDto?>(null) }
     var showHideFailed by remember { mutableStateOf(false) }
+    var showMuteFailed by remember { mutableStateOf(false) }
     var showReportSheet by remember { mutableStateOf(false) }
     var showReportFailed by remember { mutableStateOf(false) }
     var showBulkDeleteConfirm by remember { mutableStateOf(false) }
@@ -283,6 +287,8 @@ fun ChatConversationScreen(
     // Photos (and the tapped index) shown in the full-screen viewer.
     var viewerPhotos by remember { mutableStateOf<Pair<List<PostMediaItem>, Int>?>(null) }
     var viewerFile by remember { mutableStateOf<ChatOpenFile?>(null) }
+    // The location open on the map.
+    var shownLocation by rememberSaveable(stateSaver = ShownLocationSaver) { mutableStateOf<ChatLocationCard?>(null) }
     // Images and videos share the same private attachment upload and viewer.
     val photoPicker =
         rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5)) { uris ->
@@ -534,7 +540,10 @@ fun ChatConversationScreen(
                         counterparty = activeCounterparty,
                         creatorContext = resolvedCreatorContext,
                         onBack = onBack,
-                        onOpenDetails = { showDetailsSheet = true },
+                        onOpenDetails = {
+                            viewModel.readMute()
+                            showDetailsSheet = true
+                        },
                         groupLine = group?.let(::groupHeaderLine),
                         // Someone who left keeps what was said, not who is in it now.
                         onOpenGroup = { showGroupSheet = true }.takeIf { group?.group?.role != null },
@@ -668,10 +677,7 @@ fun ChatConversationScreen(
                                     aiReplyActions = aiReplyActions,
                                     onOpenGig = onOpenGig,
                                     onOpenListing = onOpenListing,
-                                    onOpenLocation = { lat, lng ->
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lng?q=$lat,$lng"))
-                                        runCatching { context.startActivity(intent) }
-                                    },
+                                    onOpenLocation = { shownLocation = it },
                                     onReact = viewModel::react,
                                     linkPreviews = linkPreviews,
                                     onResolveLink = viewModel::resolveLinkPreview,
@@ -835,7 +841,7 @@ fun ChatConversationScreen(
                 }
             }
 
-            val otherName = (activeCounterparty as? ChatCounterparty.Person)?.displayName?.firstWord()
+            val otherName = (activeCounterparty as? ChatCounterparty.Person)?.called
             if (showAttachSheet) {
                 val billable = invoiceCustomer != null && invoiceBusinessId != null
                 // What this person may send was read when the chat opened; a read that failed then is made again now.
@@ -1065,6 +1071,9 @@ fun ChatConversationScreen(
                     // Launch cut #3 (Marketplace): listing topics are hidden.
                     topics = topics.filter { isTopicLaunchAvailable(it.topicType) },
                     isBlocking = isBlocking,
+                    hasBlocked = hasBlockedThem,
+                    mute = mute,
+                    onMute = { viewModel.toggleMute { showMuteFailed = true } },
                     isHiding = isHidingChat,
                     onHide = {
                         viewModel.hideChat(onFailed = { showHideFailed = true }) {
@@ -1104,9 +1113,9 @@ fun ChatConversationScreen(
                         TextButton(
                             onClick = {
                                 showBlockConfirm = false
-                                viewModel.blockUser(onFailed = { showBlockFailed = true }) {
+                                viewModel.blockUser(onFailed = { showBlockFailed = true }) { task ->
                                     showDetailsSheet = false
-                                    onBack()
+                                    if (task == null) onBack() else taskAfterBlock = task
                                 }
                             },
                             modifier = Modifier.testTag("chatBlockConfirm"),
@@ -1121,6 +1130,26 @@ fun ChatConversationScreen(
                     },
                 )
             }
+            taskAfterBlock?.let { task ->
+                AlertDialog(
+                    onDismissRequest = onBack,
+                    containerColor = PantopusColors.appSurface,
+                    title = { Text(text = "You still have a task together") },
+                    text = { Text(text = task.line.orEmpty()) },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                taskAfterBlock = null
+                                onOpenGig(task.id)
+                            },
+                            modifier = Modifier.testTag("chatBlockTask"),
+                        ) { Text(text = task.label ?: "Open the task") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = onBack) { Text(text = "Not now", color = PantopusColors.appTextSecondary) }
+                    },
+                )
+            }
             // Failures surface as dialogs: the details / report sheets stay open
             // (keeping the typed report) and would cover the snackbar. iOS copy.
             if (showHideFailed) {
@@ -1131,6 +1160,17 @@ fun ChatConversationScreen(
                     text = { Text(text = "Please try again.") },
                     confirmButton = {
                         TextButton(onClick = { showHideFailed = false }) { Text(text = "OK") }
+                    },
+                )
+            }
+            if (showMuteFailed) {
+                AlertDialog(
+                    onDismissRequest = { showMuteFailed = false },
+                    containerColor = PantopusColors.appSurface,
+                    title = { Text(text = "Couldn't change notifications") },
+                    text = { Text(text = "Please try again.") },
+                    confirmButton = {
+                        TextButton(onClick = { showMuteFailed = false }) { Text(text = "OK") }
                     },
                 )
             }
@@ -1293,6 +1333,7 @@ fun ChatConversationScreen(
                     onDismiss = { viewerFile = null },
                 )
             }
+            shownLocation?.let { ChatLocationMapDialog(card = it, onDismiss = { shownLocation = null }) }
             viewerPhotos?.let { (items, index) ->
                 MediaViewerDialog(
                     items = items,
@@ -1341,8 +1382,9 @@ private fun composerPlaceholder(
         else -> {
             when (c) {
                 is ChatCounterparty.Ai -> "Ask Pantopus AI…"
-                is ChatCounterparty.Group -> "Message ${c.displayName.firstWord()}…"
-                is ChatCounterparty.Person -> "Message ${c.displayName.firstWord()}…"
+                // A business's name is said whole: its first word may be anybody's ("Message The…").
+                is ChatCounterparty.Group -> "Message ${c.displayName}…"
+                is ChatCounterparty.Person -> "Message ${c.called}…"
             }
         }
     }

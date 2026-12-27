@@ -57,6 +57,16 @@ final class DiscoverySlotPickerViewModel {
     private(set) var hostName: String?
     private(set) var ownerType: String?
 
+    /// The clock where a visit takes place: somebody booking from far away arrives by that one. A call goes by the
+    /// person's own, so it has none.
+    private var placeTimezoneId: String?
+
+    /// The times stand in the place's clock, and it isn't the one here.
+    var showsPlaceTimes: Bool {
+        guard let place = placeTimezoneId, place == timezoneId, let zone = TimeZone(identifier: place) else { return false }
+        return zone.secondsFromGMT(for: selectedDate) != TimeZone.current.secondsFromGMT(for: selectedDate)
+    }
+
     /// The host pillar accent (sky / green / violet) for today/selected.
     var accent: Color {
         DiscoveryTheme.accent(forOwnerType: ownerType)
@@ -177,6 +187,19 @@ final class DiscoverySlotPickerViewModel {
         guard let view else { return }
         hostName = view.page.title
         ownerType = view.page.ownerType
+        startAtPlace(view)
+    }
+
+    /// A visit starts with the times of its place, unless another clock was chosen on the way here.
+    private func startAtPlace(_ view: PublicBookView) {
+        guard view.eventTypes.first(where: { $0.slug == eventTypeSlug })?.locationMode == "in_person",
+              let place = view.page.timezone, TimeZone(identifier: place) != nil else { return }
+        placeTimezoneId = place
+        guard timezoneId == TimeZone.current.identifier, timezoneId != place else { return }
+        timezoneId = place
+        let cal = DiscoveryCalendar.calendar(tz: place)
+        monthAnchor = cal.startOfDay(for: Date())
+        selectedDate = cal.startOfDay(for: Date())
     }
 
     func refresh() async {

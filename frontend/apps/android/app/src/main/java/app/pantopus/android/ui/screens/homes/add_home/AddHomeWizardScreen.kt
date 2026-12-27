@@ -199,11 +199,9 @@ fun AddHomeWizardScreen(
 
     if (state.showsClaimedModal) {
         AddressClaimedModal(
-            showsConfirmAddressSheet = state.showsConfirmAddressSheet,
             addressLabel = state.claimedAddressLabel,
             onDismiss = viewModel::dismissClaimedModal,
-            onThisIsCorrect = viewModel::showConfirmAddressStep,
-            onConfirmAddress = viewModel::confirmClaimedAddress,
+            onAskToJoin = viewModel::confirmClaimedAddress,
         )
     }
 
@@ -286,18 +284,12 @@ private fun AddressEntryError(
 
 // MARK: - Address-already-claimed modal (RN AddressClaimedModal)
 
-/**
- * Two-page confirm dialog shown when `POST /api/homes/check-address`
- * returns `HOME_FOUND_CLAIMED`. Copy mirrors RN's `ADDRESS_CHECK`
- * constants (`src/constants/ownershipCopy.ts:176-183`).
- */
+/** Somebody is at this address on Pantopus already (`HOME_FOUND_CLAIMED`): asked once, with the address, before the request. */
 @Composable
 internal fun AddressClaimedModal(
-    showsConfirmAddressSheet: Boolean,
     addressLabel: String,
     onDismiss: () -> Unit,
-    onThisIsCorrect: () -> Unit,
-    onConfirmAddress: () -> Unit,
+    onAskToJoin: () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -311,65 +303,48 @@ internal fun AddressClaimedModal(
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (showsConfirmAddressSheet) {
-                Text(
-                    text = "Confirm this is your address",
-                    style = PantopusTextStyle.h3,
-                    color = PantopusColors.appText,
-                    textAlign = TextAlign.Center,
+            Box(
+                modifier =
+                    Modifier
+                        .size(Spacing.s12)
+                        .clip(CircleShape)
+                        .background(PantopusColors.personalBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                PantopusIconImage(
+                    icon = PantopusIcon.ShieldCheck,
+                    contentDescription = null,
+                    size = Spacing.s6,
+                    tint = PantopusColors.primary600,
                 )
-                Text(
-                    text = "You entered:",
-                    style = PantopusTextStyle.caption,
-                    color = PantopusColors.appTextSecondary,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text = addressLabel,
-                    style = PantopusTextStyle.body,
-                    color = PantopusColors.appText,
-                    textAlign = TextAlign.Center,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(Radii.md))
-                            .background(PantopusColors.appSurfaceSunken)
-                            .padding(Spacing.s3)
-                            .testTag("addHomeClaimedAddressLabel"),
-                )
-                ModalPrimaryButton("Confirm address", "addHomeClaimedConfirmAddress", onConfirmAddress)
-                ModalSecondaryButton("Edit", "addHomeClaimedEditAddress", onDismiss)
-            } else {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(Spacing.s12)
-                            .clip(CircleShape)
-                            .background(PantopusColors.personalBg),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    PantopusIconImage(
-                        icon = PantopusIcon.ShieldCheck,
-                        contentDescription = null,
-                        size = Spacing.s6,
-                        tint = PantopusColors.primary600,
-                    )
-                }
-                Text(
-                    text = "This address has an existing Home",
-                    style = PantopusTextStyle.h3,
-                    color = PantopusColors.appText,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text = "Confirm your address and relationship to request household access.",
-                    style = PantopusTextStyle.caption,
-                    color = PantopusColors.appTextSecondary,
-                    textAlign = TextAlign.Center,
-                )
-                ModalPrimaryButton("This address is correct", "addHomeClaimedCorrect", onThisIsCorrect)
-                ModalSecondaryButton("Change address", "addHomeClaimedChangeAddress", onDismiss)
             }
+            Text(
+                text = "Somebody already added this home",
+                style = PantopusTextStyle.h3,
+                color = PantopusColors.appText,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = addressLabel,
+                style = PantopusTextStyle.body,
+                color = PantopusColors.appText,
+                textAlign = TextAlign.Center,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(Radii.md))
+                        .background(PantopusColors.appSurfaceSunken)
+                        .padding(Spacing.s3)
+                        .testTag("addHomeClaimedAddressLabel"),
+            )
+            Text(
+                text = "If you live there too, ask to join. Somebody there lets you in, or you show that you live there.",
+                style = PantopusTextStyle.small,
+                color = PantopusColors.appTextSecondary,
+                textAlign = TextAlign.Center,
+            )
+            ModalPrimaryButton("Ask to join", "addHomeClaimedConfirmAddress", onAskToJoin)
+            ModalSecondaryButton("Change address", "addHomeClaimedChangeAddress", onDismiss)
         }
     }
 }
@@ -593,19 +568,25 @@ private fun RoleStep(
 
 // MARK: - Step 4
 
+/** Asking the people at a home to join it creates nothing, so it reads as the question it is. */
+@Composable
+private fun ReviewHeading(asksToJoin: Boolean) {
+    HeadlineBlock(if (asksToJoin) "Ask to join" else "Review and submit")
+    SubcopyBlock(
+        if (asksToJoin) {
+            "We tell the people there who can let you in. Until then you see nothing of the home."
+        } else {
+            "Make sure everything below looks right before submitting."
+        },
+    )
+}
+
 @Composable
 private fun ReviewStep(
     state: AddHomeUiState,
     onReviewDetails: () -> Unit,
 ) {
-    HeadlineBlock("Review and submit")
-    SubcopyBlock(
-        if (state.isClaimingExistingHome && state.form.role != AddHomeRole.Owner) {
-            "Submitting saves your residency request. It does not request a postcard or grant household access."
-        } else {
-            "Make sure everything below looks right before submitting."
-        },
-    )
+    ReviewHeading(asksToJoin = state.isClaimingExistingHome && state.form.role != AddHomeRole.Owner)
     val composedAddress =
         buildString {
             append(state.form.address.street)

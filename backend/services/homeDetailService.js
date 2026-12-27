@@ -515,8 +515,19 @@ async function members(homeId, actorId, { history = false } = {}) {
     if (JSON.stringify(settledValue(membersAgain)) !== JSON.stringify(occupants)) throw failure();
     if (manage && JSON.stringify(settledValue(invitesAgain)) !== JSON.stringify(invites)) throw failure();
     const named = settledValue(namedOccupants);
-    return { occupants: history ? named : await withClaimReview(homeId, actorId, named), pendingInvites };
+    if (history) return { occupants: named, pendingInvites };
+    const reviewed = await withClaimReview(homeId, actorId, named);
+    return { occupants: manage ? await withRoleQuestion(homeId, reviewed) : reviewed, pendingInvites };
   });
+}
+// Whoever manages members is asked about somebody invited as "Tenant / Roommate": the documents stay closed for them until
+// it is said which of the two they are (20261229400000_household_roles). A role given on Members is the answer: the member's
+// again for a roommate, lease_resident for a tenant.
+async function withRoleQuestion(homeId, occupants) {
+  const { data, error } = await db.rpc('home_tenants_or_roommates', { p_home_id: homeId }) || {};
+  // Without the answer the list still stands; the documents stay closed.
+  if (error || !Array.isArray(data) || data.length === 0) return occupants;
+  return occupants.map(member => (data.includes(member.user_id) ? { ...member, role_question: 'tenant_or_roommate' } : member));
 }
 // Home claims PR 3: a proof always beats a claim. For a viewer who proved the address, the rows of people whose access
 // is a claim say what the viewer may do about them: confirm them while their claim steps back for proof

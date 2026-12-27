@@ -253,14 +253,20 @@ async function hasPendingOwnership(homeId, userId) {
   }
 }
 
-// The viewer's own open claim on this Home, of either kind: an ownership claim
-// or a renter's residency document. Throws when the claims can't be read.
-async function hasOpenClaim(homeId, userId) {
+// Which claims of the viewer's own on this Home are open: an ownership claim, a
+// renter's residency document, or both. Throws when the claims can't be read.
+async function openClaims(homeId, userId) {
   const { data, error } = await supabaseAdmin.from('HomeOwnershipClaim')
-    .select('id, state, claim_phase_v2, merged_into_claim_id')
+    .select('id, claim_type, state, claim_phase_v2, merged_into_claim_id')
     .eq('home_id', homeId).eq('claimant_user_id', userId);
   if (error) throw new Error(error.message || 'Could not read claims');
-  return (data || []).some(isOpenClaim);
+  const open = (data || []).filter(isOpenClaim);
+  return { ownership: open.some((claim) => claim.claim_type !== 'resident'), residency: open.some((claim) => claim.claim_type === 'resident') };
+}
+
+async function hasOpenClaim(homeId, userId) {
+  const open = await openClaims(homeId, userId);
+  return open.ownership || open.residency;
 }
 
 // Who may read a Home's Place sections (GET /api/homes/:id/intelligence and the
@@ -1904,6 +1910,7 @@ module.exports = {
   // The home record page's promise names the viewer's own next step (services/homeRecord).
   hasPendingOwnership,
   hasOpenClaim,
+  openClaims,
   readHome,
   composeTodayForPoint,
   // The per-section time budget, shared with the anonymous preview.

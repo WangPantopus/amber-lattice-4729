@@ -15,12 +15,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.window.Dialog
@@ -53,6 +55,7 @@ fun HomeResidencyReviewDialog(
         viewModel.pause()
     }
     DisposableEffect(viewModel) { onDispose { viewModel.pause() } }
+    LaunchedEffect(state.finished) { if (state.finished) onClosed() }
     Dialog(
         onDismissRequest = onClosed,
         properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn),
@@ -66,7 +69,6 @@ fun HomeResidencyReviewDialog(
                 Column(Modifier.padding(Spacing.s4).imePadding(), verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         TextButton(onClick = onClosed, modifier = Modifier.testTag("homeResidencyReview.close")) { Text("Close") }
-                        Text("Residency review", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                         TextButton(
                             onClick = viewModel::resume,
                             enabled = !state.working,
@@ -80,7 +82,13 @@ fun HomeResidencyReviewDialog(
                         Modifier.weight(1f).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
                     ) {
-                        Text("Check who’s asking to join and the access they have now, then approve or reject.")
+                        Text(
+                            state.review?.let { review ->
+                                state.claimant?.let { "$it ${if (review.status == "pending") "asks" else "asked"} to join your home" }
+                            } ?: "Request to join",
+                            Modifier.testTag("homeResidencyReview.title").semantics { heading() },
+                            style = MaterialTheme.typography.titleLarge,
+                        )
                         state.error?.let { Text(it, Modifier.testTag("homeResidencyReview.error"), color = PantopusColors.error) }
                         HomeResidencyReviewBody(state, viewModel)
                         if (state.acknowledgedHistory != null && !state.working && onHistory != null) {
@@ -103,7 +111,7 @@ private fun HomeResidencyReviewBody(
 ) {
     if (state.working) {
         Column(
-            Modifier.testTag("homeResidencyReview.loading").semantics { contentDescription = "Checking residency review" },
+            Modifier.testTag("homeResidencyReview.loading").semantics { contentDescription = "Loading" },
             verticalArrangement = Arrangement.spacedBy(Spacing.s4),
         ) {
             repeat(REVIEW_PLACEHOLDER_ROWS) { Shimmer(height = Spacing.s10, modifier = Modifier.fillMaxWidth()) }
@@ -120,7 +128,7 @@ private fun HomeResidencyReviewBody(
         } else {
             Text(
                 if (review.applicantId == review.actorId) {
-                    "You can’t approve or reject your own request."
+                    "You can’t answer your own request."
                 } else {
                     "This request was already decided."
                 },

@@ -64,6 +64,44 @@ function publicRequest(r, actor = null) {
     // into a different explicit-amount operation.
     requestedAmountCents: r.requested_amount, reason: r.reason, description: r.description || null };
 }
+// The hold of a task that somebody has taken is there for their work: it isn't let go on its own. Before the start the
+// way back is calling the task off, with its terms; after the start it is charged once the work is confirmed, by the
+// poster or three days after "done" without an answer (services/gigConfirm.js). Support (actor mode 'admin') and the task's own steps
+// ('policy') aren't held back.
+// Once the poster has confirmed the work it is charged, and a refund goes through support (the founder, December 27,
+// 2026): support gives back all or part (POST /api/payments/:paymentId/admin-refund).
+const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'support@pantopus.com';
+const WENT_WRONG = `If something went wrong, write to support: ${SUPPORT_EMAIL}.`;
+const HELD_FOR_TASK = {
+  assigned: 'This money is held for the helper you picked. To get it back before the work starts, call off the task.',
+  in_progress: `This money is held for work that has started. It’s charged when you confirm the work, or three days after it’s marked done if you don’t answer. ${WENT_WRONG}`,
+  completed: `This money is held for work your helper has marked as done. It’s charged once the work is confirmed. If something is wrong, report a problem on the task or write to support: ${SUPPORT_EMAIL}.`,
+};
+const CONFIRMED_TASK = `You’ve confirmed this work, so a refund goes through support. Tell us what went wrong: ${SUPPORT_EMAIL}.`;
+const NOT_CHARGED = ['authorized', 'authorize_pending'];
+const CHARGED = ['captured_hold', 'transfer_scheduled', 'refunded_partial'];
+/**
+ * Why a task's payer can't take its money back alone now, or null: `code` and `statusCode` for a refusal, and `shown`, what
+ * their screens read in place of `held` (walletSettlementService readProjection). An app that doesn't know the sentence
+ * offers nothing either. `support_asks`: whether support is the way, for a screen that can write to it.
+ */
+async function notByPayerAlone(payment) {
+  if (payment?.payment_type !== 'gig_payment' || !payment.gig_id || ![...NOT_CHARGED, ...CHARGED].includes(payment.payment_status)) return null;
+  const { data: gig, error } = await db.from('Gig').select('id, status, accepted_by, payment_id').eq('id', payment.gig_id).maybeSingle();
+  if (error) throw fail('The task of this payment could not be read. Please retry.', 503, 'refund_save_pending');
+  if (!gig || gig.payment_id !== payment.id || !gig.accepted_by) return null;
+  // A task is charged by its confirmation alone; a late or no-show fee has rules of its own.
+  const confirmed = CHARGED.includes(payment.payment_status) && gig.status === 'completed';
+  const why = confirmed ? CONFIRMED_TASK : NOT_CHARGED.includes(payment.payment_status) ? HELD_FOR_TASK[gig.status] : null;
+  return why ? { code: confirmed ? 'SUPPORT_REQUIRED' : 'HELD_FOR_TASK', statusCode: confirmed ? 403 : 409,
+    shown: { payee_release_status: 'unknown', release_note: why, support_asks: gig.status !== 'assigned', problem_asks: gig.status === 'completed' } } : null;
+}
+/** What a payment's payer reads of it: where the money stands, and why it can't be taken back alone. */
+async function payerReads(payment, projection = null) {
+  const stands = projection || await readProjection(payment);
+  if (stands?.payee_release_status !== 'held') return stands;
+  return { ...stands, ...(await notByPayerAlone(payment))?.shown };
+}
 function publicPayment(p) {
   return { id: p.id, payment_status: p.payment_status, amount_total: p.amount_total,
     refunded_amount: p.refunded_amount || 0, currency: p.currency, captured_at: p.captured_at || null,
@@ -88,7 +126,7 @@ async function history(paymentId, actorId, actorMode = 'payer') {
   const records = await localRecords(payment);
   const returned = payment.refunded_amount > 0 ? (await returnedRefunds.ofPayments([payment])).get(payment.id) : null;
   const note = returned ? returnedRefunds.payerReads(payment.refunded_amount, returned).note : null;
-  return { requests: records.requests.map(r => publicRequest(r, { id: actorId, mode: actorMode })), refunds: records.receipts.map(legacyReceipt), payment: { ...publicPayment(payment), ...await readProjection(payment) }, refund_note: note && `${note}.` };
+  return { requests: records.requests.map(r => publicRequest(r, { id: actorId, mode: actorMode })), refunds: records.receipts.map(legacyReceipt), payment: { ...publicPayment(payment), ...await payerReads(payment) }, refund_note: note && `${note}.` };
 }
 async function response(paymentId, requestId) {
   const payment = await paymentById(paymentId);
@@ -97,7 +135,7 @@ async function response(paymentId, requestId) {
   if (!request) throw fail('Refund request recovery is unavailable.', 503);
   const receipt = records.receipts.find(r => r.request_id === requestId);
   return { success: request.status === 'succeeded', refundRequest: publicRequest(request, { id: request.actor_id, mode: request.actor_mode }),
-    refund: receipt ? legacyReceipt(receipt) : null, refundId: receipt?.provider_refund_id || null, payment: { ...publicPayment(payment), ...await readProjection(payment) } };
+    refund: receipt ? legacyReceipt(receipt) : null, refundId: receipt?.provider_refund_id || null, payment: { ...publicPayment(payment), ...await payerReads(payment) } };
 }
 function assertIntent(payment, intent) {
   if (!intent || !payment.stripe_customer_id || !payment.stripe_payment_intent_id
@@ -240,7 +278,7 @@ async function countCampaignSale(payment) {
 // done again. The money has moved by now, so nothing here fails the refund; a step that failed is done by the next run.
 async function afterRecorded(payment) {
   // eslint-disable-next-line global-require
-  const steps = [settleInvoiceAfterRefund, giveCouponBack, countCampaignSale, (p) => require('./businessMoney/refunds').onRefundRecorded(p), (p) => tellReturned(p?.id),
+  const steps = [settleInvoiceAfterRefund, giveCouponBack, countCampaignSale, (p) => require('./businessMoney/refunds').onRefundRecorded(p), (p) => tellReturned(p?.id), tellHelper,
     // Last, so that the screens read what the steps before it did.
     (p) => require('./businessCommerce/orderEvents').refundChanged(p)];
   for (const step of steps) {
@@ -250,6 +288,34 @@ async function afterRecorded(payment) {
       logger.warn('A step after a refund was skipped', { paymentId: payment?.id, error: err.message });
     }
   }
+}
+// The helper of a task hears when money for their work went back to its poster, whoever sent it back: the last they
+// read was that the work is confirmed. One notice for each amount it has come to. A task that was called off has its
+// own notice.
+async function tellHelper(payment) {
+  const back = payment?.refunded_amount || 0;
+  if (payment?.payment_type !== 'gig_payment' || !payment.gig_id || !payment.payee_id || !(back > 0)
+    || !['refunded_partial', 'refunded_full'].includes(payment.payment_status)) return;
+  const { data: gig, error } = await db.from('Gig').select('id, title, status').eq('id', payment.gig_id).maybeSingle();
+  if (error || !gig) throw error || new Error('The task could not be read.');
+  if (gig.status === 'cancelled') return;
+  // eslint-disable-next-line global-require
+  const poster = await require('../utils/listingCreatorIdentity').loadTaskPersonName(payment.payer_id, 'the poster', payment.payee_id);
+  const dollars = (value) => `$${(value / 100).toFixed(2)}`;
+  // Their share of what is left, as the wallet counts it (settle_paid_gig_wallet_income). What is in their wallet already isn't said again.
+  const share = payment.amount_to_payee - Math.floor((back * payment.amount_to_payee) / payment.amount_total);
+  const left = payment.transfer_completed_at ? '' : share > 0 ? ` You get ${dollars(share)} for this task.` : ' You won’t be paid for this task.';
+  // eslint-disable-next-line global-require
+  await require('./notificationService').createNotification({
+    userId: payment.payee_id,
+    type: 'gig_payment_refunded',
+    title: `Money for "${gig.title}" went back`,
+    body: `${back < payment.amount_total ? `${dollars(back)} of ${dollars(payment.amount_total)}` : `All ${dollars(back)}`} went back to ${poster}.${left} If that isn’t right, contact support.`,
+    icon: '💳',
+    link: `/gigs/${gig.id}`,
+    metadata: { gig_id: gig.id, payment_id: payment.id, refunded_cents: back },
+    idempotencyKey: `gig-payment-refunded:${payment.id}:${back}`,
+  });
 }
 // The crew learns of a refund (the payer's own, or one Pantopus made) from its owner's notices, as it learned of the
 // payment: otherwise the invoice just turns void, after "will reach your wallet after a short review". The payer of a
@@ -300,7 +366,7 @@ async function notifyInvoiceRefunded(invoice, payment) {
 // request froze. Its final receipts already recorded exactly are left out of a later reconciliation, so the next
 // refund on it can go ahead; anything new or different is still sent and proven. A task's payment (gig_id set) and
 // every other kind are reconciled as before.
-const REPRICEABLE_SOLD_TYPES = new Set(['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking', 'package', 'catalog_order']);
+const REPRICEABLE_SOLD_TYPES = new Set(['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking', 'package', 'catalog_order', 'gift_card']);
 function isBusinessRepriceablePayment(payment) {
   return Boolean(payment) && !payment.gig_id && REPRICEABLE_SOLD_TYPES.has(payment.sold_type);
 }
@@ -581,6 +647,9 @@ async function create({ paymentId, amount = null, reason, description = null, ac
     // Reconciliation can enroll earlier external/legacy refunds. This is a read
     // at Stripe; exact SQL proof updates accounting before computing remaining.
     const release = request ? request.operation === 'release' : ['authorized', 'authorize_pending'].includes(payment.payment_status);
+    // A request reserved before the task got here is finished as it began.
+    const refusal = !request && actorMode === 'payer' ? await notByPayerAlone(payment) : null;
+    if (refusal) throw fail(refusal.shown.release_note, refusal.statusCode, refusal.code);
     if (!request && !release) { await reconcile(paymentId); payment = await paymentById(paymentId); }
     else await verifyProvider(payment, release);
     // A business's own refund (Wave A) is reserved only while the payment is still held, under its row lock, so it can
@@ -700,6 +769,6 @@ async function recoverRequest(request) {
   return create({ paymentId: request.payment_id, requestId: request.id, actorId: request.actor_id,
     actorMode: request.actor_mode, amount: request.requested_amount, reason: request.reason, description: request.description });
 }
-module.exports = { create, history, reconcile, reconcileEvent, recoverRequest, returnedUntold, tellReturned, settleReturned, snapshot, publicRequest, settleInvoiceAfterRefund, afterRecorded,
+module.exports = { create, history, payerReads, reconcile, reconcileEvent, recoverRequest, returnedUntold, tellReturned, settleReturned, snapshot, publicRequest, settleInvoiceAfterRefund, afterRecorded,
   isBusinessRepriceablePayment,
   _test: { assertIntent, verifiedReceipt, discover, legacyRequestId, repayments } };

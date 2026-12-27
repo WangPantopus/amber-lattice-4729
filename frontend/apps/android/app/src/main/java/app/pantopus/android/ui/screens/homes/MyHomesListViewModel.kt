@@ -208,6 +208,7 @@ class MyHomesListViewModel
         private var onAddHome: () -> Unit = {}
         private var onUploadOwnershipEvidence: ((String) -> Unit)? = null
         private var onVerifyResidency: ((String) -> Unit)? = null
+        private var onSendResidencyDocument: ((String) -> Unit)? = null
         private var onOpenWaitingRoom: ((String) -> Unit)? = null
 
         init {
@@ -229,12 +230,14 @@ class MyHomesListViewModel
             onVerifyResidency: ((String) -> Unit)? = null,
             onOpenTasks: ((String) -> Unit)? = null,
             onOpenWaitingRoom: ((String) -> Unit)? = null,
+            onSendResidencyDocument: ((String) -> Unit)? = null,
         ) {
             this.onOpenHome = onOpenHome
             this.onAddHome = onAddHome
             this.onOpenTasks = onOpenTasks
             this.onUploadOwnershipEvidence = onUploadOwnershipEvidence
             this.onVerifyResidency = onVerifyResidency
+            this.onSendResidencyDocument = onSendResidencyDocument ?: onVerifyResidency
             this.onOpenWaitingRoom = onOpenWaitingRoom
         }
 
@@ -440,7 +443,7 @@ class MyHomesListViewModel
                     }
                     historySection(revision)?.let { add(it) }
                     refusedSection(refusedClaims(claims.refused, entries)) { claim ->
-                        val open = if (claim.isResident) onVerifyResidency else onUploadOwnershipEvidence
+                        val open = if (claim.isResident) onSendResidencyDocument else onUploadOwnershipEvidence
                         open?.takeIf { current(revision) }?.invoke(claim.homeId)
                     }?.let(::add)
                 }
@@ -501,8 +504,8 @@ class MyHomesListViewModel
             } else {
                 RowSection(
                     id = "residency-history",
-                    header = "Your residency requests",
-                    footer = "Saved requests do not grant current household access.",
+                    header = "Homes you asked to join",
+                    footer = "You see a home once somebody there lets you in, or you have shown that you live there.",
                     rows = history,
                 )
             }

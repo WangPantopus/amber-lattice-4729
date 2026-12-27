@@ -74,6 +74,12 @@ public struct OwnershipClaimDTO: Decodable, Sendable, Hashable, Identifiable {
         return infoRequest
     }
 
+    /// The bill or lease that shows they live here is with a person at Pantopus, and nothing more was asked (the
+    /// website's `billInReview`).
+    var isDocumentBeingRead: Bool {
+        isInReview && claimType == "resident" && hasEvidence == true && openInfoRequest == nil
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id
         case homeId = "home_id"
@@ -186,11 +192,13 @@ public struct RefusedClaimDTO: Decodable, Sendable, Hashable, Identifiable {
     public let reason: String?
     /// Another document can be sent from then on.
     public let canClaimAgainAt: String?
+    /// They have the home in the app, but nothing proves yet that they live there. Older servers don't say.
+    public let needsProof: Bool?
     public let home: OwnershipClaimDTO.ClaimedHome?
 
     enum CodingKeys: String, CodingKey {
         case id, reason, home
         case homeId = "home_id", claimType = "claim_type"
-        case refusedAt = "refused_at", canClaimAgainAt = "can_claim_again_at"
+        case refusedAt = "refused_at", canClaimAgainAt = "can_claim_again_at", needsProof = "needs_proof"
     }
 }

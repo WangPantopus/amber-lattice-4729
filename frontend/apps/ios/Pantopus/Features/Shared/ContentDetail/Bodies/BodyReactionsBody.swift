@@ -226,6 +226,7 @@ public struct BodyReactionsBody: View {
     /// Shown in place of the composer when nobody can reply (a post a
     /// moderator removed); nil keeps the composer and the empty-thread prompts.
     private let repliesClosedNote: String?
+    @Environment(\.isOwnPost) private var isOwnPost
     /// What the reply box says while it is empty and no reply is being answered (an Around you story asks what
     /// the reader thinks); nil keeps the usual words.
     private let composerPrompt: String?
@@ -567,7 +568,7 @@ private extension BodyReactionsBody {
     var composerPlaceholder: String {
         if let replyingToName { return "Reply to \(replyingToName)..." }
         if let composerPrompt { return composerPrompt }
-        return threadIsEmpty ? "Be the first to reply..." : "Add a comment"
+        return threadIsEmpty && !isOwnPost ? "Be the first to reply..." : "Add a comment"
     }
 
     /// One reply with its row of Reply, heart, and Delete (your own) or Report (someone else's).

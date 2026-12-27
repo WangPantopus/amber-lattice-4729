@@ -382,7 +382,7 @@ async function history(businessId, userId) {
   const payments = new Map([...(toIt || []), ...(forIt || [])].map((p) => [p.id, p]));
   const items = [];
   const kindWords = { invoice: 'Invoice', pay_link: 'Pay-link', booking: 'Booking', package: 'Package', plan_spot: 'Plan spot',
-    plan_bill: 'Plan check', plan_tip: 'Tip', catalog_order: 'Order' };
+    plan_bill: 'Plan check', plan_tip: 'Tip', catalog_order: 'Order', gift_card: 'Gift card' };
   for (const p of payments.values()) {
     const kind = p.metadata?.way_in === 'counter_qr' ? 'counter_qr'
       : p.sold_type || (p.payment_type === 'booking_payment' ? 'booking' : p.payment_type === 'package_payment' ? 'package' : 'invoice');

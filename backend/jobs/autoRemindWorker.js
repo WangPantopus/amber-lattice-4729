@@ -3,7 +3,7 @@
 // Sends automatic start-work reminders to workers who haven't
 // started yet. Runs every 5 minutes.
 //
-// For scheduled gigs: reminds at 30min before and at start time.
+// For a task with an agreed time (services/gigAgreedStart.js, as for a no-show): reminds at 30min before and at that time.
 // For ASAP gigs: reminds at 30min and 90min after acceptance.
 // Caps at 2 auto-reminders per assignment.
 // Respects 15-min cooldown and worker ack status.
@@ -12,6 +12,8 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { createNotification } = require('../services/notificationService');
+const { timeWords } = require('../services/gigConfirm');
+const { agreedStarts } = require('../services/gigAgreedStart');
 
 const AUTO_REMINDER_CAP = 2;
 const COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes
@@ -25,7 +27,7 @@ async function autoRemindWorker() {
   const { data: gigs, error } = await supabaseAdmin
     .from('Gig')
     .select(
-      'id, title, user_id, accepted_by, accepted_at, scheduled_start, ' +
+      'id, title, user_id, accepted_by, accepted_at, scheduled_start, time_window_start, time_window_end, ' +
       'starts_asap, last_worker_reminder_at, auto_reminder_count, ' +
       'worker_ack_status, worker_ack_eta_minutes, worker_ack_updated_at'
     )
@@ -40,6 +42,15 @@ async function autoRemindWorker() {
   }
 
   if (!gigs || gigs.length === 0) return;
+
+  // Unread, nobody is reminded this time: better five minutes late than at a time that was never agreed.
+  let agreed;
+  try {
+    agreed = await agreedStarts(gigs);
+  } catch (err) {
+    logger.error('[autoRemindWorker] Failed to read the agreed times', { error: err.message });
+    return;
+  }
 
   let sentCount = 0;
   let skippedCount = 0;
@@ -75,9 +86,10 @@ async function autoRemindWorker() {
       const reminderCount = gig.auto_reminder_count || 0;
       let shouldRemind = false;
 
-      if (gig.scheduled_start) {
-        // Scheduled gig: remind at T-30min (first) and T+0 (second)
-        const startMs = Date.parse(gig.scheduled_start);
+      const agreedStart = agreed.get(gig.id);
+      if (agreedStart) {
+        // An agreed time: remind at T-30min (first) and T+0 (second)
+        const startMs = Date.parse(agreedStart);
         if (!Number.isFinite(startMs)) continue;
 
         const minutesUntilStart = (startMs - nowMs) / 60000;
@@ -124,19 +136,13 @@ async function autoRemindWorker() {
       }
 
       // Send the reminder notification
-      const scheduledStartText = gig.scheduled_start
-        ? ` The scheduled start is ${new Date(gig.scheduled_start).toLocaleString('en-US', {
-            dateStyle: 'medium',
-            timeStyle: 'short',
-            timeZone: 'UTC',
-          })} UTC.`
-        : '';
+      const scheduledStartText = agreedStart ? ` The start ${Date.parse(agreedStart) > nowMs ? 'is' : 'was'} planned for ${timeWords(agreedStart)}.` : '';
 
       await createNotification({
         userId: gig.accepted_by,
         type: 'gig_start_reminder',
-        title: `Please start "${gig.title || 'your task'}"`,
-        body: `The task owner is waiting for you to begin work.${scheduledStartText}`,
+        title: `Please start “${gig.title || 'your task'}”`,
+        body: `The poster is waiting for you to begin.${scheduledStartText}`,
         icon: '⏰',
         link: `/gigs/${gig.id}`,
         metadata: {

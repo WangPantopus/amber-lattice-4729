@@ -14,6 +14,7 @@ const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const Joi = require('joi');
 const walletService = require('../services/walletService');
+const payoutSetup = require('../services/payoutSetup');
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const logger = require('../utils/logger');
@@ -68,11 +69,18 @@ router.get('/', verifyToken, async (req, res) => {
       walletService.getDisputeHold(userId),
       walletService.getOpenDebt(userId),
     ]);
+    const balance = Math.max(0, wallet.balance - hold.cents - owedCents);
+    // With money waiting or a paid task ahead and no bank account yet: what to do, in one sentence and a button. The
+    // wallet opens without it when it can't be read.
+    const setup = await payoutSetup.forWallet(userId, balance).catch((err) => {
+      logger.warn('The wallet is shown without the payout setup', { userId, error: err.message });
+      return undefined;
+    });
 
     res.json({
       wallet: {
         id: wallet.id,
-        balance: Math.max(0, wallet.balance - hold.cents - owedCents),
+        balance,
         held_by_dispute: hold.cents,
         owed_cents: owedCents,
         currency: wallet.currency,
@@ -80,6 +88,7 @@ router.get('/', verifyToken, async (req, res) => {
         lifetime_withdrawals: wallet.lifetime_withdrawals,
         lifetime_received: wallet.lifetime_received,
       },
+      ...(setup === undefined ? {} : { payout_setup: setup }),
     });
   } catch (err) {
     logger.error('Get wallet error', { error: err.message });
@@ -138,7 +147,10 @@ router.post('/withdraw', verifyToken, validate(withdrawSchema), async (req, res)
         code: 'insufficient_balance',
       });
     }
-    if (err.message?.includes('payout account') || err.message?.includes('onboarding')) {
+    if (err.code === 'PAYOUT_SETUP') {
+      return res.status(400).json({ error: err.message, code: 'payout_setup_needed', payout_setup: err.setup });
+    }
+    if (err.message?.includes('payout account')) {
       return res.status(400).json({ error: err.message });
     }
     if (err.message?.includes('frozen')) {
