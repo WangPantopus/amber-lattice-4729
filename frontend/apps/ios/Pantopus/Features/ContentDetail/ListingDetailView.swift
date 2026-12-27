@@ -139,7 +139,7 @@ public struct ListingDetailView: View {
         })
         .modifier(PutsBackOnSale(listing: viewModel) { toast = $0 })
         .modifier(CodeWithoutConnection(isUnread: isUnread, listingId: viewModel.listingId) { offering.handover = $0 })
-        .onChange(of: listedFacts) { old, new in
+        .onChange(of: viewModel.listedFacts) { old, new in
             if old != nil, new != nil { besideList?.itemChanged() }
         }
         .overlay(alignment: .bottom) { toastOverlay }
@@ -154,6 +154,10 @@ public struct ListingDetailView: View {
     /// — and the host wired an `onViewOffers` callback, we push to the
     /// seller's offers panel instead of the buyer's "Make offer" sheet.
     private func handlePrimaryAction() {
+        if viewModel.takesOnlyMessages {
+            handleMessage()
+            return
+        }
         if viewModel.opensHandover {
             offering.handover = viewModel.handover?.id
             return
@@ -366,13 +370,6 @@ private extension ListingDetailView {
                 onEditListing(listing)
             }
         ]
-    }
-
-    /// What My listings shows of this one: a change here (edited, an offer accepted) reads the rows beside it again.
-    var listedFacts: [String?]? {
-        viewModel.rawListing.map { listing in
-            [listing.title, listing.status, listing.price.map { String($0) }, listing.isFree.map { String($0) }]
-        }
     }
 
     @ViewBuilder var toastOverlay: some View {
