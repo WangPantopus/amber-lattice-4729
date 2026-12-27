@@ -518,7 +518,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
               onClick={onOpenChat}
               className="flex-1 bg-green-700 text-white py-2 rounded-lg hover:bg-green-800 font-semibold"
             >
-              Message Owner
+              Message the poster
             </button>
             {iAmWorkerAssigned ? (
               <button
