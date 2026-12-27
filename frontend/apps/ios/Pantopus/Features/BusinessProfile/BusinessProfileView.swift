@@ -492,8 +492,9 @@ struct BusinessProfileLoadedView: View {
                     BizBannerHeader(
                         identity: .business,
                         name: content.header.displayName,
-                        handle: content.header.handle.map { "@\($0)" } ?? "",
-                        locality: content.header.locality,
+                        handle: content.header.handle.map { "@\($0)" },
+                        // Without a place no pin either, as in the owner's own view.
+                        locality: content.header.locality.flatMap { $0.isEmpty ? nil : $0 },
                         logoIcon: content.header.logoIcon,
                         logoImageURL: content.header.logoImageURL,
                         bannerImageURL: content.header.bannerImageURL,
