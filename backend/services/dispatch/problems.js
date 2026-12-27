@@ -18,7 +18,7 @@ const logger = require('../../utils/logger');
 const { money } = require('../businessMoney/shared');
 const store = require('./store');
 const notices = require('./notices');
-const { fail, notFound, invalidState } = require('./errors');
+const { fail, notFound, unavailable, invalidState } = require('./errors');
 
 const payments = () => require('./payments');
 const quotes = () => require('../quotes/quotes');
@@ -33,18 +33,20 @@ async function paymentsOf(row) {
   const ids = (await Promise.all([quotes().depositPaymentOf(row.linked_quote_id, { strict: true }), quotes().billPaymentOf(row.linked_quote_id, { strict: true })])).filter(Boolean);
   return (await Promise.all(ids.map(payments().readPayment))).filter(Boolean);
 }
-const stillTaken = (payment) => (payment.payment_status === 'authorized' || payments().CAPTURED_STATES.includes(payment.payment_status) || payment.payment_status === 'refunded_partial');
+const stillTaken = (payment) => (['authorized', 'capture_pending'].includes(payment.payment_status) || payments().CAPTURED_STATES.includes(payment.payment_status) || payment.payment_status === 'refunded_partial');
 const centsOf = (list) => list.filter(stillTaken).reduce((sum, payment) => sum + payment.amount_total - (payment.refunded_amount || 0), 0);
 const paidOut = (payment) => Boolean(payment.transfer_completed_at) || PAID_OUT.includes(payment.payment_status);
 
 /** Where its money is, in one word, and why nothing can be decided here, if so. */
-function moneyOf(list) {
-  const live = list.filter((payment) => stillTaken(payment) || ['disputed', 'capture_pending'].includes(payment.payment_status) || paidOut(payment));
+function moneyOf(list, row) {
+  const live = list.filter((payment) => stillTaken(payment) || payment.payment_status === 'disputed' || paidOut(payment));
   const has = (status) => live.some((payment) => payment.payment_status === status);
   if (has('disputed')) return { state: 'disputed', stop: 'The card’s bank is looking at this payment. It decides first.' };
-  if (has('capture_pending')) return { state: 'checking', stop: 'A payment for this is going through. Try again in a few minutes.' };
+  // A charge Stripe never answered leaves the card held: support's own decision takes it up, or lets it go.
+  const under = live.filter((payment) => payment.payment_status === 'capture_pending');
+  if (under.some((payment) => row.linked_quote_id || isItem(row) || !payments().stalled(payment))) return { state: 'checking', stop: 'A payment for this is going through. Try again in a few minutes.' };
   if (live.some(paidOut)) return { state: 'paid_out', stop: 'The money was paid out already. Nothing can be moved from here.' };
-  if (has('authorized')) return { state: 'held' };
+  if (has('authorized') || under.length) return { state: 'held' };
   return { state: live.length ? 'charged' : 'none' };
 }
 
@@ -67,7 +69,7 @@ async function list({ id = null } = {}) {
   const users = await namesOf(rows);
   const out = await Promise.all(rows.map(async (row) => {
     const all = await paymentsOf(row);
-    const { state, stop = null } = moneyOf(all);
+    const { state, stop = null } = moneyOf(all, row);
     const ends = all.filter((payment) => payment.payment_status === 'authorized' && payment.authorization_expires_at).map((payment) => Date.parse(payment.authorization_expires_at));
     const cents = centsOf(all);
     const problem = row.completion_proof?.problem;
@@ -92,11 +94,13 @@ async function decide({ dispatchId, adminId, what, note }) {
   const before = row.completion_proof?.decision;
   // The same press again finishes what stopped halfway; anything else has been decided, or settled between the two.
   if (row.status !== 'needs_attention' && before?.what !== what) throw invalidState(row.id, 'This has changed. It doesn’t wait for a decision any more.');
+  if (before?.begun && before.what !== what) throw invalidState(row.id, 'This was decided already. What is left of it follows by itself.');
   const all = await paymentsOf(row);
-  const { state, stop } = moneyOf(all);
+  const { state, stop } = moneyOf(all, row);
   const decision = before?.what === what ? before : { what, note, by: adminId, at: new Date().toISOString(), cents: centsOf(all), money: state };
   if (stop && row.status === 'needs_attention') throw fail(409, 'NOT_NOW', stop, { dispatchId: row.id });
-  const proof = { ...(row.completion_proof || {}), decision };
+  const proof = { ...(row.completion_proof || {}), decision: { ...decision, begun: undefined } };
+  if (row.linked_quote_id && !isItem(row) && row.status === 'needs_attention' && !before?.begun) await begin(row, proof);
   const after = isItem(row) ? await decideItem(row, proof) : what === 'confirm' ? await confirm(row, proof, all) : await giveBack(row, proof);
   await tell(after, decision).catch((err) => logger.warn('dispatch.decision_not_told', { dispatchId: row.id, error: err.message }));
   return after;
@@ -117,12 +121,42 @@ async function confirm(row, proof, all) {
 
 async function giveBack(row, proof) {
   // A business's job is ended where its money is: its deposit and its bill go back first, then its quote is closed.
-  if (row.linked_quote_id) await quotes().endBySupport({ quoteId: row.linked_quote_id });
+  if (row.linked_quote_id) {
+    try {
+      await quotes().endBySupport({ quoteId: row.linked_quote_id });
+    } catch (err) {
+      // Refused before anything went back (its customer is paying right now, say): it waits for a decision as before.
+      if (!err.begun && row.status === 'needs_attention' && !row.completion_proof?.decision?.begun) await undoBegin(row);
+      throw err;
+    }
+  }
   const now = row.status === 'needs_attention'
     ? (await store.transition(row.id, ['needs_attention'], 'cancelled', { actor: 'team', completion_proof: proof })).dispatch : row;
   // Let go or given back now, and by the sweep if that fails (a request that is over keeps nothing).
   if (!row.linked_quote_id) await payments().voidAll(now);
   return now;
+}
+
+/**
+ * A business's job has two payments and a quote of its own, so what is decided about it takes several steps. The decision is
+ * written down before the first: only one can be made, no new bill goes out from then on (quotes.bill), and the sweep
+ * finishes one that stopped halfway, also after this server did.
+ */
+async function begin(row, proof) {
+  const { data, error } = await supabaseAdmin.from('Dispatch').update({ completion_proof: { ...proof, decision: { ...proof.decision, begun: true } } })
+    .eq('id', row.id).eq('status', 'needs_attention').is('completion_proof->decision->>begun', null).select('id');
+  if (error) throw unavailable();
+  if (!data?.length) throw invalidState(row.id, 'This has changed. Look at it again.');
+}
+async function undoBegin(row) {
+  const { error } = await supabaseAdmin.from('Dispatch').update({ completion_proof: row.completion_proof || {} }).eq('id', row.id).eq('status', 'needs_attention');
+  if (error) logger.error('dispatch.decision_not_taken_back', { dispatchId: row.id, error: error.message });
+}
+
+/** A decision that stopped halfway, made again by the sweep. */
+async function finishBegun(row) {
+  const { what, by, note } = row.completion_proof.decision;
+  await decide({ dispatchId: row.id, adminId: by, what, note });
 }
 
 async function decideItem(row, proof) {
@@ -151,7 +185,7 @@ const sidesOf = (row) => (isItem(row) ? { payer: row.accepted_fulfiller_id, paye
 /** What support decided, as one of the two reads it; null when support decided nothing. */
 function noteFor(row, side) {
   const decision = row.completion_proof?.decision;
-  if (!decision) return null;
+  if (!decision || decision.begun) return null;
   const amount = decision.cents ? money(decision.cents) : null;
   if (decision.what === 'confirm') {
     if (isItem(row)) return `Support looked at it: it goes on as before.${says(decision)}`;
@@ -188,7 +222,7 @@ async function tellSupport(row, { side, notes = null }) {
     const [users, all] = await Promise.all([namesOf([row]), paymentsOf(row)]);
     const person = (id) => `${nameOf(users, id)}, ${users.get(id)?.email || 'no email on file'}`;
     const url = `${process.env.WEB_APP_URL || process.env.APP_URL || 'https://pantopus.com'}/app/admin/handovers?request=${row.id}`;
-    const { state } = moneyOf(all);
+    const { state } = moneyOf(all, row);
     const cents = centsOf(all);
     const details = [['Request', titleOf(row)], ['Decide here', url], [isItem(row) ? 'Owner' : 'Asked by', person(row.origin_user_id)], [isItem(row) ? 'The other side' : 'Done by', person(row.accepted_fulfiller_id)],
       ['Reported by', side], ...(notes ? [['They said', notes]] : []), ['Money', cents ? `${money(cents)}, ${state === 'held' ? 'held on the card' : state === 'charged' ? 'charged and kept back' : state}` : 'none']];
@@ -204,4 +238,4 @@ async function tellSupport(row, { side, notes = null }) {
   }
 }
 
-module.exports = { list, decide, noteFor, tellSupport };
+module.exports = { list, decide, finishBegun, noteFor, tellSupport };
