@@ -74,6 +74,15 @@ async function latest(row) {
   return watch?.status === 'active' && !(await hadSince(DEAL_AUTO_HIRE, row.user_id, watch.created_at)) ? { ...watch, status: 'expired' } : watch;
 }
 
+/** The permission that this instruction can use right now, or null: not over, for this version of it, with its card, and for somebody with the switch. */
+async function standing(row) {
+  const watch = await latest(row);
+  if (!stands(watch, row)) return null;
+  const { data: user, error } = await supabaseAdmin.from('User').select('*').eq('id', row.user_id).maybeSingle();
+  if (error || !user) throw new Error('Owner read failed');
+  return await autoHireOn(user) && await hasCard(watch.permission, row.user_id) ? watch : null;
+}
+
 /** Why nothing can be allowed for it, or null: { code, line }. */
 async function whyNot(row, gig, now = Date.now()) {
   const { config } = row;
@@ -346,4 +355,4 @@ async function takeBack(user, id) {
   return { permission: await forPage(user, row) };
 }
 
-module.exports = { TEXTS, TEXT_VERSION, LEVEL_THEN, LABELS, isTask, latest, openAttempt, gigOf, policyOf, forPage, sheet, preview, give, hoursSheet, previewHours, changeHours, takeBack };
+module.exports = { TEXTS, TEXT_VERSION, LEVEL_THEN, LABELS, isTask, latest, standing, openAttempt, gigOf, policyOf, forPage, sheet, preview, give, hoursSheet, previewHours, changeHours, takeBack };

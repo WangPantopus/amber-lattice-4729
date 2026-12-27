@@ -33,6 +33,15 @@ function unsaid(gig, text) {
   return scope.catalogue(gig.category, text).items.filter((item) => item.picked && !listed.has(item.key));
 }
 
+// What words ask for beyond a list. Words can't all be known, so a long text is read by a person as well.
+const ASKS = /\b(?:must|have to|has to|need(?:s|ed)? to|you(?:['’]ll| will)? need|needed|requir\w*|please|bring|supply|also|plus|insur\w*|waivers?|sign(?:ed|ing)?|licen[cs]\w*|permits?|certif\w*|experienc\w*|references?|background|every|weekly|daily|monthly|each|recurring|ongoing|regular(?:ly)?|(?:two|three|four|five|[2-9]) (?:people|persons|helpers|men|women|guys|workers|movers|of you)|team|\d+[- ]?(?:year|yr|month)s?[- ]?olds?|sons?|daughters?|grand\w+|mother|father|mom|dad|elderly|disab\w*|wheelchair|pets?|dogs?|cats?|medic\w*|driv(?:e|ing)|ladders?|roofs?|gutters?|chemicals?|asbestos|mold|cash|tips?|deposit|unless|only if|if you)\b/i;
+const NAMES = /\$\s?\d|\b\d+(?:\.\d+)? ?(?:dollars?|bucks|usd)\b|\b\d{1,2}(?::\d{2})? ?(?:a\.?m|p\.?m)\b|\b\d{1,2}:\d{2}\b|\bnoon\b|\bmidnight\b|o['’]?clock|\b(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?s?\b|\b(?:today|tonight|tomorrow|weekends?|morning|afternoon|evening)\b|\?/i;
+const WORDS_MOST = 240;
+/** Whether a helper's own words are for the poster to read before anybody is booked: they ask for something, or name an amount, a day or an hour, which nothing else of the offer says. "Happy to help!" doesn't. */
+const isToRead = (text) => { const words = String(text || '').trim(); return words.length > WORDS_MOST || ASKS.test(words) || NAMES.test(words); };
+/** The same of an offer: what it says, and a time in words where it names no hours. */
+const saysMore = (bid) => isToRead(bid.message) || (!bid.starts_at && Boolean(String(bid.proposed_time || '').trim()));
+
 const LINES = {
   BUSINESS: 'For a business you book yourself.',
   NEED_NOW: 'The first person who accepts gets this one, so there is nothing for me to book.',
@@ -70,4 +79,4 @@ function whyNever(gig, { posterId, homes }) {
   return null;
 }
 
-module.exports = { NEVER, CHILDREN, DETAILS, said, asks, unsaid, whyNever };
+module.exports = { ASKS, isToRead, saysMore, NEVER, CHILDREN, DETAILS, said, asks, unsaid, whyNever };

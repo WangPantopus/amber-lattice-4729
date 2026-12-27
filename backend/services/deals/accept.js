@@ -50,7 +50,6 @@ const RUN_MS = 25 * 1000;
 const KEEP_MS = 15 * 1000;
 const LIVE = ['pending', 'countered', 'pending_payment', 'accepted'];
 // What a description asks for beyond the task's own list. Words can't all be known, so a long one is read by the helper as well.
-const ASKS = /\b(?:must|have to|has to|need(?:s|ed)? to|you(?:['’]ll| will)? need|needed|requir\w*|please|bring|supply|also|plus|insur\w*|waivers?|sign(?:ed|ing)?|licen[cs]\w*|permits?|certif\w*|experienc\w*|references?|background|every|weekly|daily|monthly|each|recurring|ongoing|regular(?:ly)?|(?:two|three|four|five|[2-9]) (?:people|persons|helpers|men|women|guys|workers|movers|of you)|team|\d+[- ]?(?:year|yr|month)s?[- ]?olds?|sons?|daughters?|grand\w+|mother|father|mom|dad|elderly|disab\w*|wheelchair|pets?|dogs?|cats?|medic\w*|driv(?:e|ing)|ladders?|roofs?|gutters?|chemicals?|asbestos|mold|cash|tips?|deposit|unless|only if|if you)\b/i;
 const DESCRIPTION_MOST = 240;
 // The same as a negotiation's own lead (talk/run.js): time to read of it, and to get there.
 const LEAD_MS = 3 * 60 * MINUTE;
@@ -72,7 +71,7 @@ function inDoubt(gig, more, covers) {
   if (fixedWork.unsaid(gig, text).length) return 'scope';
   if (scope.asked(gig).some((item) => !covers.includes(item.key))) return 'covers';
   if (!(Number(gig.estimated_duration) > 0) || !(gig.time_window_start || gig.scheduled_start)) return 'time';
-  if (description.length > DESCRIPTION_MOST || ASKS.test(description) || fixedWork.DETAILS.some((key) => fixedWork.asks(more[key]))) return 'words';
+  if (description.length > DESCRIPTION_MOST || fixedWork.ASKS.test(description) || fixedWork.DETAILS.some((key) => fixedWork.asks(more[key]))) return 'words';
   return more.requires_insurance || more.deposit_required || fixedWork.said(more.required_tools) || fixedWork.said(more.special_instructions) || fixedWork.said(more.recurrence) || fixedWork.said(more.schedule_pattern) ? 'words' : null;
 }
 

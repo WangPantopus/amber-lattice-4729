@@ -406,18 +406,21 @@ async function receiptsFor(userId, offerIds) {
   const all = await monthOf(userId, data[0].watch.permission.zone);
   return new Map(data.map((one) => [one.provider_ref, { label: 'See permission and receipt', method: 'GET', path: `/api/ai/hold-receipts/${one.provider_ref}`, month: one.reservation_state === 'reserved' ? monthView(all, one.watch.permission) : null }]));
 }
+const HEADINGS = Object.freeze({ price: 'Price and delivery', confirmed: 'What the seller had confirmed', back: 'Back to your search' });
 /** "See permission and receipt": what they allowed in the words they saw, what it had to be, and what happened. Only the buyer's own. */
 async function receipt(user, offerId) {
-  const { data, error } = await supabaseAdmin.from('AgentAttempt').select('id, terms_snapshot, events, reserved_cents, reservation_state, provider_hold_expires_at, watch:watch_id(permission)').eq('user_id', user.id).eq('provider_kind', 'pantopus_native').eq('provider_ref', offerId).maybeSingle();
+  const { data: [data] = [], error } = await supabaseAdmin.from('AgentAttempt').select('*, watch:watch_id(permission)').eq('user_id', user.id).eq('provider_kind', 'pantopus_native').eq('provider_ref', offerId).order('created_at', { ascending: false }).limit(1);
   if (error) throw new Error(`Receipt read failed: ${error.message}`);
   if (!data) throw new DealError(404, 'RECEIPT_NOT_FOUND', 'This isn’t here any more.');
   const { permission } = data.watch;
+  // Of a helper who was booked by itself (taskBooking.js).
+  if (data.spend_category === 'home_service') return require('./taskBooking').receipt(user, data, permission);
   const { terms, title, must, facts: item, card } = data.terms_snapshot;
   const now = words.at(Date.now(), permission.zone);
   const when = (value) => words.near(words.at(value, permission.zone), now);
   const held = data.events.find((one) => one.did === 'held');
   return {
-    offer_id: offerId, title, price: words.dollars(data.reserved_cents), parts: terms.delivery_cents ? `${words.dollars(terms.item_cents)} + ${words.dollars(terms.delivery_cents)}` : null, free_until: held?.free_until || null, card_until: data.provider_hold_expires_at,
+    offer_id: offerId, for: 'item', headings: HEADINGS, title, price: words.dollars(data.reserved_cents), parts: terms.delivery_cents ? `${words.dollars(terms.item_cents)} + ${words.dollars(terms.delivery_cents)}` : null, free_until: held?.free_until || null, card_until: data.provider_hold_expires_at,
     // As on the way to it (receiptsFor): none when nothing of it is held or was charged.
     month: data.reservation_state === 'reserved' ? monthView(await monthOf(user.id, permission.zone), permission) : null,
     allowed: { text: permission.text, text_version: permission.text_version, given: when(permission.given_at), verified: BODY_VERIFIED[permission.proof.by], card: `${BRANDS[String(card.brand).toLowerCase()] || 'Card'} ending in ${card.last4}` },

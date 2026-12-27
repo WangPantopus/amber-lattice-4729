@@ -127,6 +127,10 @@ async function abort(gig, bid, actorId = gig.user_id) {
     .in('state', ['initializing', 'pending', 'canceling']).maybeSingle();
   if (activeError) throw Object.assign(new Error('Payment recovery is unavailable. Please retry.'), { statusCode: 503 });
   if (active && !active.payment_id) {
+    // The one that Pantopus is asking the bank for: its own steps end it (services/deals/spend/taskHold.js), or its hold would be recorded as one by hand.
+    const { data: own, error: ownError } = await db.from('AgentAttempt').select('id').eq('spend_category', 'home_service').eq('terms_snapshot->>gig_id', gig.id).eq('terms_snapshot->>acceptance_id', active.id).limit(1);
+    if (ownError) throw Object.assign(new Error('Payment recovery is unavailable. Please retry.'), { statusCode: 503 });
+    if (own.length) throw conflict('This booking is being made right now. Look again in a moment.');
     await verifyActor(gig, actorId);
     const { data: saved, error: savedError } = await db.from('Payment').select('*')
       .eq('gig_id', gig.id).eq('payer_id', gig.user_id)

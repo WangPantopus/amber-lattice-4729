@@ -554,7 +554,7 @@ async function pageOf(user, id, at, { all }) {
   // Its yeses stand until the poster picks or the helper takes them back, also once the search is paused or over.
   const yeses = helper ? (await require('./accept').standingYes([row.id])).map((bid) => require('./accept').viewOf(bid, at.getTime())) : [];
   // Whether I may also book somebody for this task, and what that waits for. Without its switch neither is there.
-  const booking = !helper && gig && await autoHireOn(user) ? await require('./spend/taskHold').forDeal(user, row, { at: at.getTime() }) : {};
+  const booking = !helper && gig && await autoHireOn(user) ? await require('./spend/taskBooking').forDeal(user, row, { at: at.getTime() }) : {};
   return {
     ...(helper ? { yeses } : {}), ...booking,
     id: row.id, role: config.role, level: config.level, chosen_level: levels.chosenOf(config), talks: discussed.talks, would_offer: discussed.would, state: over ? 'over' : view.state === 'paused' ? 'paused' : store.stateOf(row), revision: row.revision,
@@ -590,7 +590,9 @@ async function forTask(user, gigId) {
   if (!row) return { terms: null, deal: null, discussing, prefer: null };
   const ended = Date.parse(row.ends_at) <= Date.now();
   const runs = row.enabled && !ended && !(await pauses.isPaused(user.id));
-  return { discussing, terms: runs ? row.config : null, prefer: runs ? await learn().use.tieOf(row, 'task_time') : null, deal: { id: row.id, state: runs ? 'on' : store.isOver(row) || ended ? 'over' : 'paused', level: row.config.level, chosen_level: levels.chosenOf(row.config), revision: row.revision } };
+  // Whoever may be booked by itself is the one that is recommended here: everything on the list, as autoReserve.js asks it.
+  const booking = runs && row.config.auto && await require('./spend/taskPermission').standing(row);
+  return { discussing, terms: runs ? (booking ? { ...row.config, must_all: true } : row.config) : null, prefer: runs ? await learn().use.tieOf(row, 'task_time') : null, deal: { id: row.id, state: runs ? 'on' : store.isOver(row) || ended ? 'over' : 'paused', level: row.config.level, chosen_level: levels.chosenOf(row.config), revision: row.revision } };
 }
 
 /** One of this person's, of either kind, for the routes of standing rules. */

@@ -21,6 +21,7 @@ const { sideOf, tellPoster } = require('../services/gigSides');
 const logger = require('../utils/logger');
 const stripeService = require('../stripe/stripeService');
 const blockService = require('../services/blockService');
+const taskAddress = require('../services/taskAddress');
 const gigEligibility = require('../services/gigEligibility');
 const gigPriceRules = require('../services/gigPriceRules');
 const { recover } = require('../services/legacyGigAuthorization');
@@ -343,7 +344,7 @@ router.post('/:gigId/update-location', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, accepted_by, status, accepted_at, started_at, updated_at, exact_location, helper_last_location, helper_location_updated_at, helper_eta_minutes')
+      .select('id, user_id, accepted_by, status, accepted_at, started_at, updated_at, exact_location, helper_last_location, helper_location_updated_at, helper_eta_minutes, address_from')
       .eq('id', gigId)
       .maybeSingle();
     if (gigErr) return res.status(503).json({ error: 'Unable to verify the current task' });
@@ -360,7 +361,8 @@ router.post('/:gigId/update-location', verifyToken, async (req, res) => {
     }
 
     const target = parsePostGISPoint(gig.exact_location);
-    const etaMinutes = target && Number.isFinite(target.latitude) && Number.isFinite(target.longitude)
+    // The minutes from wherever they say they are would give the place away before the address is theirs to read.
+    const etaMinutes = !taskAddress.isHeldBack(gig, helperId) && target && Number.isFinite(target.latitude) && Number.isFinite(target.longitude)
       && Math.abs(target.latitude) <= 90 && Math.abs(target.longitude) <= 180
       ? Math.max(1, Math.round((haversineKm(latitude, longitude, target.latitude, target.longitude) / 30) * 60))
       : null;

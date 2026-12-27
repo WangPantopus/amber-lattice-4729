@@ -329,6 +329,15 @@ BEGIN
  RETURN jsonb_build_object('asked', true, 'attempt_id', a.id);
 END $$;
 
+-- Something that happened with it, noted once: { did, at, … }. Answers whether it is new. What decides anything (asked, held, booked, ended) is written by the steps above and below alone.
+CREATE FUNCTION public.note_task_hold(p_attempt_id uuid, p_did text, p_more jsonb DEFAULT NULL) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+BEGIN
+ IF p_did NOT IN ('refused', 'told', 'seen', 'reminded', 'helper_told', 'wish_done', 'rest_told', 'home_told', 'said', 'unknown') THEN RAISE EXCEPTION 'note_task_hold: %', p_did USING ERRCODE = '22023'; END IF;
+ UPDATE public."AgentAttempt" SET updated_at = clock_timestamp(), events = events || jsonb_build_array(coalesce(p_more, '{}'::jsonb) || jsonb_build_object('did', p_did, 'at', to_jsonb(clock_timestamp())))
+  WHERE id = p_attempt_id AND provider_kind = 'pantopus_native' AND spend_category = 'home_service' AND NOT jsonb_path_exists(events, '$[*] ? (@.did == $did)', jsonb_build_object('did', p_did));
+ RETURN FOUND;
+END $$;
+
 -- ─── What becomes of it ────────────────────────────────────────────────────
 
 /*
@@ -506,10 +515,10 @@ END $$;
 
 REVOKE ALL ON FUNCTION public.clock_words(timestamptz, text), public.near_words(timestamptz, timestamptz, text), public.task_address_from(timestamptz, timestamptz, text), public.task_free_until(text, timestamptz, timestamptz, timestamptz), public.gig_bid_is_whole(public."Gig", public."GigBid"),
  public.task_hours_agreed(public."Gig", public."GigBid"), public.helper_wrote_since(public."Gig", uuid, timestamptz), public.helper_is_free(uuid, uuid, tstzrange), public.helper_rests_until(uuid, timestamptz), public.reserve_task_hold(uuid, uuid, timestamptz, integer, text, jsonb, uuid[]), public.close_task_checkout(uuid),
- public.settle_task_hold(uuid, text, uuid, text, text, uuid[]), public.wish_of_task_hold(uuid, text, uuid, jsonb), public.follow_task_hold(uuid, public."Payment"), public.hand_over_task_hold(), public.release_task_hold(uuid), public.forget_address_from(),
+ public.settle_task_hold(uuid, text, uuid, text, text, uuid[]), public.wish_of_task_hold(uuid, text, uuid, jsonb), public.note_task_hold(uuid, text, jsonb), public.follow_task_hold(uuid, public."Payment"), public.hand_over_task_hold(), public.release_task_hold(uuid), public.forget_address_from(),
  public.person_card_month(uuid, text, timestamptz, uuid, uuid[], uuid[]), public.follow_item_hold(), public.end_permission_of_chosen_task(), public.materialize_paid_gig_acceptance(uuid), public.read_gig_acceptance_delivery(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.clock_words(timestamptz, text), public.near_words(timestamptz, timestamptz, text), public.task_address_from(timestamptz, timestamptz, text), public.task_free_until(text, timestamptz, timestamptz, timestamptz), public.gig_bid_is_whole(public."Gig", public."GigBid"),
  public.task_hours_agreed(public."Gig", public."GigBid"), public.helper_wrote_since(public."Gig", uuid, timestamptz), public.helper_is_free(uuid, uuid, tstzrange), public.helper_rests_until(uuid, timestamptz), public.reserve_task_hold(uuid, uuid, timestamptz, integer, text, jsonb, uuid[]), public.close_task_checkout(uuid),
- public.settle_task_hold(uuid, text, uuid, text, text, uuid[]), public.wish_of_task_hold(uuid, text, uuid, jsonb), public.follow_task_hold(uuid, public."Payment"), public.release_task_hold(uuid),
+ public.settle_task_hold(uuid, text, uuid, text, text, uuid[]), public.wish_of_task_hold(uuid, text, uuid, jsonb), public.note_task_hold(uuid, text, jsonb), public.follow_task_hold(uuid, public."Payment"), public.release_task_hold(uuid),
  public.person_card_month(uuid, text, timestamptz, uuid, uuid[], uuid[]), public.read_gig_acceptance_delivery(uuid, uuid) TO service_role;
 COMMIT;
