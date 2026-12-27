@@ -425,4 +425,14 @@ REVOKE ALL ON FUNCTION public.gig_confirm_by(uuid,numeric,timestamptz),public.gi
 GRANT EXECUTE ON FUNCTION public.gig_confirm_by(uuid,numeric,timestamptz),public.gig_time_words(timestamptz),
  public.start_gig_confirmation_by_time(uuid,text),public.report_gig_problem(uuid,uuid,boolean) TO service_role;
 
+-- As before, for the server alone.
+REVOKE ALL ON FUNCTION public.mark_gig_completed(uuid,uuid,jsonb,jsonb),
+ public.prepare_gig_completion_original(uuid,uuid,jsonb,text,integer,text),
+ public.confirm_gig_completion(uuid,uuid,jsonb,integer,text),
+ public.record_legacy_gig_authorization(uuid,uuid,uuid,timestamp with time zone,jsonb,boolean,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.mark_gig_completed(uuid,uuid,jsonb,jsonb),
+ public.prepare_gig_completion_original(uuid,uuid,jsonb,text,integer,text),
+ public.confirm_gig_completion(uuid,uuid,jsonb,integer,text),
+ public.record_legacy_gig_authorization(uuid,uuid,uuid,timestamp with time zone,jsonb,boolean,uuid) TO service_role;
+
 COMMIT;
