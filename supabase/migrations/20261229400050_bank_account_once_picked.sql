@@ -61,7 +61,7 @@ BEGIN
     RETURN jsonb_build_object('code','payment_pending');
    END IF;
    IF EXISTS (SELECT 1 FROM public."StripeAccount" WHERE user_id=p_helper_id AND requirements->>'disabled_reason' LIKE 'rejected%') THEN
-    RETURN jsonb_build_object('code','payout_required');
+    RETURN jsonb_build_object('code','payout_refused');
    END IF;
    SELECT * INTO m FROM public."PaymentMethod" WHERE id=g.hold_payment_method_id AND user_id=g.user_id
     AND stripe_customer_id=p_customer_id AND payment_method_type='card';

@@ -4061,7 +4061,7 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
     if (refusal) return res.status(refusal.status).json(refusal.body);
 
     // Nobody needs a bank account to offer: whoever is picked is asked for it then (services/payoutSetup.js).
-    const unpayable = await gigEligibility.payeeRefusal(userId);
+    const unpayable = bidAmount > 0 ? await gigEligibility.payeeRefusal(userId) : null;
     if (unpayable) return res.status(unpayable.status).json(unpayable.body);
 
     // Check for existing active bid (pending/accepted) OR recent withdrawal cooldown
@@ -4348,6 +4348,8 @@ router.put('/:gigId/bids/:bidId', verifyToken, validate(createBidSchema), async 
     if (await onBusinessSide(gig.user_id, userId)) {
       return res.status(400).json({ error: 'You cannot bid on your own gig' });
     }
+    const unpayable = bidAmount > 0 ? await gigEligibility.payeeRefusal(userId) : null;
+    if (unpayable) return res.status(unpayable.status).json(unpayable.body);
     const edit = await gigPriceRules.offerEdit(gig, userId, bid, { amount: bidAmount, message });
     if (edit.refusal) return res.status(edit.refusal.status).json(edit.refusal.body);
     const answered = bidScopeFields(gig, req.body, Math.round(bidAmount * 100));

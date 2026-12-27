@@ -29,6 +29,7 @@ const LEAST_PAYOUT = 100;
 const TASK_HELPER_PROFILE = Object.freeze({
   mcc: '7299', url: 'https://pantopus.com', product_description: 'Helps people nearby with everyday tasks they find on Pantopus.',
 });
+const REFUSED = ['Stripe can’t pay you out.', 'Write to us, and we’ll look at it with you.'];
 // Stripe has refused this person for good. Other reasons (something still due, being looked at) refuse nothing here.
 const isRejected = (account) => String(account?.requirements?.disabled_reason || '').startsWith('rejected');
 
@@ -60,8 +61,7 @@ function viewOf(account, { cents = 0, waiting = false, onTask = false } = {}) {
     unfinished: ['Your bank account isn’t added yet.', `You began, but Stripe doesn’t have everything it needs. ${safe}`, 'Go on', 'setup'],
     more_needed: ['Stripe has one more question before it can pay you.', safe, 'Answer it', 'setup'],
     checking: ['Stripe is checking your details.', `There’s nothing to do for you. ${safe}`, null, null],
-    refused: ['Stripe can’t pay you out.', `Write to us, and we’ll look at it with you. ${waiting ? yours : 'Your money'} stays in your wallet.`,
-      'Contact support', 'support'],
+    refused: [REFUSED[0], waiting ? `${REFUSED[1]} ${yours} stays in your wallet.` : REFUSED[1], 'Contact support', 'support'],
   }[state];
   return { state, title: say[0], line: say[1], button: say[2], action: say[3], amount_cents: cents || null };
 }
@@ -106,11 +106,11 @@ async function lineAfterIncome(userId) {
   try {
     const state = stateOf(await accountOf(userId));
     if (state === 'ready' || state === 'checking') return anytime;
-    return state === 'refused' ? ' Stripe can’t pay you out yet: write to us, and we’ll look at it with you.' : ' It waits there. Add your bank account to get it.';
+    return state === 'refused' ? ` ${REFUSED.join(' ')}` : ' It waits there. Add your bank account to get it.';
   } catch (err) {
     logger.warn('payoutSetup.line_not_read', { userId, error: err.message });
     return anytime;
   }
 }
 
-module.exports = { stateOf, viewOf, accountOf, forTask, forWallet, lineAfterIncome, isRejected, dollars, LEAST_PAYOUT, TASK_HELPER_PROFILE };
+module.exports = { stateOf, viewOf, accountOf, forTask, forWallet, lineAfterIncome, isRejected, dollars, LEAST_PAYOUT, TASK_HELPER_PROFILE, REFUSED };

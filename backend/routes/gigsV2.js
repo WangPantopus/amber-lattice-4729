@@ -22,6 +22,7 @@ const logger = require('../utils/logger');
 const stripeService = require('../stripe/stripeService');
 const blockService = require('../services/blockService');
 const gigEligibility = require('../services/gigEligibility');
+const { REFUSED } = require('../services/payoutSetup');
 const gigPriceRules = require('../services/gigPriceRules');
 const { recover } = require('../services/legacyGigAuthorization');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
@@ -151,7 +152,7 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
         wrong_mode: [400, 'This task does not use instant accept'],
         self_accept: [400, 'You cannot accept your own task'],
         blocked: [403, 'You cannot accept this task'],
-        payout_required: [403, gigEligibility.CANNOT_BE_PAID],
+        payout_refused: [403, REFUSED.join(' ')],
         assigned: [409, 'This task has already been assigned'],
         changed: [409, 'This task has changed. Refresh it before accepting.'],
         expired: [409, 'This task is no longer accepting helpers'],
