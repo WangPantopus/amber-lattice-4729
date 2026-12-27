@@ -493,6 +493,8 @@ export interface ListingOffer {
   updated_at: string;
   buyer?: ListingCreator;
   seller?: ListingCreator;
+  /** Of a sale that is done: whether this person said already how it was. Left out when that couldn't be read. */
+  review_left?: boolean;
   /** The buyer's own, once it is accepted: where paying by card stands. `confirm`: their card is held and waits for their yes. */
   checkout?: { state: string; can_continue: boolean; confirm?: CardConfirm | null };
 }
