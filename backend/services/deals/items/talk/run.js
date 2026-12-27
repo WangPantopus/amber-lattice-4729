@@ -265,7 +265,7 @@ async function beginBuyer(rule, owner, now, room) {
   let left = Math.min(room, AT_ONCE - live.length);
   if (left <= 0) return 0;
   const { config } = rule;
-  const found = await find.matchesFor(rule, { now, plain: true });
+  const found = await find.matchesFor(rule, { now, plain: true, fresh: true });
   // Nor beside an offer they sent by hand: "a binding pending offer blocks alternatives until resolved" (design, page 12).
   if (find.agreedIn(found) || find.waitsIn(found)) return 0;
   const order = find.ORDERS[config.priority] || find.ORDERS.best_value;
@@ -276,11 +276,13 @@ async function beginBuyer(rule, owner, now, room) {
     // It is the right kind, and not all of their words are in it: shown to them, and left to them.
     if (item.unsaid?.length) continue;
     const { listing } = item;
-    if (!item.slot || (await store.ofPair(listing.id, rule.user_id)) || (await everOffered(listing.id, rule.user_id)) || !(await talks.reachable(listing, rule.user_id))) continue;
+    if (!item.slot) continue;
+    // What needs no read comes first: there may be hundreds of them.
     const full = fullPrice(item, config, now);
     if (!full) continue;
     const { decision } = full;
-    if (decision.do !== 'offer' || !(await allowed(rule, decision.terms)) || !(await stillOn(rule))) continue;
+    if (decision.do !== 'offer' || !(await allowed(rule, decision.terms))) continue;
+    if ((await store.ofPair(listing.id, rule.user_id)) || (await everOffered(listing.id, rule.user_id)) || !(await talks.reachable(listing, rule.user_id)) || !(await stillOn(rule))) continue;
     const ctx = { listing, role: 'buyer', sender: rule.user_id, user: owner, counterparty: listing.user_id, thread: null, steps: [] };
     const done = await act(rule, ctx, decision, { now });
     if (!done.ctx || done.ctx.reused) continue;
