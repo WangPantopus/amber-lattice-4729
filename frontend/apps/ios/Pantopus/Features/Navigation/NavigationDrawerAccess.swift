@@ -32,7 +32,7 @@ struct NavigationDrawerAccess: Equatable {
     /// A Home section the web sidebar shows: a verified member who may see
     /// the Home (`home.view`) and holds `permission`.
     func home(_ permission: String) -> Bool {
-        hasAccess && isVerified && permissions.contains("home.view") && permissions.contains(permission)
+        hasAccess && isVerified && permissions.contains("home.view") && HomeAccessDTO.holds(permission, in: permissions)
     }
 
     /// A business permission as the web reads it: the owner holds every one.

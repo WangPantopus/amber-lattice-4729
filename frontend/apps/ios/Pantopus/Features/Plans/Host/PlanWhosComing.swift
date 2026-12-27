@@ -444,6 +444,31 @@ extension PlanWhosComingScreen {
                     .accessibilityLabel("Mark \(row.name) paid")
                     .accessibilityIdentifier("planWhoMarkPaid")
             }
+            rowMenu(row)
+        }
+    }
+
+    /// What a long press on the row offers, where it can be seen: as on the plan's page and on Android.
+    @ViewBuilder private func rowMenu(_ row: PlanWhoRow) -> some View {
+        let paid = row.chipIn?.paid == true
+        if row.canRemove || paid {
+            Menu {
+                if paid { Button("Not paid") { Task { await model.markPaid(row, paid: false) } } }
+                if row.canRemove {
+                    Button(row.requestId == nil ? "Take back invitation" : "Remove from plan", role: .destructive) {
+                        model.confirmRemove = row
+                    }
+                }
+            } label: {
+                Icon(.moreHorizontal, size: 20, color: Theme.Color.appTextSecondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .pointerHighlight()
+            }
+            .padding(.trailing, Spacing.s1)
+            .disabled(model.working.contains(row.id))
+            .accessibilityLabel("Options for \(PlanCardLines.firstName(row.name))")
+            .accessibilityIdentifier("planWhoOptions")
         }
     }
 }

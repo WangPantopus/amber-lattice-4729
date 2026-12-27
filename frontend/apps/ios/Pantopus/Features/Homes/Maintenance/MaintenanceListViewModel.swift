@@ -221,7 +221,7 @@ final class MaintenanceListViewModel: ListOfRowsDataSource {
     private func refreshPermissions() async {
         canManage = false
         rebuildState()
-        canManage = await (try? authority.read().access?.can("home.edit")) == true
+        canManage = await (try? authority.read().access?.canManageMaintenance) == true
         rebuildState()
     }
 

@@ -22,8 +22,9 @@ enum NavigationMenuAction: Equatable {
     case identityCenter
     /// The notices, from the bell on Today; Back returns there.
     case notifications
-    /// "Send a Christmas card" from a chat, a person's page, Today or the menu; with an id, to that person. Back returns there.
-    case christmasCard(toUserId: String?, toName: String?)
+    /// "Send a Christmas card" from a chat, a person's page, Today or the menu; with an id, to that person, and with a draft,
+    /// the one the assistant wrote. Back returns there.
+    case christmasCard(toUserId: String?, toName: String?, draft: AIChristmasCardDraft? = nil)
 }
 
 /// The menu button that opens the side menu. Outside the tab view (a

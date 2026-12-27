@@ -96,6 +96,10 @@ public struct MyHome: Decodable, Sendable, Hashable, Identifiable {
     /// The person's default Home: the one they chose while they can still open it,
     /// else the server's automatic pick. Older servers don't send it (nil).
     public let isDefault: Bool?
+    /// A plan can be at it, as "My place": the person lives there. Older servers don't send it (nil).
+    public let canHost: Bool?
+    /// Where the person's own request to join stands ("pending", "rejected"), while the Home is one they only asked for.
+    public let requestStatus: String?
 
     public var id: String {
         home.id
@@ -159,6 +163,12 @@ public struct MyHome: Decodable, Sendable, Hashable, Identifiable {
         location = try container.decodeIfPresent(HomeLocation.self, forKey: .location)
         canDeleteHome = try container.decodeIfPresent(Bool.self, forKey: .canDeleteHome)
         isDefault = try container.decodeIfPresent(Bool.self, forKey: .isDefault)
+        canHost = try container.decodeIfPresent(Bool.self, forKey: .canHost)
+        requestStatus = (try? container.decodeIfPresent(Request.self, forKey: .request))?.status
+    }
+
+    private struct Request: Decodable {
+        let status: String?
     }
 
     private enum FlatKeys: String, CodingKey {
@@ -172,6 +182,8 @@ public struct MyHome: Decodable, Sendable, Hashable, Identifiable {
         case location
         case canDeleteHome = "can_delete_home"
         case isDefault = "is_default"
+        case canHost = "can_host"
+        case request
     }
 }
 

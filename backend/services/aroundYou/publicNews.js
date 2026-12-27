@@ -24,6 +24,7 @@ const { forbiddenLink } = require('./sections');
 const { reactionRows } = require('../pulse/reactionRows');
 const { reactionSummary } = require('../../utils/postReaction');
 const { chatPeopleFrom } = require('../chatPeople');
+const { isOwnName } = require('../../serializers/identitySerializers');
 const penName = require('../penName');
 
 const PUBLIC_SITE = () => String(process.env.PUBLIC_WEB_URL || 'https://pantopus.com').trim().replace(/\/+$/, '');
@@ -132,7 +133,8 @@ function safePublicAuthorName(rawName) {
 function publicWriterName(user, profile, shown) {
   if (!user) return 'Local member';
   if (user.account_type === 'business') return safePublicAuthorName(shown);
-  const chosen = safePublicAuthorName(profile?.display_name);
+  // The copy of the account's name is none they chose (utils/shownNames.js).
+  const chosen = isOwnName(user, String(profile?.display_name || '').trim()) ? safePublicAuthorName(profile?.display_name) : 'Local member';
   if (chosen !== 'Local member') return chosen;
   const words = String(user.name || '').trim().split(/\s+/).filter(Boolean);
   const parts = user.first_name

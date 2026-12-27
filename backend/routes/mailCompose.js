@@ -12,6 +12,7 @@ const logger = require('../utils/logger');
 const notificationService = require('../services/notificationService');
 const { ilikeContains } = require('../utils/escapeIlike');
 const { namesHold } = require('../utils/typedWords');
+const { shownName } = require('../utils/shownNames');
 const { findPersonCandidates, checkedSearchPeople } = require('../services/personSearch');
 // Who lives in a Home, for compose, is the household mail rule's: an active occupancy in a trusted
 // verification state. A pending claim (anyone can file one on any Home) is not a household member.
@@ -21,6 +22,7 @@ const { localProfileVisibilityFor, localDisplayNames } = require('../utils/ident
 const { hasBlocked, blockedUserIds } = require('../services/blockService');
 // Other people are named the way neighbors see them: by their Local Profile (a business by the business).
 const { loadChatPeople } = require('../services/chatPeople');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 
 // ─── Helpers ───────────────────────────────────────────────
 
@@ -202,7 +204,8 @@ async function idsFoundByName(searchPattern, { within = null, exclude = [], limi
 function buildRecipientResult(user, homeId, homeAddress, homeMediaUrl, rank) {
   return {
     userId: user.id,
-    name: user.name || user.username,
+    // Named again below; when that can't be read, by the same rule (utils/shownNames.js).
+    name: (user.account_type === 'business' ? user.name : shownName(user.id, user.name)) || user.username,
     username: user.username,
     homeId: homeId || null,
     homeAddress: homeAddress || null,
@@ -225,8 +228,8 @@ async function searchRecipients(senderId, { query, homeId = null, peopleOnly = f
   // The people search's index (services/personSearch.js) finds names by their words in any order, without accents and as
   // people misspell them. Beside it: the names as stored, for a connection who hides from search. Both only suggest;
   // the rules below decide who is shown.
-  const fromIndex = (await findPersonCandidates({ viewerId: senderId, query, kind: peopleOnly ? 'people' : 'all', limit: 30 }) || [])
-    .map((candidate) => String(candidate.userId));
+  const index = await findPersonCandidates({ viewerId: senderId, query, kind: peopleOnly ? 'people' : 'all', limit: 30 });
+  const fromIndex = (index || []).map((candidate) => String(candidate.userId));
   const foundByName = async (options) => {
     const stored = await idsFoundByName(searchPattern, options);
     const left = new Set((options.exclude || []).map(String));
@@ -248,7 +251,7 @@ async function searchRecipients(senderId, { query, homeId = null, peopleOnly = f
         // added_by_user_id, and an unqualified embed fails as ambiguous.
         .select('user_id, role, User!HomeOccupancy_user_id_fkey!inner(id, name, username, verified, profile_picture_url)')
         .eq('home_id', homeId)
-        .eq('is_active', true)
+        .eq('is_active', true).or(notEndedYet())
         .in('verification_status', MAIL_TRUSTED_VERIFICATION_STATUSES),
       supabaseAdmin
         .from('Home')
@@ -333,10 +336,11 @@ async function searchRecipients(senderId, { query, homeId = null, peopleOnly = f
     const remaining = 10 - results.length;
     const excludeIds = [senderId, ...seenUserIds];
 
-    const ids = await foundByName({ exclude: excludeIds, limit: remaining });
+    // The index alone, where there is one: it knows by what a stranger may find somebody (shownNames.mayFind).
+    const ids = index ? fromIndex.filter((id) => !excludeIds.map(String).includes(id)) : await foundByName({ exclude: excludeIds, limit: remaining });
     // Someone who is neither a housemate nor a connection is matched by name only: their Home, address and photo stay
     // private. The people search's own rules say who may be found, in one round of reads for all of them.
-    const people = await checkedSearchPeople({ candidates: ids.map((userId) => ({ userId })), viewerId: senderId });
+    const people = await checkedSearchPeople({ candidates: ids.map((userId) => ({ userId, typed: query })), viewerId: senderId });
     for (const { account } of people) {
       if (peopleOnly && account.account_type === 'business') continue;
       results.push(buildRecipientResult(account, null, null, null, 2));
@@ -471,7 +475,7 @@ router.get('/home-context/:homeId', verifyToken, async (req, res) => {
       .from('HomeOccupancy')
       .select('user_id, role, User!HomeOccupancy_user_id_fkey!inner(id, name, username)')
       .eq('home_id', homeId)
-      .eq('is_active', true)
+      .eq('is_active', true).or(notEndedYet())
       .in('verification_status', MAIL_TRUSTED_VERIFICATION_STATUSES);
 
     // Members by the name they show their household (their Local Profile's); no name, or a failed read, reads

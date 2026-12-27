@@ -158,22 +158,7 @@ struct PlanDetailsForm: View {
             if model.whereKind == .online {
                 PlanOnlineLinkField(model: model)
             } else if model.whereKind == .home {
-                PlanFormCard {
-                    HStack(spacing: Spacing.s3) {
-                        smallTile(.home, tint: Theme.Color.appSurfaceSunken, ink: Theme.Color.appTextStrong)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(model.kind == .walkCoffee ? "My porch" : "My place").planFont(.bodyStrong)
-                                .foregroundStyle(Theme.Color.appText)
-                            Text(model.home.map { home in
-                                "Your home\(home.city.map { " in \($0)" } ?? "")"
-                            } ?? "Add your home to host there")
-                                .planFont(.small)
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                        }
-                        Spacer()
-                    }
-                    .padding(.vertical, 10)
-                }
+                homeRow
                 PlanScopeLine(text: PlanPrivateCopy.homeLine(isPrivate: model.isPrivate))
             } else {
                 Button { showsPlacePicker = true } label: {
@@ -422,5 +407,44 @@ struct PlanWalkExtras: View {
             PlanSegmented(options: PlanComposerOptions.paces.map { ($0.value, $0.label) }, selection: $model.pace, label: "Pace")
         }
         PlanSwitchRow(title: "Dogs welcome", subtitle: "Shown on the plan", isOn: $model.dogsWelcome)
+    }
+}
+
+private extension PlanDetailsForm {
+    /// The home the plan is at. Someone with more than one reads which, and a tap offers the others.
+    @ViewBuilder var homeRow: some View {
+        if model.homes.count > 1 {
+            Menu {
+                Picker("Your home", selection: $model.home) {
+                    ForEach(model.homes) { Text($0.saysWhich).tag(PlanHomeChoice?.some($0)) }
+                }
+            } label: {
+                homeCard(says: model.home?.saysWhich, opens: true).pointerCardHover(cornerRadius: Radii.xl)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Choose another of your homes")
+            .accessibilityIdentifier("planChooseHome")
+        } else {
+            homeCard(says: model.home.map { home in "Your home\(home.city.map { " in \($0)" } ?? "")" }, opens: false)
+        }
+    }
+
+    func homeCard(says: String?, opens: Bool) -> some View {
+        PlanFormCard {
+            HStack(spacing: Spacing.s3) {
+                smallTile(.home, tint: Theme.Color.appSurfaceSunken, ink: Theme.Color.appTextStrong)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(model.kind == .walkCoffee ? "My porch" : "My place").planFont(.bodyStrong)
+                        .foregroundStyle(Theme.Color.appText)
+                    Text(says ?? model.noHomeWords)
+                        .planFont(.small)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .multilineTextAlignment(.leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if opens { Icon(.chevronDown, size: 16, color: Theme.Color.appTextMuted) }
+            }
+            .padding(.vertical, 10)
+        }
     }
 }

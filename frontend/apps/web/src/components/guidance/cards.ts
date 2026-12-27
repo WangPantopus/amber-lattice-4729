@@ -51,7 +51,7 @@ export interface WelcomeFacts {
 /** 1. Place, the first time a new account reaches it. */
 export function welcomeCard({ computer, invited }: WelcomeFacts): CentreCardContent {
   const lines: GuidanceLine[] = [['house', 'Pantopus starts with your home.']];
-  if (!invited) lines.push(['lock', 'Only you see the address you type, others see your first name, never your address.']);
+  if (!invited) lines.push(['lock', 'Only you see the address you type, others see your first name and last initial, never your address.']);
   lines.push(computer
     ? ['panel-left', 'The list on the left opens each part of the app.']
     : ['panel-bottom', 'The tabs at the bottom open each part of the app. The menu at the top left has everything else.']);

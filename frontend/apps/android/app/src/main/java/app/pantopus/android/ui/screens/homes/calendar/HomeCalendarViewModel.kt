@@ -149,6 +149,10 @@ class HomeCalendarViewModel
          */
         private var derivedRows: List<CalendarEventDto> = emptyList()
 
+        /** Whether this person may add to the calendar, as the server says with its events: a member reads it. */
+        var canAdd: Boolean = true
+            private set
+
         /**
          * The [HomeCalendarDerivedItem] behind each row in [derivedRows],
          * keyed by the synthetic DTO id. Travelling alongside the rows — not
@@ -200,6 +204,7 @@ class HomeCalendarViewModel
                 when (eventsResult) {
                     is NetworkResult.Success -> {
                         events = eventsResult.data.events
+                        canAdd = eventsResult.data.collectionCapabilities?.canCreate ?: true
                         // Events are the primary read — the three derived
                         // feeds are best-effort side-reads that must never
                         // fail the calendar.

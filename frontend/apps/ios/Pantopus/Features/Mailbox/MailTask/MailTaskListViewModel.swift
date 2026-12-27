@@ -228,12 +228,11 @@ public final class MailTaskListViewModel {
         }
     }
 
-    /// RN resolves the home with `api.homes.getHomes()` and takes the
-    /// first entry (`tasks.tsx:70-76`).
+    /// The home the person lives in; the list is newest first, so its first may be one they rent out.
     private func firstHomeId() async -> String? {
         let result = await client.perform(HomesEndpoints.myHomes(), as: MyHomesResponse.self)
         guard case let .success(response) = result else { return nil }
-        return response.homes.first?.id
+        return response.defaultHomeId ?? response.homes.first?.id
     }
 
     // MARK: - Complete / reopen

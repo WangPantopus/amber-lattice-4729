@@ -200,6 +200,8 @@ export async function removeMember(homeId: string, userId: string): Promise<{ me
 export interface MemberClaimReview {
   set_aside: boolean;
   can_confirm: boolean;
+  /** 'unanswered': they proved the address by mail and nobody at home answered in the seven days. Absent for a claim. */
+  reason?: 'unanswered';
   can_remove: boolean;
 }
 

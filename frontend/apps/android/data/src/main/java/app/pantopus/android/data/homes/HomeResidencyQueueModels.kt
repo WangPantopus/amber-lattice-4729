@@ -1,6 +1,10 @@
 package app.pantopus.android.data.homes
 
 import app.pantopus.android.core.identity.MadeUpUsername
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 data class HomeResidencyQueueSession(val actorId: String, val sessionScope: String)
 
@@ -29,11 +33,21 @@ data class HomeResidencyQueueClaim(
             "renter" -> "Requesting: Renter"
             else -> "Requested relationship unspecified"
         }
-    val dateLabel: String get() = createdAt?.let { "Requested ${it.take(DATE_LENGTH)} (UTC)" } ?: "Date unavailable"
 
-    private companion object {
-        const val DATE_LENGTH = 10
-    }
+    /** The day where the reader is. */
+    val dateLabel: String get() =
+        createdAt
+            ?.let { runCatching { Instant.parse(it) }.getOrNull() }
+            ?.let { "Requested " + DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US).format(it.atZone(ZoneId.systemDefault())) }
+            ?: "Date unavailable"
+
+    /** What they ask to be, on the members page. */
+    val joinsAs: String? get() =
+        when (claimedRole) {
+            "household" -> "Household member"
+            "renter" -> "Renter"
+            else -> null
+        }
 }
 
 data class HomeResidencyQueuePage(val claims: List<HomeResidencyQueueClaim>)

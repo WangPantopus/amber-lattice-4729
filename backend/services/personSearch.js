@@ -12,6 +12,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { loadUserSearchAccess, unpublishedBusinessIds } = require('../utils/visibilityPolicy');
 const { localProfileVisibilityFor } = require('../utils/identityProfiles');
+const { mayFind } = require('../utils/shownNames');
 
 const ACCOUNT_SELECT = 'id, username, account_type, profile_visibility, name, first_name, middle_name, last_name, profile_picture_url, verified';
 
@@ -41,7 +42,7 @@ function indexMissing(error) {
  * @param {'all'|'people'|'business'|'profiles'} [options.kind] - 'all' is people and businesses; 'profiles' adds the
  *   curator account, for the profile search
  * @param {number} options.limit - how many results the caller will show
- * @returns {Promise<Array<{userId: string, tier: number, connected: boolean}>|null>} null when this database has no
+ * @returns {Promise<Array<{userId: string, tier: number, connected: boolean, typed: string}>|null>} null when this database has no
  *   index yet. Throws when the read fails or takes too long, so the caller refuses the search rather than guess.
  */
 async function findPersonCandidates({ viewerId, query, kind = 'all', limit }) {
@@ -62,7 +63,7 @@ async function findPersonCandidates({ viewerId, query, kind = 'all', limit }) {
   if (!Array.isArray(data)) throw new Error('people search returned no list');
   return [...data]
     .sort((a, b) => a.ord - b.ord)
-    .map((row) => ({ userId: row.person_id, tier: row.tier, connected: row.is_connected === true }));
+    .map((row) => ({ userId: row.person_id, tier: row.tier, connected: row.is_connected === true, typed: query }));
 }
 
 /**
@@ -72,7 +73,8 @@ async function findPersonCandidates({ viewerId, query, kind = 'all', limit }) {
  *
  * - no system account, and no business that isn't published (or a closed one);
  * - no block either way, and the account's search visibility (loadUserSearchAccess);
- * - the Local Profile's own search visibility, and the stricter of the account's and the profile's visibility.
+ * - the Local Profile's own search visibility, and the stricter of the account's and the profile's visibility;
+ * - for a stranger, never by a part of the last name (shownNames.mayFind), where the candidate says what was `typed`.
  *
  * A failed read throws, so the route refuses the search rather than skip a check.
  *
@@ -109,6 +111,7 @@ async function checkedSearchPeople({ candidates, viewerId }) {
     const access = accessById.get(id);
     if (!access || !access.searchable) continue;
     const profile = profileByUserId.get(id) || null;
+    if (candidate.typed && !mayFind(id, candidate.typed, { account, profile })) continue;
     const searchVisibility = profile?.search_visibility || 'everyone';
     if (searchVisibility === 'nobody') continue;
     if (searchVisibility === 'mutuals' && !access.connected) continue;

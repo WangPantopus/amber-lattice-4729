@@ -119,6 +119,7 @@ const { clientIpKey } = require('../utils/clientIpKey');
 const { readerKeyOf } = require('../utils/readerKey');
 const { publicServiceArea } = require('../utils/publicServiceArea');
 const insightSources = require('../services/businessInsights/sources');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 const ownerLetter = require('../services/businessInsights/ownerLetter');
 
 
@@ -1172,7 +1173,7 @@ router.get('/my-businesses', verifyToken, async (req, res) => {
     }
 
     // ── Per-business signals for the My businesses cards ────────────────
-    //   team             → active seat count + up to 3 member chips
+    //   team             → how many are on it (nobody who is only invited so far) + up to 3 member chips
     //   stats.open_chats → the business's own unread, active conversations
     //   stats.bookings_this_week → bookings made in the last 7 days, called-off ones left out
     const initialsFrom = (name) => {
@@ -1191,7 +1192,7 @@ router.get('/my-businesses', verifyToken, async (req, res) => {
       const [seatRows, chatRows] = await Promise.all([
         supabaseAdmin
           .from('BusinessSeat')
-          .select('business_user_id, display_name, display_avatar_file_id')
+          .select('business_user_id, display_name, display_avatar_file_id, invite_status')
           .in('business_user_id', businessIds)
           .eq('is_active', true)
           .order('created_at', { ascending: true }),
@@ -1218,6 +1219,7 @@ router.get('/my-businesses', verifyToken, async (req, res) => {
       ]);
 
       for (const seat of (seatRows.data || [])) {
+        if (seat.invite_status === 'pending') continue;
         const team = teamMap[seat.business_user_id]
           || (teamMap[seat.business_user_id] = { count: 0, members: [] });
         team.count += 1;
@@ -1293,7 +1295,7 @@ router.get('/discover', verifyToken, async (req, res) => {
         .from('HomeOccupancy')
         .select('home_id')
         .eq('user_id', viewerId)
-        .eq('is_active', true)
+        .eq('is_active', true).or(notEndedYet())
         .order('created_at', { ascending: true })
         .limit(1)
         .maybeSingle();
@@ -3491,7 +3493,7 @@ router.post('/:businessId/catalog/:itemId/request', verifyToken, catalogRequestL
     if (req.user.accountType === 'curator') return res.status(403).json({ error: 'This account cannot send messages' });
     if (await isUnpublishedBusiness(businessId)) return res.status(404).json({ error: 'Catalog item not found' });
     if (await require('../services/blockService').isBlocked(actorUserId, businessId)) {
-      return res.status(403).json({ error: 'Unable to message this user' });
+      return res.status(403).json({ error: "You can't message this person." });
     }
     // The business's own team doesn't request its services: its page offers them no button (can_ask_quote), and the
     // request would be a message, with a push, to their own inbox.
@@ -3537,7 +3539,7 @@ router.post('/:businessId/catalog/:itemId/request', verifyToken, catalogRequestL
     });
   } catch (err) {
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
-    if (err.blocked) return res.status(403).json({ error: 'Unable to message this user' });
+    if (err.blocked) return res.status(403).json({ error: "You can't message this person." });
     logger.error('Catalog booking request error', { error: err.message });
     res.status(500).json({ error: 'Failed to create booking request' });
   }
@@ -4892,7 +4894,7 @@ router.post('/:businessId/inbox/start', verifyToken, inboxStartLimiter, async (r
 
     const { isBlocked } = require('../services/blockService');
     if (await isBlocked(userId, businessId)) {
-      return res.status(403).json({ error: 'Unable to message this user' });
+      return res.status(403).json({ error: "You can't message this person." });
     }
 
     // The conversation of exactly these two, found or made under the pair lock (get_or_create_direct_chat): inquiries

@@ -65,6 +65,7 @@ const { ordersOn } = require('../ideas/orders');
 const { COMPOSE_TOOL_NAMES, COMPOSE_DRAFT_TYPES, composeToolOffered, cardsOn } = require('./composeDrafts');
 const { WALLET_TOOL_NAMES } = require('./readToolsWallet');
 const { DISPATCH_TOOL_NAMES, DISPATCH_FLAG } = require('./dispatchTools');
+const { notEndedYet } = require('../../utils/homeAccessPolicy');
 const { DEAL_TOOL_NAMES, ITEM_DEAL_TOOLS } = require('./dealTools');
 
 // Reading chats (find_chats, read_chat) happens only in a person's own chat turn, when they ask about
@@ -1686,7 +1687,7 @@ async function generatePlaceBrief({ placeId, userId }) {
           .select('id, verification_status, verification_source')
           .eq('home_id', placeId)
           .eq('user_id', userId)
-          .eq('is_active', true)
+          .eq('is_active', true).or(notEndedYet())
           .maybeSingle(),
         supabaseAdmin
           .from('HomeOwner')

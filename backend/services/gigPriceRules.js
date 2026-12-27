@@ -157,7 +157,7 @@ async function priceEdit(gig, changes) {
 
 /** The poster's notice of an offer on a set price. */
 async function notifyOffer(gig, bid, { idempotencyKey = null } = {}) {
-  const name = await loadTaskPersonName(bid.user_id, 'Someone');
+  const name = await loadTaskPersonName(bid.user_id, 'Someone', gig.user_id);
   const title = gig.title || 'your task';
   const suggested = isSuggested(bid);
   const by = new Date(bid.expires_at).toLocaleString('en-US', { timeZone: await userTimeZone(gig.user_id), weekday: 'short', hour: 'numeric', minute: '2-digit' });

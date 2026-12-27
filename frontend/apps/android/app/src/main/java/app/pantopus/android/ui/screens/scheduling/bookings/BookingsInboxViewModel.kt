@@ -212,7 +212,7 @@ class BookingsInboxViewModel
                     SchedulingPillar.Personal,
                     "Personal",
                 )
-            (homes.myHomes() as? NetworkResult.Success)?.data?.homes?.firstOrNull()?.let { home ->
+            (homes.myHomes() as? NetworkResult.Success)?.data?.livingIn?.let { home ->
                 val label = home.name?.takeIf { it.isNotBlank() }?.let { "Home · $it" } ?: "Home"
                 resolved +=
                     OwnerContext(

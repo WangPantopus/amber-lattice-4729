@@ -21,6 +21,7 @@ const homeRecords = require('../propertyRecords/homeRecord');
 const mailStamps = require('../mailStamps');
 const { DESTINATIONS } = require('./destinations');
 const { matcher } = require('./match');
+const { notEndedYet } = require('../../utils/homeAccessPolicy');
 
 const ROWS = 3;
 // More homes or businesses than this and their names are the way to choose, not a search row each.
@@ -39,7 +40,7 @@ function once(read) {
 async function homesOf(userId, most = PLACES) {
   const [{ data, error }, location] = await Promise.all([
     supabaseAdmin.from('HomeOccupancy').select('home_id, verification_status, verification_source, home:home_id(id, name, address, created_by_user_id)')
-      .eq('user_id', userId).eq('is_active', true).limit(10),
+      .eq('user_id', userId).eq('is_active', true).or(notEndedYet()).limit(10),
     resolveLocation(userId).catch(() => null),
   ]);
   if (error) throw new Error(`Homes read failed: ${error.message}`);

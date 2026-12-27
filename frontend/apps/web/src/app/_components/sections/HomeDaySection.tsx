@@ -55,7 +55,7 @@ export default function HomeDaySection({ data }: { data: HomePageData }) {
               <h3 className={styles.h3}>Proven by where you live&nbsp;— without exposing your door.</h3>
               <p className={styles.sideText}>
                 Verify in about a minute by phone, location or a utility bill, or with the code on a mailed postcard. Others
-                see your first name and street&nbsp;— never your house number, unit or a dot on a map.
+                see your first name, last initial and street&nbsp;— never your house number, unit or a dot on a map.
               </p>
               <div className={styles.cells} role="img" aria-label="Verified homes are shown as a range for each area, never as dots">
                 <i />

@@ -66,7 +66,7 @@ struct MomentsStudioBlurSheet: View {
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityAddTraits(.isHeader)
-                Text("Faces of people who didn't ask to be in it, licence plates, house numbers and mail labels. "
+                Text("Faces of people who didn't ask to be in it, license plates, house numbers and mail labels. "
                     + "Found on your phone. The blur is drawn into the photo, so nobody can take it off.")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextSecondary)

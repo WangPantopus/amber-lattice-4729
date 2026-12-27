@@ -171,7 +171,7 @@ async function bookQuoteVisit(quote, { id: visitId = null, tellTeam = true, hold
     if (startMs <= Date.now()) return { booked: false, reason: 'past' };
 
     // The customer goes by the name the business knows from the chat the quote is in.
-    const [types, people, zone] = await Promise.all([visitTypes(quote), loadChatPeople([quote.customer_user_id]), businessTimeZone(quote.business_user_id)]);
+    const [types, people, zone] = await Promise.all([visitTypes(quote), loadChatPeople([quote.customer_user_id], { because: 'madeWithABusiness' }), businessTimeZone(quote.business_user_id)]);
     const title = String(quote.title || '').trim().slice(0, 200);
     const end = new Date(startMs + (quote.duration_min || types[0].default_duration || DEFAULT_MINUTES) * 60 * 1000).toISOString();
     // Whoever does the service and is free then; the business picked the time, so its hours don't come into it.

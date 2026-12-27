@@ -76,7 +76,7 @@ public struct HomeCalendarView: View {
         // Design drops the FAB on the loading, error, and offline frames
         // (FrameLoading / FrameError / FrameOffline render only the TabBar —
         // no create affordance). Default / empty / filtered-empty keep it.
-        if isOffline { return false }
+        if isOffline || !viewModel.canAdd { return false }
         switch viewModel.state {
         case .loading, .error: return false
         default: return true
@@ -190,10 +190,12 @@ public struct HomeCalendarView: View {
             EmptyState(
                 icon: .calendar,
                 headline: "Nothing scheduled",
-                subcopy: "Add your first event and it shows up here for the whole household.",
-                cta: EmptyState.CTA(title: "Add an event") {
+                subcopy: viewModel.canAdd
+                    ? "Add your first event and it shows up here for the whole household."
+                    : "What your household plans shows up here.",
+                cta: viewModel.canAdd ? EmptyState.CTA(title: "Add an event") {
                     await MainActor.run { viewModel.selectCreateAction(.addEvent) }
-                },
+                } : nil,
                 tint: Theme.Color.homeBg,
                 accent: Theme.Color.home
             )

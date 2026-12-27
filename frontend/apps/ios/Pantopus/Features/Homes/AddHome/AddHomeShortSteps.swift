@@ -36,7 +36,7 @@ struct AddHomeShortPrivacyLine: View {
             Icon(.lock, size: 14, color: Theme.Color.appTextSecondary)
                 .accessibilityHidden(true)
             // The founder's line, verbatim (no closing period).
-            Text("Only you see the address you type, others see your first name, never your address")
+            Text("Only you see the address you type, others see your first name and last initial, never your address")
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)

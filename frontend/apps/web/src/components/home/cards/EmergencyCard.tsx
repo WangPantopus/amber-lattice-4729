@@ -5,7 +5,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Droplets, Flame, Zap, OctagonX, Siren, MapPin, Phone, ChevronLeft } from 'lucide-react';
 import DashboardCard from '../DashboardCard';
-import { emergencyCategory, emergencyDetail, emergencyNote } from '../emergencyTypes';
+import { EMERGENCY_SEEN_BY, emergencyCategory, emergencyDetail, emergencyNote } from '../emergencyTypes';
 
 // Keyed by the HomeEmergency.type values the column actually holds; the earlier
 // water_main/gas_shutoff/electrical_panel keys never matched a row.
@@ -63,11 +63,13 @@ export default function EmergencyCard({
   home: _home,
   homeId,
   onBack,
+  canManage,
 }: {
   emergencies: Record<string, any>[];
   home: Record<string, any>;
   homeId: string;
   onBack: () => void;
+  canManage: boolean;
 }) {
   const router = useRouter();
 
@@ -87,13 +89,14 @@ export default function EmergencyCard({
           <button onClick={onBack} className="text-sm text-app-text-secondary hover:text-app-text-strong transition flex items-center gap-1"><ChevronLeft className="w-4 h-4" /> Back</button>
           <h2 className="text-lg font-semibold text-app-text flex items-center gap-2"><Siren className="w-5 h-5" /> Emergency Info</h2>
         </div>
-        <button
+        {canManage && <button
           onClick={() => router.push(`/app/homes/${homeId}/emergency`)}
           className="px-3 py-1.5 bg-gray-900 text-white text-xs font-semibold rounded-lg hover:bg-gray-800 transition"
         >
           + Add Info
-        </button>
+        </button>}
       </div>
+      <p className="text-xs text-app-text-secondary">{EMERGENCY_SEEN_BY}</p>
 
       {/* Shutoffs */}
       <div>

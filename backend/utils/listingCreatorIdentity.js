@@ -1,6 +1,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { serializeUserIdentityForViewer } = require('../serializers/identitySerializers');
 const { isKnownMadeUpUsername } = require('./personalUsername');
+const { namingFor } = require('./shownNames');
 
 const LISTING_CREATOR_USER_SELECT = [
   'id',
@@ -110,11 +111,14 @@ function serializeTaskPerson(person, { counts = false } = {}) {
 }
 
 // The name a task's notices give a person: the name serializeTaskPerson gives them on the task, or `fallback` when
-// their account can't be read.
-async function loadTaskPersonName(userId, fallback) {
-  const person = { user_id: userId };
-  await hydrateListingCreatorIdentities(person);
-  return serializeTaskPerson(person.creator)?.displayName || fallback;
+// their account can't be read. `readers` (an id, or several who get the same words) are the ones the notice goes to: it is
+// whole for their connections and household, "Lena H." for anybody else, and without readers (utils/shownNames.js).
+async function loadTaskPersonName(userId, fallback, readers) {
+  return namingFor(readers, userId, async () => {
+    const person = { user_id: userId };
+    await hydrateListingCreatorIdentities(person);
+    return serializeTaskPerson(person.creator)?.displayName || fallback;
+  });
 }
 
 // Gives each row's person under `keys` (e.g. a question's asker, a bid's bidder) the Local Profile they are named by.

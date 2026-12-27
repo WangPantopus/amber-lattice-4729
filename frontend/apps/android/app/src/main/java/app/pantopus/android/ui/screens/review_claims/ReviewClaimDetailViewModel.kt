@@ -55,10 +55,10 @@ enum class ChallengeReason(val label: String) {
  */
 enum class ClaimApprovalRole(val wire: String, val label: String, val hint: String) {
     Owner("owner", "Owner", "Full control of the home, including ownership and security."),
-    Admin("admin", "Admin", "Views the home and its ownership, and votes on household decisions."),
-    Manager("manager", "Manager", "Views the home and works on tasks."),
-    Member("member", "Member", "Views the home and works on tasks."),
-    LeaseResident("lease_resident", "Resident", "Sees members, Wi-Fi, the calendar and packages, and works on tasks."),
+    Admin("admin", "Admin", "Everything in the home except ownership: members, door codes, bills, repairs and settings."),
+    Manager("manager", "Manager", "What a member has, and the repairs, bills and calendar."),
+    Member("member", "Member", "Sees members, documents, emergency info and the calendar, and works on tasks."),
+    LeaseResident("lease_resident", "Resident", "Sees members, emergency info, Wi-Fi, the calendar and packages, and works on tasks."),
     RestrictedMember("restricted_member", "Restricted member", "Views the home only."),
     Guest("guest", "Guest", "Views the home only."),
     ;

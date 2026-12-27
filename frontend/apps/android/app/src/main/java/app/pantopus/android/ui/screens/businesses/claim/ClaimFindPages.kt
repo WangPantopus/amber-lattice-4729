@@ -43,9 +43,9 @@ internal fun ClaimFindPage(
 ) {
     BusinessIdentityChip(isNew = state.existingBusinessId == null)
     HeadlineBlock(if (state.existingBusinessId != null) "Find your business's record" else "Find your business")
-    SubcopyBlock("Type its name, phone or licence number. If it's in public records, we fill in the rest for you.")
+    SubcopyBlock("Type its name, phone or license number. If it's in public records, we fill in the rest for you.")
     PantopusTextField(
-        label = "Business name, phone or licence",
+        label = "Business name, phone or license",
         value = state.query,
         onValueChange = onQueryChange,
         placeholder = "e.g. Lacamas Gutter Co",
@@ -57,7 +57,7 @@ internal fun ClaimFindPage(
             ClaimNote(text = state.searchError, tone = ClaimNoteTone.Warning, testTag = "businessClaim.searchError")
         state.searched && state.results.isEmpty() ->
             ClaimNote(
-                text = "Nothing matched \"${state.query.trim()}\". Try the name as it's registered, a phone number, or a licence number.",
+                text = "Nothing matched \"${state.query.trim()}\". Try the name as it's registered, a phone number, or a license number.",
                 tone = ClaimNoteTone.Info,
                 testTag = "businessClaim.noResults",
             )
@@ -238,7 +238,7 @@ internal fun ClaimIsThisYouPage(
 private fun RecordFacts(picked: BusinessFindResult) {
     picked.licence?.let {
         ClaimDivider()
-        ClaimFactRow("Licence", it)
+        ClaimFactRow("License", it)
     }
     (picked.category ?: ClaimCopy.kindLabel(picked.kind))?.let {
         ClaimDivider()

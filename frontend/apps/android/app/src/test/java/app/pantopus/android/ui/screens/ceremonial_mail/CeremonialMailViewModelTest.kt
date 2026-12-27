@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.ceremonial_mail
 
 import app.pantopus.android.data.api.models.mail_compose.MailComposeRecipientsResponse
+import app.pantopus.android.data.api.models.mail_compose.MailComposeSenderResponse
 import app.pantopus.android.data.api.models.mail_compose.MailRecipientDto
 import app.pantopus.android.data.api.models.mail_compose.SendMailBody
 import app.pantopus.android.data.api.models.mail_compose.SendMailResponse
@@ -34,6 +35,8 @@ class CeremonialMailViewModelTest {
     private val dispatcher = StandardTestDispatcher()
 
     @Before fun setUp() {
+        // Every writer is asked for as the page opens (`needsHome`).
+        coEvery { repository.sender() } returns NetworkResult.Success(MailComposeSenderResponse(canSend = true))
         Dispatchers.setMain(dispatcher)
     }
 

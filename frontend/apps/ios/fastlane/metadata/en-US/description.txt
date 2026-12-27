@@ -38,7 +38,7 @@ Pantopus AI
 One assistant that knows your place, your day, your mail and your plans. It drafts tasks, plans and replies for you to approve. Nothing happens without your yes.
 
 Your privacy
-Only you see the address you type, others see your first name, never your address
+Only you see the address you type, others see your first name and last initial, never your address
 Your address is never sold and never used for ads. Looking up an address shows public information only; it never opens a household’s tasks or documents.
 
 Home features are U.S.-only for now, and what’s available varies by location.

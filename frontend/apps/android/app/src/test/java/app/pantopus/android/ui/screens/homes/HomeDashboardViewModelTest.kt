@@ -92,6 +92,8 @@ class HomeDashboardViewModelTest {
         every { intelligenceRepo.checklistWriter(any()) } returns {}
         coEvery { authority.readStored(any()) } coAnswers { Stored(authority.read(), fetchedAt = System.currentTimeMillis()) }
         coEvery { authority.readTasksStored(any()) } coAnswers { Stored(authority.readTasks(), fetchedAt = System.currentTimeMillis()) }
+        // A closed Home asks whether a claim to it was turned down; here none was.
+        coEvery { repo.myClaimsStored(any()) } returns Stored(failure = NetworkError.Server(503, null))
         coEvery { repo.detailStored(any(), any()) } coAnswers { repo.detail(firstArg()).stored() }
         coEvery { intelligenceRepo.dashboardStored(any(), any()) } coAnswers { intelligenceRepo.dashboard(firstArg()).stored() }
         coEvery { intelligenceRepo.healthScoreStored(any(), any()) } coAnswers { intelligenceRepo.healthScore(firstArg(), true).stored() }

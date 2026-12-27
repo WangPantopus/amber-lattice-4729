@@ -20,6 +20,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { nameMailSenders } = require('../utils/mailSenderView');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 
 // PostgREST silently truncates unpaginated selects at the server's
 // max-rows cap (1000 on hosted Supabase) — a scan that "works" in dev
@@ -211,7 +212,7 @@ async function usersWithUnresolvedMail() {
         .from('HomeOccupancy')
         .select('user_id')
         .in('home_id', homeChunk)
-        .eq('is_active', true)
+        .eq('is_active', true).or(notEndedYet())
         .order('id', { ascending: true })
         .range(offset, offset + BATCH_SIZE - 1);
       if (occErr) throw new Error(occErr.message);

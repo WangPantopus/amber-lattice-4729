@@ -58,6 +58,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.core.security.SensitiveScreenGuard
 import app.pantopus.android.data.api.models.mailbox.CardPhoto
 import app.pantopus.android.data.api.models.mailbox.HolidayCardDesign
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
@@ -77,6 +78,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.table.CardLinkBox
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardPrintPhoto
 import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoFront
 import app.pantopus.android.ui.screens.mailbox.cards.table.clothTint
+import app.pantopus.android.ui.screens.root.MAIL_GUARD_REASON
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -89,7 +91,10 @@ import java.time.ZoneId
  * Send a Christmas card (launch keys `holiday_cards` + `mailbox`): the five steps on the cream desk, with the back arrow
  * and the step dots in the header (step 5, "Look it over", keeps "Seal and send" under it); today's card once it's sent;
  * and "done for this year" after December 31. Back (the arrow or the system's) goes a step back with everything kept,
- * and from the first step or a sent card back to the Mailbox. Each step opens at its top.
+ * and from the first step or a sent card back to what it was opened over. Each step opens at its top.
+ *
+ * Writing a card doesn't ask who's holding the phone (founder, 2026-12-26). Today's card is mail already sent: it asks,
+ * as a sent card's page does.
  */
 @Composable
 fun SendCardScreen(
@@ -223,6 +228,26 @@ fun SendCardScreen(
         viewModel.startAnotherCard(samePicture = true)
         if (photoCard) studioOpen = true
     }
+    // A question kept from a card that is gone meanwhile doesn't come up over a later one.
+    LaunchedEffect(page) { if (page == SendCardPage.Steps) confirmTakeBack = false }
+    val takeBackQuestion: @Composable () -> Unit = {
+        if (confirmTakeBack) {
+            // By link it took no stamp: none comes back, and it was never the day's card.
+            val noStamp = (form.sent ?: season?.todaysCard)?.noStamp == true
+            TakeBackDialog(
+                byEmail = (form.sent ?: season?.todaysCard)?.byEmail == true,
+                byLink = (form.sent ?: season?.todaysCard)?.byLink == true,
+                postage = season?.postageEnabled == true && !noStamp,
+                freesToday = !noStamp,
+                notEmailedYet = (form.sent ?: season?.todaysCard)?.emailSendAt != null,
+                onTakeBack = {
+                    confirmTakeBack = false
+                    viewModel.takeBack()
+                },
+                onKeep = { confirmTakeBack = false },
+            )
+        }
+    }
     // Above the keyboard: the steps and what's pinned under them (step 1's button on with a list).
     // A thank-you design prints "THANK YOU, 2026" under its picture and on its back (cards-next Wave 5), as the web.
     CompositionLocalProvider(LocalCardStrip provides season?.thankYouStrip(form.design)) {
@@ -267,6 +292,23 @@ fun SendCardScreen(
                         onOpen = { openCollection = it },
                         onLarge = { largeDesign = it },
                     )
+                } else if (page == SendCardPage.Today) {
+                    SensitiveScreenGuard(reason = MAIL_GUARD_REASON, onRejected = onClose) {
+                        season?.todaysCard?.let { today ->
+                            Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = Spacing.s6)) {
+                                SentCardSection(
+                                    today,
+                                    season,
+                                    "Today’s card",
+                                    form,
+                                    onTakeBack = { confirmTakeBack = true },
+                                    onClose = onClose,
+                                    fromName = fromName,
+                                )
+                            }
+                        }
+                        takeBackQuestion()
+                    }
                 } else {
                     Column(
                         modifier =
@@ -280,18 +322,8 @@ fun SendCardScreen(
                                 val failed = load as? SendCardLoad.Failed
                                 if (failed != null) LoadProblem(failed.message, onRetry = viewModel::reload) else LoadingDesk()
                             }
-                            SendCardPage.Today ->
-                                season?.todaysCard?.let { today ->
-                                    SentCardSection(
-                                        today,
-                                        season,
-                                        "Today’s card",
-                                        form,
-                                        onTakeBack = { confirmTakeBack = true },
-                                        onClose = onClose,
-                                        fromName = fromName,
-                                    )
-                                }
+                            // Drawn above, behind the lock.
+                            SendCardPage.Today -> Unit
                             SendCardPage.Closed -> DoneForTheYear(onClose)
                             SendCardPage.Steps, SendCardPage.Sent ->
                                 season?.let {
@@ -459,22 +491,8 @@ fun SendCardScreen(
                 onKeep = { listTakeBack = null },
             )
         }
-        if (confirmTakeBack) {
-            // By link it took no stamp: none comes back, and it was never the day's card.
-            val noStamp = (form.sent ?: season?.todaysCard)?.noStamp == true
-            TakeBackDialog(
-                byEmail = (form.sent ?: season?.todaysCard)?.byEmail == true,
-                byLink = (form.sent ?: season?.todaysCard)?.byLink == true,
-                postage = season?.postageEnabled == true && !noStamp,
-                freesToday = !noStamp,
-                notEmailedYet = (form.sent ?: season?.todaysCard)?.emailSendAt != null,
-                onTakeBack = {
-                    confirmTakeBack = false
-                    viewModel.takeBack()
-                },
-                onKeep = { confirmTakeBack = false },
-            )
-        }
+        // Over a card just sent, and over the table; over today's card it is asked behind the lock, with the card.
+        if (page == SendCardPage.Sent) takeBackQuestion()
     }
     // "Where does it start?" (travelling card plan Part 2): asked once, for a travelling card from someone with no town.
     val askTown by viewModel.town.askTown.collectAsStateWithLifecycle()

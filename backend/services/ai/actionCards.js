@@ -1040,7 +1040,7 @@ async function draftPlanAsk(args, ctx) {
     ],
     warnings: playdate ? [
       'You stay with your kids the whole time.',
-      `${firstNameOf({ display_name: plan.host?.display_name }) || 'The host'} sees your first name, your verified badge, about how far away you live and your kids’ ages, never their names.`,
+      `${firstNameOf({ display_name: plan.host?.display_name }) || 'The host'} sees your first name and last initial, your verified badge, about how far away you live and your kids’ ages, never their names.`,
     ] : [],
     actions: [action('confirm', 'Ask to join', {
       method: 'POST', path: `/api/plans/${plan.id}/requests`, body,

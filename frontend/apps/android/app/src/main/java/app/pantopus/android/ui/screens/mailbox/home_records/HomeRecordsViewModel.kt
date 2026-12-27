@@ -279,7 +279,7 @@ class HomeRecordsViewModel
             if (homeId != null) return
             // Non-fatal: the assets route falls back to every accessible
             // home when homeId is omitted. Only auto-detect strictly needs it.
-            homeId = (homesRepository.myHomes() as? NetworkResult.Success)?.data?.homes?.firstOrNull()?.id
+            homeId = (homesRepository.myHomes() as? NetworkResult.Success)?.data?.livingIn?.id
         }
 
         // ─── Asset drill-down ──────────────────────────────────────

@@ -84,7 +84,7 @@ const nolaBiz = {
         is_home_like: isInd ? true : undefined,
         individual_credential: false,
         identifiers: { licence: id },
-        facts: { registration: { entity_type: btype || 'Business licence', ...(formed ? { formed } : {}) } },
+        facts: { registration: { entity_type: btype || 'Business license', ...(formed ? { formed } : {}) } },
         private_people: owner ? [owner] : [],
       });
       if (!more) break;
@@ -230,7 +230,7 @@ const buffaloBiz = {
         is_home_like: isInd ? true : undefined,
         individual_credential: false,
         identifiers: { licence: id },
-        facts: { registration: { entity_type: n.clean(row.description) || 'Business licence', ...(formed ? { formed } : {}) } },
+        facts: { registration: { entity_type: n.clean(row.description) || 'Business license', ...(formed ? { formed } : {}) } },
         private_people: [],
       });
       if (!more) break;
@@ -746,7 +746,7 @@ const orOlccLiquor = {
     const seen = new Set();
     let kept = 0;
     for await (const row of ctx.csvRows(ctx.file('licences'), {
-      label: 'Oregon liquor licences',
+      label: 'Oregon liquor licenses',
       columns: ['licensenumber', 'businessname', 'businesslicensee', 'licensetype', 'licenseexpired', 'effectivedate', 'expirationdate',
         'inactivedate', 'physicaladdress', 'city'],
     })) {

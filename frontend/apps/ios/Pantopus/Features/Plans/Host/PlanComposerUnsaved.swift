@@ -14,6 +14,9 @@ struct PlanComposerInput: Equatable {
     var place: String?
     var people: [String] = []
     var bringing: [String] = []
+    var chipIn: PlanChipInDraft?
+    var dates: [PlanDateOptionDraft]?
+    var gift: PlanGiftDraft?
 }
 
 extension PlanComposerModel {
@@ -23,13 +26,22 @@ extension PlanComposerModel {
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) },
             place: place.map { "\($0.name) \($0.latitude) \($0.longitude)" },
             people: privacy.chosen,
-            bringing: privacy.bring?.items.map { "\($0.label) \($0.note)" } ?? []
+            bringing: privacy.bring?.items.map { "\($0.label) \($0.note)" } ?? [],
+            chipIn: privacy.chipIn,
+            dates: privacy.dateOptions,
+            gift: privacy.gift
         )
     }
 
     /// Something of the host's own is in the draft since it was started (or copied, with "Host again").
     var hasOwnInput: Bool {
         ownInput != startingInput
+    }
+
+    /// The bring list was written, or changed, by the host: an occasion's own list doesn't replace it.
+    var hasOwnBringList: Bool {
+        let list = ownInput.bringing
+        return !list.isEmpty && list != startingInput.bringing
     }
 
     /// A kind or an occasion fills the form in: that is where the draft starts, unless the host had already written in it.

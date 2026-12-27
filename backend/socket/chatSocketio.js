@@ -17,6 +17,7 @@ const { closedGigRoomIds, gigRoomRecipients, isGigRoomClosedTo, isRoomClosedForW
 const { chatAccessUnavailable, actingBusinessInRoom, UNPUBLISHED_BUSINESS_REFUSAL } = require('../services/chatBusinessAccess');
 const { unpublishedBusinessIds } = require('../utils/visibilityPolicy');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
+const { lookAs } = require('../utils/shownNames');
 const chatItems = require('../services/chatItems');
 const { markChatRead } = require('../services/chatReadState');
 const { buildReactionSummary } = require('../services/chatSync');
@@ -687,10 +688,11 @@ module.exports = (io, { isWebOrigin = () => false } = {}) => {
           .limit(50));
         if (historyError) throw chatAccessUnavailable();
         const backfill = (messages || []).reverse();
-        const [reactionMap, people] = await Promise.all([
+        // Named as this person reads them (utils/shownNames.js).
+        const [reactionMap, people] = await lookAs(userId, () => Promise.all([
           buildSocketReactionSummaryMap(backfill.map((message) => message.id), userId),
           loadChatPeople(backfill.map((message) => message.sender?.id || message.user_id), { required: true }),
-        ]);
+        ]));
 
         if (cancelled()) return cancelledAck();
 
@@ -895,7 +897,7 @@ module.exports = (io, { isWebOrigin = () => false } = {}) => {
         if (room?.type === 'direct') {
           if (othersError || !Array.isArray(others)) throw blockCheckUnavailable();
           for (const other of others) {
-            if (await isBlocked(userId, other.user_id)) return callback({ error: 'Unable to message this user' });
+            if (await isBlocked(userId, other.user_id)) return callback({ error: "You can't message this person." });
           }
         }
 
@@ -933,7 +935,7 @@ module.exports = (io, { isWebOrigin = () => false } = {}) => {
           unpublishedBusinessIds([userId, otherUserId]),
           supabaseAdmin.from('User').select('id, account_type').in('id', [userId, otherUserId]),
         ]);
-        if (blocked) return callback({ error: 'Unable to message this user' });
+        if (blocked) return callback({ error: "You can't message this person." });
         if (accountsError) return callback({ error: 'Failed to create chat' });
         const accountType = new Map((accounts || []).map((row) => [String(row.id), row.account_type]));
         if (accountType.get(String(userId)) === 'curator') return callback({ error: 'This account cannot send messages' });

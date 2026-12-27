@@ -56,6 +56,13 @@ sealed interface ChatListUiState {
     data class Error(val message: String) : ChatListUiState
 }
 
+/** Something done on a row that the server refused: what didn't happen, and why or what to do. */
+@Immutable
+data class ChatListActionError(
+    val title: String,
+    val message: String,
+)
+
 @Immutable
 data class ChatListPaging(
     val hasMore: Boolean = false,

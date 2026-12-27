@@ -269,7 +269,7 @@ async function recipientOf(ctx, personId, peopleOnly) {
   const person = (await loadChatPeople([user.id]).catch(() => new Map())).get(String(user.id));
   return {
     userId: user.id,
-    name: person?.displayName || user.name || user.username,
+    name: person?.displayName || require('../../utils/shownNames').shownName(user.id, user.name) || user.username,
     username: person?.handle || user.username || null,
     homeId: null,
     homeAddress: null,

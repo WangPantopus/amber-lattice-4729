@@ -70,6 +70,8 @@ internal fun ConversationDetailsSheet(
     onSendCard: (() -> Unit)?,
     topics: List<ChatConversationTopic>,
     isBlocking: Boolean,
+    isHiding: Boolean,
+    onHide: () -> Unit,
     onDismiss: () -> Unit,
     onReport: () -> Unit,
     onBlock: () -> Unit,
@@ -141,6 +143,7 @@ internal fun ConversationDetailsSheet(
             } else {
                 topics.forEach { topic -> DetailsTopicRow(topic = topic) }
             }
+            HideChatRow(enabled = !isBlocking && !isHiding, isHiding = isHiding, onHide = onHide)
             Text(
                 text = "SAFETY",
                 modifier = Modifier.padding(top = Spacing.s3),
@@ -207,6 +210,47 @@ internal fun ConversationDetailsSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HideChatRow(
+    enabled: Boolean,
+    isHiding: Boolean,
+    onHide: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(Radii.lg))
+                .clickable(enabled = enabled, onClick = onHide)
+                .padding(horizontal = Spacing.s1, vertical = Spacing.s2)
+                .testTag("chatDetailsHide"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        PantopusIconImage(
+            icon = PantopusIcon.Archive,
+            contentDescription = null,
+            size = 18.dp,
+            tint = PantopusColors.appTextSecondary,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Hide this chat",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.appText,
+            )
+            Text(
+                text = "Nothing is deleted. It comes back with a new message, and search still finds it.",
+                fontSize = 13.sp,
+                color = PantopusColors.appTextSecondary,
+            )
+        }
+        if (isHiding) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
     }
 }
 

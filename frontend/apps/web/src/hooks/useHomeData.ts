@@ -7,6 +7,7 @@ import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import { homeAccessExpiry, homeAccessFingerprint, readCurrentHomeAccess, watchHomeAccessExpiry } from '@/components/home/homeAccessFingerprint';
 import { RETURN_REFRESH_MS, transientFailure } from '@/components/home/returnRefresh';
+import { holdsPermission } from '@/components/home/useHomePermissions';
 import { dropHomeDashboardCopy, keepHomeDashboardCopy, keepsHomeCopy, readHomeDashboardCopy } from '@/components/home/homeDashboardCopy';
 import { fetchMe } from '@/lib/me';
 import { onSyncTopic, touchesHome } from '@/lib/syncSignals';
@@ -363,7 +364,7 @@ export function useHomeData(homeId: string): UseHomeDataReturn {
         || JSON.stringify([...dash.myAccess.permissions].sort()) !== JSON.stringify([...access.permissions].sort())) {
         throw new Error('The current Home summary could not be confirmed. Reload to try again.');
       }
-      const allowed = (permission: string) => access.permissions.includes(permission);
+      const allowed = (permission: string) => holdsPermission(access.permissions, permission);
       const result: Partial<State> = { home: dash.home, members: allowed('members.view') ? dash.members : [],
         myAccess: access, accessFingerprint: homeAccessFingerprint(accessRes), summaryCounts: dash.counts,
         taskSession: dash.task_session?.home_id === homeId ? dash.task_session : null, entityErrors: {} };
@@ -384,7 +385,7 @@ export function useHomeData(homeId: string): UseHomeDataReturn {
       // presented as "no records", and denied sections do not issue requests.
       const optional: [keyof HomeDataEntities, boolean][] = [
         ['secrets', allowed('access.view_wifi') || allowed('access.view_codes')],
-        ['emergencies', allowed('sensitive.view')], ['pets', allowed('home.view')],
+        ['emergencies', allowed('emergency.view')], ['pets', allowed('home.view')],
         ['polls', allowed('home.view')], ['nearbyGigs', allowed('home.view')], ['homeGigs', allowed('home.view')],
       ];
       await Promise.all(optional.map(async ([entity, permitted]) => {

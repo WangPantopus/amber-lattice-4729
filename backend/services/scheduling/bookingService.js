@@ -344,7 +344,7 @@ async function rebookAccount(ownerId, { fromBookingId, email, name, phone, actor
     if (err.code === 'UNABLE_TO_BOOK') return none;
     throw err;
   }
-  const person = (await require('../chatPeople').loadChatPeople([earlier.invitee_user_id])).get(String(earlier.invitee_user_id));
+  const person = (await require('../chatPeople').loadChatPeople([earlier.invitee_user_id], { because: 'madeWithABusiness' })).get(String(earlier.invitee_user_id));
   const shown = person?.displayName || String(earlier.invitee_name || '').trim();
   return shown ? { account: { name: shown }, text: `Linked to ${shown}'s Pantopus account` } : none;
 }

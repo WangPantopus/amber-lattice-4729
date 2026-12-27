@@ -457,6 +457,10 @@ public struct ChatConversationView: View {
                     viewModel.isShowingDetails = false
                     if viewModel.isOnScreen { onBack() }
                 },
+                onHidden: {
+                    viewModel.isShowingDetails = false
+                    if viewModel.isOnScreen { onBack() }
+                },
                 onSendCard: sendCardAction
             )
             .modifier(DetailsSheetSizing(inPanel: inPanel))

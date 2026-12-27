@@ -361,88 +361,118 @@ private struct LoadedShell: View {
         event.assignedTo?.isEmpty == false || requestsRsvp || event.description?.isEmpty == false
     }
 
+    /// The server says what this person may do with the event: a member reads the calendar, and whoever changes it, or
+    /// wrote the event, edits it. An answer that doesn't say keeps the buttons.
+    private var canEdit: Bool {
+        event.capabilities?.canEdit != false
+    }
+
+    private var canDelete: Bool {
+        event.capabilities?.canDelete != false
+    }
+
     var body: some View {
-        let category = CalendarEventCategory.from(eventType: event.eventType)
-        return ContentDetailShell(
-            title: "Event",
-            onBack: onBack,
-            topBarAction: ContentDetailTopBarAction(
-                icon: .pencil,
-                accessibilityLabel: "Edit event"
+        page
+            .confirmationDialog(
+                "Delete this event?",
+                isPresented: $showsDeleteConfirm,
+                titleVisibility: .visible
             ) {
-                Task { @MainActor in onEdit() }
-            },
-            header: {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    EventHeader(event: event, category: category)
-                    if hasMoreThanFacts {
-                        HomeDetailPart(.panel) { DetailGrid(event: event, category: category) }
-                    }
+                Button("Delete", role: .destructive) {
+                    Task { @MainActor in onDelete() }
                 }
-                .padding(.horizontal, Spacing.s4)
-            },
-            body: {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    if hasMoreThanFacts {
-                        HomeDetailPart(.page) { DetailGrid(event: event, category: category) }
-                    } else {
-                        DetailGrid(event: event, category: category)
-                    }
-                    if let assigned = event.assignedTo, !assigned.isEmpty {
-                        AttendeesSection(
-                            ids: assigned,
-                            nameLookup: attendeeNames,
-                            currentUserId: currentUserId,
-                            rsvpFor: rsvpFor
-                        )
-                    }
-                    if requestsRsvp {
-                        YourRsvpCard(
-                            selected: myRsvp,
-                            saving: rsvpSaving,
-                            enabled: rsvpEnabled,
-                            pending: rsvpPending,
-                            onSelect: onRsvp
-                        )
-                    }
-                    if let description = event.description, !description.isEmpty {
-                        NotesSection(text: description)
-                    }
-                    if let deleteError {
-                        Text(deleteError)
-                            .pantopusTextStyle(.small)
-                            .foregroundStyle(Theme.Color.error)
-                    }
-                }
-                .padding(.horizontal, Spacing.s4)
-            },
-            cta: {
-                // JSX `StickyFooter` (event-detail-frames.jsx:112-115): a flex-1
-                // secondary (outlined) "Edit" + a red text "Delete".
-                HStack(spacing: Spacing.s3) {
-                    SecondaryEditButton(isEnabled: !isDeleting) {
-                        onEdit()
-                    }
-                    DeleteTextButton(isEnabled: !isDeleting) {
-                        showsDeleteConfirm = true
-                    }
-                }
+                Button("Keep", role: .cancel) {}
+            } message: {
+                Text("This can't be undone. Attendees won't see it on the calendar anymore.")
             }
-        )
-        // On a big screen: the event, its when and where and its buttons in a panel; who's coming and the notes beside it.
-        .headerBeside()
-        .confirmationDialog(
-            "Delete this event?",
-            isPresented: $showsDeleteConfirm,
-            titleVisibility: .visible
-        ) {
-            Button("Delete", role: .destructive) {
-                Task { @MainActor in onDelete() }
-            }
-            Button("Keep", role: .cancel) {}
-        } message: {
-            Text("This can't be undone. Attendees won't see it on the calendar anymore.")
+    }
+
+    /// On a big screen: the event, its when and where and its buttons in a panel; who's coming and the notes beside it.
+    @ViewBuilder private var page: some View {
+        if canEdit || canDelete {
+            ContentDetailShell(
+                title: "Event",
+                onBack: onBack,
+                topBarAction: canEdit ? ContentDetailTopBarAction(
+                    icon: .pencil,
+                    accessibilityLabel: "Edit event"
+                ) {
+                    Task { @MainActor in onEdit() }
+                } : nil,
+                header: { header },
+                body: { details },
+                cta: {
+                    // JSX `StickyFooter` (event-detail-frames.jsx:112-115): a flex-1
+                    // secondary (outlined) "Edit" + a red text "Delete".
+                    HStack(spacing: Spacing.s3) {
+                        if canEdit {
+                            SecondaryEditButton(isEnabled: !isDeleting) {
+                                onEdit()
+                            }
+                        }
+                        if canDelete {
+                            DeleteTextButton(isEnabled: !isDeleting) {
+                                showsDeleteConfirm = true
+                            }
+                        }
+                    }
+                }
+            )
+            .headerBeside()
+        } else {
+            ContentDetailShell(title: "Event", onBack: onBack, header: { header }, body: { details })
+                .headerBeside()
         }
+    }
+
+    private var category: CalendarEventCategory {
+        CalendarEventCategory.from(eventType: event.eventType)
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            EventHeader(event: event, category: category)
+            if hasMoreThanFacts {
+                HomeDetailPart(.panel) { DetailGrid(event: event, category: category) }
+            }
+        }
+        .padding(.horizontal, Spacing.s4)
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            if hasMoreThanFacts {
+                HomeDetailPart(.page) { DetailGrid(event: event, category: category) }
+            } else {
+                DetailGrid(event: event, category: category)
+            }
+            if let assigned = event.assignedTo, !assigned.isEmpty {
+                AttendeesSection(
+                    ids: assigned,
+                    nameLookup: attendeeNames,
+                    currentUserId: currentUserId,
+                    rsvpFor: rsvpFor
+                )
+            }
+            if requestsRsvp {
+                YourRsvpCard(
+                    selected: myRsvp,
+                    saving: rsvpSaving,
+                    enabled: rsvpEnabled,
+                    pending: rsvpPending,
+                    onSelect: onRsvp
+                )
+            }
+            if let description = event.description, !description.isEmpty {
+                NotesSection(text: description)
+            }
+            if let deleteError {
+                Text(deleteError)
+                    .pantopusTextStyle(.small)
+                    .foregroundStyle(Theme.Color.error)
+            }
+        }
+        .padding(.horizontal, Spacing.s4)
     }
 }
 

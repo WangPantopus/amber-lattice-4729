@@ -203,7 +203,7 @@ export default function AboutPage() {
               A home is hard to fake.
             </h2>
             <p className="text-app-text-secondary dark:text-app-text-muted text-center text-lg mb-14 max-w-2xl mx-auto">
-              Proven by where you actually live. Verify once and the people around you know you are real. You stay private: a first name and a street, at most.
+              Proven by where you actually live. Verify once and the people around you know you are real. You stay private: a first name, a last initial and a street, at most.
             </p>
             <div className="grid md:grid-cols-2 gap-6">
               <div className="bg-app-surface border border-app-border-subtle rounded-2xl p-6 shadow-sm">

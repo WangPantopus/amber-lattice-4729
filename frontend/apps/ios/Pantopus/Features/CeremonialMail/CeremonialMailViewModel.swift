@@ -26,6 +26,8 @@ public final class CeremonialMailViewModel: WizardModel {
     private(set) var noRecipientFound = false
     public private(set) var isSearchingRecipients: Bool = false
     public private(set) var selectedRecipient: MailRecipientDTO?
+    /// The send refuses somebody without a verified home: said on the first page, before a letter is written.
+    private(set) var needsHome = false
     public var intent: CeremonialMailIntent = .sayHello
 
     // Step 2: compose
@@ -66,6 +68,12 @@ public final class CeremonialMailViewModel: WizardModel {
     }
 
     // MARK: - Step 1: decide
+
+    /// Not known (no connection, an older server): the send says it, as before.
+    func readSender() async {
+        let answer: MailComposeSenderResponse? = try? await api.request(MailComposeEndpoints.sender())
+        needsHome = answer?.canSend == false
+    }
 
     public func updateRecipientQuery(_ value: String) {
         // The field writes its text back when typing ends: not a new search.
@@ -254,7 +262,7 @@ public final class CeremonialMailViewModel: WizardModel {
 
     private var primaryCtaEnabled: Bool {
         switch step {
-        case .decide: selectedRecipient != nil
+        case .decide: selectedRecipient != nil && !needsHome
         case .compose: !bodyText.trimmingCharacters(in: .whitespaces).isEmpty
         case .commit: !isSubmitting
         case .success: true

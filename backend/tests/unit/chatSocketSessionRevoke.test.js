@@ -195,7 +195,7 @@ describe('direct creation block authorization', () => {
     const { socket, handlers } = await connect();
     const callback = jest.fn();
     await handlers['chat:create_direct']({ otherUserId: OTHER }, callback);
-    expect(callback).toHaveBeenCalledWith({ error: 'Unable to message this user' });
+    expect(callback).toHaveBeenCalledWith({ error: "You can't message this person." });
     expect(socket.join).not.toHaveBeenCalled();
   });
 });

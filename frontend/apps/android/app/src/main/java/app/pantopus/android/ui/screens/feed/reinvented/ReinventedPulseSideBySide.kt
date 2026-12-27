@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.screens.feed.reinvented.window.WindowOriginHost
 import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.Spacing
 
 /*
  * PHASE-6 E (the founder's points 8 and 9, 2026-11-28): on a window 700 dp wide or more (a tablet either way up, an open
@@ -215,7 +216,8 @@ internal fun BoxScope.ReinventedPanelLayout(
             ReinventedAwayTab(aside.side, reinventedLineCount(line), lineDim, back, Modifier.align(aside.align).offset(y = aside.tab.top))
         }
         parts.header(Modifier.width(REINVENTED_PANEL + PANEL_GAP).onSizeChanged { headerPx = it.height })
-        parts.add(Modifier.align(Alignment.BottomEnd).navigationBarsPadding())
+        val addTop = full - bottomInset - Spacing.s4 - ADD_SIZE
+        parts.add(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().reinventedBesideRail(header, addTop))
         overMap(header, beside)
         // PHASE-6 N: the Filters card at the right, under the top line and left of the rail, while it is in.
         if (filters.open.value) ReinventedWideFiltersCard(filters, DpRect(0.dp, header + 8.dp, width, room.bottom)) { card = it }

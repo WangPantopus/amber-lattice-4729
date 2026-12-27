@@ -131,8 +131,10 @@ object GuidanceCatalog {
             lines =
                 listOfNotNull(
                     GuidanceLine(GuidanceIcon.House, "Pantopus starts with your home."),
-                    GuidanceLine(GuidanceIcon.Lock, "Only you see the address you type, others see your first name, never your address.")
-                        .takeUnless { joinedByInvitation },
+                    GuidanceLine(
+                        GuidanceIcon.Lock,
+                        "Only you see the address you type, others see your first name and last initial, never your address.",
+                    ).takeUnless { joinedByInvitation },
                     GuidanceLine(
                         GuidanceIcon.PanelBottom,
                         "The tabs at the bottom open each part of the app. The menu at the top left has everything else.",

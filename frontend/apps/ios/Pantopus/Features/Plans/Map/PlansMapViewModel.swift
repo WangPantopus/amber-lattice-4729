@@ -407,8 +407,7 @@ final class PlansMapViewModel {
     }
 
     private static func homeCoordinate(store: ScreenStore) async -> UserCoordinate? {
-        guard let homes = try? await HomesStoreReads.myHomes(store: store).value.homes else { return nil }
-        return homes.lazy.compactMap(\.location).first.map {
+        try? await HomesStoreReads.myHomes(store: store).value.livingAt.map {
             UserCoordinate(latitude: $0.latitude, longitude: $0.longitude, accuracyMeters: 50)
         }
     }

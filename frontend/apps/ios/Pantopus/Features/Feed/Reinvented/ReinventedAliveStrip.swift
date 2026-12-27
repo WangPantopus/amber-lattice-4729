@@ -124,7 +124,7 @@ struct ReinventedAliveStrip: View {
             tile {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     Icon(.calendarCheck, size: 18, strokeWidth: 2.2, color: .white)
-                    Text("Starting soon")
+                    Text(plan.state == .live ? "Happening now" : "Starting soon")
                         .pulseFont(11, weight: .bold)
                         .foregroundStyle(.white.opacity(0.85))
                     Text(plan.title)
@@ -139,7 +139,7 @@ struct ReinventedAliveStrip: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Plan starting soon: \(plan.title)")
+        .accessibilityLabel("\(plan.state == .live ? "Plan happening now" : "Plan starting soon"): \(plan.title)")
         .accessibilityIdentifier("reinventedPulse.alive.plan.\(plan.id)")
     }
 

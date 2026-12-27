@@ -68,7 +68,7 @@ function body(): string {
     '',
     'Pantopus starts with your home.',
     '',
-    "Anyone can make an account, but nobody can make up the address they live at: each person is tied to a real home, verified by a code on a postcard, a bill or lease, a landlord's yes, or a phone number and being at home. Others see a first name and a street, at most. Addresses are never sold and never used for ads.",
+    "Anyone can make an account, but nobody can make up the address they live at: each person is tied to a real home, verified by a code on a postcard, a bill or lease, a landlord's yes, or a phone number and being at home. Others see a first name, a last initial and a street, at most. Addresses are never sold and never used for ads.",
     '',
     'The parts of the app:',
     '',

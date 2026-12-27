@@ -579,6 +579,8 @@ public struct RowModel: Identifiable, Sendable {
     /// Multiline body rendered below the subtitle. Used by Notifications
     /// (2-line clipped) and My posts (2-line clipped).
     public let body: String?
+    /// The body is a sentence to be read to its end; other rows clip it after two lines.
+    var bodyIsWhole = false
 
     /// Optional small icon prefix for the subtitle line. Used by
     /// Connections (map-pin in front of locality).

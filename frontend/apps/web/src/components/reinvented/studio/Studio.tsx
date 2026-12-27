@@ -2974,7 +2974,7 @@ export default function Studio({
           {composing && canBlur && blurOn && !tool && (
             <div className="st-toolpanel" role="group" aria-label="Blur">
               <p className="st-hint">
-                Drag over faces of people who didn’t ask to be in it, licence plates, house numbers and mail labels. They’re blurred into the photo when you post.
+                Drag over faces of people who didn’t ask to be in it, license plates, house numbers and mail labels. They’re blurred into the photo when you post.
               </p>
               <div className="dt-row">
                 {/* The boxes of the photo on screen: with the After showing, its own (never the hidden Before's). */}
