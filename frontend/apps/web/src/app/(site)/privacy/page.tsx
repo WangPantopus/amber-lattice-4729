@@ -145,6 +145,12 @@ export default async function PrivacyPage() {
                 <p className="font-semibold text-app-text dark:text-white text-sm mb-1">Posting under a made-up name.</p>
                 <p className="text-app-text-secondary dark:text-app-text-muted text-sm">Others see the made-up name and that you have a verified home nearby. They don&apos;t see your name, photo, profile, home or how far away you are. We keep who wrote each post and reply in a separate, locked record that the app&apos;s ordinary screens can&apos;t read. Our staff can look it up only to handle a report or a legal request, and each lookup is logged with its reason. We disclose it only when the law requires it.</p>
               </div>
+              {launchFeatures.openGigs || launchFeatures.marketplace ? (
+                <div className="bg-app-surface-raised/60 border border-app-border-subtle rounded-xl p-5">
+                  <p className="font-semibold text-app-text dark:text-white text-sm mb-1">Your public listings and tasks, and search engines.</p>
+                  <p className="text-app-text-secondary dark:text-app-text-muted text-sm">A public listing and an open task have a page that anybody with its link can read without signing in: the title, description, photos, price and a town or area, never your name, your street or a point on the map. Search engines may list that page, except when it is meant for the closest homes only, its words include an address, a phone number or an email address, or it is a home for rent, care for a child or an older person, or a task that says nobody is home. When it is sold, done or taken down the page closes and tells search engines to remove it. A copy they already made can stay with them for a while.</p>
+                </div>
+              ) : null}
               <div className="bg-app-surface-raised/60 border border-app-border-subtle rounded-xl p-5">
                 <p className="font-semibold text-app-text dark:text-white text-sm mb-1">We do not sell your data.</p>
                 <p className="text-app-text-secondary dark:text-app-text-muted text-sm">We do not sell, rent, or trade your personal information to third parties for advertising or any commercial purpose.</p>
