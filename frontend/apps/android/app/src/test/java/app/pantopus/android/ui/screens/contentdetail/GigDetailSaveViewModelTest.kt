@@ -780,7 +780,7 @@ class GigDetailSaveViewModelTest {
             val vm = lifecycleVm(assignedGig(acceptedBy = "worker-9", ownerId = "viewer-1"))
             assertFalse(vm.canSuggestNewTime())
             coEvery { extrasRepo.suggestNewTime("g1", any(), null) } returns
-                NetworkResult.Failure(NetworkError.Server(400, "Pick a time that is still ahead."))
+                NetworkResult.Failure(NetworkError.ClientError(400, """{"error":"Pick a time that is still ahead."}"""))
             var ok = true
             var said: String? = null
             vm.suggestNewTime("2026-07-01T16:00:00Z", null, onFailure = { said = it }) { ok = it }
