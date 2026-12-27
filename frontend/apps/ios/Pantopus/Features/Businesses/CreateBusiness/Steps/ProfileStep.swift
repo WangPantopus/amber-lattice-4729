@@ -293,7 +293,7 @@ struct ProfileStep: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .italic()
             } else {
-                Text("\(day.openTime) – \(day.closeTime)")
+                Text("\(BusinessHolidayRow.clock(day.openTime)) – \(BusinessHolidayRow.clock(day.closeTime))")
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appText)
             }

@@ -195,7 +195,7 @@ function Checkout({ gigId, actorId, onAccepted, requestedBid, seen }: Props & { 
       {completed ? <p>Bid acceptance is confirmed. See the current gig status above.</p> : bid && (
         <>
           <p>{Number.isFinite(Number(selectedAmount)) && Number(selectedAmount) > 0
-            ? `The selected offer is $${Number(selectedAmount).toFixed(2)}. Authorize the agreed amount before the worker starts; capture follows your completion confirmation.`
+            ? `The offer is $${Number(selectedAmount).toFixed(2)}. It’s held on your card now, and charged when you confirm the work. If you don’t answer or report a problem within three days after it’s marked done, it counts as confirmed.`
             : 'Confirm the selected offer to assign this task.'}</p>
           {moved ? <Link href={`/app/gigs/${encodeURIComponent(gigId)}/bids`} className="inline-block rounded-lg bg-emerald-600 px-4 py-2 text-white">Compare bids again</Link> : <button disabled={busy} onClick={() => void continueCheckout()} className="rounded-lg bg-emerald-600 px-4 py-2 text-white disabled:opacity-50">
             {busy ? 'Confirming…' : needsFinalize ? 'Confirm authorization' : bid.status === 'pending_payment' ? 'Resume payment' : 'Continue'}

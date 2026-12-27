@@ -85,6 +85,7 @@ internal fun ListingItemNotice(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s5).padding(top = Spacing.s4),
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
+        if (viewModel.isSold()) ListingReviewHere(listing.title)
         if (viewModel.isOwnedByMe()) {
             if (listing.status == "active") WaitingQuestions({ routes.onQuestion(listing.id, it) })
             KeptHere(listing.id, { routes.onKept(listing.id, it) }, viewModel::onSellersBadge)

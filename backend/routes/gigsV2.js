@@ -187,7 +187,7 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
         type: 'task_accepted',
         title: 'Someone accepted your task!',
         body: paymentHeld
-          ? `Someone is on their way for "${gig.title}". ${gigPriceRules.money(gigPrice)} is held on your card until you confirm the work.`
+          ? `Someone is on their way for "${gig.title}". ${gigPriceRules.money(gigPrice)} is held on your card until the work is confirmed.`
           : `Your task "${gig.title}" has been accepted.`,
         icon: '⚡',
         link: `/gig/${gigId}`,

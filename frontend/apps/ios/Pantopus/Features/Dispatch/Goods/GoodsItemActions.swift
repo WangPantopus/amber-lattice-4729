@@ -118,7 +118,7 @@ final class GoodsItemActions {
         problem = nil
         defer { working = nil }
         do {
-            let answer: GoodsOfferEnvelope = try await api.request(DispatchGoodsEndpoints.offer(id: dispatchId, body: body))
+            let answer: GoodsOfferEnvelope = try await GigAdultAsk.send(DispatchGoodsEndpoints.offer(id: dispatchId, body: body), api: api)
             await reload()
             if answer.offer?.state == "not_accepted" {
                 problem = answer.offer?.message ?? "The owner isn't taking offers at that price."
@@ -197,7 +197,7 @@ final class GoodsItemActions {
     func watch(_ on: Bool) async {
         await run("watch", done: on ? "We'll let you know quietly when one comes up." : "Stopped watching.") {
             if on {
-                let _: DispatchEnvelope = try await api.request(DispatchGoodsEndpoints.watch(wantId: dispatchId))
+                let _: DispatchEnvelope = try await GigAdultAsk.send(DispatchGoodsEndpoints.watch(wantId: dispatchId), api: api)
             } else {
                 _ = try await api.request(DispatchGoodsEndpoints.unwatch(wantId: dispatchId), as: EmptyResponse.self)
             }

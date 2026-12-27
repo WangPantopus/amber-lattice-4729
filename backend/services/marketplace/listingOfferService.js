@@ -1019,6 +1019,8 @@ async function letGoBetween(first, second) {
   await require('../deals/reserve').letGoBlocked({ between: [first, second] }).catch((err) => logger.error('A reservation between two people stays after a block', { error: err.message }));
   // What the two booked on request (a thing sold, rented, lent or given away).
   await require('../dispatch/goods/handoff').endBetween(first, second).catch((err) => logger.error('A pickup between two people stays after a block', { error: err.message }));
+  // A favor or paid help the two booked.
+  await require('../dispatch/lifecycle').endBetween(first, second).catch((err) => logger.error('Help between two people stays after a block', { error: err.message }));
   for (let after = null; ;) {
     let query = supabaseAdmin.from('ListingOffer').select('*').eq('status', 'accepted').is('ending', null).or(`and(buyer_id.eq.${first},seller_id.eq.${second}),and(buyer_id.eq.${second},seller_id.eq.${first})`).order('id').limit(100);
     if (after) query = query.gt('id', after);

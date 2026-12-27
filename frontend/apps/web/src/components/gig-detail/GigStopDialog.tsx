@@ -160,7 +160,7 @@ export default function GigStopDialog(props: Props) {
               </div>;
             })}
           </div>)}
-          {safety && <div role="status" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm font-semibold text-app-warning">{safety.line}<SafetyWays safety={safety} personId={otherId ?? null} /></div>}
+          {safety && <div role="status" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm font-semibold text-app-warning">{safety.line}<SafetyWays safety={safety} personId={otherId ?? null} task /></div>}
           {reason === 'other' && <div className="mt-3">
             <label htmlFor="gig-stop-explanation" className="block text-sm font-medium text-app-text-strong mb-1.5">Please describe</label>
             <textarea id="gig-stop-explanation" value={customReason} onChange={event => setCustomReason(event.target.value)}

@@ -139,12 +139,12 @@ describe.each([['classic', ClassicPage], ['v2', V2Page]] as const)('%s actual pa
     expect(api.gigs.submitGigStopRequest).not.toHaveBeenCalled();
   });
 
-  test('owner Close Gig previews close for an open task before explicit submission', async () => {
+  test('owner Close this task previews close for an open task before explicit submission', async () => {
     jest.mocked(api.users.getMyProfile).mockResolvedValue({ id: owner } as never);
     jest.mocked(api.gigs.getGigStopPreview).mockResolvedValue({ ...preview, actorId: owner, action: 'close',
       terms: { ...preview.terms, workerId: null, gigStatus: 'open' } });
     render(<Page />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Close Gig' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Close this task' }));
     await screen.findByRole('button', { name: 'Close task' });
     expect(api.gigs.getGigStopPreview).toHaveBeenCalledWith(gigId, 'close');
     expect(api.gigs.submitGigStopRequest).not.toHaveBeenCalled();

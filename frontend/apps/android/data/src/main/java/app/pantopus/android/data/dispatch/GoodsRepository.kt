@@ -31,6 +31,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.GoodsApi
+import app.pantopus.android.data.gigs.GigAdultAsk
 import com.squareup.moshi.Moshi
 import org.json.JSONObject
 import java.util.UUID
@@ -49,6 +50,7 @@ class GoodsRepository
     constructor(
         private val api: GoodsApi,
         private val moshi: Moshi,
+        private val adultAsk: GigAdultAsk,
     ) {
         suspend fun options(): NetworkResult<GoodsOptionsDto> = safeApiCall { api.options() }
 
@@ -58,17 +60,15 @@ class GoodsRepository
             safeApiCall { api.saveSellingDefaults(defaults).sellingDefaults }
 
         suspend fun draftFromPhotos(request: DraftFromPhotosRequest): NetworkResult<DraftFromPhotosResponse> =
-            safeApiCall { api.draftFromPhotos(request) }
+            adultAsk.asking { safeApiCall { api.draftFromPhotos(request) } }
 
         suspend fun createItem(request: CreateItemRequest): NetworkResult<ItemDispatchDto?> =
-            safeApiCall {
-                api.createItem(request).dispatch
-            }
+            adultAsk.asking { safeApiCall { api.createItem(request).dispatch } }
 
         suspend fun publish(
             id: String,
             floorCents: Int?,
-        ): NetworkResult<ItemDispatchDto?> = safeApiCall { api.publish(id, PublishItemRequest(floorCents)).dispatch }
+        ): NetworkResult<ItemDispatchDto?> = adultAsk.asking { safeApiCall { api.publish(id, PublishItemRequest(floorCents)).dispatch } }
 
         suspend fun unpublish(id: String): NetworkResult<ItemDispatchDto?> = safeApiCall { api.unpublish(id).dispatch }
 
@@ -76,9 +76,10 @@ class GoodsRepository
             prompt: String,
             homeId: String?,
             requestId: String,
-        ): NetworkResult<WantResponse> = safeApiCall { api.createWant(CreateWantRequest(prompt, homeId, requestId)) }
+        ): NetworkResult<WantResponse> = adultAsk.asking { safeApiCall { api.createWant(CreateWantRequest(prompt, homeId, requestId)) } }
 
-        suspend fun watch(id: String): NetworkResult<ItemDispatchDto?> = safeApiCall { api.watch(id, WatchRequest()).dispatch }
+        suspend fun watch(id: String): NetworkResult<ItemDispatchDto?> =
+            adultAsk.asking { safeApiCall { api.watch(id, WatchRequest()).dispatch } }
 
         suspend fun unwatch(id: String): NetworkResult<ItemDispatchDto?> = safeApiCall { api.unwatch(id).dispatch }
 
@@ -104,7 +105,8 @@ class GoodsRepository
             window: DispatchWindowDto,
             days: Int?,
             requestId: String,
-        ): NetworkResult<ItemEnvelope> = safeApiCall { api.offer(id, MakeOfferRequest(amountCents, window, days, requestId)) }
+        ): NetworkResult<ItemEnvelope> =
+            adultAsk.asking { safeApiCall { api.offer(id, MakeOfferRequest(amountCents, window, days, requestId)) } }
 
         suspend fun withdraw(id: String): NetworkResult<ItemDispatchDto?> = safeApiCall { api.withdraw(id).dispatch }
 

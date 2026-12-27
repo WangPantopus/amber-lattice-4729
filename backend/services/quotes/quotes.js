@@ -561,6 +561,35 @@ async function withdraw({ businessId, businessName, quoteId, actorId, expectedSt
   if (waitForVisit) await visitCancelled;
 }
 
+/**
+ * Support ends a job over a problem one of the two reported (services/dispatch/problems.js): what the customer paid and the
+ * business wasn't paid out yet goes back in full, a final bill nobody paid is taken back, and the job and its visit are over.
+ * Both hear from support's own notice. Asked again, it finishes what is left. Throws a refund's own refusal, the job untouched.
+ */
+async function endBySupport({ quoteId }) {
+  const row = await readRow(quoteId, null);
+  if (!row) throw notFound();
+  if (row.quote.status === 'accepted') {
+    await settlePayments(row.quote, 'business');
+    await refundDeposit(row, { side: 'system', why: 'Support ended the job' });
+    const done = await close(row.quote, 'withdrawn', { side: 'business', from: 'accepted', fromDispatch: true });
+    if (done.closed === 'accepted') await cancelVisit(done.quote, null);
+    return;
+  }
+  if (row.quote.status !== 'done') return;
+  // Paid in full: every payment of it goes back by itself.
+  const refunds = require('../businessMoney/refunds');
+  for (const paymentId of [await billPaymentOf(quoteId, { strict: true }), await depositPaymentOf(quoteId, { strict: true })].filter(Boolean)) {
+    const { data: payment, error } = await supabaseAdmin.from('Payment').select('id, payment_status').eq('id', paymentId).maybeSingle();
+    if (error) throw fail(503, 'UNAVAILABLE', "We couldn't read this payment. Please try again.");
+    if (!payment || payment.payment_status === 'refunded_full') continue;
+    const { payment: after } = await refunds.refundBusinessPayment({ businessId: row.quote.business_user_id, paymentId, amountCents: null, reason: 'other',
+      note: 'Support ended the job', clientRequestId: `support-end:${paymentId}`, actorId: null });
+    await require('../paymentRefundService').settleInvoiceAfterRefund(after);
+  }
+  await cancelVisit(row.quote, null);
+}
+
 /** The row with its deposit's payment caught up: one paid a moment ago makes the quote accepted. */
 async function caughtUp(row, actorId) {
   if (row.quote.status !== 'sent' || row.deposit?.status !== 'paid') return row;
@@ -575,7 +604,7 @@ async function caughtUp(row, actorId) {
  * untouched; one that names support carries what that opens (`support_url`).
  * @returns {Promise<number>} the cents given back now (0: nothing was held)
  */
-async function refundDeposit(row, { actorId, side }) {
+async function refundDeposit(row, { actorId, side, why = 'No new visit was booked within 14 days' }) {
   if (row.deposit?.status !== 'paid') return 0;
   const invoice = await invoicePayments.readInvoice(row.deposit.id);
   if (!invoice?.payment_id || invoice.status !== 'paid') return 0;
@@ -589,7 +618,7 @@ async function refundDeposit(row, { actorId, side }) {
     const { refund, payment } = await refunds.refundBusinessPayment({
       businessId: row.quote.business_user_id, paymentId: invoice.payment_id, amountCents: null,
       reason: side === 'customer' ? 'requested_by_customer' : 'other',
-      note: side === 'system' ? 'No new visit was booked within 14 days' : 'The job was cancelled',
+      note: side === 'system' ? why : 'The job was cancelled',
       clientRequestId, actorId: side === 'business' ? actorId : null,
     });
     // Its invoice is void once all of it is back (the refund does that; done again here, harmlessly, before the close).
@@ -1796,7 +1825,7 @@ async function markDone({ businessId, quoteId, actorId }) {
 }
 
 module.exports = {
-  listMine,
+  listMine, endBySupport,
   cardFor, detail, list, preview, send, withdraw, accept, decline, billPreview, bill, markDone,
   customerCancel, setVisitAddress, sweepHeldVisits, letGoForVisit, bookVisitFor, cancelQuoteVisit, visitChoices, sweepDroppedVisits, jobForCustomer,
   checkVisitFree,

@@ -955,7 +955,8 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
       return res.status(500).json({ error: 'Failed to fetch history' });
     }
 
-    const [people, notes] = await Promise.all([paymentPeople(paymentsRes.data, userId), refundNotes(paymentsRes.data, userId)]);
+    const [people, notes, requests] = await Promise.all([paymentPeople(paymentsRes.data, userId), refundNotes(paymentsRes.data, userId),
+      require('../services/dispatch/payments').titlesFor(paymentsRes.data, userId)]);
     const paymentRows = (paymentsRes.data || []).map((payment) => {
       const isSender = String(payment?.payer_id || '') === String(userId);
       const { payerCents: payerAmount, payeeCents: payeeAmount } = paymentRowAmounts(payment);
@@ -970,6 +971,8 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
         direction: isSender ? 'debit' : 'credit',
         status: status || null,
         ...(notes.has(payment.id) ? { refund_note: notes.get(payment.id) } : {}),
+        // What a request's payment was for, in place of "A request on Pantopus".
+        ...(requests.has(payment.id) ? { description: requests.get(payment.id) } : {}),
         _isSender: isSender,
       };
     });

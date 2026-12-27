@@ -42,7 +42,7 @@ beforeEach(() => {
 test('starts only after confirmation and presents the durable amount', async () => {
   calls.acceptBid.mockResolvedValue({ ...payment, amountCents: 3100 });
   render(<GigBidCheckout gigId="gig-a" actorId="payer" />);
-  await screen.findByText(/selected offer is \$27.00/);
+  await screen.findByText(/offer is \$27.00/);
   expect(calls.acceptBid).not.toHaveBeenCalled();
   await proceed();
   expect(await screen.findByText('3100 cents for bid-a')).toBeInTheDocument();
