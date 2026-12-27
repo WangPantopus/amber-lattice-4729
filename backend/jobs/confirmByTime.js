@@ -11,7 +11,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { createNotification } = require('../services/notificationService');
 const { completionReview, terms } = require('../services/gigPaymentAcceptance');
-const { timeWords, priceOf } = require('../services/gigConfirm');
+const { timeWords, isDaytime, priceOf } = require('../services/gigConfirm');
 const { DAY_MS, holdEnds } = require('../services/gigHold');
 const { posters, remindLast } = require('./remindToConfirm');
 
@@ -37,12 +37,12 @@ async function confirmOne(gig) {
 /**
  * Nobody is charged without the last reminder. When it is missing (the job stood still, or it couldn't be stored or
  * emailed), the task gets a new time that the reminder can name: a day from now, or two hours before the card hold ends.
- * When that is less than half a day it never counts by itself, and the reminders about the end of the hold take over.
- * At night the reminder waits for the morning's run, and the new time leaves half a day more for that.
+ * When that is less than half a day it never counts by itself, and support gets it on the last day of the hold.
+ * At night the reminder waits for the morning's run: the new time leaves half a day more for that, and it has to be a whole
+ * day away, so that nobody reads the only reminder just before they are charged. answer_gig_ending has the same hours.
  */
 async function giveNewTime(gig, now) {
-  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' }).format(new Date(now)));
-  const daytime = hour >= 8 && hour < 20;
+  const daytime = isDaytime(now);
   const wait = daytime ? DAY_MS : 1.5 * DAY_MS;
   const { data: payment, error } = gig.payment_id
     ? await supabaseAdmin.from('Payment').select('payment_status, authorization_expires_at').eq('id', gig.payment_id).maybeSingle() : { data: null };
@@ -50,7 +50,7 @@ async function giveNewTime(gig, now) {
   // Nothing is held: its poster is asked to hold the amount again, and three new days begin then.
   if (gig.payment_id && !(holdEnds(payment) > now)) return;
   const at = gig.payment_id ? Math.min(now + wait, holdEnds(payment) - 2 * HOUR_MS) : now + wait;
-  const confirmBy = at - now >= 12 * HOUR_MS ? new Date(at).toISOString() : null;
+  const confirmBy = at - now >= (daytime ? 12 : 24) * HOUR_MS ? new Date(at).toISOString() : null;
   const { data: moved, error: moveError } = await supabaseAdmin.from('Gig').update({ confirm_by: confirmBy })
     .eq('id', gig.id).eq('confirm_by', gig.confirm_by).is('owner_confirmed_at', null).is('completion_problem_at', null).is('confirm_told_at', null)
     .select('*').maybeSingle();
