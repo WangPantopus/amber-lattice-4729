@@ -51,7 +51,8 @@ const KINDS = {
   post: { table: 'PostReport', target: 'post_id', only: (q) => q.is('comment_id', null) },
   reply: { table: 'PostReport', target: 'comment_id', only: (q) => q.not('comment_id', 'is', null) },
   gig: { table: 'GigReport', target: 'gig_id' },
-  listing: { table: 'ListingReport', target: 'listing_id' },
+  // Its item may be deleted since: the report says itself whose it was and what it said (step 20261229290000).
+  listing: { table: 'ListingReport', target: 'listing_id', also: 'seller_id, item_title, item_words' },
 };
 const scoped = (spec, query) => (spec.only ? spec.only(query) : query);
 
@@ -270,13 +271,15 @@ router.get('/', async (req, res) => {
         .limit(limit);
       if (error) throw Object.assign(new Error(`${table}: ${error.message}`), { kind });
       const rows = data || [];
-      const [targets, reporters, shared, reviews] = await Promise.all([
+      const [targets, reporters, shared, reviews, sellers] = await Promise.all([
         targetsFor(kind, rows.map((r) => r[target])),
         usersById(rows.map((r) => r.reported_by)),
         // "Report this card": the report shares one card, opened through GET /user/:reportId/card.
         kind === 'user' ? cardReports.sharedCards(rows) : new Map(),
         reviewsById(rows.map((r) => r.review_id)),
+        usersById(rows.filter((r) => !r[target]).map((r) => r.seller_id)),
       ]);
+      const deletedItem = (r) => ({ id: null, title: r.item_title || null, excerpt: excerpt(r.item_words), status: 'deleted', seller: sellers[r.seller_id] || null });
       return {
         kind,
         count: count || 0,
@@ -289,7 +292,7 @@ router.get('/', async (req, res) => {
           created_at: r.created_at,
           resolved_at: r.resolved_at || null,
           target_id: r[target],
-          target: targets[r[target]] || null,
+          target: targets[r[target]] || (kind === 'listing' && !r[target] ? deletedItem(r) : null),
           reporter: reporters[r.reported_by] || null,
           closable: true,
           ...(shared.has(r.id) ? { shared_card: shared.get(r.id) } : {}),
@@ -610,6 +613,7 @@ router.post('/listing/:reportId/remove', async (req, res) => {
     const { data: report, error: reportError } = await supabaseAdmin.from('ListingReport').select('id, listing_id').eq('id', reportId).maybeSingle();
     if (reportError) throw new Error(`Report unread: ${reportError.message}`);
     if (!report) return res.status(404).json({ error: 'Report not found' });
+    if (!report.listing_id) return res.status(409).json({ error: 'Its seller deleted this item. There is nothing left to take down.', code: 'ITEM_DELETED' });
 
     const { data: listing, error: listingError } = await supabaseAdmin.from('Listing')
       .select('id, user_id, title, status, taken_down_at').eq('id', report.listing_id).maybeSingle();

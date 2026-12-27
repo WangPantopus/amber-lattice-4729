@@ -578,6 +578,8 @@ data class ChatPromptChip(
     val id: String,
     val label: String,
     val icon: PantopusIcon,
+    /** The words the composer takes for the person to finish; the label itself when there are none. */
+    val opening: String? = null,
 )
 
 sealed interface ChatConversationUiState {

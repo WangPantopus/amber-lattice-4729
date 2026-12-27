@@ -57,9 +57,12 @@ struct LogMaintenanceFormView: View {
             PerformedByGroup(viewModel: viewModel)
             CostAndNextDueGroup(viewModel: viewModel)
             NotesGroup(viewModel: viewModel)
-            PhotosGroup(
-                viewModel: viewModel
-            ) { photoPickerShown = true }
+            // One picture or PDF goes with an entry, as its receipt; photos of an older draft can still be taken out.
+            if viewModel.photoSlots.contains(where: { $0.file != nil }) {
+                PhotosGroup(
+                    viewModel: viewModel
+                ) { photoPickerShown = true }
+            }
             ReceiptGroup(
                 viewModel: viewModel
             ) { receiptPickerShown = true }
@@ -285,10 +288,10 @@ private struct PerformedByGroup: View {
     @Bindable var viewModel: LogMaintenanceFormViewModel
 
     var body: some View {
-        FormFieldGroup("Performed by") {
+        FormFieldGroup("Who did it") {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 Picker(
-                    "Performed by",
+                    "Who did it",
                     selection: Binding(
                         get: { viewModel.performedBy },
                         set: { viewModel.performedBy = $0
@@ -296,9 +299,9 @@ private struct PerformedByGroup: View {
                         }
                     )
                 ) {
-                    Text("Self").tag(MaintenancePerformedBy.`self`)
-                    Text("Member").tag(MaintenancePerformedBy.member)
-                    Text("Contractor").tag(MaintenancePerformedBy.contractor)
+                    Text("Me").tag(MaintenancePerformedBy.`self`)
+                    Text("At home").tag(MaintenancePerformedBy.member)
+                    Text("A pro").tag(MaintenancePerformedBy.contractor)
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("logMaintenance_performedBy")
@@ -307,7 +310,7 @@ private struct PerformedByGroup: View {
 
                 if viewModel.performedBy != .self {
                     PantopusTextField(
-                        viewModel.performedBy == .member ? "Member name" : "Contractor name",
+                        viewModel.performedBy == .member ? "Their name" : "Name or business",
                         text: Binding(
                             get: { viewModel.performerName },
                             set: { viewModel.performerName = $0
@@ -550,7 +553,7 @@ private struct ReceiptGroup: View {
     let onPick: () -> Void
 
     var body: some View {
-        FormFieldGroup("Receipt") {
+        FormFieldGroup("Receipt or photo") {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 if let receipt = viewModel.receipt {
                     HStack(spacing: Spacing.s3) {

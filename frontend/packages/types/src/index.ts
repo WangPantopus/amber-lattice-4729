@@ -429,6 +429,7 @@ export type {
 } from './relationship';
 
 export type {
+  GigAnswer,
   GigStatus,
   GigBidStatus,
   CounterStatus,

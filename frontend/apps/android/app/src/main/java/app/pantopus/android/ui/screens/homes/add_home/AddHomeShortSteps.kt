@@ -218,23 +218,27 @@ internal fun ShortRoleStep(
             }
         }
     }
-    if (!state.isClaimingExistingHome) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(Radii.lg))
-                    .background(PantopusColors.appSurfaceSunken)
-                    .padding(Spacing.s3)
-                    .testTag("addHome_countyNote"),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-        ) {
-            PantopusIconImage(icon = PantopusIcon.Info, contentDescription = null, size = 16.dp, tint = PantopusColors.appTextSecondary)
-            Text(
-                "We fill in your home's type, size and year built from the county record. Check them anytime in Place.",
-                style = PantopusTextStyle.caption,
-                color = PantopusColors.appTextSecondary,
-            )
-        }
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.appSurfaceSunken)
+                .padding(Spacing.s3)
+                .testTag("addHome_countyNote"),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        PantopusIconImage(icon = PantopusIcon.Info, contentDescription = null, size = 16.dp, tint = PantopusColors.appTextSecondary)
+        Text(
+            // For a home somebody already added nothing is filled in: an owner shows that they own it, everybody else asks.
+            when {
+                !state.isClaimingExistingHome ->
+                    "We fill in your home's type, size and year built from the county record. Check them anytime in Place."
+                state.form.role == AddHomeRole.Owner -> "Next you show that you own it."
+                else -> "We tell the people there who can let you in. Until then you see nothing of the home."
+            },
+            style = PantopusTextStyle.caption,
+            color = PantopusColors.appTextSecondary,
+        )
     }
 }

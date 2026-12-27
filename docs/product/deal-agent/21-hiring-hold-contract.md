@@ -1,10 +1,10 @@
 # Booking a helper by itself: one automatic hold for one task
 
 **For:** the server, the web, iPhone (with iPad and the open Duo) and Android. **Written before the code** on December 27, 2026, and read again that day against everything about tasks that came into `dev` until 6 AM (WangPantopus/amber-lattice-4729#7612). Nothing here is built. **To hand out:** section 15 has a part for the server, the website, iPhone and Android, each with the sections it needs.
-**Why now:** the founder decided on December 26, 2026 that hiring isn't left out of automatic holds any more: "drop the no hiring as well" (passed on by the lead). It is built switched off, behind a switch of its own, so that buying things can go on first.
+**Why now:** the founder decided on December 27, 2026 that hiring isn't left out of automatic holds any more: "drop the no hiring as well" (passed on by the lead). It is built switched off, behind a switch of its own, so that buying things can go on first.
 **What it stands on:** [13-spending-rules.md](./13-spending-rules.md) for limits, card, permission and mistakes, as it is since December 27, 2026 without the trial (WangPantopus/amber-lattice-4729#7603); [20-hold-hours-contract.md](./20-hold-hours-contract.md) for the hours; [17-founder-review.md](./17-founder-review.md), 1.4, for the poster's "Handle everything"; [09-commitment-contract.md](./09-commitment-contract.md), sections 4, 10 and 11.2; [Revision 2](./design-revision-2.html), page 21, 5D: "Eligible scheduled fixed-scope work only. Check hold timing, work start, cancellation and completion. Exclude Need now, regulated or variable-scope work until separately approved."
 
-Where this page says nothing, the rule for things in 13 holds. **(proposed)** marks what this page decides itself; section 17 has those that people will feel. Until the founder has said yes to them, 13 ("Hiring is not part of this") and 17, 1.4 ("It never pays, holds or charges") stay as they are.
+Where this page says nothing, the rule for things in 13 holds. **(proposed)** marks what this page decides itself; section 17 has those that people will feel. The main ones were put to the founder on December 27, 2026, and it is built this way, switched off, unless they say otherwise. 13 ("Hiring is not part of this") and 17, 1.4 ("It never pays, holds or charges") are changed with the server's part.
 
 The people in the examples: Maya has a task, "Leaf cleanup", on Saturday, January 2, between 9 AM and noon. Alex offers it for $85, 10–11 AM, with everything it asks for. Pantopus books on Friday at 4:02 PM, on a Visa.
 
@@ -637,29 +637,4 @@ Left out as the design says, until the founder says otherwise: Need now, license
 
 ## 18. Seen in today's rules, for tasks booked by hand too
 
-Not part of this page, and nothing here changes them. As of `dev` on December 27, 2026, 6 AM. The last column goes by what the pull requests about tasks change that are open then: WangPantopus/amber-lattice-4729#7613 and WangPantopus/amber-lattice-4729#7617 (who reads the poster's answers and special instructions), WangPantopus/amber-lattice-4729#7616 (a suggested headline) and WangPantopus/amber-lattice-4729#7619 (the phones; it took the place of 7576).
-
-**Repaired since**
-
-| What | By |
-|---|---|
-| A task booked far ahead was canceled by itself a day before the bank ended the hold | 7592: a task with a date stays, and the poster holds the amount again from six days before. It is called off only when nothing is held two hours before the start |
-| A block changed nothing about a booked task | 7602: messages stop, and whoever blocked is offered the way out |
-| A helper wasn't paid when the poster never confirmed, and nobody was told | 7590, 7592, 7595: reminders to both, hold again, and three days without an answer count as confirmed |
-| Neither side could end work that had started | 7599: by agreement, or support decides |
-| A no-show without an agreed time cost a fee or a mark | 7600 |
-
-**Left**
-
-| What | How it could be repaired | Is somebody on it |
-|---|---|---|
-| **The late fee can be avoided in two taps:** "Open it for offers again" costs nothing at any time before the start, and the open task is then closed for free | `gig_stop_terms` counts the fee for `reopen_bidding` too, after the free time. That is a new fee for some, so it needs the founder's word. Or: closing a task within a day after reopening it costs what canceling would have | No |
-| **A poster can move a booked task to any day without asking the helper,** who reads the new time in UTC and can only leave | The time in the notice as everywhere since 7606 (`timeWords`): one line. And the move as a suggestion that the helper answers, as a new time for a handover has it (09, section 11.1) | No. 7606 repaired the reminders, not this notice |
-| **A helper at a closed door has to wait until 24 hours after the booking** before they can report it | For a task with an agreed time only the 30 minutes after it count (`noShowEligibility`, `prepare_gig_fee_capture`). It is the founder's to say: it lets the 25% come sooner | No. 7600 left the waiting times as they are |
-| **A helper can start a task days early,** and from then on its poster can't cancel it, only suggest ending it | `POST /start` refuses earlier than some hours before an agreed time, with the time from which it works. This page needs the same for its own bookings (S27), so it could be one rule for all | No |
-| **No-show and "Please start" go by the beginning of the task's window,** not by the hour the two agreed on in the offer | `agreedStartOf` asks the picked offer first and the task second; `autoRemindWorker` and `prepare_gig_fee_capture` ask the same. This page needs it (S30), so it could be one rule for all | No. 7600 looks at the offer only when the task has no time of its own |
-| **Finished work can be left without a day on which it counts:** when less than a day of the card's hold is left as it is reported done, silence never counts. Both are reminded, then the hold ends and nothing is held. Support hears of it only if the helper suggests ending the task | It goes to support by itself a day and a half before the hold ends, with a reason of its own. This page needs it (S32), so it could be one rule for all | No |
-| **Work that was done, and never started in the app, is called off** a day before the bank ends the hold, when its date is more than a day past. The helper isn't paid | The helper is asked "Did you do it?" twice before that, in time to mark it (S38), as one rule for all | No |
-| **The website still says "A 25% no-show fee may apply to the no-show party" to everybody.** 7600 wrote the right sentences into `NoShowModal.tsx`, but no page opens that one: `CompletionFlow.tsx` has a window of its own. | `CompletionFlow.tsx` shows `noShowCheck.consequences`, and `NoShowModal.tsx` goes | The website: no. Both phones: yes, WangPantopus/amber-lattice-4729#7619 shows the server's sentences |
-| **A late or no-show fee counts in the month of 13 as the whole price** | `person_card_month` (S7). It touches people only once automatic holds are on | It is in the server's part here |
-| **The late fee is worked out in two places** (`gig_stop_terms`, `computeCancellationInfo`), which agree today | One asks the other. Only needed once one of them changes, as it does here (S28) | It is in the server's part here |
+Not part of this page, and nothing here changes them. Most of what was seen while writing it is repaired in `dev` since (7590, 7592, 7595, 7599, 7600, 7602, 7606, 7622). What is left was given to the sessions that work on tasks, and to the founder where it is a rule of theirs. Where this page needs the same for its own bookings, section 15 says so (S27, S28, S30, S32, S38): one rule for all is better than two.

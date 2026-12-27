@@ -1416,6 +1416,7 @@ public struct YouTabRoot: View {
             HomeResidencyProgressView(viewModel: HomeResidencyProgressViewModel(homeId: homeId)) { destination in
                 switch destination {
                 case .home: path.append(.homeDashboard(homeId: homeId))
+                case .document: path.append(.verifyResidency(homeId: homeId))
                 case .mail: path.append(.postcardVerification(homeId: homeId))
                 case .ownership: path.append(.claimOwnership(homeId: homeId))
                 case .addHome: path.append(.joinHome(homeId: homeId))
@@ -2602,6 +2603,7 @@ public struct YouTabRoot: View {
                     onVerifyResidency: { homeId in
                         Task { @MainActor in path.append(.residencyStatus(homeId: homeId)) }
                     },
+                    onSendResidencyDocument: { homeId in Task { @MainActor in path.append(.verifyResidency(homeId: homeId)) } },
                     onOpenWaitingRoom: { homeId in
                         Task { @MainActor in path.append(.waitingRoom(homeId: homeId)) }
                     }

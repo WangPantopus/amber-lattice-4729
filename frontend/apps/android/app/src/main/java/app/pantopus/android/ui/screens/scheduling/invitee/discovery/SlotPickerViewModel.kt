@@ -73,7 +73,7 @@ class SlotPickerViewModel
             started = true
             opened = false
             args = pickerArgs
-            tzId = pickerArgs.detectedTimezone
+            tzId = pickerArgs.placeTimezone?.takeIf { place -> runCatching { ZoneId.of(place) }.isSuccess } ?: pickerArgs.detectedTimezone
             visibleMonth = YearMonth.now(zone())
             selectedDay = null
             selectedSlotStart = null
@@ -325,7 +325,16 @@ class SlotPickerViewModel
                     takenSlotStart = takenSlotStart,
                     hosts = hosts,
                     selectedHostId = selectedHostId,
+                    showsPlaceTimes = showsPlaceTimes(),
                 )
+        }
+
+        /** The times stand in the place's clock, and it isn't the one here. */
+        private fun showsPlaceTimes(): Boolean {
+            if (tzId != args.placeTimezone) return false
+            val at = Instant.now()
+            val here = runCatching { ZoneId.of(args.detectedTimezone) }.getOrDefault(ZoneId.systemDefault())
+            return zone().rules.getOffset(at) != here.rules.getOffset(at)
         }
 
         /** The chosen slot object (for the hand-off), resolved from the stored UTC start. */
@@ -433,6 +442,8 @@ sealed interface SlotPickerUiState {
          * are adjusted. Displayed as an INFO banner below the timezone chip.
          */
         val dstHint: String? = null,
+        /** A visit's times in its place's clock, seen from another one: the page says so. */
+        val showsPlaceTimes: Boolean = false,
         /**
          * Frame 6 (Slot just taken): the UTC start string of a slot that was
          * selected but taken by a race condition. Renders a strikethrough +

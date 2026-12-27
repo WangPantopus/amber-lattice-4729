@@ -426,7 +426,7 @@ private struct DetailGrid: View {
         VStack(spacing: Spacing.s0) {
             row(label: "Status", value: task.status.capitalized.replacingOccurrences(of: "_", with: " "))
             divider
-            row(label: "Performed by", value: performedByValue)
+            row(label: "Done by", value: performedByValue)
             if let completed = task.performedAt.flatMap(MaintenanceListViewModel.parseDate) {
                 divider
                 row(label: "Completed on", value: completed.formatted(date: .abbreviated, time: .omitted))
@@ -454,18 +454,19 @@ private struct DetailGrid: View {
         let trimmedVendor = task.vendor?.trimmingCharacters(in: .whitespaces) ?? ""
         if let draft {
             let storedVendor = draft.performedBy == .self ? "" : draft.performerName.trimmingCharacters(in: .whitespaces)
-            guard storedVendor == trimmedVendor else { return trimmedVendor.isEmpty ? "Self" : trimmedVendor }
+            guard storedVendor == trimmedVendor else { return trimmedVendor.isEmpty ? "The household" : trimmedVendor }
             switch draft.performedBy {
-            case .self: return "Self"
+            // The draft is this phone's own: they entered it.
+            case .self: return "You"
             case .member:
                 let trimmed = draft.performerName.trimmingCharacters(in: .whitespaces)
-                return trimmed.isEmpty ? "Household member" : "Member · \(trimmed)"
+                return trimmed.isEmpty ? "The household" : trimmed
             case .contractor:
                 let trimmed = draft.performerName.trimmingCharacters(in: .whitespaces)
-                return trimmed.isEmpty ? "Contractor" : trimmed
+                return trimmed.isEmpty ? "A pro" : trimmed
             }
         }
-        return trimmedVendor.isEmpty ? "Self" : trimmedVendor
+        return trimmedVendor.isEmpty ? "The household" : trimmedVendor
     }
 
     private var recurrenceLabel: String {

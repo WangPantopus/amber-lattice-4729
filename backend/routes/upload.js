@@ -17,6 +17,7 @@ const { S3_BUCKET } = require('../config/aws');
 const verifyToken = require('../middleware/verifyToken');
 const logger = require('../utils/logger');
 const s3 = require('../services/s3Service');
+const { getGigOwnerAccess } = require('../services/gigSides');
 // Letters' enclosures are kept privately (Mail tab, SRV-4).
 const mailEnclosures = require('../services/mailEnclosures');
 const imageResizeService = require('../services/marketplace/imageResizeService');
@@ -617,7 +618,7 @@ async function authorizeGigMediaUpload(req, res, next) {
       .select('id, user_id').eq('id', req.params.gigId).maybeSingle();
     if (gigErr) return res.status(503).json({ error: 'Task could not be checked. Please retry.' });
     if (!gig) return res.status(404).json({ error: 'Gig not found' });
-    if (gig.user_id !== req.user.id) return res.status(403).json({ error: 'Only the gig owner can upload media' });
+    if (!(await getGigOwnerAccess(gig.user_id, req.user.id)).allowed) return res.status(403).json({ error: 'Only the gig owner can upload media' });
     req._uploadTarget = gig;
     return next();
   } catch (err) {
@@ -748,7 +749,7 @@ router.delete('/gig-media/:gigId/:mediaId', verifyToken, async (req, res) => {
     if (media.Gig?.user_id !== userId) {
       // Fallback check
       const { data: gig } = await supabaseAdmin.from('Gig').select('user_id').eq('id', gigId).single();
-      if (!gig || gig.user_id !== userId) {
+      if (!gig || !(await getGigOwnerAccess(gig.user_id, userId)).allowed) {
         return res.status(403).json({ error: 'Not authorized' });
       }
     }

@@ -132,6 +132,8 @@ data class RefusedClaimDto(
     val reason: String? = null,
     /** Another document can be sent from then on. */
     @Json(name = "can_claim_again_at") val canClaimAgainAt: String? = null,
+    /** They have the home in the app, but nothing proves yet that they live there. Older servers don't say. */
+    @Json(name = "needs_proof") val needsProof: Boolean? = null,
     val home: OwnershipClaimDto.ClaimedHome? = null,
 )
 

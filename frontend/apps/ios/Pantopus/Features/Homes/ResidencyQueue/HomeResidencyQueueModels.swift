@@ -55,9 +55,9 @@ struct HomeResidencyQueueClaim: Equatable, Identifiable {
 
     var roleLabel: String {
         switch claimedRole {
-        case "household": "Requesting: Household"
-        case "renter": "Requesting: Renter"
-        default: "Requested relationship unspecified"
+        case "household": "Says they live here"
+        case "renter": "Says they rent here"
+        default: "Didn’t say how they live here"
         }
     }
 

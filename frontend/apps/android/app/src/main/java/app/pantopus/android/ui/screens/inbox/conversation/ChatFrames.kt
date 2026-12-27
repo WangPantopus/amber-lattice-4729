@@ -95,6 +95,7 @@ internal fun EmptyFrame(
                         displayName = counterparty.displayName,
                         initials = counterparty.displayName.initials(),
                     ),
+                called = counterparty.displayName,
                 chips = emptyChips,
                 onChipTap = onChipTap,
             )
@@ -107,6 +108,8 @@ internal fun PersonEmptyFrame(
     counterparty: ChatCounterparty.Person,
     chips: List<ChatPromptChip>,
     onChipTap: (ChatPromptChip) -> Unit,
+    // What the sentence calls them: a person by their first name unless this says otherwise.
+    called: String = counterparty.displayName.firstWord(),
 ) {
     Column(
         modifier =
@@ -138,8 +141,8 @@ internal fun PersonEmptyFrame(
         Text(
             text =
                 counterparty.locality?.let {
-                    "This is the start of your conversation with ${counterparty.displayName.firstWord()} from $it."
-                } ?: "This is the start of your conversation with ${counterparty.displayName.firstWord()}.",
+                    "This is the start of your conversation with $called from $it."
+                } ?: "This is the start of your conversation with $called.",
             fontSize = 13.sp,
             lineHeight = 18.sp,
             color = PantopusColors.appTextSecondary,

@@ -290,6 +290,7 @@ class MaintenanceListViewModel
                         icon = PantopusIcon.AlertCircle,
                         contentDescription = "Home issues",
                         onClick = open,
+                        label = "Issues",
                     )
                 }
 

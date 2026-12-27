@@ -17,6 +17,7 @@ const crypto = require('crypto');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const { onBusinessSide } = require('../services/chatBusinessAccess');
+const { sideOf } = require('../services/gigSides');
 const logger = require('../utils/logger');
 const { createNotification } = require('../services/notificationService');
 const stripeService = require('../stripe/stripeService');
@@ -253,7 +254,8 @@ router.post('/:gigId/share-status', verifyToken, async (req, res) => {
 
     if (gigErr) return res.status(503).json({ error: 'Task sharing is temporarily unavailable' });
     if (!gig) return res.status(404).json({ error: 'Gig not found' });
-    if (gig.user_id !== userId && gig.accepted_by !== userId) {
+    const side = await sideOf(gig, userId);
+    if (!side.isPoster && !side.isWorker) {
       return res.status(403).json({ error: 'Not authorised to share this task status' });
     }
 

@@ -10,6 +10,7 @@
 const express = require('express');
 const router = express.Router();
 const Joi = require('joi');
+const { DateTime } = require('luxon');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
@@ -26,6 +27,7 @@ const homeClaimCompatService = require('../services/homeClaimCompatService');
 const homeClaimMergeService = require('../services/homeClaimMergeService');
 const householdClaimConfig = require('../config/householdClaims');
 const { listOwnClaims, listRefusedClaims } = require('../services/homeOwnershipClaimListService');
+const { homeTimeZone, FALLBACK_TIME_ZONE } = require('../services/mailDelivery');
 const { ownershipClaimLimiter, identityCheckLimiter, postcardLimiter, homePostcardRequestLimiter, verificationAttemptLimiter } = require('../middleware/rateLimiter');
 const logger = require('../utils/logger');
 const homePostcardService = require('../services/homePostcardService');
@@ -305,6 +307,14 @@ router.post('/:id/ownership-claims', verifyToken, ownershipClaimLimiter, validat
       reasonCount: eligibility.errors?.length || 0,
     });
     if (!eligibility.allowed) {
+      // Their own refusal is no secret from them: until when another document waits, instead of an answer without a claim,
+      // which the apps read as somebody else's claim being in the way.
+      if (eligibility.claimAgainAt) {
+        const zone = (await homeTimeZone(homeId)) || FALLBACK_TIME_ZONE;
+        const day = DateTime.fromISO(eligibility.claimAgainAt, { zone }).toFormat('LLLL d');
+        return res.status(422).json({ code: 'CLAIM_TOO_SOON', can_claim_again_at: eligibility.claimAgainAt,
+          error: `Your last document for this home wasn't approved. You can send another one from ${day}.` });
+      }
       if (isResidencyClaim) {
         // Opaque, like the owner path — but hand back the active claim so
         // evidence can still attach to it.
