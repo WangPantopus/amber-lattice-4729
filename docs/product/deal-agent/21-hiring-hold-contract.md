@@ -400,6 +400,27 @@ The helper's has `title` "Pantopus booked you for Maya", `line`, `address_from` 
 
 **Taken care of:** the row's line, one card in "Pause all", and in "Done today" the receipt "Booked Alex for $85".
 
+### 12.1 As it is built, where that is more or other than above
+
+Checked against the server on December 27, 2026, on a local server with Stripe's stand-in.
+
+- **The switch.** Without it none of these fields is there at all, and the addresses answer `404`. `read_key` stands on an open task for everybody but its poster's side as soon as at least one person has the switch, so that offers from before somebody allowed anything carry it too.
+- **`permission` on the page of the instruction:** `state` is `"hold"` or `"none"`; `null` when the task isn't open, the instruction is paused or over, or "Handle everything" isn't chosen. Why a kind of work can't be booked stands on the permission's page (`blocked: { code, line }`), not in the row. More codes there: `NOT_OPEN` (somebody is chosen already), `TASK_CHANGED` (review the instructions first), `REPEATS`, `TOO_SOON`.
+- **`POST …/hold-permission`** takes the same body as for a thing, `reserve: true` included. "Ask me before I pay" sends nothing: `hold: null` answers `400 HOLD_MISSING`.
+- **`hold.hours.night`,** `{ from: "21:00", to: "08:00", line }`: the sentence that stands under a range which reaches into that time, for an app that draws it while somebody chooses. `hours_line` (preview) and `line` (preview of other hours) carry it as well.
+- **`hold.notes`** can have two more: `key: "others"` (another permission stands) and `key: "offers"` (offers from before the last change, or from an app that doesn't say what was read). A note without `title` has `title: null`.
+- **`before_booking.line`** is there whenever a permission stands and nobody is booked, not only while it waits: "I book the best offer on Friday at 4 PM, for $90 at most. Until then I compare.", "I’m booking Alex. This takes a moment.", and an offer that runs out before it could be booked. `change_hours` is set only when the hours are what it waits for.
+- **`GET …/compare` while the bank is asked:** `asking: null` isn't sent; every bid's `review` is `{ enabled: false, why }`, and the badge of the one that is being booked is `checking`.
+- **`automatic_booking` for the poster** has `seen` (whether they have opened it). `free_until` and `free_line` are `null` once that time is over, and `cancel` is `null` once the work has started. After the poster has renewed the hold, `line` says "held on your card" without naming one.
+- **`ended_reservation`** is `{ title: "Alex isn’t booked yet", line: "Your card was declined. Book Alex yourself if it still fits." }` where nobody was reserved instead.
+- **Another hour than the task's own start,** where the task names one start and no window, isn't an agreement either: it asks, "Alex named another time than your task."
+- **`GET /api/ai/hold-receipts/:id`** for a task: `for: "task"`, `gig_id`, `headings: { price, confirmed, back }`, and the fields of a thing. A thing's has `for: "item"` and `headings` too.
+- **Withdrawing while the bank is asked** answers `200` with "You’ve withdrawn. Nobody was booked." `POST …/abort-accept` is "Take this back" then; when the bank takes longer than ten seconds it answers `409 BEING_BOOKED`, and nobody is booked. Canceling the task answers `503` with a sentence in that case: the app sends the same request again, as after any answer that got lost, and finds it done.
+- **Moving a booked task** is a suggestion since WangPantopus/amber-lattice-4729#7637 (`POST …/new-time`): `409 TOO_SOON` comes from there, when it is suggested.
+- **The words of the permission** have one addition for hours that reach into the night: "Half an hour after the booking, or later after one at night, they can read my address …".
+- **Support's list** (`GET /api/admin/payment-ops/task-endings`): `why` can be `not_opened` or `no_time`. **Our own mistakes** on work that has begun: `GET /api/admin/payment-ops/task-bookings` answers `{ bookings: [{ id, gig_id, title, poster, helper, amount_cents, payment_status, task_status, hold_ends_at, why: [], found_at }] }`; `POST …/task-bookings/:id` with `{ note }` marks one as looked at.
+- **`GET /api/public/deals-in-use`** has `books_helpers_by_itself: true` once anybody has the switch: the privacy page needs its sentence before that.
+
 ## 13. The screens
 
 **No new page.** Each of these exists on all three apps. Drawn before it is built, as 17 did it.
