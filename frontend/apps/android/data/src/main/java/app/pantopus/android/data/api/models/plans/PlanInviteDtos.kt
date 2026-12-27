@@ -90,6 +90,9 @@ data class PlanInviteRowDto(
     /** An account that came by the open link and waits for the host's yes on its ask (contract 6.9, A5). */
     val isLinkAccountWaiting: Boolean get() = via == "open" && person != null && state == "asked" && requestId != null
 
+    /** A guest without an account who said yes: they are taken off the plan, not only their invitation back. */
+    val isGuestIn: Boolean get() = guest != null && state == "in"
+
     /** The name, the address, or "Text invite". */
     val title: String get() = person?.displayName ?: guest?.name ?: name ?: email ?: "Text invite"
 }
