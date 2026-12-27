@@ -49,9 +49,9 @@ async function rpc(name, args) {
   return data;
 }
 const nameOf = (id, fallback, reader) => require('../utils/listingCreatorIdentity').loadTaskPersonName(id, fallback, reader);
-const said = (ending) => {
+const said = (ending, quiet) => {
   const reason = reasonWords(ending.side, ending.reason);
-  return [reason && `“${reason}.”`, ending.note && `“${ending.note}”`].filter(Boolean).join(' ');
+  return [reason && `“${reason}.”`, !quiet && ending.note && `“${ending.note}”`].filter(Boolean).join(' ');
 };
 const supportSays = (ending) => (ending?.decision_note ? ` They say: “${ending.decision_note}”` : '');
 const answerBy = (ending) => new Date(Date.parse(ending.asked_at) + ANSWER_MS).toISOString();
@@ -62,9 +62,10 @@ const moneyIfAgreed = (gig, side, other) => (!priceOf(gig) ? 'If you agree, the 
 /**
  * What one side of a started task reads about ending it, and what they can do; null when there is nothing.
  * @param {object} gig     the task's row
- * @param {object} reader  { side: 'owner' | 'worker', other: the other side's name as the reader may read it }
+ * @param {object} reader  { side: 'owner' | 'worker', other: the other side's name as the reader may read it, quiet: a block
+ *   stands between them, so the reader sees the reason but not the other's own words (services/blockedTasks.js, wordsPass) }
  */
-function viewFor(gig, { side, other }) {
+function viewFor(gig, { side, other, quiet = false }) {
   if (!hasStarted(gig)) return null;
   const { ending } = gig;
   // Support decided that finished work stands: the line about the confirmation says the rest.
@@ -75,7 +76,7 @@ function viewFor(gig, { side, other }) {
       rule: `Suggest ending this task to ${other}. If ${other} agrees, ${priceOf(gig) ? 'the held money goes back and nobody pays a fee' : 'it’s over and nobody owes anything'}. If not, or without an answer within a day, support decides.` };
   }
   const mine = ending.side === side;
-  const words = said(ending);
+  const words = said(ending, quiet);
   const line = ending.state === 'agreed' ? `This task is being ended${priceOf(gig) ? ', and the held money goes back' : ''}.`
     : ending.state === 'with_support' ? `${WHY[ending.why] || WHY.declined}, so support looks at it and decides. Nothing is ${priceOf(gig) ? 'charged' : 'confirmed'} meanwhile.${mine || !words ? '' : ` ${other} said: ${words}`}`
       : mine ? `You suggested ending this task. ${other} has until ${timeWords(answerBy(ending))} to answer. Without an answer support decides.`
@@ -108,7 +109,8 @@ async function ask({ gigId, actor, reason, note }) {
   const { gig, first } = await rpc('ask_gig_ending', { p_gig_id: gigId, p_actor_id: actor.id, p_reason: known ? reason : 'other', p_note: note || null });
   if (first) {
     const side = otherSide(gig.ending.side);
-    await quietly(gigId, tell(gig, side, 'asked', (other) => ({ title: `${other} suggests ending ${titleOf(gig)}`, body: viewFor(gig, { side, other }).line })));
+    const quiet = Boolean(gig.ending.note) && !(await require('./blockedTasks').wordsPass(gig));
+    await quietly(gigId, tell(gig, side, 'asked', (other) => ({ title: `${other} suggests ending ${titleOf(gig)}`, body: viewFor(gig, { side, other, quiet }).line })));
     // On the last day of a hold the email about it goes out by itself (sweep).
     if (gig.ending.why === 'again') await quietly(gigId, tellSupport(gig, 'The same side suggested ending it before and took it back.'));
   }
