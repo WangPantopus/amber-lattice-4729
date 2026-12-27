@@ -1,4 +1,4 @@
--- It stands on 20261229270107_item_holds_for_everybody.sql.
+-- It stands on 20261229290107_item_holds_for_everybody.sql.
 --
 -- The hours in which Pantopus may hold somebody's card are their own (docs/product/deal-agent/20-hold-hours-contract.md; the founder, December 27, 2026): 8 AM to 9 PM is only what the sheet opens
 -- with. Wider ones, ones that go past midnight, or none at all, apart for the week and the weekend. And they can be changed later, by a new permission in the place of the old one.
