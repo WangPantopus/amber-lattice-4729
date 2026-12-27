@@ -3,14 +3,14 @@
 /**
  * The end of a task's card hold: in words, and what its poster can do about it. The bank keeps a hold about a week; when
  * it ends before the poster has confirmed the work, nothing can be charged from it any more. The poster then holds the
- * same amount again (services/legacyGigAuthorization.js), or renews a hold that ends within two days: the old one is let
- * go first, so there are never two. Both sides read this on the task's payment, and the notices
+ * same amount again (services/legacyGigAuthorization.js), or renews a hold that ends within two days: the new one stands
+ * before the old one is let go (services/gigHoldRenewal.js). Both sides read this on the task's payment, and the notices
  * (jobs/remindToConfirm.js, jobs/remindAboutHolds.js) name the same days.
  */
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
-/** A hold can be renewed this long before it ends (read_legacy_gig_authorization has the same two days). */
+/** A hold can be renewed this long before it ends (begin_gig_hold_renewal has the same two days). */
 const RENEW_BEFORE_MS = 2 * DAY_MS;
 /** How long before a planned start the amount can be held again: the hold then lasts until the work. */
 const AGAIN_AHEAD_MS = 6 * DAY_MS;

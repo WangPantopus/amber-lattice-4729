@@ -3,7 +3,8 @@
 /**
  * Ending work that has started (the founder's rule of December 27, 2026): one side suggests it; when the other agrees, the
  * held money goes back, without a fee and without a mark against anybody. When they don't agree, or nobody answers within a
- * day, support decides on /app/admin/handovers. The suggestion stands on the task (`Gig.ending`); the end itself is a stop
+ * day, support decides on /app/admin/handovers, as it does when the poster reports a problem with finished work: the money
+ * goes back, or the work counts as confirmed and is charged. Both sides read why. The suggestion stands on the task (`Gig.ending`); the end itself is a stop
  * request like every other (services/gigStopService.js), with its proof from Stripe. While a suggestion is open nothing is
  * confirmed by itself (services/gigConfirm.js).
  */
@@ -32,6 +33,9 @@ const REFUSED = {
   NOT_OPEN: ['This has changed. Look at the task again.'],
   OTHER_SIDE: ['The other side answers this one.'],
   DECIDED: ['Support has decided about this work already. Write to them if something is new.'],
+  NOTE: ['Write a sentence that both will read.', 400],
+  NOT_DONE: ['This work isn’t marked done yet.'],
+  NOT_HELD: ['Nothing is held for this task any more. Let the work stand, and its poster is asked to hold the amount again.'],
 };
 async function rpc(name, args) {
   const { data, error } = await db.rpc(name, args);
@@ -44,6 +48,7 @@ const said = (ending) => {
   const reason = reasonWords(ending.side, ending.reason);
   return [reason && `“${reason}.”`, ending.note && `“${ending.note}”`].filter(Boolean).join(' ');
 };
+const supportSays = (ending) => (ending?.decision_note ? ` They say: “${ending.decision_note}”` : '');
 const answerBy = (ending) => new Date(Date.parse(ending.asked_at) + ANSWER_MS).toISOString();
 const moneyIfAgreed = (gig, side, other) => (!priceOf(gig) ? 'If you agree, the task ends and nobody owes anything.'
   : side === 'owner' ? 'If you agree, the hold on your card is released and nobody pays a fee.'
@@ -61,7 +66,7 @@ function viewFor(gig, { side, other }) {
   if (ending?.state === 'goes_on' && ending.done) return null;
   if (!isOpen(gig)) {
     return { state: ending?.state === 'goes_on' ? 'goes_on' : 'none', can: ['ask'], reasons: REASONS[side].map(([key, label]) => ({ key, label })),
-      line: ending?.state === 'goes_on' ? 'Support looked at it: the task goes on.' : null,
+      line: ending?.state === 'goes_on' ? `Support looked at it: the task goes on.${supportSays(ending)}` : null,
       rule: `Suggest ending this task to ${other}. If ${other} agrees, ${priceOf(gig) ? 'the held money goes back and nobody pays a fee' : 'it’s over and nobody owes anything'}. If not, or without an answer within a day, support decides.` };
   }
   const mine = ending.side === side;
@@ -78,13 +83,17 @@ function viewFor(gig, { side, other }) {
 const people = (gig, side) => (side === 'worker' ? [gig.accepted_by] : require('../jobs/remindToConfirm').posters(gig.user_id, gig.accepted_by));
 const otherSide = (side) => (side === 'owner' ? 'worker' : 'owner');
 const namesFor = async (gig, side) => (side === 'worker' ? nameOf(gig.user_id, 'The poster', gig.accepted_by) : nameOf(gig.accepted_by, 'Your helper', gig.user_id));
+/** Answers whether this was news to anybody. */
 async function tell(gig, side, key, write) {
   const other = await namesFor(gig, side);
   const { title, body } = write(other);
+  let news = false;
   for (const userId of await people(gig, side)) {
-    await require('./notificationService').createNotification({ userId, type: 'gig_ending', icon: '⚠️', link: `/gigs/${gig.id}`, title, body,
+    const stored = await require('./notificationService').createNotification({ userId, type: 'gig_ending', icon: '⚠️', link: `/gigs/${gig.id}`, title, body,
       metadata: { gig_id: gig.id }, idempotencyKey: `gig-ending:${gig.id}:${gig.ending?.request_id || 'none'}:${key}:${userId}` });
+    news = news || Boolean(stored);
   }
+  return news;
 }
 const quietly = (gigId, work) => work.catch((err) => logger.warn('Somebody was not told about the end of a task', { gigId, error: err.message }));
 const titleOf = (gig) => `“${gig.title || 'your task'}”`;
@@ -136,24 +145,65 @@ async function finish(gig, sessionScope) {
   return after;
 }
 
-/** What support decided: it ends and the money goes back, or it goes on; finished work then has three new days. */
-async function decide({ gigId, adminId, end }) {
-  const { gig, first } = await rpc('decide_gig_ending', { p_gig_id: gigId, p_admin_id: adminId, p_end: end === true });
-  if (end) return finish(gig);
+/**
+ * What support decided, with the sentence both sides read. `end`: the money goes back. `confirm`: finished work counts as
+ * confirmed and is charged, once, like a press of its poster. `go_on`: work under way goes on; finished work whose hold has
+ * ended stands, and its poster is asked to hold the amount again.
+ */
+async function decide({ gigId, adminId, what, note }) {
+  const review = what === 'confirm' ? require('./gigPaymentAcceptance').completionReview((await read(gigId)).gig) : null;
+  const { gig, first } = await rpc('decide_gig_ending', { p_gig_id: gigId, p_admin_id: adminId, p_what: what, p_note: note, p_review: review });
+  if (what === 'end') return finish(gig);
+  if (what === 'confirm') return confirmed(gig);
   if (first) {
-    const next = isWaiting(gig) && gig.confirm_by;
+    const stands = isWaiting(gig);
     const key = `goes_on:${Date.parse(gig.ending.decided_at)}`;
+    const says = supportSays(gig.ending);
     await quietly(gigId, tell(gig, 'owner', key, () => ({ title: `Support decided: ${titleOf(gig)} goes on`,
-      body: next ? silenceWords(gig) : isWaiting(gig) ? 'The work stands as done. Please confirm it.' : 'The task goes on as before.' })));
+      body: `${stands ? `The work stands as done. Open the task to hold ${priceOf(gig)} again, then confirm the work.` : 'The task goes on as before.'}${says}` })));
     await quietly(gigId, tell(gig, 'worker', key, (other) => ({ title: `Support decided: ${titleOf(gig)} goes on`,
-      body: next ? `Your work stands as done. If ${other} doesn’t answer by ${timeWords(gig.confirm_by)}, it counts as confirmed.` : isWaiting(gig) ? `Your work stands as done. ${other} is asked to confirm it.` : 'The task goes on as before.' })));
+      body: `${stands ? `Your work stands as done. ${other} is asked to hold the money again and to confirm it.` : 'The task goes on as before.'}${says}` })));
   }
   return gig;
 }
 
+/** Charges what was held. An answer that is lost, or a charge that fails, is tried again (retryCaptureFailures); the helper hears from the confirmation itself. */
+async function confirmed(gig) {
+  if (gig.payment_id && !gig.owner_confirmed_at) {
+    const { terms } = require('./gigPaymentAcceptance');
+    // The decision stands and the approval is prepared: a charge that doesn't get through now is made by the next run.
+    const captured = await require('../stripe/stripeService').capturePayment(gig.payment_id, terms(gig, gig.accepted_by, Math.round(Number(gig.price) * 100)))
+      .catch((err) => { logger.error('A decided charge is tried again', { gigId: gig.id, paymentId: gig.payment_id, error: err.message }); return {}; });
+    if (captured.canceled) throw fail('NOT_HELD', 'The bank has ended the hold, so nothing was charged. Its poster is asked to hold the amount again; the work stands.');
+  }
+  const { gig: after } = await read(gig.id);
+  if (!after.owner_confirmed_at) return after;
+  require('./liveCards').followTask(gig.id, 'completion-update');
+  await quietly(gig.id, tellConfirmed(after));
+  return after;
+}
+
+/** The poster reads what was decided and charged, once, also when the charge went through later. */
+async function tellConfirmed(gig) {
+  const price = priceOf(gig);
+  const title = `Support decided: ${titleOf(gig)} counts as confirmed`;
+  const body = `${price ? `${price} was charged to your card.` : 'The task is closed.'}${supportSays(gig.ending)} If something is new, write to support on the task’s page.`;
+  if (await tell(gig, 'owner', 'confirmed', () => ({ title, body })) && price) await emailOwner(gig, title, body);
+}
+
+/** A card that was charged without its owner's press: they read it by email too. */
+async function emailOwner(gig, heading, body) {
+  const { data: users, error } = await db.from('User').select('email').in('id', await people(gig, 'owner'));
+  if (error) throw new Error(error.message);
+  const { isInternalBusinessEmail } = require('./businessClaim/internalEmail');
+  for (const { email } of users || []) {
+    if (email && !isInternalBusinessEmail(email)) await require('./emailService').sendClaimNoticeEmail({ toEmail: email, heading, paragraphs: [body], buttonLabel: 'Open the task', path: `/app/gigs/${gig.id}` });
+  }
+}
+
 const escapeHtml = (value) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 /** Support hears which task waits for them, from whom and why, and by when the hold ends. */
-async function tellSupport(gig, why) {
+async function tellSupport(gig, why, { founder = false } = {}) {
   const { data: payment } = gig.payment_id ? await db.from('Payment').select('id, payment_status, amount_total, authorization_expires_at').eq('id', gig.payment_id).maybeSingle() : { data: null };
   const { data: both } = await db.from('User').select('id, email').in('id', [gig.user_id, gig.accepted_by]);
   const mail = (id) => both?.find((person) => person.id === id)?.email || 'no email on file';
@@ -162,7 +212,8 @@ async function tellSupport(gig, why) {
     ...(gig.ending?.side ? [['Suggested by', gig.ending.side === 'owner' ? 'the poster' : 'the helper'], ['They said', [reasonWords(gig.ending.side, gig.ending.reason), gig.ending.note].filter(Boolean).join('. ') || 'nothing more']] : []),
     ['Work', isWaiting(gig) ? `marked done ${timeWords(gig.worker_completed_at)}` : 'under way'],
     ['Money', payment ? `${dollars(payment.amount_total)}, ${payment.payment_status}${holdEnds(payment) ? `, held until ${timeWords(holdEnds(payment))}` : ''}` : 'none, a free task']];
-  const sent = await require('./emailService').sendEmail({ to: process.env.SUPPORT_EMAIL || 'support@pantopus.com',
+  const support = process.env.SUPPORT_EMAIL || 'support@pantopus.com';
+  const sent = await require('./emailService').sendEmail({ to: founder ? [...new Set([support, ...await require('./adminAlerts').recipients()])] : support,
     subject: `[Task to decide] ${String(gig.title || 'A task').replace(/\s+/g, ' ')}`.slice(0, 120),
     text: `${why} Nothing is charged by itself before you decide.\n\n${details.map(([k, v]) => `${k}: ${v}`).join('\n')}`,
     html: `<p>${escapeHtml(why)} Nothing is charged by itself before you decide.</p><p>${details.map(([k, v]) => `<strong>${escapeHtml(k)}:</strong> ${k === 'Decide here' ? `<a href="${escapeHtml(v)}">${escapeHtml(v)}</a>` : escapeHtml(v)}`).join('<br>')}</p>` });
@@ -180,7 +231,7 @@ async function list({ id = null } = {}) {
   const ids = waiting.map((gig) => gig.payment_id).filter(Boolean);
   const { data: payments, error: paymentError } = ids.length ? await db.from('Payment').select('id, payment_status, authorization_expires_at').in('id', ids) : { data: [] };
   if (paymentError) throw new Error(`The payments could not be read: ${paymentError.message}`);
-  return Promise.all(waiting.map(async (gig) => {
+  const rows = await Promise.all(waiting.map(async (gig) => {
     const payment = payments.find((one) => one.id === gig.payment_id);
     const ends = holdEnds(payment);
     return { id: gig.id, title: gig.title || 'A task', price_text: priceOf(gig), hold_ends_at: ends ? new Date(ends).toISOString() : null, held: Boolean(ends && ends > Date.now()),
@@ -189,9 +240,12 @@ async function list({ id = null } = {}) {
       said: gig.ending?.state === 'with_support' ? [reasonWords(gig.ending.side, gig.ending.reason), gig.ending.note].filter(Boolean).join('. ') || null : null,
       poster: { id: gig.user_id, name: await nameOf(gig.user_id, 'The poster', gig.accepted_by) }, helper: { id: gig.accepted_by, name: await nameOf(gig.accepted_by, 'The helper', gig.user_id) } };
   }));
+  // The hold that ends first comes first, then what isn't held any more, then free tasks.
+  const order = (row) => (row.held ? Date.parse(row.hold_ends_at) : row.price_text ? Number.MAX_VALUE : Infinity);
+  return rows.sort((x, y) => (order(x) === order(y) ? 0 : order(x) < order(y) ? -1 : 1));
 }
 
-/** What the clock does: no answer within a day goes to support, an end that stopped halfway is finished, and support hears before a hold ends. */
+/** What the clock does: no answer within a day goes to support, an end that stopped halfway is finished, and a day before a hold ends support and the founder hear once more. */
 async function sweep(now = Date.now()) {
   const { data: passed, error } = await db.rpc('pass_gig_endings_to_support', { p_limit: 100 });
   if (error) throw new Error(`Suggestions could not be passed on: ${error.message}`);
@@ -205,14 +259,18 @@ async function sweep(now = Date.now()) {
     .lte('ending->>agreed_at', new Date(now - 60 * 1000).toISOString()).limit(50);
   if (agreedError) throw new Error(`Ends could not be read: ${agreedError.message}`);
   for (const gig of agreed || []) await finish(gig).catch((err) => logger.error('A task could not be ended', { gigId: gig.id, code: err.code, error: err.message }));
+  // Decided as confirmed, and the charge went through after the answer: the poster hears then.
+  const { data: confirmedLately, error: confirmedError } = await db.from('Gig').select('*').eq('ending->>decision', 'confirm').gte('owner_confirmed_at', new Date(now - 2 * DAY_MS).toISOString()).limit(200);
+  if (confirmedError) throw new Error(`Decisions could not be read: ${confirmedError.message}`);
+  for (const gig of confirmedLately || []) await quietly(gig.id, tellConfirmed(gig));
   let reminded = 0;
   for (const row of await list()) {
-    if (!row.held || Date.parse(row.hold_ends_at) - now > 2 * DAY_MS) continue;
+    if (!row.held || Date.parse(row.hold_ends_at) - now > DAY_MS) continue;
     const { gig } = await read(row.id);
     if (gig.ending?.support_reminded) continue;
     const { data: marked } = await db.from('Gig').update({ ending: { ...(gig.ending || {}), support_reminded: true } }).eq('id', gig.id).eq('updated_at', gig.updated_at).select('id').maybeSingle();
     if (!marked) continue;
-    await quietly(gig.id, tellSupport(gig, 'The hold on the card ends within two days, and this task still waits for you.'));
+    await quietly(gig.id, tellSupport(gig, 'The hold on the card ends within a day, and this task still waits for a decision. After that nothing can be charged from it.', { founder: true }));
     reminded += 1;
   }
   return { passed: passed?.length || 0, finished: agreed?.length || 0, reminded };

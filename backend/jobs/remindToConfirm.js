@@ -2,7 +2,7 @@
 // JOB: Remind to confirm
 // A helper has marked a task done and its poster hasn't answered. Each reminder names the day and the time from which it
 // counts as confirmed, and the amount (services/gigConfirm.js): one after a day, and a last one within a day and a half
-// of that time, without which nothing is charged. A task that never counts by itself (its hold ends too soon, or it was
+// of that time, by email too, without which nothing is charged. A task that never counts by itself (its hold ends too soon, or it was
 // done before the rule) is brought up after one day, after three, and a day before the hold on the card ends, when the
 // helper hears too. Each is sent once for each time the task was marked done; none after an answer.
 // Runs at 9:20 AM and 2:20 PM Pacific, so that no push goes out at night anywhere in the country.
@@ -14,7 +14,8 @@ const { createNotification } = require('../services/notificationService');
 const { getTeamMembersWithPermissions } = require('../utils/businessPermissions');
 const { loadTaskPersonName } = require('../utils/listingCreatorIdentity');
 const { DAY_MS, holdEnds, lastDay } = require('../services/gigHold');
-const { silenceWords } = require('../services/gigConfirm');
+const { silenceWords, priceOf } = require('../services/gigConfirm');
+const { isInternalBusinessEmail } = require('../services/businessClaim/internalEmail');
 
 // Long enough for the third day and for the end of a week's hold; a task left for longer isn't brought up again.
 const LOOK_BACK_MS = 10 * DAY_MS;
@@ -47,6 +48,7 @@ async function posters(ownerId, helperId) {
 
 async function remind(gig, payment, stage, now) {
   const helper = await loadTaskPersonName(gig.accepted_by, 'Your helper', gig.user_id);
+  const people = await posters(gig.user_id, gig.accepted_by);
   const ends = holdEnds(payment);
   const last = ['hold_ends', 'last'].includes(stage);
   // Three new days (the money was held again) have their own reminders.
@@ -55,12 +57,12 @@ async function remind(gig, payment, stage, now) {
   const words = gig.confirm_by ? `Confirm it, or tell us if something is wrong. ${silenceWords(gig)}`
     : ends ? `The hold on your card lasts until ${lastDay(ends, now)}. ${last ? `Confirm by then, or ${helper} can’t be paid from it.` : `Confirm it, so ${helper} gets paid.`}`
       : 'Confirm it to close the task.';
-  for (const userId of await posters(gig.user_id, gig.accepted_by)) {
+  const title = `${stage === 'last' ? 'Last reminder: did' : 'Did'} ${helper} finish “${gig.title || 'your task'}”?`;
+  for (const userId of people) {
     await createNotification({ ...shared, userId, idempotencyKey: `${key}:${userId}`,
       // Money that is about to move, or to be lost, reaches a person who turned task notices off.
       type: last ? 'payment_auth_expiring' : 'gig_reminder',
-      title: `${stage === 'last' ? 'Last reminder: did' : 'Did'} ${helper} finish “${gig.title || 'your task'}”?`,
-      body: `${helper} marked it done. ${words}` });
+      title, body: `${helper} marked it done. ${words}` });
   }
   if (stage === 'hold_ends') {
     const poster = await loadTaskPersonName(gig.user_id, 'The poster', gig.accepted_by);
@@ -69,11 +71,33 @@ async function remind(gig, payment, stage, now) {
       title: `${poster} hasn’t confirmed “${gig.title || 'your task'}” yet`,
       body: `The hold on their card lasts until ${lastDay(ends, now)}. We’ve reminded them. A message from you can help.` });
   }
+  return { key, title, helper, people };
 }
 
-/** The last reminder before a task counts as confirmed, written down on it: nothing is charged without. */
+/** The last reminder by email, for a person whose phone is silent. Throws when nobody who has an address could be sent it. */
+async function emailLast(gig, { title, helper }, people) {
+  const { data: users, error } = await supabaseAdmin.from('User').select('id, email').in('id', people);
+  if (error) throw new Error(`The addresses could not be read: ${error.message}`);
+  const addresses = [...new Set((users || []).map((user) => user.email).filter((email) => email && !isInternalBusinessEmail(email)))];
+  const sent = await Promise.all(addresses.map((toEmail) => require('../services/emailService').sendClaimNoticeEmail({ toEmail, heading: title,
+    paragraphs: [`${helper} marked “${gig.title || 'your task'}” done. ${silenceWords(gig)}`,
+      `If all is well, confirm it on the task’s page. If something is wrong, press “Report a problem” there: then nothing is ${priceOf(gig) ? 'charged' : 'confirmed'} by itself, and support writes to you.`],
+    buttonLabel: 'Open the task', path: `/app/gigs/${gig.id}` })));
+  if (addresses.length && !sent.some((result) => result?.success)) throw new Error('The last reminder could not be emailed');
+}
+
+/**
+ * The last reminder before a task counts as confirmed. Nothing is charged without it, so it is written down on the task
+ * only once the notice is read back as stored for its poster (for a business, for somebody who may manage the task) and
+ * the email is on its way. Until then the next run tries again.
+ */
 async function remindLast(gig, now = Date.now()) {
-  await remind(gig, null, 'last', now);
+  const told = await remind(gig, null, 'last', now);
+  const { data: stored, error: readError } = await supabaseAdmin.from('Notification').select('user_id').in('idempotency_key', told.people.map((id) => `${told.key}:${id}`));
+  if (readError) throw new Error(`The last reminder could not be read back: ${readError.message}`);
+  const reached = (stored || []).map((row) => row.user_id).filter((id) => told.people.length === 1 || id !== gig.user_id);
+  if (!reached.length) throw new Error('The last reminder wasn’t stored for anybody');
+  await emailLast(gig, told, reached);
   const { error } = await supabaseAdmin.from('Gig').update({ confirm_told_at: new Date(now).toISOString() })
     .eq('id', gig.id).eq('worker_completed_at', gig.worker_completed_at).eq('confirm_by', gig.confirm_by).is('confirm_told_at', null);
   if (error) throw new Error(`The reminder could not be written down: ${error.message}`);

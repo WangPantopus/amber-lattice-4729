@@ -2,19 +2,25 @@
 -- without a fee or a mark against anybody. When they don't agree, or nobody answers within a day, support decides. The
 -- founder decided this on December 27, 2026. Until now neither side could end work that had started.
 -- The suggestion stands on the task (`Gig.ending`, for its two sides and support alone); the end itself is one more kind of
--- stop request, with the same proof from Stripe, the same lock and the same notices as every other.
--- Backwards compatible: yes. One column on Gig, no table; one more value for GigStopRequest.action; eleven functions are
+-- stop request, with the same proof from Stripe, the same lock and the same notices as every other. Support decides either
+-- way: the money goes back, or finished work counts as confirmed and is charged; both sides read why, and it is written down
+-- who decided.
+-- Backwards compatible: yes. One column on Gig, no table; one more value for GigStopRequest.action; twelve functions are
 -- replaced in place and keep their arguments, their answers and their grants.
 BEGIN;
 SET LOCAL lock_timeout='5s';
 
 ALTER TABLE public."Gig" ADD COLUMN IF NOT EXISTS ending jsonb;
-COMMENT ON COLUMN public."Gig".ending IS 'Ending work that has started: {state asked|with_support|agreed|goes_on, side owner|worker, asked_by, asked_at, reason, note, why declined|no_answer, support_at, agreed_by, agreed_at, by_support, request_id, decided_at, done}. For the two sides and support alone.';
+COMMENT ON COLUMN public."Gig".ending IS 'Ending work that has started: {state asked|with_support|agreed|goes_on, side owner|worker, asked_by, asked_at, reason, note, why declined|no_answer, support_at, agreed_by, agreed_at, by_support, request_id, done, decision end|confirm|go_on, decided_by, decided_at, decision_note}. For the two sides and support alone.';
 CREATE INDEX IF NOT EXISTS gig_ending_open ON public."Gig"((ending->>'state')) WHERE ending->>'state' IN ('asked','with_support','agreed');
 ALTER TABLE public."GigStopRequest" DROP CONSTRAINT IF EXISTS "GigStopRequest_action_check";
 ALTER TABLE public."GigStopRequest" ADD CONSTRAINT "GigStopRequest_action_check"
  CHECK(action IN ('cancel','reopen_bidding','worker_release','close','agreed_end')) NOT VALID;
 ALTER TABLE public."GigStopRequest" VALIDATE CONSTRAINT "GigStopRequest_action_check";
+
+-- What support said when it decided, for the notices of both sides.
+CREATE OR REPLACE FUNCTION public.gig_support_words(p_ending jsonb) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path=public,pg_temp AS $$ SELECT coalesce(' They say: “'||nullif(p_ending->>'decision_note','')||'”','') $$;
 
 CREATE OR REPLACE FUNCTION public.protect_gig_payment_fields()
  RETURNS trigger
@@ -293,7 +299,7 @@ BEGIN
     WHEN r.reason='bigger_than_described' THEN 'Your helper left before starting'
     WHEN r.action='agreed_end' THEN left('“'||coalesce((SELECT nullif(title,'') FROM public."Gig" WHERE id=r.gig_id),'Your task')||'” has ended',255)
     WHEN r.action IN ('cancel','close') THEN 'Task cancelled' ELSE 'Task open again' END,
-   CASE WHEN r.action='agreed_end' THEN CASE WHEN r.reason='ended_by_support' THEN 'Support looked at it and ended this task.' ELSE 'You both agreed to end this task.' END
+   CASE WHEN r.action='agreed_end' THEN CASE WHEN r.reason='ended_by_support' THEN 'Support looked at it and ended this task.'||(SELECT public.gig_support_words(ending) FROM public."Gig" WHERE id=r.gig_id) ELSE 'You both agreed to end this task.' END
      ||CASE WHEN r.payment_id IS NULL THEN '' WHEN recipient=(r.terms->>'workerId')::uuid THEN ' The money that was held for it goes back to the poster. Nobody pays a fee.' ELSE ' The hold on your card is released, and nothing was charged. Nobody pays a fee.' END
    WHEN r.action IN ('cancel','close') THEN 'This task was cancelled before work started.'
     ||CASE WHEN fee_line<>'' AND (recipient=(r.terms->>'workerId')::uuid OR recipient=(r.terms->>'ownerId')::uuid
@@ -377,12 +383,130 @@ BEGIN
   'satisfaction',CASE WHEN p_satisfaction IS NULL THEN NULL ELSE least(5,greatest(1,p_satisfaction)) END,
   'note',left(p_note,1000),'created_at',clock_timestamp())
   -- Nobody pressed: the time the poster was told of has passed (start_gig_confirmation_by_time).
-  ||CASE WHEN current_setting('app.gig_confirmed_by_time',true)='on' THEN '{"by_time":true}'::jsonb ELSE '{}'::jsonb END;
+  ||CASE WHEN current_setting('app.gig_confirmed_by_time',true)='on' THEN '{"by_time":true}'::jsonb ELSE '{}'::jsonb END
+  -- Nor here: support decided it (decide_gig_ending).
+  ||CASE WHEN current_setting('app.gig_confirmed_by_support',true)='on' THEN '{"by_support":true}'::jsonb ELSE '{}'::jsonb END;
  PERFORM set_config('app.gig_completion_original','on',true);
  UPDATE public."Payment" SET gig_completion_original=original,updated_at=clock_timestamp()
  WHERE id=p.id RETURNING * INTO p;
  PERFORM set_config('app.gig_completion_original','off',true);
  RETURN jsonb_build_object('payment',to_jsonb(p),'reused',false);
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.confirm_gig_completion(p_gig_id uuid, p_actor_id uuid, p_expected jsonb, p_satisfaction integer, p_note text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+ SET lock_timeout TO '5s'
+AS $function$
+DECLARE g public."Gig"%ROWTYPE; p public."Payment"%ROWTYPE;
+ n public."Notification"%ROWTYPE; recipient uuid; notices jsonb:='[]'::jsonb;
+ event_id uuid:=gen_random_uuid(); confirmed_at timestamptz;
+ observed_home_id uuid; home_context jsonb; by_time boolean; by_support boolean;
+BEGIN
+ -- Match existing Home -> authority -> Gig lock order. A replaced origin is
+ -- retried instead of attaching history under an unlocked Home scope.
+ SELECT origin_home_id INTO observed_home_id FROM public."Gig" WHERE id=p_gig_id;
+ IF observed_home_id IS NOT NULL THEN PERFORM public.lock_home_record_scope(observed_home_id); END IF;
+ SELECT * INTO g FROM public."Gig" WHERE id=p_gig_id FOR UPDATE;
+ IF NOT FOUND THEN RETURN jsonb_build_object('error','NOT_FOUND'); END IF;
+ IF g.payment_id IS NOT NULL THEN
+  SELECT * INTO p FROM public."Payment" WHERE id=g.payment_id FOR UPDATE;
+ END IF;
+ -- Current authority admits new consent. Recovery only executes the already
+ -- admitted actor's immutable original; revocation cannot un-capture a charge.
+ IF p.gig_completion_original IS NULL THEN
+  IF NOT coalesce(public.paid_gig_actor_allowed(g.user_id,p_actor_id),false) THEN
+   RETURN jsonb_build_object('error','FORBIDDEN'); END IF;
+ ELSIF p.gig_completion_original->>'actor_id' IS DISTINCT FROM p_actor_id::text
+  OR p.gig_completion_original->>'state'='canceled' THEN
+  RETURN jsonb_build_object('error','FORBIDDEN');
+ END IF;
+ IF g.origin_home_id IS DISTINCT FROM observed_home_id OR p_expected IS NULL OR NOT (p_expected ?& ARRAY[
+   'id','user_id','accepted_by','payment_id','price','origin_home_id','title','description',
+   'status','accepted_at','started_at','worker_completed_at','completion_note','completion_photos','completion_checklist'])
+  OR g.status IS DISTINCT FROM 'completed' OR g.worker_completed_at IS NULL
+  OR public.gig_completion_snapshot(to_jsonb(g)) IS DISTINCT FROM public.gig_completion_snapshot(p_expected)
+  OR (p.gig_completion_original->>'state'='pending' AND
+   p.gig_completion_original->>'snapshot' IS DISTINCT FROM public.gig_completion_snapshot_hash(to_jsonb(g))) THEN
+  RETURN jsonb_build_object('error','COMPLETION_CHANGED'); END IF;
+ -- A concurrent/retried receipt never increments again or recreates read/deleted notices.
+ IF g.owner_confirmed_at IS NOT NULL THEN
+  RETURN jsonb_build_object('gig',to_jsonb(g),'notifications','[]'::jsonb,'reused',true); END IF;
+ IF g.price IS NULL OR g.price<0 OR (g.price>0 AND g.payment_id IS NULL) THEN
+  RETURN jsonb_build_object('error','PAYMENT_NOT_CAPTURED'); END IF;
+ IF g.payment_id IS NOT NULL THEN
+  IF p.id IS NULL OR p.gig_id IS DISTINCT FROM g.id OR p.payer_id IS DISTINCT FROM g.user_id
+   OR p.payee_id IS DISTINCT FROM g.accepted_by OR p.payment_type IS DISTINCT FROM 'gig_payment'
+   OR p.amount_total IS DISTINCT FROM round(g.price*100)::bigint OR lower(p.currency) IS DISTINCT FROM 'usd'
+   OR p.payment_status IS DISTINCT FROM 'captured_hold' OR p.captured_at IS NULL
+   OR p.stripe_payment_intent_id IS NULL OR p.stripe_charge_id IS NULL
+   OR coalesce(p.refunded_amount,0)<>0 OR p.dispute_id IS NOT NULL THEN
+   RETURN jsonb_build_object('error','PAYMENT_NOT_CAPTURED'); END IF;
+  IF p.gig_completion_original IS NULL THEN RETURN jsonb_build_object('error','COMPLETION_NOT_PREPARED'); END IF;
+  p_note:=p.gig_completion_original->>'note';
+  p_satisfaction:=(p.gig_completion_original->>'satisfaction')::integer;
+ END IF;
+ confirmed_at:=clock_timestamp();
+ by_time:=coalesce(p.gig_completion_original->>'by_time','')='true'
+  OR (p.gig_completion_original IS NULL AND coalesce(current_setting('app.gig_confirmed_by_time',true),'')='on');
+ by_support:=coalesce(p.gig_completion_original->>'by_support','')='true'
+  OR (p.gig_completion_original IS NULL AND coalesce(current_setting('app.gig_confirmed_by_support',true),'')='on');
+ PERFORM set_config('app.gig_completion_original','on',true);
+
+ UPDATE public."Gig" SET owner_confirmed_at=confirmed_at,updated_at=confirmed_at,
+  owner_confirmation_note=left(p_note,1000),confirmed_by_time=by_time,
+  owner_satisfaction=CASE WHEN p_satisfaction IS NULL THEN NULL ELSE least(5,greatest(1,p_satisfaction)) END
+  WHERE id=g.id RETURNING * INTO g;
+ IF p.gig_completion_original IS NOT NULL THEN
+  UPDATE public."Payment" SET gig_completion_original=(gig_completion_original-'lease_until')||
+   jsonb_build_object('state','confirmed','finished_at',confirmed_at),updated_at=confirmed_at WHERE id=p.id;
+ END IF;
+ PERFORM set_config('app.gig_completion_original','off',true);
+ IF g.accepted_by IS NOT NULL THEN
+  UPDATE public."User" SET gigs_completed=coalesce(gigs_completed,0)+1 WHERE id=g.accepted_by;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Completion worker unavailable'; END IF;
+  INSERT INTO public."Notification"(user_id,type,title,body,icon,link,metadata,context_type,context,idempotency_key)
+  VALUES(g.accepted_by,'gig_confirmed',left('“'||coalesce(nullif(g.title,''),'Your task')||'” is confirmed',255),
+   CASE WHEN by_support THEN 'Support looked at it: your work counts as confirmed.'||public.gig_support_words(g.ending)
+    WHEN by_time THEN 'No answer came in time, so your work counts as confirmed.' ELSE 'The poster confirmed your work. Well done!' END
+    ||CASE WHEN g.payment_id IS NOT NULL THEN ' Your money reaches your wallet after 48 hours.' ELSE '' END,'🎉','/gigs/'||g.id,
+   jsonb_build_object('gig_id',g.id),'personal','personal','gig-confirmation:'||event_id||':'||g.accepted_by)
+  RETURNING * INTO n;
+  notices:=notices||jsonb_build_array(to_jsonb(n));
+ END IF;
+ -- A client-supplied Home UUID is not Home authority. Only current adult
+ -- maintenance editors can attach new confirmed work to the shared ledger.
+ -- HomeTaskGigReceipt publications intentionally keep origin_home_id NULL.
+ IF observed_home_id IS NOT NULL THEN
+  home_context:=public.home_record_context(observed_home_id,p_actor_id);
+  IF home_context->>'allowed'='true' AND home_context->>'private'='false'
+   AND home_context->'permissions' ? 'maintenance.edit'
+   AND NOT EXISTS(SELECT FROM public."HomeOccupancy" WHERE home_id=observed_home_id
+    AND user_id=p_actor_id AND age_band IN ('child','teen')) THEN
+   PERFORM set_config('app.completed_gig_history','on',true);
+   INSERT INTO public."HomeMaintenanceLog"(home_id,task,performed_at,performed_by,cost,gig_id,
+    status,recurrence,created_by,created_at,updated_at)
+   VALUES(observed_home_id,left(coalesce(nullif(g.title,''),nullif(g.category,''),'Completed job'),200),
+    confirmed_at,g.accepted_by,g.price,g.id,'completed','one_time',p_actor_id,confirmed_at,confirmed_at)
+   ON CONFLICT(gig_id) WHERE gig_id IS NOT NULL DO NOTHING;
+   PERFORM set_config('app.completed_gig_history','off',true);
+  END IF;
+ END IF;
+ -- UPDATE RETURNING chooses only the bids this transaction actually closes.
+ FOR recipient IN WITH closed AS (
+  UPDATE public."GigBid" SET status='rejected',updated_at=confirmed_at
+  WHERE gig_id=g.id AND status IN ('pending','countered') RETURNING user_id
+ ) SELECT DISTINCT user_id FROM closed ORDER BY user_id LOOP
+  INSERT INTO public."Notification"(user_id,type,title,body,icon,link,metadata,context_type,context,idempotency_key)
+  VALUES(recipient,'bid_rejected','"'||coalesce(nullif(g.title,''),'a gig')||'" has been completed',
+   'The gig "'||coalesce(nullif(g.title,''),'a gig')||'" has been completed by another worker. Your bid is now closed.',
+   '✅','/gigs/'||g.id,jsonb_build_object('gig_id',g.id,'reason','gig_completed'),
+   'personal','personal','gig-completion-bid:'||event_id||':'||recipient) RETURNING * INTO n;
+  notices:=notices||jsonb_build_array(to_jsonb(n));
+ END LOOP;
+ RETURN jsonb_build_object('gig',to_jsonb(g),'notifications',notices,'reused',false);
 END $function$;
 
 CREATE OR REPLACE FUNCTION public.start_gig_confirmation_by_time(p_gig_id uuid, p_review text)
@@ -500,33 +624,55 @@ LANGUAGE sql SECURITY DEFINER SET search_path=public,pg_temp SET lock_timeout='5
  RETURNING *
 $$;
 
--- Support decides: the task ends and the money goes back, or it goes on. Finished work that goes on gives its poster three
--- new days (gig_confirm_by), and a problem they report again doesn't stop them.
-CREATE OR REPLACE FUNCTION public.decide_gig_ending(p_gig_id uuid,p_admin_id uuid,p_end boolean) RETURNS jsonb
+-- Support decides, with a sentence that both sides read and the name of whoever decided: the task ends and the money goes
+-- back; finished work counts as confirmed and is charged, by the same prepared approval as the poster's own press; or the
+-- task goes on. That last one is for work still under way, or finished work whose hold has ended: its poster is asked to
+-- hold the amount again and then has three new days (gig_confirm_by), which a new problem doesn't stop.
+CREATE OR REPLACE FUNCTION public.decide_gig_ending(p_gig_id uuid,p_admin_id uuid,p_what text,p_note text,p_review text DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp SET lock_timeout='5s' AS $$
-DECLARE g public."Gig"%ROWTYPE;
+DECLARE g public."Gig"%ROWTYPE; observed_home_id uuid; note text:=nullif(btrim(left(coalesce(p_note,''),500)),''); held boolean; result jsonb;
 BEGIN
+ -- The same order of locks as the confirmation itself: the home, then the task.
+ SELECT origin_home_id INTO observed_home_id FROM public."Gig" WHERE id=p_gig_id;
+ IF observed_home_id IS NOT NULL THEN PERFORM public.lock_home_record_scope(observed_home_id); END IF;
  SELECT * INTO g FROM public."Gig" WHERE id=p_gig_id FOR UPDATE;
  IF NOT FOUND THEN RETURN jsonb_build_object('error','NOT_FOUND'); END IF;
  IF NOT EXISTS(SELECT FROM public."User" WHERE id=p_admin_id AND role='admin') THEN RETURN jsonb_build_object('error','FORBIDDEN'); END IF;
- IF p_end AND g.ending->>'state'='agreed' AND g.ending->>'agreed_by'=p_admin_id::text THEN RETURN jsonb_build_object('gig',to_jsonb(g),'first',false); END IF;
+ IF p_what IS NULL OR p_what NOT IN ('end','confirm','go_on') THEN RETURN jsonb_build_object('error','INVALID'); END IF;
+ -- The same decision again, after a lost answer.
+ IF p_what<>'go_on' AND g.ending->>'decision'=p_what AND g.ending->>'decided_by'=p_admin_id::text THEN RETURN jsonb_build_object('gig',to_jsonb(g),'first',false); END IF;
  IF g.owner_confirmed_at IS NOT NULL OR g.status NOT IN ('in_progress','completed')
   OR NOT (coalesce(g.ending->>'state','') IN ('asked','with_support') OR (g.completion_problem_at IS NOT NULL AND coalesce(g.ending->>'state','')<>'agreed'))
   OR EXISTS(SELECT FROM public."Payment" WHERE id=g.payment_id AND gig_completion_original->>'state'='pending') THEN RETURN jsonb_build_object('error','NOT_OPEN'); END IF;
+ IF note IS NULL THEN RETURN jsonb_build_object('error','NOTE'); END IF;
+ held:=g.payment_id IS NULL OR EXISTS(SELECT FROM public."Payment" WHERE id=g.payment_id AND payment_status='authorized' AND authorization_expires_at>clock_timestamp());
+ IF p_what='confirm' AND (g.status<>'completed' OR g.worker_completed_at IS NULL) THEN RETURN jsonb_build_object('error','NOT_DONE'); END IF;
+ IF p_what='confirm' AND NOT held THEN RETURN jsonb_build_object('error','NOT_HELD'); END IF;
+ IF p_what='go_on' AND g.status='completed' AND held THEN RETURN jsonb_build_object('error','NOT_OPEN'); END IF;
  UPDATE public."Gig" SET updated_at=clock_timestamp(),
-  ending=jsonb_build_object('request_id',gen_random_uuid())||coalesce(ending,'{}'::jsonb)||jsonb_build_object('by_support',true,'decided_at',clock_timestamp())
-   ||CASE WHEN p_end THEN jsonb_build_object('state','agreed','agreed_by',p_admin_id,'agreed_at',clock_timestamp()) ELSE jsonb_build_object('state','goes_on','done',status='completed') END,
-  completion_problem_at=CASE WHEN p_end THEN completion_problem_at END,
-  confirm_by=CASE WHEN p_end OR status<>'completed' THEN confirm_by ELSE public.gig_confirm_by(payment_id,price,clock_timestamp()) END,
-  confirm_told_at=CASE WHEN p_end THEN confirm_told_at END
+  ending=jsonb_build_object('request_id',gen_random_uuid())||coalesce(ending,'{}'::jsonb)
+   ||jsonb_build_object('by_support',true,'decision',p_what,'decided_by',p_admin_id,'decided_at',clock_timestamp(),'decision_note',note)
+   ||CASE WHEN p_what='end' THEN jsonb_build_object('state','agreed','agreed_by',p_admin_id,'agreed_at',clock_timestamp()) ELSE jsonb_build_object('state','goes_on','done',status='completed') END,
+  completion_problem_at=CASE WHEN p_what='end' THEN completion_problem_at END,
+  confirm_by=CASE WHEN p_what='end' OR status<>'completed' THEN confirm_by END,
+  confirm_told_at=CASE WHEN p_what='end' THEN confirm_told_at END
   WHERE id=g.id RETURNING * INTO g;
+ IF p_what='confirm' THEN
+  PERFORM set_config('app.gig_confirmed_by_support','on',true);
+  result:=CASE WHEN g.payment_id IS NULL THEN public.confirm_gig_completion(g.id,g.user_id,to_jsonb(g),NULL,NULL)
+   ELSE public.prepare_gig_completion_original(g.id,g.user_id,to_jsonb(g),p_review,NULL,NULL) END;
+  PERFORM set_config('app.gig_confirmed_by_support','off',true);
+  -- Nothing of the decision stays when the approval can't be prepared.
+  IF result ? 'error' THEN RAISE EXCEPTION 'GIG_DECISION_%',result->>'error' USING ERRCODE='PT409'; END IF;
+  SELECT * INTO g FROM public."Gig" WHERE id=g.id;
+ END IF;
  RETURN jsonb_build_object('gig',to_jsonb(g),'first',true);
 END $$;
 
 REVOKE ALL ON FUNCTION public.gig_side(public."Gig",uuid),public.ask_gig_ending(uuid,uuid,text,text),public.answer_gig_ending(uuid,uuid,text),
- public.pass_gig_endings_to_support(integer),public.decide_gig_ending(uuid,uuid,boolean) FROM PUBLIC,anon,authenticated;
+ public.pass_gig_endings_to_support(integer),public.decide_gig_ending(uuid,uuid,text,text,text),public.gig_support_words(jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.gig_side(public."Gig",uuid),public.ask_gig_ending(uuid,uuid,text,text),public.answer_gig_ending(uuid,uuid,text),
- public.pass_gig_endings_to_support(integer),public.decide_gig_ending(uuid,uuid,boolean) TO service_role;
+ public.pass_gig_endings_to_support(integer),public.decide_gig_ending(uuid,uuid,text,text,text),public.gig_support_words(jsonb) TO service_role;
 
 -- As before, for the server alone.
 REVOKE ALL ON FUNCTION public.gig_stop_actor_allowed("Gig",uuid,text),
@@ -537,6 +683,7 @@ REVOKE ALL ON FUNCTION public.gig_stop_actor_allowed("Gig",uuid,text),
  public.materialize_gig_stop_notices(uuid),
  public.read_gig_stop_delivery(uuid,uuid),
  public.prepare_gig_completion_original(uuid,uuid,jsonb,text,integer,text),
+ public.confirm_gig_completion(uuid,uuid,jsonb,integer,text),
  public.start_gig_confirmation_by_time(uuid,text),
  public.report_gig_problem(uuid,uuid,boolean) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.gig_stop_actor_allowed("Gig",uuid,text),
@@ -547,6 +694,7 @@ GRANT EXECUTE ON FUNCTION public.gig_stop_actor_allowed("Gig",uuid,text),
  public.materialize_gig_stop_notices(uuid),
  public.read_gig_stop_delivery(uuid,uuid),
  public.prepare_gig_completion_original(uuid,uuid,jsonb,text,integer,text),
+ public.confirm_gig_completion(uuid,uuid,jsonb,integer,text),
  public.start_gig_confirmation_by_time(uuid,text),
  public.report_gig_problem(uuid,uuid,boolean) TO service_role;
 
