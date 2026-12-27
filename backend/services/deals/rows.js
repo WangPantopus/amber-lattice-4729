@@ -33,7 +33,8 @@ async function readFor(rows, known = null, { telling = false } = {}) {
   const gigIds = [...new Set(rows.map((row) => row.config.gig_id).filter(isUuid))];
   const helperId = rows.find((row) => row.config.role === 'helper' && row.enabled)?.user_id;
   const plans = rows.filter((row) => row.config.plan && row.enabled && Date.parse(row.ends_at) > Date.now());
-  const [gigs, bids, booked, talking, yeses, schedules] = await Promise.all([
+  const saysYes = rows.some((row) => row.config.role === 'helper' && row.enabled && row.config.auto);
+  const [gigs, bids, booked, talking, yeses, schedules, verifiedHelper] = await Promise.all([
     gigIds.length ? supabaseAdmin.from('Gig').select(GIG_FIELDS).in('id', gigIds) : { data: [] },
     gigIds.length ? supabaseAdmin.from('GigBid').select('id, gig_id, user_id, status, expires_at').in('gig_id', gigIds).in('status', ['pending', 'countered', 'accepted', 'pending_payment']) : { data: [] },
     helperId ? places.bookedOf(helperId) : [],
@@ -41,6 +42,8 @@ async function readFor(rows, known = null, { telling = false } = {}) {
     require('./accept').standingYes(rows.filter((row) => row.config.role === 'helper').map((row) => row.id)),
     // A weekend plan's row says what is booked. `known`: the page has just worked it out.
     Promise.all(plans.map(async (row) => [row.id, known || await require('./work').matchesFor(row).then((found) => found.schedule || 'no_home', (err) => { logger.warn('deals.schedule_unread', { ruleId: row.id, error: err.message }); return null; })])),
+    // Its yeses wait for a verified home and identity (accept.js). One that can't be read leaves today's words.
+    saysYes ? require('./verified').hasBoth(helperId).catch((err) => { logger.warn('deals.verified_unread', { userId: helperId, error: err.message }); return true; }) : true,
   ]);
   if (gigs.error || bids.error) throw new Error(`Deals’ tasks read failed: ${(gigs.error || bids.error).message}`);
   // Someone who no longer manages a business's tasks learns nothing more of one: its deal reads as closed, and the job ends it.
@@ -63,7 +66,7 @@ async function readFor(rows, known = null, { telling = false } = {}) {
     // When the first of them lapses, in ms, or null.
     firstLapse: (gigId) => live(gigId).map((bid) => Date.parse(bid.expires_at)).filter(Number.isFinite).sort((a, b) => a - b)[0] || null,
     hiredName: (gig) => (gig?.accepted_by ? String(names.get(String(gig.accepted_by)) || '').split(/\s+/)[0] || null : null),
-    booked, schedules: new Map(schedules),
+    booked, schedules: new Map(schedules), verifiedHelper,
     // What a helper's search has said yes to, and still waits for the poster.
     yeses: (row) => yeses.filter((bid) => bid.sent_by_rule === row.id && bid.status !== 'accepted'),
     // What an instruction to negotiate is in the middle of: { open, settled, name }.
@@ -143,7 +146,7 @@ function view(row, read, { now: at, paused }) {
     detail: {
       sentence: said ? (!over && read.booking.get(row.id)?.sentence) || said.sentence : 'The task this was about is gone.',
       next: state === 'on' && until > now ? `Ends ${words.shortWhen(until, now)}` : null,
-      note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : helper && config.auto ? 'I say yes only inside what you allowed. Nobody sees your minimum or your travel numbers.' : !helper && config.auto ? read.booking.get(row.id)?.promise || 'You pay to book. Nobody sees your limit.' : config.level === 'negotiate' ? (helper ? 'You send every bid yourself. Nobody sees your minimum, or your last offer before it’s made.' : 'You pick and pay. Nobody sees your limit.') : helper ? 'You choose which bids to send. Nobody sees your minimum or your travel numbers.' : 'You pick and pay. Only you see your limit.',
+      note: over ? null : state === 'paused' ? 'It waits for you to review it once you resume.' : helper && config.auto ? (read.verifiedHelper ? 'I say yes only inside what you allowed. Nobody sees your minimum or your travel numbers.' : 'I find work, and you answer. I say yes for you once your home and your identity are verified.') : !helper && config.auto ? read.booking.get(row.id)?.promise || 'You pay to book. Nobody sees your limit.' : config.level === 'negotiate' ? (helper ? 'You send every bid yourself. Nobody sees your minimum, or your last offer before it’s made.' : 'You pick and pay. Nobody sees your limit.') : helper ? 'You choose which bids to send. Nobody sees your minimum or your travel numbers.' : 'You pick and pay. Only you see your limit.',
     },
     lately: [], controls,
   };

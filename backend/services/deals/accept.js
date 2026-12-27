@@ -27,6 +27,7 @@ const scope = require('./scope');
 const takeHome = require('./takeHome');
 const words = require('./words');
 const badges = require('./badge');
+const verified = require('./verified');
 const work = require('./work');
 const packet = require('./talk/packet');
 const talks = require('./talk/talks');
@@ -251,6 +252,8 @@ async function consider(row, now = Date.now()) {
   const owner = await talks.accountOf(row.user_id);
   if (!owner) throw new Error('Owner read failed');
   if (!(await autoOnOrThrow(owner))) { await withdraw(row, 'off'); return 0; }
+  // Being hired by itself asks for both: until then it finds work and negotiates, and its owner answers. What was said yes to stays.
+  if (!(await verified.hasBoth(row.user_id))) { await tellVerify(row); return 0; }
   const sent = await sentBy([row.id]);
   const fell = await fellThrough(sent, config.auto.given_at);
   if (fell) { await withdraw(row, 'called_off', fell.gig?.title); return 0; }
@@ -291,6 +294,11 @@ async function tell(row, gig, bid, { settled = false } = {}) {
   await standing.recordRun({ ...row, kind: 'deal_said_yes' }, { ok: true, name: 'deal_said_yes', summary: `${settled ? 'Sent the settled bid' : 'Said yes'}: ${gig.title}, ${price}`, outcome: { gig_id: gig.id, bid_id: bid.id, about: gig.title, name, price, when, settled } });
 }
 
+/** Once for an instruction, with the way to it. */
+const tellVerify = (row) => standing.notify(row.user_id, {
+  title: 'Verify who you are to go on', body: 'Pantopus says yes to jobs for you only once your home and your identity are verified. Until then I find work for you, and you answer. Bids that are out stay.',
+  link: `pantopus://deals/${row.id}`, key: `deal:${row.id}:not-verified`, ruleId: row.id, kind: 'deal_not_verified',
+});
 /** The server stopped between a yes and saying so: said now, once. A yes of the last two minutes is still being said by whoever wrote it. */
 async function tellLeft(row, sent, now) {
   const fresh = sent.filter((bid) => isLive(bid) && Date.parse(bid.created_at) < now - 2 * MINUTE && Date.parse(bid.created_at) > now - DAY_MS);

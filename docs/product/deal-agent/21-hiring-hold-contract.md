@@ -68,6 +68,7 @@ The founder, December 27, 2026: to be qualified for hiring and for being hired, 
 - **What is kept,** on `User`, no new table: `identity_verified_at`, and `identity_check` with Stripe's session, its state, when, live or test, how often it was begun and where the person came from. Never the name, picture, number, birth date or address of the ID. A changed first or last name empties the first in the same step; the server compares the new name with the same session and sets it again if it fits.
 - **Limits:** three checks for a person in 30 days, three tries in each, and `IDENTITY_CHECK_DAILY_MAX` (100) a day for everybody. Live checks only in production, with the key and webhook of the home's check (`STRIPE_IDENTITY_SECRET_KEY`, `STRIPE_IDENTITY_WEBHOOK_SECRET`). Without them nobody's identity can be verified, and nothing is booked by itself.
 - **The poster never learns what a helper lacks:** `NOT_SURE`, "I couldn’t book Alex by myself." What the poster lacks is said to them: `NOT_VERIFIED`, on the permission's page with the way to it (section 12), and when it is lost later "I can only book by myself once your home and your identity are verified."
+- **Being hired by itself asks for the same.** A helper's "Handle everything" in Find work (`deal_auto_work`, [09](./09-commitment-contract.md), section 3) says yes for them only when they have both. One that stands without it says no more yes, finds work and negotiates as before, and its owner hears once "Verify who you are to go on". It says yes again by itself once both are there. A yes that is out stays.
 - One place says it: `services/deals/verified.js`, and `hiring_lacks` in the database. The booking keeps that both were there (`terms_snapshot.verified`), and the second look reads it.
 
 ## 4. The permission
@@ -396,6 +397,8 @@ Nothing here takes a field away or renames one. An app that doesn't know them sh
 - `state`: `done`, `missing` (no home yet), `not_verified`, `checking`, `try_again`, `no_match` (the ID's name doesn't fit), `unavailable` (no key, or a limit). `button.action`: `add_home`, `verify_home` with `home_id`, `verify_identity`. While something is checked `line` says what; a postcard on its way keeps its button, for the code.
 - `POST /api/identity-check` with `{ platform, back }` answers `{ state, verification_url }`; `back` is `{ deal_id }`, `{ page: "find_work" }` or `null`. `GET /api/identity-check` answers `{ need }`, the identity row, and reads an open check at Stripe again: for whoever comes back. Refusals: `503 IDENTITY_CHECK_UNAVAILABLE`, `429 IDENTITY_CHECK_LIMIT`. Stripe returns to `/app/identity-check?back=…` on the web, and to `/identity-check/done` on the phones.
 - Notices, type `identity_check`, with the link of `back`: "Your identity is verified" and "Your ID couldn’t be confirmed".
+
+- **For a helper** it is the same object with "To let Pantopus say yes to jobs for you, we first need to know who you are and where you live.": as `blocked` on the level "Handle everything" in `levels[]`, with `offered: false` and the sentence in `why`; in `problems[]` with `field: "auto"` when that level was chosen all the same; and as `blocked` on the page of an instruction that has it, else `null`.
 
 **The task,** for its two people only, in `GET /api/gigs/:id`, `GET /api/gigs/:id/my-bid` and `GET /api/gigs/:id/compare`: `automatic_booking`, or `null`:
 

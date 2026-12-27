@@ -117,6 +117,8 @@ Anything that changes after December 25, 2026 is listed here with its date and r
 
 ## 3. "Handle everything" for a helper's search
 
+**Since December 27, 2026 it needs a verified home and a verified identity of the helper** (the founder; [21](./21-hiring-hold-contract.md), sections 3.1 and 12): `accept.js` and `send_bid_by_rule` both ask it, and without it nothing is said yes to.
+
 The sheet of "Find work for me" (contract 02, section 9, and with "Negotiate for me" contract 05, section 7) has one more choice, from the preview's `automatic`:
 
 ```json
