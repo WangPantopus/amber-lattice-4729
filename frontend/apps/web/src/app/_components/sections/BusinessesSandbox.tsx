@@ -23,6 +23,8 @@ import styles from './businesses.module.css';
 /** The server's fee sentences for each part of the sandbox, or FEES_UNREAD in each while they can't be read. */
 export interface BusinessFeeCopy {
   read: boolean;
+  /** Gift cards are on sale now. */
+  giftCards: boolean;
   /** Under the claim search: what a business pays. */
   claim: string[];
   /** One list per money-loop step. */
@@ -244,7 +246,9 @@ const PAY_WAYS = [
 ] as const;
 type PayWay = (typeof PAY_WAYS)[number]['key'];
 
-const COMING_NEXT = ['Tap to Pay on a phone', 'Apple & Google Wallet passes', 'Calendar sync', 'Digital gift cards'];
+const COMING_NEXT = ['Tap to Pay on a phone', 'Apple & Google Wallet passes', 'Calendar sync'];
+/** Coming next only while the server doesn't say they are on sale. */
+const GIFT_CARDS = 'Digital gift cards';
 
 export default function BusinessesSandbox({
   businessesDisplay,
@@ -715,7 +719,7 @@ function LoopPanel({ fees }: { fees: BusinessFeeCopy }) {
           <div className={styles.nextStrip}>
             <strong>Coming next for businesses</strong>
             <ul>
-              {COMING_NEXT.map((c) => (
+              {[...COMING_NEXT, ...(fees.giftCards ? [] : [GIFT_CARDS])].map((c) => (
                 <li key={c} className={styles.soonTag}>
                   {c}
                 </li>

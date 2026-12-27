@@ -54,7 +54,7 @@ jest.mock('@/lib/session-refresh', () => ({
   hardNavigate: (href: string) => mockHardNavigate(href),
 }));
 
-const { proxy } = require('../src/proxy');
+const { route: proxy } = require('../src/proxy');
 const {
   SESSION_REFRESH_PATH,
   SESSION_REFRESH_GUARD_KEY,

@@ -3,6 +3,7 @@ import { LayoutDashboard } from 'lucide-react';
 import { ANDROID_PLAY_STORE_URL, IOS_APP_STORE_URL } from '@pantopus/utils';
 import { jsonLd, webPageLd } from '@/lib/site/jsonLd';
 import { publicPageMetadata } from '@/lib/site/pageMetadata';
+import { isLaunchCutPath } from '@/lib/featureFlags';
 import { PILLAR_PAGES } from '@/lib/site/pillarPages';
 import SiteFooter from '@/components/site/SiteFooter';
 
@@ -11,8 +12,8 @@ import SiteFooter from '@/components/site/SiteFooter';
 // frontend/apps/web/src/app/(site)/about/page.tsx
 //
 // What Pantopus is today, from the homepage's words: the Verified home, each part of the app, who it is for, where
-// the facts come from and how to reach the company (rewritten November 23, 2026 for the search build; the spring's
-// story of tasks, a marketplace and earning is gone).
+// the facts come from and how to reach the company (rewritten November 23, 2026 for the search build; Gigs and the
+// Marketplace are named since December 27, 2026, while they are on).
 // ─────────────────────────────────────────────────────────────────────────────
 
 
@@ -25,6 +26,7 @@ export const metadata = publicPageMetadata({
 
 // Each part of the app in the homepage's own words (src/app/_components, approved by the founder on November 18). A
 // part links to its own page once that page is listed in src/lib/site/pillarPages.ts.
+// A part whose feature is switched off is left out.
 const PARTS: { name: string; path: string; head: string; body: string }[] = [
   {
     name: 'Place',
@@ -87,6 +89,18 @@ const PARTS: { name: string; path: string; head: string; body: string }[] = [
     body: 'Direct and group chats, the chat a plan opens at the first yes, a Support Train’s group chat, and the homes on your block once you are verified.',
   },
   {
+    name: 'Gigs',
+    path: '/gigs',
+    head: 'Get it done by someone nearby.',
+    body: 'Post a job, from raking leaves to hanging a shelf, compare bids and pay when it’s done. Or find odd jobs near you and get paid. The helper you choose gets the address; everyone else sees an area.',
+  },
+  {
+    name: 'Marketplace',
+    path: '/marketplace',
+    head: 'Buy, sell and give things away nearby.',
+    body: 'Make an offer with a price, a day and who carries it. The buyer’s card is held, and charged only once they have the thing in their hands.',
+  },
+  {
     name: 'Local businesses',
     path: '/businesses',
     head: 'Verified local businesses, with a free public page.',
@@ -98,7 +112,7 @@ const PARTS: { name: string; path: string; head: string; body: string }[] = [
     head: 'Pantopus AI connects all of it.',
     body: 'One assistant that knows your place, your day, your mail and your plans. Ask it on any screen. Nothing happens without your yes.',
   },
-];
+].filter((part) => !part.path || !isLaunchCutPath(part.path));
 
 // The pages that exist now: the pillar pages as they are listed, plus live standalone public sections (/cards, /news, /businesses).
 function partPage(path: string): string | null {

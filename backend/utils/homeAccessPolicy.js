@@ -77,6 +77,9 @@ function resolveHomeRole(occupancy) {
   return Object.hasOwn(LEGACY_ROLES, occupancy.role) ? LEGACY_ROLES[occupancy.role] : null;
 }
 
+// Whether somebody's place at a home counts now: active, begun and not ended, by each date it carries. CURRENT_COLUMNS are
+// the HomeOccupancy columns it reads.
+const CURRENT_COLUMNS = 'is_active, start_at, end_at, access_start_at, access_end_at';
 function currentOccupancy(occupancy, now = Date.now()) {
   if (occupancy?.is_active !== true) return false;
   for (const column of ['start_at', 'access_start_at']) {
@@ -140,5 +143,5 @@ const notEndedYet = () => `access_end_at.is.null,access_end_at.gt.${new Date().t
 module.exports = {
   notEndedYet,
   withoutVerifyChecks, ROLE_RANK, OLD_TO_NEW_PERM, HOME_PERMISSIONS, EMERGENCY_VIEW, seesEmergencyInfo, claimKeeps, stepsAside, permissionsKey, resolveHomeRole,
-  currentOccupancy, homeAccessExpiresAt, ageAllows, effectiveRole, NON_RESIDENT_ROLES, UNPROVEN_SOURCES,
+  currentOccupancy, CURRENT_COLUMNS, homeAccessExpiresAt, ageAllows, effectiveRole, NON_RESIDENT_ROLES, UNPROVEN_SOURCES,
   livesIn, LIVES_IN_COLUMNS };
