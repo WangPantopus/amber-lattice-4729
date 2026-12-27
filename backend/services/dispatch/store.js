@@ -99,6 +99,24 @@ async function transition(dispatchId, from, to, patch) {
   throw refusalOf(data, dispatchId);
 }
 
+// What a run of the clock looks at, page by page, so that rows which can't be helped never hide the ones behind them. The most
+// is far above real use.
+const EVERY_PAGE = 200;
+const EVERY_MOST = 5000;
+/** Every row a query finds. `build` makes the query anew for each page; it must select `id`. */
+async function everyRow(build) {
+  const out = [];
+  while (out.length < EVERY_MOST) {
+    let query = build().order('id', { ascending: true }).limit(EVERY_PAGE);
+    if (out.length) query = query.gt('id', out[out.length - 1].id);
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    out.push(...(data || []));
+    if ((data || []).length < EVERY_PAGE) break;
+  }
+  return out;
+}
+
 /** `fn` for each of `list`, at most `limit` of them at once; the answers in the list's own order. */
 async function inTurns(list, limit, fn) {
   const out = new Array(list.length);
@@ -170,5 +188,5 @@ function refusalOf(answer, dispatchId) {
 
 module.exports = {
   ACTIVE, CLOSED, OPEN_FOR_QUOTES, WORKING,
-  readDispatch, readInvite, invitesOf, inviteFor, page, transition, refusalOf, inTurns,
+  readDispatch, readInvite, invitesOf, inviteFor, page, everyRow, transition, refusalOf, inTurns,
 };

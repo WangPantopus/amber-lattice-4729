@@ -19,7 +19,7 @@ struct GigAssignedAuthorizationTerms: Hashable {
         self.amount = amount
     }
 
-    func body(actor: String, session: String) -> GigAssignedAuthorizationBody {
+    func body(actor: String, session: String, renew: Bool = false) -> GigAssignedAuthorizationBody {
         GigAssignedAuthorizationBody(
             expectedActorId: actor,
             expectedSessionScope: session,
@@ -27,7 +27,8 @@ struct GigAssignedAuthorizationTerms: Hashable {
             expectedPayerId: payerId,
             expectedPayeeId: payeeId,
             expectedAmountCents: amount,
-            currency: "usd"
+            currency: "usd",
+            renew: renew ? true : nil
         )
     }
 }
@@ -40,6 +41,11 @@ struct GigAssignedAuthorizationBody: Encodable {
     let expectedPayeeId: String
     let expectedAmountCents: Int
     let currency: String
+    var renew: Bool?
+}
+
+struct GigRenewalStatusBody: Encodable {
+    let renewal: String
 }
 
 struct GigAssignedAuthorizationProgress: Decodable, Hashable {
@@ -63,6 +69,10 @@ struct GigAssignedAuthorizationProgress: Decodable, Hashable {
     let recoveryState: RecoveryState
     let canRetry: Bool
     let clientSecret: String?
+    /// The hold stands and ends soon: it can be renewed.
+    var canRenew: Bool?
+    /// The last day of the hold that stands now, in words, while a renewal is under way.
+    var holdUntil: String?
 
     func matches(gig: String, actor: String, terms: GigAssignedAuthorizationTerms, session: String?) -> Bool {
         guard gigId == gig, actorId == actor, paymentId == terms.paymentId,

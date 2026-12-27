@@ -581,12 +581,12 @@ class GigDetailSaveViewModelTest {
             assertNull("Card hides silently on failure", failVm.payment.value)
         }
 
+    /** What they get after the fee, and until when it is held, are sentences of their own (`helperMoney`). */
     @Test
-    fun worker_never_fetches_the_payment_card() =
+    fun worker_gets_no_payment_card() =
         runTest {
             val vm = lifecycleVm(assignedGig(acceptedBy = "viewer-1"))
             assertNull(vm.payment.value)
-            coVerify(exactly = 0) { repo.gigPayment(any()) }
         }
 
     @Test

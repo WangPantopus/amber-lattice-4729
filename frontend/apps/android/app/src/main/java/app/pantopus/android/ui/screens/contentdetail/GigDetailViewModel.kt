@@ -123,6 +123,9 @@ data class CompletionConfirmation(
     val amountCents: Int?,
 )
 
+/** What the helper reads about the money for their task: what they get, and whether it is held. */
+data class GigHelperMoney(val payoutCents: Int?, val holdNote: String?)
+
 @HiltViewModel
 @Suppress("LargeClass")
 class GigDetailViewModel
@@ -393,7 +396,15 @@ class GigDetailViewModel
         private val _openChatEvents = MutableSharedFlow<GigOpenChatEvent>(extraBufferCapacity = 1)
         val openChatEvents: SharedFlow<GigOpenChatEvent> = _openChatEvents.asSharedFlow()
 
-        private var rawGig: GigDto? = null
+        private val _gig = MutableStateFlow<GigDto?>(null)
+
+        /** The task as it was last read: a panel that reads it here is drawn again when only its words changed. */
+        val gig: StateFlow<GigDto?> = _gig.asStateFlow()
+        private var rawGig: GigDto?
+            get() = _gig.value
+            set(value) {
+                _gig.value = value
+            }
         private var canMarkDelivered = false
         private var canTip = false
         private var viewerIsOwner = false
@@ -485,6 +496,14 @@ class GigDetailViewModel
         /** Payment card (owner, assigned+) from `GET /payment`; null hides it. */
         private val _payment = MutableStateFlow<GigPaymentResponse?>(null)
         val payment: StateFlow<GigPaymentResponse?> = _payment.asStateFlow()
+
+        /** What the helper reads about the same money: what they get, and whether it is held. */
+        private val _helperMoney = MutableStateFlow<GigHelperMoney?>(null)
+        val helperMoney: StateFlow<GigHelperMoney?> = _helperMoney.asStateFlow()
+
+        /** What a no-show report leads to in this case (`consequences`). */
+        private val _noShowConsequences = MutableStateFlow<List<String>>(emptyList())
+        val noShowConsequences: StateFlow<List<String>> = _noShowConsequences.asStateFlow()
         val refunds = refundFactory.create(viewModelScope) { silentRefetch() }
         val assignedAuthorization = authorizationFactory.create(viewModelScope) { silentRefetch() }
         val taskStop = stopFactory.create(viewModelScope) { silentRefetch() }
@@ -642,10 +661,10 @@ class GigDetailViewModel
         fun viewerIsOwner(): Boolean = viewerIsOwner
 
         /** Wave 4 (Step 6b): true when the gig is completed and the signed-in viewer was the assigned worker. */
-        fun isCompletedWorker(): Boolean = rawGig?.status == "completed" && viewerIsWorker
+        fun isCompletedWorker(): Boolean = rawGig?.status == "completed" && rawGig?.ownerConfirmedAt != null && viewerIsWorker
 
         /** Wave 4 (Step 6b): true when the gig is completed and the signed-in viewer posted the gig. */
-        fun isCompletedOwner(): Boolean = rawGig?.status == "completed" && viewerIsOwner
+        fun isCompletedOwner(): Boolean = rawGig?.status == "completed" && rawGig?.ownerConfirmedAt != null && viewerIsOwner
 
         /**
          * Launch cut #4 (Open Gigs): true when the viewer posted or works this task, or acts for the business that
@@ -1503,6 +1522,7 @@ class GigDetailViewModel
                 when (val result = repo.noShowCheck(gigId)) {
                     is NetworkResult.Success ->
                         if (result.data.canReport == true) {
+                            _noShowConsequences.value = result.data.consequences.orEmpty()
                             _activeTask.value = deriveActiveTask(gig, uid, noShowEligible = true)
                         }
                     is NetworkResult.Failure -> Unit
@@ -1575,6 +1595,7 @@ class GigDetailViewModel
             val assignedPlus = gig.status?.lowercase() in listOf("assigned", "in_progress", "completed")
             // A cancelled task shows its card only for a charged no-show or cancellation fee.
             val cancelledWithPayment = gig.status?.lowercase() == "cancelled" && gig.paymentId != null
+            refreshHelperMoney(gig, uid.takeIf { assignedPlus }, revision)
             if (!mayReadPayerSummary || !(assignedPlus || cancelledWithPayment)) {
                 _payment.value = null
                 return
@@ -1593,6 +1614,24 @@ class GigDetailViewModel
                     is NetworkResult.Success -> _payment.value = result.data.takeIf { paymentCardMatches(it, gig, assignedPlus) }
                     is NetworkResult.Failure -> _payment.value = null
                 }
+            }
+        }
+
+        private fun refreshHelperMoney(
+            gig: GigDto,
+            uid: String?,
+            revision: Int,
+        ) {
+            if (uid == null || uid != gig.acceptedBy || gig.paymentId == null) {
+                _helperMoney.value = null
+                return
+            }
+            viewModelScope.launch {
+                val receipt = (repo.gigPayment(gigId) as? NetworkResult.Success)?.data?.payment
+                if (revision != paymentGeneration || uid != currentUserId()) return@launch
+                _helperMoney.value =
+                    receipt?.takeIf { it.gigId == gig.id && it.gigFee == null }
+                        ?.let { GigHelperMoney(it.amountToPayee?.takeIf { cents -> cents > 0 }, it.holdNote) }
             }
         }
 
@@ -1934,7 +1973,7 @@ class GigDetailViewModel
         ) {
             val gig = rawGig
             val actor = currentUserId()
-            if (gig == null || actor == null || photos.isEmpty()) {
+            if (gig == null || actor == null || (photos.isEmpty() && gig.deliveryProofRequired == true)) {
                 onResult(false)
                 return
             }
@@ -2096,7 +2135,8 @@ class GigDetailViewModel
          */
         fun acceptBidAsOwner(bidId: String) {
             if (_bidActionInFlight.value != null || !viewerIsOwner) return
-            bidCheckout.start(gigId, bidId)
+            val picked = _bids.value.firstOrNull { it.id == bidId }?.bidderIdentity()?.resolvedDisplayName()
+            bidCheckout.start(gigId, bidId, helperName = picked)
         }
 
         /** Owner counters a pending bid; the row flips to "Countered $X". */
@@ -2430,8 +2470,11 @@ class GigDetailViewModel
                                     )
                                 }
                             }
-                            is NetworkResult.Failure ->
+                            is NetworkResult.Failure -> {
                                 _lifecycleEvents.emit(GigLifecycleEvent.Toast(result.error.message, isError = true))
+                                // The bank may have ended the hold: the page then says how to hold the amount again.
+                                silentRefetch()
+                            }
                         }
                     } finally {
                         _confirmingCompletion.value = false
@@ -2459,6 +2502,60 @@ class GigDetailViewModel
                         onResult(false)
                     }
                 }
+            }
+        }
+
+        /** "Report a problem" with work marked done: the three days stop, and support answers by email. */
+        fun reportProblem(
+            message: String,
+            onFailure: (String) -> Unit,
+            onResult: (Boolean) -> Unit,
+        ) = taskStep(onFailure, onResult, { "We have your message and answer by email." }) { extrasRepo.reportProblem(gigId, message) }
+
+        /** Suggests ending a started task; the other side answers within a day, or support decides. */
+        fun suggestEnding(
+            reason: String,
+            note: String?,
+            onFailure: (String) -> Unit,
+            onResult: (Boolean) -> Unit,
+        ) = taskStep(onFailure, onResult, { "Your suggestion is out." }) { extrasRepo.suggestEnding(gigId, reason, note) }
+
+        /** [answer]: agree, decline or withdraw. */
+        fun answerEnding(
+            answer: String,
+            onFailure: (String) -> Unit,
+            onResult: (Boolean) -> Unit,
+        ) = taskStep(
+            onFailure,
+            onResult,
+            { over ->
+                when (answer) {
+                    "agree" -> if (over) "The task has ended. Both of you are told." else "Saved. The task ends in a moment."
+                    "decline" -> "Saved. Support looks at it."
+                    else -> "Taken back. The task goes on."
+                }
+            },
+        ) { extrasRepo.answerEnding(gigId, answer) }
+
+        /** Sends one step and reads the page again, also after a refusal: the task may have moved on meanwhile. */
+        private fun taskStep(
+            onFailure: (String) -> Unit,
+            onResult: (Boolean) -> Unit,
+            done: (over: Boolean) -> String,
+            send: suspend () -> NetworkResult<app.pantopus.android.data.api.models.gigs.GigStepResponse>,
+        ) {
+            viewModelScope.launch {
+                when (val result = send()) {
+                    is NetworkResult.Success -> {
+                        onResult(true)
+                        _lifecycleEvents.emit(GigLifecycleEvent.Toast(done(result.data.gig?.status == "cancelled")))
+                    }
+                    is NetworkResult.Failure -> {
+                        onFailure(result.error.message)
+                        onResult(false)
+                    }
+                }
+                silentRefetch()
             }
         }
 
@@ -2673,13 +2770,17 @@ class GigDetailViewModel
          */
         fun openGigChat() {
             val gig = rawGig ?: return
-            val poster = gig.posterIdentity()
+            // The poster writes to the helper they picked, everybody else to the poster.
+            val isPoster = currentUserId()?.let { it == gig.userId } == true
+            val poster = gig.posterIdentity().takeUnless { isPoster }
             viewModelScope.launch {
                 when (val result = repo.chatRoom(gigId)) {
                     is NetworkResult.Success -> {
                         val asBusinessUserId = result.data.asBusinessUserId?.takeIf { it.isNotBlank() }
                         val name =
-                            if (asBusinessUserId == null) {
+                            if (asBusinessUserId == null && isPoster) {
+                                Projection.awardWinnerName(gig, _bids.value) ?: gig.title
+                            } else if (asBusinessUserId == null) {
                                 poster?.resolvedDisplayName() ?: gig.title
                             } else {
                                 result.data.workerName ?: gig.title
@@ -2694,7 +2795,8 @@ class GigDetailViewModel
                             ),
                         )
                     }
-                    is NetworkResult.Failure -> Unit
+                    // A blocked person, or no connection: the button says why nothing opens.
+                    is NetworkResult.Failure -> _lifecycleEvents.emit(GigLifecycleEvent.Toast(result.error.message, isError = true))
                 }
             }
         }
@@ -2849,6 +2951,7 @@ class GigDetailViewModel
                 val statStrip = statRows(gig)
                 val modules =
                     buildList {
+                        if (isForViewer(gig, viewerUserId)) add(awardedModule(gig, bids, viewerUserId))
                         gig.description?.takeIf { it.isNotEmpty() }?.let {
                             add(
                                 ContentDetailModule.Description(
@@ -2860,6 +2963,7 @@ class GigDetailViewModel
                             )
                         }
                         includedModule(gig)?.let { add(it) }
+                        answersModule(gig, isPoster = viewerUserId != null && viewerUserId == gig.userId)?.let { add(it) }
                         addAll(locationModules(gig))
                         locationMapModule(gig)?.let { add(it) }
                         gig.scheduledStart?.takeIf { it.isNotEmpty() }?.let { iso ->
@@ -2891,7 +2995,7 @@ class GigDetailViewModel
                                     id = "bids",
                                     title = offerCount(gig.priceStyle, bidCount, gig.category),
                                     sub = bidRangeSub(bids),
-                                    bids = bids.map { projectBid(it) },
+                                    bids = bids.map { projectBid(it, gig.acceptedBy?.takeIf { id -> id.isNotEmpty() }) },
                                 ),
                             )
                         } else if (
@@ -2937,7 +3041,7 @@ class GigDetailViewModel
                     } else if (canMarkDelivered) {
                         ContentDetailDock(
                             secondary = ContentDetailDockButton(label = "Message", icon = PantopusIcon.Send),
-                            primary = ContentDetailDockButton(label = "Mark as delivered", icon = PantopusIcon.CheckCheck),
+                            primary = ContentDetailDockButton(label = "Mark as done", icon = PantopusIcon.CheckCheck),
                         )
                     } else if (canInstantAccept) {
                         // Phase 5 work item 3 — instant-accept primary CTA.
@@ -3039,10 +3143,28 @@ class GigDetailViewModel
                             rowIcon = PantopusIcon.MapPin,
                             label = pickup,
                             trailing = distanceLabel(gig.distanceMiles),
+                            mapsAddress = pickup,
                         ),
                     )
                 }
-                return emptyList()
+                val address = unlockedAddress(gig) ?: return emptyList()
+                return listOf(
+                    ContentDetailModule.DetailRow(
+                        id = "where",
+                        title = "Where",
+                        sectionIcon = PantopusIcon.MapPin,
+                        rowIcon = PantopusIcon.MapPin,
+                        label = address,
+                        mapsAddress = listOfNotNull(address, gig.exactState?.trim()?.takeIf { it.isNotEmpty() }).joinToString(", "),
+                    ),
+                )
+            }
+
+            /** The task's address in words, for its poster and the helper they picked: the server sends it to nobody else. */
+            private fun unlockedAddress(gig: GigDto): String? {
+                val street = gig.exactAddress?.trim()?.takeIf { it.isNotEmpty() && gig.locationUnlocked == true } ?: return null
+                val city = gig.exactCity?.trim().orEmpty()
+                return if (city.isEmpty() || street.contains(city, ignoreCase = true)) street else "$street, $city"
             }
 
             private fun locationMapModule(gig: GigDto): ContentDetailModule.LocationMap? {
@@ -3101,27 +3223,13 @@ class GigDetailViewModel
                     )
                 val modules =
                     buildList {
-                        if (awarded) {
-                            add(
-                                ContentDetailModule.Callout(
-                                    id = "awarded",
-                                    style = ContentDetailModule.Callout.Style.Banner,
-                                    tone = ContentDetailModule.Callout.Tone.Success,
-                                    icon = PantopusIcon.Check,
-                                    iconTone = ContentDetailModule.Callout.IconTone.Success,
-                                    title = awardWinnerName(gig, bids)?.let { "Awarded to $it" } ?: "Awarded",
-                                    subtitle =
-                                        listOfNotNull(
-                                            relativeAgo(gig.acceptedAt),
-                                            if (gig.hasPostedPrice) "no longer taking offers" else "bidding now closed",
-                                        ).joinToString(" · "),
-                                ),
-                            )
-                        }
+                        if (awarded || isForViewer(gig, viewerUserId)) add(awardedModule(gig, bids, viewerUserId))
                         gig.description?.takeIf { it.isNotEmpty() }?.let {
                             add(ContentDetailModule.Description(id = "desc", title = "Description", icon = null, body = it))
                         }
                         includedModule(gig)?.let { add(it) }
+                        answersModule(gig, isPoster = viewerUserId != null && viewerUserId == gig.userId)?.let { add(it) }
+                        addAll(locationModules(gig))
                         locationMapModule(gig)?.let { add(it) }
                         if (bids.isNotEmpty() && !suppressBidsModule) {
                             add(
@@ -3144,6 +3252,52 @@ class GigDetailViewModel
                     trustCapsules = emptyList(),
                     dock = gigV1Dock(gig, canTip = canTip, awarded = awarded, viewerCanUpdateBid = viewerCanUpdateBid),
                 )
+            }
+
+            /** Somebody was picked, and the viewer is one of the two. */
+            private fun isForViewer(
+                gig: GigDto,
+                viewer: String?,
+            ): Boolean =
+                viewer != null && !gig.acceptedBy.isNullOrEmpty() && !gig.status.equals("cancelled", ignoreCase = true) &&
+                    viewer in listOf(gig.acceptedBy, gig.userId)
+
+            private fun awardedModule(
+                gig: GigDto,
+                bids: List<GigBidDto>,
+                viewer: String?,
+            ) = ContentDetailModule.Callout(
+                id = "awarded",
+                style = ContentDetailModule.Callout.Style.Banner,
+                tone = ContentDetailModule.Callout.Tone.Success,
+                icon = PantopusIcon.Check,
+                iconTone = ContentDetailModule.Callout.IconTone.Success,
+                title = awardedTitle(gig, bids, viewer),
+                subtitle = awardedLine(gig, viewer),
+            )
+
+            /** The two who have the task read whose it is; everybody else, that it is taken. */
+            private fun awardedTitle(
+                gig: GigDto,
+                bids: List<GigBidDto>,
+                viewer: String?,
+            ): String {
+                val name = awardWinnerName(gig, bids)
+                return when {
+                    viewer != null && viewer == gig.acceptedBy -> "You’re the helper"
+                    // The name comes with the offers, a moment after the page.
+                    viewer != null && viewer == gig.userId -> "You picked ${name ?: "a helper"}"
+                    else -> name?.let { "Awarded to $it" } ?: "Awarded"
+                }
+            }
+
+            private fun awardedLine(
+                gig: GigDto,
+                viewer: String?,
+            ): String {
+                val ago = relativeAgo(gig.acceptedAt)
+                if (viewer != null && viewer in listOf(gig.acceptedBy, gig.userId)) return ago?.let { "Picked $it" }.orEmpty()
+                return listOfNotNull(ago, if (gig.hasPostedPrice) "no longer taking offers" else "bidding now closed").joinToString(" · ")
             }
 
             private fun gigV1StatusPill(awarded: Boolean): ContentDetailPill =
@@ -3217,6 +3371,7 @@ class GigDetailViewModel
                     verified = bid.hasVerifiedHome(),
                     won = won,
                     dimmed = dimmed,
+                    userId = bid.userId?.takeIf { it.isNotEmpty() },
                 )
             }
 

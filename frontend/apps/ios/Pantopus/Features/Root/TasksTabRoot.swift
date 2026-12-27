@@ -517,6 +517,7 @@ public struct TasksTabRoot: View {
                 asBusinessUserId: dest.asBusinessUserId
             ),
             mode: dest.kind,
+            roomPersonUserId: dest.personUserId,
             onUseAIDraft: { draft in
                 path.append(Self.route(for: draft))
             },

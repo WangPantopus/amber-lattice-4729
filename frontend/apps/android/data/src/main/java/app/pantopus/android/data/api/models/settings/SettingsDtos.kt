@@ -153,3 +153,18 @@ data class AuthMethodDto(
     val provider: String? = null,
     val label: String? = null,
 )
+
+/** `POST /api/users/:userId/block`: the tasks the two still have together, with the way out of each for whoever blocked. */
+@JsonClass(generateAdapter = true)
+data class BlockUserResponse(
+    val success: Boolean? = null,
+    val tasks: List<BlockedTaskDto>? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class BlockedTaskDto(
+    val id: String,
+    val title: String? = null,
+    val label: String? = null,
+    val line: String? = null,
+)

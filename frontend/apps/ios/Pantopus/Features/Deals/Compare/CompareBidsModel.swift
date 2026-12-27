@@ -32,6 +32,8 @@ final class CompareBidsModel {
     var toast: ToastMessage?
     /// Asked before one that is reserved is free again.
     var asksToRelease: GigReservation?
+    /// The bid whose money is about to be held; asked before the card form.
+    var asksToHold: GigCompareBid?
     /// For a moment after one was reserved, or isn't any more, no button takes a tap that was meant for the one before.
     private(set) var isSettling = false
     /// Whoever was reserved while this page was open, and isn't any more.
@@ -226,6 +228,13 @@ final class CompareBidsModel {
             toast = ToastMessage(text: DealWords.words(for: error), kind: .error)
         }
         await read()
+    }
+}
+
+extension GigCompareBid {
+    /// "Hold $85.00 for Sam Okafor?"
+    var holdTitle: String {
+        GigHoldFirst.title(amount: Double(amountCents) / 100, name: person.name)
     }
 }
 

@@ -86,10 +86,12 @@ internal fun ConversationDetailsSheet(
         sheetState = sheetState,
         containerColor = PantopusColors.appSurface,
     ) {
+        // A person with many topics still gets down to Report and Block.
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = Spacing.s4)
                     .padding(bottom = Spacing.s6)
                     .testTag("chatDetailsSheet"),

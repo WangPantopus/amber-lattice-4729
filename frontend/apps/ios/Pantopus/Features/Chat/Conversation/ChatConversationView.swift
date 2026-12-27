@@ -136,6 +136,8 @@ public struct ChatConversationView: View {
     /// Presentation mode — drives the AI chrome (avatar, welcome card,
     /// reply bubbles). Default `.dm`.
     let mode: ChatConversationMode
+    /// The other person of a room of two, when the place it was opened from knows them.
+    private let roomPersonUserId: String?
     private let creatorContext: ChatCreatorThreadContext?
     private let onOpenAudienceProfile: @MainActor () -> Void
     let onUseAIDraft: @MainActor (ChatAIDraftCard) -> Void
@@ -146,6 +148,7 @@ public struct ChatConversationView: View {
     public init(
         viewModel: ChatConversationViewModel,
         mode: ChatConversationMode = .dm,
+        roomPersonUserId: String? = nil,
         creatorContext: ChatCreatorThreadContext? = nil,
         onOpenAudienceProfile: @escaping @MainActor () -> Void = {},
         onUseAIDraft: @escaping @MainActor (ChatAIDraftCard) -> Void = { _ in },
@@ -157,6 +160,7 @@ public struct ChatConversationView: View {
         _returnPlace = State(initialValue: viewModel.isReadingLatest ? nil : viewModel.readingPlace)
         _returnsToComposer = State(initialValue: viewModel.isComposing)
         self.mode = mode
+        self.roomPersonUserId = roomPersonUserId
         self.creatorContext = creatorContext
         self.onOpenAudienceProfile = onOpenAudienceProfile
         self.onUseAIDraft = onUseAIDraft
@@ -677,9 +681,9 @@ public struct ChatConversationView: View {
         }
     }
 
-    /// A person DM's header opens that person's profile, as web's does.
+    /// A person DM's header opens that person's profile, as web's does, and so does the one of a task's chat.
     private var headerProfileTap: (@MainActor () -> Void)? {
-        guard mode == .dm, let userId = viewModel.profileUserId else { return nil }
+        guard mode == .dm, let userId = viewModel.profileUserId ?? roomPersonUserId else { return nil }
         let open = onOpenProfile
         return {
             leaveWithoutKeyboard()
