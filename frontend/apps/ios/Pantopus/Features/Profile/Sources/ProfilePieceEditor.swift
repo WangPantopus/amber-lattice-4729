@@ -113,9 +113,10 @@ struct ProfilePieceEditor: View {
             add: attach
         )
         .provesLink($proving, model: model)
-        .navigationDestination(isPresented: $addingCredit) {
+        .navigationDestination(item: $addingCredit.asPage) { opened in
             ProfileCreditAdder(model: model)
                 .profileColumn()
+                .pushedPage(opened)
         }
         .leaveQuestion(isPresented: $confirmingDiscard) { onFinished(.cancelled) }
         .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: max(1, room), matching: .images)

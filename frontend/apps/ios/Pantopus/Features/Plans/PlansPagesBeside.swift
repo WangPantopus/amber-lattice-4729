@@ -289,6 +289,7 @@ struct PlansPageBeside: View {
                 .swipesBackFromEdge()
                 .navigationDestination(for: PlansRoute.self) { route in
                     PlansDestination(route: route, path: path, onHost: onHost)
+                        .pushedPage(route)
                         .readableColumn()
                 }
         }

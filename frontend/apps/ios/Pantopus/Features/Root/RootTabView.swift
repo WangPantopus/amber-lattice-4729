@@ -1780,10 +1780,11 @@ public struct TodayTabRoot: View {
             .toolbar(.hidden, for: .navigationBar)
             .swipesBackFromEdge()
             .accessibilityIdentifier("todayTabRoot")
-            .navigationDestination(isPresented: $showsNotificationSettings) {
+            .navigationDestination(item: $showsNotificationSettings.asPage) { opened in
                 NotificationSettingsView { showsNotificationSettings = false }
                     .readableColumn()
                     .toolbar(.hidden, for: .navigationBar)
+                    .pushedPage(opened)
             }
         }
         .id(generation)

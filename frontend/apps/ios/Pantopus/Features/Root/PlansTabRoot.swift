@@ -85,6 +85,7 @@ public struct PlansTabRoot: View {
                         .navigationDestination(for: PlansRoute.self) { route in
                             // The map fills a wide screen; the plan pages keep a readable column.
                             PlansDestination(route: route, path: $plansPath) { hostRequest = PlansHostRequest(start: $0) }
+                                .pushedPage(route)
                                 .readableColumn()
                                 .ignoresSafeArea(.container, edges: columnIgnores(beside: beside))
                         }

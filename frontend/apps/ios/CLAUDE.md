@@ -172,6 +172,18 @@ so the offline strip auto-appears.
 - To add a destination: extend the route enum, add a `case` in `destination(for:)`,
   and push from the appropriate callback. Keep the route enum case-free of
   closures — only `Hashable` payloads (ids, strings, small structs).
+- A page a screen opens by its own state (`navigationDestination(item:)`) can
+  hold the app still for seconds when it opens soon after the start: the stack
+  makes the page under it again and again. So:
+  - never `navigationDestination(isPresented:)`; a flag goes through
+    `navigationDestination(item: $flag.asPage)`.
+  - the item is a real binding (`$state`, or `$state[…]` through a subscript),
+    never a `Binding(get:set:)`, which is another one at every pass.
+  - a page that holds closures, or opens pages itself, ends in
+    `.pushedPage(key)`, where `key` is everything it is made from
+    (`Core/Design/Components/PushedPage.swift`).
+  - to test it, open it within seconds of a fresh start, several times, and
+    watch the main thread's own time (`ps -M`).
 - The Place tab's root (Your Place, the saved-address root, the first-run
   screen or My homes) is chosen by `PlaceRootResolver` (`Features/Root/PlaceRoot.swift`)
   and rendered by `placeRootContent` in `HubTabRoot.swift`.
