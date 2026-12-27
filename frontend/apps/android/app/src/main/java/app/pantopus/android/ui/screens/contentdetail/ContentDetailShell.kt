@@ -2,6 +2,8 @@
 
 package app.pantopus.android.ui.screens.contentdetail
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,6 +53,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -273,7 +276,7 @@ private fun LoadedFrame(
             }
             content.modules.forEach { module ->
                 Spacer(modifier = Modifier.height(22.dp))
-                ModuleView(module = module, renderLocationMaps = renderLocationMaps)
+                ModuleView(module = module, renderLocationMaps = renderLocationMaps, onOpenProfile = onOpenCounterparty)
             }
             if (content.trustCapsules.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(Spacing.s5))
@@ -946,6 +949,7 @@ private fun IdentityChip(kind: String) {
 private fun ModuleView(
     module: ContentDetailModule,
     renderLocationMaps: Boolean = true,
+    onOpenProfile: ((String) -> Unit)? = null,
 ) {
     when (module) {
         is ContentDetailModule.Description ->
@@ -967,16 +971,23 @@ private fun ModuleView(
                             .clip(RoundedCornerShape(10.dp))
                             .background(PantopusColors.appSurfaceSunken)
                             .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(10.dp))
+                            .opensMaps(module.mapsAddress)
                             .padding(horizontal = Spacing.s3, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
                 ) {
                     PantopusIconImage(icon = module.rowIcon, contentDescription = null, size = 14.dp, tint = PantopusColors.primary600)
-                    Text(text = module.label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        text = module.label,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PantopusColors.appText,
+                        modifier = Modifier.weight(1f),
+                    )
                     module.trailing?.let {
                         Text(text = it, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = PantopusColors.appTextSecondary)
                     }
+                    if (module.mapsAddress != null) OpenInMapsLabel()
                 }
             }
         is ContentDetailModule.CaptionedText ->
@@ -1096,7 +1107,7 @@ private fun ModuleView(
                             .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg)),
                 ) {
                     module.bids.forEachIndexed { index, bid ->
-                        BidRow(bid)
+                        BidRow(bid, onOpenProfile)
                         if (index < module.bids.size - 1) {
                             Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder.copy(alpha = 0.5f)))
                         }
@@ -1352,6 +1363,31 @@ private fun SummaryCard(
 
 // MARK: - Two-stop / details grid / callout / bid row
 
+/** Shows the way to an address in the person's map app, or in the browser on a phone without one. */
+@Composable
+private fun Modifier.opensMaps(address: String?): Modifier {
+    if (address.isNullOrBlank()) return this
+    val context = LocalContext.current
+    return heightIn(min = 48.dp)
+        .clickable(onClickLabel = "Open in Maps", role = Role.Button) {
+            val way = Uri.parse("https://www.google.com/maps/dir/?api=1&destination=${Uri.encode(address)}")
+            // A phone with neither Maps nor a browser: the address is on the page.
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, way)) }
+        }.testTag("contentDetailOpenInMaps")
+}
+
+/** Seen beside an address; a screen reader hears it as what a double tap does. */
+@Composable
+private fun OpenInMapsLabel() {
+    Text(
+        text = "Open in Maps",
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = PantopusColors.primary600,
+        modifier = Modifier.clearAndSetSemantics {},
+    )
+}
+
 @Composable
 private fun TwoStopCard(stops: List<ContentDetailModule.TwoStop.Stop>) {
     Column(
@@ -1366,7 +1402,7 @@ private fun TwoStopCard(stops: List<ContentDetailModule.TwoStop.Stop>) {
     ) {
         stops.forEachIndexed { index, stop ->
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().opensMaps(stop.address),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
             ) {
@@ -1397,11 +1433,17 @@ private fun TwoStopCard(stops: List<ContentDetailModule.TwoStop.Stop>) {
                         color = letterColor,
                     )
                 }
-                Text(text = stop.address, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    text = stop.address,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PantopusColors.appText,
+                    modifier = Modifier.weight(1f),
+                )
                 stop.distance?.let {
                     Text(text = it, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = PantopusColors.appTextSecondary)
                 }
+                OpenInMapsLabel()
             }
             if (index < stops.size - 1) {
                 Box(modifier = Modifier.padding(start = 6.dp).width(1.dp).height(10.dp).background(PantopusColors.appBorder))
@@ -1613,7 +1655,11 @@ private fun CalloutIconDisc(
 }
 
 @Composable
-private fun BidRow(bid: ContentDetailBidRow) {
+private fun BidRow(
+    bid: ContentDetailBidRow,
+    onOpenProfile: ((String) -> Unit)?,
+) {
+    val openProfile = bid.userId?.let { userId -> onOpenProfile?.let { open -> { open(userId) } } }
     val amountColor =
         when {
             bid.won -> PantopusColors.success
@@ -1625,7 +1671,13 @@ private fun BidRow(bid: ContentDetailBidRow) {
             Modifier
                 .fillMaxWidth()
                 .background(if (bid.won) PantopusColors.successBg else Color.Transparent)
-                .alpha(if (bid.dimmed) 0.55f else 1f)
+                .then(
+                    openProfile?.let {
+                        Modifier
+                            .clickable(onClickLabel = "Open profile", role = Role.Button, onClick = it)
+                            .testTag("contentDetailBidProfile")
+                    } ?: Modifier,
+                ).alpha(if (bid.dimmed) 0.55f else 1f)
                 .padding(horizontal = Spacing.s3, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1659,7 +1711,7 @@ private fun BidRow(bid: ContentDetailBidRow) {
 @Composable
 private fun BidRowTag(bid: ContentDetailBidRow) {
     if (bid.won) {
-        BidTagPill("Winner", PantopusColors.success, PantopusColors.successBg)
+        BidTagPill("Picked", PantopusColors.success, PantopusColors.successBg)
     } else {
         bid.tag?.let { BidTagPill(it, PantopusColors.primary700, PantopusColors.primary50) }
     }

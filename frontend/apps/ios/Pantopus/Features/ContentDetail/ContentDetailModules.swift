@@ -99,13 +99,23 @@ public struct ContentDetailDetailRow: Sendable, Hashable {
     public let rowIcon: PantopusIcon
     public let label: String
     public let trailing: String?
+    /// The address Maps shows the way to when the row is tapped; nil for a row that opens nothing.
+    public let mapsAddress: String?
 
-    public init(title: String, sectionIcon: PantopusIcon?, rowIcon: PantopusIcon, label: String, trailing: String?) {
+    public init(
+        title: String,
+        sectionIcon: PantopusIcon?,
+        rowIcon: PantopusIcon,
+        label: String,
+        trailing: String?,
+        mapsAddress: String? = nil
+    ) {
         self.title = title
         self.sectionIcon = sectionIcon
         self.rowIcon = rowIcon
         self.label = label
         self.trailing = trailing
+        self.mapsAddress = mapsAddress
     }
 }
 
@@ -325,14 +335,16 @@ public struct ContentDetailBidRow: Sendable, Hashable, Identifiable {
     public let ratingLine: String?
     public let amount: String
     public let verified: Bool
-    /// Optional tag pill ("fastest reply" / "has van" — V2; "Winner" is
+    /// Optional tag pill ("fastest reply" / "has van" — V2; "Picked" is
     /// derived from `won`).
     public let tag: String?
-    /// Winning bid in the awarded state — green row tint + Winner pill +
+    /// The picked bid in the awarded state — green row tint + Picked pill +
     /// green amount.
     public let won: Bool
     /// Losing bid in the awarded state — 55% opacity + struck-through amount.
     public let dimmed: Bool
+    /// The person whose profile the row opens; nil opens nothing.
+    public let userId: String?
 
     public init(
         id: String,
@@ -344,7 +356,8 @@ public struct ContentDetailBidRow: Sendable, Hashable, Identifiable {
         verified: Bool,
         tag: String? = nil,
         won: Bool = false,
-        dimmed: Bool = false
+        dimmed: Bool = false,
+        userId: String? = nil
     ) {
         self.id = id
         self.initials = initials
@@ -356,6 +369,7 @@ public struct ContentDetailBidRow: Sendable, Hashable, Identifiable {
         self.tag = tag
         self.won = won
         self.dimmed = dimmed
+        self.userId = userId
     }
 }
 

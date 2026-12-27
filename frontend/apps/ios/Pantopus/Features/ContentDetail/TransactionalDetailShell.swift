@@ -69,6 +69,7 @@ public struct TransactionalDetailShell: View {
     private var lead: AnyView?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+    @Environment(\.openURL) private var openURL
     @Environment(\.appSceneID) private var sceneID
     /// The Duo's fold where it runs down the page (held sideways): the side panel starts past it.
     @State private var hinge: PlaceHinge?
@@ -944,26 +945,13 @@ public struct TransactionalDetailShell: View {
             }
         case let .detailRow(m):
             sectionCard(title: m.title, icon: m.sectionIcon) {
-                HStack(spacing: Spacing.s2) {
-                    Icon(m.rowIcon, size: 14, color: Theme.Color.primaryInk)
-                    Text(m.label)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appText)
-                    Spacer()
-                    if let trailing = m.trailing {
-                        Text(trailing)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                    }
-                }
-                .padding(.horizontal, Spacing.s3)
-                .padding(.vertical, 10)
-                .background(Theme.Color.appSurfaceSunken)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(Theme.Color.appBorder, lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                opensMaps(m.mapsAddress) { detailRow(m) }
+                    .background(Theme.Color.appSurfaceSunken)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(Theme.Color.appBorder, lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
         case let .captionedText(m):
             sectionCard(title: m.title, icon: m.icon) {
@@ -1112,7 +1100,17 @@ public struct TransactionalDetailShell: View {
     private func bidsTable(_ rows: [ContentDetailBidRow]) -> some View {
         VStack(spacing: Spacing.s0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, bid in
-                bidRow(bid)
+                if let userId = bid.userId, let onOpenCounterparty {
+                    Button { onOpenCounterparty(userId) } label: {
+                        bidRow(bid).contentShape(Rectangle()).pointerRowHover(cornerRadius: Radii.md)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint("Opens \(bid.displayName)'s profile")
+                    .accessibilityIdentifier("contentDetailBidProfile")
+                } else {
+                    bidRow(bid)
+                }
                 if index < rows.count - 1 {
                     Divider().background(Theme.Color.appBorder.opacity(0.5))
                 }
@@ -1136,7 +1134,7 @@ public struct TransactionalDetailShell: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
                     if bid.won {
-                        bidTagPill("Winner", foreground: Theme.Color.success, background: Theme.Color.successBg)
+                        bidTagPill("Picked", foreground: Theme.Color.success, background: Theme.Color.successBg)
                     } else if let tag = bid.tag {
                         bidTagPill(tag, foreground: Theme.Color.primaryInkStrong, background: Theme.Color.primary50)
                     }
@@ -1174,24 +1172,76 @@ public struct TransactionalDetailShell: View {
 
     // MARK: - Two-stop / details grid / callout
 
+    private func detailRow(_ row: ContentDetailDetailRow) -> some View {
+        HStack(spacing: Spacing.s2) {
+            Icon(row.rowIcon, size: 14, color: Theme.Color.primaryInk)
+            Text(row.label)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: Spacing.s2)
+            if let trailing = row.trailing {
+                Text(trailing)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            if row.mapsAddress != nil { openInMapsLabel }
+        }
+        .padding(.horizontal, Spacing.s3)
+        .padding(.vertical, 10)
+    }
+
+    /// Seen beside an address; VoiceOver hears it as the row's hint.
+    private var openInMapsLabel: some View {
+        Text("Open in Maps")
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Theme.Color.primaryInk)
+            .fixedSize()
+            .accessibilityHidden(true)
+    }
+
+    /// A row that shows the way to its address in Apple Maps; without an address it stays as it is.
+    @ViewBuilder
+    private func opensMaps(_ address: String?, @ViewBuilder row: () -> some View) -> some View {
+        if let address, !address.isEmpty {
+            Button {
+                var maps = URLComponents(string: "https://maps.apple.com/")
+                maps?.queryItems = [URLQueryItem(name: "daddr", value: address)]
+                if let url = maps?.url { openURL(url) }
+            } label: {
+                row().frame(minHeight: 44).contentShape(Rectangle()).pointerRowHover(cornerRadius: Radii.md)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Opens Maps")
+            .accessibilityIdentifier("contentDetailOpenInMaps")
+        } else {
+            row()
+        }
+    }
+
     private func twoStopCard(_ stops: [ContentDetailTwoStop.Stop]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
-                HStack(spacing: Spacing.s2) {
-                    Text(stop.letter)
-                        .font(.system(size: 9, weight: .heavy))
-                        .foregroundStyle(stop.tone == .primary ? Theme.Color.primaryInkStrong : Theme.Color.success)
-                        .frame(width: 14, height: 14)
-                        .background(stop.tone == .primary ? Theme.Color.primary100 : Theme.Color.successBg)
-                        .clipShape(Circle())
-                    Text(stop.address)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appText)
-                    Spacer(minLength: Spacing.s2)
-                    if let distance = stop.distance {
-                        Text(distance)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
+                opensMaps(stop.address) {
+                    HStack(spacing: Spacing.s2) {
+                        Text(stop.letter)
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(stop.tone == .primary ? Theme.Color.primaryInkStrong : Theme.Color.success)
+                            .frame(width: 14, height: 14)
+                            .background(stop.tone == .primary ? Theme.Color.primary100 : Theme.Color.successBg)
+                            .clipShape(Circle())
+                        Text(stop.address)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Theme.Color.appText)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: Spacing.s2)
+                        if let distance = stop.distance {
+                            Text(distance)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                        }
+                        openInMapsLabel
                     }
                 }
                 if index < stops.count - 1 {

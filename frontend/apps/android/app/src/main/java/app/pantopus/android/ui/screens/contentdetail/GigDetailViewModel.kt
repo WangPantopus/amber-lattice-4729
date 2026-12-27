@@ -3043,6 +3043,7 @@ class GigDetailViewModel
                             rowIcon = PantopusIcon.MapPin,
                             label = pickup,
                             trailing = distanceLabel(gig.distanceMiles),
+                            mapsAddress = pickup,
                         ),
                     )
                 }
@@ -3054,7 +3055,7 @@ class GigDetailViewModel
                         sectionIcon = PantopusIcon.MapPin,
                         rowIcon = PantopusIcon.MapPin,
                         label = address,
-                        trailing = null,
+                        mapsAddress = listOfNotNull(address, gig.exactState?.trim()?.takeIf { it.isNotEmpty() }).joinToString(", "),
                     ),
                 )
             }
@@ -3239,6 +3240,7 @@ class GigDetailViewModel
                     verified = bid.hasVerifiedHome(),
                     won = won,
                     dimmed = dimmed,
+                    userId = bid.userId?.takeIf { it.isNotEmpty() },
                 )
             }
 

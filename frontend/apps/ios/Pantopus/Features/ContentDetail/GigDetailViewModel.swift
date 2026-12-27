@@ -2915,13 +2915,19 @@ extension GigDetailViewModel {
                 sectionIcon: .mapPin,
                 rowIcon: .mapPin,
                 label: pickup,
-                trailing: distanceLabel(gig.distanceMiles)
+                trailing: distanceLabel(gig.distanceMiles),
+                mapsAddress: pickup
             )
             return [.detailRow(row)]
         }
         if let address = unlockedAddress(gig) {
             let row = ContentDetailDetailRow(
-                title: "Where", sectionIcon: .mapPin, rowIcon: .mapPin, label: address, trailing: nil
+                title: "Where",
+                sectionIcon: .mapPin,
+                rowIcon: .mapPin,
+                label: address,
+                trailing: nil,
+                mapsAddress: [address, gig.exactState ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
             )
             return [.detailRow(row)]
         }
@@ -3108,7 +3114,8 @@ extension GigDetailViewModel {
             amount: amountLabel,
             verified: bid.hasVerifiedHome,
             won: won,
-            dimmed: dimmed
+            dimmed: dimmed,
+            userId: bid.userId
         )
     }
 
