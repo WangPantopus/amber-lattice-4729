@@ -2702,6 +2702,7 @@ public final class ChatConversationViewModel {
         defer { isBlocking = false }
         do {
             _ = try await api.request(BlocksEndpoints.block(userId: otherUserId), as: EmptyResponse.self)
+            ReinventedViewerPresenter.shared.authorChanged()
             return true
         } catch {
             logger.warning("block user failed: \(error)")

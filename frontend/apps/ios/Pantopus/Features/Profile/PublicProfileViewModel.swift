@@ -945,6 +945,7 @@ public final class PublicProfileViewModel {
             blockState = .succeeded
             // Blocked lists, the profile's block count and chats change.
             store.markStale(topics: [ScreenTopic.profileMe, ScreenTopic.chats, ScreenTopic.posts])
+            ReinventedViewerPresenter.shared.authorChanged()
             // RN flips `connectionState` to 'blocked' on the same success,
             // which is what drops the Connect / Follow row
             // (`src/app/user/[id].tsx:322`).
