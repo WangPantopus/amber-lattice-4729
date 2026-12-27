@@ -179,6 +179,8 @@ struct CompareBidCard: View {
     let tellsWhy: Bool
     /// Somebody else is reserved.
     let isWaiting: Bool
+    /// Pantopus is asking the poster's bank for this one right now.
+    var isAsked = false
     let onOpen: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -199,7 +201,7 @@ struct CompareBidCard: View {
 
     /// Why it can't be taken now: expired, a change was asked for, or the task changed since.
     private var why: String? {
-        if bid.isBeingPaid { return "The payment isn\u{2019}t finished." }
+        if bid.isBeingPaid { return isAsked ? bid.review.why : "The payment isn\u{2019}t finished." }
         return tellsWhy && !bid.review.enabled ? bid.review.why : nil
     }
 

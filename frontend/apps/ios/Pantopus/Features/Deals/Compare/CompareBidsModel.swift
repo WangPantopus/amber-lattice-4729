@@ -65,12 +65,12 @@ final class CompareBidsModel {
 
     /// The one whose payment was begun and not finished.
     var paying: GigCompareBid? {
-        page?.bids.first(where: \.isBeingPaid)
+        page?.bids.first { $0.isBeingPaid && page?.isAsked($0) != true }
     }
 
     /// Such a payment books nobody.
     func unfinished(_ bid: GigCompareBid) -> String? {
-        guard bid.isBeingPaid, busy == nil else { return nil }
+        guard bid.isBeingPaid, busy == nil, page?.isAsked(bid) != true else { return nil }
         let name = bid.person.name.split(separator: " ").first.map(String.init) ?? bid.person.name
         return "The payment isn\u{2019}t finished, so \(name) isn\u{2019}t booked yet."
     }
@@ -81,7 +81,7 @@ final class CompareBidsModel {
 
     /// It stands large over the others (drawing 80B), unless one is reserved or being paid.
     var best: GigCompareBid? {
-        page?.reservation == nil && paying == nil ? picked : nil
+        page?.reservation == nil && page?.bids.contains(where: \.isBeingPaid) != true ? picked : nil
     }
 
     var others: [GigCompareBid] {
@@ -92,6 +92,12 @@ final class CompareBidsModel {
     var overOthers: String? {
         guard best != nil, !others.isEmpty else { return nil }
         return others.allSatisfy { $0.isComplete && $0.review.enabled } ? "Also fits" : "Others"
+    }
+
+    /// "Cancel this booking": the sheet that a task's page has for it.
+    func cancelsBooking() -> GigStopViewModel? {
+        guard let actor = GigStopViewModel.currentIdentity(api: api)?.actor else { return nil }
+        return GigStopViewModel(gig: gigId, actor: actor, action: .reopenBidding, api: api)
     }
 
     // MARK: Reading
@@ -138,7 +144,8 @@ final class CompareBidsModel {
 
     /// What the page waits for next: that a bid lapses, "Compare until" passes, or the time to pay for a reserved helper is over.
     var nextDue: Date? {
-        [page?.reviewBy, page?.reservation?.until].compactMap { DealTimes.date($0) }.filter { $0 > .now }.min()
+        [page?.reviewBy, page?.reservation?.until, page?.automaticBooking?.nextChange]
+            .compactMap { DealTimes.date($0) }.filter { $0 > .now }.min()
     }
 
     /// Reads again right after that moment.

@@ -8,7 +8,8 @@
 
 import SwiftUI
 
-/// "Handle everything" was chosen on a sheet: the search's own page asks for the permission, once. Nothing is allowed by it.
+/// "Handle everything" was chosen on a sheet: the page of the search, or of a poster's instructions, asks for the permission, once.
+/// Nothing is allowed by it.
 @MainActor
 enum HoldAsk {
     private static var next: String?
@@ -27,6 +28,10 @@ enum HoldAsk {
 struct HoldPermissionCard: View {
     let dealId: String
     let permission: HoldPermission
+    /// It books a helper for a task.
+    var isTask = false
+    /// What is said once it was taken back.
+    var takenBack: String?
     /// Nil on its own page.
     var onOpen: (() -> Void)?
     /// "Change hours".
@@ -73,12 +78,37 @@ struct HoldPermissionCard: View {
         )
     }
 
+    static let taskTakenBack = "Taken back. I reserve one helper, and you pay to book."
+
     private func run() async {
         isBusy = true
         defer { isBusy = false }
         switch await HoldTakenBack.run(dealId: dealId) {
-        case .success: onSaid("Taken back. I ask you before I agree to anything.", .success)
+        case .success: onSaid(takenBack ?? (isTask ? Self.taskTakenBack : "Taken back. I ask you before I agree to anything."), .success)
         case let .failure(said): onSaid(said.words, .error)
         }
+    }
+}
+
+/// "Take this back?", asked where somebody goes back to being asked first.
+struct AsksToTakeBack: ViewModifier {
+    let dealId: String
+    @Binding var asked: Bool
+    let confirm: HoldPermission.TakeBack.Question?
+    let onDone: () -> Void
+    let onFailed: (String) -> Void
+
+    func body(content: Content) -> some View {
+        content.alert(confirm?.title ?? "", isPresented: $asked, presenting: confirm) { confirm in
+            Button(confirm.yes, role: .destructive) {
+                Task {
+                    switch await HoldTakenBack.run(dealId: dealId) {
+                    case .success: onDone()
+                    case let .failure(said): onFailed(said.words)
+                    }
+                }
+            }
+            Button(confirm.no, role: .cancel) {}
+        } message: { Text($0.body) }
     }
 }

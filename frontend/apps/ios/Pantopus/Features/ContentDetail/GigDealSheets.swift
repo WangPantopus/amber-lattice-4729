@@ -144,7 +144,7 @@ private struct GigTalkPages: ViewModifier {
             ) {
                 Button("See the discussion") { pages.talking = viewModel.helperTalk.map { GigTalking(talkId: $0.id) } }
                 Button(viewModel.viewerCanEditBid ? "Change my bid" : "Send a bid", role: .destructive) {
-                    pages.form = BidFormTarget(gigId: viewModel.gigId)
+                    pages.form = viewModel.formTarget()
                 }
                 Button("Not now", role: .cancel) {}
             } message: {
@@ -196,6 +196,8 @@ struct GigCompareEntry: View {
     @Binding var pages: GigDealPages
     @State private var page: GigCompareResponse?
     @State private var instructing: LetPantopusModel?
+    @State private var booking: BookingAsk?
+    @State private var hours: HoursOfDeal?
 
     /// Another bid, or one that changed: what is said here is read again.
     private var bidsKey: [String] {
@@ -213,8 +215,11 @@ struct GigCompareEntry: View {
             ) { pages.comparing = GigComparing() }
             if let page, DealAgentFlags.shared.isOn {
                 LetPantopusCard(page: page, isOffers: viewModel.priceStyle == .setPrice, identifier: "gigDetail.letPantopus") {
-                    instructing = LetPantopusModel(gigId: viewModel.gigId, ruleId: page.liveDeal?.id)
+                    instruct()
                 }
+            }
+            if let before = page?.beforeBooking, let dealId = page?.liveDeal?.id {
+                BeforeBookingLine(before: before, dealId: dealId) { hours = $0 }
             }
         }
         .padding(.horizontal, Spacing.s5)
@@ -227,11 +232,27 @@ struct GigCompareEntry: View {
                 model: sheet,
                 onUse: { _ in
                     instructing = nil
-                    Task { await read() }
+                    askToBook(sheet.bookingAsk)
                 },
                 onManual: { instructing = nil },
                 onClose: { instructing = nil }
             )
+        }
+        .asksToBook($booking, onChange: instruct) { _ in Task { await read() } }
+        .changesHoldHours($hours) { _, _ in Task { await read() } }
+    }
+
+    private func instruct() {
+        instructing = LetPantopusModel(gigId: viewModel.gigId, ruleId: page?.liveDeal?.id)
+    }
+
+    /// "Handle everything" was turned on: whether I may also book is asked on a page of its own, once the sheet has closed.
+    private func askToBook(_ next: BookingAsk?) {
+        Task {
+            await read()
+            guard let next else { return }
+            try? await Task.sleep(for: .milliseconds(450))
+            booking = next
         }
     }
 

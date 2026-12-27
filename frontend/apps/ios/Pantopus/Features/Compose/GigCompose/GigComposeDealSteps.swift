@@ -179,6 +179,9 @@ struct GigDealReviewStep: View {
 /// On the last step: whether the instructions are on. The task is up either way.
 struct GigInstructionsNote: View {
     let viewModel: GigComposeViewModel
+    @State private var booking: BookingAsk?
+    /// What was allowed or taken back on that page.
+    @State private var said: String?
 
     private var compares: String {
         let what = viewModel.priceStyle == .setPrice ? "offers" : "bids"
@@ -200,6 +203,7 @@ struct GigInstructionsNote: View {
                 tone: .info,
                 identifier: "gigCompose.success.instructions"
             )
+            booksToo
         case let .failed(why):
             notOn("I couldn\u{2019}t save your instructions.", why: why, act: DealWords.tryAgain, id: "tryAgain") {
                 Task { await viewModel.startInstructions() }
@@ -208,6 +212,21 @@ struct GigInstructionsNote: View {
             notOn("Your instructions aren\u{2019}t on yet.", why: why, act: "See the instructions", id: "read") {
                 viewModel.readInstructionsOnTask()
             }
+        }
+    }
+
+    /// "Next, choose whether I may also book, and hold your card for it.": only once nothing can be undone any more.
+    @ViewBuilder private var booksToo: some View {
+        if let line = viewModel.instructionSaver.thenLine, viewModel.undoSecondsRemaining == 0, let id = viewModel.instructionSaver.ruleId {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                if let said { DealCard(title: said, tone: .good, identifier: "gigCompose.success.booking") } else {
+                    DealNote(text: line)
+                    DecisionButton(act: Decision.Act(id: "book", title: "Choose", style: .outlined)) { booking = BookingAsk(id: id) }
+                        .accessibilityLabel("Choose. \(line)")
+                        .accessibilityIdentifier("gigCompose.success.book")
+                }
+            }
+            .asksToBook($booking, onChange: { viewModel.readInstructionsOnTask() }, onEnd: { words in said = words ?? said })
         }
     }
 

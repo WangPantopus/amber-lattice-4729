@@ -122,7 +122,10 @@ struct GigViewerBidPanel: View {
                 editActions
             } else if viewModel.viewerCanEditBid {
                 editActions
-            } else if !viewModel.viewerIsBeingPaidFor {
+            } else if viewModel.viewerIsBeingPaidFor {
+                // Whether it can still be taken back the server says.
+                withdraw.disabled(viewModel.viewerBidActionInFlight)
+            } else if viewModel.booking == nil {
                 acceptedNote
             }
         }
@@ -252,16 +255,20 @@ struct GigViewerBidPanel: View {
                     action: onEditBid
                 )
             }
-            panelButton(
-                viewModel.usesScope ? "Withdraw offer" : "Withdraw",
-                icon: .trash2,
-                style: .destructive,
-                identifier: "gigDetail.yourBid.withdraw"
-            ) {
-                showWithdrawConfirm = true
-            }
+            withdraw
         }
         .disabled(viewModel.viewerBidActionInFlight)
+    }
+
+    private var withdraw: some View {
+        panelButton(
+            viewModel.usesScope ? "Withdraw offer" : "Withdraw",
+            icon: .trash2,
+            style: .destructive,
+            identifier: "gigDetail.yourBid.withdraw"
+        ) {
+            showWithdrawConfirm = true
+        }
     }
 
     /// Settled bids can't be edited — either the poster accepted (the task

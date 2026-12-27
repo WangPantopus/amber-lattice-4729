@@ -171,7 +171,12 @@ private struct DealAskSheet: View {
                 .presentationSizingPageOnIPad()
                 .sheetLeavesScreenColumn()
         case let .poster(model):
-            LetPantopusSheet(model: model, onUse: { _ in onClose() }, onManual: onClose, onClose: onClose)
+            LetPantopusSheet(model: model, onUse: { _ in
+                // Whether I may also book is asked on the page of the instructions.
+                guard let next = model.bookingAsk else { return onClose() }
+                HoldAsk.after(next.id)
+                started(next.id)
+            }, onManual: onClose, onClose: onClose)
         case let .seller(model):
             SellSheet(model: model, onOn: { _ in onClose() }, onClose: onClose)
         }

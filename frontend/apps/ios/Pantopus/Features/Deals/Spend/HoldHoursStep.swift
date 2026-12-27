@@ -37,6 +37,7 @@ struct HoldHoursStep: View {
                 day(.week, $draft.week)
                 DealOverline(text: "Saturday and Sunday")
                 day(.weekend, $draft.weekend)
+                if let night = draft.night(words) { DealNote(text: night).accessibilityIdentifier("hold.hours.night") }
             }
             .padding(.bottom, Spacing.s3)
             .placeColumn(.leading, order: 0)

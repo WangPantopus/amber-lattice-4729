@@ -224,7 +224,13 @@ extension GigComposeViewModel {
             form.instructionsRead = terms == nil ? nil : sheet.permission?.read
         }
         // Once the task is up, the sheet turned them on itself.
-        if createdGigId != nil { instructionSaver.ended(ruleId: terms == nil ? nil : sheet.ruleId, line: sheet.permission?.endsLine) }
+        if createdGigId != nil {
+            instructionSaver.ended(
+                ruleId: terms == nil ? nil : sheet.ruleId,
+                line: sheet.permission?.endsLine,
+                then: sheet.asksToBook ? sheet.thenLine : nil
+            )
+        }
         instructing = nil
     }
 
@@ -283,6 +289,8 @@ final class DealInstructionSaver {
     }
 
     private(set) var stage = Stage.idle
+    /// Whether I may also book is asked on a page of its own: the line over the way to it.
+    private(set) var thenLine: String?
     @ObservationIgnored private(set) var ruleId: String?
     /// Taken back while they were still on their way.
     @ObservationIgnored private var isTakenBack = false
@@ -316,6 +324,7 @@ final class DealInstructionSaver {
             }
             let saved: DealRuleResponse = try await api.request(DealEndpoints.confirm(cardId: card))
             ruleId = saved.rule.id
+            thenLine = seen.levels?.first { $0.chosen == true && $0.asksForHold }?.then?.line
             stage = .saved(seen.endsLine)
             if isTakenBack { await forget() }
         } catch {
@@ -336,8 +345,9 @@ final class DealInstructionSaver {
     }
 
     /// The sheet was read after the task was posted: it turned them on, or they do without.
-    func ended(ruleId: String?, line: String?) {
+    func ended(ruleId: String?, line: String?, then: String? = nil) {
         self.ruleId = ruleId
+        thenLine = then
         stage = ruleId == nil ? .idle : .saved(line)
     }
 

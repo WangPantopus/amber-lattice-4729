@@ -53,6 +53,8 @@ struct DealLevelChoice: Identifiable, Equatable {
     let line: String
     /// One that can't be chosen says why, in gray.
     let isOffered: Bool
+    /// What has to be allowed on a page of its own after the sheet.
+    var then: String?
 
     /// As the server words it for a poster, for a sheet that opens with it chosen and has no answer yet.
     static let negotiate = DealLevelChoice(
@@ -83,7 +85,13 @@ struct DealLevelChoice: Identifiable, Equatable {
         (levels ?? []).compactMap { level in
             guard let id = DealLevel(rawValue: level.id), level.offered || level.why != nil, id != .handle || handles else { return nil }
             let line = [level.line, level.also].compactMap(\.self).joined(separator: " ")
-            return DealLevelChoice(id: id, title: level.title, line: level.offered ? line : level.why ?? "", isOffered: level.offered)
+            return DealLevelChoice(
+                id: id,
+                title: level.title,
+                line: level.offered ? line : level.why ?? "",
+                isOffered: level.offered,
+                then: level.asksForHold ? level.then?.line : nil
+            )
         }
     }
 }

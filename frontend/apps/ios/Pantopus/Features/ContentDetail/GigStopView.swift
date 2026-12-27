@@ -4,11 +4,14 @@ struct GigStopView: View {
     @State var model: GigStopViewModel
     /// The poster set this task's price, so there is no bidding to reopen.
     var hasPostersPrice = false
+    /// Pantopus made this booking by itself: its own words, and no reason has to be given for what costs nothing.
+    var booking: AutomaticBooking?
     @State private var confirming = false
     @Environment(\.dismiss) private var dismiss
 
     private var actionLabel: String {
-        hasPostersPrice && model.displayedAction == .reopenBidding ? "Replace worker" : model.displayedAction.label
+        if let cancel = booking?.cancel, cancel.action == model.displayedAction.rawValue { return cancel.label }
+        return hasPostersPrice && model.displayedAction == .reopenBidding ? "Replace worker" : model.displayedAction.label
     }
 
     var body: some View {
@@ -36,6 +39,19 @@ struct GigStopView: View {
             .onChange(of: model.maySubmit) { _, allowed in if !allowed { confirming = false } }
         }
         .closesOnEscape(model.completed ? "Done" : "Close", perform: close)
+    }
+
+    /// This is the button on the booking's card. Leaving such a booking never costs anything, so it goes out without a reason too.
+    private var leavesBooking: Bool {
+        booking?.cancel?.action == model.displayedAction.rawValue
+    }
+
+    private var needsReason: Bool {
+        model.preview?.reasonNeeded ?? !leavesBooking
+    }
+
+    private var lateLine: String? {
+        model.preview?.lateLine ?? (leavesBooking ? booking?.cancel?.lateLine : nil)
     }
 
     private func close() {
@@ -70,12 +86,13 @@ struct GigStopView: View {
         if model.mayChoose {
             GigStopReasons(model: model, hasPostersPrice: hasPostersPrice)
             Section {
+                if let lateLine { Text(lateLine).accessibilityIdentifier("gigStop.late") }
                 Button(actionLabel, role: .destructive) { confirming = true }
-                    .disabled(!model.maySubmit || model.choice == nil)
+                    .disabled(!model.maySubmit || needsReason && model.choice == nil)
                     .accessibilityIdentifier("gigStop.submit")
                     // On the button that asks: the bubble points at it.
                     .confirmationDialog(actionLabel + "?", isPresented: $confirming, titleVisibility: .visible) {
-                        Button(actionLabel, role: .destructive) { Task { await model.submit() } }
+                        Button(actionLabel, role: .destructive) { Task { await model.submit(needsReason: needsReason) } }
                         Button("Keep task", role: .cancel) {}
                     } message: { Text(model.consequence) }
             }

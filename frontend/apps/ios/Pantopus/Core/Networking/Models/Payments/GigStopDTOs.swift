@@ -180,8 +180,14 @@ struct GigStopPreview: Decodable {
     /// What the other person reads, and what only Pantopus does. An older server lists neither.
     var reasons: [GigStopChoice]?
     var privateReasons: GigStopPrivateChoices?
+    /// False where it can go out without one.
+    var reasonNeeded: Bool?
+    /// That it counts as late, read right before the tap.
+    var lateLine: String?
 
     private enum CodingKeys: String, CodingKey {
+        case reasonNeeded = "reason_needed"
+        case lateLine = "late_line"
         case actorId, sessionScope, action, terms, eligible, unavailableReason, financialAction, activeRequestId, reasons
         case privateReasons = "private_reasons"
     }

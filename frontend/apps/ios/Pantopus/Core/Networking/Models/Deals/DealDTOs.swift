@@ -384,8 +384,10 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
     public let part: RepeatPart?
     /// A weekend plan's jobs, booked and suggested.
     public let schedule: WeekendSchedule?
-    /// What a buyer let it agree to by itself, where that is offered to them.
+    /// What a buyer or a poster let it agree to by itself, where that is offered to them.
     public let permission: HoldPermission?
+    /// While nobody is booked: when Pantopus books by itself, and what that waits for.
+    public let beforeBooking: BeforeBooking?
 
     public var isHelpers: Bool {
         role == "helper"
@@ -428,6 +430,7 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         case id, role, state, revision, title, sentence, line, rows, summary, promise, matches, none, terms, controls, history, link, talks
         case progress, household, yeses, repeats, schedule, permission
         case part = "repeat"
+        case beforeBooking = "before_booking"
         case wouldOffer = "would_offer"
         case statusLine = "status_line"
         case matchesLine = "matches_line"
@@ -460,7 +463,8 @@ public struct DealPageResponse: Decodable, Sendable, Hashable {
         part = try? container.decodeIfPresent(RepeatPart.self, forKey: .part)
         schedule = role == "helper" ? try container.decodeIfPresent(WeekendSchedule.self, forKey: .schedule) : nil
         // Of a later version it may look different: then it isn't shown, and the page is.
-        permission = role == "buyer" ? try? container.decodeIfPresent(HoldPermission.self, forKey: .permission) : nil
+        permission = role == "buyer" || role == "poster" ? try? container.decodeIfPresent(HoldPermission.self, forKey: .permission) : nil
+        beforeBooking = role == "poster" ? try? container.decodeIfPresent(BeforeBooking.self, forKey: .beforeBooking) : nil
         item = isKnown && !isWork && !isRepeating ? try ItemGoalPage(from: decoder) : nil
         matches = isWork ? try container.decodeIfPresent([Match].self, forKey: .matches) ?? [] : []
         matchesLine = try container.decodeIfPresent(String.self, forKey: .matchesLine)

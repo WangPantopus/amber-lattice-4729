@@ -281,9 +281,15 @@ public struct GigCompareResponse: Decodable, Sendable, Hashable {
     public let endedReservation: GigEndedReservation?
     /// Somebody is booked: that stands where the recommendation stood.
     public let booked: Booked?
+    /// Pantopus booked them by itself: this stands in the place of `booked`.
+    public let automaticBooking: AutomaticBooking?
+    /// While nobody is: when it books by itself, and what that waits for.
+    public let beforeBooking: BeforeBooking?
 
     private enum CodingKeys: String, CodingKey {
         case title, bids, recommendation, empty, deal, talks, reservation, booked
+        case automaticBooking = "automatic_booking"
+        case beforeBooking = "before_booking"
         case gigId = "gig_id"
         case countLine = "count_line"
         case subjectLine = "subject_line"
@@ -489,9 +495,4 @@ public struct GigCounterDraftResponse: Decodable, Sendable, Hashable {
         case amountNote = "amount_note"
         case expiresLine = "expires_line"
     }
-}
-
-/// A yes to a counter-offer that also asks for more work names that work.
-public struct AcceptCounterBody: Encodable, Sendable {
-    public let include: [String]
 }

@@ -60,6 +60,17 @@ public struct HoldHoursWords: Decodable, Sendable, Hashable {
     /// "Any time", with what it can bring.
     public let any: HoldPermissionSheet.Words?
     public let pastMidnight: String?
+    /// "Every booking, with its first 30 minutes.": what the page says about other hours begins with it.
+    public let waitsFirst: String?
+    /// The hours in which somebody sleeps, and what a range that reaches into them can bring. A task's alone.
+    public let night: Night?
+
+    public struct Night: Decodable, Sendable, Hashable {
+        public let from: String
+        public let to: String
+        public let line: String
+    }
+
     public let stepMinutes: Int?
     public let leastMinutes: Int?
 
@@ -68,7 +79,8 @@ public struct HoldHoursWords: Decodable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case title, week, weekend, waits, about, any
+        case title, week, weekend, waits, about, any, night
+        case waitsFirst = "waits_first"
         case anyHour = "any_hour"
         case pastMidnight = "past_midnight"
         case stepMinutes = "step_minutes"
@@ -105,9 +117,10 @@ public struct HoldHoursNow: Decodable, Sendable, Hashable {
     public let textVersion: Int
     /// "Read and confirm".
     public let save: String
+    public let labels: HoldLabels?
 
     private enum CodingKeys: String, CodingKey {
-        case revision, blocked, hours, save
+        case revision, blocked, hours, save, labels
         case textVersion = "text_version"
     }
 }

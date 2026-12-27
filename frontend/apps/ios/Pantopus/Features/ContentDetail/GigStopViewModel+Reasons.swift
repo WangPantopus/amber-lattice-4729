@@ -87,8 +87,11 @@ extension GigStopViewModel {
         asksAboutFee = false
     }
 
-    func submit() async {
-        guard let choice else { return }
+    func submit(needsReason: Bool = true) async {
+        guard let choice else {
+            if !needsReason { await submit(reason: nil) }
+            return
+        }
         await submit(reason: choice.reason, asksAboutFee: asksAboutFee && choice.fee?.ask != nil)
     }
 }
