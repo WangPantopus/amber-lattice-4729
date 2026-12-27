@@ -9,7 +9,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
 import { deals } from '@pantopus/api';
-import { errorText, isPayoutError } from '@/components/gigs/priceWords';
+import { isPayoutError } from '@/components/gigs/priceWords';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { FILLED_BUTTON, FOCUS, QUIET_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
@@ -28,7 +28,7 @@ import { AnswerSheet, AskSheet } from './QuestionSheets';
 import TalkMoney from './TalkMoney';
 import { useHeld } from './useHeld';
 import { useTalkChanged, useTalkStep, type Went } from './useTalk';
-import { NOT_CONFIRMED, NOT_SENT, OFFLINE_NOT_SENT, isRefusal } from './words';
+import { NOT_CONFIRMED, NOT_SENT, OFFLINE_NOT_SENT, isRefusal, wordsIn } from './words';
 
 /** From this many earlier steps on, they fold into one row. */
 const FOLD_FROM = 3;
@@ -141,7 +141,7 @@ export default function TalkView({ talk, back }: { talk: deals.Talk; back: { hre
       await changed(now);
       // Settled, and nothing left to send: the bid is there, and only the answer was lost.
       if (!isRefusal(error) && now?.state === 'agreed' && !now.send) toast.success('Bid sent.');
-      else setNotice({ words: isRefusal(error) ? errorText(error, NOT_CONFIRMED) : now ? NOT_SENT : NOT_CONFIRMED, payout: isPayoutError(error) });
+      else setNotice({ words: isRefusal(error) ? wordsIn(error, NOT_CONFIRMED) : now ? NOT_SENT : NOT_CONFIRMED, payout: isPayoutError(error) });
     } finally {
       setBusy(null);
     }
@@ -158,7 +158,7 @@ export default function TalkView({ talk, back }: { talk: deals.Talk; back: { hre
         try { await changed(await deals.takeOverTalk(gigId, id)); toast.success('It’s yours now. Pantopus sends nothing more here.'); } catch (error) {
           const now = await lookUp().catch(() => null);
           await changed(now);
-          if (now && !now.agent?.on) toast.success('It’s yours now. Pantopus sends nothing more here.'); else setNotice({ words: isRefusal(error) ? errorText(error, NOT_CONFIRMED) : NOT_CONFIRMED });
+          if (now && !now.agent?.on) toast.success('It’s yours now. Pantopus sends nothing more here.'); else setNotice({ words: isRefusal(error) ? wordsIn(error, NOT_CONFIRMED) : NOT_CONFIRMED });
         } finally { setBusy(null); }
         break;
       }

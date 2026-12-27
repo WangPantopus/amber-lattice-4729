@@ -14,7 +14,7 @@ import { InfoCard, Lines, Note, SheetButtons } from '../parts';
 import TalkMoney from '../TalkMoney';
 import { useHeld } from '../useHeld';
 import type { WentOf } from '../useTalk';
-import { NOT_CONFIRMED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from '../words';
+import { NOT_CONFIRMED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf, wordsIn } from '../words';
 import ItemOfferCard from './ItemOfferCard';
 import { termsDraft, termsOf, termsProblem, type TermsDraft } from './terms';
 import TermsFields from './TermsFields';
@@ -43,7 +43,7 @@ export default function ItemTermsSheet({ listingId, start, onClose, onSend, onSt
   const held = useHeld(seen ? 'preview' : 'form');
   useEffect(() => { if (form) { setDraft(termsDraft(form, form.terms)); setSeen(null); setProblem(null); setWorking(false); } }, [form]);
   const change = (part: Partial<TermsDraft>) => { setProblem(null); setDraft((now) => (now ? { ...now, ...part } : now)); };
-  const refused = (error: unknown) => setProblem({ words: isRefusal(error) || (statusOf(error) ?? 0) >= 500 ? (error as Error).message : 'We couldn’t check this. Try again.', home: codeOf(error) === 'HOME_NEEDED' });
+  const refused = (error: unknown) => setProblem({ words: isRefusal(error) || (statusOf(error) ?? 0) >= 500 ? wordsIn(error) : 'We couldn’t check this. Try again.', home: codeOf(error) === 'HOME_NEEDED' });
   const look = async () => {
     if (!start || !draft || working || held) return;
     const wrong = termsProblem(start.form, draft, { free: false, anyTime: false });
