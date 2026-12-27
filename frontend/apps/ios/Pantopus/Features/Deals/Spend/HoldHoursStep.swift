@@ -25,6 +25,8 @@ struct HoldHoursStep<Buttons: View>: View {
     let buttons: (HoldHoursDraft) -> Buttons
     @State private var draft: HoldHoursDraft
     @State private var open: Part?
+    /// The clock that stands open: "week.from".
+    @State private var turning: String?
 
     init(
         words: HoldHoursWords,
@@ -60,7 +62,8 @@ struct HoldHoursStep<Buttons: View>: View {
                 if draft.hasAny, let any = words.any { HoldAnyTimeNote(words: any) }
                 DealCard(title: words.anyHour.title ?? "", line: words.anyHour.line, tone: .good, identifier: "hold.anyHour")
                 if let line = draft.waits(words) {
-                    DealCard(title: words.waits?.title ?? "Waits for your hours", line: line, tone: .info, identifier: "hold.waits")
+                    let title = words.waits?.title ?? "Waits for your hours"
+                    DealCard(title: title, line: line.dotsStay, tone: .info, identifier: "hold.waits")
                 }
                 buttons(draft)
             }
@@ -76,7 +79,7 @@ struct HoldHoursStep<Buttons: View>: View {
                 DealRow(label: said(now), value: "", identifier: "hold.hours.\(part.rawValue)")
             } else {
                 DealRow(label: said(now), value: "Change", opens: true, isOpen: open == part, identifier: "hold.hours.\(part.rawValue)") {
-                    withAnimation(.easeInOut(duration: 0.2)) { open = open == part ? nil : part }
+                    withAnimation(.easeInOut(duration: 0.2)) { (open, turning) = (open == part ? nil : part, nil) }
                 }
             }
             if open == part, !isLocked {
@@ -121,19 +124,20 @@ struct HoldHoursStep<Buttons: View>: View {
     }
 
     private func clock(_ label: String, _ time: Binding<String>, _ name: String) -> some View {
-        Menu {
-            Picker(label, selection: time) {
-                ForEach(Array(stride(from: 0, to: HoldClock.day, by: words.stepMinutes ?? HoldClock.step)), id: \.self) { minutes in
-                    let text = HoldClock.text(minutes)
-                    Text(HoldClock.words(text)).tag(text)
-                }
+        let isTurning = turning == name
+        return VStack(spacing: 0) {
+            DealRow(
+                label: label,
+                value: HoldClock.words(time.wrappedValue),
+                opens: true,
+                isOpen: isTurning,
+                identifier: "hold.hours.\(name)"
+            ) { withAnimation(.easeInOut(duration: 0.2)) { turning = isTurning ? nil : name } }
+            if isTurning {
+                QuarterHourWheel(time: time, step: words.stepMinutes ?? HoldClock.step, label: label)
+                    .accessibilityIdentifier("hold.hours.\(name).clock")
             }
-        } label: {
-            DealRow(label: label, value: HoldClock.words(time.wrappedValue), opens: true)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("hold.hours.\(name)")
     }
 }
 
