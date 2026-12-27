@@ -14,6 +14,7 @@ import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealNoteAction
 import app.pantopus.android.ui.screens.deals.DealRows
+import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.items.SellFields
@@ -82,6 +83,25 @@ internal fun FromDraft(
     DealGroup(Modifier.testTag("listing.fromDraft")) {
         DealCard("From your draft", listOf(state.form.title.trim(), "Add your photos again.").filter { it.isNotEmpty() }.joinToString(". "))
         DealNoteAction(null, "Start over", onStartOver, Modifier.testTag("listing.startOver"), arrow = false)
+    }
+}
+
+/** The phone ended the app while the form was open: what was picked or taken here is gone, and no longer counted. */
+@Composable
+internal fun PhotosGone(
+    state: ListingComposeUiState,
+    /** To where they are added; null on that page itself. */
+    onAgain: (() -> Unit)? = null,
+) {
+    if (!state.form.photosGone) return
+    val which = if (state.form.photos.isEmpty()) "your photos" else "some of your photos"
+    // The page opens again where it was read last: this is said in view.
+    ComesIntoView(there = true) {
+        DealSaid(
+            "The app was closed, and $which are gone from this form.${if (onAgain == null) " Add them again." else ""}",
+            Modifier.testTag("listing.photosGone"),
+            onAgain?.let { DealAction("Add them again", it, tag = "listing.photosAgain") },
+        )
     }
 }
 

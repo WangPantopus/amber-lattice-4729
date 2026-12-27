@@ -299,7 +299,8 @@ private fun ListingComposeStepContent(
 ) {
     val openPhotoPicker = rememberListingPhotoPicker(viewModel)
     when (state.form.currentStep) {
-        ListingComposeStep.Photos ->
+        ListingComposeStep.Photos -> {
+            PhotosGone(state)
             if (viewModel.isCameraCaptureStep) {
                 CameraCaptureStep(state = state, vm = viewModel, onOpenLibrary = openPhotoPicker)
             } else {
@@ -317,6 +318,7 @@ private fun ListingComposeStepContent(
                     onMakeHero = viewModel::makeHero,
                 )
             }
+        }
         ListingComposeStep.TitleCategory ->
             if (viewModel.isSnapReviewStep) {
                 SnapReviewStep(state, viewModel, onOpenLibrary = openPhotoPicker, privateHelp = privateHelp)
@@ -384,6 +386,7 @@ private fun rememberListingPhotoPicker(vm: ListingComposeWizardViewModel): () ->
             }
         }
     return {
+        vm.picksPhotos()
         launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 }
@@ -1055,6 +1058,7 @@ private fun SnapReviewStep(
     IdentityChip()
     HeadlineBlock("Review your listing")
     SubcopyBlock("We pulled title, category, and price from your photos. Edit anything that looks off.")
+    PhotosGone(state)
     SnapPhotoStrip(photos = state.form.photos, onAddPhoto = onOpenLibrary)
     SuggestionsBanner(suggestion = state.form.priceSuggestion)
     SuggestedTitleField(state = state, vm = vm)
@@ -2139,6 +2143,7 @@ private fun ReviewStep(
     }
     HeadlineBlock("Review & list")
     SubcopyBlock("Take one last look — you can edit after listing.")
+    if (vm != null) PhotosGone(state, vm::photosAgain)
     val rows = buildReviewRows(state)
     ReviewSummaryBlock(rows = rows)
     if (vm != null) {

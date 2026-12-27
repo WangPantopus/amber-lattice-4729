@@ -256,6 +256,7 @@ internal fun PrivateReview(
     state.errorMessage?.takeUnless { privately.unsure }?.let {
         ComesIntoView(there = true) { DealSaid(it, Modifier.testTag("listing.private.refused")) }
     }
+    if (privately.isKnown) PhotosGone(state, vm::photosAgain)
     when {
         privately.checking -> DealNote("Checking what went up…", Modifier.testTag("listing.private.checking"))
         privately.unsure ->
@@ -265,12 +266,6 @@ internal fun PrivateReview(
                 DealAction("Check again", vm.privately::review, tag = "listing.private.check"),
             )
         privately.adding -> DealNote("Adding your photos…", Modifier.testTag("listing.private.adding"))
-        privately.photosGone ->
-            DealSaid(
-                "The app was closed, and your photos are gone from this form.",
-                Modifier.testTag("listing.private.photosGone"),
-                DealAction("Add them again", vm::photosAgain, tag = "listing.private.photosAgain"),
-            )
         privately.unadded > 0 ->
             DealSaid(
                 if (privately.unadded == 1) "One photo couldn’t be added." else "Some photos couldn’t be added.",
@@ -293,6 +288,7 @@ internal fun PrivateReview(
 
 private const val PHOTO = 150
 private const val PICKUP = "Pickup"
+private const val PHOTOS = "photo_file_ids"
 
 @Composable
 private fun PrivateReading(
@@ -322,8 +318,10 @@ private fun PrivateReading(
         radio = true,
     )
     read.othersSee?.let { DealCard("What others see", it, Modifier.testTag("listing.private.othersSee")) }
-    // A problem is said in the server's words, and leads to its field.
-    read.problems.filter { state.privately.unadded == 0 && !state.privately.adding }.forEach { problem -> PrivateProblem(problem, vm) }
+    // A problem is said in the server's words, and leads to its field. That photos are gone is said above already.
+    read.problems
+        .filter { state.privately.unadded == 0 && !state.privately.adding && !(it.field == PHOTOS && state.form.photosGone) }
+        .forEach { problem -> PrivateProblem(problem, vm) }
 }
 
 @Composable
@@ -336,7 +334,7 @@ private fun PrivateProblem(
         when (problem.field) {
             "title", CATEGORY -> ListingComposeStep.TitleCategory
             "description", "condition", "item" -> ListingComposeStep.ConditionDescription
-            "photo_file_ids" -> ListingComposeStep.Photos
+            PHOTOS -> ListingComposeStep.Photos
             else -> ListingComposeStep.Price
         }
     CareTextAction("Change it", { vm.toStep(step) })
