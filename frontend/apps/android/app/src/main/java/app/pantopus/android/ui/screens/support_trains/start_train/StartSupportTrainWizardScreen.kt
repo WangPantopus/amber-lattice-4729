@@ -181,7 +181,7 @@ fun StartSupportTrainWizardScreen(
                 ReviewStep(
                     form = form,
                     selectedBeneficiary = selectedBeneficiary,
-                    slots = viewModel.generatedSlots(),
+                    slots = viewModel.slotsToShow(),
                     onSelectVisibility = viewModel::selectVisibility,
                     launchError = launchError,
                 )

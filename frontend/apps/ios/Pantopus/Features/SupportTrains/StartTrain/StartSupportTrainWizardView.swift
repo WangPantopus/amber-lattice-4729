@@ -617,7 +617,7 @@ private struct StartSupportTrainReviewStep: View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             HeadlineBlock("Look it over")
             SubcopyBlock(
-                "Here's the calendar: \(Self.dates(viewModel.generatedSlots.count)). " +
+                "Here's the calendar: \(Self.dates(viewModel.slotsToShow.count)). " +
                     "Decide who can see this, then launch."
             )
             summaryCard
@@ -641,7 +641,7 @@ private struct StartSupportTrainReviewStep: View {
             reviewLine("Kind", value: viewModel.kind.title)
             reviewLine("Where", value: viewModel.whereModel.summary ?? "")
             reviewLine("Each lasts", value: viewModel.slotDuration.title)
-            reviewLine("Dates to fill", value: "\(viewModel.generatedSlots.count)")
+            reviewLine("Dates to fill", value: "\(viewModel.slotsToShow.count)")
             if !viewModel.reason.isEmpty {
                 reviewLine("Story", value: viewModel.reason)
             }
@@ -673,16 +673,16 @@ private struct StartSupportTrainReviewStep: View {
     private var slotGridSection: some View {
         LabeledField("DATES TO FILL") {
             VStack(spacing: Spacing.s0) {
-                if viewModel.generatedSlots.isEmpty {
+                if viewModel.slotsToShow.isEmpty {
                     Text("Pick a date range to generate slots.")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(14)
                 } else {
-                    ForEach(Array(viewModel.generatedSlots.enumerated()), id: \.element.id) { index, slot in
+                    ForEach(Array(viewModel.slotsToShow.enumerated()), id: \.element.id) { index, slot in
                         slotRow(slot)
-                        if index < viewModel.generatedSlots.count - 1 {
+                        if index < viewModel.slotsToShow.count - 1 {
                             Rectangle()
                                 .fill(Theme.Color.appBorderSubtle)
                                 .frame(height: 1)
