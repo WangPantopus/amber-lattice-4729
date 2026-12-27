@@ -276,6 +276,7 @@ fun ChatConversationScreen(
     var showEmojiPanel by remember { mutableStateOf(false) }
     var showBlockConfirm by remember { mutableStateOf(false) }
     var showBlockFailed by remember { mutableStateOf(false) }
+    var taskAfterBlock by remember { mutableStateOf<app.pantopus.android.data.api.models.settings.BlockedTaskDto?>(null) }
     var showHideFailed by remember { mutableStateOf(false) }
     var showMuteFailed by remember { mutableStateOf(false) }
     var showReportSheet by remember { mutableStateOf(false) }
@@ -841,7 +842,7 @@ fun ChatConversationScreen(
                 }
             }
 
-            val otherName = (activeCounterparty as? ChatCounterparty.Person)?.displayName?.firstWord()
+            val otherName = (activeCounterparty as? ChatCounterparty.Person)?.called
             if (showAttachSheet) {
                 val billable = invoiceCustomer != null && invoiceBusinessId != null
                 // What this person may send was read when the chat opened; a read that failed then is made again now.
@@ -1113,9 +1114,9 @@ fun ChatConversationScreen(
                         TextButton(
                             onClick = {
                                 showBlockConfirm = false
-                                viewModel.blockUser(onFailed = { showBlockFailed = true }) {
+                                viewModel.blockUser(onFailed = { showBlockFailed = true }) { task ->
                                     showDetailsSheet = false
-                                    onBack()
+                                    if (task == null) onBack() else taskAfterBlock = task
                                 }
                             },
                             modifier = Modifier.testTag("chatBlockConfirm"),
@@ -1127,6 +1128,26 @@ fun ChatConversationScreen(
                         TextButton(onClick = { showBlockConfirm = false }) {
                             Text(text = "Cancel", color = PantopusColors.appTextSecondary)
                         }
+                    },
+                )
+            }
+            taskAfterBlock?.let { task ->
+                AlertDialog(
+                    onDismissRequest = onBack,
+                    containerColor = PantopusColors.appSurface,
+                    title = { Text(text = "You still have a task together") },
+                    text = { Text(text = task.line.orEmpty()) },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                taskAfterBlock = null
+                                onOpenGig(task.id)
+                            },
+                            modifier = Modifier.testTag("chatBlockTask"),
+                        ) { Text(text = task.label ?: "Open the task") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = onBack) { Text(text = "Not now", color = PantopusColors.appTextSecondary) }
                     },
                 )
             }
@@ -1363,7 +1384,7 @@ private fun composerPlaceholder(
                 is ChatCounterparty.Ai -> "Ask Pantopus AI…"
                 // A business's name is said whole: its first word may be anybody's ("Message The…").
                 is ChatCounterparty.Group -> "Message ${c.displayName}…"
-                is ChatCounterparty.Person -> "Message ${c.displayName.firstWord()}…"
+                is ChatCounterparty.Person -> "Message ${c.called}…"
             }
         }
     }

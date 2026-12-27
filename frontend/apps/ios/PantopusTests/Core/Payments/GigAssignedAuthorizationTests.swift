@@ -422,8 +422,9 @@ extension GigAssignedAuthorizationTests {
             XCTAssertFalse(model.canOpenAssignedAuthorization)
         }
         let worker = try await detail(actor: payee)
+        // The helper reads what they get and until when it is held, never the payment card.
         XCTAssertFalse(worker.showPaymentCard)
-        XCTAssertFalse(paths.contains("/api/gigs/\(gig)/payment"))
+        XCTAssertFalse(worker.canOpenAssignedAuthorization)
         let denied = try await detail(status: 403)
         XCTAssertFalse(denied.showPaymentCard)
         XCTAssertFalse(denied.canOpenAssignedAuthorization)

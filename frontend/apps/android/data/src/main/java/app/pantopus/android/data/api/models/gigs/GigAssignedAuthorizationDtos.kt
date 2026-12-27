@@ -26,6 +26,10 @@ data class GigAssignedAuthorizationDto(
     val cancellationPending: Boolean? = null,
     val authorizationAvailableAt: String? = null,
     val clientSecret: String? = null,
+    /** The hold stands and ends soon: it can be renewed. */
+    val canRenew: Boolean? = null,
+    /** The last day of the hold that stands now, in words, while a renewal is under way. */
+    val holdUntil: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -37,4 +41,9 @@ data class GigAssignedAuthorizationBody(
     val expectedPayeeId: String,
     val expectedAmountCents: Int,
     val currency: String = "usd",
+    val renew: Boolean? = null,
 )
+
+/** A status check about the renewal this screen has started. */
+@JsonClass(generateAdapter = true)
+data class GigRenewalStatusBody(val renewal: String)

@@ -467,7 +467,7 @@ class DispatchViewModel
                     act(BUSY_PAY) {
                         repo.payConfirm(dispatchId)
                         read()
-                        notice("Held on your card. It's paid only when it's done.")
+                        notice("Held on your card. It's charged when you confirm the work.")
                     }
                 CheckoutOutcome.Canceled -> load()
                 is CheckoutOutcome.Declined ->

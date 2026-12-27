@@ -421,7 +421,7 @@ req.businessUserId      // The business account's user ID
 2. HomeRolePermission (defaults for role_base)
 ```
 
-#### What each role holds (`20261229030100_household_roles.sql`, a release after the server that limits them)
+#### What each role holds (`20261229400000_household_roles.sql`, a release after the server that limits them)
 
 | Role | Holds |
 |------|-------|
@@ -432,6 +432,11 @@ req.businessUserId      // The business account's user ID
 | member | who lives there, documents, the calendar (reading), tasks |
 | restricted_member, guest | the home's overview |
 | service_provider | the overview, repairs and tasks they work on |
+
+**Invited as "Tenant / Roommate"** (the website's choice until December 26, 2026): stored as a member, with the documents
+closed (a refusal of `docs.view` without a `created_by`) until somebody who may manage members says which it is.
+`GET /api/homes/:id/occupants` marks them for those people with `role_question: 'tenant_or_roommate'`; the answer is a role
+given on Members, `member` again or `lease_resident`, and it takes the refusal away (`mutate_home_member`).
 
 **Emergency information** is a right of its own, `emergency.view`. The server works it out from the role
 (`seesEmergencyInfo` in `utils/homeAccessPolicy.js`): owners, admins, managers, members and tenants have it, and whoever has

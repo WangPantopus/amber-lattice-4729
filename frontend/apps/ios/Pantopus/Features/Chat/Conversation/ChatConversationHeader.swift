@@ -164,7 +164,7 @@ struct ChatConversationHeader: View {
             ChatFanPersonaAvatar(initials: fanInitials, size: 36)
         } else if mode == .creatorThread {
             switch counterparty {
-            case let .person(_, initials, _, verified, online):
+            case let .person(_, initials, _, verified, online, _):
                 ChatPersonAvatar(
                     initials: initials,
                     verified: verified,
@@ -186,7 +186,7 @@ struct ChatConversationHeader: View {
             }
         } else {
             switch counterparty {
-            case let .person(_, initials, _, verified, online):
+            case let .person(_, initials, _, verified, online, _):
                 // Its two rings reach up to 58 pt around a photo of 36, and the bar is 56: the open Duo held sideways has
                 // no status bar above it, so they stood at the glass. On a big screen the photo is a little smaller and
                 // the Moments ring finer, clear of both edges; the name stays level with the list's title.
@@ -302,7 +302,7 @@ struct ChatConversationHeader: View {
     private var presence: String? {
         if mode == .fanThread {
             switch counterparty {
-            case let .person(_, _, locality, _, _):
+            case let .person(_, _, locality, _, _, _):
                 return locality.map { "\($0) · creator" } ?? "Creator"
             default:
                 return "Creator"
@@ -312,7 +312,7 @@ struct ChatConversationHeader: View {
             return creatorContext.fanSubtitle
         }
         switch counterparty {
-        case let .person(_, _, locality, verified, online):
+        case let .person(_, _, locality, verified, online, _):
             // "Verified neighbor" only when the person's verified badge
             // says so; otherwise the locality alone, or no subtitle.
             let status: String? = online ? "Active now" : (verified ? "Verified home" : nil)
@@ -332,13 +332,13 @@ struct ChatConversationHeader: View {
         if mode == .creatorThread {
             return creatorContext.fanTierRank > 1
         }
-        if case let .person(_, _, _, _, online) = counterparty { return online }
+        if case let .person(_, _, _, _, online, _) = counterparty { return online }
         return false
     }
 
     private var fanInitials: String {
         switch counterparty {
-        case let .person(_, initials, _, _, _): initials
+        case let .person(_, initials, _, _, _, _): initials
         case let .group(name, _): groupInitials(name)
         case .ai: "AI"
         }

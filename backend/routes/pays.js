@@ -19,6 +19,8 @@ const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
 const { getRequestSessionScope, requireExpectedSessionScope } = require('../utils/requestSessionScope');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
 const { itemsOn } = require('../services/deals/switches');
+const payoutSetup = require('../services/payoutSetup');
+const { normalizeUsNumber } = require('../services/fastCheck/phoneProvider');
 const itemFacts = require('../services/deals/items/facts');
 
 // The other person on a payment goes by their Local Profile, as on the task or in the chat; a business, or anyone
@@ -585,6 +587,9 @@ async function assertStillAccepted({ checkout, result }) {
 
 // ============ CONNECT ACCOUNT ROUTES ============
 
+/** What a person gave us, as Stripe wants it. */
+const personOf = (user) => ({ first_name: user.first_name, last_name: user.last_name, phone: normalizeUsNumber(user.phone_number) });
+
 /**
  * POST /api/payments/connect/account
  * Create Stripe Connect account for user
@@ -597,7 +602,7 @@ router.post('/connect/account', verifyToken, validate(createConnectAccountSchema
     // Get user email (use admin client — RLS restricts User reads)
     const { data: user } = await supabaseAdmin
       .from('User')
-      .select('email, name')
+      .select('email, name, first_name, last_name, phone_number')
       .eq('id', userId)
       .single();
 
@@ -608,7 +613,9 @@ router.post('/connect/account', verifyToken, validate(createConnectAccountSchema
     const result = await stripeService.createConnectAccount(userId, {
       email: user.email,
       country: country,
-      business_type: businessType
+      business_type: businessType,
+      // A person's own account. Whoever begins here may sell something, so nothing is said about what they do.
+      ...(businessType === 'individual' ? { person: personOf(user) } : {}),
     });
     
     if (!result.success) {
@@ -663,6 +670,58 @@ router.post('/connect/onboarding', verifyToken, async (req, res) => {
   } catch (err) {
     logger.error('Onboarding link error', { error: err.message, stack: err.stack });
     res.status(500).json({ error: 'Failed to create onboarding link', message: err.message });
+  }
+});
+
+/**
+ * POST /api/payments/payout-setup
+ * The one button of "Add your bank account" (services/payoutSetup.js): makes the account when there is none, with what we know
+ * filled in, and answers with Stripe's page. `gig_id`: the task it was pressed on, where Stripe leads back to.
+ */
+router.post('/payout-setup', verifyToken, validate(Joi.object({ gig_id: Joi.string().uuid() })), async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { data: user, error } = await supabaseAdmin.from('User')
+      .select('email, name, first_name, last_name, phone_number').eq('id', userId).maybeSingle();
+    if (error || !user) throw error || new Error('User not found');
+    if (!(await payoutSetup.accountOf(userId))) {
+      await stripeService.createConnectAccount(userId, {
+        email: user.email, person: personOf(user), profile: payoutSetup.TASK_HELPER_PROFILE,
+      });
+    }
+    const clientUrl = process.env.CLIENT_URL || process.env.APP_URL || 'http://localhost:3000';
+    const back = req.body.gig_id ? `${clientUrl}/app/gigs/${req.body.gig_id}?payout=` : `${clientUrl}/app/wallet?payout=`;
+    const link = await stripeService.createAccountLink(userId, `${back}back`, `${back}again`);
+    res.json({ url: link.url, expires_at: link.expiresAt });
+  } catch (err) {
+    logger.error('Payout setup could not be opened', { userId: req.user.id, error: err.message });
+    res.status(503).json({ error: 'Stripe can’t be reached right now. Try again in a moment. Nothing is lost.', code: 'payout_setup_unavailable' });
+  }
+});
+
+/**
+ * GET /api/payments/payout-setup?gig_id=
+ * Back from Stripe: asks it how things stand now. `payout_setup` is null once this person can be paid.
+ */
+router.get('/payout-setup', verifyToken, async (req, res) => {
+  try {
+    const userId = req.user.id;
+    // The stored state is read when Stripe can't be asked: the page still opens.
+    if (await payoutSetup.accountOf(userId)) await stripeService.getConnectAccount(userId).catch(() => null);
+    const account = await payoutSetup.accountOf(userId);
+    let view = payoutSetup.viewOf(account);
+    if (view && req.query.gig_id) {
+      if (Joi.string().uuid().validate(req.query.gig_id).error) return res.status(400).json({ error: 'That task isn’t known.' });
+      const { data: gig } = await supabaseAdmin.from('Gig').select('id, accepted_by, status, payment_id').eq('id', req.query.gig_id).maybeSingle();
+      view = (gig && await payoutSetup.forTask(gig, userId)) || view;
+    } else if (view) {
+      const wallet = await require('../services/walletService').getWallet(userId);
+      view = await payoutSetup.forWallet(userId, Number(wallet?.balance) || 0) || view;
+    }
+    res.json({ ready: !view, payout_setup: view });
+  } catch (err) {
+    logger.error('Payout setup not read', { userId: req.user.id, error: err.message });
+    res.status(503).json({ error: 'This could not be checked right now. Try again in a moment.' });
   }
 });
 
@@ -1031,6 +1090,7 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
 function refundError(res, err) {
   // The Marketplace's own refusals say it as `status` (listingOfferService.js).
   return res.status(err.statusCode || err.status || 503).json({ error: err.message, code: err.code,
+    ...(err.gift_card ? { gift_card: err.gift_card } : {}),
     ...(err.refundRequest ? { refundRequest: err.refundRequest } : {}) });
 }
 router.get('/:paymentId/refunds', verifyToken, async (req, res) => {
@@ -1064,7 +1124,9 @@ const adminRefundSchema = Joi.object({
     'duplicate', 'fraudulent', 'requested_by_customer',
     'work_not_completed', 'other'
   ).required(),
-  description: Joi.string().max(500).optional()
+  description: Joi.string().max(500).optional(),
+  // A gift card of which part was spent: what is still on it, as whoever refunds read it (giftCards.giveBack).
+  gift_card_left_cents: Joi.number().integer().min(1).optional()
 });
 
 router.post('/:paymentId/admin-refund', verifyToken, requireAdmin, validate(adminRefundSchema), async (req, res) => {
@@ -1074,6 +1136,10 @@ router.post('/:paymentId/admin-refund', verifyToken, requireAdmin, validate(admi
     if (paymentError) return res.status(503).json({ error: 'This payment could not be checked. Try again.' });
     const ended = await require('../services/marketplace/listingOfferService').letGoByPantopus(payment, req.user.id);
     if (ended) return res.status(ended.settled ? 200 : 202).json({ success: ended.settled, released: ended.settled });
+    // A gift card's purchase: what is still on the card goes back, no more, and the card ends.
+    const gift = await require('../services/businessCommerce/giftCards').giveBack(payment, { leftCents: req.body.gift_card_left_cents, amount: req.body.amount,
+      reason: req.body.reason, description: req.body.description, actorId: req.user.id });
+    if (gift) return res.status(gift.success ? 200 : 202).json(gift);
     const result = await require('../services/paymentRefundService').create({
       amount: req.body.amount, reason: req.body.reason, description: req.body.description, requestId: req.body.requestId,
       paymentId: req.params.paymentId, actorId: req.user.id, actorMode: 'admin',

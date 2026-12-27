@@ -375,7 +375,7 @@ async function notifyInvoiceRefunded(invoice, payment) {
 // request froze. Its final receipts already recorded exactly are left out of a later reconciliation, so the next
 // refund on it can go ahead; anything new or different is still sent and proven. A task's payment (gig_id set) and
 // every other kind are reconciled as before.
-const REPRICEABLE_SOLD_TYPES = new Set(['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking', 'package', 'catalog_order']);
+const REPRICEABLE_SOLD_TYPES = new Set(['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking', 'package', 'catalog_order', 'gift_card']);
 function isBusinessRepriceablePayment(payment) {
   return Boolean(payment) && !payment.gig_id && REPRICEABLE_SOLD_TYPES.has(payment.sold_type);
 }

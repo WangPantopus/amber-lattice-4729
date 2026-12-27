@@ -1,8 +1,8 @@
 -- What comes after a booking that Pantopus made by itself (docs/product/deal-agent/21-hiring-hold-contract.md, sections 7 to 9): the free time, what counts as late, when silence counts, and what goes to
--- support. And both people of a task go by the hours they agreed on, in one step when it is moved.
+-- support.
 --
--- Backwards compatible: yes. Each function keeps its arguments, answers and grants, and is as before for a booking by hand (`Gig.address_from` is null there), but for one thing: the hours in the picked
--- offer move with the task in the same step (an older server moves them again, to the same hours).
+-- Backwards compatible: yes. Each function keeps its arguments, answers and grants, and is as before for a booking by hand (`Gig.address_from` is null there), but for one thing: the 25% asks for the start that
+-- the two agreed on, as the report itself does (gig_agreed_start).
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -130,8 +130,8 @@ BEGIN
 END $function$;
 
 /*
- Whether leaving is late, asked when it is asked for. A helper: less than a day before the hours they agreed on, unless it is an emergency or a safety concern, the poster moved the work or a new price was
- asked for because it was bigger. After an automatic booking also not in its first half hour, not while its poster hasn't opened it, and not in the first hour in which they can read the address and the
+ Whether leaving is late, asked when it is asked for. A helper: less than a day before the hours they agreed on, unless it is an emergency or a safety concern, or a new price was asked for because the work was
+ bigger. (Another day needs the helper's own yes.) After an automatic booking also not in its first half hour, not while its poster hasn't opened it, and not in the first hour in which they can read the address and the
  rest. A poster, only for an automatic booking: after the free time that its page names. (services/deals/spend/taskBooking.js, isLate, says the same before the tap.)
 */
 CREATE FUNCTION public.note_gig_stop_late() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -149,7 +149,7 @@ BEGIN
  ELSIF NEW.action = 'worker_release' THEN
   NEW.late := NEW.actor_id = g.accepted_by AND starts < at + interval '1 day'
    AND NOT EXISTS (SELECT FROM public."GigChangeOrder" c WHERE c.gig_id = g.id AND c.requested_by = g.accepted_by AND c.created_at >= g.accepted_at)
-   AND (a.id IS NULL OR (starts = a.occurrence_start_at AND at >= (booked->>'address_from')::timestamptz + interval '1 hour' AND jsonb_path_exists(a.events, '$[*] ? (@.did == "seen")')));
+   AND (a.id IS NULL OR (at >= (booked->>'address_from')::timestamptz + interval '1 hour' AND jsonb_path_exists(a.events, '$[*] ? (@.did == "seen")')));
  ELSIF a.id IS NOT NULL THEN
   NEW.late := CASE WHEN coalesce(g.cancellation_policy, 'standard') = 'flexible' THEN starts < at + interval '1 day' ELSE at >= (booked->>'free_until')::timestamptz END;
  END IF;
@@ -164,15 +164,6 @@ BEGIN
  RETURN NULL;
 END $$;
 CREATE TRIGGER end_task_booking AFTER UPDATE OF state ON public."GigStopRequest" FOR EACH ROW WHEN (NEW.payment_id IS NOT NULL AND NEW.state = 'completed' AND OLD.state IS DISTINCT FROM NEW.state) EXECUTE FUNCTION public.end_task_booking();
-
--- ─── The hours they agreed on ──────────────────────────────────────────────
--- They move with the task in the same step, or somebody could be reported by the old ones. The rest of the offer stays as it was.
-CREATE FUNCTION public.move_agreed_hours() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-BEGIN
- UPDATE public."GigBid" SET starts_at = NEW.scheduled_start, ends_at = NEW.scheduled_start + (ends_at - starts_at) WHERE gig_id = NEW.id AND user_id = NEW.accepted_by AND status IN ('accepted', 'assigned') AND starts_at IS NOT NULL AND starts_at IS DISTINCT FROM NEW.scheduled_start;
- RETURN NULL;
-END $$;
-CREATE TRIGGER move_agreed_hours AFTER UPDATE OF scheduled_start ON public."Gig" FOR EACH ROW WHEN (NEW.status = 'assigned' AND OLD.status = 'assigned' AND NEW.scheduled_start IS NOT NULL AND NEW.scheduled_start IS DISTINCT FROM OLD.scheduled_start) EXECUTE FUNCTION public.move_agreed_hours();
 
 -- The 25% asks for the same start as the report did (services/gigAgreedStart.js): the hours in the picked offer first.
 CREATE OR REPLACE FUNCTION public.prepare_gig_fee_capture(p_gig_id uuid, p_actor_id uuid, p_fee_cents integer, p_description text DEFAULT NULL::text, p_evidence_urls text[] DEFAULT '{}'::text[])
@@ -200,7 +191,7 @@ BEGIN
  END IF;
  IF g.status IS DISTINCT FROM 'assigned' OR g.started_at IS NOT NULL OR g.worker_completed_at IS NOT NULL
   OR g.owner_confirmed_at IS NOT NULL OR g.accepted_at IS NULL OR g.accepted_at>clock_timestamp()-interval '24 hours'
-  OR coalesce((SELECT b.starts_at FROM public."GigBid" b WHERE b.gig_id=g.id AND b.user_id=g.accepted_by AND b.status IN ('accepted','assigned') AND b.starts_at IS NOT NULL ORDER BY b.id LIMIT 1),g.scheduled_start)>=clock_timestamp()-interval '30 minutes' THEN
+  OR public.gig_agreed_start(g.id)>=clock_timestamp()-interval '30 minutes' THEN
   RETURN jsonb_build_object('error','NOT_ELIGIBLE'); END IF;
  IF EXISTS(SELECT FROM public."GigStopRequest" WHERE gig_id=g.id AND state<>'completed') THEN RETURN jsonb_build_object('error','STOP_ACTIVE'); END IF;
  -- No capturable hold (never authorized, or already released/expired): the
@@ -479,6 +470,6 @@ BEGIN
  RETURN FOUND;
 END $$;
 
-REVOKE ALL ON FUNCTION public.mark_task_hold(uuid, text, jsonb), public.task_booking_unopened(uuid), public.begin_paid_gig_acceptance(uuid, uuid, uuid), public.note_gig_stop_late(), public.end_task_booking(), public.move_agreed_hours(), public.gig_confirm_by(uuid, numeric, timestamptz), public.start_gig_confirmation_by_time(uuid, text), public.mark_gig_completed(uuid, uuid, jsonb, jsonb), public.see_task_booking(uuid, uuid), public.pass_bookings_to_support(integer), public.answer_gig_ending(uuid, uuid, text), public.stop_item_holds_for(uuid, text), public.prepare_gig_fee_capture(uuid, uuid, integer, text, text[]), public.send_bid_by_rule(uuid, integer, uuid, timestamp with time zone, jsonb, uuid, integer) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.mark_task_hold(uuid, text, jsonb), public.task_booking_unopened(uuid), public.begin_paid_gig_acceptance(uuid, uuid, uuid), public.note_gig_stop_late(), public.end_task_booking(), public.gig_confirm_by(uuid, numeric, timestamptz), public.start_gig_confirmation_by_time(uuid, text), public.mark_gig_completed(uuid, uuid, jsonb, jsonb), public.see_task_booking(uuid, uuid), public.pass_bookings_to_support(integer), public.answer_gig_ending(uuid, uuid, text), public.stop_item_holds_for(uuid, text), public.prepare_gig_fee_capture(uuid, uuid, integer, text, text[]), public.send_bid_by_rule(uuid, integer, uuid, timestamp with time zone, jsonb, uuid, integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.mark_task_hold(uuid, text, jsonb), public.task_booking_unopened(uuid), public.begin_paid_gig_acceptance(uuid, uuid, uuid), public.gig_confirm_by(uuid, numeric, timestamptz), public.start_gig_confirmation_by_time(uuid, text), public.mark_gig_completed(uuid, uuid, jsonb, jsonb), public.see_task_booking(uuid, uuid), public.pass_bookings_to_support(integer), public.answer_gig_ending(uuid, uuid, text), public.stop_item_holds_for(uuid, text), public.prepare_gig_fee_capture(uuid, uuid, integer, text, text[]), public.send_bid_by_rule(uuid, integer, uuid, timestamp with time zone, jsonb, uuid, integer) TO service_role;
 COMMIT;

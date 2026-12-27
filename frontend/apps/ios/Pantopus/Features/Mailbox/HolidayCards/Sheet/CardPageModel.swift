@@ -28,13 +28,16 @@ final class CardPageModel: NSObject {
     @ObservationIgnored var onSheet: (@MainActor () -> Void)?
     @ObservationIgnored private(set) lazy var webView = makeWebView()
     @ObservationIgnored private let account: String?
+    /// "From" on a card written here, to begin with: the first name of whoever is signed in.
+    @ObservationIgnored private let fromName: String
     @ObservationIgnored private var tintWatch: NSKeyValueObservation?
     @ObservationIgnored private var saving: URL?
     @ObservationIgnored private let browser = ConnectWebPresenter()
 
-    init(page: CardPage, account: String?) {
+    init(page: CardPage, account: String?, fromName: String = "") {
         self.page = page
         self.account = account
+        self.fromName = fromName
     }
 
     func load() {
@@ -68,7 +71,8 @@ final class CardPageModel: NSObject {
         configuration.websiteDataStore = Self.storage(account)
         configuration.applicationNameForUserAgent = "PantopusApp"
         configuration.allowsInlineMediaPlayback = true
-        let script = WKUserScript(source: CardPageScript.source(for: page), injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        let told = CardPageScript.source(for: page, fromName: fromName)
+        let script = WKUserScript(source: told, injectionTime: .atDocumentStart, forMainFrameOnly: true)
         configuration.userContentController.addUserScript(script)
         configuration.userContentController.add(CardPageEar(self), name: CardPageScript.ear)
         let webView = WKWebView(frame: .zero, configuration: configuration)
@@ -205,10 +209,12 @@ enum CardPageScript {
     /// Runs before the page does. It says the app shows it (the page then puts away its own ways out to the website, the
     /// store and the prices: `[data-app]` in PublicCards.module.css), hands over what goes along (the keys the website's
     /// own sheet uses, guestCards.ts), tells how many cards were made here, and brings links that leave the cards to the app.
-    static func source(for page: CardPage) -> String {
+    /// `fromName` fills "From" until a card made here was signed with another name.
+    static func source(for page: CardPage, fromName: String = "") -> String {
         var along = ["pantopus:card-next-to": page.going.to ?? "", "pantopus:card-next-words": page.going.words]
         if page.going.quiet { along["pantopus:card-next-quiet"] = "1" }
         let handed = (try? JSONEncoder().encode(along)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        let from = (try? JSONEncoder().encode(fromName)).flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
         return """
         (() => {
           document.documentElement.dataset.app = 'ios';
@@ -218,6 +224,8 @@ enum CardPageScript {
               sessionStorage.setItem('pantopus:app', 'ios');
               for (const [key, value] of Object.entries(\(handed))) if (value) sessionStorage.setItem(key, value);
             }
+            const from = \(from);
+            if (from && !localStorage.getItem('pantopus:card-from-name')) localStorage.setItem('pantopus:card-from-name', from);
             const lasts = (card) => Math.max(card.at, Date.parse(card.opensAt || '') || 0) + 90 * 864e5 > Date.now();
             const count = () => tell({ made: JSON.parse(localStorage.getItem('pantopus:cards-made-here') || '[]').filter(lasts).length });
             window.addEventListener('pantopus:cards-made-here-changed', count);

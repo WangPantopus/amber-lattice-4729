@@ -94,6 +94,7 @@ fun GigLifecycleSections(
     viewModel: GigDetailViewModel,
     /** Compare bids and the one sheet; null while `gig_scope` is off. */
     deals: GigDealRoutes? = null,
+    onSuggestNewTime: () -> Unit = {},
 ) {
     val bids by viewModel.bids.collectAsStateWithLifecycle()
     val bidsReadError by viewModel.bidsReadError.collectAsStateWithLifecycle()
@@ -124,9 +125,26 @@ fun GigLifecycleSections(
     var runningLateSheetVisible by remember { mutableStateOf(false) }
     var proposeChangeSheetVisible by remember { mutableStateOf(false) }
 
-    val gig = viewModel.gigSnapshot()
+    val read by viewModel.gig.collectAsStateWithLifecycle()
+    val gig = read
     val word = offerWord(gig?.priceStyle, category = gig?.category)
     val newPrice by viewModel.newPrice.collectAsStateWithLifecycle()
+    val helperMoney by viewModel.helperMoney.collectAsStateWithLifecycle()
+    val noShowConsequences by viewModel.noShowConsequences.collectAsStateWithLifecycle()
+    var problemSheetVisible by remember { mutableStateOf(false) }
+    var endSheetVisible by remember { mutableStateOf(false) }
+    val ending = gig?.ending
+    val waiting = gig?.status?.lowercase() == "completed" && gig.ownerConfirmedAt == null
+
+    gig?.blocked?.let { blocked ->
+        GigBlockedCard(blocked) { step ->
+            when (step) {
+                "end" -> endSheetVisible = true
+                "leave" -> viewModel.openTaskStop("worker_release")
+                else -> viewModel.openTaskStop("cancel")
+            }
+        }
+    }
     // Single source of truth with the projection: whenever this panel
     // renders, the read-only "N bids" module is suppressed above it.
     // Launch cut #4 (Open Gigs): the owner's bids panel (accept / counter / reject) is hidden.
@@ -258,7 +276,18 @@ fun GigLifecycleSections(
             canRemindWorker = viewModel.canRemindWorker(),
             reminderCooldownLabel = reminderCooldownLabel,
             onRemindWorker = { viewModel.remindWorker() },
+            confirmNote = gig?.confirmNote,
+            helperMoney = helperMoney,
+            problemReported = gig?.completionProblemAt != null,
+            onReportProblem = if (waiting && viewModel.viewerIsOwner()) ({ problemSheetVisible = true }) else null,
+            onEndTask = if ("ask" in ending?.can.orEmpty()) ({ endSheetVisible = true }) else null,
         )
+    }
+    GigNewTime(viewModel, asked = false, onSuggest = onSuggestNewTime)
+    ending?.let {
+        GigEndingCard(it) { answer, submit ->
+            if (submit.begin()) viewModel.answerEnding(answer, onFailure = submit::fail) { submit.end() }
+        }
     }
 
     // One new price before the start, when the job is bigger than described.
@@ -283,9 +312,18 @@ fun GigLifecycleSections(
     // 5b work item 1 — compact payment card (owner, assigned+).
     if (!refundState.invalidated && !authorizationState.invalidated) {
         payment?.let { GigPaymentCard(payment = it) }
+        val again = payment?.payment?.holdAgain
         if (viewModel.canOpenAssignedAuthorization()) {
-            TextButton(onClick = viewModel::openAssignedAuthorization, modifier = Modifier.testTag("gigDetail.authorization")) {
-                Text("Payment authorization")
+            if (again == null) {
+                TextButton(onClick = viewModel::openAssignedAuthorization, modifier = Modifier.testTag("gigDetail.authorization")) {
+                    Text("Payment authorization")
+                }
+            } else {
+                SheetPrimaryButton(
+                    label = if (again == "renew") "Renew the hold" else "Hold ${formatCents(payment?.payment?.amountTotal ?: 0)} again",
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s5).testTag("gigDetail.holdAgain"),
+                    onClick = viewModel::openAssignedAuthorization,
+                )
             }
         }
         if (viewModel.canOpenRefunds()) {
@@ -393,6 +431,37 @@ fun GigLifecycleSections(
         }
     }
 
+    if (problemSheetVisible) {
+        GigProblemSheet(
+            again = gig?.completionProblemAt != null,
+            paid = viewModel.isPaidTask(),
+            onSubmit = { message, submit ->
+                if (submit.begin()) {
+                    viewModel.reportProblem(message, onFailure = submit::fail) { ok ->
+                        submit.end()
+                        if (ok) problemSheetVisible = false
+                    }
+                }
+            },
+            onDismiss = { problemSheetVisible = false },
+        )
+    }
+
+    if (endSheetVisible && ending != null) {
+        GigEndSheet(
+            ending = ending,
+            onSubmit = { reason, note, submit ->
+                if (submit.begin()) {
+                    viewModel.suggestEnding(reason, note, onFailure = submit::fail) { ok ->
+                        submit.end()
+                        if (ok) endSheetVisible = false
+                    }
+                }
+            },
+            onDismiss = { endSheetVisible = false },
+        )
+    }
+
     if (noShowSheetVisible) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val submit = remember { SheetSubmit() }
@@ -402,6 +471,7 @@ fun GigLifecycleSections(
             modifier = Modifier.sheetKeyboardRules(),
         ) {
             GigNoShowSheetContent(
+                consequences = noShowConsequences,
                 onSubmit = { description ->
                     if (submit.begin()) {
                         viewModel.reportNoShow(description, onFailure = submit::fail) { ok ->
@@ -914,6 +984,14 @@ private fun GigActiveTaskPanel(
     /** `"Sent · retry in 12m"` while the server's cooldown stands. */
     reminderCooldownLabel: String? = null,
     onRemindWorker: () -> Unit = {},
+    /** Work marked done: what happens without an answer, in the server's words. */
+    confirmNote: String? = null,
+    helperMoney: GigHelperMoney? = null,
+    problemReported: Boolean = false,
+    /** The poster of work marked done; null for everybody else. */
+    onReportProblem: (() -> Unit)? = null,
+    /** Either side of a started task, while nothing is suggested. */
+    onEndTask: (() -> Unit)? = null,
 ) {
     Column(
         modifier =
@@ -930,6 +1008,19 @@ private fun GigActiveTaskPanel(
             color = PantopusColors.appText,
         )
         GigPhaseStrip(activeIndex = panel.phaseIndex)
+        confirmNote?.let { GigNoteBox(it, Modifier.testTag("gigDetail.confirmNote")) }
+        helperMoney?.payoutCents?.let { cents ->
+            Text(
+                text = "You get ${formatCents(cents)} after the fee.",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.appText,
+                modifier = Modifier.testTag("gigDetail.payout"),
+            )
+        }
+        helperMoney?.holdNote?.let {
+            Text(it, fontSize = 13.sp, color = PantopusColors.appTextSecondary, modifier = Modifier.testTag("gigDetail.holdNote"))
+        }
         // Need now: whether the helper can set off yet.
         panel.needNowLine?.let { line ->
             Text(
@@ -1030,6 +1121,25 @@ private fun GigActiveTaskPanel(
                     enabled = !confirmingCompletion,
                     modifier = Modifier.testTag("gigDetail.confirmCompletion"),
                     onClick = onConfirmCompletion,
+                )
+            }
+            onReportProblem?.let { report ->
+                ActivePanelButton(
+                    label = if (problemReported) "Write to support about this task" else "Report a problem",
+                    icon = PantopusIcon.AlertTriangle,
+                    prominent = false,
+                    modifier = Modifier.testTag("gigDetail.reportProblem"),
+                    onClick = report,
+                )
+            }
+            onEndTask?.let { end ->
+                ActivePanelButton(
+                    label = "End this task",
+                    icon = PantopusIcon.XCircle,
+                    prominent = false,
+                    destructive = true,
+                    modifier = Modifier.testTag("gigDetail.endTask"),
+                    onClick = end,
                 )
             }
             if (panel.showNoShow) {
@@ -1216,6 +1326,8 @@ private fun ActivePanelButton(
 /** No-show report sheet — optional description → `POST /report-no-show`. */
 @Composable
 private fun GigNoShowSheetContent(
+    /** What the report leads to in this case; empty from a server that doesn't say it yet. */
+    consequences: List<String>,
     onSubmit: (String?) -> Unit,
     onCancel: () -> Unit,
     errorText: String? = null,
@@ -1235,13 +1347,12 @@ private fun GigNoShowSheetContent(
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Text(
-            text =
-                "This cancels the task and files an incident against the " +
-                    "other party. Only report after the agreed start time has passed.",
-            fontSize = 13.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+            Text("What happens when you report:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+            consequences.ifEmpty { listOf("The task is called off.") }.forEach { line ->
+                Text("• $line", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         Box(
             modifier =
                 Modifier
@@ -1828,6 +1939,7 @@ private fun GigPaymentCard(payment: GigPaymentResponse) {
             }
             row.refundNote?.let { RefundNote(it) }
         }
+        row.holdNote?.let { GigNoteBox(it, Modifier.testTag("gigDetail.payment.holdNote")) }
     }
 }
 
@@ -2304,21 +2416,17 @@ private fun cancellationFeeCopy(preview: CancellationPreviewResponse): String {
     }
 }
 
-// MARK: - P6b · reschedule instead of cancelling
+// MARK: - P6b · a new time for a booked task
 
-/**
- * P6b — poster moves an assigned task to a new future start
- * (`POST /reschedule`, `backend/routes/gigs.js:6405`). Offered from the
- * cancel sheet while the preview's `can_reschedule` gate allows it;
- * reuses [FutureDateTimePickerDialogs] plus an optional note that lands
- * in the worker's `gig_rescheduled` notification.
- */
+/** The poster suggests another start; the one they agreed on stands until the helper says yes. */
 @Composable
 fun GigRescheduleSheetContent(
     initialStart: LocalDateTime?,
     onConfirm: (LocalDateTime, String?) -> Unit,
     onCancel: () -> Unit,
     errorText: String? = null,
+    /** What stands until the helper says yes, in the server's words. */
+    rule: String? = null,
 ) {
     var pickedStart by remember { mutableStateOf<LocalDateTime?>(null) }
     var note by remember { mutableStateOf("") }
@@ -2332,13 +2440,13 @@ fun GigRescheduleSheetContent(
         verticalArrangement = Arrangement.spacedBy(Spacing.s4),
     ) {
         Text(
-            text = "Reschedule this task",
+            text = "Suggest a new time",
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            text = "Pick a new start time — your helper will be notified.",
+            text = listOfNotNull("Your helper says yes or no.", rule).joinToString(" "),
             fontSize = 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -2413,7 +2521,7 @@ fun GigRescheduleSheetContent(
                 onClick = onCancel,
             )
             SheetPrimaryButton(
-                label = "Reschedule",
+                label = "Suggest it",
                 enabled = pickedStart != null,
                 modifier = Modifier.weight(1f).testTag("gigDetail.rescheduleSheet.confirm"),
                 onClick = { pickedStart?.let { onConfirm(it, note.trim().ifEmpty { null }) } },
@@ -2480,7 +2588,7 @@ internal fun SheetInlineError(
 }
 
 @Composable
-private fun ReasonRadioRow(
+internal fun ReasonRadioRow(
     label: String,
     selected: Boolean,
     testTag: String,

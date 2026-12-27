@@ -44,27 +44,26 @@ fun GigAssignedAuthorizationHost(coordinator: GigAssignedAuthorizationCoordinato
     }
     val presentation = state.presentation
     if (presentation != null) {
-        key(presentation.token) { AssignedAuthorizationSheet(presentation, coordinator) }
+        key(presentation.token) { AssignedAuthorizationSheet(presentation, coordinator, state.progress?.amountCents) }
     }
     if (state.visible) {
         AlertDialog(
             modifier = Modifier.testTag("gigAuthorization.dialog"),
             onDismissRequest = coordinator::close,
-            title = { Text("Task payment authorization") },
+            title = { Text(authorizationTitle(state)) },
             text = {
                 Column {
-                    state.progress?.amountCents?.let { Text("Agreed task amount: ${RefundValidation.money(it)}") }
-                    Text(state.message ?: authorizationMessage(state))
+                    authorizationLines(state).forEach { Text(it) }
                 }
             },
             confirmButton = {
                 Column {
-                    if (state.mayContinue) {
+                    if (state.mayContinue || state.mayRenew) {
                         TextButton(onClick = coordinator::continueAuthorization, modifier = Modifier.testTag("gigAuthorization.continue")) {
-                            Text("Continue payment")
+                            Text(continueLabel(state))
                         }
                     }
-                    if (!state.invalidated && state.progress?.authorizationReady != true) {
+                    if (!state.invalidated && !state.mayRenew && state.progress?.authorizationReady != true) {
                         TextButton(
                             enabled = !state.busy && state.presentation == null,
                             onClick = coordinator::checkStatus,
@@ -79,6 +78,53 @@ fun GigAssignedAuthorizationHost(coordinator: GigAssignedAuthorizationCoordinato
         )
     }
 }
+
+private fun authorizationLines(state: GigAssignedAuthorizationState): List<String> =
+    listOfNotNull(
+        state.progress?.amountCents?.takeIf { state.again == null }?.let { "Agreed task amount: ${RefundValidation.money(it)}" },
+        state.message,
+        if (state.message == null || state.mayRenew) againMessage(state) ?: authorizationMessage(state) else null,
+    )
+
+private fun authorizationTitle(state: GigAssignedAuthorizationState): String =
+    when (state.again) {
+        "renew" -> "Renew the hold"
+        "again" -> "Hold the money again"
+        else -> "Task payment authorization"
+    }
+
+private fun continueLabel(state: GigAssignedAuthorizationState): String =
+    when {
+        state.mayRenew -> "Renew the hold"
+        state.again != null -> "Hold ${amountOf(state)} again"
+        else -> "Continue payment"
+    }
+
+private fun amountOf(state: GigAssignedAuthorizationState): String =
+    state.progress?.amountCents?.let(RefundValidation::money) ?: "the amount"
+
+/** The words for a hold that is held again or renewed, as on the website; null while it is checked, and for a first hold. */
+private fun againMessage(state: GigAssignedAuthorizationState): String? {
+    val receipt = state.progress
+    val amount = amountOf(state)
+    return when {
+        state.again == null || state.busy || state.presentation != null || receipt == null -> null
+        state.mayRenew ->
+            "Work not done in time? $amount is held anew first, and only then is the hold you have now let go. " +
+                "Your bank may show both for a short time. Nothing is charged."
+        receipt.authorizationReady == true -> "$amount is held on your card, and charged once the work is confirmed."
+        receipt.authorizationAvailableAt != null -> {
+            val day = Instant.parse(receipt.authorizationAvailableAt).atZone(ZoneId.systemDefault()).format(DAY)
+            "You can hold $amount again from $day."
+        }
+        receipt.canRetry == true ->
+            "Nothing is held at the moment. $amount is held on your card again, and charged once the work is confirmed." +
+                if (state.done) " If you don’t answer or report a problem within three days, it counts as confirmed." else ""
+        else -> null
+    }
+}
+
+private val DAY = DateTimeFormatter.ofPattern("EEEE, MMMM d", java.util.Locale.US)
 
 private fun authorizationMessage(state: GigAssignedAuthorizationState): String {
     val receipt = state.progress
@@ -107,6 +153,7 @@ private fun authorizationMessage(state: GigAssignedAuthorizationState): String {
 private fun AssignedAuthorizationSheet(
     presentation: GigAuthorizationPresentation,
     coordinator: GigAssignedAuthorizationCoordinator,
+    amountCents: Int?,
 ) {
     val context = LocalContext.current
     val token = presentation.token
@@ -116,7 +163,14 @@ private fun AssignedAuthorizationSheet(
         try {
             sheet.presentWithPaymentIntent(
                 paymentIntentClientSecret = presentation.clientSecret,
-                configuration = StripePaymentSheets.paymentConfiguration(context, null, null, BuildConfig.STRIPE_PUBLISHABLE_KEY),
+                configuration =
+                    StripePaymentSheets.paymentConfiguration(
+                        context,
+                        null,
+                        null,
+                        BuildConfig.STRIPE_PUBLISHABLE_KEY,
+                        buttonLabel = amountCents?.let { "Hold ${RefundValidation.money(it)}" },
+                    ),
             )
         } catch (_: IllegalStateException) {
             coordinator.presentationFailed(token)

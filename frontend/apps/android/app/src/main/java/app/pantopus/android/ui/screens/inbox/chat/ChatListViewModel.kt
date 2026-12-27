@@ -600,6 +600,8 @@ class ChatListViewModel
                         ConversationRowTopic(title = title, topicType = type)
                     },
                 gigId = if (isRoom) dto.gigId else null,
+                roomIds = dto.roomIds.orEmpty(),
+                isBusiness = dto.otherParticipantIsBusiness,
                 lastMessageAt = dto.lastMessageAt,
                 momentReply =
                     dto.lastMessageMoment?.let { moment ->

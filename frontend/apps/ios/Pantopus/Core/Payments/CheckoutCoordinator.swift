@@ -119,6 +119,13 @@ public final class CheckoutCoordinator {
         return await present(params)
     }
 
+    /// The money is only held: Stripe's button says so, with the amount, in place of "Pay".
+    func presentHold(_ params: PaymentIntentSheetParams, amountCents: Int) async -> CheckoutOutcome {
+        guard presenter is StripePaymentSheetPresenter else { return await present(params) }
+        let label = String(format: "Hold $%.2f", Double(amountCents) / 100)
+        return await CheckoutCoordinator(api: api, presenter: StripePaymentSheetPresenter(buttonLabel: label)).present(params)
+    }
+
     /// Present PaymentSheet against pre-fetched params (e.g. the gig
     /// bid-accept response). Returns `.failed` when there's no usable secret.
     public func present(_ params: PaymentIntentSheetParams) async -> CheckoutOutcome {

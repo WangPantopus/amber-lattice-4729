@@ -13,6 +13,7 @@ import type {
 import StripeProvider from "../../../../../../components/payments/StripeProvider";
 import PaymentMethodForm from "../../../../../../components/payments/PaymentMethodForm";
 import PaymentMethodList from "../../../../../../components/payments/PaymentMethodList";
+import PayoutSetupCard from "../../../../../../components/payments/PayoutSetupCard";
 import StripeConnectOnboarding from "../../../../../../components/payments/StripeConnectOnboarding";
 import WalletBalanceCard from "../../../../../../components/wallet/WalletBalanceCard";
 import WithdrawModal from "../../../../../../components/wallet/WithdrawModal";
@@ -50,6 +51,12 @@ function PaymentSettingsPageContent() {
   const onboardingStatus = searchParams.get("onboarding");
 
   const [accountError, setAccountError] = useState<string | null>(null);
+  const [payoutSetup, setPayoutSetup] = useState<api.payments.PayoutSetup | null>(null);
+  // One function for good: the balance card reads the wallet again whenever this changes.
+  const walletLoaded = useCallback((wallet: { balance: number }, setup?: api.payments.PayoutSetup | null) => {
+    setWalletBalance(wallet.balance);
+    setPayoutSetup(setup ?? null);
+  }, []);
 
   const loadStripeAccount = useCallback(async () => {
     try {
@@ -124,11 +131,10 @@ function PaymentSettingsPageContent() {
             <span className="text-xl">&#10003;</span>
             <div>
               <p className="font-medium text-green-800">
-                Stripe account connected!
+                Your details are with Stripe
               </p>
               <p className="text-sm text-green-600">
-                Your payout setup is being verified. This usually takes 1-2
-                business days.
+                They are checked now. This usually takes 1-2 business days.
               </p>
             </div>
           </div>
@@ -169,8 +175,9 @@ function PaymentSettingsPageContent() {
             <WalletBalanceCard
               key={walletKey}
               onWithdraw={() => setShowWithdraw(true)}
-              onLoad={(w) => setWalletBalance(w.balance)}
+              onLoad={walletLoaded}
             />
+            <PayoutSetupCard setup={payoutSetup} onReady={() => setWalletKey((key) => key + 1)} />
 
             {/* Quick info */}
             <div className="bg-app-surface rounded-xl border border-app-border p-5">
@@ -312,8 +319,8 @@ function PaymentSettingsPageContent() {
                 Payout Account
               </h2>
               <p className="text-sm text-app-text-secondary mb-4">
-                Connect your bank account through Stripe to be paid by people
-                who pay you on Pantopus, and to withdraw your wallet earnings
+                Stripe, our payment partner, checks who you are and pays you:
+                what you earn, and what people pay you on Pantopus
               </p>
 
               {isOnboarded ? (
@@ -337,7 +344,7 @@ function PaymentSettingsPageContent() {
                     </div>
                     <div className="flex-1">
                       <p className="font-medium text-green-800">
-                        Stripe account connected
+                        Your bank account is added
                       </p>
                       <p className="text-sm text-green-600">
                         Payouts are enabled. Wallet withdrawals are sent to your

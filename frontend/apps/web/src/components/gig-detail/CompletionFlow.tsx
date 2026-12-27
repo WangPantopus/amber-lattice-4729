@@ -13,9 +13,9 @@ import {
 import { useRouter } from 'next/navigation';
 import AskSupportAboutTask from '@/components/payments/AskSupportAboutTask';
 import EndTask from './EndTask';
+import NewTime from './NewTime';
 import * as api from '@pantopus/api';
 import FileUpload, { CompletionProofImage } from '@/components/FileUpload';
-import StripeConnectOnboarding from '@/components/payments/StripeConnectOnboarding';
 import TipModal, { tipId, tipRecoverySlot, verifyTipPreview } from '@/components/payments/TipModal';
 import { toast } from '@/components/ui/toast-store';
 import GigBusinessPrompts from './GigBusinessPrompts';
@@ -42,6 +42,8 @@ interface CompletionGigData {
   completion_problem_at?: string | null;
   /** Ending it by agreement, once work has started. */
   ending?: api.gigs.GigEnding | null;
+  /** A new time that was suggested, or the way to suggest one, before the start. */
+  new_time?: api.gigs.GigNewTime | null;
   /** The reader blocked the other side: their way out of the task. */
   blocked?: { step: 'call_off' | 'leave' | 'end' | 'open'; label: string; line: string } | null;
   [key: string]: unknown;
@@ -456,6 +458,8 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
         </div>
       )}
 
+      {/* While one waits for its answer it stands at the top of the page. */}
+      {(isOwner || isWorker) && gig?.new_time && gig.new_time.state !== 'asked' && <NewTime gigId={gigId} view={gig.new_time} onChanged={onStatusChange} />}
       {(isOwner || isWorker) && gig?.ending && <EndTask gigId={gigId} ending={gig.ending} opened={endingAsked} onChanged={onStatusChange} />}
 
       {/* Owner confirm completion panel */}
@@ -580,11 +584,6 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
             </button>
           )}
         </div>
-      )}
-
-      {/* Stripe Connect Onboarding CTA for workers; a free task pays nothing out. */}
-      {isWorker && !isOwner && isPaidGig && (
-        <StripeConnectOnboarding variant="banner" />
       )}
 
       {isCompleted && <GigBusinessPrompts gig={gig} isOwner={isOwner} isWorker={isWorker} />}

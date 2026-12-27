@@ -23,6 +23,7 @@ const stripeService = require('../stripe/stripeService');
 const blockService = require('../services/blockService');
 const taskAddress = require('../services/taskAddress');
 const gigEligibility = require('../services/gigEligibility');
+const { REFUSED } = require('../services/payoutSetup');
 const gigPriceRules = require('../services/gigPriceRules');
 const { recover } = require('../services/legacyGigAuthorization');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
@@ -124,12 +125,8 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
       return res.status(409).json({ code: 'expired', error: 'This task is no longer accepting helpers' });
     }
     if (gigPrice > 0 && !replay) {
-      const { data: stripeAcct, error: stripeErr } = await supabaseAdmin
-        .from('StripeAccount').select('details_submitted').eq('user_id', helperId).maybeSingle();
-      if (stripeErr) return res.status(503).json({ error: 'Payout verification is temporarily unavailable' });
-      if (!stripeAcct?.details_submitted) {
-        return res.status(403).json({ code: 'payout_required', error: 'Please complete payout onboarding before accepting paid tasks' });
-      }
+      const unpayable = await gigEligibility.payeeRefusal(helperId);
+      if (unpayable) return res.status(unpayable.status).json(unpayable.body);
       try {
         customerId = await stripeService.getOrCreateCustomer(gig.user_id);
         const rate = await stripeService.getEffectiveFeeRate(helperId);
@@ -156,7 +153,7 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
         wrong_mode: [400, 'This task does not use instant accept'],
         self_accept: [400, 'You cannot accept your own task'],
         blocked: [403, 'You cannot accept this task'],
-        payout_required: [403, 'Please complete payout onboarding before accepting paid tasks'],
+        payout_refused: [403, REFUSED.join(' ')],
         assigned: [409, 'This task has already been assigned'],
         changed: [409, 'This task has changed. Refresh it before accepting.'],
         expired: [409, 'This task is no longer accepting helpers'],

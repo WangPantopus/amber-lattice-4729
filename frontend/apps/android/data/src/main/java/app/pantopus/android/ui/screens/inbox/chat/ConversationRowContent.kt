@@ -60,6 +60,10 @@ data class ConversationRowContent(
     val lastMessageAt: String? = null,
     /** The last message replies to a Moment (board N3): its line and its small picture. */
     val momentReply: ConversationMomentReply? = null,
+    /** The rooms a chat with one person stands for: a message written in one of them (from an order, a task) is this row's. */
+    val roomIds: List<String> = emptyList(),
+    /** A chat with a business, which goes by its whole name. */
+    val isBusiness: Boolean = false,
 )
 
 /** "Replied to your Moment" over a conversation's preview, with the Moment's picture at the row's end (board N3). */

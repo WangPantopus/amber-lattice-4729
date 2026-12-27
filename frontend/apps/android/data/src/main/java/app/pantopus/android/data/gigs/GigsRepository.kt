@@ -50,8 +50,6 @@ import app.pantopus.android.data.api.models.gigs.ReportGigBody
 import app.pantopus.android.data.api.models.gigs.ReportGigResponse
 import app.pantopus.android.data.api.models.gigs.ReportNoShowBody
 import app.pantopus.android.data.api.models.gigs.ReportNoShowResponse
-import app.pantopus.android.data.api.models.gigs.RescheduleGigBody
-import app.pantopus.android.data.api.models.gigs.RescheduleGigResponse
 import app.pantopus.android.data.api.models.gigs.StartGigBody
 import app.pantopus.android.data.api.models.gigs.WorkerAckBody
 import app.pantopus.android.data.api.models.gigs.WorkerAckResponse
@@ -291,21 +289,21 @@ class GigsRepository
         suspend fun cancellationPreview(gigId: String): NetworkResult<CancellationPreviewResponse> =
             safeApiCall { api.cancellationPreview(gigId) }
 
-        /** `POST /api/gigs/:gigId/reschedule` — poster moves the start time. */
-        suspend fun rescheduleGig(
-            gigId: String,
-            scheduledStart: String,
-            note: String? = null,
-        ): NetworkResult<RescheduleGigResponse> =
-            safeApiCall { api.rescheduleGig(gigId, RescheduleGigBody(scheduledStart = scheduledStart, note = note)) }
-
         /** `GET /api/gigs/:gigId/payment` — payment card for poster/worker. */
         suspend fun gigPayment(gigId: String): NetworkResult<GigPaymentResponse> = safeApiCall { api.gigPayment(gigId) }
 
         suspend fun assignedAuthorizationStatus(
             gigId: String,
+            /** The renewal this screen has started; null asks about the hold itself. */
+            renewal: String? = null,
         ): NetworkResult<app.pantopus.android.data.api.models.gigs.GigAssignedAuthorizationDto> =
-            safeApiCall { api.assignedAuthorizationStatus(gigId) }
+            safeApiCall {
+                if (renewal == null) {
+                    api.assignedAuthorizationStatus(gigId)
+                } else {
+                    api.renewalStatus(gigId, app.pantopus.android.data.api.models.gigs.GigRenewalStatusBody(renewal))
+                }
+            }
 
         suspend fun continueAssignedAuthorization(
             gigId: String,

@@ -417,10 +417,16 @@ END $$;
 -- ─── What both read ────────────────────────────────────────────────────────
 
 ALTER TABLE public."GigAcceptanceDelivery" DROP CONSTRAINT "GigAcceptanceDelivery_kind_check", ADD CONSTRAINT "GigAcceptanceDelivery_kind_check" CHECK (kind IN ('bid_accepted', 'bid_on_standby', 'payout_onboarding_nudge', 'bid_reserved'));
--- As in 20261223215000_gig_set_prices.sql. A booking that Pantopus made by itself reads differently: neither of the two picked, and the address comes later.
-CREATE OR REPLACE FUNCTION public.materialize_paid_gig_acceptance(p_attempt_id uuid) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+-- As in 20261229400050_bank_account_once_picked.sql. A booking that Pantopus made by itself reads differently: neither of the two picked, and the address comes later.
+CREATE OR REPLACE FUNCTION public.materialize_paid_gig_acceptance(p_attempt_id uuid)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+ SET lock_timeout TO '5s'
+AS $function$
 DECLARE auto public."AgentAttempt"; t jsonb; did jsonb; price text; card text; a public."GigPaymentAcceptance"%ROWTYPE; g public."Gig"%ROWTYPE;
- room uuid; recipient record; event_id uuid; note_id uuid; note_title text; note_body text; note_icon text; note_link text;
+ room uuid; recipient record; event_id uuid; note_id uuid; note_title text; note_body text; note_icon text; note_link text; cents integer;
 BEGIN
  SELECT * INTO a FROM public."GigPaymentAcceptance" WHERE id=p_attempt_id;
  SELECT * INTO g FROM public."Gig" WHERE id=a.gig_id FOR UPDATE;
@@ -458,8 +464,6 @@ BEGIN
   UNION SELECT a.payer_id,'bid_reserved' WHERE auto.id IS NOT NULL
   UNION SELECT b.user_id,'bid_on_standby' FROM public."GigBid" b
    WHERE b.gig_id=g.id AND b.status IN ('pending','countered') AND b.user_id<>a.payee_id
-  UNION SELECT a.payee_id,'payout_onboarding_nudge' WHERE NOT EXISTS
-   (SELECT FROM public."StripeAccount" WHERE user_id=a.payee_id AND stripe_account_id IS NOT NULL)
  LOOP
   event_id:=NULL;
   INSERT INTO public."GigAcceptanceDelivery"(acceptance_id,user_id,kind)
@@ -474,12 +478,15 @@ BEGIN
    note_body:=(t->>'when')||'. '||price||' is held on your '||card||', and you haven’t been charged. Cancel free until '||public.near_words((did->>'free_until')::timestamptz,(did->>'at')::timestamptz,auto.local_timezone)||'.';
   ELSIF recipient.kind='bid_accepted' THEN
    note_title:='You were picked!'; note_body:='"'||g.title||'" is yours. Open the task to see the details.'; note_icon:='🎉';
-  ELSIF recipient.kind='bid_on_standby' THEN
+   -- Asked for only now, and once: somebody who can't be paid out yet reads it here and on the task's page.
+   IF NOT EXISTS(SELECT FROM public."StripeAccount" WHERE user_id=a.payee_id AND payouts_enabled) THEN
+    SELECT amount_to_payee INTO cents FROM public."Payment" WHERE id=a.payment_id;
+    note_body:='"'||g.title||'" is yours. Open the task and add your bank account, so you can '||CASE WHEN cents>0
+     THEN 'get your $'||regexp_replace(to_char(cents/100.0,'FM999999990.00'),'\.00$','')||'.' ELSE 'be paid.' END;
+   END IF;
+  ELSE
    note_title:='Someone else was picked for "'||g.title||'"';
    note_body:='Your offer still stands until it lapses, in case plans change. You can take it back any time.'; note_icon:='⏳';
-  ELSE
-   note_title:='Set up your payout account'; note_body:='Set up your payout account to withdraw your earnings from paid gigs.';
-   note_icon:='💳'; note_link:='/app/settings/payments';
   END IF;
   INSERT INTO public."Notification"(user_id,type,title,body,icon,link,metadata,idempotency_key)
    VALUES(recipient.user_id,recipient.kind,note_title,note_body,note_icon,note_link,
@@ -488,8 +495,8 @@ BEGIN
   UPDATE public."GigAcceptanceDelivery" SET notification_id=note_id WHERE id=event_id;
  END LOOP;
  RETURN room;
-END $$;
--- As in the same file, with the notice of the poster, who didn't book by a tap.
+END $function$;
+-- As in 20260922020200_paid_gig_recovery_delivery.sql, with the notice of the poster, who didn't book by a tap.
 CREATE OR REPLACE FUNCTION public.read_gig_acceptance_delivery(p_id uuid, p_lease_id uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE event public."GigAcceptanceDelivery"%ROWTYPE; a public."GigPaymentAcceptance"%ROWTYPE;
  g public."Gig"%ROWTYPE; note public."Notification"%ROWTYPE; eligible boolean;

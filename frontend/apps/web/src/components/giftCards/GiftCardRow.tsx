@@ -82,3 +82,14 @@ export default function GiftCardRow({ businessId, card, answer, checking, signed
     </div>
   );
 }
+
+/** In a bag no card can pay for: what became of this person's gift cards here, in the server's words. */
+export function GiftCardsNotTaken({ businessId }: { businessId: string }) {
+  const mine = useMyGiftCards({ enabled: true });
+  const here = (mine.data ?? []).filter((one) => one.business.id === businessId && one.balance_cents > 0 && one.held_note);
+  if (!here.length) return null;
+  const which = here.length === 1 ? `Your gift card, ${here[0].balance_text}` : `Your ${here.length} gift cards`;
+  // Each says the same of the business; one that also has money set aside says more, in Rewards.
+  const note = here.map((one) => one.held_note ?? '').sort((a, b) => a.length - b.length)[0];
+  return <p className="text-sm text-app-text-secondary" data-testid="bag-gift-card-not-taken">{which}: {note}</p>;
+}

@@ -3857,6 +3857,19 @@ router.get('/:id', optionalAuth, async (req, res) => {
     if (currentUserId && gig.status === 'open' && !canViewPrivateWork && await taskBooking.asksWhatWasRead()) shown.read_key = await taskBooking.keyOf(gig.id);
     const ending = require('../services/gigEnding');
     if (canViewPrivateWork && ending.hasStarted(gig)) shown.ending = await endingView(gig, currentUserId);
+    // Before the start: a new time that was suggested, or the way to suggest one.
+    if (canViewPrivateWork && gig.status === 'assigned' && gig.accepted_by) {
+      // Without it the page still opens, only without this line.
+      const newTime = await require('../services/gigNewTime').viewFor(gig, { worker: isHelper })
+        .catch((err) => { logger.warn('A task is shown without its suggested time', { gigId: gig.id, error: err.message }); return undefined; });
+      if (newTime !== undefined) shown.new_time = newTime;
+    }
+    // The picked helper of a paid task who can't be paid yet: what to do, in one sentence and a button. Nobody else reads it.
+    if (isHelper) {
+      const setup = await require('../services/payoutSetup').forTask(gig, currentUserId)
+        .catch((err) => { logger.warn('A task is shown without the payout setup', { gigId: gig.id, error: err.message }); return null; });
+      if (setup) shown.payout_setup = setup;
+    }
     // Whoever blocked the other side of the task reads their way out of it; nobody else learns of the block.
     if (canViewPrivateWork && gig.accepted_by && ['assigned', 'in_progress', 'completed'].includes(gig.status) && !gig.owner_confirmed_at) {
       const blocked = await require('../services/blockedTasks').onTask(gig, currentUserId).catch(() => null);
@@ -4072,24 +4085,9 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
     const refusal = await gigEligibility.takeRefusal(userId, gig);
     if (refusal) return res.status(refusal.status).json(refusal.body);
 
-    // A paid proposal needs payout onboarding even when the advertised budget is zero.
-    // They don't need to be fully verified — just need to have begun the process.
-    if (bidAmount > 0) {
-      const { data: stripeAccount, error: stripeAccountError } = await supabaseAdmin
-        .from('StripeAccount')
-        .select('stripe_account_id, details_submitted')
-        .eq('user_id', userId)
-        .maybeSingle();
-
-      if (stripeAccountError) return res.status(503).json({ error: 'Payout setup could not be checked. Please retry.' });
-      if (!stripeAccount || !stripeAccount.stripe_account_id) {
-        return res.status(400).json({
-          error:
-            'You need to set up payout onboarding before bidding on paid gigs. Go to your Wallet to complete Stripe setup.',
-          code: 'payout_onboarding_required',
-        });
-      }
-    }
+    // Nobody needs a bank account to offer: whoever is picked is asked for it then (services/payoutSetup.js).
+    const unpayable = bidAmount > 0 ? await gigEligibility.payeeRefusal(userId) : null;
+    if (unpayable) return res.status(unpayable.status).json(unpayable.body);
 
     // Check for existing active bid (pending/accepted) OR recent withdrawal cooldown
     const { data: existingBids, error: existingBidError } = await supabaseAdmin
@@ -4383,6 +4381,8 @@ router.put('/:gigId/bids/:bidId', verifyToken, validate(createBidSchema), async 
     if (await onBusinessSide(gig.user_id, userId)) {
       return res.status(400).json({ error: 'You cannot bid on your own gig' });
     }
+    const unpayable = bidAmount > 0 ? await gigEligibility.payeeRefusal(userId) : null;
+    if (unpayable) return res.status(unpayable.status).json(unpayable.body);
     const edit = await gigPriceRules.offerEdit(gig, userId, bid, { amount: bidAmount, message });
     if (edit.refusal) return res.status(edit.refusal.status).json(edit.refusal.body);
     const answered = bidScopeFields(gig, req.body, Math.round(bidAmount * 100));
@@ -6126,100 +6126,41 @@ router.get('/:gigId/cancellation-preview', verifyToken, async (req, res) => {
 });
 
 /**
- * POST /api/gigs/:gigId/reschedule
- * P6 — poster moves an assigned gig to a new start time instead of
- * cancelling (the "Reschedule instead" path the cancellation preview's
- * `can_reschedule` advertises). Mirrors that gate: zone <= 1 and not
- * yet in progress.
- *
- * Body: { scheduled_start: ISO date (future, required), note?: string }
+ * A new time for a booked task is a suggestion that the helper answers (services/gigNewTime.js):
+ * POST /api/gigs/:gigId/new-time { start, note? } suggests it, or another one in its place;
+ * POST /api/gigs/:gigId/new-time/:orderId/answer { answer: 'yes' | 'no' | 'withdraw' }.
+ * Both answer { gig, new_time }: the task, and what the reader reads and can do now.
+ */
+const newTimeRoute = (act) => async (req, res) => {
+  try {
+    const gig = await act(req);
+    for (const event of ['rescheduled', 'status-change']) emitGigUpdate(req, gig.id, event);
+    const worker = String(gig.accepted_by) === String(req.user.id);
+    return res.json({ gig: savedGigReply(gig, true), new_time: await require('../services/gigNewTime').viewFor(gig, { worker }) });
+  } catch (err) {
+    if (!err.statusCode) logger.error('A new time for a task failed', { gigId: req.params.gigId, error: err.message });
+    return res.status(err.statusCode || 500).json({ ...(err.code ? { code: err.code } : {}), error: err.statusCode ? err.message : 'This couldn’t be saved. Please try again.' });
+  }
+};
+router.post('/:gigId/new-time', verifyToken, validate(Joi.object({ start: Joi.date().iso().required(), note: Joi.string().trim().max(500).allow('', null) })),
+  newTimeRoute((req) => require('../services/gigNewTime').suggest({ gigId: req.params.gigId, actor: req.user, start: req.body.start, note: req.body.note })));
+router.post('/:gigId/new-time/:orderId/answer', verifyToken, validate(Joi.object({ answer: Joi.string().valid('yes', 'no', 'withdraw').required() })),
+  newTimeRoute(async (req) => (await require('../services/gigNewTime').answer({ gigId: req.params.gigId, orderId: req.params.orderId, actor: req.user, answer: req.body.answer })).gig));
+
+/**
+ * POST /api/gigs/:gigId/reschedule { scheduled_start, note? }
+ * The way of apps from before: it makes the same suggestion. They say "Task rescheduled" after a success and show the sentence of a
+ * refusal, so the sentence says what happened; nothing is moved.
  */
 router.post('/:gigId/reschedule', verifyToken, async (req, res) => {
   try {
-    const { gigId } = req.params;
-    const userId = req.user.id;
-    const { scheduled_start, note } = req.body || {};
-
-    const newStart = scheduled_start ? new Date(scheduled_start) : null;
-    if (!newStart || Number.isNaN(newStart.getTime())) {
-      return res.status(400).json({ error: 'scheduled_start must be a valid ISO date' });
-    }
-    if (newStart.getTime() <= Date.now()) {
-      return res.status(400).json({ error: 'scheduled_start must be in the future' });
-    }
-
-    const { data: gig, error: gigError } = await supabaseAdmin
-      .from('Gig')
-      .select('*')
-      .eq('id', gigId)
-      .single();
-    if (gigError || !gig) return res.status(404).json({ error: 'Gig not found' });
-
-    if (!(await sideOf(gig, userId)).isPoster) {
-      return res.status(403).json({ error: 'Only the poster can reschedule' });
-    }
-    if (gig.status !== 'assigned') {
-      return res.status(400).json({ error: 'Only assigned gigs can be rescheduled' });
-    }
-    const info = computeCancellationInfo(gig, userId);
-    if (info.zone > 1) {
-      return res.status(400).json({ error: 'Too close to the start time to reschedule' });
-    }
-
-    const tooSoon = await taskBooking.moveRefusal(gig, newStart.getTime());
-    if (tooSoon) return res.status(409).json(tooSoon);
-
-    // A re-sent reschedule (same start) changes nothing and doesn't notify the worker again.
-    if (gig.scheduled_start && new Date(gig.scheduled_start).getTime() === newStart.getTime()) {
-      return res.json({ message: 'Task rescheduled', gig: savedGigReply(gig, true) });
-    }
-
-    // Compare-and-set on the start this request read: of two requests at once, only one moves the
-    // task and notifies the worker.
-    let reschedule = supabaseAdmin
-      .from('Gig')
-      .update({
-        scheduled_start: newStart.toISOString(),
-        // The helper is told one exact time: the window of the old day is over, on every page and for a no-show.
-        time_window_start: newStart.toISOString(),
-        time_window_end: null,
-        schedule_type: 'scheduled',
-        // A reschedule resets the worker's on-my-way state.
-        worker_ack_status: null,
-        worker_ack_eta_minutes: null,
-      })
-      .eq('id', gigId);
-    reschedule = gig.scheduled_start
-      ? reschedule.eq('scheduled_start', gig.scheduled_start)
-      : reschedule.is('scheduled_start', null);
-    const { data: updated, error: updateError } = await reschedule.select().maybeSingle();
-    if (updateError) throw updateError;
-    if (!updated) {
-      const { data: current } = await supabaseAdmin.from('Gig').select('*').eq('id', gigId).maybeSingle();
-      if (current && current.scheduled_start && new Date(current.scheduled_start).getTime() === newStart.getTime()) {
-        return res.json({ message: 'Task rescheduled', gig: savedGigReply(current, true) });
-      }
-      return res.status(409).json({ error: 'The task was rescheduled meanwhile. Refresh to see the new time.' });
-    }
-
-    // (The hours they agreed on move with the task in the same step: move_agreed_hours in the database.)
-    if (gig.accepted_by) {
-      createNotification({
-        userId: gig.accepted_by,
-        type: 'gig_rescheduled',
-        title: 'Task rescheduled',
-        // Pacific Time, named, as every other notice about a task writes it (services/gigConfirm.js).
-        body: `“${gig.title}” was moved to ${require('../services/gigConfirm').timeWords(newStart)}${note && (await require('../services/blockedTasks').wordsPass(gig)) ? `. ${note}` : ''}`,
-        link: `/gigs/${gigId}`,
-        metadata: { gig_id: gigId, scheduled_start: newStart.toISOString() },
-      }).catch(() => {});
-    }
-    emitGigUpdate(req, gigId, 'rescheduled');
-
-    res.json({ message: 'Task rescheduled', gig: savedGigReply(updated, true) });
+    const gig = await require('../services/gigNewTime').suggest({ gigId: req.params.gigId, actor: req.user, start: req.body?.scheduled_start, note: String(req.body?.note || '').slice(0, 500) });
+    for (const event of ['rescheduled', 'status-change']) emitGigUpdate(req, gig.id, event);
+    const view = await require('../services/gigNewTime').viewFor(gig, { worker: false });
+    return res.status(409).json({ code: 'NEW_TIME_SUGGESTED', error: `Your suggestion is out. ${view?.line || ''}`.trim() });
   } catch (err) {
-    logger.error('Reschedule gig error', { error: err.message });
-    res.status(500).json({ error: 'Failed to reschedule task' });
+    if (!err.statusCode) logger.error('A new time for a task failed', { gigId: req.params.gigId, error: err.message });
+    return res.status(err.statusCode || 500).json({ ...(err.code ? { code: err.code } : {}), error: err.statusCode ? err.message : 'This couldn’t be saved. Please try again.' });
   }
 });
 
@@ -6298,8 +6239,10 @@ router.get('/:gigId/change-orders', verifyToken, async (req, res) => {
     await hydrateTaskPeople(orders, ['requester', 'reviewer']);
     // Across a block the change itself stands there, the other's words don't.
     const quiet = orders?.length ? !(await require('../services/blockedTasks').wordsPass(gig)) : false;
-    res.json({ change_orders: (orders || []).map((order) => serializeGigChangeOrderForViewer(
-      quiet && String(order.requested_by) !== String(userId) ? { ...order, description: 'A change to this task' } : order)) });
+    const newTime = require('../services/gigNewTime');
+    const shown = await Promise.all((orders || []).map((order) => (order.type === newTime.TYPE ? newTime.asChange(order, gig)
+      : quiet && String(order.requested_by) !== String(userId) ? { ...order, description: 'A change to this task' } : order)));
+    res.json({ change_orders: shown.map(serializeGigChangeOrderForViewer) });
   } catch (err) {
     logger.error('Change orders fetch error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch change orders' });
@@ -6566,11 +6509,27 @@ async function approveNewPrice(req, res, gig, order) {
     ...(agreed.bidId ? { next: { action: 'accept_offer', bid_id: agreed.bidId, amount: agreed.amount } } : {}) });
 }
 
+/** A new time in the list of changes: an app that only knows that list answers it by the same rules (services/gigNewTime.js). */
+const answersNewTime = (answer) => async (req, res, next) => {
+  try {
+    const { gigId, orderId } = req.params;
+    const newTime = require('../services/gigNewTime');
+    const { data: order } = await supabaseAdmin.from('GigChangeOrder').select('type').eq('id', orderId).eq('gig_id', gigId).maybeSingle();
+    if (order?.type !== newTime.TYPE) return next();
+    const { gig, order: saved } = await newTime.answer({ gigId, orderId, actor: req.user, answer });
+    for (const event of ['rescheduled', 'status-change']) emitGigUpdate(req, gigId, event);
+    return res.json({ change_order: await newTime.asChange(saved, gig) });
+  } catch (err) {
+    if (!err.statusCode) logger.error('A new time could not be answered', { gigId: req.params.gigId, error: err.message });
+    return res.status(err.statusCode || 500).json({ ...(err.code ? { code: err.code } : {}), error: err.statusCode ? err.message : 'This couldn’t be saved. Please try again.' });
+  }
+};
+
 /**
  * POST /api/gigs/:gigId/change-orders/:orderId/approve
  * Approve a change order (the OTHER party approves).
  */
-router.post('/:gigId/change-orders/:orderId/approve', verifyToken, async (req, res) => {
+router.post('/:gigId/change-orders/:orderId/approve', verifyToken, answersNewTime('yes'), async (req, res) => {
   try {
     const { gigId, orderId } = req.params;
     const userId = req.user.id;
@@ -6656,7 +6615,7 @@ router.post('/:gigId/change-orders/:orderId/approve', verifyToken, async (req, r
  * Reject a change order.
  * Body: { reason?: string }
  */
-router.post('/:gigId/change-orders/:orderId/reject', verifyToken, async (req, res) => {
+router.post('/:gigId/change-orders/:orderId/reject', verifyToken, answersNewTime('no'), async (req, res) => {
   try {
     const { gigId, orderId } = req.params;
     const userId = req.user.id;
@@ -6750,7 +6709,7 @@ router.post('/:gigId/change-orders/:orderId/reject', verifyToken, async (req, re
  * POST /api/gigs/:gigId/change-orders/:orderId/withdraw
  * Withdraw your own change order.
  */
-router.post('/:gigId/change-orders/:orderId/withdraw', verifyToken, async (req, res) => {
+router.post('/:gigId/change-orders/:orderId/withdraw', verifyToken, answersNewTime('withdraw'), async (req, res) => {
   try {
     const { gigId, orderId } = req.params;
     const userId = req.user.id;

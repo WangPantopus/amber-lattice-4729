@@ -24,7 +24,7 @@ import { ALWAYS, useDealPage } from '../guard';
 import { DEAL_KEY } from '../keys';
 import { Caption, Choice, FIELD, InfoCard, Lines, Note, SheetButtons, TONES, dollarsOf } from '../parts';
 import { useHeld } from '../useHeld';
-import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from '../words';
+import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf, wordsIn } from '../words';
 import SafetyWays from '../SafetyWays';
 import HandoverTime, { OpenTime, type TimeSteps } from './HandoverTime';
 import HoldCard from './HoldCard';
@@ -351,7 +351,7 @@ export default function HandoverPage({ listingId, offerId }: { listingId: string
     let went = true;
     try { await send(); } catch (error) {
       went = false;
-      const words = isRefusal(error) || NOTHING_HAPPENED.includes(codeOf(error) ?? '') ? (error as Error).message || reasonOf(error) : NOT_CONFIRMED;
+      const words = isRefusal(error) || NOTHING_HAPPENED.includes(codeOf(error) ?? '') ? wordsIn(error) : NOT_CONFIRMED;
       const next = (await again())?.reservation?.now;
       // Somebody was first, or only the answer got lost: then the page as it is now says it all. Unless there is nothing left to say it.
       // A no about another time is always said: the old one stands, and the page alone wouldn't say why.

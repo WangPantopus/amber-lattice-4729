@@ -24,7 +24,7 @@ const shared = require('./shared');
 
 const stripeService = () => require('../../stripe/stripeService');
 
-const REPRICEABLE = ['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking', 'package', 'catalog_order'];
+const REPRICEABLE = ['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking', 'package', 'catalog_order', 'gift_card'];
 const REFUNDABLE_KINDS = ['invoice', 'pay_link', 'booking', 'package', 'catalog_order'];
 const OPEN_STATES = ['captured_hold', 'refunded_partial'];
 const MIN_REFUND_CENTS = 50;
@@ -515,11 +515,15 @@ async function noticeRefund(payment, refund, { businessId, name }) {
  * (paymentRefundService.afterRecorded; an invoice is settled there). Safe to run again.
  */
 async function onRefundRecorded(payment) {
-  // All of a gift card's purchase back to its buyer (a dispute, or a refund Pantopus made; a business can't refund one
-  // here) voids what is left on the card (Phase C1). Never throws.
+  // A gift card's purchase back to its buyer (a dispute, or a refund Pantopus made; a business can't refund one here) ends
+  // the card (Phase C1; never throws). What was spent of it stays the business's: its share is worked out anew.
   if (payment?.metadata?.type === 'gift_card') {
     await require('../businessCommerce/giftCards').onPurchaseRefunded(payment);
+    if (payment.payment_status === 'refunded_partial' && !payment.transfer_completed_at && !payment.stripe_transfer_id) {
+      await repriceAfterPartialRefund(payment.id).catch((err) => logger.warn('businessRefunds.reprice_later', { paymentId: payment.id, error: err.message }));
+    }
     if (payment.payer_id) await require('../businessCustomers').recountBusinessCustomer(payment.payee_id, payment.payer_id);
+    return;
   }
   // A home on a street day shows its refund, whoever made it.
   if (payment?.metadata?.crew_day_booking_id) await require('../crewDay/money').onRefundRecorded(payment);

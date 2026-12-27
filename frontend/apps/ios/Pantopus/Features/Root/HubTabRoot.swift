@@ -4369,6 +4369,7 @@ public struct HubTabRoot: View {
                     asBusinessUserId: dest.asBusinessUserId
                 ),
                 mode: dest.kind,
+                roomPersonUserId: dest.personUserId,
                 onOpenProfile: { userId in
                     Task { @MainActor in push(.publicProfile(userId: userId)) }
                 },
@@ -4731,7 +4732,9 @@ public struct HubTabRoot: View {
             )
         case let .cardPage(page):
             CardPageView(
-                model: mailScreenModels.model(for: route) { CardPageModel(page: page, account: currentUserId) },
+                model: mailScreenModels.model(for: route) {
+                    CardPageModel(page: page, account: currentUserId, fromName: HolidayCardWords.ownFirstName)
+                },
                 onSheet: {
                     pop()
                     if path.last != .cardSheet { push(.cardSheet) }

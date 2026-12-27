@@ -932,7 +932,8 @@ const dealPreviewSchema = Joi.object({
   subject: Joi.alternatives().try(
     Joi.object({ type: Joi.string().valid('gig').required(), id: Joi.string().uuid().required() }),
     Joi.object({
-      type: Joi.string().valid('draft').required(), title: Joi.string().max(255).allow('', null), category: Joi.string().max(100).required(),
+      // Its kind is often not known yet: the words are still being typed. Then the answer says what it can't say (previewDraft).
+      type: Joi.string().valid('draft').required(), title: Joi.string().max(255).allow('', null), category: Joi.string().max(100).allow('', null),
       requirements: Joi.array().max(6).items(Joi.object({ key: Joi.string().max(40).required(), by: Joi.string().valid('helper', 'poster').default('helper') })).allow(null),
       estimated_duration: Joi.number().positive().max(240).allow(null), schedule_type: Joi.string().valid('asap', 'today', 'scheduled', 'flexible').allow(null),
       scheduled_start: Joi.date().iso().allow(null), time_window_start: Joi.date().iso().allow(null), time_window_end: Joi.date().iso().allow(null), deadline: Joi.date().iso().allow(null),
@@ -945,7 +946,7 @@ const dealPreviewSchema = Joi.object({
     Joi.object({ type: Joi.string().valid('private').required(), id: Joi.string().uuid().required() }),
     // The one on the form, before it is posted: nothing is stored and nothing can be turned on.
     Joi.object({
-      type: Joi.string().valid('listing_draft').required(), audience: Joi.string().valid('public', 'private'), title: Joi.string().max(255).allow('', null), category: Joi.string().max(100).required(), kind: Joi.string().max(40).allow(null), price: Joi.number().min(0).max(999999.99).required(),
+      type: Joi.string().valid('listing_draft').required(), audience: Joi.string().valid('public', 'private'), title: Joi.string().max(255).allow('', null), category: Joi.string().max(100).allow('', null), kind: Joi.string().max(40).allow(null), price: Joi.number().min(0).max(999999.99).allow(null),
       handoff: Joi.object().unknown(true).allow(null), location: Joi.object({ latitude: Joi.number().min(-90).max(90).required(), longitude: Joi.number().min(-180).max(180).required() }).allow(null),
     }),
   ).allow(null).when('role', { is: Joi.valid('poster', 'seller'), then: Joi.when('/repeat', { is: Joi.object().required(), then: Joi.valid(null), otherwise: Joi.required().invalid(null) }), otherwise: Joi.valid(null) })

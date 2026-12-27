@@ -313,7 +313,11 @@ class MomentsRepository
 
         suspend fun unmute(userId: String): NetworkResult<Unit> = safeApiCall { api.unmute(userId) }.toUnit().alsoChanged()
 
-        suspend fun block(userId: String): NetworkResult<Unit> = blocks.block(userId).alsoChanged()
+        suspend fun block(userId: String): NetworkResult<Unit> =
+            when (val result = blocks.block(userId)) {
+                is NetworkResult.Success -> NetworkResult.Success(Unit)
+                is NetworkResult.Failure -> result
+            }.alsoChanged()
 
         suspend fun placePreview(
             latitude: Double,

@@ -32,6 +32,8 @@ import app.pantopus.android.ui.screens.homes.claim_evidence.HomePrivateEvidenceA
 import app.pantopus.android.ui.screens.homes.claim_evidence.HomePrivateEvidenceAccessFactory
 import app.pantopus.android.ui.screens.homes.claim_review.CLAIM_SESSION_CHANGED
 import app.pantopus.android.ui.screens.homes.claim_review.HomeClaimReviewSnapshot
+import app.pantopus.android.ui.screens.homes.isResident
+import app.pantopus.android.ui.screens.homes.waitsOnUpload
 import app.pantopus.android.ui.screens.shared.wizard.WizardChrome
 import app.pantopus.android.ui.screens.shared.wizard.WizardLeadingControl
 import app.pantopus.android.ui.screens.shared.wizard.WizardModel
@@ -92,6 +94,8 @@ data class ClaimOwnershipUiState(
     val addressMatches: Map<ClaimEvidenceSlot, ClaimAddressMatch> = emptyMap(),
     val isSubmitting: Boolean = false,
     val submitError: String? = null,
+    /** The last document for this Home wasn't approved, and from when another can be sent; null once it can. */
+    val waitWords: String? = null,
     // MARK: - Start-step method picker (A12.3)
     /**
      * `has_verified_owner` from `GET /api/homes/:id/public-profile`.
@@ -909,7 +913,12 @@ open class ClaimOwnershipWizardViewModel
             requireOpening()
             val current =
                 when (response) {
-                    is NetworkResult.Success -> response.data.uploadSession
+                    is NetworkResult.Success -> {
+                        val resident = _state.value.verificationType == ClaimVerificationType.Residency
+                        val refused = response.data.refused.orEmpty().firstOrNull { it.homeId == homeId && it.isResident == resident }
+                        _state.update { it.copy(waitWords = refused?.waitsOnUpload) }
+                        response.data.uploadSession
+                    }
                     is NetworkResult.Failure -> throw response.error
                 }
             check(current != null && current.actorId == session.actorId) { CLAIM_SESSION_CHANGED }
