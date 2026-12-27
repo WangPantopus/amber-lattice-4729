@@ -259,7 +259,8 @@ async function askDatabase(watchId, offer, card) {
   if (!(await isOn(offer.buyer_id))) return { ok: false, code: 'SWITCH_OFF' };
   if (!(await itemHold.isStill(card))) return { ok: false, code: 'CARD_CHANGED' };
   const [why, idle] = await Promise.all([whyThis(offer), idlePages(offer.buyer_id)]);
-  return rpc('reserve_item_hold', { p_watch_id: watchId, p_offer_id: offer.id, p_total_cents: centsOf(offer), p_key: keyFor(watchId, offer.id), p_why: why, p_idle: idle });
+  // Something in their month can't be read, so it can't be counted: a doubt like any other, and they are asked.
+  return rpc('reserve_item_hold', { p_watch_id: watchId, p_offer_id: offer.id, p_total_cents: centsOf(offer), p_key: keyFor(watchId, offer.id), p_why: why, p_idle: idle }).catch((err) => { if (!/^22/.test(err.code || '')) throw err; return { ok: false, code: 'MONTH_UNKNOWN' }; });
 }
 const endPermission = async (watchId, status) => {
   const { error } = await supabaseAdmin.from('AgentWatch').update({ status, updated_at: new Date().toISOString() }).eq('id', watchId).eq('status', 'active');
@@ -379,8 +380,9 @@ async function finish(offer, attempt, said) {
     return 'asked';
   }
   const payment = known || await record(attempt, said.intent);
-  // A month that can't be counted, as one of the numbers can't be read, is a doubt like any other: settle_item_hold says so, and it goes. (Anything else is tried again: it may be counted then.)
-  const { ids: before, sure } = await approvedBefore(attempt, () => itemHold.approvedAt(said.intent)).catch((err) => { if (!/^22/.test(err.code || '')) throw err; return { ids: [], sure: true }; });
+  // A month that can't be counted, as something in it can't be read, is a doubt like any other. `null`: the database counts all of it itself, comes to the same end and says so (MONTH_UNKNOWN), and it
+  // goes. An empty list would say that nothing had been paid. (Anything else is tried again: it may be counted then.)
+  const { ids: before, sure } = await approvedBefore(attempt, () => itemHold.approvedAt(said.intent)).catch((err) => { if (!/^22/.test(err.code || '')) throw err; return { ids: null, sure: true }; });
   const done = await settle(attempt, 'held', { payment: payment.id, before, why: known || await itemHold.isCard(said.intent, attempt.terms_snapshot.card) ? null : 'CARD_CHANGED' });
   // Another run had closed this attempt already, and the bank holds it all the same: then it goes.
   if (!done.keep) return ['authorized', 'released'].includes(done.attempt.processor_payment_state) && payment.payment_status !== PAYMENT_STATES.CANCELED ? letItGo(offer, { ...done.attempt, payment_id: payment.id }, done.why) : 'asked';

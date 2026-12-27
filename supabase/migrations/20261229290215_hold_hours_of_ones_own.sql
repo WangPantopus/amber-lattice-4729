@@ -3,20 +3,18 @@
 -- The hours in which Pantopus may hold somebody's card are their own (docs/product/deal-agent/20-hold-hours-contract.md; the founder, December 27, 2026): 8 AM to 9 PM is only what the sheet opens
 -- with. Wider ones, ones that go past midnight, or none at all, apart for the week and the weekend. And they can be changed later, by a new permission in the place of the old one.
 --
--- Backwards compatible: yes. What was allowed before reads as it did: a range on one day, from 8 AM to 9 PM at the widest, and that is still all that an older server can write. Three functions
--- are replaced under the same names and signatures, four are new. No table, column or row changes.
+-- Backwards compatible: yes. What was allowed before reads as it did: a range on one day, from 8 AM to 9 PM at the widest, and that is still all that an older server can write. Four functions
+-- are replaced under the same names and signatures, five are new, and one trigger. No table, column or row changes.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
--- What one kind of day says: `{"any": true}` and nothing beside it, or two different times. Past midnight the second is the next day's. Whatever is missing or can't be read is neither.
+-- What one kind of day says: `{"any": true}` and nothing beside it, or two different times, each written as 08:00 and in quarters of an hour. Past midnight the second is the next day's. Whatever
+-- is missing or written in another way is neither, also when Postgres could read it ("24:00", "8:00", "now"): who looks at a hold afterwards reads only this (holdWatchman.js).
 CREATE FUNCTION public.hold_day_is_whole(p jsonb) RETURNS boolean LANGUAGE plpgsql STABLE SET search_path = public, pg_temp AS $$
-DECLARE f time; t time;
 BEGIN
  IF p IS NULL OR jsonb_typeof(p) <> 'object' THEN RETURN false; END IF;
  IF p ? 'any' THEN RETURN p = '{"any": true}'::jsonb; END IF;
- f := (p->>'from')::time; t := (p->>'to')::time;
- RETURN coalesce(f <> t, false);
-EXCEPTION WHEN data_exception THEN RETURN false;
+ RETURN coalesce(p->>'from' ~ '^([01][0-9]|2[0-3]):(00|15|30|45)$' AND p->>'to' ~ '^([01][0-9]|2[0-3]):(00|15|30|45)$' AND p->>'from' <> p->>'to', false);
 END $$;
 
 -- Whether the clock at home stands inside their hours. They belong to the day on which they begin: Friday 6 PM to 2 AM is a weekday's, also on Saturday at 1 AM. The first moment is in, the last one
@@ -118,6 +116,36 @@ BEGIN
  RETURN n;
 END $$;
 
-REVOKE ALL ON FUNCTION public.hold_day_is_whole(jsonb), public.hold_hours_have(jsonb, timestamp), public.hold_hours_fit(jsonb, text, timestamptz), public.item_hold_window(jsonb, timestamptz), public.item_permission_is_whole(jsonb), public.change_item_hold_hours(uuid, uuid, integer, uuid, jsonb, text, integer, jsonb), public.end_item_permission(uuid, uuid, boolean) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.hold_day_is_whole(jsonb), public.hold_hours_have(jsonb, timestamp), public.hold_hours_fit(jsonb, text, timestamptz), public.item_hold_window(jsonb, timestamptz), public.item_permission_is_whole(jsonb), public.change_item_hold_hours(uuid, uuid, integer, uuid, jsonb, text, integer, jsonb), public.end_item_permission(uuid, uuid, boolean) TO service_role;
+-- Only a server from before all of this calls it (20261229290107_item_holds_for_everybody.sql), as after going back to one. Its second look knows neither that the trial is over nor that hours are
+-- somebody's own, and would call every hold of the last 45 days a mistake. What it says of the trial is left out, and what it says of the hours where the hold was inside them. When nothing else is
+-- left it is no mistake: an error and no answer, so that it writes a line in its log and goes on with the next one, and nobody hears of a stop that there wasn't.
+CREATE OR REPLACE FUNCTION public.stop_for_item_hold(p_attempt_id uuid, p_payment_id uuid, p_why text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+DECLARE a public."AgentAttempt"; per jsonb; held timestamptz; left_over text;
+BEGIN
+ IF p_why IS NOT NULL THEN
+  SELECT * INTO a FROM public."AgentAttempt" WHERE id = p_attempt_id;
+  SELECT permission INTO per FROM public."AgentWatch" WHERE id = a.watch_id;
+  SELECT coalesce(held_at, created_at) INTO held FROM public."Payment" WHERE id = p_payment_id;
+  SELECT string_agg(one, ', ' ORDER BY n) INTO left_over FROM unnest(string_to_array(p_why, ', ')) WITH ORDINALITY x(one, n) WHERE one NOT IN ('NOT_IN_TRIAL', 'TRIAL')
+   AND NOT (one = 'HOURS' AND coalesce(public.hold_hours_fit(per->'hours', per->>'zone', a.reserved_at), false))
+   -- It takes one outside its hours for one that had to go.
+   AND NOT (one = 'STAYED' AND NOT jsonb_path_exists(a.events, '$[*] ? (@.did == "letting_go")') AND coalesce(public.hold_hours_fit(per->'hours', per->>'zone', held), false));
+  IF left_over IS NULL THEN RAISE EXCEPTION 'NO_MISTAKE: only the trial and the hours of an older server' USING ERRCODE = '22023'; END IF;
+  PERFORM public.stop_item_holds(left_over);
+ END IF;
+ RETURN public.mark_item_hold_stopped(p_attempt_id, p_payment_id, left_over);
+END $$;
+
+-- When somebody's role changed. The second look at a hold asks whether its buyer was one of our own people when it was sent, and can only know that while their row is unchanged since; roles are
+-- given and taken by hand, without that time. (On a table that everybody writes: the last thing here, so that it is held for a moment only.)
+CREATE OR REPLACE FUNCTION public.note_role_change() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
+BEGIN
+ NEW.updated_at := clock_timestamp();
+ RETURN NEW;
+END $$;
+
+REVOKE ALL ON FUNCTION public.stop_for_item_hold(uuid, uuid, text), public.note_role_change(), public.hold_day_is_whole(jsonb), public.hold_hours_have(jsonb, timestamp), public.hold_hours_fit(jsonb, text, timestamptz), public.item_hold_window(jsonb, timestamptz), public.item_permission_is_whole(jsonb), public.change_item_hold_hours(uuid, uuid, integer, uuid, jsonb, text, integer, jsonb), public.end_item_permission(uuid, uuid, boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.stop_for_item_hold(uuid, uuid, text), public.hold_day_is_whole(jsonb), public.hold_hours_have(jsonb, timestamp), public.hold_hours_fit(jsonb, text, timestamptz), public.item_hold_window(jsonb, timestamptz), public.item_permission_is_whole(jsonb), public.change_item_hold_hours(uuid, uuid, integer, uuid, jsonb, text, integer, jsonb), public.end_item_permission(uuid, uuid, boolean) TO service_role;
+CREATE OR REPLACE TRIGGER note_role_change BEFORE UPDATE OF role ON public."User" FOR EACH ROW WHEN (OLD.role IS DISTINCT FROM NEW.role) EXECUTE FUNCTION public.note_role_change();
 COMMIT;
