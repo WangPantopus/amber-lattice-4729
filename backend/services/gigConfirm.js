@@ -18,6 +18,10 @@ function timeWords(at) {
   return `${part.weekday}, ${part.month} ${part.day}, ${part.hour}:${part.minute} ${part.dayPeriod} PT`;
 }
 
+const HOUR = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' });
+/** Whether a reminder may go out now; one at night waits for the morning's run. answer_gig_ending has the same hours. */
+const isDaytime = (now) => { const hour = Number(HOUR.format(new Date(now))); return hour >= 8 && hour < 20; };
+
 const priceOf = (gig) => (gig?.payment_id && Number(gig.price) > 0 ? dollars(Math.round(Number(gig.price) * 100)) : null);
 const isWaiting = (gig) => gig?.status === 'completed' && Boolean(gig.worker_completed_at) && !gig.owner_confirmed_at;
 
@@ -110,4 +114,4 @@ async function writeToSupport(gig, actor, message) {
   return Boolean(sent?.success);
 }
 
-module.exports = { timeWords, priceOf, isWaiting, isOnItsLastDay, silenceWords, confirmNote, reportProblem };
+module.exports = { timeWords, isDaytime, priceOf, isWaiting, isOnItsLastDay, silenceWords, confirmNote, reportProblem };

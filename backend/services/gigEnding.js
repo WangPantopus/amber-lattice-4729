@@ -13,7 +13,7 @@ const { createHash } = require('node:crypto');
 const db = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { holdEnds, dollars, DAY_MS } = require('./gigHold');
-const { timeWords, priceOf, silenceWords, isWaiting, isOnItsLastDay, confirmNote } = require('./gigConfirm');
+const { timeWords, isDaytime, priceOf, silenceWords, isWaiting, isOnItsLastDay, confirmNote } = require('./gigConfirm');
 
 const ANSWER_MS = DAY_MS;
 /** On the last day of a hold: how long its poster has for themself first, unless the hold ends sooner than that. */
@@ -121,7 +121,13 @@ async function answer({ gigId, actor, answer: what, sessionScope }) {
   const { gig, first } = await rpc('answer_gig_ending', { p_gig_id: gigId, p_actor_id: actor.id, p_answer: what });
   if (what === 'agree') return finish(gig, sessionScope);
   if (first && what === 'withdraw') {
-    await quietly(gigId, tell({ ...gig, ending: before.ending }, otherSide(before.ending.side), 'withdrawn', (other) => ({ title: `${titleOf(gig)} goes on`, body: `${other} took back the suggestion to end it.` })));
+    const side = otherSide(before.ending.side);
+    // Finished work waits for its poster again: both read until when, and never a time that has passed.
+    await quietly(gigId, tell({ ...gig, ending: before.ending }, side, 'withdrawn', (other) => ({ title: `${titleOf(gig)} goes on`,
+      body: [`${other} took back the suggestion to end it.`, confirmNote(gig, { worker: side === 'worker', other })].filter(Boolean).join(' ') })));
+    // The new time has its own last reminder, at once by day and with the morning's run by night. Without it nothing is charged.
+    const isNew = isWaiting(gig) && gig.confirm_by && !gig.confirm_told_at && Date.parse(gig.confirm_by) !== Date.parse(before.confirm_by);
+    if (isNew && !gig.completion_problem_at && isDaytime(Date.now())) await quietly(gigId, require('../jobs/remindToConfirm').remindLast(gig));
   }
   if (first && what === 'decline') {
     await quietly(gigId, tell(gig, gig.ending.side, 'declined', (other) => ({ title: `${other} doesn’t agree to end ${titleOf(gig)}`, body: 'Support looks at it and decides. They write to you if they need to know more.' })));
