@@ -406,6 +406,7 @@ extension HandoverModel {
         let went = await (try? api.request(letGo, as: ListingOfferResponse.self)) != nil
         do {
             _ = try await api.request(BlocksEndpoints.block(userId: person), as: EmptyResponse.self)
+            ReinventedViewerPresenter.shared.authorChanged()
             await read()
             return nil
         } catch {

@@ -981,6 +981,7 @@ public final class PublicProfileViewModel {
             connection = .none
             toastMessage = "User unblocked"
             store.markStale(topics: [ScreenTopic.profileMe, ScreenTopic.chats, ScreenTopic.posts])
+            ReinventedViewerPresenter.shared.authorChanged()
             profileChanged()
             await fetch(force: true)
         } catch let error as APIError {
