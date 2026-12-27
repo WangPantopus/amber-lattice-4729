@@ -95,7 +95,12 @@ data class KeptCheckoutDto(
     @Json(name = "can_continue") val canContinue: Boolean = false,
     @Json(name = "payment_status") val paymentStatus: String? = null,
     val confirm: KeptConfirmDto? = null,
-)
+) {
+    companion object {
+        /** The bank is being asked, by this buyer's card form or by Pantopus itself. */
+        const val PROCESSING = "processing"
+    }
+}
 
 /** The buyer's own yes: the only thing that charges the card, beside their code. */
 @JsonClass(generateAdapter = true)
