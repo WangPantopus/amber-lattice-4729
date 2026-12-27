@@ -5,8 +5,8 @@
 //  The four pills under the house on Today's At home (Navigation & UX Simplification, founder 2026-12-20, spec 2.1):
 //  ✨ Ask Pantopus · 🛍 Order & Book · 💳 Pay · ➕ Post, so asking, buying, paying and posting are above the fold. It
 //  adds a line; no card moves or goes (Ask Pantopus about today stays at the end of the page). All four show at once
-//  from a 390 pt wide phone: the pills sit closer until they fit, and scroll sideways only where they can't (larger
-//  text, the narrowest phones).
+//  from a 375 pt wide phone and on the closed Duo: the pills sit closer until they fit, and scroll sideways only where
+//  they can't (larger text).
 //
 
 import SwiftUI
@@ -34,6 +34,8 @@ struct TodayQuickStrip: View {
         static let snug = Fit(text: 13.5, icon: 15, inner: 5, side: 8.5, gap: 6)
         /// A phone from 390 pt.
         static let close = Fit(text: 12.5, icon: 13, inner: Spacing.s1, side: 7, gap: 5)
+        /// The closed Duo, whose clock stands beside the row, and a phone of 375 pt.
+        static let closest = Fit(text: 12.5, icon: 12, inner: Spacing.s1, side: 6.5, gap: Spacing.s1)
     }
 
     var body: some View {
@@ -41,6 +43,7 @@ struct TodayQuickStrip: View {
             row
             spread(.snug)
             spread(.close)
+            spread(.closest)
             if twoColumns || WideLayout.isBigScreen {
                 // Beside another column, Ask or the side menu the row can't run on to the screen's edge: two rows of two.
                 VStack(spacing: 2) {

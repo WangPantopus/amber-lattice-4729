@@ -18,7 +18,7 @@ struct CardTableScreen: View {
     var isSender = false
     /// A card you sent, still sealed for them: the surprise is theirs, so it shares as the sealed envelope.
     var sharesSealed = false
-    var closeLabel = "Back to the Mailbox"
+    var closeLabel = "Close"
     /// Off where there's nothing to share yet (Look it over).
     var canShare = true
     /// "Share this card" as a quiet button too (plan 11.1); off on a reader's card, where the quiet row holds the

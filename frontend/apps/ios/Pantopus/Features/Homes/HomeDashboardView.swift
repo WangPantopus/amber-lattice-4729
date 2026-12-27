@@ -15,12 +15,16 @@ struct HomeDashboardView: View {
     @Environment(AuthManager.self) private var auth
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
     @State private var viewModel: HomeDashboardViewModel
     @State private var showsInviteOwner = false
     /// The invitation as a page, its fields beside what it says (`HomeSheetWay.fillsWindow`). It covers this screen, so
     /// unlike the sheet it stays when this one goes off the screen.
     @State private var invitePage: HomeFormOpening?
     @State private var isVisible = false
+    /// The + stands in the bar: on a page this small it would float over the tiles (`isSmall`).
+    @State private var plusInBar = false
+    @State private var showsCreate = false
 
     private static let actionLabels: [String: String] = [
         "add_task": "Add Task",
@@ -76,6 +80,8 @@ struct HomeDashboardView: View {
     /// Push onto the host stack when the user taps the Access codes
     /// onboarding step. Receives this home's id and optional display name.
     private let onOpenAccessCodes: ((String, String?) -> Void)?
+    /// Pushed onto the host stack from the "Guest passes" tile.
+    private let onOpenGuestPasses: ((String) -> Void)?
     /// Push onto the host stack when the user taps the Tasks (T6.3c)
     /// quick-action tile. Receives this home's id so the destination
     /// can pre-fetch.
@@ -143,6 +149,7 @@ struct HomeDashboardView: View {
         onOpenEmergency: ((String) -> Void)? = nil,
         onOpenPackages: ((String) -> Void)? = nil,
         onOpenAccessCodes: ((String, String?) -> Void)? = nil,
+        onOpenGuestPasses: ((String) -> Void)? = nil,
         onOpenTasks: ((String) -> Void)? = nil,
         onOpenMaintenance: ((String) -> Void)? = nil,
         onOpenIssues: ((String) -> Void)? = nil,
@@ -174,6 +181,7 @@ struct HomeDashboardView: View {
         self.onOpenEmergency = onOpenEmergency
         self.onOpenPackages = onOpenPackages
         self.onOpenAccessCodes = onOpenAccessCodes
+        self.onOpenGuestPasses = onOpenGuestPasses
         self.onOpenTasks = onOpenTasks
         self.onOpenMaintenance = onOpenMaintenance
         self.onOpenIssues = onOpenIssues
@@ -289,6 +297,7 @@ struct HomeDashboardView: View {
                 HStack {
                     Button("Back", action: onBack)
                     Spacer(minLength: 0)
+                    if isInMenu { NavigationMenuButton(accessibilityIdentifier: "homeDashboard_menu") }
                 }
                 .padding(.horizontal, Spacing.s4)
                 .topBarSpansWindow()
@@ -340,6 +349,33 @@ struct HomeDashboardView: View {
         }
     }
 
+    /// This home is the one chosen in the side menu.
+    private var isInMenu: Bool {
+        rootTabs?.menuHomeId == homeId
+    }
+
+    /// The closed iPhone Duo's page, and the smallest iPhones': a phone's width and less than 700 pt high.
+    private static func isSmall(_ page: GeometryProxy) -> Bool {
+        let around = page.safeAreaInsets
+        return page.size.width < 500 && page.size.height + around.top + around.bottom < 700
+    }
+
+    /// The + in the bar, where the page is too small for it to float.
+    private var createAction: ContentDetailTopBarAction? {
+        guard plusInBar, !createActions.isEmpty else { return nil }
+        return ContentDetailTopBarAction(icon: .plus, accessibilityLabel: "Create") {
+            Task { @MainActor in showsCreate = true }
+        }
+    }
+
+    /// `☰`: a home's menu opens from its own page. Past the home's pages the menu is the person's own again (2026-12-26).
+    private var menuAction: ContentDetailTopBarAction? {
+        guard isInMenu, let rootTabs else { return nil }
+        return ContentDetailTopBarAction(icon: .menu, accessibilityLabel: "Menu") {
+            Task { @MainActor in rootTabs.showsNavigationMenu = true }
+        }
+    }
+
     // swiftlint:disable:next function_body_length
     private func dashboardBody(
         for content: HomeDashboardContent,
@@ -357,6 +393,8 @@ struct HomeDashboardView: View {
                     Task { @MainActor in handler(id) }
                 }
             },
+            topBarSecondaryAction: menuAction,
+            topBarThirdAction: createAction,
             header: {
                 HomeHeroHeader(
                     address: content.address,
@@ -433,11 +471,13 @@ struct HomeDashboardView: View {
         // behind it took a fifth of the screen and kept the bar from sliding
         // away.
         .overlay(alignment: .bottomTrailing) {
-            if !createActions.isEmpty {
+            if !createActions.isEmpty, !plusInBar {
                 FABCreateCTA(actions: createActions) { handleFabAction($0) }
                     .padding(Spacing.s4)
             }
         }
+        .onGeometryChange(for: Bool.self) { Self.isSmall($0) } action: { plusInBar = $0 }
+        .createSheet(isPresented: $showsCreate, actions: createActions) { handleFabAction($0) }
         .sheet(isPresented: $showsInviteOwner) {
             InviteOwnerFormView(
                 homeId: homeId,
@@ -630,6 +670,8 @@ struct HomeDashboardView: View {
             "view_emergency": { onOpenEmergency?(homeId) },
             "view_packages": { onOpenPackages?(homeId) },
             "access_codes": { onOpenAccessCodes?(homeId, currentAddress) },
+            "guest_passes": { onOpenGuestPasses?(homeId) },
+            "view_owners": { onOpenOwnership?(homeId) },
             "view_tasks": { onOpenTasks?(homeId) },
             "view_claims": { onOpenClaimsList?() },
             "view_property_details": { onOpenPropertyDetails?(homeId) }

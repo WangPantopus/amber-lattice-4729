@@ -39,9 +39,8 @@ public struct OneOffLinkGeneratorView: View {
         }
         .wideColumnsScreen()
         .background(Theme.Color.appBg)
-        .toolbar(.hidden, for: .navigationBar)
-        // The design has no Back here, so a swipe from the edge doesn't leave either.
-        .swipeBackDisabled()
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
         .overlay(alignment: .top) {
             if showCopied { OneOffCopiedToast().padding(.top, Spacing.s12).besideFold() }

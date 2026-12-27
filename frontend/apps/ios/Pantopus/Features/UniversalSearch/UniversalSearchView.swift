@@ -275,6 +275,9 @@ public struct UniversalSearchView: View {
                     .readableWidth()
             }
             EmptyState(icon: .search, headline: headline, subcopy: subcopy)
+            if viewModel.activeTab == .people || (viewModel.activeTab == .all && viewModel.state == .empty) {
+                UniversalSearchInviteButton().padding(.bottom, Spacing.s4)
+            }
             askPantopus.padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)

@@ -20,6 +20,10 @@ enum NavigationMenuAction: Equatable {
     case backToPlace
     /// The Identity Center (launch cut #2, Personas).
     case identityCenter
+    /// The notices, from the bell on Today; Back returns there.
+    case notifications
+    /// "Send a Christmas card" from a chat, a person's page, Today or the menu; with an id, to that person. Back returns there.
+    case christmasCard(toUserId: String?, toName: String?)
 }
 
 /// The menu button that opens the side menu. Outside the tab view (a
@@ -121,6 +125,46 @@ struct MessagesButton: View {
             // The guidance pointer "Messages" rings it.
             .guidanceAnchor(.tipMessages)
         }
+    }
+}
+
+/// The bell on Today, between + and the chat button, with the number of unread notices: the same notices as the bell on
+/// Place opens (founder, 2026-12-26). Outside the tab view it draws nothing.
+struct NotificationsBellButton: View {
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
+    let accessibilityIdentifier: String
+    @State private var unread = 0
+
+    var body: some View {
+        if let rootTabs {
+            Button {
+                rootTabs.openNotifications()
+            } label: {
+                Icon(.bell, size: 20, color: Theme.Color.appText)
+                    .frame(width: 40, height: 44)
+                    .contentShape(Rectangle())
+                    .pointerHighlight()
+                    .overlay(alignment: .topLeading) {
+                        if unread > 0 { RootTabBadge(count: unread, ring: true).offset(x: 22, y: 4) }
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(unread > 0 ? "Notifications, \(unread) unread" : "Notifications")
+            .accessibilityIdentifier(accessibilityIdentifier)
+            .task { await read() }
+            .refreshesOnStoreChange { await read() }
+            .onChange(of: rootTabs.selected) { _, tab in if tab == .today { Task { await read() } } }
+        }
+    }
+
+    private func read() async {
+        guard let count = try? await ScreenStore.shared.load(
+            NotificationsEndpoints.unreadCount,
+            as: NotificationUnreadCountResponse.self,
+            kind: .notifications,
+            topics: [ScreenTopic.notifications]
+        ).value else { return }
+        unread = count.personalBellCount
     }
 }
 
