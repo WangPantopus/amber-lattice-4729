@@ -28,6 +28,8 @@ function failure(code) {
   return Object.assign(new Error(message), { code: known, status });
 }
 const v2On = (user) => require('../homeVerifyV2').isOn(user);
+/** Is an owner's ID check offered here? Only where the county's record can be asked too: without it every owner still needs a document. */
+const idOffered = () => require('../homeClaimIdentityService').config().available && Boolean(titleProvider.provider());
 const fastCheck = () => require('../homeFastCheckService');
 
 async function read(query) {
@@ -167,7 +169,7 @@ async function tellHome(claim) {
 
 /** What the claimant sees (contract 3.1 `owner`). It never says whether anyone else is at the home. */
 function view(claim, { identity = null, documents = 0 } = {}) {
-  const base = { claim_id: claim.id, id_check_available: require('../homeClaimIdentityService').config().available, opens_at: null,
+  const base = { claim_id: claim.id, id_check_available: idOffered(), opens_at: null,
     title: claim.owner_check_title || null, needs_document: false };
   if (claim.state === 'approved' || claim.owner_check_state === 'confirmed') return { ...base, state: 'confirmed' };
   if (claim.owner_check_state === 'waiting') return { ...base, state: 'waiting', opens_at: claim.owner_check_opens_at };
@@ -193,7 +195,7 @@ async function forPerson({ homeId, userId, saysOwner }) {
   }
   if (!open) {
     return saysOwner || owned?.length ? { claim_id: null, state: 'can_start', opens_at: null, title: null, needs_document: false,
-      id_check_available: require('../homeClaimIdentityService').config().available } : null;
+      id_check_available: idOffered() } : null;
   }
   return viewOf(open);
 }

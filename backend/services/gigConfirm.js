@@ -41,6 +41,8 @@ function confirmNote(gig, { worker, other }) {
     return worker ? `${other} reported a problem with this work. Support looks at it${paid ? ', and nothing is charged until it’s settled' : ''}.`
       : `You reported a problem, so nothing is ${paid ? 'charged' : 'confirmed'} by itself. Support writes to you. If it’s settled, you can still confirm the work.`;
   }
+  // The hold has ended: nothing can be charged by itself, and the payment's own line says what to do (services/gigHold.js).
+  if (paid && gig.payment_status === 'canceled') return null;
   // A suggestion to end the task is open: it has its own line (services/gigEnding.js), and nothing is confirmed by itself.
   if (!gig.confirm_by || ['asked', 'with_support', 'agreed'].includes(gig.ending?.state)) return null;
   return worker ? `Waiting for ${other} to confirm. If no answer comes by ${timeWords(gig.confirm_by)}, your work counts as confirmed${paid ? ' and your payment starts' : ''}.`

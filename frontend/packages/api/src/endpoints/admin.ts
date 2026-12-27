@@ -118,7 +118,8 @@ export interface AdminReport {
   status: ReportStatus;
   created_at: string;
   resolved_at: string | null;
-  target_id: string;
+  /** null: an item for sale that its seller deleted since; `target` says what the report kept of it. */
+  target_id: string | null;
   /**
    * The reported person, or a post or neighbor message ({ title, excerpt, author }), a reply ({ excerpt, author,
    * moderation_state, post }), task ({ title, status, poster }) item for sale ({ title, excerpt, status, seller }) or Support Train ({ title, excerpt, status, gifts, author }). A post or reply under a made-up name has
