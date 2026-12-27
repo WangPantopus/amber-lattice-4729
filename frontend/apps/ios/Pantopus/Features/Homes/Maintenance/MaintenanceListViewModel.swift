@@ -112,8 +112,9 @@ final class MaintenanceListViewModel: ListOfRowsDataSource {
     var topBarAction: TopBarAction? {
         guard let onOpenIssues else { return nil }
         return TopBarAction(
-            icon: .alertCircle,
-            accessibilityLabel: "Home issues"
+            label: "Issues",
+            accessibilityLabel: "Home issues",
+            icon: .alertCircle
         ) { onOpenIssues() }
     }
 

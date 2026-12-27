@@ -32,7 +32,7 @@ const {
   dropStaffMembership,
 } = require('../services/chatBusinessAccess');
 const s3Service = require('../services/s3Service');
-const { isBlocked, blockedUserIds, recentBlockedUserIds, blockCheckUnavailable } = require('../services/blockService');
+const { isBlocked, hasBlocked, blockedUserIds, recentBlockedUserIds, blockCheckUnavailable } = require('../services/blockService');
 const {
   getGigOwnerMessagingContext,
   closedGigRoomIds,
@@ -2094,8 +2094,12 @@ router.get('/conversations/:otherUserId/messages', verifyToken, async (req, res)
     const sync = req.query.sync === 'true' ? {
       cursors: Object.fromEntries(sharedRooms.map((room) => [room.id, room.message_revision])),
     } : null;
+    // Whoever blocked the other person reads so where the message box is. Only they do: the other one never learns it.
+    const blockedByMe = asBusinessUserId ? null : hasBlocked(userId, otherUserId).then((blocked) => (blocked ? {
+      code: 'YOU_BLOCKED_THEM', error: 'You blocked this person. To write to each other again, unblock them under Connections, Blocked.',
+    } : null)).catch(() => null); // sends are still checked when they arrive
     if (sharedRoomIds.length === 0) {
-      return res.json({ messages: [], hasMore: false, roomIds: [], ...(sync ? { syncCursors: sync.cursors } : {}) });
+      return res.json({ messages: [], hasMore: false, roomIds: [], ...(sync ? { syncCursors: sync.cursors } : {}), sendRefusal: await blockedByMe });
     }
 
     const runQuery = async ({ senderKey }) => {
@@ -2160,7 +2164,7 @@ router.get('/conversations/:otherUserId/messages', verifyToken, async (req, res)
       unpublishedDirectRoomRefusal(asBusinessUserId || userId, [otherUserId]).catch((refusalError) => {
         logger.warn('chat.send_refusal_unavailable', { requestId: req.requestId, userId, error: refusalError.message });
         return null; // sends are still checked when they arrive
-      }),
+      }).then(async (refusal) => refusal || blockedByMe),
       applyDirectReadReceipts(visibleMessages, userId, { identityUserId: asBusinessUserId || userId }),
       momentQuotes(visibleMessages, userId),
       cardsForChat(visibleMessages, asBusinessUserId || userId, userId),

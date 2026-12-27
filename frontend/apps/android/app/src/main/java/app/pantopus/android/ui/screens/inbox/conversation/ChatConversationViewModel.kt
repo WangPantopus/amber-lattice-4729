@@ -45,6 +45,7 @@ import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.chats.ActiveChatThread
 import app.pantopus.android.data.chats.ChatComposerDraft
+import app.pantopus.android.data.chats.ChatConversationPreferences
 import app.pantopus.android.data.chats.ChatOutbox
 import app.pantopus.android.data.chats.ChatOutboxAttachment
 import app.pantopus.android.data.chats.ChatOutboxEntry
@@ -99,6 +100,12 @@ import java.util.UUID
 import javax.inject.Inject
 import kotlin.random.Random
 
+/** The details' Mute row: how it stands, and whether the server is being asked. */
+data class ChatMuteState(
+    val muted: Boolean = false,
+    val changing: Boolean = false,
+)
+
 @HiltViewModel
 class ChatConversationViewModel
     @Inject
@@ -128,6 +135,8 @@ class ChatConversationViewModel
         private val askWords: AskWords? = null,
         /** The notice before the first use of Pantopus AI (none in tests). */
         private val aiNotice: AiNotice? = null,
+        /** Which chats are muted, as the list knows them (none in tests). */
+        private val chatPreferences: ChatConversationPreferences? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow<ChatConversationUiState>(ChatConversationUiState.Loading)
         val state: StateFlow<ChatConversationUiState> = _state.asStateFlow()
@@ -227,6 +236,13 @@ class ChatConversationViewModel
 
         private val _isBlocking = MutableStateFlow(false)
         val isBlocking: StateFlow<Boolean> = _isBlocking.asStateFlow()
+
+        /** This person blocked the other one: the details offer no second block. */
+        private val _hasBlockedThem = MutableStateFlow(false)
+        val hasBlockedThem: StateFlow<Boolean> = _hasBlockedThem.asStateFlow()
+
+        private val _mute = MutableStateFlow(ChatMuteState())
+        val mute: StateFlow<ChatMuteState> = _mute.asStateFlow()
 
         private val _isHidingChat = MutableStateFlow(false)
         val isHidingChat: StateFlow<Boolean> = _isHidingChat.asStateFlow()
@@ -2501,6 +2517,34 @@ class ChatConversationViewModel
             }
         }
 
+        /** Whether this chat is muted, read when the details open. */
+        fun readMute() {
+            val target = mode as? ChatThreadMode.Person ?: return
+            val key = ChatConversationPreferences.personKey(target.otherUserId)
+            _mute.value = _mute.value.copy(muted = key in chatPreferences?.mutedKeys().orEmpty())
+        }
+
+        /** Mute or unmute from the details, on every device; nothing changes when the server can't be asked. */
+        fun toggleMute(onFailed: () -> Unit) {
+            val target = mode as? ChatThreadMode.Person ?: return
+            if (_mute.value.changing) return
+            val wasMuted = _mute.value.muted
+            _mute.value = _mute.value.copy(changing = true)
+            viewModelScope.launch {
+                when (val result = repo.setConversationNotifications(target.otherUserId, enabled = wasMuted)) {
+                    is NetworkResult.Success -> {
+                        val muted = !result.data.notificationsEnabled
+                        chatPreferences?.syncMuted(mapOf(ChatConversationPreferences.personKey(target.otherUserId) to muted))
+                        _mute.value = ChatMuteState(muted = muted)
+                    }
+                    is NetworkResult.Failure -> {
+                        _mute.value = ChatMuteState(muted = wasMuted)
+                        onFailed()
+                    }
+                }
+            }
+        }
+
         /**
          * Report the person counterparty via `POST /api/users/:userId/report`
          * (route `backend/routes/users.js:4153`, Joi validator `:4137` —
@@ -2969,7 +3013,10 @@ class ChatConversationViewModel
             context: HistoryReadContext,
             page: ChatMessagesResponse?,
         ) {
-            if (!refreshRoomAvailability(context) && page != null) _composerClosedNote.value = page.sendRefusal?.error
+            if (!refreshRoomAvailability(context) && page != null) {
+                _composerClosedNote.value = page.sendRefusal?.error
+                _hasBlockedThem.value = page.sendRefusal?.code == "YOU_BLOCKED_THEM"
+            }
         }
 
         /** The one other person in a business's open one-to-one room, read as that business; else null. */

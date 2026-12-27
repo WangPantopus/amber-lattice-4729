@@ -349,6 +349,8 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
                 at: 0
             )
         }
+        // Connected people read each other's whole name: the row has it at once, not only at the next visit.
+        if accepted.contains(where: { $0.id == requestId }), await fetchAccepted(force: true) { rebuild() }
     }
 
     /// Decline / ignore a pending request. It stays as "Ignoring…" until the

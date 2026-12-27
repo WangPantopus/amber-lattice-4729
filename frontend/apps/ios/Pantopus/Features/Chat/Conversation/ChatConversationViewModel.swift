@@ -651,6 +651,11 @@ public final class ChatConversationViewModel {
     /// True while the block-user call is in flight.
     public private(set) var isBlocking = false
     private(set) var isHidingChat = false
+    public private(set) var isChangingMute = false
+    /// This person blocked the other one: the details offer no second block.
+    private(set) var hasBlockedCounterparty = false
+    /// What the details changed, for as long as this chat is open.
+    private var mutedHere: Bool?
 
     /// True while `POST /api/users/:userId/report` is in flight.
     public private(set) var isReporting = false
@@ -2718,6 +2723,38 @@ public final class ChatConversationViewModel {
         return await HiddenChats.shared.hide(otherUserId: otherUserId, api: api)
     }
 
+    /// Whether this chat is muted, as the list last heard from the server or as it was changed here.
+    var isMuted: Bool {
+        guard case let .person(otherUserId) = mode else { return false }
+        return mutedHere ?? ChatConversationPreferences.shared.mutedKeys().contains(ChatConversationPreferences.personKey(otherUserId))
+    }
+
+    /// Mute or unmute from the details, on every device. False when the server couldn't be asked: nothing changed.
+    func toggleMute() async -> Bool {
+        guard case let .person(otherUserId) = mode, !isChangingMute else { return true }
+        isChangingMute = true
+        defer { isChangingMute = false }
+        let key = ChatConversationPreferences.personKey(otherUserId)
+        let session = AuthManager.shared.requestSessionGeneration
+        ChatConversationPreferences.shared.beginUserChange(key)
+        defer { ChatConversationPreferences.shared.endUserChange(key) }
+        do {
+            let response = try await api.request(
+                ChatEndpoints.setPreferences(conversationId: otherUserId, isRoom: false, notificationsEnabled: isMuted),
+                as: ChatPreferencesResponse.self
+            )
+            guard session == AuthManager.shared.requestSessionGeneration else { return true }
+            ChatConversationPreferences.shared.confirmServerMute(key)
+            ChatConversationPreferences.shared.setMuted(key, muted: !response.notificationsEnabled)
+            mutedHere = !response.notificationsEnabled
+            ScreenStore.shared.markStale(topics: [ScreenTopic.chats])
+            return true
+        } catch {
+            logger.warning("mute from details failed: \(error)")
+            return false
+        }
+    }
+
     /// Report the person counterparty — `POST /api/users/:userId/report`
     /// (route `backend/routes/users.js:4153`, validator `:4137`).
     /// `reason` must be one of the backend's six reason codes; `details`
@@ -4203,7 +4240,9 @@ public final class ChatConversationViewModel {
         authorizedRooms: Set<String>?
     ) {
         switch kind {
-        case .reload, .merge: sendRefusalNote = response.sendRefusal?.error
+        case .reload, .merge:
+            sendRefusalNote = response.sendRefusal?.error
+            hasBlockedCounterparty = response.sendRefusal?.code == "YOU_BLOCKED_THEM"
         case .older: break
         }
         // Events received after the request started are newer than its snapshot.
