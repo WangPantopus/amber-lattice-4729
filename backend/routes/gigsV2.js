@@ -17,9 +17,8 @@ const crypto = require('crypto');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const { onBusinessSide } = require('../services/chatBusinessAccess');
-const { sideOf } = require('../services/gigSides');
+const { sideOf, tellPoster } = require('../services/gigSides');
 const logger = require('../utils/logger');
-const { createNotification } = require('../services/notificationService');
 const stripeService = require('../stripe/stripeService');
 const blockService = require('../services/blockService');
 const gigEligibility = require('../services/gigEligibility');
@@ -183,8 +182,7 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
 
     // A successful retry returns the existing assignment without duplicate alerts.
     if (!reservation.reused) try {
-      await createNotification({
-        userId: gig.user_id,
+      await tellPoster(gig, {
         type: 'task_accepted',
         title: 'Someone accepted your task!',
         body: paymentHeld
@@ -193,13 +191,12 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
         icon: '⚡',
         link: `/gig/${gigId}`,
         metadata: { gig_id: gigId },
-      });
+      }, { ringsAll: true });
 
       if (gigPrice > 0 && !paymentHeld) {
         // A payment hold can start only a day before the task, and the hourly job reminds the owner then.
         const opensLater = Date.parse(gig.scheduled_start) - Date.now() > 24 * 60 * 60 * 1000;
-        await createNotification({
-          userId: gig.user_id,
+        await tellPoster(gig, {
           type: 'payment_action_required',
           title: opensLater ? 'Payment authorization opens later' : 'Complete payment authorization',
           body: opensLater
@@ -208,7 +205,7 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
           icon: '💳',
           link: `/gigs/${gigId}`,
           metadata: { gig_id: gigId, required_status: PAYMENT_STATES.AUTHORIZED },
-        });
+        }, { ringsAll: true });
       }
     } catch (notifErr) {
       logger.error('Failed to send instant-accept notification', { gigId, error: notifErr.message });

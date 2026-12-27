@@ -390,7 +390,7 @@ async function takeBack(bid, reason) {
   const row = await dealStore.find(bid.user_id, bid.sent_by_rule);
   if (row) await standing.recordRun({ ...row, kind: 'deal_took_back' }, { ok: true, name: 'deal_took_back', summary: `Withdrew the offer: ${title}`, outcome: { gig_id: bid.gig_id, bid_id: bid.id, about: title, price: priceOf(bid), reason } });
   await standing.notify(bid.user_id, { title: `I withdrew the offer: ${title}`, body: TOOK_BACK[reason], link: `pantopus://gigs/${bid.gig_id}`, key: `deal:${bid.id}:took-back`, ruleId: bid.sent_by_rule, kind: 'deal_took_back', expiresAt: Date.now() + DAY_MS });
-  await notificationService.createNotification({ userId: bid.gig.user_id, type: 'bid_withdrawn', title: `Bid withdrawn on "${title}"`, body: `${await loadTaskPersonName(bid.user_id, 'A bidder', bid.gig.user_id)} withdrew their bid.`, icon: '↩️', link: `/gigs/${bid.gig_id}`, metadata: { gig_id: bid.gig_id }, idempotencyKey: `bid-taken-back:${bid.id}` });
+  await require('../gigSides').tellPoster({ ...bid.gig, id: bid.gig_id }, { type: 'bid_withdrawn', title: `Bid withdrawn on "${title}"`, body: `${await loadTaskPersonName(bid.user_id, 'A bidder', bid.gig.user_id)} withdrew their bid.`, icon: '↩️', link: `/gigs/${bid.gig_id}`, metadata: { gig_id: bid.gig_id }, idempotencyKey: `bid-taken-back:${bid.id}` });
 }
 
 /** What it has said yes to and still stands, for the deal's page: [{ gig_id, bid_id, title, line, state, state_line, link }]. */

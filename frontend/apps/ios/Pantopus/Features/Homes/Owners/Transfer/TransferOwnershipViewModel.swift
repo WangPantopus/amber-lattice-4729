@@ -68,6 +68,8 @@ public final class TransferOwnershipViewModel {
     public private(set) var biometricErrorMessage: String?
     public var toast: ToastMessage?
     public private(set) var shouldDismiss = false
+    /// Done, not waiting for another owner: the owners' pages are no longer this person's.
+    public private(set) var handedOver = false
 
     // MARK: - Injected boundary
 
@@ -208,14 +210,14 @@ public final class TransferOwnershipViewModel {
     }
 
     public var ctaLabel: String {
-        recipientIsValid ? "Transfer ownership to \(recipientShortName)" : "Initiate transfer"
+        recipientIsValid ? "Transfer ownership to \(recipientShortName)" : "Transfer ownership"
     }
 
     /// Mirrors RN's confirm-dialog body (`owners/transfer.tsx:32`) plus
     /// the co-owner-quorum note the backend applies at line 1547.
     public var warningCopy: String {
-        var copy = "The new owner must verify ownership before the transfer completes. "
-            + "Your owner record is revoked as soon as this is initiated."
+        var copy = "You stop being an owner at once and stay a household member. "
+            + "The new owner has to show that they own the home before they become its owner."
         if !approver.isEmpty { copy += " \(approver) must approve before it takes effect." }
         return copy
     }
@@ -246,7 +248,7 @@ public final class TransferOwnershipViewModel {
         [
             ConfirmSheetParty(
                 id: "sender",
-                role: "From",
+                role: "From, at once",
                 name: senderDisplayName == "You" ? "You" : "You · \(senderDisplayName)",
                 initials: senderInitials,
                 avatarStart: Theme.Color.primary500,
@@ -256,7 +258,7 @@ public final class TransferOwnershipViewModel {
             ),
             ConfirmSheetParty(
                 id: "recipient",
-                role: "To",
+                role: "To, once they show they own it",
                 name: recipientEmail.isEmpty ? "—" : recipientEmail,
                 initials: recipientInitials,
                 avatarStart: Theme.Color.business,
@@ -338,6 +340,7 @@ public final class TransferOwnershipViewModel {
                     as: TransferOwnerResponse.self
                 )
                 successText = response.message
+                handedOver = !response.requiresQuorum
             }
             sheetPhase = .dismissing
             toast = ToastMessage(text: successText, kind: .success)
