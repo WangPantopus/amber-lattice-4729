@@ -114,7 +114,7 @@ async function invitation(code, user = null) {
     ...offer(day), availability: status,
     card: status === 'open' ? commitmentCard(day, taken) : { tone: 'neutral', title, body, progress: null },
     spots_left: day.commitment === 'conditional' && day.show_count ? Math.max(0, day.capacity - taken) : null,
-    book_by_line: bookBy(day), crew: store.publicCrew(facts), share_url: shareUrl(day), viewer,
+    book_by_line: status === 'full' ? null : bookBy(day), crew: store.publicCrew(facts), share_url: shareUrl(day), viewer,
   };
 }
 

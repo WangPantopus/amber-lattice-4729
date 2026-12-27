@@ -188,8 +188,9 @@ struct PlaceTodayDetailContent: View {
                 }
                 agendaSection(proxy: proxy)
                 // The person's plans today (Directions, On my way, Message guests) right under the agenda.
-                if tab != nil, PlansFlags.shared.plans {
-                    PlansTodayCards(gapAbove: true, model: plansToday)
+                if tab != nil {
+                    CrewDaysToday()
+                    if PlansFlags.shared.plans { PlansTodayCards(gapAbove: true, model: plansToday) }
                 }
             }
             .placeColumn(.trailing, order: 2, trimsTop: homeTop)
