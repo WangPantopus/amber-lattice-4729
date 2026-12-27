@@ -157,7 +157,7 @@ private struct ChatSearchResultRow: View {
         if let chip = result.identityChip { parts.append(chip.label) }
         if result.verified { parts.append("verified") }
         parts.append(result.snippet)
-        return parts.joined(separator: ". ")
+        return parts.asSentences
     }
 }
 

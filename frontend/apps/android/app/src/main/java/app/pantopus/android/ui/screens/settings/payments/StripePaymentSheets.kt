@@ -4,6 +4,8 @@ package app.pantopus.android.ui.screens.settings.payments
 
 import android.content.Context
 import com.stripe.android.PaymentConfiguration
+import com.stripe.android.core.exception.APIConnectionException
+import com.stripe.android.exception.CardException
 import com.stripe.android.paymentsheet.PaymentSheet
 import com.stripe.android.paymentsheet.PaymentSheetResult
 
@@ -98,7 +100,18 @@ object StripePaymentSheets {
         when (result) {
             is PaymentSheetResult.Completed -> AddCardOutcome.Completed
             is PaymentSheetResult.Canceled -> AddCardOutcome.Canceled
-            is PaymentSheetResult.Failed -> AddCardOutcome.Failed(result.error.message)
+            is PaymentSheetResult.Failed -> AddCardOutcome.Failed(said(result.error, "Couldn't open the card form. Please try again."))
+        }
+
+    /** Stripe's own words for a refused card, which are written for the person; its other errors are technical, so ours. */
+    fun said(
+        error: Throwable,
+        otherwise: String = "Couldn't finish this payment. Please try again.",
+    ): String? =
+        when (error) {
+            is CardException -> error.message
+            is APIConnectionException -> "Couldn't reach the payment page. Check your connection and try again."
+            else -> otherwise
         }
 
     /** Map Stripe's result into the SDK-free [CheckoutOutcome] the VM consumes. */
@@ -106,7 +119,7 @@ object StripePaymentSheets {
         when (result) {
             is PaymentSheetResult.Completed -> CheckoutOutcome.Paid
             is PaymentSheetResult.Canceled -> CheckoutOutcome.Canceled
-            is PaymentSheetResult.Failed -> CheckoutOutcome.Declined(result.error.message)
+            is PaymentSheetResult.Failed -> CheckoutOutcome.Declined(said(result.error))
         }
 }
 
