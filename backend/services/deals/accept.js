@@ -14,7 +14,6 @@ const gigEligibility = require('../gigEligibility');
 const gigPriceRules = require('../gigPriceRules');
 const homes = require('../dispatch/homes');
 const pauses = require('../ai/pauses');
-const payoutSetup = require('../payoutSetup');
 const standing = require('../ai/rules');
 const notificationService = require('../notificationService');
 const { isFeatureEnabled, isFeatureEnabledOrThrow } = require('../featureFlagService');
@@ -446,13 +445,4 @@ async function runAll(now = Date.now()) {
   }
 }
 
-/**
- * Null, or why nothing may be promised to this person: Stripe has refused to pay them out ({ code, line }). Nobody else needs a setup first: whoever is
- * picked is asked for their bank account then, and what they earn waits in their wallet (services/payoutSetup.js, as for an offer by hand).
- */
-async function payoutRefusal(userId) {
-  const setup = payoutSetup.viewOf(await payoutSetup.accountOf(userId));
-  return setup?.state === 'refused' ? { code: 'payout_refused', line: `${setup.title} ${setup.line}` } : null;
-}
-
-module.exports = { AUTO, WAIT_MS, autoOn, inDoubt, consider, assertStands, runAll, viewOf, standingYes, payoutRefusal };
+module.exports = { AUTO, WAIT_MS, autoOn, inDoubt, consider, assertStands, runAll, viewOf, standingYes };

@@ -313,7 +313,7 @@ function forHelper(home, given, now, { adult = null, negotiation = false, automa
     if (!rate) problems.push({ field: 'min_net_cents_per_hour', line: 'Say the least you work for by the hour. I never go under it.' });
     if (level !== 'negotiate' && known.size && !covers.length) problems.push({ field: 'covers', line: 'Say what you can do and bring. I never promise anything else.' });
     if (!trip && !perMile) problems.push({ field: 'trip_minutes', line: 'Say how long you’d travel, or what a mile costs you, so that I count it.' });
-    if (unpaid) problems.push({ field: 'auto', ...unpaid });
+    if (unpaid) problems.push({ field: 'auto', code: unpaid.body.code, line: unpaid.body.error });
   }
   const more = { target_cents_per_hour: target ?? null, last_cents_per_hour: last ?? null, covers, other_minutes: given.other_minutes ?? 0, start_talks: given.start_talks ?? true, per_day: given.per_day ?? 3 };
   const terms = { role: 'helper', level, ...more, categories, radius_miles: radius, windows, min_net_cents_per_hour: rate, trip_minutes: trip, cents_per_mile: perMile, buffer_minutes: buffer, until: until.toUTC().toISO(), zone, auto: given.auto ? { most_jobs: given.auto.most_jobs } : null, ...(live ? { learned: filled.learned } : {}), ...(planned ? { plan: planned.plan } : {}) };

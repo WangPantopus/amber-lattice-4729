@@ -64,10 +64,8 @@ async function open(user, gigId, talkId) {
 async function helperRefusal(gig, helperId) {
   if (await onBusinessSide(gig.user_id, helperId)) return new DealError(400, 'OWN_TASK', 'You can’t take your own task.');
   if (await blockService.isBlocked(gig.user_id, helperId)) return new DealError(403, 'GIG_BID_BLOCKED', 'Cannot bid on this task');
-  const refused = await gigEligibility.takeRefusal(helperId, gig);
-  if (refused) return new DealError(refused.status, refused.body.code, refused.body.error);
-  const unpaid = await require('../accept').payoutRefusal(helperId).catch(() => ({ status: 503, code: 'ELIGIBILITY_UNAVAILABLE', line: 'We couldn’t check this right now. Please try again.' }));
-  return unpaid && new DealError(unpaid.status || 403, unpaid.code, unpaid.line);
+  const refused = (await gigEligibility.takeRefusal(helperId, gig)) || (await gigEligibility.payeeRefusal(helperId));
+  return refused ? new DealError(refused.status, refused.body.code, refused.body.error) : null;
 }
 
 // ─── This person's own instruction ─────────────────────────────────────────
