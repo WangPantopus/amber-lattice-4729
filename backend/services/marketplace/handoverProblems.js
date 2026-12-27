@@ -65,7 +65,7 @@ async function list({ id = null, now = Date.now() } = {}) {
       agreed_text: window ? `${words.longDay(words.at(window.start, zone), words.at(now, zone))}, ${words.range(words.at(window.start, zone), words.at(window.end, zone))}` : null,
       hold_ends_at: state === 'held' ? live?.authorization_expires_at || null : null, begin_by: new Date(due).toISOString(), begun_at: problem.begun_at || null, begun_by: problem.begun_by ? nameOf.get(problem.begun_by) || 'An admin' : null,
       // Said once to the admins that the hold is over (remind).
-      ended_told: Boolean(problem.ended_at),
+      ended_told_at: problem.ended_told_at || null,
       overdue: state !== 'over' && !problem.begun_at && due <= now, solved_at: problem.solved_at || null, solved: problem.solved || null,
       can: { held: ['begin', 'ask', 'new_time', 'let_go', 'settle'], charged: ['begin', 'give_back', 'settle'], checking: ['begin'], ended: ['begin', 'settle'], over: [] }[state].filter((what) => what !== 'begin' || !problem.begun_at),
       log: (problem.log || []).map((step) => ({ did: step.did, text: DID[step.did] || step.did, for: step.for || null, note: step.note || null, at: step.at, by: nameOf.get(step.by) || 'An admin' })),
@@ -157,7 +157,8 @@ async function act({ offerId, adminId, what, note = null, toBoth = false, starts
 async function remind(now = Date.now()) {
   let told = 0;
   for (const row of await list({ now })) {
-    if (row.state === 'ended' && !row.ended_told) {
+    // Once a day until somebody has settled it: looking at it isn't enough, the seller has neither the item nor the money.
+    if (row.state === 'ended' && !(now - Date.parse(row.ended_told_at) < 24 * 60 * 60 * 1000)) {
       try {
         if (!(await look(row.offer_id, null, 'ended')).again) { told += 1; await require('../adminAlerts').notifyHandoverProblem({ offerId: row.offer_id, stage: 'ended' }); }
       } catch (err) {

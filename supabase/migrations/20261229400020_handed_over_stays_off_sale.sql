@@ -229,8 +229,9 @@ BEGIN
  IF ended AND p_what NOT IN ('begin', 'settle', 'half', 'overdue', 'ended') THEN RETURN jsonb_build_object('error', 'NO_CARD'); END IF;
  IF p_what = 'ended' THEN
   IF NOT ended THEN RETURN jsonb_build_object('error', 'NOT_ENDED'); END IF;
-  IF problem->>'ended_at' IS NOT NULL THEN RETURN jsonb_build_object('offer', to_jsonb(o), 'title', l.title, 'again', true); END IF;
-  UPDATE public."ListingOffer" SET handover = hand || jsonb_build_object('problem', problem || jsonb_build_object('ended_at', stamp)) WHERE id = o.id RETURNING * INTO o;
+  -- Said once a day until somebody has settled it.
+  IF (problem->>'ended_told_at')::timestamptz > at - interval '24 hours' THEN RETURN jsonb_build_object('offer', to_jsonb(o), 'title', l.title, 'again', true); END IF;
+  UPDATE public."ListingOffer" SET handover = hand || jsonb_build_object('problem', problem || jsonb_build_object('ended_at', coalesce(problem->>'ended_at', stamp), 'ended_told_at', stamp)) WHERE id = o.id RETURNING * INTO o;
   RETURN jsonb_build_object('offer', to_jsonb(o), 'title', l.title, 'due', public.item_problem_due(o), 'again', false);
  END IF;
  IF p_what IN ('half', 'overdue') THEN
