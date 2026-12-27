@@ -374,7 +374,7 @@ class WalletViewModel
             ): String =
                 when {
                     frozen -> "Your wallet is frozen. Please contact support."
-                    !payoutsEnabled -> "Set up payouts before withdrawing."
+                    !payoutsEnabled -> "Add your bank account before withdrawing."
                     else -> "No funds to withdraw."
                 }
         }

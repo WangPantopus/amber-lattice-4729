@@ -161,7 +161,7 @@ final class WalletPayoutTests: XCTestCase {
         guard case let .populated(content) = vm.state else {
             return XCTFail("Expected .populated, got \(vm.state)")
         }
-        XCTAssertEqual(content.payoutAccount?.actionLabel, "Continue setup")
+        XCTAssertEqual(content.payoutAccount?.actionLabel, "Go on")
         XCTAssertEqual(content.payoutAccount?.warn, true)
         XCTAssertFalse(content.payoutsEnabled)
     }

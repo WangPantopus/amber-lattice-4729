@@ -362,7 +362,7 @@ class GigDetailViewModel
             private const val RELEASE_ASKS = 10
             private const val RELEASE_WAIT_MS = 2_000L
 
-            /** Refusals that send a helper to set up payouts first. */
+            /** Refusals that send a helper to add a bank account first. Whom Stripe has refused reads the server's sentence (`payout_refused`). */
             private val PAYOUTS_FIRST = setOf("payout_onboarding_required", "payout_required")
 
             /** The helper said they are coming (`worker_ack_status`). */

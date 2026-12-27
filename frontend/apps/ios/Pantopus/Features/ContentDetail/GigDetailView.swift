@@ -122,6 +122,7 @@ public struct GigDetailView: View {
             )
             .leadsWith {
                 if newTimeIsAsked { newTimeCard.padding(.bottom, Spacing.s4) }
+                payoutSetupCard
             }
         }
         // The task is right under it, with its offers and its Edit.
@@ -617,6 +618,19 @@ public struct GigDetailView: View {
                 if case .done = outcome { toast = ToastMessage(text: GigDetailViewModel.newTimeWords(answer), kind: .success) }
                 return outcome
             })
+        }
+    }
+
+    /// Picked for a paid task, and no bank account yet.
+    @ViewBuilder private var payoutSetupCard: some View {
+        if let setup = viewModel.rawGig?.words?.payoutSetup {
+            PayoutSetupCard(setup: setup, gigId: viewModel.gigId) { isReady in
+                if isReady { toast = ToastMessage(text: "Your bank account is added.", kind: .success) }
+                await viewModel.refreshSilently()
+            }
+            .padding(.horizontal, Spacing.s5)
+            .padding(.top, Spacing.s4)
+            .padding(.bottom, Spacing.s4)
         }
     }
 

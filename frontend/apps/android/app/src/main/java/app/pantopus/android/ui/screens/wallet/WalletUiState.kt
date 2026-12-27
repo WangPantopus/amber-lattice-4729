@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.wallet
 
+import app.pantopus.android.data.api.models.connect.PayoutSetupDto
 import app.pantopus.android.data.api.models.wallet.WalletWithdrawalRecoveryDto
 
 /**
@@ -260,6 +261,8 @@ data class WalletContent(
     /** A held withdrawal remains recoverable even when the available balance is zero. */
     val withdrawalRecovery: WalletWithdrawalRecoveryDto? = null,
     val withdrawalRecoveryCount: Int = 0,
+    /** "Add your bank account", in the server's words: with it the page shows the card and its button instead of the bottom bar's. */
+    val payoutSetup: PayoutSetupDto? = null,
 ) {
     val isOnHold: Boolean get() = holdState != null
 
@@ -268,6 +271,9 @@ data class WalletContent(
      * "Lifetime" section's visibility.
      */
     val hasLifetimeTotals: Boolean get() = lifetimeEarned != null || lifetimeWithdrawn != null
+
+    /** Money waits here or a paid task is ahead, and there is no bank account yet. */
+    val waitsForBankAccount: Boolean get() = payoutSetup != null && !payoutsEnabled && !isOnHold
 
     /**
      * RN `canWithdraw = hasWallet && !wallet.frozen && balance > 0`, plus the

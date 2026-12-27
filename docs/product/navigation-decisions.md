@@ -137,8 +137,9 @@ three ways in, on iOS, Android and web. The side menu's DO has "Marketplace" and
 after Order, book & shop, each while its launch key (`marketplace`, `open_gigs`) is on; no other row moves, and on the web
 Pulse is no longer lit on those pages. Today has four short links right under "What would make today better?": "Buy
 something" (Buy with Pantopus), "Sell something" (the form for a new listing), "Find help" (posting a task) and "Find
-work" (Find work with Pantopus), each only while what it opens is on and works for the person: without a home the two
-searches aren't there, because they start from it. They show with nothing running, too. "Order, book & shop" with no
+work" (Find work with Pantopus). All four show for everybody while the Marketplace and Tasks are on, with nothing running, too:
+the two searches start from the person's home, so for who can't start one yet "Buy something" opens the Marketplace and "Find
+work" the list of tasks. "Order, book & shop" with no
 business nearby shows the way to the Marketplace, without saying that something is for sale nearby.
 The founder doesn't want "Neighborhood" as a name in the app. The side menu
 (☰) is on the top screen of every tab on iOS and Android; web keeps its
