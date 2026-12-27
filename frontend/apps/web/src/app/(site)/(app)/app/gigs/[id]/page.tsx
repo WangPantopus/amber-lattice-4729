@@ -45,6 +45,7 @@ import { whenText } from '@/components/deals/times';
 import { bidGigOf } from '@/components/deals/bid';
 import { bidsPath } from '@/components/deals/paths';
 import PaymentSection from '@/components/gig-detail/PaymentSection';
+import TaskAnswers from '@/components/gig-detail/TaskAnswers';
 import { launchFeatures } from '@/lib/featureFlags';
 import { formatTimeAgo as timeAgo } from '@pantopus/ui-utils';
 import type { GigWithDetails, UserProfile } from '@pantopus/types';
@@ -587,6 +588,8 @@ export default function GigDetailsPage() {
               <p className="text-app-text-strong whitespace-pre-wrap leading-relaxed">{gig.description}</p>
               {scope ? <JobRows rows={gig.requirements} className="mt-5 border-t border-app-border-subtle pt-5" /> : null}
             </div>
+
+            <TaskAnswers answers={gig.answers} note={gig.answers_note} showLocks={isPoster} />
 
             {/* ─── Media Gallery ─── */}
             {allMediaUrls.length > 0 && (

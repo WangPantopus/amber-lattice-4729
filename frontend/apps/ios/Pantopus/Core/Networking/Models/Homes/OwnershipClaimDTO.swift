@@ -186,11 +186,13 @@ public struct RefusedClaimDTO: Decodable, Sendable, Hashable, Identifiable {
     public let reason: String?
     /// Another document can be sent from then on.
     public let canClaimAgainAt: String?
+    /// They have the home in the app, but nothing proves yet that they live there. Older servers don't say.
+    public let needsProof: Bool?
     public let home: OwnershipClaimDTO.ClaimedHome?
 
     enum CodingKeys: String, CodingKey {
         case id, reason, home
         case homeId = "home_id", claimType = "claim_type"
-        case refusedAt = "refused_at", canClaimAgainAt = "can_claim_again_at"
+        case refusedAt = "refused_at", canClaimAgainAt = "can_claim_again_at", needsProof = "needs_proof"
     }
 }
