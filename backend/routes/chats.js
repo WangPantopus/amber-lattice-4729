@@ -2096,7 +2096,7 @@ router.get('/conversations/:otherUserId/messages', verifyToken, async (req, res)
     } : null;
     // Whoever blocked the other person reads so where the message box is. Only they do: the other one never learns it.
     const blockedByMe = asBusinessUserId ? null : hasBlocked(userId, otherUserId).then((blocked) => (blocked ? {
-      code: 'YOU_BLOCKED_THEM', error: 'You blocked this person. To write to each other again, unblock them under Connections, Blocked.',
+      code: 'YOU_BLOCKED_THEM', error: 'You blocked this person. To write to each other again, unblock them in Settings, under Blocked users.',
     } : null)).catch(() => null); // sends are still checked when they arrive
     if (sharedRoomIds.length === 0) {
       return res.json({ messages: [], hasMore: false, roomIds: [], ...(sync ? { syncCursors: sync.cursors } : {}), sendRefusal: await blockedByMe });
