@@ -674,6 +674,140 @@ async function onPaymentCanceled(payment) {
   return 'canceled';
 }
 
+const giveBackKey = (paymentId) => `give-back:${paymentId}`;
+
+/** What stands on a card: { leftCents, spentCents, waitingCents } (waiting: set aside for orders nobody has accepted yet). Throws unread. */
+async function standing(card) {
+  const { data, error } = await supabaseAdmin.from('BusinessGiftCardLedger').select('entry_kind, amount_cents, order_id').eq('gift_card_id', card.id);
+  if (error) throw unavailable();
+  const taken = new Set(data.filter((row) => row.entry_kind === 'capture').map((row) => row.order_id));
+  const waiting = data.filter((row) => ['hold', 'release'].includes(row.entry_kind) && !taken.has(row.order_id)).reduce((sum, row) => sum - row.amount_cents, 0);
+  return { leftCents: card.balance_cents, waitingCents: waiting, spentCents: card.initial_cents - card.balance_cents - waiting };
+}
+
+/**
+ * Pantopus gives a gift card's purchase back (POST /api/payments/:paymentId/admin-refund). What is still on the card goes back
+ * to whoever bought it, no more, and the card ends with it; what was spent stays with the business and is paid out. When
+ * part was spent, whoever refunds reads both amounts first and sends what is left (`leftCents`). The card is emptied before
+ * the money goes back, so nothing can be spent of what is returned; one left halfway is finished by the hourly job
+ * (sweepGiveBacks). Null for any other payment, and for a purchase that was never paid (its hold is let go as before).
+ */
+async function giveBack(payment, { leftCents = null, amount = null, reason, description = null, actorId }) {
+  if (payment?.metadata?.type !== 'gift_card') return null;
+  const full = await readPayment(payment.id);
+  if (!isGiftCardPayment(full)) return null;
+  const card = await readCard(full.metadata.gift_card_id);
+  if (!card || card.purchase_payment_id !== full.id || card.status === 'pending_payment') return null;
+  const refuse = (code, error, more = {}) => Object.assign(fail(409, code, error), more);
+  const { data: earlier, error: earlierError } = await supabaseAdmin.from('BusinessGiftCardLedger').select('amount_cents')
+    .eq('gift_card_id', card.id).eq('idempotency_key', giveBackKey(full.id)).maybeSingle();
+  if (earlierError) throw unavailable();
+  let cents = earlier ? -earlier.amount_cents : null;
+  const at = await standing(card);
+  if (!earlier) {
+    if (card.status === 'voided') throw refuse('GIFT_CARD_ENDED', 'This gift card has ended already. There is nothing left on it to give back.');
+    if (full.dispute_id && full.dispute_status !== 'won') throw refuse('GIFT_CARD_DISPUTED', 'The buyer’s bank decides about this purchase. Nothing can be given back until it has.');
+    if (at.waitingCents > 0) throw refuse('GIFT_CARD_ORDER_WAITS', `An order for ${money(at.waitingCents)} on this card waits for the business to answer. Try again once it has.`);
+    if (at.leftCents <= 0) throw refuse('GIFT_CARD_SPENT', `All ${money(card.initial_cents)} of this gift card was spent at the business, so there is nothing to give back.`);
+    const known = at.spentCents === 0 ? (amount === null || amount === undefined || amount === at.leftCents) : Number(leftCents) === at.leftCents;
+    if (!known) {
+      throw refuse('GIFT_CARD_PARTLY_SPENT', at.spentCents === 0 ? `A gift card’s purchase goes back in full: ${money(at.leftCents)}.`
+        : `${money(at.leftCents)} is still on this gift card, and ${money(at.spentCents)} was spent. A refund gives back the ${money(at.leftCents)}, the card ends, and what was spent stays with the business. `
+          + `To do that, send gift_card_left_cents: ${at.leftCents}.`,
+      { gift_card: { initial_cents: card.initial_cents, left_cents: at.leftCents, spent_cents: at.spentCents } });
+    }
+    const emptied = await ledger({ card, kind: 'void', amountCents: at.leftCents, paymentId: full.id, actorId, key: giveBackKey(full.id) });
+    if (emptied.ok !== true) throw refuse('GIFT_CARD_CHANGED', 'Something was paid with this gift card a moment ago. Look at it again.');
+    cents = at.leftCents;
+  }
+  const answer = await returnMoney(full, cents, { actorId, actorMode: 'admin', reason, description });
+  await tellGivenBack(card, full, cents);
+  return { ...answer, gift_card: { returned_cents: cents, returned_text: money(cents), spent_cents: card.initial_cents - cents, spent_text: money(card.initial_cents - cents) } };
+}
+
+/** The refund behind a give-back: one for a card, however often it is asked. */
+const returnMoney = (payment, cents, { actorId = null, actorMode, reason, description = null }) => require('../paymentRefundService').create({
+  paymentId: payment.id, amount: cents >= payment.amount_total ? null : cents, reason, description, actorId, actorMode,
+  requestId: require('../businessMoney/refunds').uuidFrom(`gift-card-give-back:${payment.id}`),
+});
+
+/** Everybody on the business's team who sees its money. */
+async function tellTeam(card, tell) {
+  const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
+  await Promise.all([...new Set(await getTeamMembersWithPermissions(card.business_user_id, ['finance.view']))].map(tell));
+}
+
+/** Whoever bought it, whoever held it and the business each hear their part, once. Never throws. */
+async function tellGivenBack(card, payment, cents) {
+  try {
+    const { createNotification } = require('../notificationService');
+    const name = (await businessCards([card.business_user_id])).get(card.business_user_id)?.name || 'A business';
+    const spent = card.initial_cents - cents;
+    const tell = (userId, words) => createNotification({ userId, type: 'payment_refunded', ...words,
+      metadata: { gift_card_id: card.id, payment_id: payment.id, business_id: card.business_user_id }, idempotencyKey: `gift-card-given-back:${card.id}:${userId}` });
+    const buyer = card.purchaser_user_id;
+    const mine = card.recipient_user_id === buyer;
+    if (buyer) {
+      await tell(buyer, { context: 'personal', title: `Your ${money(card.initial_cents)} gift card for ${name} was refunded`, link: '/app/wallet',
+        body: `${spent > 0 ? `${money(cents)} was still on it and goes back to your card. What was spent, ${money(spent)}, stays with ${name}.` : 'The money goes back to your card.'} `
+          + `${mine ? 'The gift card' : 'It'} can’t be used any more. Your bank can take a few days to show it.` });
+    }
+    if (card.recipient_user_id && !mine) {
+      await tell(card.recipient_user_id, { context: 'personal', title: `Your gift card for ${name} ended`, link: '/app/rewards',
+        body: `What was left on the one ending ${card.code_last4} was refunded to whoever bought it, so it can’t be used any more.` });
+    }
+    await tellTeam(card, (userId) => tell(userId, { title: `A ${money(card.initial_cents)} gift card you sold was refunded`,
+      link: `/app/businesses/${card.business_user_id}/dashboard?tab=money`,
+      body: spent > 0 ? `${money(cents)} was still on it and went back to whoever bought it. What was spent with you, ${money(spent)}, stays yours.`
+        : 'Nothing of it had been spent. The money went back to whoever bought it.' }));
+  } catch (err) {
+    logger.warn('giftCards.give_back_not_told', { giftCardId: card.id, error: err.message });
+  }
+}
+
+/**
+ * Cards that were emptied for a refund which never went out (the server stopped in between, or Stripe couldn't be reached):
+ * the same refund is asked for again. Run with the hourly payout job. Answers how many were looked at.
+ */
+async function sweepGiveBacks({ limit = 200 } = {}) {
+  const { data, error } = await supabaseAdmin.from('BusinessGiftCardLedger').select('gift_card_id, payment_id, amount_cents, created_at').eq('entry_kind', 'void')
+    .like('idempotency_key', 'give-back:%').gte('created_at', new Date(Date.now() - 30 * 24 * HOUR_MS).toISOString()).order('created_at', { ascending: false }).limit(limit);
+  if (error) throw new Error(error.message);
+  if (!data.length) return 0;
+  const payments = new Map((await shared.readByIds(data.map((row) => row.payment_id), (some) => supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, payment_status').in('id', some)))
+    .map((payment) => [payment.id, payment]));
+  let looked = 0;
+  for (const row of data) {
+    const payment = payments.get(row.payment_id);
+    if (!payment || (payment.refunded_amount || 0) >= -row.amount_cents) continue;
+    looked += 1;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const card = await readCard(row.gift_card_id);
+      // eslint-disable-next-line no-await-in-loop
+      await returnMoney(payment, -row.amount_cents, { actorMode: 'policy', reason: 'requested_by_customer' });
+      // eslint-disable-next-line no-await-in-loop
+      await tellGivenBack(card, payment, -row.amount_cents);
+    } catch (err) {
+      logger.warn('giftCards.give_back_later', { giftCardId: row.gift_card_id, error: err.message });
+      if (Date.parse(row.created_at) < Date.now() - 6 * HOUR_MS) await alertNotReturned(row);
+    }
+  }
+  return looked;
+}
+
+/** A card was emptied six hours ago and its money is not back with its buyer: a person is told, once a card. Never throws. */
+async function alertNotReturned(row) {
+  try {
+    const { sendAlert, SEVERITY } = require('../alertingService');
+    await sendAlert({ severity: SEVERITY.CRITICAL, title: 'Gift card emptied and not refunded',
+      message: `Gift card ${row.gift_card_id} (payment ${row.payment_id}) was emptied for a refund of ${-row.amount_cents} cents that has not gone out for six hours. Refund it by hand.`,
+      metadata: { giftCardId: row.gift_card_id, paymentId: row.payment_id }, dedup_key: `gift-card-not-returned:${row.gift_card_id}` });
+  } catch (err) {
+    logger.warn('giftCards.alert_not_sent', { paymentId: row.payment_id, error: err.message });
+  }
+}
+
 /**
  * All of a card's purchase went back to its buyer (a dispute lost, or a refund Pantopus made): what is left on the card
  * is voided, once. Answers true when the card is voided (or there is none to void), false when it could not be yet (an
@@ -722,6 +856,12 @@ async function tellVoided(card, payment) {
     if (card.recipient_user_id && !mine) {
       await tell(card.recipient_user_id, { title: `Your gift card for ${name} ended`, link: '/app/rewards',
         body: `The one ending ${card.code_last4} was refunded to whoever bought it, so it can’t be used any more.` });
+    }
+    // The whole purchase went back, what was spent included: the business bears that part, as with any disputed card order.
+    const spent = card.initial_cents - card.balance_cents;
+    if (spent > 0) {
+      await tellTeam(card, (userId) => tell(userId, { title: `The purchase of a ${money(card.initial_cents)} gift card went back to its buyer`,
+        link: `/app/businesses/${card.business_user_id}/dashboard?tab=money`, body: `${money(spent)} of it had been spent with you. You aren’t paid for that part.` }));
     }
   } catch (err) {
     logger.warn('giftCards.void_not_told', { giftCardId: card.id, error: err.message });
@@ -785,11 +925,13 @@ async function onHold(card) {
   );
 }
 
-/** True for the payout job: a card's payment is paid out only for a card that was issued and not voided. */
+/** True for the payout job: a card's payment is paid out only for a card that was issued and not voided, or for what was spent of one. */
 async function releasable(payment) {
   try {
     const card = await readCard(payment.metadata?.gift_card_id);
-    return Boolean(card) && card.purchase_payment_id === payment.id && ['active', 'depleted'].includes(card.status);
+    // One that ended while part of it went back (giveBack): what is left of the payment is what was spent with the business.
+    return Boolean(card) && card.purchase_payment_id === payment.id
+      && (['active', 'depleted'].includes(card.status) || (card.status === 'voided' && payment.payment_status === 'refunded_partial'));
   } catch (err) {
     return false;
   }
@@ -932,6 +1074,6 @@ async function pageKeys({ viewer = null, commerce = null }) {
 
 module.exports = {
   FLAG, MIN_CENTS, MAX_CENTS, NOT_FOUND_HERE, enabledFor, configured, normalizeCode, hashCode, masked, isGiftCardPayment, readCard, cardByCode, cardView, viewsOf,
-  ledger, purchase, settlePurchase, sendCode, sweepCodes, sweepRefunded, sweepAbandoned, onPaymentEvent, onPaymentCanceled, onPurchaseRefunded, voidIfRefunded, onHold, releasable, claim, mine, confirm, pageKeys,
+  ledger, purchase, settlePurchase, sendCode, sweepCodes, sweepRefunded, sweepAbandoned, onPaymentEvent, onPaymentCanceled, giveBack, sweepGiveBacks, onPurchaseRefunded, voidIfRefunded, onHold, releasable, claim, mine, confirm, pageKeys,
   tooManyWrong, noteWrong, notTaken, openNote,
 };
