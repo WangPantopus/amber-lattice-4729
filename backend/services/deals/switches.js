@@ -51,6 +51,12 @@ const AUTO_HOLD_NEEDS = ['deal_reserve', 'deal_negotiation', DEAL_AUTO_HOLD];
 const autoHoldOn = async (user) => await itemDealsOn(user) && (await Promise.all(AUTO_HOLD_NEEDS.map((name) => isFeatureEnabled(name, user)))).every(Boolean);
 const autoHoldOnOrThrow = async (user) => await itemDealsOnOrThrow(user) && (await Promise.all(AUTO_HOLD_NEEDS.map((name) => isFeatureEnabledOrThrow(name, user)))).every(Boolean);
 
+// Booking a helper that nobody tapped for (21-hiring-hold-contract.md): never without "Handle everything", which it goes on from. It doesn't need the one for things, and that one doesn't need it.
+const DEAL_AUTO_HIRE = 'deal_auto_hire';
+const AUTO_HIRE_NEEDS = ['deal_reserve', 'deal_auto_reserve', DEAL_AUTO_HIRE];
+const autoHireOn = async (user) => await dealsOn(user) && (await Promise.all(AUTO_HIRE_NEEDS.map((name) => isFeatureEnabled(name, user)))).every(Boolean);
+const autoHireOnOrThrow = async (user) => await dealsOnOrThrow(user) && (await Promise.all(AUTO_HIRE_NEEDS.map((name) => isFeatureEnabledOrThrow(name, user)))).every(Boolean);
+
 /**
  * What the privacy page has to speak of (GET /api/public/deals-in-use): each one that at least one person can use now, whoever that is. A page about what
  * happens with people's data can't wait for the last of them. Throws when a switch can't be read: the page then says more, not less.
@@ -58,11 +64,11 @@ const autoHoldOnOrThrow = async (user) => await itemDealsOnOrThrow(user) && (awa
 async function inUse() {
   const all = async (open, names) => open && (await Promise.all(names.map((name) => isOnForSomebody(name)))).every(Boolean);
   const [gigs, items] = [gigsOpen(), isLaunchFeatureEnabled('marketplace')];
-  const [says_yes_to_jobs, reserves_tasks, reserves_items, private_matches, shared_searches, holds_items_by_itself] = await Promise.all([
+  const [says_yes_to_jobs, reserves_tasks, reserves_items, private_matches, shared_searches, holds_items_by_itself, books_helpers_by_itself] = await Promise.all([
     all(gigs, [GIG_SCOPE, TAKEN_CARE_OF, DEAL_AGENT, 'deal_auto_work']), all(gigs, [GIG_SCOPE, 'deal_reserve']), all(items, [DEAL_ITEMS, 'deal_reserve']), all(items, [DEAL_ITEMS, DEAL_PRIVATE, DISPATCH]), all(items, [DEAL_ITEMS, TAKEN_CARE_OF, DEAL_AGENT, DEAL_HOUSEHOLD]),
-    all(items, [DEAL_ITEMS, TAKEN_CARE_OF, DEAL_AGENT, ...AUTO_HOLD_NEEDS]),
+    all(items, [DEAL_ITEMS, TAKEN_CARE_OF, DEAL_AGENT, ...AUTO_HOLD_NEEDS]), all(gigs, [GIG_SCOPE, TAKEN_CARE_OF, DEAL_AGENT, ...AUTO_HIRE_NEEDS]),
   ]);
-  return { says_yes_to_jobs, reserves_tasks, reserves_items, private_matches, shared_searches, holds_items_by_itself };
+  return { says_yes_to_jobs, reserves_tasks, reserves_items, private_matches, shared_searches, holds_items_by_itself, ...(books_helpers_by_itself ? { books_helpers_by_itself } : {}) };
 }
 
 class DealError extends Error {
@@ -102,4 +108,4 @@ const scopeRoute = (handler) => dealRoute(scopeOn, OFF.scope, handler);
 const itemsRoute = (handler) => dealRoute(itemsOn, OFF.items, handler);
 const privateRoute = (handler) => dealRoute(privateOn, OFF.private, handler);
 
-module.exports = { DEAL_AUTO_HOLD, autoHoldOn, autoHoldOnOrThrow, inUse, GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, DEAL_PRIVATE, DEAL_LEARNING, DEAL_HOUSEHOLD, householdOn, learningOn, learningOnOrThrow, gigsOpen, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, privateOn, privateOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute, privateRoute, DEAL_AUDIENCE_CHANGE, audienceChangeOn };
+module.exports = { DEAL_AUTO_HOLD, autoHoldOn, autoHoldOnOrThrow, DEAL_AUTO_HIRE, autoHireOn, autoHireOnOrThrow, inUse, GIG_SCOPE, DEAL_AGENT, DEAL_ITEMS, DEAL_PRIVATE, DEAL_LEARNING, DEAL_HOUSEHOLD, householdOn, learningOn, learningOnOrThrow, gigsOpen, scopeOn, dealsOn, dealsOnOrThrow, itemsOn, itemDealsOn, itemDealsOnOrThrow, privateOn, privateOnOrThrow, DealError, OFF, dealRoute, scopeRoute, itemsRoute, privateRoute, DEAL_AUDIENCE_CHANGE, audienceChangeOn };

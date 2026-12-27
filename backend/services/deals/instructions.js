@@ -15,7 +15,7 @@ const logger = require('../../utils/logger');
 const { isUuid, clip } = require('../ai/assistantKit');
 const pauses = require('../ai/pauses');
 const { hasPermission } = require('../../utils/businessPermissions');
-const { DealError, dealsOn, itemDealsOn, privateOn, OFF } = require('./switches');
+const { DealError, dealsOn, itemDealsOn, privateOn, autoHireOn, OFF } = require('./switches');
 const store = require('./store');
 const terms = require('./terms');
 const levels = require('./levels');
@@ -66,14 +66,17 @@ async function gigFor(userId, gigId) {
   return gig;
 }
 
+/** What follows "Handle everything" on a page of its own: whether I may also book (21-hiring-hold-contract.md). Null without its switch. */
+const thenOf = async (user) => (await autoHireOn(user) ? require('./spend/taskPermission').LEVEL_THEN : null);
+
 /** Terms read again for the person: what the sheet shows, with every default filled in. */
-async function understood(user, { role, subject, given, draft = null, raw = null, live = null, row = null }, now) {
+async function understood(user, { role, subject, given, draft = null, raw = null, live = null, row = null, repeating = false }, now) {
   if (isItem(role)) return goals.understood(user, { role, subject, given, raw }, now, { negotiation: await require('./items/talk/talks').talkOn(user), live, row });
   const negotiation = await talks().talkOn(user);
-  if (draft) return { ...terms.forPoster(draft, given, now, { negotiation, live, reserving: await require('./autoReserve').on(user) }), gig: draft };
+  if (draft) return { ...terms.forPoster(draft, given, now, { negotiation, live, reserving: await require('./autoReserve').on(user), then: repeating ? null : await thenOf(user) }), gig: draft };
   if (role === 'poster') {
     const gig = await gigFor(user.id, subject?.id);
-    return { ...terms.forPoster(gig, given, now, { negotiation, live, reserving: await require('./autoReserve').on(user) }), gig };
+    return { ...terms.forPoster(gig, given, now, { negotiation, live, reserving: await require('./autoReserve').on(user), then: gig.user_id === user.id ? await thenOf(user) : null }), gig };
   }
   const accept = require('./accept');
   const [home, adult, automatic, paid] = await Promise.all([places.homeOf(user.id), gigEligibility.adultRefusal(user.id, 'take tasks'), accept.autoOn(user), given.auto ? accept.canBePaid(user.id) : true]);
@@ -244,7 +247,7 @@ async function previewRepeat(user, { role, raw, repeat, ruleId, revision, live, 
   if (row && revision != null && row.revision !== revision) throw changed();
   // A sheet that only picks the words and checks the prices: no task is behind it.
   const draft = role === 'poster' ? draftGig(user, { category: clock.categories[0] || 'Other', requirements: [] }) : null;
-  const read = await understood(user, { role, subject: null, given, raw, draft, live }, now);
+  const read = await understood(user, { role, subject: null, given, raw, draft, live, repeating: true }, now);
   const sheet = repeats().sheet(read, clock, now, row);
   if (!row) await repeats().roomFor(user.id, sheet.terms);
   const next = row ? row.revision + 1 : 1;
@@ -550,8 +553,10 @@ async function pageOf(user, id, at, { all }) {
   const negotiating = config.level === 'negotiate';
   // Its yeses stand until the poster picks or the helper takes them back, also once the search is paused or over.
   const yeses = helper ? (await require('./accept').standingYes([row.id])).map((bid) => require('./accept').viewOf(bid, at.getTime())) : [];
+  // Whether I may also book somebody for this task, and what that waits for. Without its switch neither is there.
+  const booking = !helper && gig && await autoHireOn(user) ? await require('./spend/taskHold').forDeal(user, row, { at: at.getTime() }) : {};
   return {
-    ...(helper ? { yeses } : {}),
+    ...(helper ? { yeses } : {}), ...booking,
     id: row.id, role: config.role, level: config.level, chosen_level: levels.chosenOf(config), talks: discussed.talks, would_offer: discussed.would, state: over ? 'over' : view.state === 'paused' ? 'paused' : store.stateOf(row), revision: row.revision,
     title: view.title, status_line: over ? 'ENDED' : store.stateOf(row) === 'on' ? (negotiating ? 'NEGOTIATING FOR YOU' : config.plan ? 'PLANNING YOUR WEEKEND' : helper ? 'SEARCH IN PROGRESS' : 'COMPARING BIDS') : 'PAUSED',
     line: view.line, progress: view.progress, sentence: said ? said.sentence : view.detail.sentence,

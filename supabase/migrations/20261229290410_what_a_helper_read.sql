@@ -1,6 +1,6 @@
 -- Booking a helper by itself (docs/product/deal-agent/21-hiring-hold-contract.md): what has to be known of a task and an offer before anything of it can be built. Nothing uses it yet.
 --
--- Backwards compatible: yes. Two columns that are null everywhere, one function, and one switch that is off. An older server reads and writes neither.
+-- Backwards compatible: yes. Two columns that are null everywhere, and one function. An older server reads and writes neither.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -28,7 +28,4 @@ $$;
 REVOKE ALL ON FUNCTION public.gig_read_key(public."Gig") FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gig_read_key(public."Gig") TO service_role;
 
-INSERT INTO public."FeatureFlag" (flag_name, enabled_globally, description) VALUES ('deal_auto_hire', false,
- 'A poster may let Pantopus book one helper for one task by itself, once, and hold their card for it: $250 at most, $500 a month together with things. Needs open_gigs, gig_scope, taken_care_of, deal_agent, deal_reserve and deal_auto_reserve. docs/product/deal-agent/21-hiring-hold-contract.md.')
- ON CONFLICT (flag_name) DO NOTHING;
 COMMIT;
