@@ -183,11 +183,6 @@ export const useLearning = (enabled = true): { on: boolean; known: boolean } => 
   const learning = useKeptSwitch('deal_learning', LEARNING_KEPT, enabled && deals.on);
   return deals.on ? learning : { on: false, known: deals.known };
 };
-/** What this device keeps while buying (`useItemDeals`) and finding work (`useDealAgent`) are on, for a page that isn't alive yet. */
-export const DEAL_KEPT = {
-  buy: [TAKEN_CARE_OF_KEPT, DEAL_ITEMS_KEPT, DEAL_AGENT_KEPT],
-  work: [TAKEN_CARE_OF_KEPT, GIG_SCOPE_KEPT, DEAL_AGENT_KEPT],
-} as const;
 /** For code outside rendering (which links to open): the last answers on this device. */
 export const learningOn = (): boolean => takenCareOfOn() && !!keptFor(DEAL_AGENT_KEPT) && !!keptFor(LEARNING_KEPT);
 export const dealItemsOn = (): boolean => launchFeatures.marketplace && typeof window !== 'undefined' && !!keptFor(DEAL_ITEMS_KEPT);
