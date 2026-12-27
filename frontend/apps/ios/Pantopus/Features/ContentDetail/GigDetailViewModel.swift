@@ -36,7 +36,7 @@ public final class GigDetailViewModel {
     /// True when the signed-in viewer is the gig's assigned worker and the
     /// task is `in_progress` — the only state in which the worker can mark
     /// delivery (mirrors the backend `mark-completed` precondition and
-    /// MyBids' "Mark complete" gate). Drives the dock's "Mark as delivered"
+    /// MyBids' "Mark complete" gate). Drives the dock's "Mark as done"
     /// affordance + which sheet the host presents.
     public private(set) var canMarkDelivered: Bool = false
 
@@ -109,6 +109,15 @@ public final class GigDetailViewModel {
     /// `GET /:gigId/no-show-check`.
     public private(set) var noShowEligible: Bool = false
 
+    /// What a no-show report leads to in this case, in the server's words.
+    private(set) var noShowConsequences: [String] = []
+
+    /// What the helper reads about the money for the task: what they get, and whether it is held.
+    private(set) var helperPayment: GigPaymentDTO?
+
+    /// Why the chat didn't open, when the server or the network said.
+    private(set) var chatFailureMessage: String?
+
     // MARK: - Urgent live fulfillment (RN `ActiveTaskPanel`)
 
     /// Latest `GET /:gigId/active-status` payload for an urgent /
@@ -132,10 +141,12 @@ public final class GigDetailViewModel {
 
     var canOpenAssignedAuthorization: Bool {
         guard mayManagePayment, bidAcceptance.isCurrentAccount, let gig = rawGig,
-              gig.status == "assigned", let payment, let worker = gig.acceptedBy,
+              let payment, let worker = gig.acceptedBy,
               payment.id == gig.paymentId, let price = gig.price, price.isFinite,
               let amount = payment.amountTotal, abs(price * 100 - amount) < 0.001,
-              ["authorization_failed", "authorize_pending", "ready_to_authorize", "canceled"].contains(payment.paymentStatus ?? ""),
+              // Before the start, or whenever the server says that the amount can be held again.
+              payment.holdAgain != nil || (gig.status == "assigned"
+                  && ["authorization_failed", "authorize_pending", "ready_to_authorize", "canceled"].contains(payment.paymentStatus ?? "")),
               GigAssignedAuthorizationTerms(payment: payment, gigId: gigId, payeeId: worker) != nil else { return false }
         return true
     }
@@ -144,7 +155,12 @@ public final class GigDetailViewModel {
         guard canOpenAssignedAuthorization, let actor = currentUserId, let payment,
               let worker = rawGig?.acceptedBy,
               let terms = GigAssignedAuthorizationTerms(payment: payment, gigId: gigId, payeeId: worker) else { return nil }
-        return GigAssignedAuthorizationViewModel(gigId: gigId, actor: actor, terms: terms, api: api, checkout: checkout)
+        let purpose: GigAssignedAuthorizationViewModel.Purpose = switch payment.holdAgain {
+        case "renew": .renew
+        case "again": .again(done: rawGig?.status == "completed")
+        default: .first
+        }
+        return GigAssignedAuthorizationViewModel(gigId: gigId, actor: actor, terms: terms, api: api, checkout: checkout, purpose: purpose)
     }
 
     var canOpenRefunds: Bool {
@@ -715,6 +731,7 @@ public final class GigDetailViewModel {
             let check: NoShowCheckResponse? = try? await api.request(GigsEndpoints.noShowCheck(gigId: gigId))
             guard whileCurrent() else { return }
             noShowEligible = check?.canReport ?? false
+            noShowConsequences = check?.consequences ?? []
         } else {
             noShowEligible = false
         }
@@ -766,6 +783,8 @@ public final class GigDetailViewModel {
         let assignedPlus = ["assigned", "in_progress", "completed"].contains(status)
             || !(gig.acceptedBy ?? "").isEmpty
         mayManagePayment = false
+        await loadHelperPayment(gig: gig, status: status, whileCurrent: whileCurrent)
+        guard whileCurrent() else { return }
         // The endpoint verifies current poster/business-manager access. A
         // worker's redacted response never grants authorization controls.
         guard currentUserId != nil, !viewerIsWorker, assignedPlus, bidAcceptance.isCurrentAccount else {
@@ -783,6 +802,17 @@ public final class GigDetailViewModel {
         paymentStateInfo = response?.stateInfo
         mayManagePayment = payment?.gigId == gigId && payment?.payerId == gig.userId
             && payment?.payeeId != currentUserId && payment != nil
+    }
+
+    /// The helper reads the same receipt without its payment controls: what they get, and whether the money is held.
+    private func loadHelperPayment(gig: GigDTO, status: String, whileCurrent: () -> Bool) async {
+        guard viewerIsWorker, gig.paymentId != nil, ["assigned", "in_progress", "completed"].contains(status) else {
+            helperPayment = nil
+            return
+        }
+        let response: GigPaymentResponse? = try? await api.request(GigsEndpoints.payment(gigId: gigId))
+        guard whileCurrent() else { return }
+        helperPayment = response?.payment.flatMap { $0.gigId == gigId && $0.gigFee == nil ? $0 : nil }
     }
 
     /// Change orders — both roles, while the gig is assigned /
@@ -1475,7 +1505,7 @@ public final class GigDetailViewModel {
             retireDeliveryProof()
             return false
         }
-        guard let gig = rawGig, gig.acceptedBy == currentUserId, !photos.isEmpty,
+        guard let gig = rawGig, gig.acceptedBy == currentUserId, !photos.isEmpty || gig.words?.photoRequired != true,
               completionAttempt == nil, ["in_progress", "completed"].contains(gig.status?.lowercased() ?? "")
         else { return false }
         if gig.status?.lowercased() == "completed", photos.contains(where: { completionUploads[$0] == nil }) { return false }
@@ -1808,6 +1838,7 @@ public final class GigDetailViewModel {
     /// headed by the worker (the task before anyone is assigned).
     public func resolveChatDestination() async -> InboxConversationDestination? {
         guard let gig = rawGig else { return nil }
+        chatFailureMessage = nil
         do {
             let response: GigChatRoomResponse = try await api.request(GigsEndpoints.chatRoom(gigId: gigId))
             let asBusinessUserId = response.asBusinessUserId.flatMap { $0.isEmpty ? nil : $0 }
@@ -1824,6 +1855,8 @@ public final class GigDetailViewModel {
                 asBusinessUserId: asBusinessUserId
             )
         } catch {
+            // A blocked person, or no connection: the button says why nothing opens.
+            chatFailureMessage = (error as? APIError)?.errorDescription ?? "Couldn't open the chat. Please try again."
             return nil
         }
     }
@@ -2269,7 +2302,10 @@ public extension GigDetailViewModel {
             return current() ? .confirmed : .ignored
         } catch {
             guard current() else { return .ignored }
-            return .failed((error as? APIError)?.errorDescription ?? "Couldn't confirm completion.")
+            let message = (error as? APIError)?.errorDescription ?? "Couldn't confirm completion."
+            // The bank may have ended the hold: the page then says how to hold the amount again.
+            await refreshSilently()
+            return .failed(message)
         }
     }
 
@@ -2603,7 +2639,7 @@ extension GigDetailViewModel {
         if status == "in_progress", canDeliver {
             return ContentDetailDock(
                 secondary: secondary,
-                primary: ContentDetailDockButton(label: "Mark as delivered", icon: .checkCheck)
+                primary: ContentDetailDockButton(label: "Mark as done", icon: .checkCheck)
             )
         }
         // The assigned worker's next step, as in the Task progress panel.
@@ -2731,7 +2767,7 @@ extension GigDetailViewModel {
         if canMarkDelivered {
             return ContentDetailDock(
                 secondary: ContentDetailDockButton(label: "Message", icon: .send),
-                primary: ContentDetailDockButton(label: "Mark as delivered", icon: .checkCheck)
+                primary: ContentDetailDockButton(label: "Mark as done", icon: .checkCheck)
             )
         }
         if canInstantAccept {
@@ -2997,11 +3033,7 @@ extension GigDetailViewModel {
         )
         var modules: [ContentDetailModule] = []
         if awarded {
-            let awardTitle = awardWinnerName(gig: gig, bids: bids).map { "Awarded to \($0)" } ?? "Awarded"
-            let closed = gig.priceStyle?.hasPostersPrice == true ? "no longer open" : "bidding now closed"
-            let awardSubtitle = [relativeAge(gig.acceptedAt).map { $0 == "now" ? "just now" : "\($0) ago" }, closed]
-                .compactMap { $0 }
-                .joined(separator: " · ")
+            let (awardTitle, awardSubtitle) = awardedWords(gig: gig, name: awardWinnerName(gig: gig, bids: bids), viewer: viewerUserId)
             modules.append(.callout(ContentDetailCallout(
                 identifier: "awarded",
                 style: .banner,
@@ -3039,6 +3071,16 @@ extension GigDetailViewModel {
             trustCapsules: [],
             dock: gigV1Dock(canTip: canTip, awarded: awarded, viewerCanUpdateBid: viewerCanUpdateBid)
         )
+    }
+
+    /// The two who have the task read whose it is; everybody else, that it is taken.
+    private static func awardedWords(gig: GigDTO, name: String?, viewer: String?) -> (title: String, line: String) {
+        let ago = relativeAge(gig.acceptedAt).map { $0 == "now" ? "just now" : "\($0) ago" }
+        let picked = ago.map { "Picked \($0)" } ?? ""
+        if let viewer, viewer == gig.acceptedBy { return ("You’re the helper", picked) }
+        if let viewer, viewer == gig.userId, let name { return ("You picked \(name)", picked) }
+        let closed = gig.priceStyle?.hasPostersPrice == true ? "no longer open" : "bidding now closed"
+        return (name.map { "Awarded to \($0)" } ?? "Awarded", [ago, closed].compactMap { $0 }.joined(separator: " · "))
     }
 
     /// V1 dock: tip → bidding-closed (awarded) → update-bid (viewer already

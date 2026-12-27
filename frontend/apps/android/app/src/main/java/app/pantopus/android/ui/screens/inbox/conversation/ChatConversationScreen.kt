@@ -274,6 +274,7 @@ fun ChatConversationScreen(
     var showEmojiPanel by remember { mutableStateOf(false) }
     var showBlockConfirm by remember { mutableStateOf(false) }
     var showBlockFailed by remember { mutableStateOf(false) }
+    var taskAfterBlock by remember { mutableStateOf<app.pantopus.android.data.api.models.settings.BlockedTaskDto?>(null) }
     var showHideFailed by remember { mutableStateOf(false) }
     var showReportSheet by remember { mutableStateOf(false) }
     var showReportFailed by remember { mutableStateOf(false) }
@@ -1104,9 +1105,9 @@ fun ChatConversationScreen(
                         TextButton(
                             onClick = {
                                 showBlockConfirm = false
-                                viewModel.blockUser(onFailed = { showBlockFailed = true }) {
+                                viewModel.blockUser(onFailed = { showBlockFailed = true }) { task ->
                                     showDetailsSheet = false
-                                    onBack()
+                                    if (task == null) onBack() else taskAfterBlock = task
                                 }
                             },
                             modifier = Modifier.testTag("chatBlockConfirm"),
@@ -1118,6 +1119,26 @@ fun ChatConversationScreen(
                         TextButton(onClick = { showBlockConfirm = false }) {
                             Text(text = "Cancel", color = PantopusColors.appTextSecondary)
                         }
+                    },
+                )
+            }
+            taskAfterBlock?.let { task ->
+                AlertDialog(
+                    onDismissRequest = onBack,
+                    containerColor = PantopusColors.appSurface,
+                    title = { Text(text = "You still have a task together") },
+                    text = { Text(text = task.line.orEmpty()) },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                taskAfterBlock = null
+                                onOpenGig(task.id)
+                            },
+                            modifier = Modifier.testTag("chatBlockTask"),
+                        ) { Text(text = task.label ?: "Open the task") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = onBack) { Text(text = "Not now", color = PantopusColors.appTextSecondary) }
                     },
                 )
             }

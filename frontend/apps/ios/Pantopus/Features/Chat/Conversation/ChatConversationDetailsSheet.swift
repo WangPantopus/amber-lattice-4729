@@ -24,6 +24,7 @@ struct ChatConversationDetailsSheet: View {
     var onSendCard: (@MainActor () -> Void)?
 
     @State private var blockConfirmPresented = false
+    @State private var taskPresented = false
     @State private var blockFailedPresented = false
     @State private var hideFailedPresented = false
     @Environment(\.isInPanel) private var isInPanel
@@ -50,7 +51,7 @@ struct ChatConversationDetailsSheet: View {
             Button("Block", role: .destructive) {
                 Task {
                     if await viewModel.blockCounterparty() {
-                        onBlocked()
+                        if viewModel.taskAfterBlock == nil { onBlocked() } else { taskPresented = true }
                     } else {
                         blockFailedPresented = true
                     }
@@ -59,6 +60,7 @@ struct ChatConversationDetailsSheet: View {
         } message: {
             Text("You won't be able to message each other or see each other's posts.")
         }
+        .modifier(ChatTaskAfterBlock(isPresented: $taskPresented, task: viewModel.taskAfterBlock, onDone: onBlocked))
         .alert("Couldn't block \(firstName)", isPresented: $blockFailedPresented) {
             Button("OK", role: .cancel) {}
         } message: {
