@@ -28,6 +28,7 @@ import app.pantopus.android.data.api.models.deals.DealPageResponse
 import app.pantopus.android.data.api.models.deals.DealYesDto
 import app.pantopus.android.data.api.models.deals.LabeledValueDto
 import app.pantopus.android.data.api.models.deals.WouldOfferDto
+import app.pantopus.android.data.deals.IdentityBack
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareRowsPlaceholder
@@ -58,6 +59,8 @@ import app.pantopus.android.ui.screens.deals.bid.otherClockName
 import app.pantopus.android.ui.screens.deals.learning.StartedByRepeat
 import app.pantopus.android.ui.screens.deals.learning.WeekendSchedule
 import app.pantopus.android.ui.screens.deals.talk.TalkWriterSheets
+import app.pantopus.android.ui.screens.deals.verified.BothVerified
+import app.pantopus.android.ui.screens.deals.verified.VerifyWays
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
@@ -71,7 +74,7 @@ class DealRoutes(
     val onEditSearch: (dealId: String) -> Unit,
     /** The one sheet, for a poster's task. */
     val onEditInstructions: (gigId: String) -> Unit,
-    val onAddHome: () -> Unit,
+    val verify: VerifyWays,
     /** A discussion about a task, by the task and its own id. */
     val onTalk: (gigId: String, talkId: String) -> Unit,
     val onPayouts: () -> Unit,
@@ -118,6 +121,9 @@ fun DealScreen(
         footer = { page?.let { DealBar(it, ui, online, press) } },
     ) {
         ui.said?.let { DealSaid(it, Modifier.testTag("deal.said")) }
+        page?.blocked?.takeIf { it.needs.isNotEmpty() }?.let {
+            BothVerified(it.line, it.needs, IdentityBack.Deal(page.id), routes.verify, online, onRead = viewModel::load)
+        }
         when {
             page != null -> DealBody(page, ui, online, routes, press, onLook = viewModel::look)
             ui.gone ->
@@ -217,7 +223,12 @@ private fun DealBody(
             DealGroup {
                 DealHeading(none.title, Modifier.testTag("deal.none"))
                 if ("home" in none.title) {
-                    DealCard("Add your home", "I measure how far a job is from there.", tone = DealTone.Warn, onClick = routes.onAddHome)
+                    DealCard(
+                        "Add your home",
+                        "I measure how far a job is from there.",
+                        tone = DealTone.Warn,
+                        onClick = { routes.verify.onAddHome(false) },
+                    )
                 } else {
                     DealCard(none.line.orEmpty(), ONCE_A_DAY, tone = DealTone.Info)
                 }

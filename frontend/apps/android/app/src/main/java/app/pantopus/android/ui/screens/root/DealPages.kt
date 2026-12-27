@@ -38,6 +38,7 @@ import app.pantopus.android.ui.screens.deals.recap.RecapViewModel
 import app.pantopus.android.ui.screens.deals.talk.TalkRoutes
 import app.pantopus.android.ui.screens.deals.talk.TalkScreen
 import app.pantopus.android.ui.screens.deals.talk.TalkViewModel
+import app.pantopus.android.ui.screens.deals.verified.VerifyWays
 import app.pantopus.android.ui.screens.deals.work.DealRoutes
 import app.pantopus.android.ui.screens.deals.work.DealScreen
 import app.pantopus.android.ui.screens.deals.work.DealViewModel
@@ -160,6 +161,15 @@ internal fun WhileDealing(
 
 /** On the page under the bid form: what it says once the form is closed. */
 private const val SAID = "bidFormSaid"
+
+/** From a page that waits for a verified home and identity, and back to it. */
+internal fun NavHostController.verifyWays() =
+    VerifyWays(
+        onAddHome = { comesBack -> openOnce(addHomeRoute(comesBack)) },
+        onVerifyHome = { homeId, method, address -> openPlaceVerify(method, homeId, address) },
+        onHomeStatus = { homeId -> openOnce(homeStatusRoute(homeId)) },
+        onEditName = { openOnce(editProfileRoute()) },
+    )
 
 /** The way from a task's own page to the deal agent's; null while `gig_scope` is off, and the page is as it was. */
 @Composable
@@ -307,7 +317,7 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
                     onOpenLink = nav::openLink,
                     onEditSearch = { id -> nav.openOnce(DealPages.findWork(id)) },
                     onEditInstructions = { gigId -> nav.openOnce(DealPages.handleIt(gigId)) },
-                    onAddHome = { nav.openOnce(addHomeRoute()) },
+                    verify = nav.verifyWays(),
                     onTalk = { gigId, talkId -> nav.openOnce(DealPages.talk(gigId, talkId)) },
                     onPayouts = { nav.openOnce(settingsPaymentsRoute()) },
                     onEditPlan = { id -> nav.openOnce(LearningPages.planWeekend(id)) },
@@ -362,7 +372,7 @@ private fun NavGraphBuilder.findWorkPage(nav: NavHostController) {
                 FindWorkRoutes(
                     back,
                     onDeal = nav::toSearch,
-                    onAddHome = { nav.openOnce(addHomeRoute()) },
+                    verify = nav.verifyWays(),
                     onTakenCareOf = { nav.openLink("pantopus://settings/rules") },
                     onPayouts = { nav.openOnce(settingsPaymentsRoute()) },
                     onPreference = { nav.openOnce(LearningPages.preference(it)) },

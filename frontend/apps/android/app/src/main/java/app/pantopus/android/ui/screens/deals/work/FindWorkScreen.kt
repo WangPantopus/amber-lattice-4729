@@ -13,9 +13,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.deals.DealLevelDto
 import app.pantopus.android.data.api.models.deals.SuggestionActionDto
+import app.pantopus.android.data.deals.IdentityBack
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.screens.deals.AdjustRow
 import app.pantopus.android.ui.screens.deals.DealAction
@@ -44,13 +47,15 @@ import app.pantopus.android.ui.screens.deals.learning.answeredWords
 import app.pantopus.android.ui.screens.deals.learning.learningIsOn
 import app.pantopus.android.ui.screens.deals.learning.rememberPreferenceTrip
 import app.pantopus.android.ui.screens.deals.rememberAsksFirst
+import app.pantopus.android.ui.screens.deals.verified.BothVerified
+import app.pantopus.android.ui.screens.deals.verified.VerifyWays
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 
 class FindWorkRoutes(
     val onBack: () -> Unit,
     /** The search's own page, in place of this one. */
     val onDeal: (id: String) -> Unit,
-    val onAddHome: () -> Unit,
+    val verify: VerifyWays,
     val onTakenCareOf: () -> Unit,
     /** How they are paid. */
     val onPayouts: () -> Unit,
@@ -69,6 +74,8 @@ fun FindWorkScreen(
     var categories by rememberSaveable { mutableStateOf(false) }
     var availability by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(ui.openDeal) { ui.openDeal?.let(routes.onDeal) }
+    // Back from verifying something, or from another app: it may be offered by now. What was typed stays.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (viewModel.ui.value.unverified != null) viewModel.readAgain() }
     CarePage(
         title =
             when {
@@ -84,7 +91,7 @@ fun FindWorkScreen(
             ui.failed -> DealCouldntLoad({ viewModel.load() }, busy = ui.loading)
             ui.loading -> CareRowsPlaceholder(rows = 6)
             else -> {
-                FindWorkForm(ui, viewModel, routes, onCategories = { categories = true }, onAvailability = { availability = true })
+                FindWorkForm(ui, online, viewModel, routes, onCategories = { categories = true }, onAvailability = { availability = true })
                 FindButtons(ui, online, viewModel, routes)
             }
         }
@@ -140,8 +147,10 @@ private fun FindButtons(
  * and the whole permission.
  */
 @Composable
+@Suppress("LongParameterList")
 private fun FindWorkForm(
     ui: FindWorkUi,
+    online: Boolean,
     viewModel: FindWorkViewModel,
     routes: FindWorkRoutes,
     onCategories: () -> Unit,
@@ -158,7 +167,14 @@ private fun FindWorkForm(
         )
     }
     ui.noHome?.let {
-        DealCard(it, null, Modifier.testTag("findWork.addHome"), tone = DealTone.Warn, onClick = routes.onAddHome, live = true)
+        DealCard(
+            it,
+            null,
+            Modifier.testTag("findWork.addHome"),
+            tone = DealTone.Warn,
+            onClick = { routes.verify.onAddHome(false) },
+            live = true,
+        )
     }
     ui.noPayouts?.let {
         DealCard(it, null, Modifier.testTag("findWork.payouts"), tone = DealTone.Warn, onClick = routes.onPayouts, live = true)
@@ -173,6 +189,16 @@ private fun FindWorkForm(
                 terms.repeat.on && it.id == DealLevelDto.HANDLE
             }
         LevelChoices(levels, terms.level, { viewModel.change(terms.at(it)) }, tag = "findWork.level")
+        levels.firstNotNullOfOrNull { level -> level.blocked?.takeIf { it.needs.isNotEmpty() } }?.let { blocked ->
+            BothVerified(
+                blocked.line,
+                blocked.needs,
+                back = ui.dealId?.let(IdentityBack::Deal) ?: IdentityBack.FindWork,
+                ways = routes.verify,
+                online = online,
+                onRead = viewModel::readAgain,
+            )
+        }
     }
     WorkRules(ui, asksFirst, viewModel::change)
     AdjustRow(

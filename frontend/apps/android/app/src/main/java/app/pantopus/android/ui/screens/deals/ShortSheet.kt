@@ -70,7 +70,8 @@ fun LevelChoices(
     onChoose: (String) -> Unit,
     tag: String,
 ) {
-    val shown = levels.filter { it.offered || !it.why.isNullOrBlank() }
+    // One that waits for a verification has a card of its own under the list, with the way there.
+    val shown = levels.filter { it.offered || (!it.why.isNullOrBlank() && it.blocked?.needs.isNullOrEmpty()) }
     // Only one way there is nothing to choose.
     if (shown.size < 2) return
     DealGroup {
