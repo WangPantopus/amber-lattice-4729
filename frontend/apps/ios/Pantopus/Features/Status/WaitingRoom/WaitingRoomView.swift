@@ -57,6 +57,8 @@ public struct WaitingRoomView: View {
                 WaitingRoomNoticeFrame(notice: notice) {
                     if notice.isRetry {
                         Task { await viewModel.refresh() }
+                    } else if notice.opensMyHomes {
+                        viewModel.openMyHomes()
                     } else {
                         leave()
                     }

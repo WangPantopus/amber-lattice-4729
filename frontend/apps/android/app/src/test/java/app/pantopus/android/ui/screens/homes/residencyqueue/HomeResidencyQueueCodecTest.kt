@@ -5,6 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
+import java.time.ZoneId
 
 class HomeResidencyQueueCodecTest {
     private val f = QueueFixture()
@@ -20,7 +22,8 @@ class HomeResidencyQueueCodecTest {
         assertEquals("Requested relationship unspecified", claim.roleLabel)
         assertEquals("Date unavailable", claim.dateLabel)
         assertEquals("@public_handle", f.decoded().claims.single().applicantLabel)
-        assertEquals("Requested 2026-09-13 (UTC)", f.decoded().claims.single().dateLabel)
+        val here = Instant.parse("2026-09-13T01:02:03Z").atZone(ZoneId.systemDefault()).toLocalDate()
+        assertEquals("Requested Sep ${here.dayOfMonth}, 2026", f.decoded().claims.single().dateLabel)
     }
 
     @Test fun private_fields_and_malformed_references_reject_the_whole_collection() {
