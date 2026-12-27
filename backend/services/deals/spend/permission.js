@@ -23,7 +23,8 @@ const { hadSince } = require('../../featureFlagService');
 const MOST = { purchase: 25000, month: 50000 };
 const TEXT_VERSION = 4;
 // The words around the amounts and the hours, for apps that draw a thing's page and a task's with the same screen.
-const LABELS = Object.freeze({ per_purchase: 'Per purchase', month: 'Monthly cap', hours: 'When I may buy', change: 'Change search', too_little: 'The month can’t be less than one purchase.', proof: 'Allow one automatic hold' });
+const LABELS = Object.freeze({ per_purchase: 'Per purchase', month: 'Monthly cap', hours: 'When I may buy', change: 'Change search', too_little: 'The month can’t be less than one purchase.', proof: 'Allow one automatic hold',
+  allowed: 'Allowed, once. I tell you as soon as something is held.', taken_back: 'Taken back. I ask you before I agree to anything.', confirm: 'Allow one hold' });
 // Never changed once somebody may have read it: another text is another number, and what somebody read is kept with their permission. (Nobody but us has read 1 to 3.) A line break is a new paragraph.
 const ENDS = 'Pausing, changing or stopping the search ends it too. An offer that Pantopus sent for me is taken back then. If the seller has said yes already and no card is held yet, taking this back or stopping the search cancels that. After a pause or a change I decide about it myself.';
 const TEXTS = {

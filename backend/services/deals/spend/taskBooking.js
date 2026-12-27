@@ -96,6 +96,15 @@ async function hoursNow(gig, attempt) {
 const isFlexible = (attempt) => attempt.terms_snapshot.policy === 'flexible';
 /** Until when canceling the whole task is free (task_free_until): "Flexible" until the start, wherever that was moved to. */
 const freeUntil = (attempt, hours) => (isFlexible(attempt) ? hours.start : Date.parse(did(attempt, 'booked').free_until));
+/** From when the helper can start (startRefusal, the database's own rule too): half an hour before the agreed hours, and never before they can read the address. */
+const startFrom = (gig, hours) => Math.max(hours.start - HOUR / 2, Date.parse(gig.address_from) || 0);
+function startLine(from, zone, now) {
+  const [at, today] = [words.at(from, zone), words.at(now, zone)];
+  return `You can start from ${words.hour(at)}${at.hasSame(today, 'day') ? '' : ` on ${words.longDay(at, today)}`}.`;
+}
+/** What is free until when, as it stands apart from the button: the fee is for canceling the whole task alone (gig_stop_terms). "Cancel this booking" and "Can’t make it" cost nothing before the start. */
+const freeLine = (attempt, free, zone, now) => `Canceling the whole task is free until ${isFlexible(attempt) ? 'the work starts' : near(free, zone, now)}.`;
+const FREE = 'Free until the work starts.';
 const LATE = (who) => `This is a late cancellation. After two in 30 days ${who === 'poster' ? 'I stop booking for you by myself' : 'nobody books you automatically'} for 30 days.`;
 /** Whether leaving now would count as late (note_gig_stop_late in the database says the same as it is written). */
 function isLate(side, attempt, hours, now) {
@@ -125,18 +134,20 @@ async function viewFor(gig, viewerId, now = Date.now()) {
     const { data: watch, error } = await supabaseAdmin.from('AgentWatch').select('permission').eq('id', attempt.watch_id).single();
     if (error) throw hold.failed('Permission read failed', error);
     return {
-      title: `I booked ${helper} for you`, line: `${when} · ${held}`, free_until: ahead && free > now ? new Date(free).toISOString() : null, free_line: ahead && free > now ? `Cancel free until ${near(free, zone, now)}.` : null, address_from: null, seen: Boolean(did(attempt, 'seen')),
-      cancel: ahead ? { label: 'Cancel this booking', action: 'reopen_bidding', late_line: isLate('poster', attempt, hours, now) ? LATE('poster') : null } : null, why,
+      title: `I booked ${helper} for you`, line: `${when} · ${held}`, free_until: ahead && free > now ? new Date(free).toISOString() : null, free_line: ahead && free > now ? freeLine(attempt, free, zone, now) : null, address_from: null, seen: Boolean(did(attempt, 'seen')),
+      cancel: ahead ? { label: 'Cancel this booking', action: 'reopen_bidding', free_line: FREE, late_line: isLate('poster', attempt, hours, now) ? LATE('poster') : null } : null, why,
       receipt: { label: 'See permission and receipt', method: 'GET', path: `/api/ai/hold-receipts/${attempt.provider_ref}`, month: attempt.reservation_state === 'reserved' ? shared.monthView(all, watch.permission) : null },
     };
   }
   const opens = Date.parse(gig.address_from || '');
   const waits = ahead && opens > now;
   const till = waits && near(opens, zone, now);
+  const starts = ahead ? startFrom(gig, hours) : 0;
   return {
     title: `Pantopus booked you for ${poster}`, line: waits ? `${when} · ${price} is held. Wait until ${till} before you prepare or leave: ${poster} may still look at it.${remote ? '' : ' The address comes then.'}` : `${when} · ${price}${ahead ? ' is held' : ''}.`,
     address_from: waits && !remote ? gig.address_from : null, seen_line: ahead && !did(attempt, 'seen') ? `${poster} hasn’t opened this booking yet.` : null,
-    cancel: ahead ? { label: 'Can’t make it', action: 'worker_release', late_line: isLate('helper', attempt, hours, now) ? LATE('helper') : null } : null,
+    start_from: starts > now ? new Date(starts).toISOString() : null, start_line: starts > now ? startLine(starts, zone, now) : null,
+    cancel: ahead ? { label: 'Can’t make it', action: 'worker_release', free_line: FREE, late_line: isLate('helper', attempt, hours, now) ? LATE('helper') : null } : null,
   };
 }
 /** For an answer about a task: { automatic_booking }, or nothing at all where neither the switch nor such a booking is there. Never in the way of the task's own page. */
@@ -196,11 +207,8 @@ async function startRefusal(gig, now = Date.now()) {
   if (!gig.address_from) return null;
   const attempt = await attemptOf(gig);
   if (!attempt) return null;
-  const { start } = await hoursNow(gig, attempt);
-  const from = Math.max(start - 30 * 60 * 1000, Date.parse(gig.address_from));
-  if (now >= from) return null;
-  const [at, today] = [words.at(from, attempt.local_timezone), words.at(now, attempt.local_timezone)];
-  return { code: 'TOO_EARLY', error: `You can start from ${words.hour(at)}${at.hasSame(today, 'day') ? '' : ` on ${words.longDay(at, today)}`}.` };
+  const from = startFrom(gig, await hoursNow(gig, attempt));
+  return now < from ? { code: 'TOO_EARLY', error: startLine(from, attempt.local_timezone, now) } : null;
 }
 /** A booked task isn't moved closer than two hours from now, or than two hours after its helper reads the address: { code, error }, or null. */
 async function moveRefusal(gig, to, now = Date.now()) {

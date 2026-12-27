@@ -484,7 +484,8 @@ BEGIN
    END IF;
   ELSIF recipient.kind='bid_reserved' THEN
    note_title:='I booked '||(t->>'helper_name')||': '||g.title; note_icon:='✅';
-   note_body:=(t->>'when')||'. '||price||' is held on your '||card||', and you haven’t been charged. Cancel free until '||public.near_words((did->>'free_until')::timestamptz,(did->>'at')::timestamptz,auto.local_timezone)||'.';
+   note_body:=(t->>'when')||'. '||price||' is held on your '||card||', and you haven’t been charged. '||CASE WHEN t->>'policy'='flexible' THEN 'Canceling is free until the work starts.'
+    ELSE 'Canceling this booking is free until the work starts, and canceling the whole task until '||public.near_words((did->>'free_until')::timestamptz,(did->>'at')::timestamptz,auto.local_timezone)||'.' END;
   ELSIF recipient.kind='bid_accepted' THEN
    note_title:='You were picked!'; note_body:='"'||g.title||'" is yours. Open the task to see the details.'; note_icon:='🎉';
    -- Asked for only now, and once: somebody who can't be paid out yet reads it here and on the task's page.

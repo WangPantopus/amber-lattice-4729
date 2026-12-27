@@ -46,7 +46,11 @@ const TEXTS = {
     ].join('\n\n');
   },
 };
-const LABELS = Object.freeze({ per_purchase: 'For this booking', month: 'Monthly cap', hours: 'When I may book', change: 'Change instructions', too_little: 'The month can’t be less than one booking.', proof: 'Allow one automatic booking' });
+const LABELS = Object.freeze({ per_purchase: 'For this booking', month: 'Monthly cap', hours: 'When I may book', change: 'Change instructions', too_little: 'The month can’t be less than one booking.', proof: 'Allow one automatic booking',
+  allowed: 'Allowed, once. I tell you as soon as somebody is booked.', taken_back: 'Taken back. I reserve one helper, and you pay to book.', confirm: 'Allow one booking' });
+// Where what refuses it can be changed: in the instructions, on the task itself, or nowhere (null): then there is only the way back.
+const FIXES = Object.freeze({ LIMIT_MISSING: 'instructions', NOT_HANDLING: 'instructions', TASK_CHANGED: 'instructions', SCOPE_UNSAID: 'task', NO_TIME: 'task' });
+const refusal = (problem) => problem && { code: problem.code, line: problem.line, fix: FIXES[problem.code] || null };
 
 const notThere = () => new DealError(404, 'DEAL_NOT_FOUND', 'This isn’t here any more.');
 const pathOf = (id) => `/api/ai/deals/${id}/hold-permission`;
@@ -198,7 +202,7 @@ async function sheet(user, id, { now = Date.now() } = {}) {
   const last = times.lastFor(gig);
   const amount = (cents) => ({ cents, most_cents: cents, text: words.dollars(cents) });
   return {
-    deal_id: row.id, revision: row.revision, for: 'task', labels: LABELS, blocked: problem, given: given?.take_back ? { ...given, text: (await latest(row)).permission.text } : null,
+    deal_id: row.id, revision: row.revision, for: 'task', labels: LABELS, blocked: refusal(problem), given: given?.take_back ? { ...given, text: (await latest(row)).permission.text } : null,
     // How it opens, each time: nothing is chosen for them.
     chosen: 'ask',
     // The first yes was the level.
@@ -317,7 +321,7 @@ async function hoursSheet(user, id) {
   const { row, watch, blocked } = await newest(user, id);
   const { permission } = watch;
   return {
-    deal_id: row.id, revision: row.revision, for: 'task', labels: LABELS, blocked: blocked && { code: blocked[0], line: blocked[1] }, hours: hoursOf.view(permission.hours, words.at(Date.now(), permission.zone), { what: 'task' }), text_version: TEXT_VERSION, save: 'Read and confirm',
+    deal_id: row.id, revision: row.revision, for: 'task', labels: LABELS, blocked: refusal(blocked && { code: blocked[0], line: blocked[1] }), hours: hoursOf.view(permission.hours, words.at(Date.now(), permission.zone), { what: 'task' }), text_version: TEXT_VERSION, save: 'Read and confirm',
     preview: { method: 'POST', path: `${shared.hoursPath(row.id)}/preview` }, send: { method: 'POST', path: shared.hoursPath(row.id), proof: 'allow_item_hold' },
   };
 }

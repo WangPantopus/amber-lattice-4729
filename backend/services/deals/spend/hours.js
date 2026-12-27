@@ -68,7 +68,8 @@ function view(hours, now, { sheet = false, what = 'item' } = {}) {
   return {
     ...Object.fromEntries(DAYS.map((key) => [key, { ...hours[key], text: rangeText(hours[key], now) }])),
     title: said.title, any_hour: { title: 'Goes on at any hour', line: said.goes },
-    waits: last && { title: 'Waits for your hours', line: `${said.waits} With “until ${hourText(range.to, now)}” the last one is at ${words.hour(last)}.` },
+    // By itself: an app that moves the clocks says the rest anew, and with "Any time" on both days there is no `waits`.
+    waits_first: said.waits, waits: last && { title: 'Waits for your hours', line: `${said.waits} With “until ${hourText(range.to, now)}” the last one is at ${words.hour(last)}.` },
     any: said.any, ...(what === 'task' ? { night: { from: DEFAULT.to, to: DEFAULT.from, line: said.any.line } } : {}), past_midnight: 'The hours belong to the day on which they begin.', step_minutes: 15, least_minutes: LEAST,
     ...(sheet ? { about: `Pantopus ${said.does} only from ${usual} unless you change this. You can choose other hours, or turn them off.`, widest: WIDEST, line: `Pantopus ${said.does} only in these hours. They’re yours to change.` } : {}),
   };
