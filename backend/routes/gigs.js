@@ -5907,9 +5907,16 @@ async function confirmCompletionHelper(req, { gigId, userId, satisfaction, note,
   };
   let confirmation, confirmationError;
   if (gig.payment_id) {
-    await paidGigAcceptance.rpc('prepare_gig_completion_original', {
-      ...approval, p_review: expectedReview,
-    }, 'payment');
+    const holdEnded = () => Object.assign(new Error('The hold on your card has ended, so nothing was charged and the work isn’t confirmed yet. Reload the task to see what to do.'),
+      { statusCode: 409, code: 'HOLD_ENDED' });
+    try {
+      await paidGigAcceptance.rpc('prepare_gig_completion_original', {
+        ...approval, p_review: expectedReview,
+      }, 'payment');
+    } catch (error) {
+      const { data: held } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', gig.payment_id).maybeSingle();
+      throw held?.payment_status === 'canceled' ? holdEnded() : error;
+    }
     let capture;
     try {
       capture = await stripeService.capturePayment(gig.payment_id,
@@ -5918,7 +5925,7 @@ async function confirmCompletionHelper(req, { gigId, userId, satisfaction, note,
       if (error.statusCode) throw error;
       throw Object.assign(new Error('Completion payment could not be verified. Please retry.'), { statusCode: 503 });
     }
-    if (capture.canceled) throw Object.assign(new Error('The payment authorization expired or was canceled. No completion was confirmed.'), { statusCode: 409 });
+    if (capture.canceled) throw holdEnded();
     confirmation = capture.confirmation;
   } else {
     ({ data: confirmation, error: confirmationError } = await supabaseAdmin.rpc('confirm_gig_completion', approval));
@@ -5969,7 +5976,7 @@ router.post('/:gigId/confirm-completion', verifyToken, async (req, res) => {
     return res.json({ gig: savedGigReply(updatedGig, true) });
   } catch (err) {
     logger.error('Confirm completion error', { error: err.message });
-    return res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Failed to confirm completion' });
+    return res.status(err.statusCode || 500).json({ ...(err.code === 'HOLD_ENDED' ? { code: err.code } : {}), error: err.statusCode ? err.message : 'Failed to confirm completion' });
   }
 });
 
@@ -8157,6 +8164,13 @@ for (const [action, mode] of [
   });
 }
 
+const holdNoteFor = async (gig, payment, worker) => {
+  const { holdNote } = require('../services/gigHold');
+  if (!holdNote(gig, payment, { worker, other: '' })) return null;
+  const other = await loadTaskPersonName(...(worker ? [gig.user_id, 'the poster', gig.accepted_by] : [gig.accepted_by, 'your helper', gig.user_id]));
+  return holdNote(gig, payment, { worker, other });
+};
+
 /**
  * GET /api/gigs/:gigId/payment
  * Get payment details for a gig. Visible to poster and worker.
@@ -8168,7 +8182,7 @@ router.get('/:gigId/payment', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigFetchErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, accepted_by, payment_id')
+      .select('id, user_id, accepted_by, payment_id, status, worker_completed_at, owner_confirmed_at')
       .eq('id', gigId)
       .maybeSingle();
 
@@ -8249,7 +8263,10 @@ router.get('/:gigId/payment', verifyToken, async (req, res) => {
     const returnedRefunds = require('../services/returnedRefunds');
     const returned = isPoster && payment?.refunded_amount > 0 ? (await returnedRefunds.shownFor([payment.id])).get(payment.id) : null;
     const note = returned ? returnedRefunds.payerReads(payment.refunded_amount, returned).note : null;
-    res.json({ payment: (workerView ? forWorker : { ...publicPayment(payment), ...(note ? { refund_note: `${note}.` } : {}) }) || null,
+    const shown = (workerView ? forWorker : { ...publicPayment(payment), ...(note ? { refund_note: `${note}.` } : {}) }) || null;
+    // Until when the money is held, for both: after that day nothing can be charged from it.
+    if (shown) shown.hold_note = await holdNoteFor(gig, payment, workerView);
+    res.json({ payment: shown,
       stateInfo: note && stateInfo ? { ...stateInfo, description: `${note}.` } : stateInfo });
   } catch (err) {
     logger.error('Get gig payment error', { error: err.message });
