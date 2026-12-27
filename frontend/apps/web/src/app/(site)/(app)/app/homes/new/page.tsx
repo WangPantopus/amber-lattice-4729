@@ -1323,7 +1323,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
               </div>
               {isClaimingExistingHome ? (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-900 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">
-                  Existing home found at {addressCheckResult?.formatted_address || normalized?.label || normalized?.address}. Your submission will attach to that home instead of creating a new one.
+                  Somebody already added {addressCheckResult?.formatted_address || normalized?.label || normalized?.address}. If you own it, you show that next. Otherwise the people who live there decide whether you join.
                 </div>
               ) : (
                 <p className="flex items-start gap-2 rounded-xl bg-app-surface-sunken px-3.5 py-3 text-[13.5px] text-app-text-secondary">
@@ -1332,7 +1332,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
                 </p>
               )}
               <button type="button" onClick={() => void submit()} disabled={loading || !normalized || !rolePicked} className={primaryButton}>
-                {loading ? 'Adding…' : 'Add home'}
+                {isClaimingExistingHome ? loading ? 'Sending…' : isOwner ? 'Continue' : 'Send request' : loading ? 'Adding…' : 'Add home'}
               </button>
             </>
           )}
@@ -1790,11 +1790,11 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
             <div className="space-y-5">
               <div>
                 <h2 className="text-xl font-semibold text-app-text mb-1">
-                  {isClaimingExistingHome ? 'Claim this home' : 'Your setup'}
+                  {isClaimingExistingHome ? 'Ask to join this home' : 'Your setup'}
                 </h2>
                 <p className="text-sm text-app-text-secondary">
                   {isClaimingExistingHome
-                    ? 'This address already has a home on Pantopus. Choose how you relate to it and we will submit a claim instead of creating a duplicate.'
+                    ? 'Say how you live there.'
                     : 'Quick-start info for your household. Everything is optional and private.'}
                 </p>
                 {lateDetailsLine}
@@ -1802,7 +1802,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
 
               {isClaimingExistingHome ? (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                  Existing home found at {addressCheckResult?.formatted_address || normalized?.label || normalized?.address}. Your submission will attach to that home instead of creating a new one.
+                  Somebody already added {addressCheckResult?.formatted_address || normalized?.label || normalized?.address}. If you own it, you show that next. Otherwise the people who live there decide whether you join.
                 </div>
               ) : null}
 
@@ -1939,7 +1939,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
                   ← Back
                 </button>
                 <button onClick={() => { if (validateSetup()) setStep(4); }} className="px-6 py-3 bg-black text-white rounded-lg hover:bg-gray-900 font-semibold">
-                  {isClaimingExistingHome ? 'Review claim →' : 'Review →'}
+                  Review →
                 </button>
               </div>
             </div>
@@ -1950,11 +1950,11 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
             <div className="space-y-5">
               <div>
                 <h2 className="text-xl font-semibold text-app-text mb-1">
-                  {isClaimingExistingHome ? 'Review your claim' : 'Review your home'}
+                  {isClaimingExistingHome ? 'Check your request' : 'Review your home'}
                 </h2>
                 <p className="text-sm text-app-text-secondary">
                   {isClaimingExistingHome
-                    ? 'You are about to submit a claim for the existing home at this address.'
+                    ? isOwner ? 'Next you show that you own it.' : 'We tell the people who live there. You see nothing of the home until they let you in.'
                     : 'This saves your Home and optional setup together. Ownership and residency still need verification.'}
                 </p>
                 {lateDetailsLine}
@@ -2008,7 +2008,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
               <div className="p-4 bg-app-surface-raised rounded-lg border border-app-border space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-semibold text-app-text">
-                    {isClaimingExistingHome ? '🙋 Claim details' : '⚙️ Setup'}
+                    {isClaimingExistingHome ? '🙋 Your request' : '⚙️ Setup'}
                   </span>
                   <button onClick={() => setStep(3)} className="text-xs text-blue-600 hover:text-blue-800 font-medium">Edit</button>
                 </div>
@@ -2030,7 +2030,7 @@ function NewHomeWizard({ recovery }: { recovery: ReturnType<typeof useHomeCreati
                   disabled={loading || !normalized}
                   className="px-8 py-3 bg-black text-white rounded-lg hover:bg-gray-900 font-semibold disabled:opacity-30 disabled:cursor-not-allowed"
                 >
-                  {loading ? (isClaimingExistingHome ? 'Submitting…' : 'Creating…') : (isClaimingExistingHome ? '✅ Submit Claim' : '✅ Create Home')}
+                  {loading ? (isClaimingExistingHome ? 'Sending…' : 'Creating…') : isClaimingExistingHome ? (isOwner ? 'Continue' : 'Send request') : '✅ Create Home'}
                 </button>
               </div>
             </div>
