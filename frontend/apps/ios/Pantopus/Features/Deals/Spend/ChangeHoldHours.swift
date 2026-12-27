@@ -34,6 +34,8 @@ struct ChangeHoursButton: View {
         if let dealId = link.dealId {
             DealQuietButton(act: DealAct(title: link.label, identifier: "hold.changeHours") { onHours(.init(id: dealId)) }, isTight: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // Its words begin where the sentence above it does.
+                .padding(.leading, 2 - Spacing.s3)
         }
     }
 }
