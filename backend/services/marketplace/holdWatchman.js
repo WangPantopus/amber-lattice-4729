@@ -44,8 +44,8 @@ const rows = async (query, what) => { const { data, error } = await query; if (e
 const ms = (value) => (value ? Date.parse(value) : NaN);
 const did = (attempt, name) => (attempt?.events || []).find((one) => one.did === name) || null;
 
-/** A time of theirs in minutes, or null when it can't be read. */
-const clockOf = (text) => { const [, hour, minute] = /^(\d\d):(\d\d)$/.exec(String(text)) || []; return hour === undefined || Number(hour) > 23 || Number(minute) > 59 ? null : Number(hour) * 60 + Number(minute); };
+/** A time of theirs in minutes, or null when it isn't written as 08:00, in quarters of an hour. */
+const clockOf = (text) => { const [, hour, minute] = /^(\d\d):(00|15|30|45)$/.exec(String(text)) || []; return hour === undefined || Number(hour) > 23 ? null : Number(hour) * 60 + Number(minute); };
 /** One kind of day: { any } , { from, to } in minutes, or null for whatever says neither. That is no permission, and never "any time". */
 function dayOf(one) {
   if (!one || typeof one !== 'object') return null;
@@ -102,7 +102,7 @@ function limitsAt(limits, at) {
 const isStaff = (person) => ['admin', 'staff'].includes(String(person?.role || '').toLowerCase());
 /**
  * Whether one of the switches it stands on was off for them at that moment, as far as it can be known: it is off for them now, and nobody has changed it since before. Both times are the
- * database's own, so the very next moment after a stop counts. With one that is on for our own people alone, whether they were one of them is only known while nothing about them has changed since.
+ * database's own, so the very next moment after a stop counts. With one that is on for our own people alone, whether they were one of them is only known while nothing about them has changed since (the database writes `updated_at` whenever a role changes).
  */
 const wasOff = (limits, person, at) => (limits?.switches || []).some((one) => !one.everybody && !one.people.includes(person?.id) && ms(one.changed_at) < at && (!one.team || (!isStaff(person) && ms(person?.updated_at) < at)));
 

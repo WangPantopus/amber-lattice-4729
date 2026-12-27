@@ -9,7 +9,7 @@ const ownerCheckOf = (approval: ClaimReviewApproval) => (approval as ClaimReview
 
 function ownerLine(check: OwnerCheck): { done: boolean; waiting: boolean; title: string; detail: string } {
   const date = check.opens_at ? new Date(check.opens_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }) : null;
-  if (check.objected_at) return { done: false, waiting: false, title: 'Someone at the home objected', detail: 'The name on the ID matches the county’s owner of record, and someone with access to the home says they don’t own it. Read the case in the address review queue first.' };
+  if (check.objected_at) return { done: false, waiting: false, title: 'Someone at the home objected', detail: 'The name on the ID matches the county’s owner of record, and someone with access to the home said this isn’t right. Read the case in the address review queue first.' };
   if (check.title === 'matched') {
     return { done: true, waiting: check.state === 'waiting', title: 'Owner of record matches the ID',
       detail: check.state === 'waiting' && date ? `Approved by itself on ${date} unless someone at the home objects. You can also decide now.` : 'The county lists the name on the ID as an owner.' };

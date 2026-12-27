@@ -21,6 +21,12 @@ function timeWords(at) {
 const priceOf = (gig) => (gig?.payment_id && Number(gig.price) > 0 ? dollars(Math.round(Number(gig.price) * 100)) : null);
 const isWaiting = (gig) => gig?.status === 'completed' && Boolean(gig.worker_completed_at) && !gig.owner_confirmed_at;
 
+/**
+ * Finished work that never counts by itself and is with support, because its hold ends within a day (services/gigEnding.js).
+ * Over once the money is held again (then it counts after three days) or support has decided that the work stands.
+ */
+const isOnItsLastDay = (gig) => isWaiting(gig) && Boolean(gig.ending?.last_day) && !gig.confirm_by && !(gig.ending.state === 'goes_on' && gig.ending.done);
+
 /** What happens without an answer, for the poster: "If you don’t answer or report a problem by …" */
 function silenceWords(gig) {
   const price = priceOf(gig);
@@ -34,7 +40,7 @@ function silenceWords(gig) {
  * @param {object} gig     the task's row
  * @param {object} reader  { worker: is this the helper, other: the other side's name as the reader may read it }
  */
-function confirmNote(gig, { worker, other }) {
+function confirmNote(gig, { worker, other }, now = Date.now()) {
   if (!isWaiting(gig)) return null;
   const paid = priceOf(gig);
   if (gig.completion_problem_at) {
@@ -44,7 +50,13 @@ function confirmNote(gig, { worker, other }) {
   // The hold has ended: nothing can be charged by itself, and the payment's own line says what to do (services/gigHold.js).
   if (paid && gig.payment_status === 'canceled') return null;
   // A suggestion to end the task is open: it has its own line (services/gigEnding.js), and nothing is confirmed by itself.
-  if (!gig.confirm_by || ['asked', 'with_support', 'agreed'].includes(gig.ending?.state)) return null;
+  if (['asked', 'with_support', 'agreed'].includes(gig.ending?.state)) return null;
+  if (isOnItsLastDay(gig) && Date.parse(gig.ending.last_day) > now) {
+    const ends = timeWords(gig.ending.last_day);
+    return worker ? `${other} hasn’t confirmed your work yet, and the hold on their card ends ${ends}. So support looks at it now. ${other} can still confirm it.`
+      : `The hold on your card ends ${ends}, so support looks at this work now. You can still confirm it yourself, or report a problem. Nothing is charged by itself.`;
+  }
+  if (!gig.confirm_by) return null;
   return worker ? `Waiting for ${other} to confirm. If no answer comes by ${timeWords(gig.confirm_by)}, your work counts as confirmed${paid ? ' and your payment starts' : ''}.`
     : silenceWords(gig);
 }
@@ -98,4 +110,4 @@ async function writeToSupport(gig, actor, message) {
   return Boolean(sent?.success);
 }
 
-module.exports = { timeWords, priceOf, isWaiting, silenceWords, confirmNote, reportProblem };
+module.exports = { timeWords, priceOf, isWaiting, isOnItsLastDay, silenceWords, confirmNote, reportProblem };

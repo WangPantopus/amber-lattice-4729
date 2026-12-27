@@ -19,7 +19,7 @@ const { execFileSync } = require('node:child_process');
 
 const BACKEND = path.resolve(__dirname, '..', '..');
 /** The code of the server that this was written for: that commit, and this folder beside it. */
-const FOR = '25866b999c';
+const FOR = '2a0425adfc';
 const STEPS = ['20261229290107', '20261229290215'];
 const LOCAL = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const HOUR = 60 * 60 * 1000;
@@ -87,7 +87,7 @@ function theServer() {
 // ─── The table ─────────────────────────────────────────────────────────────
 
 const HELD = (brand) => `requires_capture, $230 held of $230, not captured, a credit card of ${brand}; our record: authorized`;
-const LENGTH = (words) => `${words} (capture_before), and our record has Stripe's own end`;
+const LENGTH = (words) => `at least ${words} (capture_before), which is what we count on, and our record has Stripe's own end`;
 const GONE = 'canceled, nothing received, nothing held any more; our record: canceled, and the money free again';
 const [SHORT, WEEK] = ['4 days 18 hours', '7 days'];
 /** Every row there is to be, known before anything is asked: one that never got its answer reads "didn't run". */
@@ -96,7 +96,7 @@ const PLAN = [
     .flatMap(([point, brand, length]) => [[`${point}a`, `${brand}: held with nobody there`, HELD(brand)], [`${point}b`, `${brand}: how long the hold lasts`, LENGTH(length)]]),
   ['1.8a', 'A card that is declined', 'card_declined, nothing held, one payment that we cancel; the buyer reads that the card was declined'],
   ['1.8b', 'The same request once more under the same key', 'the same no, the same payment, one in all'],
-  ['1.9', 'A card whose bank wants the person to approve it', 'authentication_required, nothing held, one payment that we cancel; the buyer reads that their bank wants them'],
+  ['1.9', 'A card whose bank wants the person to approve it', 'authentication_required in Stripe\'s message about the refusal (the payment itself forgets it once it is canceled), nothing held, one payment that we cancel; the buyer reads that their bank wants them'],
   ['1.10', 'A debit card and a prepaid one', 'Stripe calls them debit and prepaid; neither can be allowed (CARD_NOT_CREDIT), and Stripe is never asked for a hold'],
   ['2.1', 'Canceled within the 30 minutes, without a reason', GONE],
   ['2.2', 'Canceled 45 minutes later, with a reason', GONE],
@@ -271,6 +271,11 @@ async function main() {
   const atStripe = (id) => stripe.paymentIntents.retrieve(id, { expand: ['latest_charge'] });
   /** Everything Stripe has of this hold: also one that we don't know of. */
   const intentsOf = async (deal) => (await stripe.paymentIntents.list({ customer: deal.who.customer, limit: 100, expand: ['data.latest_charge'] })).data.filter((intent) => intent.metadata?.offer_id === deal.offer);
+  /** Why a card was refused, from Stripe's own message about it: that has the payment as it was then. */
+  const refusalOf = async (id) => {
+    for await (const event of stripe.events.list({ type: 'payment_intent.payment_failed', created: { gte: Math.floor(BEGAN / 1000) - 5 }, limit: 100 })) if (event.type === 'payment_intent.payment_failed' && event.data.object.id === id) return event.data.object.last_payment_error?.code || 'no reason';
+    return null;
+  };
   const errorOf = (intent) => intent?.last_payment_error?.code || intent?.latest_charge?.failure_code || 'no error';
   const doings = (attempt) => (attempt?.events || []).filter((event) => event.did !== 'month').map((event) => (event.why ? `${event.did} (${event.why})` : event.did)).join(', ');
 
@@ -313,7 +318,7 @@ async function main() {
     const noted = deal.payment.authorization_expires_at && Math.abs(Date.parse(deal.payment.authorization_expires_at) - card.capture_before * 1000) < 2000;
     const longer = real !== null && real - ours > 0.1;
     say(`${point}b`, real === null ? 'Stripe gives no capture_before' : `${days(real)}${longer ? ` (${days(real - ours)} longer: safe)` : real < ours - 0.1 ? ` (${days(ours - real)} SHORTER than we count on)` : ''}; ${noted ? 'our record has the same end' : 'our record has another end'}`,
-      real !== null && Math.abs(real - ours) <= 0.1 && noted, [charge?.id]);
+      real !== null && real >= ours - 0.1 && noted, [charge?.id]);
     return intent;
   }
   /** After it was let go: canceled at Stripe, nothing charged, and our record says the same. */
@@ -469,8 +474,9 @@ async function main() {
         const [intent, ...others] = await intentsOf(deal);
         deal.refusedId = intent?.id;
         const words = await until(() => saidTo(deal.who, deal), (text) => /approve it yourself/.test(text), 8000);
-        say('1.9', `${errorOf(intent)}, ends as ${intent?.status}, $${(intent?.amount_capturable || 0) / 100} held, ${1 + others.length} payment(s); the buyer reads: “${words.split(': ').slice(1).join(': ').slice(0, 60)}…”`,
-          errorOf(intent) === 'authentication_required' && intent.status === 'canceled' && !others.length && !intent.amount_capturable && attempt?.reservation_state === 'released' && /Your bank wants you to approve it yourself/.test(words), [intent?.id]);
+        const reason = await until(() => refusalOf(intent?.id), Boolean);
+        say('1.9', `${reason || 'no message about it'} (on the payment afterwards: ${errorOf(intent)}), ends as ${intent?.status}, $${(intent?.amount_capturable || 0) / 100} held, ${1 + others.length} payment(s); the buyer reads: “${words.split(': ').slice(1).join(': ').slice(0, 60)}…”`,
+          reason === 'authentication_required' && intent?.status === 'canceled' && !others.length && !intent.amount_capturable && attempt?.reservation_state === 'released' && /Your bank wants you to approve it yourself/.test(words), [intent?.id]);
       }),
       play(['1.10'], 'A debit card and a prepaid one', async () => {
         const who = other;

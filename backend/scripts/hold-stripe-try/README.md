@@ -8,7 +8,7 @@ It should take two to three minutes: a quarter of a minute against the stand-in,
 
 | | |
 |---|---|
-| Code of the server | This branch: commit `25866b999c` of `claude/hold-without-trial`, and nothing beside it but this folder. The script says at its start whether that is so |
+| Code of the server | This branch: commit `2a0425adfc` of `claude/hold-without-trial`, and nothing beside it but this folder. The script says at its start whether that is so |
 | Database | Every migration of this branch. The two that matter are `20261229290107_item_holds_for_everybody.sql` and `20261229290215_hold_hours_of_ones_own.sql`; without them it stops. A stack started from another branch, `dev` too, doesn't have them |
 | Switches | Six rows of `FeatureFlag`, **in the local database only**, for its made-up people only and only while it runs: `taken_care_of`, `deal_agent`, `deal_items`, `deal_negotiation`, `deal_reserve`, `deal_auto_hold`. Afterwards they are as they were |
 
@@ -83,7 +83,7 @@ It has to be signed in to the same test account as the key. It shows a signing s
 **The table always has 33 rows,** and the script says so before it begins. Each has what was expected, what Stripe answered, and one of three results: "same", "different" or "didn't run". A row that didn't run says why, and the others go on without it.
 
 - **Good:** 32 rows "same", and 5.4 "didn't run" when the command-line tool wasn't listening. The script ends with 0 then, and with 1 for anything else.
-- **1.1b to 1.7b, how long a hold lasts,** are worth reading in any case. We count on 4 days and 18 hours, and on 7 days with Mastercard, American Express and Discover. "Different" with "longer: safe" harms nobody. **"SHORTER than we count on" is the finding that matters most:** the hold could end before the handover.
+- **1.1b to 1.7b, how long a hold lasts,** are worth reading in any case. We count on 4 days and 18 hours, and on 7 days with Mastercard, American Express and Discover. Longer is safe and reads "same". **"SHORTER than we count on" is the finding that matters most:** the hold could end before the handover. In the first run, on December 27, 2026, all seven brands answered 7 days: probably one value of the test mode, so it doesn't show how long real cards hold.
 
 | Rows | What they are about |
 |---|---|
