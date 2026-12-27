@@ -14,7 +14,7 @@ const logger = require('../../utils/logger');
 const ngeohash = require('ngeohash');
 const { timezoneFromCoordinates: inferTimezone, validTimezone, coordinates } = require('../../utils/timezone');
 const parseHomeLocation = require('../../utils/parsePostGISPoint');
-const { notEndedYet } = require('../../utils/homeAccessPolicy');
+const { currentOccupancy, CURRENT_COLUMNS } = require('../../utils/homeAccessPolicy');
 
 const GEOHASH_PRECISION = 5;
 const HOME_LOCATION_SELECT = 'id, name, address, city, state, map_center_lat, map_center_lng, location';
@@ -207,8 +207,11 @@ async function chooseFromReads(userId, reads, report) {
 
   const { value: defaultHome, error: defaultHomeError } = await reads.defaultHome;
   if (defaultHomeError || defaultHome?.error) markDegraded(report);
+  // By the home's own access rule: a place there that is over, or hasn't begun, is none, whatever else still names them there.
+  const current = (occupancies || []).filter((row) => currentOccupancy(row));
+  const over = new Set((occupancies || []).filter((row) => !currentOccupancy(row)).map((row) => row.home_id));
   const homeCandidates = preferDefaultHome(
-    dedupeHomeCandidates(occupancies || [], fallbackHomes),
+    dedupeHomeCandidates(current, fallbackHomes.filter((row) => !over.has(row.home_id))),
     defaultHome?.error ? null : defaultHome?.data?.default_home_id || null,
   );
 
@@ -340,7 +343,7 @@ select
   (select json_build_object('latitude', v.latitude, 'longitude', v.longitude, 'label', v.label, 'is_pinned', v.is_pinned,
      'type', v.type, 'updated_at', v.updated_at)
    from "UserViewingLocation" v where v.user_id = $1) as viewing,
-  (select coalesce(json_agg(json_build_object('home_id', o.home_id,
+  (select coalesce(json_agg(json_build_object('home_id', o.home_id, ${CURRENT_COLUMNS.split(', ').map((column) => `'${column}', o.${column}`).join(', ')},
      'home', case when h.id is null then null else ${homeJson('h')} end) order by o.created_at), '[]')
    from "HomeOccupancy" o left join "Home" h on h.id = o.home_id
    where o.user_id = $1 and o.is_active = true) as occupancies,
@@ -372,7 +375,7 @@ async function directLocationReads(userId) {
 }
 
 // The Data API path (DIRECT_DB_READS off, a fallback, or the answer in shadow mode): the person's row with what it holds
-// embedded (their preferences, viewing location, current occupancies and the Homes that name them their owner), and their
+// embedded (their preferences, viewing location, active occupancies and the Homes that name them their owner), and their
 // verified ownership rows, which have no link to it. Two reads, started together; Today resolves twice per load. The
 // saved place is a third, only for somebody without any of those.
 function personRead(userId) {
@@ -381,9 +384,9 @@ function personRead(userId) {
     .select('id, preferences:UserNotificationPreferences!user_id(location_mode, custom_latitude, custom_longitude, custom_label, '
       + 'daily_briefing_timezone, brief_interests, default_home_id), '
       + 'viewing:UserViewingLocation!user_id(latitude, longitude, label, is_pinned, type, updated_at), '
-      + `occupancies:HomeOccupancy!user_id(home_id, home:home_id(${HOME_LOCATION_SELECT})), legacy:Home!owner_id(${HOME_LOCATION_SELECT})`)
+      + `occupancies:HomeOccupancy!user_id(home_id, ${CURRENT_COLUMNS}, home:home_id(${HOME_LOCATION_SELECT})), legacy:Home!owner_id(${HOME_LOCATION_SELECT})`)
     .eq('id', userId)
-    .eq('occupancies.is_active', true).or(notEndedYet(), { referencedTable: 'occupancies' })
+    .eq('occupancies.is_active', true)
     .order('created_at', { referencedTable: 'occupancies', ascending: true })
     .order('created_at', { referencedTable: 'legacy', ascending: true })
     .maybeSingle();
@@ -508,9 +511,9 @@ async function resolveNotificationTimezones(userIds) {
     // The list reads say how many rows matched, so a reply cut short by the row cap is noticed.
     settle(supabaseAdmin
       .from('HomeOccupancy')
-      .select(`user_id, home_id, home:home_id(${HOME_LOCATION_SELECT})`, { count: 'exact' })
+      .select(`user_id, home_id, ${CURRENT_COLUMNS}, home:home_id(${HOME_LOCATION_SELECT})`, { count: 'exact' })
       .in('user_id', ids)
-      .eq('is_active', true).or(notEndedYet())
+      .eq('is_active', true)
       .order('created_at', { ascending: true })),
     settle(supabaseAdmin
       .from('HomeOwner')
