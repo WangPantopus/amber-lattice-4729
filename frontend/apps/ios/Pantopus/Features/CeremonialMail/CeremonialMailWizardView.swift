@@ -57,6 +57,7 @@ public struct CeremonialMailWizardView: View {
         .onChange(of: viewModel.pendingEvent) { _, event in
             handle(event)
         }
+        .task { await viewModel.readSender() }
         .accessibilityIdentifier("ceremonialMail")
     }
 
@@ -83,6 +84,7 @@ public struct CeremonialMailWizardView: View {
 
     private var decideStep: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
+            if viewModel.needsHome { needsHomeNote }
             HeadlineBlock("Who are you writing to?")
             SubcopyBlock(
                 "Choose a recipient for your digital letter. They will see your sender name. "
@@ -114,6 +116,26 @@ public struct CeremonialMailWizardView: View {
                 }
             }
         }
+    }
+
+    private var needsHomeNote: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text("A letter goes out from a verified home. Verify yours first, or add it.")
+                .pantopusTextStyle(.small)
+                .foregroundStyle(Theme.Color.appText)
+            Button("Open Place") {
+                onDismiss()
+                DeepLinkRouter.shared.handle(path: "/place")
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Theme.Color.primary600)
+        }
+        .padding(Spacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.warningBg)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("ceremonialNeedsHome")
     }
 
     private var recipientSearchField: some View {

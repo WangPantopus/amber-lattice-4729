@@ -325,7 +325,7 @@ function serializeCompatibilitySearchUser(profile, user = {}) {
     id: profile.user_id,
     username: profile.handle,
     // A made-up username is never shown as the person's name (utils/personalUsername.js).
-    name: (isKnownMadeUpUsername(profile.display_name) ? null : profile.display_name)
+    name: (isKnownMadeUpUsername(profile.display_name) ? null : searchedName(profile, user))
       || chosenUsernameOrNull(profile.handle) || 'Pantopus member',
     profilePicture: profile.avatar_url || null,
     city: showLocality ? (profile.public_city || null) : null,
@@ -336,6 +336,11 @@ function serializeCompatibilitySearchUser(profile, user = {}) {
     localProfileId: profile.id,
     href: profile.handle ? `/${profile.handle}` : null,
   };
+}
+
+// The name by which the person searching reads this profile: whole, or "Lena H." (utils/shownNames.js).
+function searchedName(profile, user) {
+  return require('../serializers/identitySerializers').serializeLocalProfileForViewer({ ...profile, user }).displayName;
 }
 
 // The profile routes (GET /id/:id, /username/:username and /:username) refuse when a profile, block or privacy read
@@ -407,8 +412,8 @@ function applyLocalProfilePublicOverlay(userData, localProfile) {
 // Someone else sees a person by their Local Profile, as on the person's posts, comments, tasks and chats
 // (services/chatPeople.js): its name, handle and photo, and no first, middle or last name, which belong to the
 // private account (identity firewall §2.1). The owner, a business and a person without a Local Profile see the account
-// as before, and `id` stays the account id that Follow and Connect use. `routeLocalProfile` is the Local Profile the
-// route was looked up by, if any. An unreadable Local Profile fails the request rather than show the account's name.
+// as before (its name "Lena H." for somebody they don't know: utils/shownNames.js), and `id` stays the account id that
+// Follow and Connect use. `routeLocalProfile` is the Local Profile the route was looked up by, if any. An unreadable Local Profile fails the request rather than show the account's name.
 async function withLocalProfileNameForViewer(shown, userData, viewerId, routeLocalProfile = null) {
   if (viewerId === userData.id || userData.account_type === 'business') return shown;
   let localProfile = routeLocalProfile;
@@ -421,7 +426,12 @@ async function withLocalProfileNameForViewer(shown, userData, viewerId, routeLoc
     if (error) throw error;
     localProfile = data;
   }
-  if (!localProfile) return shown;
+  if (!localProfile) {
+    const { seesWhole, shownName } = require('../utils/shownNames');
+    if (seesWhole(userData.id)) return shown;
+    const whole = shown.name || [shown.first_name, shown.last_name].filter(Boolean).join(' ');
+    return { ...shown, name: whole ? shownName(userData.id, whole) : shown.name, middle_name: null, last_name: null };
+  }
   const { handle, displayName, avatarUrl } = require('../serializers/identitySerializers')
     .serializeLocalProfileForViewer({ ...localProfile, user: userData });
   return {
@@ -3800,7 +3810,7 @@ async function getAccountOnlySearchCandidates({ tokens, viewerId, candidateLimit
     if (!shown || !tokens.every((token) => shown.includes(token))) continue;
     candidates.push({
       profile: localProfileFromAccount(user),
-      account: { id: user.id, account_type: user.account_type, profile_visibility: user.profile_visibility },
+      account: user,
       nameSearchText: shown,
     });
   }
@@ -3869,7 +3879,7 @@ router.get('/search', verifyToken, peopleSearchLimiter, async (req, res) => {
     const profileUserIds = [...new Set(data.map((profile) => profile.user_id))];
     for (let offset = 0; offset < profileUserIds.length; offset += 100) {
       const { data: accounts, error: accountError } = await supabaseAdmin.from('User')
-        .select('id, account_type, profile_visibility').in('id', profileUserIds.slice(offset, offset + 100));
+        .select(SEARCH_ACCOUNT_SELECT).in('id', profileUserIds.slice(offset, offset + 100));
       if (accountError) throw accountError;
       for (const account of accounts || []) accountById.set(account.id, account);
     }
@@ -3922,6 +3932,7 @@ router.get('/search', verifyToken, peopleSearchLimiter, async (req, res) => {
       // The batched read covers every candidate's blocks and settings; one it didn't cover is left out.
       const access = accessById.get(profile.user_id);
       if (!access) continue;
+      if (!require('../utils/shownNames').mayFind(profile.user_id, queryText, { account, profile })) continue;
       if (!(await canDiscoverLocalProfileForUserSearch(profile, userId, account, access))) continue;
       visibleCandidates.push({ profile, account, nameSearchText: candidate.nameSearchText || '' });
     }
@@ -4118,7 +4129,7 @@ router.post('/me/signals', verifyToken, async (req, res) => {
 });
 
 // Preview as: whether that audience could open the profile and see where its owner lives.
-const { previewProfileAccess } = require('../utils/profilePreview');
+const { previewProfileAccess, namesAsPreviewed } = require('../utils/profilePreview');
 
 // GET /id/:id and /username/:username once the person is found: the profile as this viewer may see it, or, for the
 // owner's `?as=`, as that audience would (PRF CONTRACT.md SRV-1).
@@ -4279,7 +4290,7 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
  * GET /api/users/id/:id
  * Get full public profile by user UUID
  */
-router.get('/id/:id', optionalAuth, async (req, res) => {
+router.get('/id/:id', optionalAuth, namesAsPreviewed, async (req, res) => {
   try {
     const { id } = req.params;
 
@@ -4655,7 +4666,7 @@ router.get('/public/join/:code', async (req, res) => {
  * GET /api/users/:username
  * Get public profile by username
  */
-router.get('/:username', optionalAuth, async (req, res) => {
+router.get('/:username', optionalAuth, namesAsPreviewed, async (req, res) => {
   try {
     const { username } = req.params;
 
@@ -5340,7 +5351,7 @@ router.delete('/cleanup/:email', verifyToken, verifyToken.requireAdmin, async (r
  * GET /api/users/username/:username
  * Get user profile by username (for public profiles)
  */
-router.get('/username/:username', optionalAuth, async (req, res) => {
+router.get('/username/:username', optionalAuth, namesAsPreviewed, async (req, res) => {
   try {
     const { username } = req.params;
 
@@ -5449,10 +5460,9 @@ router.post('/:id/follow', verifyToken, async (req, res) => {
     }
 
     const notificationService = require('../services/notificationService');
-    const { loadChatPeople } = require('../services/chatPeople');
     // The notice names the follower as their posts and chats do: a person by their Local Profile's name, a business
     // (or anyone without one) by the account (services/chatPeople.js).
-    const followerName = (await loadChatPeople([followerId])).get(String(followerId))?.displayName || 'Someone';
+    const followerName = await require('../services/chatPeople').nameFor(followingId, followerId);
     notificationService.createNotification({
       userId: followingId,
       type: 'new_follower',

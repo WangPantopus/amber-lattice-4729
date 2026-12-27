@@ -24,6 +24,11 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('./logger');
 const { MAIL_TRUSTED_VERIFICATION_STATUSES: HOUSEHOLD_STATUSES } = require('./homeMailAccess');
+const { NON_RESIDENT_ROLES, notEndedYet, resolveHomeRole } = require('./homeAccessPolicy');
+const { newcomerUnanswered } = require('./homePermissions');
+
+/** Home.tenure_mode of a home its owner rents out (as fridgeCardService and week/jobs read it). */
+const RENTED_OUT = new Set(['rental', 'managed_property']);
 
 // Ids are written into PostgREST or() filters as text, so a value from a request with filter syntax in it (commas,
 // dots, parentheses) could add filters of its own and match other people's rows. Such a value is never an id, so
@@ -90,8 +95,14 @@ async function isBlocked(userA, userB) {
   return status === 'blocked';
 }
 
-/** Access that ends on a day (HomeOccupancy.access_end_at) counts until then, as in homeAccessPolicy.currentOccupancy. */
-const notEndedYet = () => `access_end_at.is.null,access_end_at.gt.${new Date().toISOString()}`;
+// What an occupancy is read with to say who lives with whom: the last three tell a newcomer nobody answered.
+const PLACE_FIELDS = 'home_id, user_id, role, role_base, verification_source, verified_at, challenge_window_ends_at';
+
+/** These occupancies without the newcomers nobody at home has said yes to: they don't count as living with anybody there yet. */
+async function withoutUnanswered(places) {
+  const waits = await Promise.all(places.map(newcomerUnanswered));
+  return places.filter((_, index) => !waits[index]);
+}
 
 /**
  * Check if user is an active home member. Somebody whose request to join is waiting or was turned down isn't one, though
@@ -105,7 +116,7 @@ async function isHomeMember(userId, homeId) {
   try {
     const { data } = await supabaseAdmin
       .from('HomeOccupancy')
-      .select('id')
+      .select(`id, ${PLACE_FIELDS}`)
       .eq('user_id', userId)
       .eq('home_id', homeId)
       .eq('is_active', true)
@@ -113,14 +124,101 @@ async function isHomeMember(userId, homeId) {
       .neq('verification_source', 'probation')
       .is('end_at', null).or(notEndedYet())
       .single();
-    return !!data;
+    return !!data && (await withoutUnanswered([data])).length > 0;
   } catch {
     return false;
   }
 }
 
 /**
- * Check if two users share at least one active home, both of them as part of the household (isHomeMember).
+/**
+ * Whether two people with a place at one home live in it together; each is { role, owns }, by resolveHomeRole. A guest
+ * and a service provider don't live there. An owner doesn't live with the tenant of their home (`lease_resident`), nor
+ * with anybody at a home that is rented out (Home.tenure_mode); the tenants of one home live together. A tenant who was
+ * invited as a plain member of a home that isn't marked as rented out can't be told apart from a partner. Somebody
+ * new whom nobody there answered isn't among the places yet (withoutUnanswered). SQL group_chat_people and person_search
+ * follow the same rule.
+ */
+function liveTogether(a, b, rentedOut) {
+  if (NON_RESIDENT_ROLES.has(a.role) || NON_RESIDENT_ROLES.has(b.role)) return false;
+  if (!a.owns && !b.owns) return true;
+  if (rentedOut) return false;
+  return !(a.owns && b.role === 'lease_resident') && !(b.owns && a.role === 'lease_resident');
+}
+
+/** Every row of a read, a thousand at a time; `read` makes the query anew. Throws on a failed one. */
+async function everyRow(read) {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await read().range(from, from + 999);
+    if (error) throw new Error(error.message);
+    rows.push(...(data || []));
+    if (!data || data.length < 1000) return rows;
+  }
+}
+
+/** Who owns each of these homes, and which are rented out: { placeOf(place) → { role, owns }, rentedOut(homeId) }. */
+async function ownershipOf(homeIds) {
+  const [homes, owners] = await Promise.all([
+    everyRow(() => supabaseAdmin.from('Home').select('id, owner_id, tenure_mode').in('id', homeIds).order('id')),
+    everyRow(() => supabaseAdmin.from('HomeOwner').select('home_id, subject_id').in('home_id', homeIds)
+      .eq('subject_type', 'user').eq('owner_status', 'verified').order('id')),
+  ]);
+  const byId = new Map(homes.map((home) => [String(home.id), home]));
+  const owned = new Set(owners.map((row) => `${row.home_id} ${row.subject_id}`));
+  return {
+    rentedOut: (homeId) => RENTED_OUT.has(byId.get(String(homeId))?.tenure_mode),
+    placeOf: (place) => {
+      const role = resolveHomeRole(place);
+      return { role, owns: role === 'owner' || String(byId.get(String(place.home_id))?.owner_id || '') === String(place.user_id)
+        || owned.has(`${place.home_id} ${place.user_id}`) };
+    },
+  };
+}
+
+/**
+ * The people each of these lives with (liveTogether), in four reads however many they are: user id → ids. Throws on a
+ * failed read.
+ */
+async function householdsOf(userIds) {
+  const households = new Map(userIds.map((id) => [String(id), new Set()]));
+  const places = async (column, values) => withoutUnanswered(await everyRow(() => supabaseAdmin.from('HomeOccupancy').select(PLACE_FIELDS).eq('is_active', true)
+    .in('verification_status', HOUSEHOLD_STATUSES).neq('verification_source', 'probation').is('end_at', null).or(notEndedYet())
+    .in(column, values).order('id')));
+  const mine = await places('user_id', userIds);
+  if (!mine.length) return households;
+  const homeIds = [...new Set(mine.map((row) => row.home_id))];
+  const [everybody, { placeOf, rentedOut }] = await Promise.all([places('home_id', homeIds), ownershipOf(homeIds)]);
+  const members = new Map();
+  for (const row of everybody) members.set(row.home_id, [...(members.get(row.home_id) || []), { id: String(row.user_id), place: placeOf(row) }]);
+  for (const row of mine) {
+    const [id, place] = [String(row.user_id), placeOf(row)];
+    for (const other of members.get(row.home_id) || []) {
+      if (other.id !== id && liveTogether(place, other.place, rentedOut(row.home_id))) households.get(id)?.add(other.id);
+    }
+  }
+  return households;
+}
+
+/**
+ * Of the homes both people have a place in, the ones they live in together (liveTogether). Throws on a read failure.
+ *
+ * @param {Array<{ home_id: string, user_id: string, role?: string, role_base?: string }>} places - their occupancies (PLACE_FIELDS)
+ * @returns {Promise<string[]>} the home ids
+ */
+async function homesLivedInTogether(places, userA, userB) {
+  const counted = await withoutUnanswered(places);
+  const [a, b] = [userA, userB].map((id) => new Map(counted
+    .filter((place) => String(place.user_id) === String(id) && !NON_RESIDENT_ROLES.has(resolveHomeRole(place)))
+    .map((place) => [place.home_id, place])));
+  const both = [...a.keys()].filter((id) => b.has(id));
+  if (!both.length) return [];
+  const { placeOf, rentedOut } = await ownershipOf(both);
+  return both.filter((id) => liveTogether(placeOf(a.get(id)), placeOf(b.get(id)), rentedOut(id)));
+}
+
+/**
+ * Check if two users live together: both part of the household of one home (isHomeMember), by homesLivedInTogether.
  * @param {string} userA
  * @param {string} userB
  * @returns {Promise<boolean>}
@@ -128,31 +226,16 @@ async function isHomeMember(userId, homeId) {
 async function shareHome(userA, userB) {
   if (!userA || !userB || userA === userB) return false;
   try {
-    // Find homes where both are active members
-    const { data: homesA } = await supabaseAdmin
+    const { data: places } = await supabaseAdmin
       .from('HomeOccupancy')
-      .select('home_id')
-      .eq('user_id', userA)
+      .select(PLACE_FIELDS)
+      .in('user_id', [userA, userB])
       .eq('is_active', true)
       .in('verification_status', HOUSEHOLD_STATUSES)
       .neq('verification_source', 'probation')
       .is('end_at', null).or(notEndedYet());
 
-    if (!homesA || homesA.length === 0) return false;
-
-    const homeIds = homesA.map(h => h.home_id);
-    const { data: shared } = await supabaseAdmin
-      .from('HomeOccupancy')
-      .select('id')
-      .eq('user_id', userB)
-      .eq('is_active', true)
-      .in('verification_status', HOUSEHOLD_STATUSES)
-      .neq('verification_source', 'probation')
-      .is('end_at', null).or(notEndedYet())
-      .in('home_id', homeIds)
-      .limit(1);
-
-    return shared && shared.length > 0;
+    return (await homesLivedInTogether(places || [], userA, userB)).length > 0;
   } catch {
     return false;
   }
@@ -550,11 +633,14 @@ async function isUnpublishedBusiness(userId) {
 // ============================================================
 
 module.exports = {
+  householdsOf,
   // Graph queries
   getRelationshipStatus,
   isConnected,
   isBlocked,
   isHomeMember,
+  homesLivedInTogether,
+  PLACE_FIELDS,
   shareHome,
 
   // Content visibility

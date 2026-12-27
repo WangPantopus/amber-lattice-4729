@@ -78,8 +78,6 @@ const businessPermissionFor = (level) => ({
   'finance.view': 'finance.view', // invoices
   'finance.manage': 'finance.manage', // sending an invoice
 }[level]);
-// A home has one read and one change permission (calendar.view / calendar.edit).
-const READ_LEVELS = new Set(['view', 'finance.view']);
 
 /**
  * Can `userId` manage scheduling for this owner? `level` is 'view', 'edit', 'catalog', 'finance.view' or
@@ -92,7 +90,9 @@ async function canManageOwner(ownerType, ownerId, userId, level = 'edit') {
   if (!userId) return false;
   if (ownerType === 'user') return ownerId === userId;
   if (ownerType === 'home') {
-    return hasPermission(ownerId, userId, READ_LEVELS.has(level) ? 'calendar.view' : 'calendar.edit');
+    // Bookings carry the visitor's email, phone and answers, and everybody's free time: for whoever runs the calendar.
+    // Reading the household's own calendar (calendar.view) is another matter.
+    return hasPermission(ownerId, userId, 'calendar.edit');
   }
   if (ownerType === 'business') {
     if (!UUID.test(String(ownerId))) return false;

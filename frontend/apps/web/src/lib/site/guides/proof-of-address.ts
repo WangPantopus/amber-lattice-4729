@@ -69,7 +69,7 @@ export const proofOfAddress: Guide = {
       blocks: [
         { p: 'Sometimes you only need to prove one thing: that you live in a school district, or in a town. Handing over a bill shows far more than that. On Pantopus, a verified resident can share a Residency Pass: a link that proves one fact, such as being a verified resident of a school district, that shows nothing beyond that fact, ends when you choose, and tells you each time it is viewed. Verified residents can also make residency letters. Anyone handed a code can confirm it free on [Verify a residency claim](/verify-claim) or [Verify a residency letter](/verify-residency).' },
         { p: 'To verify a home on Pantopus you prove it once: with a code on a postcard mailed to your door, a utility bill from the last 90 days or your lease, your landlord’s yes, or a fast check. The Verified mark then tells people you are real, and your address stays yours:' },
-        { p: 'Only you see the address you type, others see your first name, never your address' },
+        { p: 'Only you see the address you type, others see your first name and last initial, never your address' },
       ],
     },
   ],

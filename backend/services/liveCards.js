@@ -71,7 +71,7 @@ const task = {
     if (!phase) return GONE;
     // Only the owner's card names the helper.
     const workerName = isOwner && gig.accepted_by
-      ? await require('../utils/listingCreatorIdentity').loadTaskPersonName(gig.accepted_by, null) : null;
+      ? await require('../utils/listingCreatorIdentity').loadTaskPersonName(gig.accepted_by, null, userId) : null;
     const moving = phase === 'onMyWay' || phase === 'runningLate';
     return {
       over: phase === 'confirmed',

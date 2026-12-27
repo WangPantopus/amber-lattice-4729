@@ -144,6 +144,13 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        # As in the job above. Without it only the default branch, master, saves this job's libraries, so every run on dev
+        # and every pull request fetched mockk-android and hamcrest-library again; Maven Central refused that at times (429).
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+          gradle-home-cache-excludes: |
+            caches/transforms-*
+            caches/*/transforms
 
       - name: Enable KVM
         run: |

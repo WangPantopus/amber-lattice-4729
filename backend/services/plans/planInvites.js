@@ -29,6 +29,7 @@ const { recordFunnelEvent } = require('../funnelEvents');
 const { getMuteAndHideFilters } = require('../feedService');
 const { localDisplayNames } = require('../../utils/identityProfiles');
 const { namesHold } = require('../../utils/typedWords');
+const { mayFind } = require('../../utils/shownNames');
 const { loadChatPeople } = require('../chatPeople');
 const rules = require('./planRules');
 const planService = require('./planService');
@@ -163,6 +164,7 @@ async function names(userIds) {
       display_name: planService.displayName(shown),
       avatar_url: planService.avatarUrl(shown),
       search_name: [user.local_display_name, user.name, user.first_name, user.last_name].filter(Boolean).join(' ').toLowerCase(),
+      found_by: { account: rows.get(id) || {}, profile: { display_name: user.local_display_name } },
     });
   }
   return out;
@@ -475,7 +477,7 @@ async function peopleToInvite(user, postId, q) {
     if (!entry) continue;
     // A business's team sees first names, so it searches first names: a last name must not be found by trying.
     const known = plan.business_user_id ? [actions().firstOf(entry.display_name)] : [entry.search_name, entry.display_name];
-    if (query && !namesHold(known, query)) continue;
+    if (query && !(namesHold(known, query) && mayFind(id, query, entry.found_by))) continue;
     const requestStatus = requestByUser.get(id);
     let state = null;
     if (requestStatus === 'accepted') state = 'in';
@@ -505,7 +507,7 @@ async function peopleBeforePosting(user, q) {
   for (const [id, reason] of reasons) {
     const entry = people.get(id);
     if (!entry) continue;
-    if (query && !namesHold([entry.search_name, entry.display_name], query)) continue;
+    if (query && !(namesHold([entry.search_name, entry.display_name], query) && mayFind(id, query, entry.found_by))) continue;
     out.push({ ...person(entry), reason });
   }
   const reasonOrder = { both: 0, came_before: 1, connection: 2 };

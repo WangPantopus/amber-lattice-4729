@@ -12,6 +12,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { inWords } = require('../../utils/inWords');
+const { wantedText } = require('../../utils/wantedBudget');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const blockService = require('../blockService');
 const { searchWords } = require('../marketplace/savedSearchWords');
@@ -91,14 +92,15 @@ async function readIn(ids, read, what) {
 // ---------- what was saved: { kind, id, category, saved_at, row } ----------
 
 async function postKeys(userId) {
-  const rows = await readAll(() => supabaseAdmin.from('PostSave').select('post_id, created_at').eq('user_id', userId)
+  const rows = await readAll(() => supabaseAdmin.from('PostSave').select('id, post_id, created_at').eq('user_id', userId)
     .order('created_at', { ascending: false }).order('id'), 'posts');
   // A plan lives on its post, so saving one saves its post.
   const plans = new Set((await readIn(rows.map((row) => row.post_id), (some) => supabaseAdmin.from('Plan').select('post_id').in('post_id', some), 'plans'))
     .map((plan) => plan.post_id));
+  // A deleted post leaves its save without one: a line under the save's own id, which names nothing else.
   return rows.map((row) => (plans.has(row.post_id)
     ? { kind: 'plan', category: 'plans', id: row.post_id, saved_at: row.created_at }
-    : { kind: 'post', category: 'posts', id: row.post_id, saved_at: row.created_at }));
+    : { kind: 'post', category: 'posts', id: row.post_id || row.id, saved_at: row.created_at }));
 }
 
 async function taskKeys(userId) {
@@ -257,7 +259,7 @@ const SOLD_OUT = 'Sold out';
 
 async function itemRows(keys, user, blocked) {
   const items = (await readIn(keys.map((key) => key.id), (some) => supabaseAdmin.from('Listing')
-    .select('id, title, price, is_free, condition, category, status, media_urls, media_types, location_name, user_id').in('id', some), 'items'))
+    .select('id, title, price, is_free, is_wanted, budget_max, condition, category, status, media_urls, media_types, location_name, user_id').in('id', some), 'items'))
     .filter((item) => !blocked.has(String(item.user_id)) && (['active', 'sold', 'pending_pickup'].includes(item.status) || item.user_id === user.id));
   const byId = new Map(items.map((item) => [item.id, item]));
   return (key) => {
@@ -266,7 +268,7 @@ async function itemRows(keys, user, blocked) {
     const at = (item.media_urls || []).findIndex((_, i) => !item.media_types?.[i] || String(item.media_types[i]).startsWith('image'));
     return {
       title: clip(item.title, 140) || 'An item',
-      subtitle: joined(item.is_free ? 'Free' : dollars(item.price), inWords(item.condition)),
+      subtitle: joined(item.is_wanted ? wantedText(item) : item.is_free ? 'Free' : dollars(item.price), inWords(item.condition)),
       status: ITEM_STATUS[item.status] || null,
       image_url: at >= 0 ? item.media_urls[at] : null,
       link: `/app/marketplace/${item.id}`,
@@ -567,6 +569,8 @@ async function remove(user, kind, id) {
       if (table === 'OfferRedemption') return own.is('campaign_id', null).eq('redemption_type', 'save').eq('status', 'pending');
       return table === 'PostAnswer' ? own.eq('kind', 'collect') : own;
     });
+    // The line of a deleted post goes by the save's own id (postKeys).
+    if (kind === 'post' && !taken.length) await take('PostSave', (query) => query.eq('id', id).is('post_id', null));
   }
   if (taken.some(({ table }) => table === 'SavedPlace')) placesChanged(user.id);
   return { removed: true, undo: undoToken(user.id, taken) };

@@ -13,6 +13,7 @@ const referenceData = require('../services/ballot/referenceData');
 const { composeSummary } = require('../services/ballot/summary');
 const pantopusLetters = require('../services/pantopusLetters');
 const { MAIL_PROVEN_SOURCES } = require('../utils/homeMailAccess');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 
 const GUIDE_DAYS = 28;
 const PAGE = 500;
@@ -34,7 +35,7 @@ async function provenHomeIds() {
   const ids = new Set();
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabaseAdmin.from('HomeOccupancy').select('home_id')
-      .eq('is_active', true).eq('verification_status', 'verified').in('verification_source', MAIL_PROVEN_SOURCES)
+      .eq('is_active', true).or(notEndedYet()).eq('verification_status', 'verified').in('verification_source', MAIL_PROVEN_SOURCES)
       .order('home_id').range(from, from + PAGE - 1);
     if (error) throw new Error(error.message);
     for (const row of data || []) ids.add(row.home_id);

@@ -87,7 +87,7 @@ class BusinessProfileViewModelTest {
                     averageRating = 4.7,
                     reviewCount = 12,
                     followersCount = 240,
-                    gigsCompleted = 0,
+                    gigsCompleted = 18,
                     createdAt = "2023-04-10T00:00:00.000Z",
                 ),
             profile =
@@ -279,10 +279,10 @@ class BusinessProfileViewModelTest {
 
             val c = (vm.state.value as BusinessProfileUiState.Loaded).content
             assertTrue(c.isNewlyClaimed)
-            assertEquals(listOf("No reviews yet", "Jobs done", "On Pantopus"), c.stats.map { it.label })
+            assertEquals(listOf("No reviews yet", "On Pantopus"), c.stats.map { it.label })
             assertEquals("—", c.stats[0].value)
-            assertEquals("New", c.stats[2].value)
-            assertEquals(BusinessStatTint.Business, c.stats[2].tint)
+            assertEquals("New", c.stats[1].value)
+            assertEquals(BusinessStatTint.Business, c.stats[1].tint)
             assertNull(c.reviewSummary)
             assertEquals(BusinessActionDock.Secondary.Call, c.dock.secondary)
         }

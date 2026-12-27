@@ -10,6 +10,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
+const { lookAs } = require('../utils/shownNames');
 const badgeService = require('./badgeService');
 const pushService = require('./pushService');
 const { readableNotifications } = require('./pulse/notificationAccess');
@@ -80,9 +81,10 @@ const PERSONAL_TEMPLATES = [
   { name: 'household_access_request', pushTitle: 'Household access request', pushBody: '{actor.displayName} requested access to your home.' },
   { name: 'household_access_request_rejected', pushTitle: 'Household request not approved', pushBody: 'Your request for {home.name} was not approved.' },
   { name: 'home_member_removed', pushTitle: 'Removed from a household', pushBody: "You're no longer a member of {home.name} on Pantopus." },
+  { name: 'home_access_end', pushTitle: 'Your access to {home.name} has a last day', pushBody: '{message}' },
   { name: 'business_verification_approved', pushTitle: 'Your business is verified', pushBody: '{business.displayName} is now verified on Pantopus.' },
   { name: 'business_verification_rejected', pushTitle: 'Verification document not accepted', pushBody: '{reason}' },
-  { name: 'nonprofit_verified', pushTitle: 'Nonprofit Status Verified', pushBody: 'Your 501(c)(3) nonprofit status has been verified.' },
+  { name: 'nonprofit_verified', pushTitle: 'Your nonprofit is verified', pushBody: 'We checked its 501(c)(3) status.' },
 ];
 
 for (const tpl of PERSONAL_TEMPLATES) {
@@ -660,8 +662,8 @@ async function homeTaskPushText({ homeId, taskId, recipientId, actorId, action }
     const { records } = await require('./homeRecordService').list({ homeId, actorId: recipientId, kind: 'task', recordId: taskId });
     const task = String(records[0]?.title || '').trim();
     if (!task) return null;
-    const names = actorId ? await require('../utils/identityProfiles').localDisplayNames([actorId]) : new Map();
-    return { title: `${names.get(String(actorId)) || 'A household member'} ${action}`, body: task };
+    const name = actorId ? await lookAs(recipientId, async () => (await require('../utils/identityProfiles').localDisplayNames([actorId])).get(String(actorId))) : null;
+    return { title: `${name || 'A household member'} ${action}`, body: task };
   } catch {
     return null;
   }
@@ -1348,8 +1350,8 @@ async function notifyBusinessVerificationDecision({ businessId, businessName, ap
   const quote = quotedNote(note);
   const notices = [];
   const notice = nonprofit && approved
-    ? { type: 'nonprofit_verified', title: 'Nonprofit Status Verified',
-      body: 'Your 501(c)(3) nonprofit status has been verified. Your platform fee is now 0%.', icon: '✅',
+    ? { type: 'nonprofit_verified', title: 'Your nonprofit is verified',
+      body: 'We checked its 501(c)(3) status. Its Pantopus fee is 0% from now on.', icon: '✅',
       metadata: { business_user_id: businessId, fee_override_pct: 0 } }
     : { type: approved ? 'business_verification_approved' : 'business_verification_rejected',
       title: approved ? 'Your business is verified' : 'Verification document not accepted',

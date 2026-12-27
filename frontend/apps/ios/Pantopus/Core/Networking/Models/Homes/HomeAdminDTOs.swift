@@ -95,10 +95,21 @@ public struct HomeAccessDTO: Decodable, Sendable, Hashable {
         can("members.manage")
     }
 
+    /// Adding and finishing upkeep, as the server takes it: whoever edits the home, and a manager.
+    public var canManageMaintenance: Bool {
+        can("home.edit") || can("maintenance.manage")
+    }
+
     /// `GET /api/homes/:id/me` returns effective permissions. Recorded roles
     /// and ownership cannot restore a permission omitted from that response.
     public func can(_ permission: String) -> Bool {
-        hasAccess && permissions.contains(permission)
+        hasAccess && Self.holds(permission, in: permissions)
+    }
+
+    /// Emergency information has a right of its own (`emergency.view`). A server from before it knows only
+    /// `sensitive.view`, which opens it too.
+    static func holds(_ permission: String, in permissions: some Collection<String>) -> Bool {
+        permissions.contains(permission) || (permission == "emergency.view" && permissions.contains("sensitive.view"))
     }
 
     private enum CodingKeys: String, CodingKey {

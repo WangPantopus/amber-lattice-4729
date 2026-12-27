@@ -85,11 +85,14 @@ export default function DocsCard({
   homeId,
   onBack,
   highlightDocumentId,
+  canShare,
 }: {
   documents: Record<string, any>[];
   homeId: string;
   onBack: () => void;
   highlightDocumentId?: string;
+  /** Whoever edits the home may hand out a link; everybody else only reads. */
+  canShare: boolean;
 }) {
   const grouped = useMemo(() => {
     const groups: Record<string, Record<string, any>[]> = {};
@@ -117,7 +120,7 @@ export default function DocsCard({
       setLinks({});
     }
   }, [homeId]);
-  useEffect(() => { void loadLinks(); }, [loadLinks]);
+  useEffect(() => { if (canShare) void loadLinks(); }, [canShare, loadLinks]);
 
   // The document being shared: the window asks how long before it makes the link.
   const [sharing, setSharing] = useState<Record<string, any> | null>(null);
@@ -219,7 +222,7 @@ export default function DocsCard({
                       </a>
                     )}
                     {/* The server never shares a sensitive document by link. */}
-                    {doc.visibility !== 'sensitive' && (
+                    {canShare && doc.visibility !== 'sensitive' && (
                     <button
                       type="button"
                       onClick={() => setSharing(doc)}

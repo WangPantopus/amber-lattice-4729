@@ -1701,7 +1701,7 @@ router.post('/earn/appeal', validate(riskAppealSchema), async (req, res, next) =
 
 // ── SEED DATA (Phase 2) ──────────────────────────────────
 
-router.post('/seed-p2', verifyToken, async (req, res) => {
+router.post('/seed-p2', verifyToken, async (req, res, next) => {
   try {
     if (process.env.NODE_ENV === 'production') {
       return res.status(404).json({ error: 'Route not found' });

@@ -23,7 +23,7 @@ struct MomentsStudioBlurSpot: Identifiable, Hashable {
         var words: String {
             switch self {
             case .face: "A face"
-            case .plate: "A licence plate"
+            case .plate: "A license plate"
             case .number: "A house number"
             case .label: "A mail label"
             case .hand: "Your box"
@@ -38,7 +38,7 @@ struct MomentsStudioBlurSpot: Identifiable, Hashable {
         var many: String {
             switch self {
             case .face: "faces"
-            case .plate: "licence plates"
+            case .plate: "license plates"
             case .number: "house numbers"
             case .label: "mail labels"
             case .hand: "boxes"

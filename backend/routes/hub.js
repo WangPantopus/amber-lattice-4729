@@ -18,14 +18,16 @@ const homeRecordService = require('../services/homeRecordService');
 const homeListService = require('../services/homeListService');
 const { unreadMailQuery } = require('../services/homeDashboardService');
 const { staleAffectsTrust } = require('../utils/verificationAge');
+const { MAIL_PROVEN_SOURCES } = require('../utils/homeMailAccess');
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const logger = require('../utils/logger');
 const { inWords } = require('../utils/inWords');
+const { wantedText } = require('../utils/wantedBudget');
 const { getHubToday, clearHubTodayCache } = require('../services/context/providerOrchestrator');
 const { dayBriefWithin, publicBrief, briefStoryIds, BRIEF_KIDS } = require('../services/context/dayBrief');
 const { excludeHiddenLaunchNotifications, isLaunchFeatureEnabled } = require('../utils/featureFlags');
-const { UNPROVEN_SOURCES } = require('../utils/homeAccessPolicy');
+const { UNPROVEN_SOURCES, notEndedYet } = require('../utils/homeAccessPolicy');
 const { fastVerified, fastCheckStands, fastVerifyOn, FAST_CHECK_COLUMNS } = require('../utils/homePermissions');
 const homeFastCheckService = require('../services/homeFastCheckService');
 const { stableEtag } = require('../utils/stableEtag');
@@ -96,7 +98,7 @@ router.get('/', verifyToken, async (req, res) => {
           .from('HomeOccupancy')
           .select(`home_id, user_id, role, is_active, verification_status, verification_source, verified_at, ${FAST_CHECK_COLUMNS}, home:home_id(id, name, address, city, state, zipcode, map_center_lat, map_center_lng)`)
           .eq('user_id', userId)
-          .eq('is_active', true),
+          .eq('is_active', true).or(notEndedYet()),
         // Seat-based business memberships (with fallback to BusinessTeam format)
         (async () => {
           const { getAllSeatsForUser } = require('../utils/seatPermissions');
@@ -387,10 +389,11 @@ router.get('/', verifyToken, async (req, res) => {
       // finance.view, mail needs mailbox.view, the roster needs members.view.
       const homeCan = (permission) => primaryPermissions.has(permission);
       // Home mail uses the dashboard's unread badge and gate (mailbox.view on a
-      // current, verified occupancy), which also hides other members' private
+      // current, verified occupancy whose address is proven, never a claim), which also hides other members' private
       // and attention-only mail. Mail has no home_id or status column.
       const primaryOccupancy = homeStates[primaryIndex].access.occupancy;
       if (isLaunchFeatureEnabled('mailbox') && homeCan('mailbox.view') && primaryOccupancy?.verification_status === 'verified'
+        && MAIL_PROVEN_SOURCES.includes(primaryOccupancy.verification_source)
         && !staleAffectsTrust(primaryOccupancy.verified_at)) {
         batch2.homeMail = Promise.resolve(unreadMailQuery(primaryHome.id, userId, now.toISOString()))
           .catch(() => ({ count: 0 }));
@@ -1400,7 +1403,7 @@ router.get('/discovery', verifyToken, async (req, res) => {
       case 'listings': {
         let query = supabaseAdmin
           .from('Listing')
-          .select('id, title, price, category, condition, created_at, user_id, is_wanted, status, media_urls')
+          .select('id, title, price, category, condition, created_at, user_id, is_wanted, budget_max, status, media_urls')
           .eq('status', 'active')
           .neq('user_id', userId)
           .order('created_at', { ascending: false })
@@ -1428,7 +1431,7 @@ router.get('/discovery', verifyToken, async (req, res) => {
           const isWanted = l.is_wanted === true;
           const isFree = !isWanted && (l.price == null || Number(l.price) === 0);
           const priceStr = isWanted
-            ? 'Wanted'
+            ? wantedText(l)
             : (isFree ? 'Free' : `$${Number(l.price).toFixed(0)}`);
           const subtitleParts = [sellerName, seller?.city].filter(Boolean);
           const mediaUrl = Array.isArray(l.media_urls) && l.media_urls.length > 0

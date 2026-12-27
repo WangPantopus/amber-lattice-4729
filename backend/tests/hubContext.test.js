@@ -132,6 +132,7 @@ describe('Location Resolver', () => {
     const chain = {
       select: jest.fn().mockReturnThis(),
       eq: jest.fn().mockReturnThis(),
+      or: jest.fn().mockReturnThis(),
       order: jest.fn().mockReturnThis(),
       limit: jest.fn().mockReturnThis(),
       single: jest.fn().mockResolvedValue(returnValue),
@@ -174,6 +175,7 @@ describe('Location Resolver', () => {
       const chain = {
         select: jest.fn().mockReturnThis(),
         eq: jest.fn().mockReturnThis(),
+        or: jest.fn().mockReturnThis(),
         order: jest.fn().mockReturnThis(),
         single: jest.fn(),
         maybeSingle: jest.fn(),
@@ -203,7 +205,7 @@ describe('Location Resolver', () => {
   test('returns viewing_pinned when VL is pinned', async () => {
     const supabase = require('../config/supabaseAdmin');
     supabase.from.mockImplementation((table) => {
-      const chain = { select: jest.fn().mockReturnThis(), eq: jest.fn().mockReturnThis(), order: jest.fn().mockReturnThis(), single: jest.fn(), maybeSingle: jest.fn() };
+      const chain = { select: jest.fn().mockReturnThis(), eq: jest.fn().mockReturnThis(), or: jest.fn().mockReturnThis(), order: jest.fn().mockReturnThis(), single: jest.fn(), maybeSingle: jest.fn() };
       if (table === 'UserNotificationPreferences') {
         chain.maybeSingle.mockResolvedValue({ data: null, error: null });
       } else if (table === 'UserViewingLocation') {
@@ -225,6 +227,7 @@ describe('Location Resolver', () => {
       const chain = {
         select: jest.fn().mockReturnThis(),
         eq: jest.fn().mockReturnThis(),
+        or: jest.fn().mockReturnThis(),
         order: jest.fn().mockReturnThis(),
         single: jest.fn(),
         maybeSingle: jest.fn(),
@@ -272,6 +275,7 @@ describe('Location Resolver', () => {
       const chain = {
         select: jest.fn().mockReturnThis(),
         eq: jest.fn().mockReturnThis(),
+        or: jest.fn().mockReturnThis(),
         order: jest.fn().mockReturnThis(),
         single: jest.fn(),
         maybeSingle: jest.fn(),
@@ -319,6 +323,7 @@ describe('Location Resolver', () => {
       const chain = {
         select: jest.fn().mockReturnThis(),
         eq: jest.fn().mockReturnThis(),
+        or: jest.fn().mockReturnThis(),
         order: jest.fn().mockReturnThis(),
         single: jest.fn(),
         maybeSingle: jest.fn(),
@@ -361,6 +366,7 @@ describe('Location Resolver', () => {
       const chain = {
         select: jest.fn().mockReturnThis(),
         eq: jest.fn().mockReturnThis(),
+        or: jest.fn().mockReturnThis(),
         order: jest.fn().mockReturnThis(),
         single: jest.fn(),
         maybeSingle: jest.fn(),
@@ -402,6 +408,7 @@ describe('Location Resolver', () => {
       const chain = {
         select: jest.fn().mockReturnThis(),
         eq: jest.fn().mockReturnThis(),
+        or: jest.fn().mockReturnThis(),
         order: jest.fn().mockReturnThis(),
         single: jest.fn(),
         maybeSingle: jest.fn(),

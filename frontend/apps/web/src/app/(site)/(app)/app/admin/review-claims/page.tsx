@@ -43,10 +43,10 @@ const EVIDENCE_LABELS: Record<string, string> = {
 // The household role an approval grants. Each hint is the role's default access.
 const APPROVAL_ROLES: { value: api.admin.ClaimApprovalRole; label: string; hint: string }[] = [
   { value: 'owner', label: 'Owner', hint: 'Full control of the home, including ownership and security.' },
-  { value: 'admin', label: 'Admin', hint: 'Views the home and its ownership, and votes on household decisions.' },
-  { value: 'manager', label: 'Manager', hint: 'Views the home and works on tasks.' },
-  { value: 'member', label: 'Member', hint: 'Views the home and works on tasks.' },
-  { value: 'lease_resident', label: 'Resident', hint: 'Sees members, Wi-Fi, the calendar and packages, and works on tasks.' },
+  { value: 'admin', label: 'Admin', hint: 'Everything in the home except ownership: members, door codes, bills, repairs and settings.' },
+  { value: 'manager', label: 'Manager', hint: 'What a member has, and the repairs, bills and calendar.' },
+  { value: 'member', label: 'Member', hint: 'Sees members, documents, emergency info and the calendar, and works on tasks.' },
+  { value: 'lease_resident', label: 'Resident', hint: 'Sees members, emergency info, Wi-Fi, the calendar and packages, and works on tasks.' },
   { value: 'restricted_member', label: 'Restricted member', hint: 'Views the home only.' },
   { value: 'guest', label: 'Guest', hint: 'Views the home only.' },
 ];

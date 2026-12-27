@@ -126,7 +126,7 @@ public final class WaitingRoomViewModel {
             guard let claim = claimsResponse.claims.first(where: { $0.homeId == homeId }) else {
                 claimId = nil
                 claimIsResidency = false
-                try await applyVerificationFallback()
+                try await applyVerificationFallback(refused: claimsResponse.refused?.first { $0.homeId == homeId })
                 return
             }
             claimId = claim.id
@@ -212,7 +212,7 @@ public final class WaitingRoomViewModel {
     }
 
     /// Pending residents have denied Home access with a safe verification context.
-    private func applyVerificationFallback() async throws {
+    private func applyVerificationFallback(refused: RefusedClaimDTO?) async throws {
         let access = try await authority.read()
         leavesToMyHomes = access.verificationKind == nil && access.access == nil
         if leavesToMyHomes || access.verificationKind == "residency",
@@ -221,7 +221,8 @@ public final class WaitingRoomViewModel {
             return
         }
         guard access.verificationKind != nil else {
-            phase = .notice(leavesToMyHomes ? WaitingRoomNotice.noClaim.leavingToMyHomes() : .noClaim)
+            let notice = leavesToMyHomes ? refused.map(WaitingRoomNotice.refused) ?? .noClaim.leavingToMyHomes() : .noClaim
+            phase = .notice(notice)
             return
         }
         let options = await verificationOptions()
@@ -374,12 +375,16 @@ public final class WaitingRoomViewModel {
         }
     }
 
+    func openMyHomes() {
+        pendingNav = .myHomes(homeId: homeId)
+    }
+
     public func handleSecondary(_ cta: StatusCTA) {
         switch cta.actionKey {
         case "back_to_home":
             pendingNav = .backToHome(homeId: homeId)
         case "my_homes":
-            pendingNav = .myHomes(homeId: homeId)
+            openMyHomes()
         // A18.2 approved frame's ghost CTA ("View claim").
         case "view_claim":
             if let claimId {

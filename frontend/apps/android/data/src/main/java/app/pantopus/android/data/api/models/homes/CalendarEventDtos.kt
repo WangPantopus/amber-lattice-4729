@@ -46,6 +46,8 @@ data class CalendarEventDto(
     @Json(name = "request_rsvp") val requestRsvp: Boolean? = null,
     /** Reminder lead-times, in minutes-before-start (jsonb array, migration 164). */
     val reminders: List<Int>? = null,
+    /** What this person may do with the event. Null from a write's answer. */
+    val capabilities: HomeTaskCapabilitiesDto? = null,
 ) {
     /** True when this row is a query-time booking-union row (read-only). */
     val isBooking: Boolean get() = source == "booking"
@@ -55,6 +57,8 @@ data class CalendarEventDto(
 @JsonClass(generateAdapter = true)
 data class GetHomeEventsResponse(
     val events: List<CalendarEventDto> = emptyList(),
+    /** Whether this person may add to the calendar. Null from a server that doesn't say. */
+    @Json(name = "collection_capabilities") val collectionCapabilities: HomeTaskCollectionCapabilitiesDto? = null,
 )
 
 /** Body for `POST /api/homes/:id/events` — route

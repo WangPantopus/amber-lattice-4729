@@ -16,6 +16,7 @@ import app.pantopus.android.data.api.models.homedashboard.SeasonalChecklistItemD
 import app.pantopus.android.data.api.models.homedashboard.SeasonalChecklistProgressDto
 import app.pantopus.android.data.api.models.homes.HomeAccessDto
 import app.pantopus.android.data.api.models.homes.HomeDetail
+import app.pantopus.android.data.api.models.homes.RefusedClaimDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
@@ -211,7 +212,12 @@ sealed interface HomeDashboardUiState {
         val message: String,
     ) : HomeDashboardUiState
 
-    data class Limited(val verificationKind: String?, val canOpenTasks: Boolean) : HomeDashboardUiState
+    data class Limited(
+        val verificationKind: String?,
+        val canOpenTasks: Boolean,
+        /** The claim to this Home that Pantopus turned down, when that is why the page is closed: the notice about it opens here. */
+        val refused: RefusedClaimDto? = null,
+    ) : HomeDashboardUiState
 }
 
 /**
@@ -342,7 +348,7 @@ class HomeDashboardViewModel
                     "add_member" to "members.view", "view_bills" to "finance.view", "view_polls" to "home.view",
                     "view_maintenance" to "maintenance.view", "view_issues" to "maintenance.view", "pets" to "home.view",
                     "calendar" to "calendar.view",
-                    "view_docs" to "docs.view", "view_emergency" to "sensitive.view", "view_packages" to "packages.view",
+                    "view_docs" to "docs.view", "view_emergency" to "emergency.view", "view_packages" to "packages.view",
                     "view_tasks" to "tasks.view", "view_claims" to "ownership.view", "view_property_details" to "home.view",
                     "guest_passes" to "members.manage", "view_owners" to "ownership.view",
                 )[action]
@@ -568,6 +574,10 @@ class HomeDashboardViewModel
             throw stored.failure ?: NetworkError.NotFound
         }
 
+        /** Nothing waits here: a claim Pantopus turned down says so, with its reason and the way on. */
+        private suspend fun refusedClaim(): RefusedClaimDto? =
+            repo.myClaimsStored(force = true).data?.refused?.firstOrNull { it.homeId == homeId }
+
         private suspend fun fetchAll(
             revision: Long,
             force: Boolean,
@@ -591,7 +601,10 @@ class HomeDashboardViewModel
                     check(authority.read() == opening) { "Home authority changed" }
                     requireCurrent(revision)
                     canCreateTask = collection?.collectionCapabilities?.canCreate == true
-                    _state.value = HomeDashboardUiState.Limited(opening.currentVerificationKind(), collection != null)
+                    val kind = opening.currentVerificationKind()
+                    val refused = if (kind == null) refusedClaim() else null
+                    requireCurrent(revision)
+                    _state.value = HomeDashboardUiState.Limited(kind, collection != null, refused)
                     return
                 }
                 watchExpiry(opening.expiryMillis(), revision)
@@ -991,14 +1004,14 @@ private fun homeSecurityBanner(
             HomeSecurityBannerContent(
                 state = state,
                 icon = PantopusIcon.Clock,
-                title = "Claim Window Active",
+                title = "A co-owner can still confirm this home",
                 body =
                     if (date != null) {
-                        "Co-owners can verify ownership until $date."
+                        "Somebody who owns it too can show that here until $date."
                     } else {
-                        "Co-owners can verify ownership while the window is open."
+                        "Somebody who owns it too can show that here."
                     },
-                ctaLabel = if (canInviteCoOwner) "Invite Co-Owner" else null,
+                ctaLabel = if (canInviteCoOwner) "Invite a co-owner" else null,
                 action = if (canInviteCoOwner) HomeSecurityBannerAction.InviteCoOwner else HomeSecurityBannerAction.NoAction,
             )
         }
@@ -1006,9 +1019,9 @@ private fun homeSecurityBanner(
             HomeSecurityBannerContent(
                 state = state,
                 icon = PantopusIcon.Shield,
-                title = "Review Required",
-                body = "New owner claims require manual review.",
-                ctaLabel = "Learn Why",
+                title = "A person checks who owns this home",
+                body = "If somebody says that they own it, a reviewer looks at it first.",
+                ctaLabel = "Learn why",
                 action = HomeSecurityBannerAction.OpenSecuritySettings,
             )
         "disputed" ->
@@ -1017,7 +1030,7 @@ private fun homeSecurityBanner(
                 icon = PantopusIcon.AlertTriangle,
                 title = "Verification dispute active",
                 body = "Some sensitive actions are temporarily restricted.",
-                ctaLabel = "View Details",
+                ctaLabel = "View details",
                 action = HomeSecurityBannerAction.OpenSecuritySettings,
             )
         "frozen" ->
@@ -1029,7 +1042,7 @@ private fun homeSecurityBanner(
                 state = state,
                 icon = PantopusIcon.Lock,
                 title = "Home protections enabled",
-                body = "Some actions require support.",
+                body = "For some changes, write to support.",
                 ctaLabel = null,
                 action = HomeSecurityBannerAction.NoAction,
             )

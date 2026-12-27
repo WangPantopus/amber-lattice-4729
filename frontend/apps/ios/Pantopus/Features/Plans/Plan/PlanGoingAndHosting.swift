@@ -272,7 +272,7 @@ struct PlanHostingSection: View {
                 VStack(spacing: 10) { hostButtons }
             }
             VStack(spacing: 0) {
-                Button(card.isOnline ? "Change the time or link" : "Change the time or place", action: onChange)
+                Button(changeTitle(card), action: onChange)
                     .planButton(.text, size: .small)
                     .accessibilityIdentifier("planChange")
                 Button("Cancel plan", action: onCancel)
@@ -280,6 +280,10 @@ struct PlanHostingSection: View {
                     .accessibilityIdentifier("planCancel")
             }
         }
+    }
+
+    private func changeTitle(_ card: PlanCardDTO) -> String { // as the page behind it: a plan at home stays there
+        card.isOnline ? "Change the time or link" : card.placeKind == .home ? "Change the time" : "Change the time or place"
     }
 
     /// "Share link" (board 4), "Message guests" and, on a public plan, "Share".

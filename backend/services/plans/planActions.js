@@ -297,6 +297,8 @@ const AT_HOME_MESSAGES = {
   something_else: 'That’s at your home. To host there, choose “My place”: only people you accept see your address.',
   // H11 moves a public plan to another public place only.
   move: 'That’s at your home. Choose another public place nearby.',
+  // A home they only visit or asked to join: no plan of theirs can be at it.
+  visited: 'That’s at a home. Choose a public place nearby.',
 };
 
 const ONLINE_LINK_MESSAGE = 'Add the link people will join with. It has to start with https://';
@@ -381,8 +383,10 @@ function resolvePlace(viewer, kind, place, { moving = false, isPrivate = false, 
   // A "public" place at the host's own home would hand its exact spot to everyone who gets in,
   // without the at-home rules (the host approves each person and confirms sharing the address).
   const point = { latitude, longitude };
-  if (viewer.homes.some((h) => h.point && rules.distanceMeters(h.point, point) <= rules.HOME_GUARD_METERS)) {
-    fail(422, 'place_at_home', moving ? AT_HOME_MESSAGES.move : AT_HOME_MESSAGES[kind] || AT_HOME_MESSAGES.pickup_game);
+  const homesThere = viewer.homes.filter((h) => h.point && rules.distanceMeters(h.point, point) <= rules.HOME_GUARD_METERS);
+  if (homesThere.length) {
+    const words = moving ? 'move' : kind;
+    fail(422, 'place_at_home', homesThere.some((h) => h.trusted) ? AT_HOME_MESSAGES[words] || AT_HOME_MESSAGES.pickup_game : AT_HOME_MESSAGES.visited);
   }
   return {
     kind: 'public',

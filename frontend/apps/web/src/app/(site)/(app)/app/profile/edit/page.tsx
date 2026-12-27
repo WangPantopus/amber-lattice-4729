@@ -314,7 +314,11 @@ export default function EditProfilePage() {
                   className={inputClass + (neighborNameError || serverNameError ? inputErrorClass : '')}
                 />
                 {neighborNameError || serverNameError ? <p className={fieldErrorClass} role="alert">{neighborNameError || serverNameError}</p> : null}
-                <p id="profile-neighbor-name-help" className={helpClass}>A first name or nickname is fine. Your account name stays private.</p>
+                <p id="profile-neighbor-name-help" className={helpClass}>
+                  {view?.shownToOthers && trimmedNeighborName === savedNeighborName
+                    ? `Your connections and the people you live with see the whole name. Others see “${view.shownToOthers}”`
+                    : 'A first name or nickname is fine. Your account name stays private.'}
+                </p>
                 {view && accountName && trimmedNeighborName !== accountName ? (
                   <button
                     type="button"

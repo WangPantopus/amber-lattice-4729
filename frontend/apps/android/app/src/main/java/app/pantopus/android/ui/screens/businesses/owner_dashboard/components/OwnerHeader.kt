@@ -285,16 +285,19 @@ fun OwnerHeaderBanner(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
             ) {
                 Text(text = handle, color = PantopusColors.primary700, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Box(modifier = Modifier.size(3.dp).clip(CircleShape).background(PantopusColors.appTextMuted))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    PantopusIconImage(
-                        icon = PantopusIcon.MapPin,
-                        contentDescription = null,
-                        size = 11.dp,
-                        strokeWidth = 2f,
-                        tint = PantopusColors.appTextSecondary,
-                    )
-                    Text(text = locality, color = PantopusColors.appTextSecondary, fontSize = 12.sp)
+                // A business without a location yet shows no pin with nothing beside it.
+                if (locality.isNotBlank()) {
+                    Box(modifier = Modifier.size(3.dp).clip(CircleShape).background(PantopusColors.appTextMuted))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        PantopusIconImage(
+                            icon = PantopusIcon.MapPin,
+                            contentDescription = null,
+                            size = 11.dp,
+                            strokeWidth = 2f,
+                            tint = PantopusColors.appTextSecondary,
+                        )
+                        Text(text = locality, color = PantopusColors.appTextSecondary, fontSize = 12.sp)
+                    }
                 }
             }
             Row(

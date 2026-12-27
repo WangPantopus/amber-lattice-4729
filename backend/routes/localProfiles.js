@@ -13,6 +13,7 @@ const {
   getBridgeSetting,
   ownLocalProfileView,
   localProfileVisibilityFor,
+  withAccountNames,
 } = require('../utils/identityProfiles');
 const {
   serializeLocalProfileForViewer,
@@ -26,6 +27,7 @@ const { isSearchable, isScopedBlocked, isUnpublishedBusiness } = require('../uti
 const { hasBlocked } = require('../services/blockService');
 const { writeIdentityAuditLog } = require('../utils/identityAudit');
 const { isKnownMadeUpUsername } = require('../utils/personalUsername');
+const { withBudget } = require('../utils/wantedBudget');
 const { readablePosts, postScopeAccess } = require('../services/pulse/readAccess');
 
 router.use(requireIdentityFirewallEnabled);
@@ -247,7 +249,7 @@ async function resolveViewableLocalProfile(handle, viewerId) {
     if (!(await canViewLocalProfile(profile, viewerContext))) {
       return { errorStatus: 404, error: 'Local profile not found' };
     }
-    return { profile, viewerContext };
+    return { profile: await withAccountNames(profile), viewerContext };
   } catch (err) {
     logger.warn('localProfiles.resolve_unavailable', { errorCode: err.code || null, error: err.message });
     return { errorStatus: 503, error: 'This profile can\'t be loaded right now. Please try again.' };
@@ -379,7 +381,7 @@ function serializeProfileListing(listing, profile, viewerUserId) {
   const safe = serializeLocalOwnedRecord(listing, profile, 'author', viewerUserId);
   const place = applyLocationPrivacy({ ...listing, location_precision: safe.location_precision }, viewerUserId);
   const { reveal_policy: _policy, ...shown } = safe;
-  return { ...shown, latitude: place.latitude, longitude: place.longitude, location_name: place.location_name, locationUnlocked: place.locationUnlocked };
+  return { ...withBudget(shown), latitude: place.latitude, longitude: place.longitude, location_name: place.location_name, locationUnlocked: place.locationUnlocked };
 }
 
 // How neighbors see you: the name and photo a person shows on posts, comments, chats, tasks and notices. The rest of

@@ -60,7 +60,7 @@ enum class MomentBlurKind(
     val many: String,
 ) {
     Face("A face", "faces"),
-    Plate("A licence plate", "licence plates"),
+    Plate("A license plate", "license plates"),
     Number("A house number", "house numbers"),
     Label("A mail label", "mail labels"),
     Hand("Your box", "boxes"),

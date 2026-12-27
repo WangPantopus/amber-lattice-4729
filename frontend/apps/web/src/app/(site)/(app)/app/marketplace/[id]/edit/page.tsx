@@ -60,6 +60,8 @@ export default function EditListingPage() {
   const [condition, setCondition] = useState('good');
   // Food & Baked Goods: what buyers read about it. Someone looking for food (Wanted) gives neither.
   const [isWanted, setIsWanted] = useState(false);
+  /** What they would pay at most, for something wanted: it has no price. */
+  const [budgetMax, setBudgetMax] = useState('');
   const [ingredients, setIngredients] = useState('');
   const [bestByDate, setBestByDate] = useState('');
   const needsFoodDetails = category === 'food_baked_goods' && !isWanted;
@@ -116,6 +118,7 @@ export default function EditListingPage() {
         setIsFree(!!listing.is_free);
         setPrice(listing.price != null && !listing.is_free ? String(listing.price) : '');
         setIsWanted(!!listing.is_wanted);
+        setBudgetMax(Number(listing.budget_max) > 0 ? String(listing.budget_max) : '');
         setIngredients((listing.ingredients || []).join(', '));
         setBestByDate(listing.best_by_date || '');
         setExistingMedia(listing.media_urls || []);
@@ -170,10 +173,13 @@ export default function EditListingPage() {
         description: description.trim() || undefined,
         category,
         condition,
-        isFree,
+        ...(isWanted ? {} : { isFree }),
       };
 
-      if (!isFree && price) {
+      if (isWanted) {
+        // Emptied, it is said as 0: a budget that is left out stays as it was.
+        data.budgetMax = parseFloat(budgetMax) || 0;
+      } else if (!isFree && price) {
         data.price = parseFloat(price);
       } else if (isFree) {
         data.price = 0;
@@ -378,8 +384,26 @@ export default function EditListingPage() {
               </>
             )}
 
+            {/* Max budget (for wanted), as on the form it was posted with */}
+            {isWanted ? (
+              <div>
+                <label htmlFor="listing-budget-max" className="block text-sm font-medium text-app-text-strong mb-1">Max Budget (optional)</label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-app-text-muted text-sm">$</span>
+                  <input
+                    id="listing-budget-max"
+                    value={budgetMax}
+                    onChange={(e) => setBudgetMax(e.target.value.replace(/[^0-9.]/g, ''))}
+                    placeholder="0.00"
+                    inputMode="decimal"
+                    className="w-full pl-7 pr-3 py-2.5 rounded-lg border border-app-border text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                  />
+                </div>
+              </div>
+            ) : null}
+
             {/* Price + Free toggle */}
-            <div>
+            {isWanted ? null : <div>
               <div className="flex items-center justify-between mb-2">
                 <label className="text-sm font-medium text-app-text-strong">Price</label>
                 <button
@@ -406,7 +430,7 @@ export default function EditListingPage() {
                   />
                 </div>
               )}
-            </div>
+            </div>}
 
             {/* Condition chips */}
             <div>

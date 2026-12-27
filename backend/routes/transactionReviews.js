@@ -9,6 +9,7 @@ const express = require('express');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
+const optionalAuth = require('../middleware/optionalAuth');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
@@ -184,7 +185,7 @@ router.post('/', verifyToken, validate(createTransactionReviewSchema), async (re
  * Get transaction reviews for a user (public).
  * Returns reviews, average_rating, and total count.
  */
-router.get('/user/:userId', async (req, res) => {
+router.get('/user/:userId', optionalAuth, async (req, res) => {
   try {
     const { userId } = req.params;
 

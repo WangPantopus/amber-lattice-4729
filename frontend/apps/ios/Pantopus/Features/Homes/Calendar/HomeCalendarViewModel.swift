@@ -47,7 +47,8 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
     }
 
     public var fab: FABAction? {
-        FABAction(
+        guard canAdd else { return nil }
+        return FABAction(
             icon: .plus,
             accessibilityLabel: "Add event",
             variant: .secondaryCreate,
@@ -106,6 +107,8 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
     private let timeZone: TimeZone
 
     private var events: [CalendarEventDTO] = []
+    /// Whether this person may add to the calendar, as the server says with its events: a member reads it.
+    private(set) var canAdd = true
     /// An event being written (beside Add / Edit event on a big screen), shown where it will stand; in place of the saved
     /// one while that is edited. Nil on the calendar itself.
     private(set) var draft: CalendarEventDTO?
@@ -293,6 +296,7 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
                 HomesEndpoints.homeEvents(homeId: homeId)
             )
             events = response.events
+            canAdd = response.collectionCapabilities?.canCreate ?? true
             // Members are best-effort (sequential, and *before* the derived
             // fan-out, so the roster is the second request the stub sees in
             // tests). Avatar stacks + filter chips degrade gracefully when
@@ -396,7 +400,7 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
                     subcopy:
                     "Plan chores, repairs, birthdays, and household milestones. " +
                         "Members get notified automatically.",
-                    ctaTitle: "Add event"
+                    ctaTitle: canAdd ? "Add event" : nil
                 ) { [onAddEvent] in onAddEvent() }
             )
             return
@@ -411,7 +415,7 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
                         icon: .calendarDays,
                         headline: "Nothing on this day",
                         subcopy: "Pick a different day or tap Today to see the full agenda.",
-                        ctaTitle: "Add event"
+                        ctaTitle: canAdd ? "Add event" : nil
                     ) { [onAddEvent] in onAddEvent() }
                 )
                 return

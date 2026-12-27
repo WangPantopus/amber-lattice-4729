@@ -293,7 +293,7 @@ class HandoverViewModel
             viewModelScope.launch {
                 // Whoever leaves the page meanwhile has still sent it.
                 withContext(NonCancellable) {
-                    val before = _ui.value.offer.mark
+                    val before = _ui.value.offer.standing
                     val title = _ui.value.now?.title
                     val went = handover.send(listingId, offerId, step)
                     // The seller may have typed it, or the bank said no: another code counts from here on.
@@ -301,7 +301,7 @@ class HandoverViewModel
                     reading?.cancel()
                     val now = read()
                     // Somebody was first, or only the answer got lost: then the page as it is now says it all.
-                    val moved = now != null && now.mark != before
+                    val moved = now != null && now.standing != before
                     val about = step as? HandoverStep.NewTime
                     // A suggestion that is gone may have been answered or taken back: only the hour itself says which.
                     val done = went == HandoverWent.Went || if (about != null) about.arrived(went, now) else moved
@@ -463,6 +463,13 @@ class HandoverViewModel
 /** What stands on the page, in short: when it differs, the page is another one. */
 internal val KeptOfferDto?.mark: String?
     get() = this?.let { "${it.status}:${it.reservation?.state}:${it.reservation?.now?.mark}:${it.view?.outdated != null}" }
+
+/**
+ * The same for a step that was sent. "They have it and haven’t confirmed" changes only its own button where somebody looks at it
+ * already: that shows that it arrived, and is no reason to leave the button for the top of the page.
+ */
+private val KeptOfferDto?.standing: String
+    get() = "$mark:${this?.reservation?.now?.handedOver?.done}"
 
 /** The server has what the buyer said is wrong, and the page keeps the title it had: by itself it wouldn't say so. */
 private fun HandoverStep.isToldUnder(

@@ -15,6 +15,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { isVerified, FAST_CHECK_COLUMNS } = require('./homePermissions');
 const { inHousehold } = require('./homeMailAccess');
+const { notEndedYet } = require('./homeAccessPolicy');
 
 /**
  * @param {string} userId - whose residency is being summarised
@@ -46,7 +47,7 @@ async function getPublicResidencySummary(userId, viewerId = null) {
           home:home_id ( id, city, state, created_by_user_id )
         `)
         .eq('user_id', userId)
-        .eq('is_active', true)
+        .eq('is_active', true).or(notEndedYet())
         .order('created_at', { ascending: true }),
       supabaseAdmin
         .from('HomeOwner')

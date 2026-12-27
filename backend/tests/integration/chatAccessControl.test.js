@@ -297,7 +297,7 @@ describe('Blocked user enforcement', () => {
       .send({ otherUserId: U3 });
 
     expect(res.status).toBe(403);
-    expect(res.body.error).toMatch(/unable to message/i);
+    expect(res.body.error).toMatch(/can't message this person/i);
   });
 
   test('blocked user CANNOT send messages in direct chat', async () => {
@@ -319,7 +319,7 @@ describe('Blocked user enforcement', () => {
       });
 
     expect(res.status).toBe(403);
-    expect(res.body.error).toMatch(/unable to message/i);
+    expect(res.body.error).toMatch(/can't message this person/i);
   });
 });
 
@@ -782,7 +782,7 @@ describe('Direct send denied at the persistence boundary', () => {
     const response = await send(app);
 
     expect(response.status).toBe(403);
-    expect(response.body.error).toMatch(/unable to message/i);
+    expect(response.body.error).toMatch(/can't message this person/i);
     expect(getTable('ChatMessage')).toHaveLength(before);
     expect(mockIo.emit).not.toHaveBeenCalled();
     expect(notifications.createNotification).not.toHaveBeenCalled();

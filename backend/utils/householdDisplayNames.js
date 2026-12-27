@@ -9,14 +9,14 @@ function wantsDisplayNames(req) {
 
 /**
  * Adds `display_name` to each person: the name they already show neighbors (identityProfiles.localDisplayNames),
- * or null when they have none. Throws on a read error, so the household read fails closed like its other reads.
+ * or null when they have none, whole: these are the people the reader decides about (utils/shownNames.js). Throws on a read error, so the household read fails closed like its other reads.
  *
  * @param {Array<{ id: string } | null>} people
  */
 async function addDisplayNames(people) {
   const present = people.filter(Boolean);
   if (present.length === 0) return;
-  const names = await localDisplayNames(present.map((person) => person.id));
+  const names = await localDisplayNames(present.map((person) => person.id), { because: 'askingForAHome' });
   for (const person of present) person.display_name = names.get(String(person.id)) ?? null;
 }
 

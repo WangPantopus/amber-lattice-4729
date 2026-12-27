@@ -14,6 +14,11 @@
 import Foundation
 
 public enum MailComposeEndpoints {
+    /// `GET /api/mailbox/compose/sender`: whether this person may send letters, before they write one.
+    public static func sender() -> Endpoint {
+        Endpoint(method: .get, path: "/api/mailbox/compose/sender")
+    }
+
     /// `GET /api/mailbox/compose/recipients?q=...&homeId=...`. Route
     /// `backend/routes/mailCompose.js:186`. `peopleOnly` (`people=1`) leaves
     /// out businesses: a Christmas card goes to a person.

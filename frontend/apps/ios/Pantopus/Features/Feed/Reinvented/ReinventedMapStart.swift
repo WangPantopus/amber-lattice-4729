@@ -90,7 +90,7 @@ extension ReinventedMapModel {
         guard UserDefaults.standard.bool(forKey: globeSeenKey) else { return globeStart }
         let location = DeviceLocationProvider.shared
         if let here = location.lastKnown() { return .region(townRegion(around: here)) }
-        if !location.isAuthorized, let home = HomesStoreReads.peekMyHomes()?.value.homes.lazy.compactMap(\.location).first {
+        if !location.isAuthorized, let home = HomesStoreReads.peekMyHomes()?.value.livingAt {
             return .region(townRegion(around: CLLocationCoordinate2D(latitude: home.latitude, longitude: home.longitude)))
         }
         return globeStart

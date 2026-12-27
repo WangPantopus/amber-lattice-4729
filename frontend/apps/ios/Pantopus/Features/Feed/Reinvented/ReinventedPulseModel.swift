@@ -406,7 +406,8 @@ final class ReinventedPulseModel {
         moreFailed = false
         if !appending {
             bands = page.bands
-            placeUnknown = page.needsPlace
+            // An answer for the map's box says nothing of the reader's own place, as with its name below.
+            if box == nil || page.needsPlace { placeUnknown = page.needsPlace }
             if let chips = page.chips { self.chips = chips.isEmpty ? ["all"] : chips }
             if box == nil, reach == "around", page.holdsOwnArea { place.wholeShown = true }
             name(page)

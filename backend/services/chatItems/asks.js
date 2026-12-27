@@ -34,6 +34,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const parsePostGISPoint = require('../../utils/parsePostGISPoint');
 const { UUID, rowsBy, line } = require('./shape');
+const { notEndedYet } = require('../../utils/homeAccessPolicy');
 
 /** A refusal with the sentence to show. */
 function refuse(status, code, message) {
@@ -64,7 +65,7 @@ function futureTime(value) {
 /** The answerer's own homes: the ones they live in. A visit or a guest pass isn't a home of theirs to give out. */
 async function homesOf(userId) {
   const { data, error } = await supabaseAdmin.from('HomeOccupancy').select('home_id, role_base')
-    .eq('user_id', userId).eq('is_active', true).eq('verification_status', 'verified').neq('role_base', 'guest').limit(20);
+    .eq('user_id', userId).eq('is_active', true).or(notEndedYet()).eq('verification_status', 'verified').neq('role_base', 'guest').limit(20);
   if (error) throw error;
   const homes = await rowsBy('Home', 'id, name, address, address2, city, state, zipcode, location', (data || []).map((row) => row.home_id));
   return [...homes.values()].map((home) => ({

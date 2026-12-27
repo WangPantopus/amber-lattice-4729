@@ -3,6 +3,7 @@ import InviteFlow from '../src/components/home/members/InviteFlow';
 import { useSender } from '../src/components/home/invitations/useSender';
 jest.mock('../src/components/home/invitations/useSender',()=>({useSender:jest.fn()}));
 jest.mock('../src/components/home/SlidePanel',()=>({__esModule:true,default:({children}:{children:React.ReactNode})=><div>{children}</div>}));
+jest.mock('../src/components/home/useHomePermissions',()=>({useHomePermissions:()=>({access:{isOwner:true}})}));
 jest.mock('../src/components/ui/QRCode',()=>({__esModule:true,default:({label}:{label:string})=><span role="img" aria-label={label}/> }));
 const home='10000000-0000-4000-8000-000000000001',invite='10000000-0000-4000-8000-000000000002';
 const vm=()=>({ready:true,busy:false,blocked:false,error:'',pending:null,context:null,review:null,lifetime:1,accountLabel:'Fixture owner',

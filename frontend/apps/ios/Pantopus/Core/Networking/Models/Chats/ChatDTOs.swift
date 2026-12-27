@@ -390,7 +390,7 @@ public struct ChatMessageSender: Codable, Sendable, Hashable, Identifiable {
     /// The sender's public identity (`backend/serializers/identitySerializers.js`),
     /// which the messages routes send now; older servers send `name` and
     /// `username` instead.
-    public let displayName: String?
+    public internal(set) var displayName: String?
     public let handle: String?
     /// The identity's photo: the one the person shows neighbors, or a business's logo.
     public let avatarUrl: String?
@@ -429,7 +429,7 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
     public let deletedAt: String?
     public let deliveredAt: String?
     public private(set) var readAt: String?
-    public let sender: ChatMessageSender?
+    public private(set) var sender: ChatMessageSender?
     public let reactions: [ChatReactionSummary]
     public let attachments: [ChatAttachmentDTO]
     /// The person who wrote a message sent as a business (`actor_user_id`). The
@@ -549,6 +549,13 @@ public struct ChatMessageDTO: Codable, Sendable, Hashable, Identifiable {
     public func replacingReadAt(_ readAt: String?) -> ChatMessageDTO {
         var updated = self
         updated.readAt = readAt
+        return updated
+    }
+
+    /// Its sender under the name the reader may read now; a kept message has the one from when it was read.
+    func namingSender(_ name: String) -> ChatMessageDTO {
+        var updated = self
+        updated.sender?.displayName = name
         return updated
     }
 

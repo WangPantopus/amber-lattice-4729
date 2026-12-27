@@ -59,8 +59,7 @@ fun PlacePrivacyMirrorScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                "This is your address as someone outside your household sees it, rendered by the same code that serves them. " +
-                    "If it looks wrong here, it is wrong for them too.",
+                "This is your address as somebody outside your household sees it, exactly as Pantopus shows it to them.",
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
                 color = PantopusColors.appTextSecondary,

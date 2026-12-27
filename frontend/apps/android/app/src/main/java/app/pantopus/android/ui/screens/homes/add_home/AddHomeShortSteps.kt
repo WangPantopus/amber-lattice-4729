@@ -38,7 +38,8 @@ import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 
 /** The founder's line about the typed address, verbatim, with no added period (FASTVERIFY SPEC section 6). */
-private const val ADDRESS_PRIVACY_LINE = "Only you see the address you type, others see your first name, never your address"
+private const val ADDRESS_PRIVACY_LINE =
+    "Only you see the address you type, others see your first name and last initial, never your address"
 
 /** The founder's line, on "1 of 2" from the first keystroke to the checked address: it is about the address being typed. */
 @Composable

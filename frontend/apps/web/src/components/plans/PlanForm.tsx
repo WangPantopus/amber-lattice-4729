@@ -6,8 +6,9 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
-import { homes, plans } from '@pantopus/api';
+import { chatItems, homes, plans } from '@pantopus/api';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
+import { primaryHomeOf } from '@/lib/householdCopyRules';
 import { buttonClass, detailPath, fieldClass, plansPath, usePlansArea } from './PlansWorkspace';
 import PlanExtraFields, { readExtras } from './PlanExtraFields';
 import PlanPreview, { PlanReviewActions, type DealQuote } from './PlanPreview';
@@ -48,6 +49,7 @@ export default function PlanForm({
   samePeople,
   fromMoment,
   draftId,
+  agreedId,
 }: {
   initial?: plans.Detail;
   againId?: string;
@@ -56,9 +58,18 @@ export default function PlanForm({
   fromMoment?: string;
   /** Signed-out /plans builder draft id (Track G3). */
   draftId?: string;
+  /** "Make it a plan" on a time two people agreed on in their chat: the message it stands in. */
+  agreedId?: string;
 }) {
   const [webDraft] = useState<PendingPlanDraft | null>(() => readPendingPlan(draftId));
   const seed = useMomentPlanSeed(fromMoment);
+  const agreed = useQuery({
+    queryKey: ['plans', 'agreed', agreedId],
+    queryFn: () => chatItems.getAgreedTime(agreedId!),
+    enabled: !!agreedId,
+    gcTime: 0,
+    retry: false,
+  });
   const again = useQuery({
     queryKey: ['plans', 'again', againId],
     queryFn: () => plans.detail(againId!),
@@ -88,6 +99,25 @@ export default function PlanForm({
   if (fromMoment && !seed.data) {
     return <p role="status">{seed.isPending ? 'Loading your Moment…' : 'This Moment can’t start a plan.'}</p>;
   }
+  if (agreedId && !agreed.data) {
+    if (agreed.isPending || agreed.isFetching) return <p role="status">Loading the time you agreed on…</p>;
+    // Only the server's own no ends it; without a connection it can be tried again.
+    if ((agreed.error as { statusCode?: number } | null)?.statusCode === 404) return <p role="status">This time can’t be made into a plan any more.</p>;
+    return (
+      <p role="status">
+        Couldn’t load the time you agreed on.{' '}
+        <button type="button" onClick={() => void agreed.refetch()} className="font-semibold text-primary-700">Try again</button>
+      </p>
+    );
+  }
+  if (agreed.data?.plan_id) {
+    return (
+      <p role="status">
+        {agreed.data.can_open === false ? `${agreed.data.with.name} already made a plan for this time. You can open it once they invite you.`
+          : <>This time already has a plan. <Link href={detailPath(agreed.data.plan_id)} className="font-semibold text-primary-700">Open the plan</Link></>}
+      </p>
+    );
+  }
   if (
     againId &&
     (!again.data || again.data.viewer.role !== 'host' || again.data.state !== 'ended' || again.data.business)
@@ -101,7 +131,7 @@ export default function PlanForm({
   return (
     <>
       <div hidden={previewing}>
-      {!initial && !fromMoment && !!choices.data?.businesses.length && (
+      {!initial && !fromMoment && !agreedId && !!choices.data?.businesses.length && (
         <label className="mb-4 block text-sm font-medium">
           Host as
           <select className={fieldClass} value={hostId} onChange={(e) => setHostId(e.target.value)}>
@@ -119,7 +149,7 @@ export default function PlanForm({
           Retry business hosting options
         </button>
       )}
-      {!initial && !hostId && !againId && !fromMoment && !!occasions.data?.occasions.length && (
+      {!initial && !hostId && !againId && !fromMoment && !agreedId && !!occasions.data?.occasions.length && (
         <label className={inputLabel}>
           Coming up
           <select
@@ -136,7 +166,7 @@ export default function PlanForm({
           </select>
         </label>
       )}
-      {!initial && !hostId && !againId && !fromMoment && !webDraft && (
+      {!initial && !hostId && !againId && !fromMoment && !agreedId && !webDraft && (
         <div className="mb-4 mt-4 first:mt-0">
           <p id="plan-quick-title" className="text-sm font-medium">Start with</p>
           <ul className="mt-1.5 flex flex-wrap gap-2" aria-labelledby="plan-quick-title">
@@ -169,6 +199,7 @@ export default function PlanForm({
         samePeople={samePeople}
         occasion={hostId ? undefined : occasion}
         fromMoment={seed.data}
+        agreed={agreed.data}
         webDraft={webDraft}
         onPreview={setPreviewing}
       />
@@ -183,6 +214,7 @@ function PlanEditor({
   samePeople,
   occasion,
   fromMoment,
+  agreed,
   webDraft,
   quick,
   onPreview,
@@ -193,6 +225,7 @@ function PlanEditor({
   samePeople?: boolean;
   occasion?: plans.Occasion;
   fromMoment?: MomentPlanSeed;
+  agreed?: chatItems.AgreedTime;
   webDraft?: PendingPlanDraft | null;
   /** One of "Start with": filled in until the person changes it. */
   quick?: QuickStart;
@@ -232,7 +265,7 @@ function PlanEditor({
   // Who a draft or a past plan was for never waits for the switch, which is still loading on a first visit: an
   // invite-only one must not open as a public one, and who a plan is for can't change once it's posted.
   const [audience, setAudience] = useState(
-    initial?.audience || again?.audience || (privatePlans && occasion?.fills.audience) || (privatePlans && quick?.audience) || webDraft?.audience || 'nearby',
+    initial?.audience || again?.audience || (privatePlans && occasion?.fills.audience) || (privatePlans && agreed ? 'invited' as const : undefined) || (privatePlans && quick?.audience) || webDraft?.audience || 'nearby',
   );
   // "Find another place first" (contract 15, 6.5) opens at the list of places.
   const [anotherPlace] = useState(() => !!initial && !initial.business && query.get('place') === '1');
@@ -260,7 +293,8 @@ function PlanEditor({
       ? defaults.details
       : (preset?.details ?? (quick?.kind === kind ? quick.details : webDraft?.kind === kind ? webDraft.details : undefined));
   const [quickTime] = useState(() =>
-    quick ? timesOf(nextUsual(quick.weekday, quick.hour, quick.minute), quick.minutes) : webDraft?.time);
+    agreed ? timesOf(new Date(agreed.starts_at), 60)
+      : quick ? timesOf(nextUsual(quick.weekday, quick.hour, quick.minute), quick.minutes) : webDraft?.time);
   const [nextTime] = useState(() => {
     if (!again?.starts_at || !again.ends_at) return undefined;
     const start = new Date(again.starts_at),
@@ -282,13 +316,22 @@ function PlanEditor({
     enabled: effectivePlace === 'home',
     gcTime: 0,
   });
-  const hostHomes = (myHomes.data?.homes || []).filter((h) => h.location && h.access_kind !== 'verification');
+  const hostHomes = (myHomes.data?.homes || []).filter((h) => h.location && h.can_host !== false && h.access_kind !== 'verification');
   // The home they live in, as on the phones, not one they rent out.
-  const livesAt = hostHomes.find((h) => h.id === myHomes.data?.primary_home?.id) ?? (hostHomes.length === 1 ? hostHomes[0] : undefined);
+  const lives = myHomes.data ? primaryHomeOf(myHomes.data)?.id : undefined;
+  const livesAt = hostHomes.find((h) => h.id === lives) ?? (hostHomes.length === 1 ? hostHomes[0] : undefined);
   const save = useMutation({
     mutationFn: async (input: { changes: Changes } | { check: Changes } | { create: plans.NewPlan | plans.NewBusinessPlan }) => {
       if ('check' in input) return lookAfter(initial!, input.check);
       if ('create' in input && 'host_as' in input.create) return plans.create(input.create);
+      if ('create' in input && agreed) {
+        // The other may have made it while this form was open: one time, one plan. PlanForm then says so.
+        const now = await chatItems.getAgreedTime(agreed.id).catch(() => null);
+        if (now?.plan_id) {
+          client.setQueryData(['plans', 'agreed', agreed.id], now);
+          throw new Error('This time already has a plan.');
+        }
+      }
       if ('changes' in input && isBusiness) return changeOf(initial!, input.changes, () => plans.edit(initial!.id, input.changes));
       const needsLocation =
         'create' in input
@@ -300,7 +343,17 @@ function PlanEditor({
           : gps;
       if ('create' in input && fromMoment && !('host_as' in input.create))
         return startPlanFromMoment(fromMoment.id, { ...input.create, gps: fix ?? undefined });
-      if ('create' in input) return plans.create({ ...input.create, gps: fix ?? undefined });
+      if ('create' in input) {
+        const plan = await plans.create({ ...input.create, gps: fix ?? undefined });
+        if (!agreed) return plan;
+        // The card in the chat leads to the plan from now on, for both. If that isn't kept, the plan stands all the same.
+        const kept = await chatItems.setAgreedPlan(agreed.id, plan.id).catch(() => null);
+        if (!kept?.plan_id || kept.plan_id === plan.id) return plan;
+        // Both posted at the same moment: one time, one plan. The other's came first, so this one is taken back.
+        if (!(await plans.cancel(plan.id, '').then(() => true, () => false))) return plan;
+        client.setQueryData(['plans', 'agreed', agreed.id], kept);
+        throw new Error('This time already has a plan.');
+      }
       return changeOf(initial!, input.changes, () => plans.edit(initial!.id, { ...input.changes, gps: fix ?? undefined }));
     },
     onSuccess: async (plan) => {
@@ -309,7 +362,8 @@ function PlanEditor({
       if (initial) void askAboutTable(client, plan.table_question);
       router.replace(
         detailPath(plan.id) +
-          (again && samePeople ? '?peopleFrom=' + encodeURIComponent(again.id) + '#invitations' : ''),
+          (again && samePeople ? '?peopleFrom=' + encodeURIComponent(again.id) + '#invitations'
+            : agreed ? '?agreed=' + encodeURIComponent(agreed.id) + '#invitations' : ''),
       );
     },
   });
@@ -518,7 +572,7 @@ function PlanEditor({
             className={fieldClass}
             name="title"
             maxLength={80}
-            defaultValue={defaults?.title || fromMoment?.title || occasion?.fills.title || quick?.title || webDraft?.title}
+            defaultValue={defaults?.title || fromMoment?.title || agreed?.title || occasion?.fills.title || quick?.title || webDraft?.title}
             required
           />
         </label>
@@ -662,7 +716,7 @@ function PlanEditor({
                   {myHomes.isSuccess && !hostHomes.length ? (
                     <span role="status" className="text-sm text-app-secondary">
                       {myHomes.data?.homes.length
-                        ? 'Your home can’t be used for a plan yet: it is still being verified, or has no place on the map. Choose “At a public place” above.'
+                        ? 'You can host at home once your own is confirmed and on the map. Choose “At a public place” above.'
                         : <>You don’t have a home on Pantopus yet. Choose “At a public place” above, or <Link href="/app/homes/new" className="font-semibold text-primary-600 hover:underline">add your home</Link> and come back to this plan.</>}
                     </span>
                   ) : (

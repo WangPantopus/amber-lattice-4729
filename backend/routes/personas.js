@@ -39,6 +39,7 @@ const {
   audienceIdentityMembershipPayload,
   serializeAudienceIdentity,
   projectMembershipAsLegacyFollow,
+  withAccountNames,
 } = require('../utils/identityProfiles');
 const {
   serializeAudienceProfileForViewer,
@@ -201,7 +202,7 @@ async function personaViewerOptions(persona, viewerId) {
   const bridge = await getBridgeSetting(persona.user_id, persona.id);
   if (bridge?.show_local_on_persona) {
     const local = await ensureLocalProfile(persona.user_id);
-    bridgeLocalProfile = serializeLocalProfileForViewer(local);
+    bridgeLocalProfile = serializeLocalProfileForViewer(await withAccountNames(local));
   }
   return {
     isFollowing: follow?.status === 'active',

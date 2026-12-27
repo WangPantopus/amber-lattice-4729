@@ -33,6 +33,7 @@ const logger = require('../utils/logger');
 const { areLaunchFeaturesEnabled } = require('../utils/featureFlags');
 const mailDelivery = require('./mailDelivery');
 const holidayCards = require('./holidayCards');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 
 const PLACES = 2;
 const ABROAD = 'Abroad';
@@ -210,7 +211,7 @@ async function travelTown(userId) {
   if (!userId) return null;
   const [occupancies, defaults, user] = await Promise.all([
     supabaseAdmin.from('HomeOccupancy').select('home_id, home:home_id(id, city, state, zipcode, country)')
-      .eq('user_id', userId).eq('is_active', true).order('created_at', { ascending: true }),
+      .eq('user_id', userId).eq('is_active', true).or(notEndedYet()).order('created_at', { ascending: true }),
     supabaseAdmin.from('UserNotificationPreferences').select('default_home_id').eq('user_id', userId).maybeSingle(),
     supabaseAdmin.from('User').select('city, state, zipcode').eq('id', userId).maybeSingle(),
   ]);

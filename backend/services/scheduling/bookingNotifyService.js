@@ -16,7 +16,7 @@ const { isEmailSuppressed, schedulingOn } = require('./schedulingShared');
 const notifyPrefs = require('./schedulingNotifyPrefs');
 const { placeForGuest, placeForHost, serviceNameOf } = require('./bookingPlace');
 const { BUSINESS_ROLE_RANK, getBusinessMemberIdsByRole } = require('../../utils/businessPermissions');
-const { loadChatPeople } = require('../chatPeople');
+const { nameFor } = require('../chatPeople');
 const { isInternalBusinessEmail } = require('../businessClaim/internalEmail');
 
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
@@ -56,8 +56,7 @@ async function inviteOrganizer(booking) {
   if (booking.owner_type !== 'business') {
     const hostId = booking.host_user_id || booking.owner_user_id;
     if (!hostId) return null;
-    const host = (await loadChatPeople([hostId])).get(String(hostId));
-    return { email: platformSenderAddress(), name: host?.displayName || 'Pantopus' };
+    return { email: platformSenderAddress(), name: await nameFor(booking.invitee_user_id, hostId, 'Pantopus') };
   }
   const [{ data: business }, { data: profile }] = await Promise.all([
     supabaseAdmin.from('User').select('name').eq('id', booking.owner_id).maybeSingle(),

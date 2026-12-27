@@ -29,7 +29,7 @@ const parsePostGISPoint = require('../utils/parsePostGISPoint');
 const { VERIFICATION_MULTIPLIERS, PANTOPUS_VERIFIED_STATUSES, HIDDEN_ADDRESS_TYPES } = require('../utils/businessConstants');
 const { checkBusinessPermission, getActiveMembership } = require('../utils/businessPermissions');
 const { getSeatForUser } = require('../utils/seatPermissions');
-const { resolveHomeRole, NON_RESIDENT_ROLES } = require('../utils/homeAccessPolicy');
+const { resolveHomeRole, NON_RESIDENT_ROLES, notEndedYet } = require('../utils/homeAccessPolicy');
 const {
   isNewBusiness,
   NEW_BUSINESS_GIG_THRESHOLD,
@@ -89,7 +89,7 @@ async function resolveRequestedViewerHomeId(userId, requestedHomeId) {
       .select('home_id')
       .eq('user_id', userId)
       .eq('home_id', requestedHomeId)
-      .eq('is_active', true)
+      .eq('is_active', true).or(notEndedYet())
       .limit(1)
       .maybeSingle();
 
@@ -107,7 +107,7 @@ async function resolveViewerHomeId(userId) {
     .select('home_id, role_base')
     .eq('user_id', userId)
     .in('role_base', ['owner', 'admin', 'lease_resident', 'member', 'manager'])
-    .eq('is_active', true)
+    .eq('is_active', true).or(notEndedYet())
     .order('created_at', { ascending: true })
     .limit(200);
   const homeAs = (roles) => (occupancies || []).find((row) => row.home_id && roles.includes(row.role_base))?.home_id;
@@ -1258,7 +1258,7 @@ async function getEndorserHome(userId) {
     .from('HomeOccupancy')
     .select('home_id, role, role_base, verified_at')
     .eq('user_id', userId)
-    .eq('is_active', true)
+    .eq('is_active', true).or(notEndedYet())
     .eq('verification_status', 'verified')
     .order('created_at', { ascending: true });
   const homes = data || [];

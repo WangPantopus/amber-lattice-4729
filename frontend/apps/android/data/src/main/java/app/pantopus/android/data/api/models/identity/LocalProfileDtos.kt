@@ -19,6 +19,8 @@ data class OwnLocalProfileResponse(
     val account: LocalProfileAccount,
     /** Whether each still follows your account: true until you choose another one for neighbors. */
     val followsAccount: LocalProfileFollows,
+    /** "Lena H.": the name for whoever isn't a connection and doesn't live with you, where it differs from yours. */
+    val shownToOthers: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

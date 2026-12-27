@@ -58,7 +58,7 @@ async function issueClaimInvitation({ homeId, claimId, userId, note = null }) {
   if (!result.replayed) {
     try {
       await require('./notificationService').notifyHomeInvite({ inviteeUserId: result.invitation.invitee_user_id,
-        inviterName: await personName(userId, 'Someone'), homeName: result.home_label, homeId, inviteToken: result.token });
+        inviterName: await personName(userId, 'Someone', result.invitation.invitee_user_id), homeName: result.home_label, homeId, inviteToken: result.token });
     } catch (err) { logger.warn('Claim invitation notification failed after commit', { errorCode: err.code, claimId }); }
   }
   // The raw token is delivery-only in this existing endpoint, never part of its response.
@@ -78,7 +78,7 @@ async function acceptClaimMerge({ homeId, claimId, userId, invitationId = null }
   if (!result.replayed) {
     try {
       await require('./notificationService').notifyHomeInviteAccepted({ inviterUserId: result.inviter_id,
-        accepterId: userId, accepterName: await personName(userId, 'Someone'), homeName: result.home_label, homeId });
+        accepterId: userId, accepterName: await personName(userId, 'Someone', result.inviter_id), homeName: result.home_label, homeId });
     } catch (err) { logger.warn('Claim acceptance notification failed after commit', { errorCode: err.code, claimId }); }
   }
   return result;

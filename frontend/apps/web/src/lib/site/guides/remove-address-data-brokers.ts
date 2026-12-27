@@ -69,7 +69,7 @@ export const removeAddressDataBrokers: Guide = {
     {
       h2: 'How Pantopus handles your address',
       blocks: [
-        { p: 'Pantopus ties accounts to a real home without putting your address on display: others see a first name and a street at most, never your house number or unit, and Pantopus never sells addresses or uses them for ads. Inside the app, Pantopus also includes a verified list of data-broker removal paths and your state’s Address Confidentiality Program so you can track removals in one place.' },
+        { p: 'Pantopus ties accounts to a real home without putting your address on display: others see a first name, a last initial and a street at most, never your house number or unit, and Pantopus never sells addresses or uses them for ads. Inside the app, Pantopus also includes a verified list of data-broker removal paths and your state’s Address Confidentiality Program so you can track removals in one place.' },
       ],
     },
   ],
@@ -78,7 +78,7 @@ export const removeAddressDataBrokers: Guide = {
     { q: 'What is a state Address Confidentiality Program (ACP)?', a: 'An ACP gives survivors of domestic violence, sexual assault, stalking or trafficking a legal substitute mailing address for government and public records so their real home address stays private at the source. Forty-five states and D.C. run one.' },
     { q: 'Can I remove my address from county property records?', a: 'Usually only through specific statutory protections — such as a state Address Confidentiality Program or protections for judges, law enforcement or public officials — or by holding title through an entity where state law permits it. Ask your county recorder what your state allows.' },
     { q: 'Do I have to pay a service to opt out of data brokers?', a: 'No. Every major data broker provides a free direct opt-out or suppression process, though paid services exist if you do not want to submit forms yourself.' },
-    { q: 'Does Pantopus share or sell my address to data brokers?', a: 'No. Your address is never sold, never used for ads and never shown publicly; others see a first name and a street, at most.' },
+    { q: 'Does Pantopus share or sell my address to data brokers?', a: 'No. Your address is never sold, never used for ads and never shown publicly; others see a first name, a last initial and a street, at most.' },
   ],
   sources: [
     { publisher: 'Washington Secretary of State', title: 'Address Confidentiality Program (ACP)', url: 'https://www.sos.wa.gov/statewide-programs/address-confidentiality-program-acp', read: READ },
