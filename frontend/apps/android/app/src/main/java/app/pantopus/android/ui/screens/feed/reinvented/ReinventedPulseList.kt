@@ -107,14 +107,17 @@ internal fun ReinventedPulseList(
     when (val load = state.load) {
         ReinventedPulseState.Load.Loading -> LoadingRows(still)
         is ReinventedPulseState.Load.Failed ->
-            EmptyState(
-                icon = PantopusIcon.AlertTriangle,
-                headline = "Pulse didn't load",
-                subcopy = load.message,
-                ctaTitle = "Try again",
-                onCta = actions.onRefresh,
-                modifier = still.padding(top = Spacing.s5),
-            )
+            Column(modifier = still.padding(top = Spacing.s5), verticalArrangement = Arrangement.spacedBy(Spacing.s5)) {
+                // A Moment that wasn't posted waits here too: without a connection this is all that shows.
+                UnsentMomentCard()
+                EmptyState(
+                    icon = PantopusIcon.AlertTriangle,
+                    headline = "Pulse didn't load",
+                    subcopy = load.message,
+                    ctaTitle = "Try again",
+                    onCta = actions.onRefresh,
+                )
+            }
         ReinventedPulseState.Load.NeedsPlace ->
             EmptyState(
                 icon = PantopusIcon.MapPin,
