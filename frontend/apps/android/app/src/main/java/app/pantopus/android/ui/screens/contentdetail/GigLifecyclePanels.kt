@@ -283,12 +283,7 @@ fun GigLifecycleSections(
             onEndTask = if ("ask" in ending?.can.orEmpty()) ({ endSheetVisible = true }) else null,
         )
     }
-    gig?.newTime?.let { newTime ->
-        GigNewTimeCard(newTime, onSuggest = onSuggestNewTime) { answer, submit ->
-            val id = newTime.id
-            if (id != null && submit.begin()) viewModel.answerNewTime(id, answer, onFailure = submit::fail) { submit.end() }
-        }
-    }
+    GigNewTime(viewModel, asked = false, onSuggest = onSuggestNewTime)
     ending?.let {
         GigEndingCard(it) { answer, submit ->
             if (submit.begin()) viewModel.answerEnding(answer, onFailure = submit::fail) { submit.end() }

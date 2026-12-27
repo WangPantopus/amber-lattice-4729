@@ -120,6 +120,9 @@ public struct GigDetailView: View {
                 onMessageCounterparty: { openChat() },
                 scrollFooter: { lifecycleFooter }
             )
+            .leadsWith {
+                if newTimeIsAsked { newTimeCard }
+            }
         }
         // The task is right under it, with its offers and its Edit.
         .opensInsights($insights, own: ["see_offers": { _ in }, "edit_task": { _ in }])
@@ -464,7 +467,8 @@ public struct GigDetailView: View {
                 GigNoteCard(title: "Need now", text: note, identifier: "gigDetail.needNow") {}
             }
             activePanel
-            newTimeCard
+            // While one waits for its answer it stands at the top of the page.
+            if !newTimeIsAsked { newTimeCard }
             endingCard
             if let stage = viewModel.newPriceStage {
                 GigNewPriceCard(
@@ -600,6 +604,10 @@ public struct GigDetailView: View {
     private var suggestsEnding: (@MainActor () -> Void)? {
         guard viewModel.rawGig?.words?.ending?.allows("ask") == true else { return nil }
         return { isEnding = true }
+    }
+
+    private var newTimeIsAsked: Bool {
+        viewModel.rawGig?.words?.newTime?.state == "asked"
     }
 
     @ViewBuilder private var newTimeCard: some View {

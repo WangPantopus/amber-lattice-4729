@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.gigs.GigBlockedDto
 import app.pantopus.android.data.api.models.gigs.GigDto
 import app.pantopus.android.data.api.models.gigs.GigEndingDto
@@ -91,6 +92,22 @@ internal fun GigBlockedCard(
                 onClick = { onAct(step) },
             )
         }
+    }
+}
+
+/** Where a new time for this task stands, with its answers. */
+@Composable
+internal fun GigNewTime(
+    viewModel: GigDetailViewModel,
+    /** Only while it waits for an answer, at the top of the page; or only what became of it, below. */
+    asked: Boolean,
+    onSuggest: () -> Unit,
+) {
+    val gig by viewModel.gig.collectAsStateWithLifecycle()
+    val newTime = gig?.newTime?.takeIf { (it.state == "asked") == asked } ?: return
+    GigNewTimeCard(newTime, onSuggest) { answer, submit ->
+        val id = newTime.id
+        if (id != null && submit.begin()) viewModel.answerNewTime(id, answer, onFailure = submit::fail) { submit.end() }
     }
 }
 

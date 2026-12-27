@@ -417,16 +417,16 @@ fun GigDetailScreen(
                 )
             }
         },
-        notice =
-            deals?.let { ways ->
-                {
-                    if (state is ContentDetailUiState.Loaded) {
-                        // The discussion first, then their bid.
-                        myTalk?.item?.let { MyTalkNotice(it, ways) }
-                        BidOutdated(viewModel, ways)
-                    }
+        notice = {
+            if (state is ContentDetailUiState.Loaded) {
+                GigNewTime(viewModel, asked = true) { showRescheduleSheet = true }
+                deals?.let { ways ->
+                    // The discussion first, then their bid.
+                    myTalk?.item?.let { MyTalkNotice(it, ways) }
+                    BidOutdated(viewModel, ways)
                 }
-            },
+            }
+        },
         scrollFooter = {
             if (state is ContentDetailUiState.Loaded) {
                 GigLifecycleSections(viewModel, deals, onSuggestNewTime = { showRescheduleSheet = true })
