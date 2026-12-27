@@ -307,7 +307,7 @@ private fun GigsTopBar(
             }
         }
         Text(
-            text = "Gigs",
+            text = "Tasks",
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.appText,

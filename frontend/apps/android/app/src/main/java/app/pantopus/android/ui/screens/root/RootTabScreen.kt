@@ -12315,6 +12315,9 @@ private fun otherRouteForGoTo(key: String): String? =
         "marketplace" -> ChildRoutes.MARKETPLACE.takeIf { LaunchFeatures.marketplace }
         "post_task" -> ChildRoutes.quickPostGig(GigsCategory.All.key).takeIf { LaunchFeatures.openGigs }
         "my_tasks" -> ChildRoutes.MY_TASKS.takeIf { LaunchFeatures.openGigs }
+        "tasks" -> ChildRoutes.GIGS_FEED.takeIf { LaunchFeatures.openGigs }
+        "your_week" -> TakenCarePages.WEEK
+        "home_away" -> TakenCarePages.atHome()
         "messages" -> PantopusRoute.Messages.path
         "new_message" -> ChildRoutes.NEW_MESSAGE
         "new_group" -> ChildRoutes.NEW_GROUP
