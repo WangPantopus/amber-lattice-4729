@@ -39,6 +39,18 @@ public struct NeedsVerified: Decodable, Sendable, Hashable {
     }
 }
 
+/// Said beside something that has its own words: one of a later shape isn't shown, and never fails the page it came with.
+protocol ShownIfKnown: Decodable {}
+
+extension NeedsVerified: ShownIfKnown {}
+
+extension KeyedDecodingContainer {
+    func decodeIfPresent<Value: ShownIfKnown>(_ type: Value.Type, forKey key: Key) throws -> Value? {
+        guard contains(key), try !decodeNil(forKey: key) else { return nil }
+        return try? decode(type, forKey: key)
+    }
+}
+
 public struct VerifiedNeed: Decodable, Sendable, Hashable, Identifiable {
     /// One this app doesn't know has no button.
     public enum Action: String, Sendable, Hashable {
