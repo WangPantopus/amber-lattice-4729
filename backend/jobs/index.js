@@ -27,6 +27,7 @@
 //   - homeVerifyV2SaleQuestions  → daily at 18:10 UTC (VERIFY2, home_verify_v2 only: "do you still live here?" after a sale)
 //   - fastCheckLocationLapse     → hourly at :17 (FASTVERIFY: a location check that missed its second match, told once)
 //   - closedReportsCleanup       → daily at 4:50 AM UTC (the words kept in reports, 90 days after those were closed)
+//   - homeRolesNotice            → daily at 18:20 UTC (owners are told once what the roles in their home may open since December 2026)
 //   - momentsCleanup             → every 10 minutes (Moments: checks left behind, files 7 days after the end)
 //   - pulseStrands               → every 10 minutes (Pulse, reinvented: strands, "went because of you")
 //   - pulseMorningMail           → every hour (Pulse, reinvented: tomorrow's mail, at 7 in the morning)
@@ -123,6 +124,7 @@ const cardEmailSend = require('./cardEmailSend');
 const cardNotice = require('../services/cardNotice');
 const mailDeletedPurge = require('./mailDeletedPurge');
 const closedReportsCleanup = require('./closedReportsCleanup');
+const homeRolesNotice = require('./homeRolesNotice');
 // Home intelligence jobs
 const nfipTractWarm = require('./nfipTractWarm');
 const rateWatchEvaluate = require('./rateWatchEvaluate');
@@ -859,6 +861,13 @@ function startJobs(options = {}) {
   // Removes letters deleted more than 30 days ago; until then a member
   // who could see the letter can restore it.
   scheduleCron('40 4 * * *', wrapJob('mailDeletedPurge', mailDeletedPurge), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Home Roles Notice ───
+  // Runs daily at 18:20 UTC, for a week after the roles' new rights arrived.
+  scheduleCron('20 18 * * *', wrapJob('homeRolesNotice', homeRolesNotice), {
     scheduled: true,
     timezone: 'UTC',
   });
