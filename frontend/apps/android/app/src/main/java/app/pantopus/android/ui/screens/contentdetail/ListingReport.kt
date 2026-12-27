@@ -68,17 +68,31 @@ internal fun ListingReportSheet(
     listingId: String?,
     onSaid: (String) -> Unit,
     onClose: () -> Unit,
+    viewModel: ListingReportViewModel = hiltViewModel(),
 ) {
-    if (listingId != null) OpenReportSheet(listingId, onSaid, onClose)
+    if (listingId != null) {
+        ReportSheet(
+            title = "Report this listing",
+            place = "listingDetail",
+            reasons = listingReportReasons,
+            onSend = { reason, details, onFailure, onSent -> viewModel.send(listingId, reason, details, onFailure, onSent) },
+            onSaid = onSaid,
+            onClose = onClose,
+        )
+    }
 }
 
+/** A report sheet that stays, with what was typed, when it doesn't go through. `onSend`: a reason, the words, then what to do on a failure and once it is sent. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OpenReportSheet(
-    listingId: String,
+@Suppress("LongParameterList")
+internal fun ReportSheet(
+    title: String,
+    place: String,
+    reasons: List<Pair<String, String>>,
+    onSend: (String, String?, (String) -> Unit, (String) -> Unit) -> Unit,
     onSaid: (String) -> Unit,
     onClose: () -> Unit,
-    viewModel: ListingReportViewModel = hiltViewModel(),
 ) {
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -88,22 +102,21 @@ private fun OpenReportSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         ReportReasonsSheetContent(
-            title = "Report this listing",
-            place = "listingDetail",
-            reasons = listingReportReasons,
+            title = title,
+            place = place,
+            reasons = reasons,
             onSubmit = { reason, details ->
                 if (!sending) {
                     sending = true
                     error = null
-                    viewModel.send(
-                        listingId,
+                    onSend(
                         reason,
                         details,
-                        onFailure = {
+                        {
                             sending = false
                             error = it
                         },
-                        onSent = {
+                        {
                             onSaid(it)
                             onClose()
                         },
