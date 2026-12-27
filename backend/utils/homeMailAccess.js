@@ -238,6 +238,8 @@ const MAIL_UNPROVEN_RESIDENT_STATUSES = ['verified', 'provisional', 'provisional
  * `openHomeIds`, when given, is trustedHomeIdsOrThrow(userId) already under way (the mailbox's drawers read it once
  * for their counts too); otherwise it is read here, alongside the occupancies.
  *
+ * `name` is null for somebody who can't open the Home yet.
+ *
  * @returns {Promise<Array<{home_id: string, address_line: string|null, name: string|null, mail_access: 'open'|'needs_proof'}>>}
  */
 async function mailHomesOrThrow(userId, { openHomeIds = null } = {}) {
@@ -253,14 +255,27 @@ async function mailHomesOrThrow(userId, { openHomeIds = null } = {}) {
   if (error) throw new Error(error.message);
   const opened = await openRead;
   if (opened.error) throw opened.error;
-  return mailHomesFrom(data, opened.ids);
+  return mailHomesFrom(data, opened.ids, userId);
 }
 
-// mailHomesOrThrow's list from its occupancy rows (with their Homes) and the Homes whose mail is open to the person.
-function mailHomesFrom(rows, openHomeIds) {
+/** Whether this person can open the Home (its page, their own setup included). False when that can't be read. */
+async function opensHome(homeId, userId) {
+  try {
+    const { mode } = await require('../services/homeListService').readAccessState(homeId, userId);
+    return ['shared', 'private_setup'].includes(mode);
+  } catch (error) {
+    logger.warn('mailHomes: access to the Home unreadable, its name is left out', { homeId, error: error.message });
+    return false;
+  }
+}
+
+// mailHomesOrThrow's list from its occupancy rows (with their Homes) and the Homes whose mail is open to the person. A
+// Home's name is for people who can open it; anybody else has the address they gave.
+async function mailHomesFrom(rows, openHomeIds, userId) {
   const open = new Set(openHomeIds);
   const seen = new Set();
   const homes = [];
+  const unsure = [];
   for (const r of rows || []) {
     if (!availableMailHome(r.home) || seen.has(r.home_id)) continue;
     // A stale verification still lives there; it needs proof again, so it is listed as needs_proof.
@@ -272,7 +287,9 @@ function mailHomesFrom(rows, openHomeIds) {
       name: r.home.name || null,
       mail_access: open.has(r.home_id) ? 'open' : 'needs_proof',
     });
+    if (r.home.name && r.verification_status !== 'verified') unsure.push(homes[homes.length - 1]);
   }
+  await Promise.all(unsure.map(async (home) => { if (!(await opensHome(home.home_id, userId))) home.name = null; }));
   return homes;
 }
 
@@ -298,7 +315,7 @@ async function mailboxHomesDirect(userId) {
     [userId, MAIL_PROVEN_SOURCES, MAIL_UNPROVEN_RESIDENT_STATUSES]);
   if (!row || !Array.isArray(row.readers) || !Array.isArray(row.residents)) throw new Error('No mailbox homes row');
   const homeIds = [...new Set(mailReaders(row.readers).map((r) => r.home_id).filter(Boolean))];
-  return { homeIds, homes: mailHomesFrom(row.residents, homeIds) };
+  return { homeIds, homes: await mailHomesFrom(row.residents, homeIds, userId) };
 }
 
 /**
