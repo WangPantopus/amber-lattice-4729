@@ -441,6 +441,7 @@ fun TodayTabScreen(
                                         val choices = ideas?.takeIf { (state as? TodayTabUiState.Loaded)?.area != null }
                                         Column(place, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                             TodayAskBar(ask)
+                                            simpler?.starts?.invoke()
                                             choices?.let { IdeaChoices(it.today) }
                                         }
                                     }
@@ -517,7 +518,15 @@ fun TodayTabScreen(
                             ScrollAwayHeaderPage(scroll)
                             Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(top = top)) {
                                 if (ideas != null && simplerToday != null) {
-                                    FirstVisitPage(simplerToday, ideas, locating, locationRefused, useMyLocation, onTypeAddress)
+                                    FirstVisitPage(
+                                        simplerToday,
+                                        ideas,
+                                        locating,
+                                        locationRefused,
+                                        useMyLocation,
+                                        onTypeAddress,
+                                        starts = simpler?.starts ?: {},
+                                    )
                                     crewDays?.let { TodayCrewDays(it, Modifier.padding(16.dp)) }
                                     return@Column
                                 }

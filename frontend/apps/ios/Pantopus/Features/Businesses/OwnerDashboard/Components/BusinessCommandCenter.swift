@@ -17,6 +17,7 @@ import SwiftUI
 public struct BusinessHomeActions {
     var openOrders: (@MainActor () -> Void)?
     var openBookingRequests: (@MainActor () -> Void)?
+    var openCrewDays: (@MainActor () -> Void)?
     var openQuoteRequests: (@MainActor () -> Void)?
     var takePayment: (@MainActor () -> Void)?
     var openInbox: (@MainActor () -> Void)?
@@ -32,6 +33,7 @@ struct BusinessCommandCenter: View {
     /// "1 refund asked for", and the order that has to be answered first.
     var refundAsks: BusinessDashboardResponse.RefundAsks?
     var tableRequests: BusinessDashboardResponse.TableRequests?
+    var crewDayRequests: BusinessDashboardResponse.CrewDayRequests?
     let actions: BusinessHomeActions
     let onPostMoment: (@MainActor () -> Void)?
     @Environment(\.scenePhase) private var scenePhase
@@ -72,6 +74,9 @@ struct BusinessCommandCenter: View {
                 let one = tableRequests.requestId.map { "/\($0)" } ?? ""
                 DeepLinkRouter.shared.handle(path: "/business/\(businessId)/tables\(one)")
             })
+        }
+        if let crewDayRequests, let open = actions.openCrewDays {
+            rows.append(Waiting(words: crewDayRequests.line, isUrgent: false, identifier: "urgent.crewDays", open: open))
         }
         if asked.bookings > 0, let open = actions.openBookingRequests {
             let words = asked.bookings == 1 ? "1 booking request" : "\(asked.bookings) booking requests"

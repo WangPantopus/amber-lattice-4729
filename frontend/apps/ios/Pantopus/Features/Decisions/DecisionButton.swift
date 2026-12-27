@@ -13,6 +13,19 @@ struct DecisionButton: View {
     let action: () -> Void
 
     var body: some View {
+        if let maps = act.maps {
+            MapsAsk { ask in
+                face {
+                    action()
+                    ask(maps)
+                }
+            }
+        } else {
+            face(action)
+        }
+    }
+
+    private func face(_ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: Spacing.s2) {
                 if act.isBusy {

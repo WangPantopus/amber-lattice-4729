@@ -58,9 +58,17 @@ struct CrewDayListDTO: Decodable, Hashable {
         @Kept var months: [String]
         @KeptPart var note: String?
         @KeptPart var center: CrewDayPoint?
+        /// It asked for any local crew, not this one by name.
+        @Kept var anyCrew: Bool
+        /// How far it is, and how many homes close by want the same.
+        @KeptPart var detail: String?
+        /// Who hears, and what they said: read while the crew sets up a day for it.
+        @KeptPart var setupNote: String?
 
         private enum CodingKeys: String, CodingKey {
-            case id, service, city, state, months, note, center
+            case id, service, city, state, months, note, center, detail
+            case anyCrew = "any_crew"
+            case setupNote = "setup_note"
             case serviceLabel = "service_label"
             case streetLabel = "street_label"
         }
@@ -105,6 +113,8 @@ struct CrewDayListDTO: Decodable, Hashable {
     @KeptList var drafts: [CrewDayCardDTO]
     @KeptList var past: [CrewDayCardDTO]
     @KeptList var requests: [Street]
+    /// With no street waiting: how one gets here.
+    @KeptPart var requestsNote: String?
     @KeptList var usualPrices: [UsualPrice]
     @KeptList var services: [Service]
     let limits: Limits
@@ -115,6 +125,7 @@ struct CrewDayListDTO: Decodable, Hashable {
         case feePct = "fee_pct"
         case needsYou = "needs_you"
         case usualPrices = "usual_prices"
+        case requestsNote = "requests_note"
     }
 }
 

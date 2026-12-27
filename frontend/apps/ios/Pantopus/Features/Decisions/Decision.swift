@@ -88,6 +88,8 @@ struct Decision: Identifiable, Equatable {
         var isEnabled = true
         /// What else it does, right below it.
         var note: String?
+        /// Where it leads outside Pantopus: the button asks which maps app.
+        var maps: MapsPlace?
     }
 
     /// Making it regular, right after a yes: the question with all its terms, and two answers.

@@ -201,6 +201,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
     public let refundAsks: BusinessDashboardResponse.RefundAsks?
     /// Tables asked for, waiting for an answer here.
     public let tableRequests: BusinessDashboardResponse.TableRequests?
+    /// Streets that want a Crew Day this business could run.
+    public let crewDayRequests: BusinessDashboardResponse.CrewDayRequests?
 
     /// Wave F's surfaces show: the dashboard says the switch is on, or (an older server) Insights answered in the
     /// Wave F shape.
@@ -225,10 +227,12 @@ public struct BusinessOwnerContent: Sendable, Hashable {
         insightsV2: Bool? = nil,
         pendingOrders: Int? = nil,
         refundAsks: BusinessDashboardResponse.RefundAsks? = nil,
-        tableRequests: BusinessDashboardResponse.TableRequests? = nil
+        tableRequests: BusinessDashboardResponse.TableRequests? = nil,
+        crewDayRequests: BusinessDashboardResponse.CrewDayRequests? = nil
     ) {
         self.refundAsks = refundAsks
         self.tableRequests = tableRequests
+        self.crewDayRequests = crewDayRequests
         self.insightsV2 = insightsV2
         self.pendingOrders = pendingOrders
         self.access = access
@@ -297,7 +301,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             insightsV2: insightsV2,
             pendingOrders: pendingOrders,
             refundAsks: refundAsks,
-            tableRequests: tableRequests
+            tableRequests: tableRequests,
+            crewDayRequests: crewDayRequests
         )
     }
 
@@ -321,7 +326,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             insightsV2: insightsV2,
             pendingOrders: pendingOrders,
             refundAsks: refundAsks,
-            tableRequests: tableRequests
+            tableRequests: tableRequests,
+            crewDayRequests: crewDayRequests
         )
     }
 
@@ -350,7 +356,8 @@ public struct BusinessOwnerContent: Sendable, Hashable {
             insightsV2: insightsV2,
             pendingOrders: pendingOrders,
             refundAsks: refundAsks,
-            tableRequests: tableRequests
+            tableRequests: tableRequests,
+            crewDayRequests: crewDayRequests
         )
     }
 

@@ -91,6 +91,8 @@ class SimplerTodayRoutes(
     val plan: NeedsPlanWays,
     /** "Finding things": what an idea opens. */
     val ideas: IdeaRoutes,
+    /** "Buy something", "Sell something", "Find help" and "Find work", under the Ask bar. */
+    val starts: @Composable () -> Unit = {},
 )
 
 /** Which group is told, and about what: the forecast, or a table that fell through. */

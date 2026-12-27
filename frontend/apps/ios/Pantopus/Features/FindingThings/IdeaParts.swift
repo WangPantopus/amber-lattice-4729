@@ -230,7 +230,12 @@ struct IdeaButtons: View {
     private func main(_ first: IdeaActionDTO?) -> [NeedsYouActLabel] {
         [
             first.map { action in
-                NeedsYouActLabel(title: action.label, isMain: true, identifier: "decision.act.\(action.kind)") { onRun(action) }
+                NeedsYouActLabel(
+                    title: action.label,
+                    isMain: true,
+                    identifier: "decision.act.\(action.kind)",
+                    maps: action.mapsPlace
+                ) { onRun(action) }
             },
             onAnother.map {
                 NeedsYouActLabel(

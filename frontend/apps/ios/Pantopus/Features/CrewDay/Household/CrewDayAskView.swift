@@ -47,6 +47,11 @@ final class CrewDayAskModel {
         }
     }()
 
+    /// "Something else" says nothing by itself: the right crews hear by these words.
+    var mustSay: Bool {
+        service == "other"
+    }
+
     func load() async {
         do {
             let mine = try await HomesStoreReads.myHomes().value.homes
@@ -96,6 +101,9 @@ struct CrewDayAskView: View {
         self.open = open
     }
 
+    private static let anyCrewWords =
+        " Local crews that do this work hear about your street, and the first to open a day answers you."
+
     private var who: String {
         model.businessId == nil ? "a local crew" : crewName ?? "this crew"
     }
@@ -113,7 +121,8 @@ struct CrewDayAskView: View {
                             .accessibilityAddTraits(.isHeader)
                         CrewDayWords(
                             text: "One crew does several homes on one trip. If they say yes, you get an invitation to share. You "
-                                + "don't chase replies or collect money, and nothing is booked until you accept a price.",
+                                + "don't chase replies or collect money, and nothing is booked until you accept a price."
+                                + (model.businessId == nil ? Self.anyCrewWords : ""),
                             isQuiet: true
                         )
                     }
@@ -162,7 +171,7 @@ struct CrewDayAskView: View {
                 })
             }
             CrewDayTextBox(
-                label: "Anything they should know? (optional)",
+                label: model.mustSay ? "What work do you need?" : "Anything they should know? (optional)",
                 text: $model.note,
                 hint: "They see your street and this note, not your name or house.",
                 lines: 2...6,
