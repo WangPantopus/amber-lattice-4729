@@ -30,6 +30,9 @@ export default function FulfillerActions({ value, businessId, onChanged }: {
   const [notes, setNotes] = useState('');
   const { photos, add: addPhotos, remove: removePhoto, upload, clear } = usePhotoUploads(MAX_PHOTOS);
   const fileInput = useRef<HTMLInputElement>(null);
+  // A person who helps (a favor, paid help) isn't a business with a customer: the other one goes by their name.
+  const helping = value.route_mode === 'favor' || value.route_mode === 'individual_paid';
+  const them = helping ? value.customer?.name || 'They' : 'The customer';
   const actions = value.actions ?? {};
 
   const run = async (kind: string, call: () => Promise<{ dispatch: dispatch.DispatchDTO }>, done: string) => {
@@ -65,7 +68,7 @@ export default function FulfillerActions({ value, businessId, onChanged }: {
     const ok = await run('done', () => api.dispatch.setStatus(value.id, {
       status: 'reported_done',
       completion_proof: { notes: notes.trim() || null, ...(ids.length ? { media_file_ids: ids } : {}) },
-    }, businessId), 'Sent. The customer confirms it next.');
+    }, businessId), `Sent. ${them} confirms it next.`);
     if (ok) {
       setReporting(false);
       setNotes('');
@@ -76,15 +79,18 @@ export default function FulfillerActions({ value, businessId, onChanged }: {
   const attention = () => run('attention', () => api.dispatch.attention(value.id, businessId), 'The job is paused and the Pantopus team is told.');
   const cancel = async () => {
     if (!(await confirmStore.open({
-      title: 'Cancel this job?', description: 'The customer is told, and any deposit goes back to them in full.', confirmLabel: 'Cancel the job', cancelLabel: 'Keep it', variant: 'destructive',
+      ...(helping
+        ? { title: 'Can’t make it after all?', description: `${them} is told${value.route_mode === 'individual_paid' ? ', and the hold on their card is released' : ''}. No reason is asked.`, confirmLabel: 'I can’t make it', cancelLabel: 'I still can' }
+        : { title: 'Cancel this job?', description: 'The customer is told, and any deposit goes back to them in full.', confirmLabel: 'Cancel the job', cancelLabel: 'Keep it' }),
+      variant: 'destructive',
     }))) return;
-    await run('cancel', () => api.dispatch.cancel(value.id, businessId), 'Job cancelled.');
+    await run('cancel', () => api.dispatch.cancel(value.id, businessId), helping ? `${them} is told.` : 'Job cancelled.');
   };
 
   const supportUrl = value.status === 'needs_attention' ? value.attention?.support_url ?? null : null;
   const refund = async () => {
     if (!(await confirmStore.open({
-      title: 'Give it all back?', description: 'The customer gets the whole payment back.', confirmLabel: 'Refund in full', cancelLabel: 'Back', variant: 'destructive',
+      title: 'Give it all back?', description: `${them} gets the whole payment back.`, confirmLabel: 'Refund in full', cancelLabel: 'Back', variant: 'destructive',
     }))) return;
     await run('refund', () => api.dispatch.refund(value.id, businessId), 'Refunded in full.');
   };
@@ -102,7 +108,7 @@ export default function FulfillerActions({ value, businessId, onChanged }: {
     <div className="space-y-2" data-testid="dispatch.fulfillerActions">
       {actions.mark_in_motion ? (
         <button type="button" data-testid="dispatch.start" disabled={!!busy}
-          onClick={() => void run('start', () => api.dispatch.setStatus(value.id, { status: 'in_motion' }, businessId), 'The customer knows you’re on your way.')}
+          onClick={() => void run('start', () => api.dispatch.setStatus(value.id, { status: 'in_motion' }, businessId), `${them} knows you’re on your way.`)}
           className="min-h-[44px] w-full rounded-xl bg-violet-600 px-4 text-[15px] font-semibold text-white hover:bg-violet-700 disabled:opacity-60">
           {busy === 'start' ? 'Sending…' : 'On my way'}
         </button>
@@ -110,7 +116,7 @@ export default function FulfillerActions({ value, businessId, onChanged }: {
       {actions.report_done ? (
         <button type="button" data-testid="dispatch.reportDone" disabled={!!busy} onClick={() => setReporting(true)}
           className={`min-h-[44px] w-full rounded-xl px-4 text-[15px] font-semibold disabled:opacity-60 ${actions.mark_in_motion ? 'border border-violet-200 text-violet-700 hover:bg-violet-50 dark:border-violet-800 dark:text-violet-300' : 'bg-violet-600 text-white hover:bg-violet-700'}`}>
-          Job done
+          {helping ? 'It’s done' : 'Job done'}
         </button>
       ) : null}
       {actions.attention || actions.cancel ? (
@@ -124,7 +130,7 @@ export default function FulfillerActions({ value, businessId, onChanged }: {
           {actions.cancel ? (
             <button type="button" data-testid="dispatch.fulfiller.cancel" disabled={!!busy} onClick={() => void cancel()}
               className="min-h-[44px] flex-1 rounded-xl px-4 text-[15px] font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60 dark:hover:bg-red-950/30">
-              Cancel the job
+              {helping ? 'I can’t make it' : 'Cancel the job'}
             </button>
           ) : null}
         </div>
@@ -134,7 +140,7 @@ export default function FulfillerActions({ value, businessId, onChanged }: {
           className="min-h-[40px] w-full text-center text-sm font-semibold text-app-text-secondary hover:text-app-text disabled:opacity-60">Refund in full</button>
       ) : null}
       {reporting ? (
-        <BottomSheet open onClose={() => { if (!busy) setReporting(false); }} title="Job done" subhead="The customer sees this and confirms it.">
+        <BottomSheet open onClose={() => { if (!busy) setReporting(false); }} title={helping ? 'It’s done' : 'Job done'} subhead={`${them} sees this and confirms it.`}>
           <div className="space-y-3" data-testid="dispatch.reportDone.sheet">
             <label htmlFor="dispatch-done-notes" className="block text-sm font-semibold text-app-text">What was done</label>
             <textarea id="dispatch-done-notes" data-testid="dispatch.reportDone.notes" value={notes} maxLength={1000} rows={4} onChange={(event) => setNotes(event.target.value)}
@@ -169,7 +175,7 @@ export default function FulfillerActions({ value, businessId, onChanged }: {
             ) : null}
             <button type="button" data-testid="dispatch.reportDone.send" disabled={!!busy} onClick={() => void reportDone()}
               className="min-h-[44px] w-full rounded-xl bg-violet-600 px-4 text-[15px] font-semibold text-white hover:bg-violet-700 disabled:opacity-60">
-              {busy === 'done' ? 'Sending…' : 'Send to the customer'}
+              {busy === 'done' ? 'Sending…' : helping ? `Send to ${them}` : 'Send to the customer'}
             </button>
           </div>
         </BottomSheet>

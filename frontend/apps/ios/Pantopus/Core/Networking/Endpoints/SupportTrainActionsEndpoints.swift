@@ -79,6 +79,17 @@ public enum SupportTrainActionsEndpoints {
         )
     }
 
+    /// To Pantopus, never to its organizer; one open report for each person.
+    ///
+    /// Route: `backend/routes/supportTrains.js` — `POST /:id/report`.
+    public static func report(supportTrainId: String, reason: String, details: String?) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: SupportTrainsAPI.path(supportTrainId, "/report"),
+            body: ReportListingBody(reason: reason, details: details)
+        )
+    }
+
     /// Share the exact delivery address with one helper (or email it to a
     /// guest signup). **Organizer-only** — the handler 403s for anyone
     /// else, so gate the affordance on `viewer_support_train_role`.

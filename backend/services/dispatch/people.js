@@ -278,11 +278,14 @@ async function tellInvited(dispatch, invite, row, pool) {
     const notifications = require('../notificationService');
     const heldPushes = require('../heldPushes');
     const until = await quietUntil(row);
-    const offer = pool === 'paid' && dispatch.price_cents ? ` for ${money(dispatch.price_cents)}` : '';
+    // What they would get, not what is paid for it: the fee comes off before.
+    const priced = pool === 'paid' && dispatch.price_cents ? await payments.priceFor({ amountCents: dispatch.price_cents, payeeId: invite.candidate_id }).catch(() => null) : null;
+    const offer = priced ? `. You’d get ${money(priced.payee_gets_cents)} of the ${money(dispatch.price_cents)}` : pool === 'paid' && dispatch.price_cents ? ` for ${money(dispatch.price_cents)}` : '';
+    const when = scope.whenLabel(dispatch.scheduled_start_at, dispatch.scheduled_end_at, scope.zoneOf(dispatch.scope_packet));
     const made = await notifications.createNotification({
       userId: invite.candidate_id, type: 'dispatch_invite', icon: '🤝', context: 'personal',
       title: pool === 'paid' ? 'Paid help request' : 'Can you help?',
-      body: `${notices.what(dispatch)}${notices.where(dispatch)}${offer}. Say yes or pass: either is fine.`,
+      body: `${notices.what(dispatch)}${notices.where(dispatch)}${when ? `, ${when}` : ''}${offer}. Say yes or pass: either is fine.`,
       link: notices.requesterLink(dispatch.id),
       metadata: { dispatch_id: dispatch.id, invite_id: invite.id, push_deferred_until: (until || new Date()).toISOString() },
       idempotencyKey: `dispatch-invite:${invite.id}`, sendPush: false,

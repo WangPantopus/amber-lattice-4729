@@ -65,8 +65,8 @@ function publicRequest(r, actor = null) {
     requestedAmountCents: r.requested_amount, reason: r.reason, description: r.description || null };
 }
 // The hold of a task that somebody has taken is there for their work: it isn't let go on its own. Before the start the
-// way back is calling the task off, with its terms; after the start it is charged only once the poster confirms the
-// work, and it ends by itself at the bank if they never do. Support (actor mode 'admin') and the task's own steps
+// way back is calling the task off, with its terms; after the start it is charged once the work is confirmed, by the
+// poster or three days after "done" without an answer (services/gigConfirm.js). Support (actor mode 'admin') and the task's own steps
 // ('policy') aren't held back.
 // Once the poster has confirmed the work it is charged, and a refund goes through support (the founder, December 27,
 // 2026): support gives back all or part (POST /api/payments/:paymentId/admin-refund).
@@ -74,8 +74,8 @@ const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'support@pantopus.com';
 const WENT_WRONG = `If something went wrong, write to support: ${SUPPORT_EMAIL}.`;
 const HELD_FOR_TASK = {
   assigned: 'This money is held for the helper you picked. To get it back before the work starts, call off the task.',
-  in_progress: `This money is held for work that has started. You’re charged only once you confirm the work. ${WENT_WRONG}`,
-  completed: `This money is held for work your helper has marked as done. You’re charged only once you confirm it. ${WENT_WRONG}`,
+  in_progress: `This money is held for work that has started. It’s charged when you confirm the work, or three days after it’s marked done if you don’t answer. ${WENT_WRONG}`,
+  completed: `This money is held for work your helper has marked as done. It’s charged once the work is confirmed. If something is wrong, report a problem on the task or write to support: ${SUPPORT_EMAIL}.`,
 };
 const CONFIRMED_TASK = `You’ve confirmed this work, so a refund goes through support. Tell us what went wrong: ${SUPPORT_EMAIL}.`;
 const NOT_CHARGED = ['authorized', 'authorize_pending'];
@@ -94,7 +94,7 @@ async function notByPayerAlone(payment) {
   const confirmed = CHARGED.includes(payment.payment_status) && gig.status === 'completed';
   const why = confirmed ? CONFIRMED_TASK : NOT_CHARGED.includes(payment.payment_status) ? HELD_FOR_TASK[gig.status] : null;
   return why ? { code: confirmed ? 'SUPPORT_REQUIRED' : 'HELD_FOR_TASK', statusCode: confirmed ? 403 : 409,
-    shown: { payee_release_status: 'unknown', release_note: why, support_asks: gig.status !== 'assigned' } } : null;
+    shown: { payee_release_status: 'unknown', release_note: why, support_asks: gig.status !== 'assigned', problem_asks: gig.status === 'completed' } } : null;
 }
 /** What a payment's payer reads of it: where the money stands, and why it can't be taken back alone. */
 async function payerReads(payment, projection = null) {

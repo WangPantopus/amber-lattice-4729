@@ -625,6 +625,72 @@ router.post('/task-fees/:requestId', async (req, res) => {
   }
 });
 
+// ============================================================
+// Tasks that wait for a decision (services/gigEnding.js): the two don't agree on ending work that has started, or the poster reported a problem with
+// finished work. Ending it lets the hold go. Finished work can count as confirmed instead: then the held amount is charged, once. Both read the note.
+// ============================================================
+router.get('/task-endings', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const id = req.query.task ? String(req.query.task) : null;
+  if (id && !REFUND_ROW.test(id)) return res.status(400).json({ error: 'This task could not be found.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json({ tasks: await require('../services/gigEnding').list({ id }) });
+  } catch (err) {
+    logger.error('payment-ops task endings error', { error: err.message });
+    return res.status(503).json({ error: "We couldn't read these. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+router.post('/task-endings/:gigId', async (req, res) => {
+  const { what } = req.body || {};
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+  if (REFUND_ROW.test(req.params.gigId) && ['end', 'confirm', 'go_on'].includes(what) && (note.length < 5 || note.length > 500)) {
+    return res.status(400).json({ error: 'Write a sentence that both will read (at most 500 characters).', code: 'NOTE' });
+  }
+  if (!REFUND_ROW.test(req.params.gigId) || !['end', 'confirm', 'go_on'].includes(what)) return res.status(400).json({ error: 'Look at this again.', code: 'INVALID_REQUEST' });
+  try {
+    const gig = await require('../services/gigEnding').decide({ gigId: req.params.gigId, adminId: req.user.id, what, note });
+    auditLog(`task_ending_${what}`, req.user.id, { gig_id: gig.id });
+    return res.json({ id: gig.id, over: gig.status === 'cancelled' || Boolean(gig.owner_confirmed_at) });
+  } catch (err) {
+    if (err.statusCode && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.message, code: err.code });
+    logger.error('payment-ops task ending error', { error: err.message, gigId: req.params.gigId });
+    return res.status(503).json({ error: "That wasn't saved. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+// ============================================================
+// Requests that wait for a decision (services/dispatch/problems.js): one of the two said that something is wrong with help, a job or an item.
+// The work counts as confirmed, or everything held and paid for it goes back. Both read the note.
+// ============================================================
+router.get('/request-problems', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const id = req.query.request ? String(req.query.request) : null;
+  if (id && !REFUND_ROW.test(id)) return res.status(400).json({ error: 'This request could not be found.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json({ requests: await require('../services/dispatch/problems').list({ id }) });
+  } catch (err) {
+    logger.error('payment-ops request problems error', { error: err.message });
+    return res.status(503).json({ error: "We couldn't read these. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+router.post('/request-problems/:requestId', async (req, res) => {
+  const { what } = req.body || {};
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+  if (!REFUND_ROW.test(req.params.requestId) || !['confirm', 'give_back'].includes(what)) return res.status(400).json({ error: 'Look at this again.', code: 'INVALID_REQUEST' });
+  if (note.length < 5 || note.length > 500) return res.status(400).json({ error: 'Write a sentence that both will read (at most 500 characters).', code: 'NOTE' });
+  try {
+    const row = await require('../services/dispatch/problems').decide({ dispatchId: req.params.requestId, adminId: req.user.id, what, note });
+    auditLog(`request_problem_${what}`, req.user.id, { dispatch_id: row.id });
+    return res.json({ id: row.id, status: row.status });
+  } catch (err) {
+    if (err.statusCode && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.message, code: err.code });
+    logger.error('payment-ops request problem error', { error: err.message, dispatchId: req.params.requestId });
+    return res.status(503).json({ error: "That wasn't finished. Press it again: nothing is charged or given back twice.", code: 'UNAVAILABLE' });
+  }
+});
+
 module.exports = router;
 module.exports.checkAndAlertStuckPayments = checkAndAlertStuckPayments;
 

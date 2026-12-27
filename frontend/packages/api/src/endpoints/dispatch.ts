@@ -211,6 +211,11 @@ export interface DispatchDTO {
   room_id?: string | null;
   completion_proof?: { notes?: string | null; media?: DispatchPhoto[]; reported_at?: string | null } | null;
   attention?: { opened_at?: string | null; support_url?: string | null } | null;
+  /** What happens by itself without an answer to finished work, and when; what support decided. Whole sentences for this viewer. */
+  confirm_note?: string | null;
+  support_note?: string | null;
+  /** A paid deposit: how to call the job off, or that it goes back. */
+  money_note?: string | null;
 
   // The requester only:
   home_id?: string | null;

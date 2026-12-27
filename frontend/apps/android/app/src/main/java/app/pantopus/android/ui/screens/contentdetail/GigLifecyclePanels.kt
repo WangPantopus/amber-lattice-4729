@@ -2101,28 +2101,52 @@ fun GigReportSheetContent(
     onCancel: () -> Unit,
     errorText: String? = null,
 ) {
-    var selected by remember { mutableStateOf<GigReportReason?>(null) }
+    ReportReasonsSheetContent(
+        title = "Report this task",
+        place = "gigDetail",
+        reasons = GigReportReason.entries.map { it.wireValue to it.label },
+        onSubmit = { reason, details -> onSubmit(GigReportReason.entries.first { it.wireValue == reason }, details) },
+        onCancel = onCancel,
+        errorText = errorText,
+    )
+}
+
+/**
+ * What is wrong with a task or a listing: a reason (as the server takes it, and in words), and more words if somebody wants to.
+ * `place`: the page it belongs to, in front of its test tags.
+ */
+@Composable
+@Suppress("LongParameterList")
+fun ReportReasonsSheetContent(
+    title: String,
+    place: String,
+    reasons: List<Pair<String, String>>,
+    onSubmit: (String, String?) -> Unit,
+    onCancel: () -> Unit,
+    errorText: String? = null,
+) {
+    var selected by remember { mutableStateOf<String?>(null) }
     var details by remember { mutableStateOf("") }
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .padding(Spacing.s4)
-                .testTag("gigDetail.reportSheet"),
+                .testTag("$place.reportSheet"),
         verticalArrangement = Arrangement.spacedBy(Spacing.s4),
     ) {
         Text(
-            text = "Report this task",
+            text = title,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            GigReportReason.entries.forEach { reason ->
+            reasons.forEach { (reason, label) ->
                 ReasonRadioRow(
-                    label = reason.label,
+                    label = label,
                     selected = selected == reason,
-                    testTag = "gigDetail.reportSheet.${reason.wireValue}",
+                    testTag = "$place.reportSheet.$reason",
                     onClick = { selected = reason },
                 )
             }
@@ -2144,7 +2168,7 @@ fun GigReportSheetContent(
                 cursorBrush = SolidColor(PantopusColors.primary600),
                 minLines = 2,
                 maxLines = 5,
-                modifier = Modifier.fillMaxWidth().testTag("gigDetail.reportSheet.details"),
+                modifier = Modifier.fillMaxWidth().testTag("$place.reportSheet.details"),
                 decorationBox = { inner ->
                     if (details.isEmpty()) {
                         Text(
@@ -2157,13 +2181,13 @@ fun GigReportSheetContent(
                 },
             )
         }
-        SheetInlineError(errorText, testTag = "gigDetail.reportSheet.error")
+        SheetInlineError(errorText, testTag = "$place.reportSheet.error")
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             SheetGhostButton(label = "Cancel", modifier = Modifier.weight(1f), onClick = onCancel)
             SheetDestructiveButton(
                 label = "Send report",
                 enabled = selected != null,
-                modifier = Modifier.weight(1f).testTag("gigDetail.reportSheet.submit"),
+                modifier = Modifier.weight(1f).testTag("$place.reportSheet.submit"),
                 onClick = { selected?.let { onSubmit(it, details.trim().ifEmpty { null }) } },
             )
         }

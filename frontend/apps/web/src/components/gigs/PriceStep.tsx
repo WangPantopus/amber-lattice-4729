@@ -57,7 +57,7 @@ export const priceSaid = (choice: PriceChoice, category?: string | null): string
   : `${choice.way === 'need_now' ? 'Need now · ' : ''}${money(amountOf(choice))}`);
 /** What is held for Need now, and on which card. null for the other ways. */
 export const holdSaid = (choice: PriceChoice): string | null => (choice.way !== 'need_now' ? null
-  : `${money(amountOf(choice))} will be held on ${choice.cardLabel || 'your card'} as soon as someone accepts. If nobody does, nothing is held.`);
+  : `${money(amountOf(choice))} will be held on ${choice.cardLabel || 'your card'} as soon as someone accepts. If nobody does, nothing is held. It’s charged when you confirm the work, or three days after it’s marked done if you don’t answer.`);
 
 /** What is still missing before this can be posted, or null. */
 export function priceProblem(choice: PriceChoice): string | null {
