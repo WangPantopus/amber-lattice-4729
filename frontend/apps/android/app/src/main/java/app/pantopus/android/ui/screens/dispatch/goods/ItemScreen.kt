@@ -289,6 +289,14 @@ private fun OwnerBody(
         )
     }
     if (a?.proposeDeposit == true) {
+        item.rental?.deposit?.proposal?.let { asked ->
+            Text(
+                "You asked to keep ${asked.keptText}${asked.backText?.let { "; $it goes back" }.orEmpty()}. Waiting for their answer.",
+                fontSize = 14.sp,
+                color = PantopusColors.appText,
+                modifier = Modifier.testTag("goods.depositAsked"),
+            )
+        }
         GhostButton(
             title = "Keep part of the deposit",
             onClick = { viewModel.openSheet(ItemSheet.KeepDeposit) },
