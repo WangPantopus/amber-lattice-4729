@@ -305,33 +305,38 @@ extension EditProfileView {
                 EditProfileFieldLabel("Date of birth (optional)", dirty: snapshot.isDirty)
                 Spacer()
                 if !snapshot.value.isEmpty {
-                    Button("Clear") { viewModel.update(.dateOfBirth, to: "") }
-                        .font(Theme.Font.role(.caption))
-                        .foregroundStyle(Theme.Color.primaryInk)
-                        .pointerHighlightsWords()
-                        .accessibilityIdentifier("field_dateOfBirth_clear")
+                    Button("Clear") {
+                        isChoosingBirthDate = false
+                        viewModel.update(.dateOfBirth, to: "")
+                    }
+                    .font(Theme.Font.role(.caption))
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .pointerHighlightsWords()
+                    .accessibilityIdentifier("field_dateOfBirth_clear")
                 }
             }
-            DatePicker(
-                "Date of birth",
-                selection: dateBinding,
-                in: ...Date(),
-                displayedComponents: .date
-            )
-            .labelsHidden()
-            // A date that isn't theirs is never shown as if it were.
-            .opacity(snapshot.value.isEmpty ? 0.02 : 1)
-            .overlay(alignment: .leading) {
-                if snapshot.value.isEmpty {
-                    Text("Choose a date")
-                        .pantopusTextStyle(.body)
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                        .fixedSize()
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+            Group {
+                if isChoosingBirthDate {
+                    // The wheel stays while the date is being turned to.
+                    DatePicker("Date of birth", selection: dateBinding, in: ...Date(), displayedComponents: .date)
+                        .datePickerStyle(.wheel)
+                        .labelsHidden()
+                } else if snapshot.value.isEmpty {
+                    // Nobody's date stands here until it is given.
+                    Button { isChoosingBirthDate = true } label: {
+                        Text("Choose a date")
+                            .pantopusTextStyle(.body)
+                            .foregroundStyle(Theme.Color.appTextMuted)
+                            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Date of birth, not given")
+                } else {
+                    DatePicker("Date of birth", selection: dateBinding, in: ...Date(), displayedComponents: .date)
+                        .labelsHidden()
                 }
             }
-            .accessibilityValue(snapshot.value.isEmpty ? "Not given" : snapshot.value)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Spacing.s3)
             .frame(minHeight: 44)

@@ -9,16 +9,16 @@
 import Foundation
 
 extension EditProfileViewModel {
-    /// A save the server refused because of the username (taken since the
-    /// check, reserved, or malformed) shows on the username field.
+    /// A save the server refused because of the username (taken since the check, reserved, or malformed) or of a phone
+    /// number somebody else has shows on that field, in the server's sentence.
     func markUsernameError(_ error: Error) {
-        if case let .clientError(_, message)? = error as? APIError, message == "Phone number already in use" {
-            return mark(.phoneNumber, message)
+        guard let error = error as? APIError, case let .clientError(status, _) = error,
+              let said = error.errorDescription else { return }
+        if said.localizedCaseInsensitiveContains("phone number") {
+            mark(.phoneNumber, said)
+        } else if status == 409 || said.localizedCaseInsensitiveContains("username") || said.hasPrefix("Use 3 to 30") {
+            mark(.username, said)
         }
-        guard case let .clientError(status, message)? = error as? APIError,
-              let message, status == 409 || message.localizedCaseInsensitiveContains("username")
-              || message.hasPrefix("Use 3 to 30") else { return }
-        mark(.username, message)
     }
 
     /// The refusal stands at the field it is about until that field changes, not only in a message that goes away.
