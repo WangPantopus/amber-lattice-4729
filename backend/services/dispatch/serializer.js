@@ -345,6 +345,12 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
   const person = dispatch.accepted_fulfiller_type === 'person';
   const fulfiller = accepted && !person ? businessRef(accepted) : null;
   const closed = ['confirmed', 'recorded', 'cancelled', 'refunded', 'unfilled'].includes(status);
+  // A deposit is the business's to give back: how to call the job off while it is paid, and that it comes back once it was.
+  const job = approved?.quote_id ? context.cards.get(key(approved.quote_id)) : null;
+  const deposit = job ? quoteCards.cardFromRow(job, 'customer') : null;
+  const moneyNote = depositPaid && !billed && ['scheduled', 'changed', 'in_motion'].includes(status)
+    ? `To cancel, message ${fulfiller?.name || 'the business'}. They call it off, and your ${money(deposit.deposit_cents)} deposit comes back.`
+    : status === 'cancelled' && deposit?.deposit_state === 'refunded' ? `Your ${money(deposit.deposit_cents)} deposit goes back to your card.` : null;
   return {
     ...base(dispatch, 'requester', scope.forViewer(dispatch.scope_packet, 'requester', photosIn(context, dispatch.scope_packet?.photo_file_ids))),
     status,
@@ -361,6 +367,7 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
     // What happens by itself without an answer, and what support decided: nothing of either for a request without them.
     confirm_note: afterDone.silenceWords(dispatch),
     support_note: require('./problems').noteFor(dispatch, 'payer'),
+    money_note: moneyNote,
     // On the dispatch rail (paid help, a Crew Day): where the card hold or the payment stands.
     ...(payment ? { payment } : {}),
     ...(crewDayOf(dispatch) ? { crew_day: crewDayOf(dispatch) } : {}),
