@@ -443,7 +443,8 @@ function sendDealError(res, err) {
 }
 
 // Exact access and hand-off details, the worker's live acknowledgement, delivery proof and who
-// cancelled, and why, stay with the poster (and their managers) and the assigned worker.
+// cancelled, and why, stay with the poster (and their managers) and the assigned worker. So do the special instructions:
+// the assistant fills them from what the poster said, and no form shows them.
 const PRIVATE_TASK_FIELDS = ['access_notes', 'special_instructions', 'pickup_address', 'dropoff_address', 'pickup_notes', 'dropoff_notes',
   'remote_details', 'worker_ack_status', 'worker_ack_note', 'worker_ack_eta_minutes', 'worker_ack_updated_at',
   'last_worker_reminder_at', 'delivery_proof_qr', 'delivery_proof_photos', 'cancelled_by', 'cancellation_reason',

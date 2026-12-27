@@ -2,6 +2,8 @@
 
 package app.pantopus.android.data.support_trains
 
+import app.pantopus.android.data.api.models.listings.ReportListingBody
+import app.pantopus.android.data.api.models.listings.ReportListingResponse
 import app.pantopus.android.data.api.models.support_trains.AddSupportTrainOrganizerBody
 import app.pantopus.android.data.api.models.support_trains.AddSupportTrainSlotBody
 import app.pantopus.android.data.api.models.support_trains.CancelReservationBody
@@ -329,6 +331,13 @@ class SupportTrainsRepository
             reservationId: String,
             body: CancelReservationBody,
         ): NetworkResult<Unit> = safeApiCall { actionsApi.cancelReservation(supportTrainId, reservationId, body).close() }
+
+        /** One open report for each person; said again, the answer says so. */
+        suspend fun report(
+            supportTrainId: String,
+            reason: String,
+            details: String?,
+        ): NetworkResult<ReportListingResponse> = safeApiCall { actionsApi.report(supportTrainId, ReportListingBody(reason, details)) }
 
         /**
          * `POST /:id/reservations/:reservationId/reveal-address` —

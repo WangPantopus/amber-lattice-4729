@@ -17,6 +17,14 @@ struct ListingDealLook {
     var isSettled = false
     /// "Suggest terms first".
     var start: ItemTalkList.Start?
+    /// It is given away.
+    private(set) var isFree = false
+
+    func given(away isFree: Bool) -> ListingDealLook {
+        var look = self
+        look.isFree = isFree
+        return look
+    }
 }
 
 extension ListingDetailViewModel {
@@ -76,7 +84,7 @@ extension ListingDetailViewModel {
             instead: insteadOfAnOffer(on: listing, myOffer: myOffer),
             checkoutButton: checkoutButton,
             myOffer: myOffer,
-            deal: deal
+            deal: deal.given(away: listing.isFree == true)
         )
         return ContentDetailContent(
             kind: .listing,
@@ -90,7 +98,8 @@ extension ListingDetailViewModel {
                 categoryChip: nil,
                 meta: nil,
                 priceLine: priceLine(for: listing),
-                priceCaption: listing.layer == "rentals" ? "per week" : nil,
+                // Nobody asks a seller whether a rent is by the week or the month.
+                priceCaption: nil,
                 priceStrikethrough: sold,
                 inlinePills: inlinePills(for: listing),
                 priceNote: WantedWords.beside(listing.budget),
@@ -291,7 +300,8 @@ extension ListingDetailViewModel {
         } else if myOffer != nil {
             "Your offer"
         } else {
-            "Make offer"
+            // Something given away takes no price: as on the website.
+            deal.isFree ? "I'm interested" : "Make offer"
         }
         return ContentDetailDock(
             secondary: ownersSecond(deal),

@@ -32,6 +32,7 @@ const quoteCards = require('../quotes/quoteCards');
 const scope = require('./scope');
 const sealing = require('./sealing');
 const candidates = require('./candidates');
+const afterDone = require('./afterDone');
 const { unavailable, same } = require('./errors');
 const { notEndedYet } = require('../../utils/homeAccessPolicy');
 
@@ -155,7 +156,8 @@ function accessOf(dispatch, withNote) {
 
 function proofOf(dispatch, context) {
   const proof = dispatch.completion_proof;
-  if (!proof) return null;
+  // A decision or a problem alone, on work that was never marked done, is no proof of work.
+  if (!proof || !(proof.reported_at || proof.notes || proof.media_file_ids?.length)) return null;
   return { notes: proof.notes || null, media: photosIn(context, proof.media_file_ids), reported_at: iso(proof.reported_at) };
 }
 
@@ -314,7 +316,8 @@ function base(dispatch, role, scopeView) {
     route_mode: routeModeFor(dispatch, role),
     license_required: Boolean(dispatch.license_required),
     area_label: dispatch.area_label || null,
-    scope: scopeView,
+    // Once somebody has it, the time they agreed on is `scheduled_window`: the one first wished for isn't shown beside it.
+    scope: scopeView?.preferred_window && dispatch.accepted_fulfiller_id && dispatch.scheduled_start_at && role !== 'invited' && role !== 'released' ? { ...scopeView, preferred_window: null } : scopeView,
     created_at: iso(dispatch.created_at),
     updated_at: iso(dispatch.updated_at),
   };
@@ -343,6 +346,12 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
   const person = dispatch.accepted_fulfiller_type === 'person';
   const fulfiller = accepted && !person ? businessRef(accepted) : null;
   const closed = ['confirmed', 'recorded', 'cancelled', 'refunded', 'unfilled'].includes(status);
+  // A deposit is the business's to give back: how to call the job off while it is paid, and that it comes back once it was.
+  const job = approved?.quote_id ? context.cards.get(key(approved.quote_id)) : null;
+  const deposit = job ? quoteCards.cardFromRow(job, 'customer') : null;
+  const moneyNote = depositPaid && !billed && ['scheduled', 'changed', 'in_motion'].includes(status)
+    ? `To cancel, message ${fulfiller?.name || 'the business'}. They call it off, and your ${money(deposit.deposit_cents)} deposit comes back.`
+    : status === 'cancelled' && deposit?.deposit_state === 'refunded' ? `Your ${money(deposit.deposit_cents)} deposit goes back to your card.` : null;
   return {
     ...base(dispatch, 'requester', scope.forViewer(dispatch.scope_packet, 'requester', photosIn(context, dispatch.scope_packet?.photo_file_ids))),
     status,
@@ -356,6 +365,10 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
     room_id: approvedQuote?.room_id || roomId || null,
     completion_proof: proofOf(dispatch, context),
     attention: status === 'needs_attention' ? { opened_at: iso(dispatch.updated_at), support_url: supportUrl } : null,
+    // What happens by itself without an answer, and what support decided: nothing of either for a request without them.
+    confirm_note: afterDone.silenceWords(dispatch),
+    support_note: require('./problems').noteFor(dispatch, 'payer'),
+    money_note: moneyNote,
     // On the dispatch rail (paid help, a Crew Day): where the card hold or the payment stands.
     ...(payment ? { payment } : {}),
     ...(crewDayOf(dispatch) ? { crew_day: crewDayOf(dispatch) } : {}),
@@ -451,6 +464,8 @@ function forFulfiller(dispatch, invite, context, { distance = null, supportUrl =
     room_id: roomId,
     completion_proof: proofOf(dispatch, context),
     attention: status === 'needs_attention' ? { opened_at: iso(dispatch.updated_at), support_url: supportUrl } : null,
+    confirm_note: afterDone.waitWords(dispatch),
+    support_note: require('./problems').noteFor(dispatch, 'payee'),
     ...(payment ? { payment } : {}),
     ...(crewDayOf(dispatch) ? { crew_day: crewDayOf(dispatch) } : {}),
     invite: inviteDTO(invite, zoneFor(dispatch)),

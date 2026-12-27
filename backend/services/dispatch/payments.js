@@ -620,6 +620,32 @@ async function recountCustomer(payment) {
   }
 }
 
+/**
+ * What each of these payments was for, for a payment history: "Moving · Lena H." (a business by its name) to whoever paid, "Moving" to whoever was
+ * paid; an item goes by its title. Only the payments of requests are in the answer, and one that can't be read is left out.
+ * @returns {Promise<Map<string, string>>} payment id → its title
+ */
+async function titlesFor(list, viewerId) {
+  const out = new Map();
+  const mine = (list || []).filter((payment) => isDispatchPayment(payment) && isUuid(payment.metadata?.dispatch_id));
+  if (!mine.length) return out;
+  const { data, error } = await supabaseAdmin.from('Dispatch').select('id, dispatch_kind, accepted_fulfiller_type, scope_packet').in('id', [...new Set(mine.map((payment) => payment.metadata.dispatch_id))]);
+  if (error) {
+    logger.warn('dispatch.titles_unread', { error: error.message });
+    return out;
+  }
+  const rows = new Map((data || []).map((row) => [row.id, row]));
+  for (const payment of mine) {
+    const row = rows.get(payment.metadata.dispatch_id);
+    const what = row?.dispatch_kind === 'item' ? row.scope_packet?.item_specs?.title : row?.scope_packet?.category_label;
+    if (!what) continue;
+    const doer = same(payment.payer_id, viewerId) && !payment.metadata.payee_pending && payment.payee
+      ? (row.accepted_fulfiller_type === 'business' ? payment.payee.name : require('./people').firstNameOf(payment.payee)) : null;
+    out.set(payment.id, [String(what).slice(0, 80), row.dispatch_kind === 'item' ? null : doer].filter(Boolean).join(' · '));
+  }
+  return out;
+}
+
 /** The payments a dispatch carries (its price or rental fee; its deposit). */
 async function paymentsOf(dispatch) {
   const ids = [dispatch.payment_id, dispatch.deposit_payment_id].filter(Boolean);
@@ -809,6 +835,6 @@ async function onPaymentEvent(payment, event) {
 module.exports = {
   META_TYPE, MIN_CENTS, MAX_CENTS, HOLD_STATES, CAPTURED_STATES, TAKEABLE,
   isDispatchPayment, readPayment, payeeReady, priceFor, saleRateOf, hold, assignPayee, rebind, stateOf, stateName, sync, capture, release, refund,
-  freeze, unfreeze, releasable, paymentsOf, viewFor, onPaymentEvent, sheetOf,
+  freeze, unfreeze, releasable, paymentsOf, titlesFor, viewFor, onPaymentEvent, sheetOf,
   matchesTerms, holdCovers, dropDraftHolds, dropHolds, goneAtStripe, moneyStands, keepBeforeLapse, voidAll, releaseAfterPartRefund, releaseOrphans,
 };
