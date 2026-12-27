@@ -2,4 +2,14 @@
 <!-- Debug builds permit cleartext HTTP only to local dev hosts (10.0.2.2,
      localhost, 127.0.0.1) via src/debug/res/xml/network_security_config.xml.
      Release builds forbid all cleartext traffic via src/main/. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- The drawn screens that have no server yet, with made-up content (src/debug only). Opened with adb; nothing in
+             the app links to it, and a release build has neither the activity nor its content. -->
+        <activity
+            android:name="app.pantopus.android.gallery.DrawnScreensActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize" />
+    </application>
+</manifest>

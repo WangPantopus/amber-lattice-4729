@@ -43,6 +43,7 @@ import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.shared.form.FormShell
 import app.pantopus.android.ui.screens.shared.form.FormShellLeading
@@ -447,6 +448,7 @@ private fun AliasRow(
                     checkedTrackColor = PantopusColors.success,
                     checkedThumbColor = PantopusColors.appTextInverse,
                 ),
+            modifier = Modifier.switchName(label),
         )
     }
 }

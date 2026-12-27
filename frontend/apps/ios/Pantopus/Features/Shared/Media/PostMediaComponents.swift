@@ -29,6 +29,8 @@ struct MediaStillImage: View {
     var keepsOnDisk = true
     var maxPixelSize: Int?
     var fallbackURL: URL?
+    /// With `.fit`: the size the picture is drawn at.
+    var onFitted: ((CGSize) -> Void)?
     /// The picture, and its fallback, could not load: a grid that leaves such pictures out hears it here.
     var onFailure: (@MainActor () -> Void)?
 
@@ -41,7 +43,10 @@ struct MediaStillImage: View {
                         if contentMode == .fill {
                             image.resizable().scaledToFill()
                         } else {
-                            image.resizable().scaledToFit()
+                            image
+                                .resizable()
+                                .scaledToFit()
+                                .onGeometryChange(for: CGSize.self) { $0.size } action: { onFitted?($0) }
                         }
                     case .failure:
                         if let fallbackURL, fallbackURL != url {
@@ -169,6 +174,8 @@ struct LivePhotoTileView: View {
     var showsDot = true
     /// Viewer slide: render a LIVE pill that replays the clip once.
     var showsReplayButton = false
+    /// With `.fit`: the size the still is drawn at.
+    var onFitted: ((CGSize) -> Void)?
     var onTap: (() -> Void)?
 
     @State private var player: AVPlayer?
@@ -201,6 +208,7 @@ struct LivePhotoTileView: View {
             }
         }
         .contentShape(Rectangle())
+        .pointerCardHover(cornerRadius: 0, when: onTap != nil)
         .onTapGesture { onTap?() }
         .holdsLivePhoto(before18: pressAndHold, onChange: pressChanged)
         .onChange(of: isPressing) { _, pressing in pressChanged(pressing) }
@@ -232,7 +240,8 @@ struct LivePhotoTileView: View {
                 contentMode: contentMode,
                 keepsOnDisk: !showsReplayButton,
                 maxPixelSize: usesSharpPreview && contentMode == .fill ? 2400 : nil,
-                fallbackURL: thumbnailURL
+                fallbackURL: thumbnailURL,
+                onFitted: onFitted
             )
             if let player {
                 PlayerLayerView(
@@ -262,6 +271,7 @@ struct LivePhotoTileView: View {
             .frame(height: 26)
             .background(Color.black.opacity(0.55))
             .clipShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .padding(Spacing.s3)
@@ -438,6 +448,7 @@ struct PostMediaTileView: View {
                 onFailure: onFailure
             )
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: 0, when: onTap != nil)
             .onTapGesture { onTap?() }
             .accessibilityElement()
             .accessibilityLabel("Photo")
@@ -452,6 +463,7 @@ struct PostMediaTileView: View {
                 .foregroundStyle(Theme.Color.appText)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.Color.appSurfaceSunken)
+                .pointerCardHover(cornerRadius: 0)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Open PDF")
@@ -467,6 +479,7 @@ struct PostMediaTileView: View {
                 playDisc
             }
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: 0, when: onTap != nil)
             .onTapGesture { onTap?() }
             .accessibilityElement()
             .accessibilityLabel("Video")
@@ -677,6 +690,8 @@ public struct PostMediaGridView: View {
             },
             onFailure: onFailure
         )
+        // Every tile opens the viewer; the grid's own corners cut the tint.
+        .pointerCardHover(cornerRadius: 0)
         // A tile that takes a dropped picture's place is that picture's own, not the dropped one's.
         .id(item.url)
     }

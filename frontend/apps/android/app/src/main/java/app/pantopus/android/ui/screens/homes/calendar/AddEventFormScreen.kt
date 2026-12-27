@@ -68,6 +68,7 @@ import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.shared.form.FormShell
 import app.pantopus.android.ui.theme.PantopusColors
@@ -467,7 +468,7 @@ private fun ScheduleGroup(
                         checkedTrackColor = PantopusColors.home,
                         uncheckedTrackColor = PantopusColors.appBorderStrong,
                     ),
-                modifier = Modifier.testTag("addEvent_allDayToggle"),
+                modifier = Modifier.switchName("All-day").testTag("addEvent_allDayToggle"),
             )
         }
         HorizontalDivider(color = PantopusColors.appBorder, thickness = 1.dp)
@@ -767,7 +768,7 @@ private fun RequestRsvpGroup(
                         checkedTrackColor = PantopusColors.home,
                         uncheckedTrackColor = PantopusColors.appBorderStrong,
                     ),
-                modifier = Modifier.testTag("addEvent_requestRsvpToggle"),
+                modifier = Modifier.switchName("Request RSVP from attendees").testTag("addEvent_requestRsvpToggle"),
             )
         }
         Text(

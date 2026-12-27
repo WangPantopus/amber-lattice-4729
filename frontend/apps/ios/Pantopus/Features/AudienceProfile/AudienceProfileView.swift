@@ -41,6 +41,12 @@ public struct AudienceProfileView: View {
     /// A22.2 — "Your audience" creator member management (pending requests
     /// + tier-grouped members). Sibling surface to this broadcast hub.
     private let onOpenMembers: @MainActor () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The page's width, for the rail beside the tabs on a window wide enough for a sidebar.
+    @State private var pageWidth: CGFloat = 0
+
+    /// The rail's width: the chat list's, the narrowest sidebar the app has.
+    private static let railWidth: CGFloat = 320
 
     init(
         viewModel: AudienceProfileViewModel = AudienceProfileViewModel(),
@@ -76,8 +82,22 @@ public struct AudienceProfileView: View {
             content
         }
         .background(Theme.Color.appBg)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
         .task { await viewModel.load() }
         .accessibilityIdentifier("audienceProfile")
+    }
+
+    /// A window wide enough for a sidebar (an iPad held sideways, the 13-inch upright too): the follower count, the
+    /// tabs and the two entry rows sit in a rail on the left and the open tab fills the rest. Elsewhere they are the
+    /// bars above and below the tab, as on a phone.
+    private var showsRail: Bool {
+        WideLayout.showsSidebar(width: pageWidth, dynamicTypeSize: dynamicTypeSize)
+    }
+
+    /// The page lays out its own columns where the screen holds two (an iPad window, the open Duo held sideways): the
+    /// reading column leaves it the screen's width there on every tab, so switching tabs never moves the bars.
+    private var widensFrom: CGFloat {
+        WideLayout.isBigScreen ? WideLayout.minimumScreenWidth : .infinity
     }
 
     private var topBar: some View {
@@ -87,6 +107,7 @@ public struct AudienceProfileView: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Back")
             .accessibilityIdentifier("audienceProfileBackButton")
             Spacer()
@@ -100,6 +121,7 @@ public struct AudienceProfileView: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Edit persona")
             .accessibilityIdentifier("audienceProfileEditPersonaButton")
         }
@@ -132,17 +154,28 @@ public struct AudienceProfileView: View {
     // MARK: - States
 
     private var loadingFrame: some View {
-        ScrollView {
-            VStack(spacing: Spacing.s3) {
-                Shimmer(height: 90, cornerRadius: Radii.xl)
-                Shimmer(height: 44, cornerRadius: 22)
-                ForEach(0..<3, id: \.self) { _ in
-                    Shimmer(height: 88, cornerRadius: 14)
-                }
+        HStack(spacing: Spacing.s0) {
+            if showsRail {
+                rail(header: nil)
             }
-            .padding(Spacing.s4)
+            ScrollView {
+                // Shaped as the Updates tab: two columns where they fit.
+                PadSectionStack(alignment: .center) {
+                    Shimmer(height: 90, cornerRadius: Radii.xl)
+                        .padSectionColumn(.leading, order: 0)
+                    Shimmer(height: 44, cornerRadius: 22)
+                        .audienceSection(.leading, order: 1, gap: Spacing.s3)
+                    ForEach(0..<3, id: \.self) { index in
+                        Shimmer(height: 88, cornerRadius: 14)
+                            .audienceSection(.trailing, order: 2 + index, gap: Spacing.s3)
+                    }
+                }
+                .padding(.vertical, Spacing.s4)
+                .wideColumnsMargins()
+            }
+            .accessibilityIdentifier("audienceProfileLoading")
         }
-        .accessibilityIdentifier("audienceProfileLoading")
+        .readableColumnWidens(from: widensFrom)
     }
 
     private func emptyFrame(message: String) -> some View {
@@ -182,10 +215,10 @@ public struct AudienceProfileView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .frame(height: 46)
-                            .background(Theme.Color.primarySolid)
-                            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                            .background(Theme.Color.primarySolid, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                         }
                         .buttonStyle(.plain)
+                        .pointerLift(cornerRadius: Radii.md)
                         .accessibilityLabel("Set up payments")
                         .accessibilityIdentifier("audienceProfileSetupButton")
 
@@ -208,6 +241,7 @@ public struct AudienceProfileView: View {
                             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                         }
                         .buttonStyle(.plain)
+                        .pointerLift(cornerRadius: Radii.md)
                         .accessibilityLabel("Tell people you're here")
                         .accessibilityIdentifier("audienceProfileTellPeopleButton")
                     }
@@ -294,6 +328,7 @@ public struct AudienceProfileView: View {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("audienceProfileRetry")
             Spacer()
         }
@@ -302,12 +337,24 @@ public struct AudienceProfileView: View {
     }
 
     private func loadedFrame(_ loaded: AudienceProfileLoaded) -> some View {
-        VStack(spacing: Spacing.s0) {
-            statusLine(loaded.header)
-            tabStrip
-            tabContent(loaded)
-            beaconsFooter
-            followingFooter
+        HStack(spacing: Spacing.s0) {
+            if showsRail {
+                rail(header: loaded.header)
+            }
+            // The open tab keeps its place whether the bars are above it or in the rail, so turning the iPad keeps what
+            // is scrolled to and typed.
+            VStack(spacing: Spacing.s0) {
+                if !showsRail {
+                    statusLine(loaded.header)
+                    tabStrip
+                }
+                tabContent(loaded)
+                if !showsRail {
+                    beaconsFooter
+                    followingFooter
+                }
+            }
+            .frame(maxWidth: .infinity)
             // The "You're a member of <persona>, <tier> tier" footer is
             // gone: it rendered `MembershipSampleData.audienceFooter`, a
             // fixture persona ("Lara Chen · Silver"), to every viewer of
@@ -316,6 +363,69 @@ public struct AudienceProfileView: View {
             // here — see the report for the endpoint gap.
         }
         .accessibilityIdentifier("audienceProfileContent")
+        .readableColumnWidens(from: widensFrom)
+    }
+
+    /// The bars beside the tab instead of above and below it: the follower count, the three tabs, and the two entry
+    /// rows at the foot. `header` is nil while the page loads.
+    private func rail(header: AudienceHeaderContent?) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            if let header {
+                statusLine(header)
+            } else {
+                Shimmer(width: 140, height: 12)
+                    .padding(.horizontal, Spacing.s4)
+                    .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+                    .background(Theme.Color.appSurfaceMuted)
+            }
+            VStack(spacing: Spacing.s1) {
+                ForEach(AudienceProfileTab.allCases, id: \.self) { tab in
+                    railTabButton(tab)
+                }
+            }
+            .padding(Spacing.s3)
+            Spacer(minLength: Spacing.s0)
+            beaconsFooter
+            followingFooter
+        }
+        .frame(width: Self.railWidth)
+        .background(Theme.Color.appSurface)
+        .overlay(alignment: .trailing) {
+            Rectangle().fill(Theme.Color.appBorder).frame(width: 1)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func railTabButton(_ tab: AudienceProfileTab) -> some View {
+        let isActive = viewModel.activeTab == tab
+        return Button {
+            viewModel.selectTab(tab)
+        } label: {
+            HStack(spacing: Spacing.s3) {
+                Icon(Self.railIcon(tab), size: 18, color: isActive ? Theme.Color.primary700 : Theme.Color.appTextSecondary)
+                Text(tab.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(isActive ? Theme.Color.primary700 : Theme.Color.appText)
+                Spacer(minLength: Spacing.s0)
+            }
+            .padding(.horizontal, Spacing.s3)
+            .frame(minHeight: 44)
+            .background(isActive ? Theme.Color.primary50 : SwiftUI.Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerRowHover(cornerRadius: Radii.md)
+        .accessibilityIdentifier("audienceProfileTab_\(tab.rawValue)")
+        .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private static func railIcon(_ tab: AudienceProfileTab) -> PantopusIcon {
+        switch tab {
+        case .updates: .radioTower
+        case .followers: .users
+        case .threads: .inbox
+        }
     }
 
     /// A03.2 — entry into the Beacon Updates feed (broadcasts from beacons
@@ -347,6 +457,7 @@ public struct AudienceProfileView: View {
             }
         }
         .buttonStyle(.plain)
+        .pointerRowHover()
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Beacon Updates. Broadcasts from beacons you follow. Open.")
         .accessibilityIdentifier("audienceProfileBeaconsEntry")
@@ -383,6 +494,7 @@ public struct AudienceProfileView: View {
                 }
             }
             .buttonStyle(.plain)
+            .pointerRowHover()
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Following. Beacons you follow. Open.")
             .accessibilityIdentifier("audienceProfileFollowingEntry")
@@ -428,6 +540,7 @@ public struct AudienceProfileView: View {
             Spacer(minLength: Spacing.s0)
         }
         .padding(.horizontal, Spacing.s4)
+        .besideFold()
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
@@ -452,6 +565,7 @@ public struct AudienceProfileView: View {
             .frame(minHeight: 44)
         }
         .buttonStyle(.plain)
+        .pointerHighlightsWords()
         .accessibilityIdentifier("audienceProfileTab_\(tab.rawValue)")
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
     }
@@ -469,20 +583,29 @@ public struct AudienceProfileView: View {
 
     private func updatesTab(_ loaded: AudienceProfileLoaded) -> some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
+            // On a wide iPad: the follower stack and the composer on the left, the recent broadcasts beside them. A
+            // phone keeps the one stack, 12 pt between sections.
+            PadSectionStack(alignment: .center) {
                 followerStackCard(header: loaded.header, breakdown: loaded.tierBreakdown, followers: loaded.followers)
+                    .padSectionColumn(.leading, order: 0)
                 composerCard(channelId: loaded.channelId)
-                sectionHeader(title: "Recent broadcasts", action: loaded.updates.isEmpty ? nil : "See all")
-                if loaded.updates.isEmpty {
-                    emptyUpdatesState
-                } else {
-                    ForEach(loaded.updates) { card in
-                        updateCard(card, tierSegments: loaded.tierBreakdown.segments)
+                    .audienceSection(.leading, order: 1, gap: Spacing.s3)
+                VStack(spacing: Spacing.s3) {
+                    sectionHeader(title: "Recent broadcasts", action: loaded.updates.isEmpty ? nil : "See all")
+                    if loaded.updates.isEmpty {
+                        emptyUpdatesState
+                    } else {
+                        ForEach(loaded.updates) { card in
+                            updateCard(card, tierSegments: loaded.tierBreakdown.segments)
+                        }
                     }
                 }
-                Spacer(minLength: Spacing.s6)
+                .audienceSection(.trailing, order: 2, gap: Spacing.s3)
             }
-            .padding(Spacing.s4)
+            // The room the stack's closing spacer left (12 + 24 pt), under both columns.
+            .padding(.bottom, Spacing.s3 + Spacing.s6)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins()
         }
         .accessibilityIdentifier("audienceProfileUpdatesList")
     }
@@ -517,7 +640,8 @@ public struct AudienceProfileView: View {
                     }
                 }
                 .frame(height: 38)
-                .padding(.leading, followers.isEmpty ? 0 : CGFloat(max(followers.prefix(4).count - 1, 0)) * 8)
+                // On a big screen the faces start under the card's title; a phone keeps them further in.
+                .padding(.leading, followers.isEmpty || WideLayout.isBigScreen ? 0 : CGFloat(max(followers.prefix(4).count - 1, 0)) * 8)
                 HStack(spacing: 10) {
                     ForEach(breakdown.segments.prefix(3), id: \.id) { segment in
                         HStack(spacing: Spacing.s1) {
@@ -650,6 +774,7 @@ public struct AudienceProfileView: View {
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.pill)
                 .disabled(!viewModel.composer.canSubmit || channelId == nil)
                 .accessibilityIdentifier("audienceProfileComposerSubmit")
             }
@@ -696,6 +821,7 @@ public struct AudienceProfileView: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg)
         .accessibilityLabel("Compose a broadcast")
         .accessibilityHint("Opens the full broadcast composer")
         .accessibilityIdentifier("audienceProfileComposeBroadcast")
@@ -727,6 +853,7 @@ public struct AudienceProfileView: View {
             .padding(.vertical, 5)
             .background(Theme.Color.primary50)
             .clipShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .accessibilityIdentifier("audienceProfileVisibilityPicker")
     }
@@ -761,6 +888,7 @@ public struct AudienceProfileView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
             .accessibilityIdentifier("audienceProfileEmptyBroadcastCompose")
         }
         .padding(.horizontal, Spacing.s5)
@@ -821,6 +949,7 @@ public struct AudienceProfileView: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.xl)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Broadcast \(card.body). Delivered \(card.deliveredCount), read \(card.readCount).")
         .accessibilityHint("Opens broadcast detail")
@@ -857,31 +986,47 @@ public struct AudienceProfileView: View {
         let visible = viewModel.visibleFollowers
         let hasQuery = !viewModel.followerSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
+            // On a wide iPad: the numbers, Your audience and the tier chart with its filters on the left, the search,
+            // sort and followers beside them. A phone keeps the one stack, 16 pt between sections.
+            PadSectionStack {
                 analyticsRow(loaded.analyticsCells)
+                    .padSectionColumn(.leading, order: 0)
                 manageAudienceRow
+                    .audienceSection(.leading, order: 1, gap: Spacing.s4)
                 tierStackedBar(loaded.tierBreakdown)
+                    .audienceSection(.leading, order: 2, gap: Spacing.s4)
                 tierChipRow(loaded.tierChips)
+                    .audienceSection(.leading, order: 3, gap: Spacing.s4)
                 followerSearchField
+                    .audienceSection(.trailing, order: 4, gap: Spacing.s4)
                 followerSortChipRow
-                if visible.isEmpty {
-                    if hasQuery {
-                        emptyFollowerSearchState
-                    } else {
-                        emptyFollowersState
-                    }
-                } else {
-                    VStack(spacing: Spacing.s2) {
-                        ForEach(visible) { follower in
-                            followerRow(follower)
-                        }
-                    }
-                }
-                Spacer(minLength: Spacing.s6)
+                    .audienceSection(.trailing, order: 5, gap: Spacing.s4)
+                followerList(visible, hasQuery: hasQuery)
+                    .audienceSection(.trailing, order: 6, gap: Spacing.s4)
             }
-            .padding(Spacing.s4)
+            // The room the stack's closing spacer left (16 + 24 pt), under both columns.
+            .padding(.bottom, Spacing.s4 + Spacing.s6)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins()
         }
         .accessibilityIdentifier("audienceProfileFollowersList")
+    }
+
+    @ViewBuilder
+    private func followerList(_ visible: [FollowerRowContent], hasQuery: Bool) -> some View {
+        if visible.isEmpty {
+            if hasQuery {
+                emptyFollowerSearchState
+            } else {
+                emptyFollowersState
+            }
+        } else {
+            VStack(spacing: Spacing.s2) {
+                ForEach(visible) { follower in
+                    followerRow(follower)
+                }
+            }
+        }
     }
 
     /// A22.2 entry point — pushes the "Your audience" member-management
@@ -890,6 +1035,8 @@ public struct AudienceProfileView: View {
         Button(action: onOpenMembers) {
             HStack(spacing: Spacing.s3) {
                 Icon(.usersRound, size: 20, color: Theme.Color.primaryInk)
+                    // Three people are wider than the icon's square: room for them, or they reach the card's edge.
+                    .padding(.horizontal, WideLayout.isBigScreen ? Spacing.s2 : Spacing.s0)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Your audience")
                         .font(.system(size: 15, weight: .semibold))
@@ -910,6 +1057,7 @@ public struct AudienceProfileView: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg)
         .accessibilityIdentifier("audienceProfileOpenMembers")
     }
 
@@ -939,6 +1087,7 @@ public struct AudienceProfileView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Clear search")
                 .accessibilityIdentifier("followerSearchClear")
             }
@@ -993,6 +1142,7 @@ public struct AudienceProfileView: View {
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.pill)
         .accessibilityLabel(sort.title)
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("followerSortChip_\(sort.rawValue)")
@@ -1022,6 +1172,9 @@ public struct AudienceProfileView: View {
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .kerning(0.6)
+                        // Four tiles in one of two columns: "FOLLOWERS" stays one word, a touch smaller where it has to be.
+                        .lineLimit(WideLayout.isBigScreen ? 1 : nil)
+                        .minimumScaleFactor(WideLayout.isBigScreen ? 0.7 : 1)
                     Text(cell.value)
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(Theme.Color.appText)
@@ -1046,6 +1199,8 @@ public struct AudienceProfileView: View {
 
     private func tierStackedBar(_ breakdown: TierBreakdownContent) -> some View {
         let segments = breakdown.segments
+        // The gaps come off the bar's width, so it ends at the card's margin (a phone's runs 2 pt over for each).
+        let gaps = WideLayout.isBigScreen ? CGFloat(max(segments.count - 1, 0)) * 2 : 0
 
         return VStack(alignment: .leading, spacing: 6) {
             Text("Audience by tier")
@@ -1054,7 +1209,7 @@ public struct AudienceProfileView: View {
             GeometryReader { geo in
                 HStack(spacing: 2) {
                     ForEach(segments, id: \.id) { segment in
-                        tierSegmentBar(segment, total: breakdown.total, availableWidth: geo.size.width)
+                        tierSegmentBar(segment, total: breakdown.total, availableWidth: max(geo.size.width - gaps, 0))
                     }
                 }
                 .frame(height: 14)
@@ -1121,6 +1276,7 @@ public struct AudienceProfileView: View {
                             .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
+                    .pointerLift(cornerRadius: Radii.pill)
                     .accessibilityIdentifier("tierChip_\(chip.id)")
                 }
             }
@@ -1172,6 +1328,7 @@ public struct AudienceProfileView: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg)
         .accessibilityIdentifier("followerRow_\(row.id)")
     }
 
@@ -1194,27 +1351,53 @@ public struct AudienceProfileView: View {
 
     private func threadsTab(_ loaded: AudienceProfileLoaded) -> some View {
         VStack(spacing: Spacing.s0) {
-            threadsFilterStrip(chips: loaded.threadsFilterChips)
+            threadsFilterStrip(chips: loaded.threadsFilterChips, linksToAll: !loaded.threads.isEmpty)
             threadsListBody(loaded: loaded)
         }
         .accessibilityIdentifier("audienceProfileThreadsList")
     }
 
-    private func threadsFilterStrip(chips: [ThreadsFilterChipContent]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(chips) { chip in
-                    threadsFilterChip(chip)
+    private func threadsFilterStrip(chips: [ThreadsFilterChipContent], linksToAll: Bool) -> some View {
+        HStack(spacing: Spacing.s0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(chips) { chip in
+                        threadsFilterChip(chip)
+                    }
                 }
+                .padding(.horizontal, Spacing.s4)
             }
-            .padding(.horizontal, Spacing.s4)
+            .accessibilityIdentifier("audienceProfileThreadsFilterStrip")
+            // On a big screen the way to all messages ends this row, so the threads start at the top of the tab.
+            if linksToAll, WideLayout.isBigScreen {
+                viewAllMessagesLink
+            }
         }
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
         }
-        .accessibilityIdentifier("audienceProfileThreadsFilterStrip")
+    }
+
+    private var viewAllMessagesLink: some View {
+        Button(action: onOpenCreatorInbox) {
+            HStack(spacing: Spacing.s1) {
+                Text("View all messages")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Theme.Color.primary700)
+                Icon(.chevronRight, size: 12, color: Theme.Color.primaryInk)
+            }
+            .frame(minHeight: 28)
+            .hitArea(horizontal: Spacing.s2, vertical: Spacing.s2)
+        }
+        .buttonStyle(.plain)
+        .pointerHighlightsWords()
+        .fixedSize()
+        .padding(.leading, Spacing.s3)
+        .padding(.trailing, Spacing.s4)
+        .accessibilityIdentifier("audienceProfileViewAllMessages")
+        .accessibilityLabel("View all messages in Creator Inbox")
     }
 
     private func threadsFilterChip(_ chip: ThreadsFilterChipContent) -> some View {
@@ -1245,6 +1428,7 @@ public struct AudienceProfileView: View {
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.pill)
         .accessibilityIdentifier("threadsFilterChip_\(chip.id)")
         .accessibilityLabel(chip.count.map { "\(chip.label), \($0)" } ?? chip.label)
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
@@ -1255,20 +1439,41 @@ public struct AudienceProfileView: View {
             VStack(spacing: Spacing.s2) {
                 if loaded.threads.isEmpty {
                     emptyThreadsState
+                        .besideFold()
                 } else {
                     let visible = viewModel.visibleThreads
                     if visible.isEmpty {
                         emptyFilteredThreadsState
+                            .besideFold()
                     } else {
-                        viewAllMessagesCTA
-                        ForEach(visible) { thread in
-                            threadRow(thread)
+                        if !WideLayout.isBigScreen {
+                            viewAllMessagesCTA
                         }
+                        threadCards(visible)
                     }
                 }
                 Spacer(minLength: Spacing.s6)
             }
-            .padding(Spacing.s4)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins()
+        }
+    }
+
+    /// The threads' cards: two across on a big screen that holds them, row by row, the newest first; one under the other
+    /// elsewhere. A tap opens the Creator inbox, which has its list beside the open thread.
+    @ViewBuilder
+    private func threadCards(_ threads: [ThreadRowContent]) -> some View {
+        if WideLayout.mayBeBigScreen {
+            WideColumns {
+                ForEach(Array(threads.enumerated()), id: \.element.id) { index, thread in
+                    threadRow(thread)
+                        .padding(.bottom, Spacing.s2)
+                        .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
+                }
+            }
+            .accessibilityElement(children: .contain)
+        } else {
+            ForEach(threads) { threadRow($0) }
         }
     }
 
@@ -1294,6 +1499,7 @@ public struct AudienceProfileView: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerRowHover(cornerRadius: Radii.md)
         .accessibilityIdentifier("audienceProfileViewAllMessages")
         .accessibilityLabel("View all messages in Creator Inbox")
     }
@@ -1353,6 +1559,7 @@ public struct AudienceProfileView: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg)
         .accessibilityIdentifier("threadRow_\(row.id)")
     }
 
@@ -1496,4 +1703,11 @@ private struct SparklineShape: Shape {
 
 #Preview {
     AudienceProfileView()
+}
+
+private extension View {
+    /// A section after the first on the audience page: `gap` above it in one column, none where it starts one of two.
+    @MainActor func audienceSection(_ column: PlaceColumn, order: Int, gap: CGFloat) -> some View {
+        padding(.top, gap).padSectionColumn(column, order: order, trimsTop: gap)
+    }
 }

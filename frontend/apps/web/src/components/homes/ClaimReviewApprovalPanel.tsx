@@ -1,7 +1,22 @@
 'use client';
 
-import { CheckCircle2, Clock, Circle, IdCard, FileText } from 'lucide-react';
+import { CheckCircle2, Clock, Circle, IdCard, FileText, Landmark } from 'lucide-react';
 import type { ClaimReviewApproval } from '@pantopus/api';
+
+/** The owner check a claim had (ID and the county's owner of record), when it had one. */
+interface OwnerCheck { state: 'waiting' | 'person_review' | 'confirmed'; title: 'matched' | 'no_match' | 'unavailable' | null; opens_at: string | null; objected_at: string | null }
+const ownerCheckOf = (approval: ClaimReviewApproval) => (approval as ClaimReviewApproval & { owner_check?: OwnerCheck }).owner_check;
+
+function ownerLine(check: OwnerCheck): { done: boolean; waiting: boolean; title: string; detail: string } {
+  const date = check.opens_at ? new Date(check.opens_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }) : null;
+  if (check.objected_at) return { done: false, waiting: false, title: 'Someone at the home objected', detail: 'The name on the ID matches the county’s owner of record, and someone with access to the home says they don’t own it. Read the case in the address review queue first.' };
+  if (check.title === 'matched') {
+    return { done: true, waiting: check.state === 'waiting', title: 'Owner of record matches the ID',
+      detail: check.state === 'waiting' && date ? `Approved by itself on ${date} unless someone at the home objects. You can also decide now.` : 'The county lists the name on the ID as an owner.' };
+  }
+  if (check.title === 'no_match') return { done: false, waiting: false, title: 'Owner of record doesn’t match', detail: 'Common with a trust, a company or a recent sale. A document has to show it.' };
+  return { done: false, waiting: false, title: 'Owner of record not checked', detail: 'The property-records service couldn’t be asked.' };
+}
 
 /** One line for a disabled Approve: what approval is still waiting for. */
 export function approvalBlockedReason(approval: ClaimReviewApproval): string | null {
@@ -46,10 +61,13 @@ export default function ClaimReviewApprovalPanel({ approval, proof, identityAtte
   approval: ClaimReviewApproval; proof?: ClaimReviewApproval['proof']; identityAttested?: boolean;
 }) {
   const identity = identityLine(approval);
+  const check = ownerCheckOf(approval);
   const rows = [
     { key: 'identity', icon: IdCard, line: !approval.identity_confirmed && identityAttested
       ? { ...identity, done: true, waiting: false, title: 'You confirmed their identity', detail: 'Saved with the claim when you approve.' } : identity },
-    { key: 'proof', icon: FileText, line: proofLine(proof ?? approval.proof) },
+    ...(check ? [{ key: 'owner', icon: Landmark, line: ownerLine(check) }] : []),
+    // A matching owner of record is the proof itself; no document is asked for beside it.
+    ...(check?.title === 'matched' && !proof ? [] : [{ key: 'proof', icon: FileText, line: proofLine(proof ?? approval.proof) }]),
   ];
   return (
     <section data-testid="claim-review-approval">

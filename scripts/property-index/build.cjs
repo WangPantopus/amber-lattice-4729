@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { FACTS } = require('../../backend/services/propertyRecords/facts');
-const { writeRelease } = require('./lib/release.cjs');
+const { writeRelease, writeSales } = require('./lib/release.cjs');
 const { buildModel } = require('./lib/value-model.cjs');
 const { markSharedDeeds } = require('./lib/shared-deeds.cjs');
 const { deriveFacts } = require('./lib/derive.cjs');
@@ -23,6 +23,8 @@ const { measureFacts } = require('./lib/measure.cjs');
 const { holdLotRings } = require('./lib/lot-rings.cjs');
 const { STATE_FILES, compareRecords } = require('./lib/agreement.cjs');
 const { dropPlaceholders } = require('./lib/placeholders.cjs');
+const { dropAboutPeople } = require('./lib/about-people.cjs');
+const { settleUnsaidSizes } = require('./lib/unsaid-homes.cjs');
 const { settleMapLots } = require('./lib/held.cjs');
 const { log } = require('./lib/log.cjs');
 
@@ -147,6 +149,12 @@ async function main() {
     // A county's placeholder text ("[NONE]", "N/A", a lone "-") is no answer: read as empty before anything uses it.
     const placeholders = dropPlaceholders(records);
     if (Object.keys(placeholders).length) log(`${about.fips}: placeholder text read as empty: ${Object.entries(placeholders).map(([fact, n]) => `${fact} ${n}`).join(', ')}`);
+    // Use words that say something about the people in a home ("Disabled", "Homestead") aren't kept (lib/about-people.cjs).
+    const aboutPeople = dropAboutPeople(records);
+    if (Object.keys(aboutPeople).length) log(`${about.fips}: words about people left out: ${Object.entries(aboutPeople).map(([fact, n]) => `${fact} ${n}`).join(', ')}`);
+    // The size of a church or a shop with a home in it isn't the home's (lib/unsaid-homes.cjs).
+    const buildings = settleUnsaidSizes(records);
+    if (buildings) log(`${about.fips}: ${buildings} sizes given as the building's, not a home's`);
     // deriveFacts may say, per list of held facts, where each came from in words (format.js `held_from`).
     // The rows the record implies, held off screens until the county's derived_rows switch is on (lib/derive.cjs).
     const derived = deriveFacts(records, { source: path.basename(opts.source), ...about }, { work });
@@ -179,6 +187,8 @@ async function main() {
     assertAllowed(records);
     const release = releaseId(about.as_of, built);
     const report = writeRelease(opts.out, { fips: about.fips, release }, records);
+    // Where the county says which sales were at market value, the same houses by neighborhood and date, for the appeal packet.
+    const marketSales = writeSales(opts.out, { fips: about.fips, release, as_of: about.as_of }, records);
     const agreement = await agreementOf(about.fips, records, { work, built, source: path.basename(opts.source) });
     if (agreement) {
       report.agreement = agreement;
@@ -206,6 +216,7 @@ async function main() {
       cities: [...cities].sort(),
       records: report.records,
       reader,
+      ...(marketSales ? { market_sales: marketSales } : {}),
       ...(heldFrom ? { held_from: heldFrom } : {}),
       ...(valueModel ? { value_model: valueModel } : {}),
     }));

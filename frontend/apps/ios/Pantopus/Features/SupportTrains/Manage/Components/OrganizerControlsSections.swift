@@ -34,6 +34,8 @@ struct ManageSectionHeader: View {
                     Text(actionTitle)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
+                        .pointerHighlight(outset: Spacing.s2)
+                        .mailTapReach(horizontal: Spacing.s2, vertical: 15)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(actionIdentifier ?? "manageTrainSectionAction")
@@ -44,9 +46,12 @@ struct ManageSectionHeader: View {
 
 @MainActor
 private struct OrganizerSectionCard<Content: View>: View {
+    private let fillsRow: Bool
     private let content: Content
 
-    init(@ViewBuilder content: () -> Content) {
+    /// - Parameter fillsRow: as tall as the card beside it, in `FittingColumns` with equal heights.
+    init(fillsRow: Bool = false, @ViewBuilder content: () -> Content) {
+        self.fillsRow = fillsRow
         self.content = content()
     }
 
@@ -55,7 +60,7 @@ private struct OrganizerSectionCard<Content: View>: View {
             content
         }
         .padding(Spacing.s3)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: fillsRow ? .infinity : nil, alignment: .topLeading)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(
@@ -92,6 +97,8 @@ struct ManagePillButton: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(destructive ? Theme.Color.errorLight : Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.md)
+            .mailTapReach(vertical: 5)
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)
@@ -105,12 +112,17 @@ struct ManagePillButton: View {
 @MainActor
 struct ManageDatesSection: View {
     let rows: [ManageSlotRow]
+    /// Today where the train is, at this device's midnight.
+    let today: Date
     let isBusy: Bool
     let onAdd: @MainActor () -> Void
+    /// A day chosen on the calendar that has no date to change.
+    let onAddOn: @MainActor (Date) -> Void
     let onEdit: @MainActor (ManageSlotRow) -> Void
     let onRemove: @MainActor (ManageSlotRow) -> Void
     /// A recipient_delegate sees the dates but can't change them (the server refuses that role).
     var readOnly = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -121,15 +133,22 @@ struct ManageDatesSection: View {
                 onAction: readOnly ? nil : onAdd
             )
             if !readOnly {
-                Text(
-                    """
-                    Add a new date, move an open one, or remove one you no \
-                    longer need. If someone already signed up, remove the \
-                    helper first.
-                    """
-                )
-                .font(.system(size: 12.5))
-                .foregroundStyle(Theme.Color.appTextSecondary)
+                Text(showsCalendar ? Self.howWithCalendar : Self.how)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            if showsCalendar {
+                let first = TrainDay.day(ofLocal: today)
+                OrganizerSectionCard {
+                    ManageDatesCalendar(
+                        days: ManageTrainDays(rows, from: first),
+                        today: first,
+                        readOnly: readOnly,
+                        onAdd: onAddOn,
+                        onEdit: onEdit
+                    )
+                    .disabled(isBusy)
+                }
             }
             if rows.isEmpty {
                 OrganizerSectionCard {
@@ -137,51 +156,73 @@ struct ManageDatesSection: View {
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.Color.appTextMuted)
                 }
-            }
-            ForEach(rows) { row in
-                OrganizerSectionCard {
-                    HStack(alignment: .top, spacing: Spacing.s2) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(row.dateLabel)
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Theme.Color.appText)
-                            Text(row.metaLabel)
-                                .pantopusTextStyle(.caption)
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                        }
-                        Spacer(minLength: Spacing.s2)
-                        Text(row.badge)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                    }
-                    if readOnly {
-                        EmptyView()
-                    } else if row.isEditable {
-                        HStack(spacing: Spacing.s2) {
-                            ManagePillButton(
-                                title: "Edit",
-                                icon: .pencil,
-                                identifier: "manageTrainEditDate-\(row.id)",
-                                isDisabled: isBusy
-                            ) { onEdit(row) }
-                            ManagePillButton(
-                                title: "Remove",
-                                icon: .trash2,
-                                destructive: true,
-                                identifier: "manageTrainRemoveDate-\(row.id)",
-                                isDisabled: isBusy
-                            ) { onRemove(row) }
-                            Spacer(minLength: Spacing.s0)
-                        }
-                    } else {
-                        Text("A helper already has this date. Remove their signup before changing it.")
-                            .pantopusTextStyle(.caption)
-                            .foregroundStyle(Theme.Color.appTextMuted)
+            } else {
+                // Two across where the column holds two on a big screen.
+                FittingColumns(minimum: 280, spacing: Spacing.s2, equalHeights: true) {
+                    ForEach(rows) { row in
+                        OrganizerSectionCard(fillsRow: true) { date(row) }
                     }
                 }
             }
         }
         .accessibilityIdentifier("manageTrainDatesSection")
+    }
+
+    /// On an iPad and the open Duo; not at the accessibility text sizes, where its numbers stay small.
+    private var showsCalendar: Bool {
+        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && !(readOnly && rows.isEmpty)
+    }
+
+    private static let how = """
+    Add a new date, move an open one, or remove one you no \
+    longer need. If someone already signed up, remove the \
+    helper first.
+    """
+    private static let howWithCalendar = """
+    Choose a day to add a date or change its open one. If someone \
+    already signed up, remove the helper first.
+    """
+
+    @ViewBuilder
+    private func date(_ row: ManageSlotRow) -> some View {
+        HStack(alignment: .top, spacing: Spacing.s2) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.dateLabel)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appText)
+                Text(row.metaLabel)
+                    .pantopusTextStyle(.caption)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            Spacer(minLength: Spacing.s2)
+            Text(row.badge)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+        }
+        if readOnly {
+            EmptyView()
+        } else if row.isEditable {
+            HStack(spacing: Spacing.s2) {
+                ManagePillButton(
+                    title: "Edit",
+                    icon: .pencil,
+                    identifier: "manageTrainEditDate-\(row.id)",
+                    isDisabled: isBusy
+                ) { onEdit(row) }
+                ManagePillButton(
+                    title: "Remove",
+                    icon: .trash2,
+                    destructive: true,
+                    identifier: "manageTrainRemoveDate-\(row.id)",
+                    isDisabled: isBusy
+                ) { onRemove(row) }
+                Spacer(minLength: Spacing.s0)
+            }
+        } else {
+            Text("A helper already has this date. Remove their signup before changing it.")
+                .pantopusTextStyle(.caption)
+                .foregroundStyle(Theme.Color.appTextMuted)
+        }
     }
 }
 
@@ -208,71 +249,75 @@ struct ManageHelpersSection: View {
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.Color.appTextMuted)
                 }
-            }
-            ForEach(rows) { row in
-                OrganizerSectionCard {
-                    HStack(alignment: .top, spacing: Spacing.s2) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(row.name)
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Theme.Color.appText)
-                            if !row.slotLabel.isEmpty {
-                                Text(row.slotLabel)
-                                    .pantopusTextStyle(.caption)
+            } else {
+                // Two across where the column holds two on a big screen.
+                FittingColumns(minimum: 320, spacing: Spacing.s2, equalHeights: true) {
+                    ForEach(rows) { row in
+                        OrganizerSectionCard(fillsRow: true) {
+                            HStack(alignment: .top, spacing: Spacing.s2) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(row.name)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(Theme.Color.appText)
+                                    if !row.slotLabel.isEmpty {
+                                        Text(row.slotLabel)
+                                            .pantopusTextStyle(.caption)
+                                            .foregroundStyle(Theme.Color.appTextSecondary)
+                                    }
+                                    if !row.contribution.isEmpty {
+                                        Text(row.contribution)
+                                            .pantopusTextStyle(.caption)
+                                            .foregroundStyle(Theme.Color.appTextMuted)
+                                    }
+                                    if let note = row.note {
+                                        Text("\u{201C}\(note)\u{201D}")
+                                            .pantopusTextStyle(.caption)
+                                            .foregroundStyle(Theme.Color.appTextSecondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                                Spacer(minLength: Spacing.s2)
+                                Text(row.status.capitalized)
+                                    .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(Theme.Color.appTextSecondary)
                             }
-                            if !row.contribution.isEmpty {
-                                Text(row.contribution)
-                                    .pantopusTextStyle(.caption)
-                                    .foregroundStyle(Theme.Color.appTextMuted)
+                            HStack(spacing: Spacing.s2) {
+                                if row.status != "canceled", !row.hasDeliveryAddress {
+                                    Text("Delivery address unavailable")
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(Theme.Color.appTextSecondary)
+                                } else if row.canShareAddress, !readOnly {
+                                    ManagePillButton(
+                                        title: row.isGuest ? "Email address" : "Share address",
+                                        icon: .mapPin,
+                                        identifier: "manageTrainShareAddress-\(row.id)",
+                                        isDisabled: isBusy
+                                    ) { onShareAddress(row) }
+                                } else if row.status != "canceled", !row.canShareAddress {
+                                    Text(row.isGuest ? "Exact location sent" : "Exact location shared")
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(Theme.Color.success)
+                                }
+                                if row.canConfirm {
+                                    ManagePillButton(
+                                        title: "Confirm delivery",
+                                        icon: .checkCircle,
+                                        identifier: "manageTrainConfirmDelivery-\(row.id)",
+                                        isDisabled: isBusy
+                                    ) { onConfirm(row) }
+                                }
+                                if row.canRemove, !readOnly {
+                                    ManagePillButton(
+                                        title: "Remove",
+                                        icon: .userMinus,
+                                        destructive: true,
+                                        identifier: "manageTrainRemoveHelper-\(row.id)",
+                                        isDisabled: isBusy
+                                    ) { onRemove(row) }
+                                }
+                                Spacer(minLength: Spacing.s0)
                             }
-                            if let note = row.note {
-                                Text("\u{201C}\(note)\u{201D}")
-                                    .pantopusTextStyle(.caption)
-                                    .foregroundStyle(Theme.Color.appTextSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
                         }
-                        Spacer(minLength: Spacing.s2)
-                        Text(row.status.capitalized)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                    }
-                    HStack(spacing: Spacing.s2) {
-                        if row.status != "canceled", !row.hasDeliveryAddress {
-                            Text("Delivery address unavailable")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                        } else if row.canShareAddress, !readOnly {
-                            ManagePillButton(
-                                title: row.isGuest ? "Email address" : "Share address",
-                                icon: .mapPin,
-                                identifier: "manageTrainShareAddress-\(row.id)",
-                                isDisabled: isBusy
-                            ) { onShareAddress(row) }
-                        } else if row.status != "canceled", !row.canShareAddress {
-                            Text(row.isGuest ? "Exact location sent" : "Exact location shared")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(Theme.Color.success)
-                        }
-                        if row.canConfirm {
-                            ManagePillButton(
-                                title: "Confirm delivery",
-                                icon: .checkCircle,
-                                identifier: "manageTrainConfirmDelivery-\(row.id)",
-                                isDisabled: isBusy
-                            ) { onConfirm(row) }
-                        }
-                        if row.canRemove, !readOnly {
-                            ManagePillButton(
-                                title: "Remove",
-                                icon: .userMinus,
-                                destructive: true,
-                                identifier: "manageTrainRemoveHelper-\(row.id)",
-                                isDisabled: isBusy
-                            ) { onRemove(row) }
-                        }
-                        Spacer(minLength: Spacing.s0)
                     }
                 }
             }

@@ -106,7 +106,7 @@ fun PlaceUnlistedSection(viewModel: PlaceDetailViewModel) {
         modifier = Modifier.testTag("place.unlisted"),
     ) {
         // A failed write reports here and the section below stays put.
-        Column(modifier = Modifier.testTag("place.unlisted.toast")) { PlaceActionToastLine(viewModel) }
+        Column(modifier = Modifier.testTag("place.unlisted.toast")) { PlaceActionToastLine(viewModel, PlacePanel.UNLISTED) }
         when (val current = state) {
             UnlistedUiState.Loading -> UnlistedSkeleton()
             is UnlistedUiState.Error -> UnlistedErrorCard(current.message) { viewModel.loadUnlisted() }

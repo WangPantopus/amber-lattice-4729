@@ -49,6 +49,10 @@ data class ContentDetailHero(
     val monoId: String? = null,
     val priceLine: String? = null,
     val priceCaption: String? = null,
+    /** Beside the price, and easy to read: "Budget up to $300". */
+    val priceBeside: String? = null,
+    /** The whole line for a screen reader, where the words on the screen don't read well. */
+    val priceSpoken: String? = null,
     /** `Auto` → primary600 for listings / appText elsewhere; `Success` → green. */
     val priceTone: PriceTone = PriceTone.Auto,
     /** Strikes through the price (listing sold). */
@@ -91,12 +95,18 @@ data class ContentDetailDockButton(
     val icon: PantopusIcon? = null,
     /** `false` renders the disabled treatment (sunken fill, muted text). */
     val enabled: Boolean = true,
+    /** The primary button as an outline: it can be used, and nothing asks for it. */
+    val outlined: Boolean = false,
 )
 
 @Immutable
 data class ContentDetailDock(
     val secondary: ContentDetailDockButton? = null,
     val primary: ContentDetailDockButton,
+    /** A text button under the other two, for a second way to answer. */
+    val quiet: ContentDetailDockButton? = null,
+    /** What [quiet] is about, small, under it. */
+    val note: String? = null,
 )
 
 // MARK: - Modules
@@ -163,6 +173,15 @@ sealed interface ContentDetailModule {
     data class CapsuleRow(
         override val id: String,
         val capsules: List<ContentDetailPill>,
+    ) : ContentDetailModule
+
+    /** What a job includes: one plain row for each. */
+    @Immutable
+    data class Included(
+        override val id: String,
+        val title: String,
+        val rows: List<String>,
+        val icon: PantopusIcon? = PantopusIcon.ListChecks,
     ) : ContentDetailModule
 
     /** Key/value detail grid (listing "Details"). */
@@ -257,7 +276,9 @@ sealed interface ContentDetailModule {
         val longitude: Double,
         val isApproximate: Boolean,
         val footnote: String,
-        val category: GigsCategory,
+        val category: GigsCategory = GigsCategory.All,
+        /** How far an approximate place can be from the point that is drawn. */
+        val radiusMeters: Double = 500.0,
     ) : ContentDetailModule
 }
 

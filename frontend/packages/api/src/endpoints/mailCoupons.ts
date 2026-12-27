@@ -93,7 +93,15 @@ export interface LocalOffer {
   creative: OfferCreative;
   /** Null until someone in the home clips it. */
   redemption: OfferRedemptionView | null;
+  /** "Why am I seeing this?", in the server's words. Absent from a server from before it. */
+  why?: { text: string; privacy: string } | null;
+  /** What this home said about it; the business never sees it. */
+  feedback?: OfferSay | null;
+  /** What it may say ("Is this useful?"); empty for a note. */
+  feedback_choices?: Array<{ key: OfferSay; label: string }>;
 }
+
+export type OfferSay = 'useful' | 'not_for_me' | 'already_customer' | 'fewer' | (string & {});
 
 /** An error body from these routes. */
 export interface CouponError {
@@ -104,9 +112,43 @@ export interface CouponError {
   /** With 409 COUPON_IN_USE: when the other checkout's hold ends. */
   reserved_until?: string;
   field?: string;
+  /** At the counter: what the screen says, the same on every app. */
+  refusal?: CounterRefusal;
+}
+
+/** Why the counter can't take a coupon, in the server's words. */
+export interface CounterRefusal {
+  /** `min_purchase` goes back to the amount, `in_checkout` looks the same code up again, and any other to a new scan. */
+  kind: 'redeemed' | 'expired' | 'min_purchase' | 'in_checkout' | 'online_only' | 'code_over' | 'cancelled' | 'not_found' | (string & {});
+  title: string;
+  body: string;
+  button: string;
 }
 
 // ---- The resident ----
+
+/** A line of "Your savings". */
+export interface SavingsRow { label: string; value: string; sub: string | null; username?: string | null }
+
+/** "Your savings", written by the server; the person's own, never the household's or a business's. */
+export interface SavingsPage {
+  version: number;
+  /** The one row on the shelf that leads here ("You saved $86.40 this year"); null until something was saved. */
+  line: string | null;
+  year: { label: string; text: string; good: boolean; tiles: Array<{ label: string; value: string; tone: string }> } | null;
+  empty: { title: string; body: string; button: string | null } | null;
+  ready: Array<{ delivery_id: string; title: string; business: string; ends_text: string; soon: boolean }>;
+  sources: SavingsRow[];
+  places: SavingsRow[];
+  get: { home_id: string; rows: SavingsRow[]; button: string } | null;
+  off: { home_id: string; title: string; body: string; button: string } | null;
+}
+
+export const getSavings = () => get<{ page: SavingsPage }>('/api/mailbox/v2/offers/savings');
+
+/** What this home thinks of an offer. `removed`: it left the shelf. Show `text`. */
+export const sayAboutOffer = (deliveryId: string, what: OfferSay) =>
+  post<{ feedback: OfferSay; text: string; removed: boolean }>(`/api/mailbox/v2/offers/${deliveryId}/feedback`, { what });
 
 /** 410 OFFER_EXPIRED is not raised here: an expired offer is answered with status 'expired'. */
 export const getOffer = (deliveryId: string) => get<{ offer: LocalOffer }>(`/api/mailbox/v2/offers/${deliveryId}`);
@@ -234,6 +276,21 @@ export const previewOffer = (
 ) =>
   post<OfferPreview>(`/api/mailbox/v2/offers/${deliveryId}/preview`, body);
 
+// ---- What a home did with a piece, for the business's totals ----
+// Fire and forget: nothing on screen waits for these, and a failure is never shown.
+
+/** Pieces that were on screen on the open shelf (at least half of each, for a second). Up to 40 at a time. */
+export const offersSeen = (deliveryIds: string[]) => post<void>('/api/mailbox/v2/offers/seen', { delivery_ids: deliveryIds });
+
+export type OfferTap = 'directions' | 'profile' | 'website' | 'order';
+
+/** Something on an opened offer was tapped. */
+export const offerTapped = (deliveryId: string, what: OfferTap) => post<void>(`/api/mailbox/v2/offers/${deliveryId}/tap`, { what });
+
+/** Tells the others at home about an offer, once for each offer; `text` says who heard. 409 NOT_A_HOME_OFFER for a note. */
+export const shareOffer = (deliveryId: string) =>
+  post<{ shared_with: number; text: string }>(`/api/mailbox/v2/offers/${deliveryId}/share`, {});
+
 // ---- The staff scanner (ads.view, finance.view or inbox.reply) ----
 
 /** Exactly one of `qr_payload` (the scanned QR) and `code` (typed; dashes, spaces and case do not matter). */
@@ -259,8 +316,12 @@ export interface ScannedCoupon {
   /** Present when `receipt_subtotal_cents` was sent and the coupon is a percentage or an amount off. */
   discount:
     | { ok: true; subtotal_cents: number; discount_cents: number; discount_text: string; net_cents: number; net_text: string }
-    | { ok: false; code: string; text: string }
+    | { ok: false; code: string; text: string; refusal?: CounterRefusal | null }
     | null;
+  /** Why it can't be used, for any state but 'valid' (absent from an older server). */
+  refusal?: CounterRefusal | null;
+  /** Up to three amounts to tap in place of typing: what this business usually sells for. Empty until it has ten sales. */
+  usual_amounts_cents?: number[];
 }
 
 /**

@@ -52,11 +52,12 @@ function catalogRefOf(value) {
   return /^[A-Za-z0-9:_-]{3,80}$/.test(id) ? { pantopusId: id } : null;
 }
 
-/** Is this catalog or map place already proved by another business? */
+/** Is this catalog or map place already proved by another business? A deleted one no longer holds it. */
 async function placeLinkedElsewhere(businessUserId, { pantopusId, osmRef }) {
   const path = pantopusId ? 'attributes->catalog_ids->>pantopus_id' : 'attributes->catalog_ids->>osm_ref';
   const { data, error } = await supabaseAdmin.from('BusinessProfile')
-    .select('business_user_id')
+    .select('business_user_id, account:business_user_id!inner(account_type)')
+    .eq('account.account_type', 'business')
     .eq(path, pantopusId || osmRef)
     .not('attributes->claim', 'is', null)
     .neq('business_user_id', businessUserId)
@@ -90,10 +91,18 @@ async function resolveTarget(businessUserId, { record_id: recordInput, catalog_i
     if (record.business_user_id && record.business_user_id !== businessUserId) throw linkedRefusal();
   }
   if (catalogRef?.pantopusId) {
-    const { ok, value } = await sources.call('catalog', 'byId', [catalogRef.pantopusId], null);
-    if (!ok) throw new ClaimError(503, 'proof_unavailable', 'We can\'t check business listings right now. Try again soon, or try another way.');
-    if (!value) throw new ClaimError(404, 'not_found', 'We couldn\'t find that listing anymore.');
-    place = value;
+    if (/^biz_sub_[a-z0-9]{1,32}$/.test(catalogRef.pantopusId)) {
+      // eslint-disable-next-line global-require
+      const submissions = require('../businessMap/submissions');
+      const sub = await submissions.getApprovedSubmission(catalogRef.pantopusId);
+      if (!sub) throw new ClaimError(404, 'not_found', 'We couldn\'t find that listing anymore.');
+      place = submissions.submissionToCatalogPlace(sub);
+    } else {
+      const { ok, value } = await sources.call('catalog', 'byId', [catalogRef.pantopusId], null);
+      if (!ok) throw new ClaimError(503, 'proof_unavailable', 'We can\'t check business listings right now. Try again soon, or try another way.');
+      if (!value) throw new ClaimError(404, 'not_found', 'We couldn\'t find that listing anymore.');
+      place = value;
+    }
   }
   if (catalogRef && await placeLinkedElsewhere(businessUserId, catalogRef)) throw linkedRefusal();
   return { record, place, osmRef: catalogRef?.osmRef || null };
@@ -162,7 +171,8 @@ async function unlinkRecord(businessUserId, recordId) {
 async function lostPlaceRace(businessUserId, { pantopusId, osmRef }, mine) {
   const path = pantopusId ? 'attributes->catalog_ids->>pantopus_id' : 'attributes->catalog_ids->>osm_ref';
   const { data, error } = await supabaseAdmin.from('BusinessProfile')
-    .select('business_user_id, attributes')
+    .select('business_user_id, attributes, account:business_user_id!inner(account_type)')
+    .eq('account.account_type', 'business')
     .eq(path, pantopusId || osmRef)
     .not('attributes->claim', 'is', null)
     .neq('business_user_id', businessUserId);
@@ -378,6 +388,16 @@ async function completeProof({ businessUserId, actorUserId, method, target, evid
     await restoreLink(businessUserId, before);
     if (newRecordLink) await unlinkRecord(businessUserId, record.id);
     throw linkedRefusal();
+  }
+
+  if (place?.pantopus_id) {
+    try { require('../businessMap/exclusions').invalidate(place.pantopus_id); } catch { /* best-effort */ }
+  }
+  if (osmRef) {
+    try {
+      const osmId = require('../businessMap/osmFallback').osmListingIdFromRef(osmRef);
+      if (osmId) require('../businessMap/exclusions').invalidate(osmId);
+    } catch { /* best-effort */ }
   }
 
   // The owner's own proof: verified_by stays for a reviewer's name.

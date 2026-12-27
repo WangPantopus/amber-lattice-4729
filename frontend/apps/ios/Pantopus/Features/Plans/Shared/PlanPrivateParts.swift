@@ -109,6 +109,7 @@ struct PlanPrivateStartRow: View {
             .padding(14)
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.Color.appSurfaceSunken))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

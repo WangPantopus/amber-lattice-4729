@@ -11,6 +11,9 @@
  *                                         file is what switches readers over, or back. A county's `reader` stamps the
  *                                         code that read its files (scripts/property-index/build.cjs readerStamp).
  *   releases/<fips>/<release>/manifest.json.gz, data.bin    one county's release, never changed once written.
+ *   releases/<fips>/<release>/sales/      the same two files for the release's houses that sold at market value, sorted by the
+ *                                         county's own neighborhood and the sale's date, where the county says which sales
+ *                                         were (facts.js `sale_market`); its county entry then has `market_sales`, how many.
  *   suppressions.json                     salt, address hashes and optional parcel_hashes by county for standing exclusions.
  *   switches/<name>.json                  which counties an environment serves, and how (router.js).
  *

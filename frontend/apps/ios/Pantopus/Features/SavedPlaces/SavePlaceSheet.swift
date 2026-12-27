@@ -41,6 +41,7 @@ public struct SaveBookmarkButton: View {
                 )
             }
             .frame(width: size, height: size)
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -131,10 +132,14 @@ public struct SavePlaceSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(420), .large])
-        .presentationDragIndicator(.visible)
-        .interactiveDismissDisabled(isSaving)
+        .presentationDetentsFittingContentOnIPad(
+            dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(420), .large],
+            dragIndicator: .visible
+        )
+        .keepsTypedWords(name != pending.label, isBusy: isSaving)
         .accessibilityIdentifier("savePlace.sheet")
+        .sendsOnCommandReturn("Save", enabled: true, isSending: isSaving, perform: save)
+        .closesOnEscape(enabled: !isSaving && name == pending.label, perform: onClose)
     }
 
     private var header: some View {
@@ -147,6 +152,7 @@ public struct SavePlaceSheet: View {
                 Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -229,6 +235,7 @@ public struct SavePlaceSheet: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(active ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: active ? 2 : 1)
             )
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(option.label)
@@ -238,21 +245,7 @@ public struct SavePlaceSheet: View {
     }
 
     private var saveButton: some View {
-        Button {
-            guard !isSaving else { return }
-            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            nameFocused = false
-            isSaving = true
-            saveError = nil
-            Task {
-                defer { isSaving = false }
-                do {
-                    try await onSave(trimmed.isEmpty ? pending.label : trimmed, choice)
-                } catch {
-                    saveError = "Couldn’t save this place. Please try again."
-                }
-            }
-        } label: {
+        Button(action: save) {
             HStack(spacing: Spacing.s2) {
                 Icon(.bookmark, size: 17, strokeWidth: 2.4, color: Theme.Color.appTextInverse)
                 Text(isSaving ? "Saving…" : "Save")
@@ -263,11 +256,28 @@ public struct SavePlaceSheet: View {
             .padding(.vertical, Spacing.s2)
             .frame(minHeight: 50)
             .background(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).fill(Theme.Color.primarySolid))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .padding(.top, Spacing.s1)
         .accessibilityIdentifier("savePlace.saveBtn")
         .disabled(isSaving)
+    }
+
+    private func save() {
+        guard !isSaving else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        nameFocused = false
+        isSaving = true
+        saveError = nil
+        Task {
+            defer { isSaving = false }
+            do {
+                try await onSave(trimmed.isEmpty ? pending.label : trimmed, choice)
+            } catch {
+                saveError = "Couldn’t save this place. Please try again."
+            }
+        }
     }
 }
 
@@ -289,6 +299,9 @@ public final class SavedPlacesStore {
 
     private let api: APIClient
     private var loaded = false
+    /// Removals the server hasn't answered yet, by place: Undo waits for its
+    /// own, or the removal would land after the save and take the place again.
+    @ObservationIgnored private var removing: [String: Task<Void, any Error>] = [:]
 
     public init() {
         api = .shared
@@ -402,11 +415,15 @@ public final class SavedPlacesStore {
         let removed = saved[index]
         saved.remove(at: index)
         undo = SavedPlaceUndo(dto: removed, index: index)
+        let removal = Task { [api] in _ = try await api.request(SavedPlacesEndpoints.remove(id: id)) }
+        removing[id] = removal
+        defer { removing[id] = nil }
         do {
-            try await api.request(SavedPlacesEndpoints.remove(id: id))
+            try await removal.value
             HomesStoreReads.savedPlacesChanged(store: ScreenStore.store(for: api))
         } catch {
-            saved.insert(removed, at: min(index, saved.count))
+            // Undo may have put it back already.
+            if !saved.contains(where: { $0.id == id }) { saved.insert(removed, at: min(index, saved.count)) }
             undo = nil
             toast = ToastMessage(text: "Couldn\u{2019}t remove \(removed.label).", kind: .error)
         }
@@ -417,6 +434,7 @@ public final class SavedPlacesStore {
         undo = nil
         let dto = snapshot.dto
         saved.insert(dto, at: min(snapshot.index, saved.count))
+        try? await removing[dto.id]?.value
         do {
             let response = try await api.request(
                 SavedPlacesEndpoints.save(SavePlaceBody(from: dto)),

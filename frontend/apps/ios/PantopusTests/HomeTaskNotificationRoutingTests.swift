@@ -213,7 +213,8 @@ final class HomeTaskNotificationRoutingTests: XCTestCase {
     }
 
     func testMalformedTaskPathDoesNotFallBackToAnUnrelatedHome() throws {
-        for suffix in ["tasks", "tasks/invalid", "tasks/\(task)/edit"] {
+        // `homes/:id/tasks` alone is the household's list.
+        for suffix in ["tasks/invalid", "tasks/\(task)/edit"] {
             let url = try XCTUnwrap(URL(string: "pantopus://homes/\(home)/\(suffix)"))
             guard case .unknown = DeepLinkRouter.shared.resolve(url: url) else { return XCTFail("Malformed task route accepted") }
         }

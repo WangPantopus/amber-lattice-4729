@@ -16,10 +16,13 @@ struct BusinessLocationEditorView: View {
     @State private var confirmsStreet = false
     @State private var confirmsRemoval = false
     @State private var holiday: HolidayDraft?
+    /// Closes the editor where it is open beside the list; nil in its sheet, which it dismisses.
+    private let onClose: (@MainActor () -> Void)?
     @Environment(\.dismiss) private var dismiss
 
-    init(viewModel: BusinessLocationEditorViewModel) {
+    init(viewModel: BusinessLocationEditorViewModel, onClose: (@MainActor () -> Void)? = nil) {
         _viewModel = State(initialValue: viewModel)
+        self.onClose = onClose
     }
 
     var body: some View {
@@ -28,8 +31,8 @@ struct BusinessLocationEditorView: View {
             rightActionLabel: nil,
             isValid: true,
             isDirty: viewModel.hasChanges,
-            isSaving: viewModel.isSaving,
-            onClose: { dismiss() },
+            isSaving: viewModel.isSaving || viewModel.isSavingHours,
+            onClose: close,
             onCommit: {},
             content: { content }
         )
@@ -38,34 +41,46 @@ struct BusinessLocationEditorView: View {
             suggestions.findNear()
             await viewModel.load()
         }
-        .onChange(of: viewModel.isRemoved) { _, gone in if gone { dismiss() } }
+        .onChange(of: viewModel.isRemoved) { _, gone in if gone { close() } }
+        .hasUnsavedChanges(viewModel.hasChanges)
         .interactiveDismissDisabled(viewModel.hasChanges || viewModel.isSaving || viewModel.isSavingHours)
         .sheet(item: $holiday) { draft in
             HolidayHoursSheet(draft: draft, viewModel: viewModel)
         }
-        .confirmationDialog("Show your home address?", isPresented: $confirmsStreet, titleVisibility: .visible) {
-            Button("Show it") { viewModel.form.showsStreet = true }
-            Button("Keep it private", role: .cancel) {}
-        } message: {
-            Text("Anyone who opens your page will see your street and an exact pin on the map.")
-        }
-        .confirmationDialog("Remove this location?", isPresented: $confirmsRemoval, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { Task { await viewModel.remove() } }
-            Button("Keep it", role: .cancel) {}
-        } message: {
-            Text("It comes off your page, with its hours."
-                + (viewModel.saved.isMain ? " Another location becomes your main one." : ""))
-        }
         .accessibilityIdentifier("locationEditor")
+    }
+
+    // Asked at the switch and the button that ask.
+
+    private func streetQuestion(_ place: DialogPlace) -> LocationStreetQuestion {
+        LocationStreetQuestion(isAsked: $confirmsStreet, place: place) { viewModel.form.showsStreet = true }
+    }
+
+    private func removalQuestion(_ place: DialogPlace) -> LocationRemovalQuestion {
+        LocationRemovalQuestion(isAsked: $confirmsRemoval, isMain: viewModel.saved.isMain, place: place) {
+            Task { await viewModel.remove() }
+        }
+    }
+
+    private func close() {
+        if let onClose {
+            onClose()
+        } else {
+            dismiss()
+        }
     }
 
     @ViewBuilder private var content: some View {
         switch viewModel.phase {
         case .loading:
-            VStack(spacing: Spacing.s3) {
-                ForEach(0..<4, id: \.self) { _ in Shimmer(height: 56, cornerRadius: Radii.lg) }
+            // Two groups on a big screen: they stand in the form's columns, as the fields will.
+            ForEach(WideLayout.isBigScreen ? [0, 1] : [0], id: \.self) { _ in
+                VStack(spacing: Spacing.s3) {
+                    ForEach(0..<4, id: \.self) { _ in Shimmer(height: 56, cornerRadius: Radii.lg) }
+                }
+                .padding(.horizontal, Spacing.s4)
+                .formColumnGroup()
             }
-            .padding(.horizontal, Spacing.s4)
         case let .error(message):
             EmptyState(
                 icon: .alertCircle,
@@ -87,10 +102,12 @@ struct BusinessLocationEditorView: View {
                             .foregroundStyle(Theme.Color.error)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
+                            .pointerRowHover(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .disabled(viewModel.isSaving)
                     .accessibilityIdentifier("locationEditor.remove")
+                    .dialogsOpenHere { $0.modifier(removalQuestion(.button("remove"))) }
                 }
             }
         }
@@ -171,6 +188,12 @@ struct BusinessLocationEditorView: View {
                     )
                 )
                 .accessibilityIdentifier("locationEditor.showExact")
+                .background(alignment: .trailing) {
+                    // As wide as the switch, so the question points at it and not at the middle of the row.
+                    Color.clear
+                        .frame(width: 56)
+                        .dialogsOpenHere { $0.modifier(streetQuestion(.button("street"))) }
+                }
             }
             if viewModel.form.kind == .home || viewModel.form.kind == .travels {
                 PantopusTextField(
@@ -207,6 +230,7 @@ struct BusinessLocationEditorView: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerRowHover(outset: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -247,6 +271,8 @@ struct BusinessLocationEditorView: View {
                     suggestions.dismiss()
                     await viewModel.save()
                 }
+                // In two columns it spans both: a button's width, not a banner's.
+                .padBottomActionWidth()
                 .accessibilityIdentifier("locationEditor.save")
             } else {
                 Text("You can see this location but not change it.")
@@ -262,6 +288,47 @@ struct BusinessLocationEditorView: View {
             ToastView(message: message)
                 .padding(.bottom, Spacing.s8)
                 .dismissToast(after: message, minimum: 2.5) { viewModel.toast = nil }
+        }
+    }
+}
+
+/// Asked before a home's street goes on the page.
+private struct LocationStreetQuestion: ViewModifier {
+    @Binding var isAsked: Bool
+    let place: DialogPlace
+    let onShow: @MainActor () -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Show your home address?",
+            isPresented: place.isPresented(isAsked ? "street" : nil) { isAsked = false },
+            titleVisibility: .visible
+        ) {
+            Button("Show it") { onShow() }
+            Button("Keep it private", role: .cancel) {}
+        } message: {
+            Text("Anyone who opens your page will see your street and an exact pin on the map.")
+        }
+    }
+}
+
+/// Asked before a location comes off the page.
+private struct LocationRemovalQuestion: ViewModifier {
+    @Binding var isAsked: Bool
+    let isMain: Bool
+    let place: DialogPlace
+    let onRemove: @MainActor () -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Remove this location?",
+            isPresented: place.isPresented(isAsked ? "remove" : nil) { isAsked = false },
+            titleVisibility: .visible
+        ) {
+            Button("Remove", role: .destructive) { onRemove() }
+            Button("Keep it", role: .cancel) {}
+        } message: {
+            Text("It comes off your page, with its hours." + (isMain ? " Another location becomes your main one." : ""))
         }
     }
 }

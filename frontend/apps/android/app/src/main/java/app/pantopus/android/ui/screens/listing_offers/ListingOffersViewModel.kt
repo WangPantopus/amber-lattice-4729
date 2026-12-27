@@ -26,6 +26,7 @@ import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.listing_offers.ListingOffersRepository
 import app.pantopus.android.data.listings.ListingsRepository
+import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.payments.PaymentsRepository
 import app.pantopus.android.data.transaction_reviews.TransactionReviewsRepository
 import app.pantopus.android.ui.components.StatusChipVariant
@@ -301,6 +302,7 @@ class ListingOffersViewModel
         companion object {
             const val LISTING_ID_KEY = "listingId"
             const val LISTING_TITLE_HINT_KEY = "listingTitle"
+            private const val OFFER_CHANGED = "OFFER_CHANGED"
 
             /** Pure projection — public so tests assert the mapping without
              *  standing up the full VM. */
@@ -860,7 +862,7 @@ class ListingOffersViewModel
             val previous = offers
             applyOptimisticStatus(dto.id, "accepted")
             viewModelScope.launch {
-                when (val result = offersRepo.accept(listingId, dto.id)) {
+                when (val result = offersRepo.accept(listingId, dto)) {
                     is NetworkResult.Success -> {
                         val accepted = result.data.offer
                         replaceOffer(accepted)
@@ -870,6 +872,8 @@ class ListingOffersViewModel
                         offers = previous
                         applyState()
                         _events.tryEmit(ListingOffersEvent.ShowError(result.error.displayMessage("Couldn't accept this offer.")))
+                        // It isn't the offer that was read any more: the newest one is shown under the server's words.
+                        if (result.error.serverCode == OFFER_CHANGED) refresh()
                     }
                 }
             }

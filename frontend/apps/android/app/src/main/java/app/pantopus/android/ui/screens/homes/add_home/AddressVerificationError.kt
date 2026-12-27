@@ -92,8 +92,8 @@ enum class AddressVerificationError(
     ),
     UNAVAILABLE(
         code = "ADDRESS_VALIDATION_UNAVAILABLE",
-        message = "Address verification is temporarily unavailable.",
-        recoverySuggestion = "This one is on us — please try again in a few minutes.",
+        message = "We can't check addresses right now.",
+        recoverySuggestion = "This is on our side, not your address. Please try again later.",
         isFixableInAddressStep = false,
         isRetryable = true,
     ),

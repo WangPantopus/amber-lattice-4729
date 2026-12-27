@@ -27,10 +27,31 @@ enum class BusinessRole(
     val tileSubcopy: String,
 ) {
     Owner("owner", "Owner", "Owners", 50, PantopusIcon.Crown, "Full control over the business."),
-    Admin("admin", "Admin", "Admins", 40, PantopusIcon.Shield, "Manages team, finances, and settings."),
-    Editor("editor", "Editor", "Editors", 30, PantopusIcon.Edit2, "Edits profile, catalog, pages, reviews."),
-    Staff("staff", "Staff", "Staff", 20, PantopusIcon.Briefcase, "Day-to-day operations — catalog, gigs."),
-    Viewer("viewer", "Viewer", "Viewers", 10, PantopusIcon.Eye, "Read-only access to business info."),
+    Admin("admin", "Admin", "Admins", 40, PantopusIcon.Shield, "Runs everything, money and the team included."),
+    Editor(
+        "editor",
+        "Editor",
+        "Editors",
+        30,
+        PantopusIcon.Edit2,
+        "Edits the page and the catalog, takes orders, answers customers. Doesn't see money.",
+    ),
+    Staff(
+        "staff",
+        "Staff",
+        "Staff",
+        20,
+        PantopusIcon.Briefcase,
+        "Takes orders and answers customers. Doesn't see money.",
+    ),
+    Viewer(
+        "viewer",
+        "Viewer",
+        "Viewers",
+        10,
+        PantopusIcon.Eye,
+        "Sees the page, the catalog and the reviews. Changes nothing and doesn't see money.",
+    ),
     ;
 
     /** (background, foreground) pair for the role chip. */

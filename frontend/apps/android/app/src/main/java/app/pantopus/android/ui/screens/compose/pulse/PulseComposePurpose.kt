@@ -36,6 +36,14 @@ enum class PulseComposePurpose(
                 Deal -> "Describe the deal and where to find it…"
             }
 
+    /** It asks for more than words (a date, a business, what happened): the short Post opens the whole form for it. */
+    val hasOwnFields: Boolean
+        get() =
+            when (this) {
+                HeadsUp, Recommend, LostFound, Event, Deal -> true
+                Ask, LocalUpdate, NeighborhoodWin, VisitorGuide -> false
+            }
+
     val legacyIntent: PulseComposeIntent
         get() =
             when (this) {
@@ -59,4 +67,12 @@ enum class PulseComposePurpose(
             return entries.filter { placeTypes.contains(it.postType) }
         }
     }
+}
+
+/** The composer purpose the draft's post type names, when the posting target allows it. */
+internal fun PulseComposeDraftFields.purposeFor(target: PulsePostingTarget): PulseComposePurpose? {
+    val type = postType ?: return null
+    return PulseComposePurpose.entries
+        .firstOrNull { it.postType == type }
+        ?.takeIf { PulseComposePurpose.allowedFor(target).contains(it) }
 }

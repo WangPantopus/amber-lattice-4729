@@ -230,11 +230,14 @@ async function canSubmitOwnerClaim(homeId, userId) {
     errors.push('Please wait before submitting another claim for this home');
   }
 
+  // Their own residency claim is another question, reviewed on its own, and doesn't stand in the way: canSubmitResidencyClaim
+  // likewise takes one beside an open ownership claim.
   const { data: existingActive, error: activeError } = await supabaseAdmin
     .from('HomeOwnershipClaim')
     .select('id')
     .eq('home_id', homeId)
     .eq('claimant_user_id', userId)
+    .neq('claim_type', 'resident')
     .in('state', ['draft', 'submitted', 'pending_review', 'pending_challenge_window', 'needs_more_info'])
     .limit(1)
     .maybeSingle();
@@ -414,12 +417,13 @@ function evaluateRentalFirewall(home, claimMethod) {
 
   if (claimMethod === null) return { blocked: false };
 
-  const softDocMethods = ['doc_upload', 'vouch'];
-  if (softDocMethods.includes(claimMethod)) {
+  // A landlord can send a document for a home their renter added first: Pantopus reviews it (routes/homeOwnership.js files
+  // it for review), and nobody living there decides it. A tenant's word still can't make someone the owner.
+  if (claimMethod === 'vouch') {
     return {
       blocked: true,
-      reason: 'Owner verification for rental/managed properties requires landlord approval or title verification',
-      allowedMethods: ['escrow_agent', 'landlord_portal', 'property_data_match'],
+      reason: 'Owner verification for rental/managed properties requires a document, landlord approval or title verification',
+      allowedMethods: ['doc_upload', 'escrow_agent', 'landlord_portal', 'property_data_match'],
     };
   }
 
@@ -706,6 +710,7 @@ async function recalculateTier(claimId) {
 }
 
 module.exports = {
+  REJECTION_COOLDOWN_DAYS,
   canSubmitOwnerClaim,
   canSubmitResidencyClaim,
   getRequiredVerificationTier,

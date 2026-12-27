@@ -17,6 +17,7 @@ import StripeConnectOnboarding from '@/components/payments/StripeConnectOnboardi
 import TipModal, { tipId, tipRecoverySlot, verifyTipPreview } from '@/components/payments/TipModal';
 import AssignedGigAuthorization from '@/components/payments/AssignedGigAuthorization';
 import { toast } from '@/components/ui/toast-store';
+import GigBusinessPrompts from './GigBusinessPrompts';
 import GigStopDialog from './GigStopDialog';
 import type { GigStopAction } from '@pantopus/api';
 import { launchFeatures } from '@/lib/featureFlags';
@@ -26,7 +27,7 @@ interface CompletionGigData {
   price?: number | string;
   accepted_by?: string | null;
   /** The worker as the task names them (their Local Profile), sent to the poster and the worker. */
-  acceptedBy?: { displayName?: string | null } | null;
+  acceptedBy?: { type?: string | null; displayName?: string | null } | null;
   payment_status?: string;
   completion_photos?: string[];
   delivery_proof_required?: boolean;
@@ -555,6 +556,8 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
       {isWorker && !isOwner && isPaidGig && (
         <StripeConnectOnboarding variant="banner" />
       )}
+
+      {isCompleted && <GigBusinessPrompts gig={gig} isOwner={isOwner} isWorker={isWorker} />}
 
       {/* Not open notice */}
       {!isOwner && gigStatus !== 'open' && !isWorker && (

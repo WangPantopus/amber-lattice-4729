@@ -73,6 +73,9 @@ sealed interface GigLifecycleEvent {
     data class PresentPaymentSheet(val params: PaymentIntentSheetParamsDto) : GigLifecycleEvent
 
     data class Toast(val text: String, val isError: Boolean = false) : GigLifecycleEvent
+
+    /** A helper has to set up how they get paid before they can take this task. */
+    data object SetUpPayouts : GigLifecycleEvent
 }
 
 /** Review affordance state on a completed gig (Phase 5, work item 5). */

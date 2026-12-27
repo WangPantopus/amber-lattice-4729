@@ -17,12 +17,14 @@ const COUNTY = 'Monroe County';
 const LAYER = 'https://maps.monroecounty.gov/server/rest/services/Hosted/Parcels_Public/FeatureServer/0';
 const COLUMNS = ['countysbl', 'printkey', 'parceladdress', 'parceladdressnumber', 'parceladdressstreetprefixdir', 'parceladdressstreetname', 'parceladdressstreetsuffix', 'parceladdressstreetpostdir', 'parceladdresscity', 'parceladdresszipcode', 'parceladdressunit', 'parceladdressunitnumber', 'frontagefeet', 'depthfeet', 'acres', 'rollyear', 'totalassessedvalue', 'landassessedvalue', 'schooldistrictname', 'propertyclass', 'propertyclassdescription', 'yearbuilt', 'buildingstyle', 'exteriorwallmaterial', 'numberofstories', 'squarefeetlivingarea', 'numberofbedrooms', 'numberoffullbathrooms', 'numberofhalfbathrooms', 'numberofkitchens', 'numberoffireplaces', 'basementtype', 'centralair', 'heattype', 'sewertype', 'watersupply', 'swis', 'description1', 'description2', 'description3'];
 
-function useOf(code, hasUnit) {
+function useOf(code, hasUnit, bedrooms) {
   const c = String(code ?? '').slice(0, 3);
   if (c === '270' || c === '271') return ['property', 'mobile_home'];
   if (c === '220' || c === '230') return ['building', 'multi_unit'];
   if (c === '411' || c === '410') return hasUnit ? ['unit', 'condo'] : ['building', 'apartment'];
   if (c === '210' || c === '215' || c === '240' || c === '241' || c === '250' || c === '260') return hasUnit ? ['unit', 'condo'] : ['property', 'house'];
+  // Bedrooms on a farm, a lot classed vacant or a shop: a home, of a kind the class doesn't say.
+  if (bedrooms) return [hasUnit ? 'unit' : 'property', null];
   if (c.startsWith('3') || c.startsWith('1') || c.startsWith('9')) return ['parcel', null];
   return ['other', null];
 }
@@ -38,7 +40,7 @@ function fromRow(row) {
   const address = streetParts({ number: row.parceladdressnumber, pre: row.parceladdressstreetprefixdir, name: row.parceladdressstreetname, suffix: row.parceladdressstreetsuffix, post: row.parceladdressstreetpostdir, unit: realUnit(secondary) });
   const parcel = word(row.countysbl) || word(row.printkey);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.propertyclass, address.unit);
+  const [kind, homeType] = useOf(row.propertyclass, address.unit, positive(row.numberofbedrooms));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(word(row.parceladdress), secondary));

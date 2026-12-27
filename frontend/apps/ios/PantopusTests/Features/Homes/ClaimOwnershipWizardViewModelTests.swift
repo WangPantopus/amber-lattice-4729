@@ -176,7 +176,7 @@ final class ClaimOwnershipWizardViewModelTests: XCTestCase {
         XCTAssertFalse(vm.anySlotHasFile)
     }
 
-    func testChallengeRoutingIsUnavailableWithoutAutomaticProviderOrChallengeAction() async {
+    func testClaimOnAnOwnedHomeSaysWhoReviewsItAndThenUploads() async {
         let vm = await loaded()
         vm.picked(.ownership, file: f.file)
         SequencedURLProtocol.routeResponses["/api/homes/\(f.home)/ownership-claims"] = [
@@ -192,9 +192,18 @@ final class ClaimOwnershipWizardViewModelTests: XCTestCase {
                 ])
             )
         ]
+        SequencedURLProtocol.routeResponses[f.uploadPath] = [.status(200, body: f.json(["evidence": f.record()]))]
         await vm.submit()
-        XCTAssertNotNil(vm.submitError)
-        XCTAssertFalse(requests.contains { $0.url?.path == f.uploadPath || $0.url?.path.hasSuffix("/challenge") == true })
+        XCTAssertNil(vm.submitError)
+        XCTAssertEqual(vm.routingWarning?.title, "Someone already owns this home")
+        XCTAssertFalse(requests.contains { $0.url?.path == f.uploadPath })
+        vm.acknowledgeRoutingWarning()
+        for _ in 0..<200 where vm.currentStep != .success {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(vm.currentStep, .success)
+        XCTAssertTrue(vm.submissionOutcomeNote?.contains("can’t see your documents") == true)
+        XCTAssertFalse(requests.contains { $0.url?.path.hasSuffix("/challenge") == true })
     }
 
     func testFileRemovalAndBackNavigationKeepAccurateDirtyState() async {

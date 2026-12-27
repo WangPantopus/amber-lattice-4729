@@ -123,6 +123,8 @@ struct GuidanceVariants: Equatable {
     var joinedByInvite = false
     /// Card 3: the At home | Around you switch is on the screen.
     var aroundYouSwitch = true
+    /// Today has no place to speak of yet: its page asks where the person is, or couldn't load.
+    var withoutPlace = false
     /// Card 4: writing letters is switched on (the pencil shows).
     var writesLetters = LaunchFeatures.mailExtras
     /// Card 2: Place's root is an address the person saved.
@@ -191,7 +193,7 @@ enum GuidanceCatalog {
         case .tipMessages:
             GuidancePointerCard(id: id, title: "Messages", sentence: "Your chats with people and groups open here.")
         case .tipMenu:
-            GuidancePointerCard(id: id, title: "Menu", sentence: "Your homes, your profile, settings and help are here.")
+            GuidancePointerCard(id: id, title: "Menu", sentence: "Your homes, your orders, your wallet, settings and help are here.")
         case .tipVerify:
             GuidancePointerCard(
                 id: id,
@@ -240,7 +242,7 @@ enum GuidanceCatalog {
         if !variants.joinedByInvite {
             rows.append(GuidanceRow(
                 icon: .lock,
-                text: "Only you see the address you type, others see your first name, never your address."
+                text: "Only you see the address you type, others see your first name and last initial, never your address."
             ))
         }
         rows.append(GuidanceRow(
@@ -297,8 +299,11 @@ enum GuidanceCatalog {
         title: "Pulse",
         rows: [
             GuidanceRow(icon: .activity, text: "Pulse is where people near you post: questions, recommendations, events and more."),
-            GuidanceRow(icon: .map, text: "“List” shows the posts. “Map” shows the same posts on a map."),
-            GuidanceRow(icon: .users, text: "“Nearby” is everyone near you. “Connections” is only the people you are connected with.")
+            GuidanceRow(icon: .map, text: "The map shows where each post is. The list lies over it: pull it up to read."),
+            GuidanceRow(
+                icon: .users,
+                text: "The name at the top left chooses whose posts you see: people you are connected with, around you, or everywhere."
+            )
         ],
         button: "Got it"
     )
@@ -364,7 +369,7 @@ enum GuidanceCatalog {
         rows: [
             GuidanceRow(icon: .users, text: "People near you can see it and reply."),
             GuidanceRow(icon: .bell, text: "The bell at the top tells you when someone replies."),
-            GuidanceRow(icon: .list, text: "Find your posts again in the menu, under “My Pulse”.")
+            GuidanceRow(icon: .list, text: "Find your posts again in the menu: tap More, then My Pulse.")
         ],
         button: "Got it"
     )
@@ -393,8 +398,8 @@ enum GuidanceCatalog {
         id: .doneConnected,
         title: "You're connected",
         rows: [
-            GuidanceRow(icon: .messageCircle, text: "You two can now message each other."),
-            GuidanceRow(icon: .activity, text: "Their posts show in Pulse under “Connections”.")
+            GuidanceRow(icon: .activity, text: "Their posts show in Pulse under “Connections”."),
+            GuidanceRow(icon: .calendar, text: "They’re on your list when you invite people to a plan.")
         ],
         button: "Got it"
     )

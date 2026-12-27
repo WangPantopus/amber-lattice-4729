@@ -134,6 +134,7 @@ struct SupportTrainWhereSection: View {
                             .stroke(model.selectedHomeId == home.id ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerCardHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("\(identifier).home.\(home.id)")

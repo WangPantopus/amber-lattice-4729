@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -62,6 +63,8 @@ data class CardTownState(
     /** A town is being kept. */
     val keeping: Boolean = false,
     val problem: String? = null,
+    /** The towns for these words couldn't be looked up: [problem] says why, and Try again asks again. */
+    val lookupFailed: Boolean = false,
     /** Typed something and nothing matched. */
     val nothing: Boolean = false,
 )
@@ -82,6 +85,9 @@ class CardTownViewModel
         val state: StateFlow<CardTownState> = _state.asStateFlow()
         private val typed = MutableStateFlow("")
 
+        /** Counts "Try again" after a look-up that failed. */
+        private val tries = MutableStateFlow(0)
+
         init {
             // The town to offer, from where the person is.
             viewModelScope.launch {
@@ -89,14 +95,14 @@ class CardTownViewModel
             }
             // The towns for what's typed, a quarter second after the typing stops.
             viewModelScope.launch {
-                typed.collectLatest { raw ->
+                combine(typed, tries) { raw, _ -> raw }.collectLatest { raw ->
                     val q = raw.trim()
                     if (q.length < 2) {
-                        _state.update { it.copy(towns = emptyList(), looking = false, nothing = false) }
+                        _state.update { it.copy(towns = emptyList(), looking = false, nothing = false).withoutLookupProblem() }
                         return@collectLatest
                     }
+                    _state.update { it.copy(looking = true, nothing = false, lookupFailed = false, problem = null) }
                     delay(TOWN_SEARCH_PAUSE_MS)
-                    _state.update { it.copy(looking = true, problem = null) }
                     when (val result = repo.towns(q)) {
                         is NetworkResult.Success ->
                             _state.update { it.copy(towns = result.data.towns, looking = false, nothing = result.data.towns.isEmpty()) }
@@ -104,6 +110,8 @@ class CardTownViewModel
                             _state.update {
                                 it.copy(
                                     looking = false,
+                                    towns = emptyList(),
+                                    lookupFailed = true,
                                     problem = result.error.mailMessage(online = network.isOnline.value, doing = "look up towns"),
                                 )
                             }
@@ -116,6 +124,10 @@ class CardTownViewModel
             _state.update { it.copy(query = text) }
             typed.value = text
         }
+
+        fun retry() = tries.update { it + 1 }
+
+        private fun CardTownState.withoutLookupProblem() = if (lookupFailed) copy(lookupFailed = false, problem = null) else this
 
         /** Keeps [town] as theirs; [onKept] gets its words ("Vancouver, WA") once the server has it. */
         fun choose(
@@ -218,6 +230,9 @@ internal fun CardTownSheet(
                     color = PantopusColors.cardWax,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }.testTag("cardTownProblem"),
                 )
+            }
+            if (state.lookupFailed) {
+                CardButton("Try again", onClick = model::retry, kind = CardButtonKind.Words, modifier = Modifier.testTag("cardTownRetry"))
             }
         }
     }

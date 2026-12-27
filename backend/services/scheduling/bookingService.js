@@ -344,7 +344,7 @@ async function rebookAccount(ownerId, { fromBookingId, email, name, phone, actor
     if (err.code === 'UNABLE_TO_BOOK') return none;
     throw err;
   }
-  const person = (await require('../chatPeople').loadChatPeople([earlier.invitee_user_id])).get(String(earlier.invitee_user_id));
+  const person = (await require('../chatPeople').loadChatPeople([earlier.invitee_user_id], { because: 'madeWithABusiness' })).get(String(earlier.invitee_user_id));
   const shown = person?.displayName || String(earlier.invitee_name || '').trim();
   return shown ? { account: { name: shown }, text: `Linked to ${shown}'s Pantopus account` } : none;
 }
@@ -428,7 +428,7 @@ async function manageTokenFor(bookingId, user) {
   return token;
 }
 
-async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null, offerRedemptionId = null, chosenHost = null, creditId = null, guest = null, linkToken = null }) {
+async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null, offerRedemptionId = null, chosenHost = null, creditId = null, guest = null, linkToken = null, wayIn = null }) {
   if (!eventType || !eventType.is_active) throw new BookingError('Event type is not available.', 404, 'EVENT_TYPE_UNAVAILABLE');
   if (creditId) await assertCreditPays(eventType, { invitee, creditId, offerRedemptionId });
   // Booked with a mail coupon (Wave E): from here on the service costs its price less the coupon, and any deposit is
@@ -532,7 +532,9 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
       // What the coupon took off: the prices above are already less it, so what is left to bill after a deposit is too.
       ...(coupon ? { coupon: { redemption_id: coupon.redemption.id, discount_cents: coupon.discountCents, label: coupon.label, list_price_cents: coupon.netSaleCents + coupon.discountCents } } : {}),
       // The use of a single-use link this was booked with (linkIsFree).
-      ...(linkToken ? { one_off: { token_id: linkToken.id, used_at: linkToken.consumed_at } } : {}) },
+      ...(linkToken ? { one_off: { token_id: linkToken.id, used_at: linkToken.consumed_at } } : {}),
+      // A business's customer who came by a link Pantopus's MCP server gave an AI assistant (payments.bookingWayIn).
+      ...(wayIn === 'mcp_agent' && eventType.owner_type === 'business' ? { way_in: wayIn } : {}) },
     buffer_before_min: eventType.buffer_before_min || 0,
     buffer_after_min: eventType.buffer_after_min || 0,
     enforce_exclusive: enforceExclusive,
@@ -1137,7 +1139,7 @@ async function recordBookingContact(booking) {
     const businessId = booking.owner_user_id || booking.owner_id;
     const wayIn = payments.bookingWayIn(booking);
     const basis = await require('../businessMoney/shared').feeBasisFor({
-      businessUserId: businessId, customerUserId: booking.invitee_user_id, discovered: wayIn === 'directory',
+      businessUserId: businessId, customerUserId: booking.invitee_user_id, discovered: payments.bookingDiscovered(booking),
     });
     await require('../businessCustomers').recordBusinessContact({
       businessUserId: businessId, userId: booking.invitee_user_id, feature: 'booking', wayIn, basis, at: booking.created_at || null,
@@ -1222,6 +1224,10 @@ async function approveBooking(bookingId, actorUserId) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   assertTransition(ctx.booking, ['pending'], 'approve');
+  // Its time is over: there is nothing left to say yes to, and the guest isn't charged for a visit nobody confirmed.
+  if (Date.parse(ctx.booking.end_at) <= Date.now()) {
+    throw new BookingError("This booking's time has passed, so it can't be approved. Decline it, and any payment goes back.", 409, 'BOOKING_TIME_PASSED');
+  }
   if (schedulingOn() && !ctx.booking.payment_id && (await bookingMoney.waitingToBePaid([ctx.booking])).size) {
     throw new BookingError("The guest's payment hasn't gone through yet.", 402, 'CAPTURE_FAILED');
   }
@@ -1537,7 +1543,7 @@ function policyAfterMove(booking, actorRole, newStartMs, nowMs = Date.now()) {
  * Reschedule a booking to a new start (same duration). Re-checks availability; the exclusion
  * constraint guarantees atomicity (the booking's own row releases its old range on UPDATE).
  */
-async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole = 'host', requestedHostId = null) {
+async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole = 'host', requestedHostId = null, { suggested = false } = {}) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   assertTransition(ctx.booking, ['pending', 'confirmed'], 'reschedule');
@@ -1570,7 +1576,8 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   const avail = await availabilityService.isSlotAvailable({
     ownerType: booking.owner_type,
     ownerId: booking.owner_id,
-    eventType: eventTypeFor(booking, eventType),
+    // `suggested`: the business's own suggestion, which its customer just took. The notice it asks of customers isn't asked of it.
+    eventType: suggested ? { ...eventTypeFor(booking, eventType), min_notice_min: 0 } : eventTypeFor(booking, eventType),
     startIso: newStartIso,
     endIso: newEndIso,
     hostUserId: booking.host_user_id,
@@ -1614,6 +1621,8 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
       previous_start_at: booking.start_at,
       ...(policySnapshot ? { policy_snapshot: policySnapshot } : {}),
       host_user_id: nextHost,
+      // A new time somebody suggested before is not the question any more.
+      proposed_start_at: null, proposed_host_id: null, proposed_by: null,
       // iTIP revision: strictly increasing, so calendar clients apply the update. The old
       // boolean (`previous_start_at ? 1 : 0`) re-issued SEQUENCE:1 on every later move.
       ics_sequence: (booking.ics_sequence || 0) + 1,
@@ -1648,6 +1657,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
         previous_start_at: booking.previous_start_at,
         ...(policySnapshot ? { policy_snapshot: booking.policy_snapshot } : {}),
         host_user_id: booking.host_user_id,
+        proposed_start_at: booking.proposed_start_at, proposed_host_id: booking.proposed_host_id, proposed_by: booking.proposed_by,
         ics_sequence: booking.ics_sequence || 0, // nothing was mailed for the failed move
         updated_at: new Date().toISOString(),
       })
@@ -1791,7 +1801,10 @@ async function proposeReschedule(bookingId, actorUserId, newStartIso, hostId) {
     .eq('id', bookingId)
     .select('*')
     .single();
-  await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'reschedule_proposed' });
+  // Where it can be answered on the booking's own page, a guest without an account gets the way there, and what no answer means.
+  const nothing = await require('./newTime').nothingLine(updated, ctx.page);
+  await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'reschedule_proposed',
+    ...(nothing ? { nothing, manageToken: await emailManageToken(updated) } : {}) });
   return updated;
 }
 
@@ -1844,6 +1857,7 @@ module.exports = {
   onCompleted,
   reassignBooking,
   manageTokenFor,
+  emailManageToken,
   manageLinkUntilMs,
   isTheirs,
   confirmedEmailOf,

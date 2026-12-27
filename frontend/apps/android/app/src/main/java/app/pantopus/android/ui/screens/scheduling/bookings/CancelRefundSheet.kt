@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -35,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.components.SupportLinkedText
+import app.pantopus.android.ui.components.rememberWaitingSheet
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -53,7 +53,6 @@ const val CANCEL_REFUND_SHEET_TAG = "cancelRefundSheet"
 @Composable
 fun CancelRefundSheet(
     state: CancelSheetUiState,
-    sheetState: SheetState,
     onDismiss: () -> Unit,
     onSelectReason: (String) -> Unit,
     onSetOther: (String) -> Unit,
@@ -66,9 +65,10 @@ fun CancelRefundSheet(
     onRetryRefund: () -> Unit = {},
     onSelectChoice: (String) -> Unit = {},
 ) {
+    val sheet = rememberWaitingSheet(busy = state.submitting, onDismiss = onDismiss)
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
+        onDismissRequest = sheet.onDismissRequest,
+        sheetState = sheet.state,
         containerColor = PantopusColors.appSurface,
         modifier = modifier.sheetKeyboardRules().testTag(CANCEL_REFUND_SHEET_TAG),
     ) {

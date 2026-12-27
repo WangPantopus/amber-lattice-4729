@@ -51,6 +51,9 @@ public final class SavedPlacesViewModel {
 
     private var items: [SavedPlaceDTO] = []
     private var loadedAtLeastOnce = false
+    /// Removals the server hasn't answered yet, by place: Undo waits for its
+    /// own, or the removal would land after the save and take the place again.
+    @ObservationIgnored private var removing: [String: Task<Void, any Error>] = [:]
 
     public convenience init(
         onBack: @escaping @MainActor () -> Void = {},
@@ -188,8 +191,11 @@ public final class SavedPlacesViewModel {
         items.remove(at: index)
         rebuild()
         undo = SavedPlaceUndo(dto: removed, index: index)
+        let removal = Task { [api] in _ = try await api.request(SavedPlacesEndpoints.remove(id: target.id)) }
+        removing[target.id] = removal
+        defer { removing[target.id] = nil }
         do {
-            try await api.request(SavedPlacesEndpoints.remove(id: target.id))
+            try await removal.value
             HomesStoreReads.savedPlacesChanged(store: store, notify: false)
         } catch {
             items = previous
@@ -210,6 +216,7 @@ public final class SavedPlacesViewModel {
         let target = min(max(0, snapshot.index), items.count)
         items.insert(dto, at: target)
         rebuild()
+        try? await removing[dto.id]?.value
         do {
             let response = try await api.request(
                 SavedPlacesEndpoints.save(SavePlaceBody(from: dto)),

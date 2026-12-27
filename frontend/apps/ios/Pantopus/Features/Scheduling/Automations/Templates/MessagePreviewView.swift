@@ -17,6 +17,9 @@ struct MessagePreviewView: View {
 
     /// Channel tab order per the design (Push first).
     private let order: [WorkflowChannel] = [.push, .email, .inApp, .sms]
+    /// The preview's width, for whether every channel fits side by side (`showsEveryChannel`).
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// Inline draft from an editor.
     init(
@@ -51,6 +54,9 @@ struct MessagePreviewView: View {
             AutoSheetHeader(title: "Preview", onClose: onClose)
             content
         }
+        // Here rather than on the loaded page: the width is known before the message is, so an iPad opens on every
+        // channel instead of on the tabs first.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(Theme.Color.appBg)
         .task { await model.load() }
         .accessibilityIdentifier("scheduling.templates.preview")
@@ -60,7 +66,11 @@ struct MessagePreviewView: View {
     private var content: some View {
         switch model.phase {
         case .loading:
-            ProgressView().tint(model.accent).frame(maxWidth: .infinity, maxHeight: .infinity)
+            if showsEveryChannel {
+                loadingChannels
+            } else {
+                ProgressView().tint(model.accent).centeredClearOfFold()
+            }
         case .loaded:
             loadedBody
         case let .error(message):
@@ -68,16 +78,24 @@ struct MessagePreviewView: View {
         }
     }
 
+    /// Where the preview holds two phone-wide columns (a page-sized sheet on an iPad), every channel shows at once,
+    /// two by two with its name, instead of one at a time behind the tabs.
+    private var showsEveryChannel: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize)
+    }
+
     private var loadedBody: some View {
         VStack(spacing: Spacing.s0) {
-            AutoUnderlineTabs(
-                tabs: order.map(\.label),
-                selectedIndex: order.firstIndex(of: model.activeChannel) ?? 0,
-                accent: model.accent
-            ) { model.activeChannel = order[$0] }
+            if !showsEveryChannel {
+                AutoUnderlineTabs(
+                    tabs: order.map(\.label),
+                    selectedIndex: order.firstIndex(of: model.activeChannel) ?? 0,
+                    accent: model.accent
+                ) { model.activeChannel = order[$0] }
+            }
             ScrollView {
                 VStack(spacing: Spacing.s4) {
-                    stage
+                    if showsEveryChannel { everyChannel } else { stage(model.activeChannel) }
                     Color.clear.frame(height: Spacing.s2)
                 }
                 .padding(.horizontal, Spacing.s4)
@@ -87,110 +105,46 @@ struct MessagePreviewView: View {
         }
     }
 
-    private var stage: some View {
-        VStack {
-            channelMock
-        }
-        .frame(maxWidth: .infinity)
-        .padding(Spacing.s4)
-        .background(Theme.Color.appSurfaceSunken)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-    }
-
-    @ViewBuilder
-    private var channelMock: some View {
-        switch model.activeChannel {
-        case .push: pushMock
-        case .email: emailMock
-        case .inApp: inAppMock
-        case .sms: smsMock
-        }
-    }
-
-    // MARK: Mocks
-
-    private var pushMock: some View {
-        HStack(alignment: .top, spacing: 10) {
-            autoIconTile(.bell, bg: model.accent, fg: Theme.Color.appTextInverse, size: 34, glyph: 17)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Text("Pantopus").font(.system(size: 12.5, weight: .bold)).foregroundStyle(Theme.Color.appText)
-                    Spacer()
-                    Text("now").font(.system(size: 10.5)).foregroundStyle(Theme.Color.appTextMuted)
+    /// While the message loads, the channels' names over gray boxes, where every channel is about to stand.
+    private var loadingChannels: some View {
+        ScrollView {
+            WideColumns {
+                ForEach(Array(order.enumerated()), id: \.element) { index, channel in
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        AutoOverline(text: channel.label)
+                        Shimmer(height: channel == .email ? 200 : 112, cornerRadius: Radii.xl)
+                    }
+                    .schedulingSection(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
                 }
-                Text(model.filledBody).pantopusTextStyle(.caption).foregroundStyle(Theme.Color.appTextStrong).lineLimit(3)
             }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s4)
         }
-        .padding(12)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .pantopusShadow(.sm)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading the preview")
     }
 
-    private var emailMock: some View {
-        VStack(alignment: .leading, spacing: Spacing.s0) {
-            HStack(spacing: Spacing.s2) {
-                autoIconTile(.mail, bg: model.accent, fg: Theme.Color.appTextInverse, size: 30, glyph: 14)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Pantopus").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.Color.appText)
-                    Text("hi@pantopus.co").font(.system(size: 10.5)).foregroundStyle(Theme.Color.appTextMuted)
+    /// Every channel's mock with its name, two by two.
+    private var everyChannel: some View {
+        WideColumns {
+            ForEach(Array(order.enumerated()), id: \.element) { index, channel in
+                VStack(alignment: .leading, spacing: Spacing.s2) {
+                    AutoOverline(text: channel.label)
+                    stage(channel)
                 }
-                Spacer()
+                .schedulingSection(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
             }
-            .padding(.bottom, Spacing.s2)
-            if let subject = model.filledSubject, !subject.isEmpty {
-                Text(subject).font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.Color.appText).padding(.bottom, Spacing.s1)
-            }
-            AutoRowDivider().padding(.vertical, Spacing.s2)
-            Text(model.filledBody).font(.system(size: 12.5)).foregroundStyle(Theme.Color.appTextStrong).fixedSize(
-                horizontal: false,
-                vertical: true
-            )
-            AutoRowDivider().padding(.vertical, Spacing.s2)
-            Text("Sent by Pantopus scheduling").font(.system(size: 10)).foregroundStyle(Theme.Color.appTextMuted)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .pantopusShadow(.sm)
-    }
-
-    private var inAppMock: some View {
-        HStack(alignment: .bottom, spacing: Spacing.s2) {
-            autoIconTile(.messageSquare, bg: model.accentBg, fg: model.accent, size: 28, glyph: 14)
-            Text(model.filledBody)
-                .font(.system(size: 12.5))
-                .foregroundStyle(Theme.Color.appText)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(Theme.Color.appSurface)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .pantopusShadow(.sm)
-            Spacer(minLength: Spacing.s6)
         }
     }
 
-    private var smsMock: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            HStack(alignment: .bottom, spacing: Spacing.s2) {
-                Text(model.filledBody)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Theme.Color.appText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(Theme.Color.appSurfaceSunken)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                Spacer(minLength: Spacing.s6)
-            }
-            let msgCount = model.filledBody.count > WorkflowChannel.smsSegmentLimit ? "2 messages" : "1 message"
-            Text("\(model.filledBody.count) characters · \(msgCount)")
-                .font(.system(size: 10.5))
-                .foregroundStyle(Theme.Color.appTextMuted)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    private func stage(_ channel: WorkflowChannel) -> some View {
+        MessageMock(
+            channel: channel,
+            subject: model.filledSubject,
+            message: model.filledBody,
+            accent: model.accent,
+            accentBg: model.accentBg
+        )
     }
 
     private var footer: some View {

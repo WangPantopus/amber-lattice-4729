@@ -17,9 +17,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,6 +34,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.screens.root.ScrollAwayHeaderLayout
 import app.pantopus.android.ui.screens.root.ScrollAwayHeaderPage
 import app.pantopus.android.ui.theme.PantopusColors
@@ -44,6 +51,8 @@ data class ContentDetailTopBarAction(
     val testTag: String? = null,
     /** The icon's colour; null keeps the bar's text colour. */
     val tint: Color? = null,
+    /** Its choices, when the button opens a menu instead of doing one thing. */
+    val menu: List<Pair<String, () -> Unit>> = emptyList(),
     // Last, so `ContentDetailTopBarAction(icon, label) { … }` keeps working.
     val onClick: () -> Unit,
 )
@@ -116,7 +125,27 @@ fun ContentDetailShell(
     }
 }
 
+@Composable
+private fun TopBarMenu(
+    choices: List<Pair<String, () -> Unit>>,
+    open: Boolean,
+    onClose: () -> Unit,
+) {
+    DropdownMenu(expanded = open, onDismissRequest = onClose, modifier = Modifier.background(PantopusColors.appSurface)) {
+        choices.forEach { (label, onChoose) ->
+            DropdownMenuItem(
+                text = { Text(label, color = PantopusColors.appText) },
+                onClick = {
+                    onClose()
+                    onChoose()
+                },
+            )
+        }
+    }
+}
+
 /** 44dp top bar. */
+@Suppress("CyclomaticComplexMethod")
 @Composable
 fun ContentDetailTopBar(
     title: String?,
@@ -125,6 +154,38 @@ fun ContentDetailTopBar(
     secondaryAction: ContentDetailTopBarAction? = null,
     tertiaryAction: ContentDetailTopBarAction? = null,
 ) {
+    // Inside a Business Mode tab: only the screen's own actions, on the right; the tab has the title and the menu.
+    if (LocalHostedInTab.current) {
+        val actions = listOfNotNull(tertiaryAction, secondaryAction, action)
+        if (actions.isEmpty()) return
+        Row(
+            modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).height(44.dp).padding(horizontal = Spacing.s2),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            actions.forEach { hosted ->
+                var menuOpen by remember { mutableStateOf(false) }
+                Box(
+                    modifier =
+                        Modifier
+                            .size(44.dp)
+                            .clickable { if (hosted.menu.isEmpty()) hosted.onClick() else menuOpen = true }
+                            .semantics { contentDescription = hosted.contentDescription }
+                            .then(hosted.testTag?.let { Modifier.testTag(it) } ?: Modifier),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PantopusIconImage(
+                        icon = hosted.icon,
+                        contentDescription = null,
+                        size = 22.dp,
+                        tint = hosted.tint ?: PantopusColors.appText,
+                    )
+                    TopBarMenu(hosted.menu, menuOpen) { menuOpen = false }
+                }
+            }
+        }
+        return
+    }
     Column {
         Row(
             modifier =
@@ -192,11 +253,12 @@ fun ContentDetailTopBar(
                 }
             }
             if (secondaryAction != null) {
+                var menuOpen by remember { mutableStateOf(false) }
                 Box(
                     modifier =
                         Modifier
                             .size(44.dp)
-                            .clickable(onClick = secondaryAction.onClick)
+                            .clickable { if (secondaryAction.menu.isEmpty()) secondaryAction.onClick() else menuOpen = true }
                             .sizeIn(minWidth = 44.dp, minHeight = 44.dp)
                             .semantics { contentDescription = secondaryAction.contentDescription },
                     contentAlignment = Alignment.Center,
@@ -207,6 +269,7 @@ fun ContentDetailTopBar(
                         size = 22.dp,
                         tint = PantopusColors.appText,
                     )
+                    TopBarMenu(secondaryAction.menu, menuOpen) { menuOpen = false }
                 }
             }
             if (action != null) {

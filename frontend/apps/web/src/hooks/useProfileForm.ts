@@ -8,21 +8,12 @@ import type { ProfileFormData, User } from '@pantopus/types';
 import { extractApiError, extractFieldErrors } from '@pantopus/ui-utils';
 import { toast } from '@/components/ui/toast-store';
 import { fetchMe, peekMe, setMe, setOwnLocalProfile, type Me } from '@/lib/me';
+import { normalizePhoneToE164 } from '@/lib/phoneNumber';
 
 /** Server messages for rejected fields, keyed like the form. */
 export type FieldErrors = Partial<Record<keyof ProfileFormData, string>>;
 
 // ── Helpers ──
-
-function normalizePhoneToE164(input: string): string {
-  const raw = (input || '').trim();
-  if (!raw) return '';
-  if (/^\+[1-9]\d{1,14}$/.test(raw)) return raw;
-  const digits = raw.replace(/[^\d]/g, '');
-  if (digits.length === 10) return `+1${digits}`;
-  if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`;
-  return raw;
-}
 
 function toDateInputValue(v: unknown): string {
   if (!v) return '';

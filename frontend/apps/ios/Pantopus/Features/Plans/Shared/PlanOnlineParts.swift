@@ -150,17 +150,20 @@ struct PlanOnlineChip: View {
 struct PlanOnlineHero: View {
     let kind: PlanKind
     var height: CGFloat = PlanHeaderMap.height
+    /// The glyph's square: just under the middle, or this far (`top`) from the top.
+    var square: CGFloat = 84
+    var top: CGFloat?
 
     var body: some View {
         kind.tint
             .frame(maxWidth: .infinity)
             .frame(height: height)
-            .overlay {
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
+            .overlay(alignment: top == nil ? .center : .top) {
+                RoundedRectangle(cornerRadius: square / 3, style: .continuous)
                     .fill(kind.color)
-                    .frame(width: 84, height: 84)
-                    .overlay(Icon(.video, size: 40, color: Theme.Color.categoryPlanPinInk))
-                    .padding(.top, 26)
+                    .frame(width: square, height: square)
+                    .overlay(Icon(.video, size: (square * 0.476).rounded(), color: Theme.Color.categoryPlanPinInk))
+                    .padding(.top, top ?? 26)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Online plan. There is no place to go: people join with a link.")

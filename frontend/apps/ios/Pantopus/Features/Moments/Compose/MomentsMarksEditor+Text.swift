@@ -87,6 +87,7 @@ extension MomentsMarksEditor {
                     .strokeBorder(Color.white.opacity(selected ? 1 : 0.4), lineWidth: selected ? 2 : 1)
             )
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .pointerLift(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(style.rawValue.capitalized)

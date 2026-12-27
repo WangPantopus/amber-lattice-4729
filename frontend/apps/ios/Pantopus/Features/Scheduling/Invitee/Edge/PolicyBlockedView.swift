@@ -29,15 +29,17 @@ struct PolicyBlockedView: View {
             .navigationBarTitleDisplayMode(.inline)
             .task { await viewModel.load() }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-            .confirmationDialog(
-                "Cancel this booking?",
-                isPresented: $confirmCancel,
-                titleVisibility: .visible
-            ) {
-                Button("Cancel booking", role: .destructive) { Task { await viewModel.cancel() } }
-                Button("Keep my booking", role: .cancel) {}
-            }
             .accessibilityIdentifier("scheduling.policyBlocked")
+    }
+
+    /// It opens from the button that asked: the row, "Cancel instead" or the dock's, never two at once.
+    private var cancelQuestion: SchedulingQuestion {
+        SchedulingQuestion(
+            title: "Cancel this booking?",
+            yes: "Cancel booking",
+            no: "Keep my booking",
+            isAsked: $confirmCancel
+        ) { Task { await viewModel.cancel() } }
     }
 
     @ViewBuilder
@@ -60,15 +62,18 @@ struct PolicyBlockedView: View {
     }
 
     private var loading: some View {
-        VStack(spacing: Spacing.s3) {
-            ForEach(0..<3, id: \.self) { _ in
+        WideColumns {
+            ForEach(0..<3, id: \.self) { order in
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .fill(Theme.Color.appSurfaceSunken)
                     .frame(height: 88)
+                    .schedulingSection(order == 0 ? .leading : .trailing, order: order, spacing: Spacing.s3)
             }
         }
-        .padding(Spacing.s4)
+        .wideColumnsMargins()
+        .padding(.vertical, Spacing.s4)
         .frame(maxHeight: .infinity, alignment: .top)
+        .wideColumnsScreen()
         .accessibilityLabel("Loading")
     }
 
@@ -76,27 +81,33 @@ struct PolicyBlockedView: View {
 
     private func loaded(_ response: ManageBookingResponse, policy: PolicyState) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            // Where the screen holds two phone-wide columns: the booking on the left, the policy and what they can
+            // still do on the right; elsewhere one column in this order.
+            WideColumns {
                 SchedulingStatusPill(status: response.booking.status)
-                summaryCard(response)
-                policyNote(response, policy: policy)
+                    .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                summaryCard(response).schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                policyNote(response, policy: policy).schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
                 if case let .withinPolicy(canReschedule, canCancel, freeUntil) = policy {
                     manageRows(response, canReschedule: canReschedule, canCancel: canCancel, freeUntil: freeUntil)
+                        .schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                 }
                 if case let .rescheduleCutoff(_, cancelUntil) = policy, cancelUntil != nil {
-                    cancelInsteadLink
+                    cancelInsteadLink.schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
                 }
-                seePolicyLink
+                seePolicyLink.schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
+        .wideColumnsScreen()
         .safeAreaInset(edge: .bottom) { dock(response, policy: policy) }
         .sheet(isPresented: $viewModel.showPolicySheet) {
             CancellationPolicySheet(
                 policy: viewModel.policyDisplay(response),
                 accent: EdgeOwnerTheme.accent(forOwnerType: response.page?.ownerType)
             ) { viewModel.showPolicySheet = false }
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
         }
     }
 
@@ -184,6 +195,7 @@ struct PolicyBlockedView: View {
                     subtitle: cancelSubtitle(freeUntil: freeUntil, tz: viewModel.tz(response)),
                     tone: .error
                 ) { confirmCancel = true }
+                    .asks(cancelQuestion)
             }
         }
         .padding(.top, Spacing.s1)
@@ -204,9 +216,12 @@ struct PolicyBlockedView: View {
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundStyle(Theme.Color.primaryInk)
             }
+            .pointerHighlightsWords()
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
+        .asks(cancelQuestion)
         .padding(.top, Spacing.s1)
     }
 
@@ -215,6 +230,8 @@ struct PolicyBlockedView: View {
             Text("See full cancellation policy")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
+                .pointerHighlightsWords()
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
@@ -230,20 +247,21 @@ struct PolicyBlockedView: View {
         case .withinPolicy:
             EmptyView()
         case .rescheduleCutoff, .cancelCutoffNoRefund:
-            EdgeDock {
+            EdgeDock(underTrailingColumn: true) {
                 GhostButton(title: "Keep my booking") { dismiss() }
                 hostGhostButton(title: "Message host") { messageHost(response) }
             }
         case let .partialRefund(refundCents, _, _):
-            EdgeDock {
+            EdgeDock(underTrailingColumn: true) {
                 DestructiveButton(
                     title: refundCTATitle(refundCents, response: response),
                     isLoading: viewModel.isCancelling
                 ) { confirmCancel = true }
+                    .asks(cancelQuestion)
                 GhostButton(title: "Keep my booking") { dismiss() }
             }
         case .changeNotAllowed:
-            EdgeDock {
+            EdgeDock(underTrailingColumn: true) {
                 PrimaryButton(title: "Message host") { messageHost(response) }
                 GhostButton(title: "Keep my booking") { dismiss() }
             }
@@ -272,6 +290,7 @@ struct PolicyBlockedView: View {
                     .stroke(Theme.Color.primary100, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
     }
@@ -300,6 +319,7 @@ struct PolicyBlockedView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Spacing.s5)
+        .centeredClearOfFold()
         .safeAreaInset(edge: .bottom) {
             EdgeDock { PrimaryButton(title: "Done") { dismiss() } }
         }

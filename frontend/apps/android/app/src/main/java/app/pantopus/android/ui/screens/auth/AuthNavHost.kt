@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -63,6 +65,10 @@ fun AuthNavHost(
     ClosesKeyboardOnNavigation(navController)
     val pendingDeepLink by DeepLinkRouter.pending.collectAsStateWithLifecycle()
     val currentEntry by navController.currentBackStackEntryAsState()
+    // Kept while this phone is signing up or in, in memory only: the address typed at sign-in for "Forgot password?",
+    // and the form that was sent, for "Change email".
+    var typedEmail by remember { mutableStateOf("") }
+    var signedUpForm by remember { mutableStateOf<SignUpViewModel.UiState?>(null) }
 
     // Without this, Back on the first screen closes the app. NavHost's own Back still pops the screens above it.
     BackHandler(enabled = onClose != null && currentEntry != null && navController.previousBackStackEntry == null) {
@@ -131,7 +137,10 @@ fun AuthNavHost(
                 LoginScreen(
                     onOpenLegal = { document -> navController.navigate(AuthRoutes.legal(document.rowId)) },
                     onNavigateToSignUp = { navController.navigate(AuthRoutes.signUp()) },
-                    onNavigateToForgotPassword = { navController.navigate(AuthRoutes.FORGOT_PASSWORD) },
+                    onNavigateToForgotPassword = { email ->
+                        typedEmail = email
+                        navController.navigate(AuthRoutes.FORGOT_PASSWORD)
+                    },
                     onNavigateToVerifyEmail = { navController.navigate(AuthRoutes.verifyEmail()) },
                     onNavigateToResetPassword = { token ->
                         navController.navigate(AuthRoutes.resetPassword(token))
@@ -161,7 +170,9 @@ fun AuthNavHost(
                     navController.putLogInFirst()
                     navController.popBackStack(AuthRoutes.LOGIN, inclusive = false)
                 },
-                onSuccess = { email ->
+                form = signedUpForm,
+                onSuccess = { email, form ->
+                    signedUpForm = form
                     // Backend hard-gates login on email_confirmed_at today
                     // (see docs/mobile/auth-backend-contracts.md
                     // §"Backend gap"). Route the user to verify-email so
@@ -175,7 +186,7 @@ fun AuthNavHost(
             )
         }
         composable(AuthRoutes.FORGOT_PASSWORD) {
-            ForgotPasswordScreen(onBack = { navController.popBackStack() })
+            ForgotPasswordScreen(onBack = { navController.popBackStack() }, typedEmail = typedEmail)
         }
         composable(
             route = AuthRoutes.RESET_PASSWORD_PATTERN,

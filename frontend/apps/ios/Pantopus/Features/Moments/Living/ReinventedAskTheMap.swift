@@ -30,15 +30,25 @@ private struct ReinventedMapAskAnswer: Decodable {
 
     let matches: [Match]
     let more: Bool
+    let intent: String?
+    let answer: PulseAskAnswer?
+    let fallbackTime: String?
+    let fallbackCount: Int
 
     private enum CodingKeys: String, CodingKey {
-        case matches, more
+        case matches, more, intent, answer
+        case fallbackTime = "fallback_time"
+        case fallbackCount = "fallback_count"
     }
 
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         matches = (try? c.decodeIfPresent(LossyList<Match>.self, forKey: .matches))?.items ?? []
         more = (try? c.decodeIfPresent(Bool.self, forKey: .more)) ?? false
+        intent = try? c.decodeIfPresent(String.self, forKey: .intent)
+        answer = try? c.decodeIfPresent(PulseAskAnswer.self, forKey: .answer)
+        fallbackTime = try? c.decodeIfPresent(String.self, forKey: .fallbackTime)
+        fallbackCount = (try? c.decodeIfPresent(Int.self, forKey: .fallbackCount)) ?? 0
     }
 }
 
@@ -49,29 +59,58 @@ private extension ReinventedEndpoints {
     }
 }
 
-/// What the map was asked, and the pins it lit.
+/// What a map was asked, and the pins it lit. Each window's map answers for itself (`ReinventedLivingMap.ask`): with Pulse in
+/// two windows, a question in one dims nothing in the other.
 @Observable
 @MainActor
 final class ReinventedMapAsk {
     struct Lit {
         let q: String
-        /// The map's pin ids (`ring-…`, `mark-…`, `kept-…`) that matched, with the words each matched.
-        let pins: [String: [String]]
+        /// The map's pin ids (`ring-…`, `mark-…`, `kept-…`, `ticket-…`) that matched, with the words each matched: found
+        /// again among the map's pins each time it is read.
+        fileprivate(set) var pins: [String: [String]]
+        fileprivate let matches: [ReinventedMapAskAnswer.Match]
         let more: Bool
+        let intent: String?
+        let answer: PulseAskAnswer?
+        let fallbackTime: String?
+        let fallbackCount: Int
     }
 
-    static let shared = ReinventedMapAsk()
+    /// The one of the app's first window.
+    static var shared: ReinventedMapAsk {
+        ReinventedLivingMap.shared.ask
+    }
 
-    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next (another window's
+    /// goes with its map, `ReinventedLivingMap.signedOut`).
     func signedOut() {
         clear()
-        ReinventedSearchedPlace.shared.signedOut() // the place searched in the lens goes too
+        ReinventedSearchedPlace.signedOut() // the places searched in the lens go too
+        ReinventedPulseSuggestModel.signedOut() // and the words asked lately
     }
 
     private(set) var lit: Lit?
+    /// Goes up with every answer that has a card: two questions can come back under the same headline.
+    private(set) var answers = 0
     private(set) var asking = false
     private(set) var error: String?
+    /// The When the last question was asked for, answered or on its way.
+    @ObservationIgnored private var askedFor: String?
     @ObservationIgnored private var task: Task<Void, Never>?
+
+    /// The map shows another When: what it was asked goes, unless it was asked for that When (the answer card's "Show
+    /// 3 earlier matches in All time" asks as the map turns to it).
+    func whenChanged(to time: String) {
+        if time != askedFor { clear() }
+    }
+
+    /// The map was read again: the matches light their pins among those it holds now.
+    func relight(_ items: [ReinventedMapModel.Item]) {
+        guard let lit else { return }
+        let pins = Self.pins(lit.matches, items: items)
+        if pins != lit.pins { self.lit?.pins = pins }
+    }
 
     func clear() {
         task?.cancel()
@@ -90,35 +129,47 @@ final class ReinventedMapAsk {
         lit?.pins[id]
     }
 
-    /// Asks for the map's box and time as last answered, and lights the pins of `items` that match.
-    func ask(_ text: String, items: [ReinventedMapModel.Item]) {
+    /// Asks for the box the map last answered and the When it is on, and lights its pins that match.
+    func ask(_ text: String, on map: ReinventedMapModel) {
         let q = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
         // Said, not passed over (I-M5): Search on one letter, or before the map had answered once, did nothing at all.
         guard q.count >= 2 else {
             if !q.isEmpty { error = "Ask with at least two letters." }
             return
         }
-        guard let region = ReinventedLivingMap.shared.region else {
+        guard let region = map.inWindow.living.region else {
             error = "The map is still loading. Try again in a moment."
             return
         }
         let box = ReinventedMapBox(region) // inside the world, as the map's own read
+        let time = map.time
         let body = ReinventedMapAskBody(
             q: q,
             south: box.south,
             west: box.west,
             north: box.north,
             east: box.east,
-            time: ReinventedLivingMap.shared.time
+            time: time
         )
         task?.cancel()
+        askedFor = time
         asking = true
         error = nil
         task = Task { [weak self] in
             do {
                 let answer: ReinventedMapAskAnswer = try await APIClient.shared.request(ReinventedEndpoints.askMap(body))
                 guard !Task.isCancelled, let self else { return }
-                lit = Lit(q: q, pins: Self.pins(answer.matches, items: items), more: answer.more)
+                lit = Lit(
+                    q: q,
+                    pins: Self.pins(answer.matches, items: map.items),
+                    matches: answer.matches,
+                    more: answer.more,
+                    intent: answer.intent,
+                    answer: answer.answer,
+                    fallbackTime: answer.fallbackTime,
+                    fallbackCount: answer.fallbackCount
+                )
+                if answer.answer != nil { answers += 1 }
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 self.error = await Self.words(for: error)
@@ -127,10 +178,11 @@ final class ReinventedMapAsk {
         }
     }
 
-    /// A Moment lights its ring (or the reader's own kept pin); a post lights its mark.
+    /// A Moment lights its ring (or the reader's own kept pin); a post lights its mark; a plan lights its ticket.
     private static func pins(_ matches: [ReinventedMapAskAnswer.Match], items: [ReinventedMapModel.Item]) -> [String: [String]] {
         var byMoment: [String: String] = [:]
         var byPost: [String: String] = [:]
+        var byPlan: [String: String] = [:]
         for item in items {
             switch item {
             case let .ring(ring): for brief in ring.moments {
@@ -138,12 +190,17 @@ final class ReinventedMapAsk {
                 }
             case let .kept(kept): byMoment[kept.id] = item.id
             case let .mark(mark): byPost[mark.post.id] = item.id
-            case .ticket: break
+            case let .ticket(ticket): byPlan[ticket.id] = item.id
             }
         }
         var out: [String: [String]] = [:]
         for match in matches {
-            guard let pin = match.type == "post" ? byPost[match.id] : byMoment[match.id] else { continue }
+            let pin: String? = switch match.type {
+            case "post": byPost[match.id]
+            case "plan": byPlan[match.id]
+            default: byMoment[match.id]
+            }
+            guard let pin else { continue }
             out[pin, default: []].append(contentsOf: match.words.filter { !(out[pin]?.contains($0) ?? false) })
         }
         return out
@@ -168,9 +225,12 @@ final class ReinventedMapAsk {
 /// The bar under the time row at the Map height: "Ask the map", and what it lit.
 struct ReinventedAskBar: View {
     let map: ReinventedMapModel
-    private let ask = ReinventedMapAsk.shared
     @State private var text = ""
     @FocusState private var typing: Bool
+
+    private var ask: ReinventedMapAsk {
+        map.ask
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -179,9 +239,10 @@ struct ReinventedAskBar: View {
                 TextField("Ask the map: cozy study cafe", text: $text)
                     .pulseFont(15)
                     .foregroundStyle(Theme.Color.appText)
+                    .autocorrectionDisabled()
                     .submitLabel(.search)
                     .focused($typing)
-                    .onSubmit { ask.ask(text, items: map.items) }
+                    .onSubmit { ask.ask(text, on: map) }
                     .disabled(ask.asking)
                     .accessibilityIdentifier("reinventedPulse.ask.field")
                 if ask.asking {
@@ -194,6 +255,7 @@ struct ReinventedAskBar: View {
                         Icon(.x, size: 15, strokeWidth: 2.4, color: Theme.Color.appTextSecondary)
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear and show every pin")
@@ -242,9 +304,10 @@ extension View {
 private struct ReinventedLitPin: ViewModifier {
     let id: String
     @Environment(\.reinventedFlat) private var flat
-    private let ask = ReinventedMapAsk.shared
+    @Environment(\.reinventedLiving) private var living
 
     func body(content: Content) -> some View {
+        let ask = (living ?? .shared).ask
         if flat || ask.lit == nil {
             content
         } else if let words = ask.words(id) {

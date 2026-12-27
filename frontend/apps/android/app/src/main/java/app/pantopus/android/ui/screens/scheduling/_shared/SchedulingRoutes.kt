@@ -2,6 +2,8 @@
 
 package app.pantopus.android.ui.screens.scheduling._shared
 
+import android.net.Uri
+
 /**
  * The canonical Calendarly route paths, nav-arg keys, and path builders —
  * **public** so every feature stream can `onNavigate(SchedulingRoutes.x)` and
@@ -40,6 +42,9 @@ object SchedulingRoutes {
      */
     const val ARG_OWNER_KIND = "ownerKind"
     const val ARG_OWNER_ID = "ownerId"
+
+    /** Set when a business's bookings open for the requests that wait ("1 booking request"): those come first then. */
+    const val ARG_WAITING = "waiting"
 
     /** Home context carried as an optional query arg (F8/F9-F14 home surfaces). */
     const val ARG_HOME_ID = "homeId"
@@ -138,7 +143,18 @@ object SchedulingRoutes {
     const val WEEKLY_HOURS_EDITOR = "scheduling/availability/{$ARG_SCHEDULE_ID}"
     const val DATE_OVERRIDES = "scheduling/availability/{$ARG_SCHEDULE_ID}/overrides"
     const val BOOKING_LIMITS = "scheduling/availability/limits"
+    const val BOOKING_LIMITS_ROUTE = "$BOOKING_LIMITS?$ARG_EVENT_TYPE_ID={$ARG_EVENT_TYPE_ID}&$OWNER_ARGS"
     const val BLOCK_OFF_TIME = "scheduling/availability/blocks"
+
+    /** One service's limits, saved for its owner; plain [BOOKING_LIMITS] is the person's first service. */
+    fun bookingLimits(
+        eventTypeId: String,
+        ownerKind: String?,
+        ownerId: String?,
+    ): String {
+        val owner = ownerQuery(ownerKind, ownerId)
+        return BOOKING_LIMITS + owner + (if (owner.isEmpty()) "?" else "&") + "$ARG_EVENT_TYPE_ID=$eventTypeId"
+    }
 
     fun weeklyHoursEditor(scheduleId: String) = "scheduling/availability/$scheduleId"
 
@@ -147,7 +163,7 @@ object SchedulingRoutes {
     // ── A4 Booking page & sharing ─────────────────────────────────────────────
     const val BOOKING_PAGE_MANAGE = "scheduling/booking-page?$OWNER_ARGS"
     const val PUBLIC_PAGE_PREVIEW = "scheduling/booking-page/preview?$OWNER_ARGS"
-    const val ONE_OFF_LINK_GENERATOR = "scheduling/booking-page/one-off"
+    const val ONE_OFF_LINK_GENERATOR = "scheduling/booking-page/one-off?$OWNER_ARGS"
 
     /** Booking-page manage scoped to the caller's owner; Personal when absent. */
     fun bookingPageManage(
@@ -163,14 +179,24 @@ object SchedulingRoutes {
 
     // ── A5 Invitee discovery (public) ─────────────────────────────────────────
     const val ARG_SERVICE = "service"
-    const val PUBLIC_BOOKING = "book/{$ARG_SLUG}?$ARG_SERVICE={$ARG_SERVICE}"
+    const val ARG_SLOT = "slot"
+    const val PUBLIC_BOOKING = "book/{$ARG_SLUG}?$ARG_SERVICE={$ARG_SERVICE}&$ARG_SLOT={$ARG_SLOT}"
     const val PUBLIC_BOOKING_ONEOFF = "book/o/{$ARG_ONEOFF_TOKEN}"
 
-    /** A booking page; with [service] (its slug) it opens straight on picking a time for that one (Wave C). */
+    /**
+     * A booking page; with [service] (its slug) it opens straight on picking a time for that one (Wave C), with the time
+     * that starts at [slot] picked already while it is free (Wave 1).
+     */
     fun publicBooking(
         slug: String,
         service: String? = null,
-    ) = if (service == null) "book/$slug" else "book/$slug?$ARG_SERVICE=$service"
+        slot: String? = null,
+    ) = if (service == null) {
+        "book/$slug"
+    } else {
+        // Encoded: a time's colons, or a "+" in its offset, would be read as something else in a route.
+        "book/$slug?$ARG_SERVICE=${Uri.encode(service)}" + (slot?.let { "&$ARG_SLOT=${Uri.encode(it)}" } ?: "")
+    }
 
     /** A booking's final bill: the invoice screen every bill is paid in. */
     fun bookingBill(invoiceId: String) = "invoices/$invoiceId"
@@ -211,10 +237,26 @@ object SchedulingRoutes {
     const val BOOKING_SEARCH = "scheduling/bookings/search"
     const val GROUP_ROSTER = "scheduling/bookings/{$ARG_BOOKING_ID}/roster"
     const val MANUAL_BOOKING = "scheduling/bookings/manual?$OWNER_ARGS"
-    const val WAITLIST = "scheduling/waitlist"
+    const val WAITLIST = "scheduling/waitlist?$OWNER_ARGS&$ARG_EVENT_TYPE_ID={$ARG_EVENT_TYPE_ID}"
     const val POST_MEETING_FOLLOWUP = "scheduling/bookings/{$ARG_BOOKING_ID}/followup"
 
     fun groupRoster(bookingId: String) = "scheduling/bookings/$bookingId/roster"
+
+    /** A private link for one person, on this owner's page; Personal when absent. */
+    fun oneOffLink(
+        ownerKind: String?,
+        ownerId: String?,
+    ) = "scheduling/booking-page/one-off" + ownerQuery(ownerKind, ownerId)
+
+    /** Who waits for a seat in [eventTypeId], one of this owner's services; Personal when absent. */
+    fun waitlist(
+        ownerKind: String?,
+        ownerId: String?,
+        eventTypeId: String,
+    ): String {
+        val owner = ownerQuery(ownerKind, ownerId)
+        return "scheduling/waitlist" + owner + (if (owner.isEmpty()) "?" else "&") + "$ARG_EVENT_TYPE_ID=$eventTypeId"
+    }
 
     /** Manual/on-behalf booking scoped to the caller's owner (roster's booking owner); Personal when absent. */
     fun manualBooking(

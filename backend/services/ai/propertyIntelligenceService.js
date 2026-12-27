@@ -504,7 +504,7 @@ const COUNTY_VALUE_FACTS = ['market_value', 'assessed_value', 'taxable_value', '
  */
 function factsOnly(profile) {
   const facts = ['home_id', 'address_summary', 'county_record', 'household_fields', 'year_built', 'sqft', 'bedrooms',
-    'bathrooms', 'lot_sqft', 'property_type', 'house', 'cached_at', 'source', 'provenance'];
+    'bathrooms', 'lot_sqft', 'size_on_record', 'property_type', 'house', 'cached_at', 'source', 'provenance'];
   return Object.fromEntries(facts.filter((field) => field in profile).map((field) => [field, profile[field]]));
 }
 
@@ -559,6 +559,8 @@ function buildProfileFromRecord(home, copy, estimate = null, similar = null) {
     county_record: true,
     household_fields: householdFields,
     ...shown,
+    // Any size the county gives, whatever it calls it: Place leaves its estimated size out then.
+    size_on_record: facts.living_sqft ?? facts.usable_sqft ?? facts.gross_sqft ?? null,
     property_type: home.home_type || copy.home_type || null,
     estimated_value: value,
     value_range_low: measured?.low ?? null,
@@ -572,7 +574,7 @@ function buildProfileFromRecord(home, copy, estimate = null, similar = null) {
     house: houseFromRecord({ ...copy, facts: householdFacts.factsWithEntries(copy.facts, home.niche_data) }),
     cached_at: `${copy.as_of}T12:00:00.000Z`,
     source: 'record',
-    provenance: householdFields.length || lotNote ? { ...provenance, label: `${provenance.label}${householdFields.length ? ', with details you entered' : ''}${lotNote}` } : provenance,
+    provenance: householdFields.length || lotNote ? { ...provenance, label: `${provenance.label}${householdFields.length ? ', with details your household entered' : ''}${lotNote}` } : provenance,
     ...(value != null ? {
       value_title: measured ? 'Estimated value' : 'County market value',
       value_provenance: {

@@ -16,6 +16,7 @@ const { getContextCache, getContextCacheStale, setContextCache } = require('../c
 const PROVIDER = 'OPEN_METEO';
 const BASE_URL = 'https://api.open-meteo.com/v1/forecast';
 const FETCH_TIMEOUT_MS = 5000;
+const STALE_WAIT_MS = 1500;
 // The forecast this asks for is about 3 KB.
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const GEOHASH_PRECISION = 5;
@@ -117,7 +118,7 @@ function buildUrl(lat, lng) {
     wind_speed_unit: 'mph',
     precipitation_unit: 'inch',
     timezone: 'auto',
-    forecast_days: '7',
+    forecast_days: '8',
     forecast_hours: '24',
   });
   return `${BASE_URL}?${params}`;
@@ -206,7 +207,7 @@ function normalizeHourly(h, offsetSeconds) {
  */
 function normalizeDaily(d, offsetSeconds) {
   if (!d?.time) return [];
-  const len = Math.min(d.time.length, 7);
+  const len = Math.min(d.time.length, 8);
   const result = [];
   for (let i = 0; i < len; i++) {
     const cond = mapWmoCode(d.weather_code?.[i]);
@@ -239,17 +240,18 @@ const ERROR_RESULT = {
  *
  * @param {number} latitude
  * @param {number} longitude
+ * @param {{ keep?: boolean }} [options]  keep: false reads and writes no stored copy, an old one included
  * @returns {Promise<import('../providerInterfaces').WeatherResult & {source: string}>}
  */
-async function fetchWeather(latitude, longitude) {
+async function fetchWeather(latitude, longitude, { keep = true } = {}) {
   const geohash = ngeohash.encode(latitude, longitude, GEOHASH_PRECISION);
 
   // ── Check cache ──
-  const [cachedCurrent, cachedHourly, cachedDaily] = await Promise.all([
+  const [cachedCurrent, cachedHourly, cachedDaily] = keep ? await Promise.all([
     getContextCache(PROVIDER, 'weather_current', geohash),
     getContextCache(PROVIDER, 'weather_hourly', geohash),
     getContextCache(PROVIDER, 'weather_daily', geohash),
-  ]);
+  ]) : [];
 
   if (cachedCurrent && cachedHourly && cachedDaily) {
     logger.debug('Open-Meteo: all cache hit', { geohash });
@@ -263,7 +265,18 @@ async function fetchWeather(latitude, longitude) {
     };
   }
 
-  // ── Fetch live (the timeout covers the whole body, not just the headers) ──
+  const live = fetchLive(latitude, longitude, geohash, keep);
+  if (!keep) return live;
+  // A slow API gets STALE_WAIT_MS; then a snapshot from the last few hours answers, and the live read goes on to
+  // refresh the stored copy.
+  let timer = null;
+  const patience = new Promise((resolve) => { timer = setTimeout(resolve, STALE_WAIT_MS); });
+  const early = await Promise.race([live, patience]).finally(() => clearTimeout(timer));
+  return early || await readStale(geohash) || live;
+}
+
+// Never rejects. The timeout covers the whole body, not just the headers.
+async function fetchLive(latitude, longitude, geohash, keep) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
@@ -275,8 +288,8 @@ async function fetchWeather(latitude, longitude) {
     });
 
     if (!res.ok) {
-      logger.warn('Open-Meteo API error', { status: res.status, geohash });
-      const stale = await readStale(geohash);
+      logger.warn('Open-Meteo API error', { status: res.status });
+      const stale = keep ? await readStale(geohash) : null;
       if (stale) return stale;
       return { ...ERROR_RESULT, fetchedAt: new Date().toISOString(), source: 'error' };
     }
@@ -292,7 +305,7 @@ async function fetchWeather(latitude, longitude) {
     // ── Cache each data set ──
     // Written in the background (setContextCache never rejects): a slow database write must not hold
     // the forecast the caller is waiting for, nor a Place section's time budget.
-    void Promise.all([
+    if (keep) void Promise.all([
       current && setContextCache(PROVIDER, 'weather_current', geohash, current, TTL_CURRENT),
       hourly.length > 0 && setContextCache(PROVIDER, 'weather_hourly', geohash, hourly, TTL_HOURLY),
       daily.length > 0 && setContextCache(PROVIDER, 'weather_daily', geohash, daily, TTL_DAILY),
@@ -301,11 +314,11 @@ async function fetchWeather(latitude, longitude) {
     return { current, hourly, daily, provider: PROVIDER, fetchedAt, source: 'live' };
   } catch (err) {
     if (err.name === 'AbortError') {
-      logger.warn('Open-Meteo fetch timeout', { provider: PROVIDER, geohash, lat: latitude, lng: longitude, timeout_ms: FETCH_TIMEOUT_MS });
+      logger.warn('Open-Meteo fetch timeout', { provider: PROVIDER, timeout_ms: FETCH_TIMEOUT_MS });
     } else {
-      logger.error('Open-Meteo fetch error', { provider: PROVIDER, geohash, lat: latitude, lng: longitude, error: err.message });
+      logger.error('Open-Meteo fetch error', { provider: PROVIDER, error: err.message });
     }
-    const stale = await readStale(geohash);
+    const stale = keep ? await readStale(geohash) : null;
     if (stale) return stale;
     return { ...ERROR_RESULT, fetchedAt: new Date().toISOString(), source: 'error' };
   } finally {
@@ -333,7 +346,12 @@ async function readStale(geohash) {
   };
 }
 
-module.exports = { fetchWeather, PROVIDER, WMO_CODE_MAP };
+/** readStale for a point: for a reader whose time for the live forecast ran out (weatherProvider.savedWeather). */
+async function savedWeather(latitude, longitude) {
+  return readStale(ngeohash.encode(latitude, longitude, GEOHASH_PRECISION));
+}
+
+module.exports = { fetchWeather, savedWeather, PROVIDER, WMO_CODE_MAP };
 // Exported for unit testing — the timezone reconstruction is the whole
 // correctness of every hour-based tile on the Open-Meteo path.
 module.exports.localToUtcIso = localToUtcIso;

@@ -16,6 +16,8 @@ struct HolidayCardCollectionPage: View {
     let cards: HolidayCardsResponse
     let collection: HolidayCardCollection
     @State private var width: CGFloat = 402
+    /// The open Duo's fold where it runs down the page (held sideways), in the page's own coordinates.
+    @State private var fold: PlaceHinge?
     /// The parts whose name has gone up under the pills: the last of them is the one in view.
     @State private var passed: Set<Int> = []
     /// The pills' height, which a part's place keeps clear of, and the page's.
@@ -34,9 +36,12 @@ struct HolidayCardCollectionPage: View {
     var body: some View {
         let all = cards.designs(in: collection)
         let parts = collection.parts.filter { part in part.designs.contains { id in all.contains { $0.id == id } } }
-        let margin = widePage ? HolidayCardPad.margin : Spacing.s4
+        let margin = !widePage ? Spacing.s4 : fold == nil ? HolidayCardPad.margin : HolidayCardPad.twoColumnsMargin(in: width)
         let column = widePage ? min(width - margin * 2, HolidayCardPad.pageWidth) : min(width - Spacing.s8, 560)
-        let columns = widePage ? HolidayCardShelfSizes.padAcross(column: column) : Self.columns(column: column, screen: width)
+        let columnFold = fold.map { PlaceHinge(minX: $0.minX - margin, maxX: $0.maxX - margin) }
+        let (inset, columns) = widePage
+            ? HolidayCardPad.grid(in: column, fold: columnFold)
+            : (inset: 0, columns: Self.gridItems(Self.columns(column: column, screen: width)))
         ScrollViewReader { scroller in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Spacing.s0, pinnedViews: [.sectionHeaders]) {
@@ -57,11 +62,12 @@ struct HolidayCardCollectionPage: View {
                                 parts,
                                 scroller: scroller,
                                 margin: margin,
-                                bleed: widePage ? max(margin, (width - column) / 2) : Spacing.s16
+                                bleed: widePage ? max(margin, (width - column) / 2) + inset : Spacing.s16
                             )
                         }
                     }
                 }
+                .padding(.leading, inset)
                 .frame(maxWidth: column)
                 .padding(.horizontal, margin)
                 .padding(.bottom, Spacing.s8)
@@ -69,8 +75,16 @@ struct HolidayCardCollectionPage: View {
             }
             .coordinateSpace(.named(Self.space))
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
+            // From an iPad's keyboard: ↑ ↓ ← → through the cards, part by part, ↩ shows one large.
+            .modifier(MailCardKeys(
+                grids: parts.isEmpty ? [all.map(\.id)] : parts.map { Self.designs(of: $0, in: all).map(\.id) },
+                across: columns.count
+            ) { id in
+                if let design = all.first(where: { $0.id == id }) { showLarge(design) }
+            })
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($fold)
         .background(HolidayCardDesk.background(scheme).ignoresSafeArea())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sendCardCollectionPage.\(collection.id)")
@@ -89,6 +103,10 @@ struct HolidayCardCollectionPage: View {
             count += 1
         }
         return count
+    }
+
+    private static func gridItems(_ count: Int) -> [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: Spacing.s3, alignment: .top), count: count)
     }
 
     private var heading: some View {
@@ -162,9 +180,9 @@ struct HolidayCardCollectionPage: View {
         _ part: HolidayCardCollectionPart,
         index: Int,
         all: [HolidayCardDesign],
-        columns: Int
+        columns: [GridItem]
     ) -> some View {
-        let designs = part.designs.compactMap { id in all.first { $0.id == id } }
+        let designs = Self.designs(of: part, in: all)
         return VStack(alignment: .leading, spacing: Spacing.s0) {
             (Text(part.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(HolidayCardDesk.text(scheme))
                 + Text(" · \(designs.count) cards").font(.system(size: 14)).foregroundStyle(HolidayCardDesk.muted(scheme)))
@@ -175,8 +193,8 @@ struct HolidayCardCollectionPage: View {
                 .padding(.bottom, Spacing.s2)
                 .accessibilityAddTraits(.isHeader)
                 // Gone up under the pills: this part is the one in view.
-                .onGeometryChange(for: Bool.self) { proxy in
-                    (proxy.frame(in: .named(Self.space)).minY) < pillsHeight + Spacing.s5
+                .onGeometryChange(for: Bool.self) { [space = Self.space, pills = pillsHeight + Spacing.s5] proxy in
+                    proxy.frame(in: .named(space)).minY < pills
                 } action: { above in
                     if above { passed.insert(index) } else { passed.remove(index) }
                 }
@@ -184,16 +202,14 @@ struct HolidayCardCollectionPage: View {
         }
     }
 
+    private static func designs(of part: HolidayCardCollectionPart, in all: [HolidayCardDesign]) -> [HolidayCardDesign] {
+        part.designs.compactMap { id in all.first { $0.id == id } }
+    }
+
     // MARK: The grid
 
-    private func grid(_ designs: [HolidayCardDesign], all: [HolidayCardDesign], columns: Int) -> some View {
-        LazyVGrid(
-            columns: Array(
-                repeating: GridItem(.flexible(), spacing: widePage ? HolidayCardPad.gap : Spacing.s3, alignment: .top),
-                count: columns
-            ),
-            spacing: widePage ? Spacing.s6 : Spacing.s4
-        ) {
+    private func grid(_ designs: [HolidayCardDesign], all: [HolidayCardDesign], columns: [GridItem]) -> some View {
+        LazyVGrid(columns: columns, alignment: .leading, spacing: widePage ? Spacing.s6 : Spacing.s4) {
             ForEach(designs) { design in
                 tile(design, all: all)
             }
@@ -203,10 +219,7 @@ struct HolidayCardCollectionPage: View {
     private func tile(_ design: HolidayCardDesign, all: [HolidayCardDesign]) -> some View {
         let selected = design.id == viewModel.designId
         let place = (all.firstIndex(of: design) ?? 0) + 1
-        return Button {
-            viewModel.rackZoomSource = "page/\(design.id)"
-            viewModel.largeDesign = design
-        } label: {
+        return Button { showLarge(design) } label: {
             HolidayCardTile(
                 design: design,
                 selected: selected,
@@ -215,6 +228,7 @@ struct HolidayCardCollectionPage: View {
                 frameAspect: widePage ? HolidayCardPad.frameAspect : nil
             )
             .padding(Spacing.s1)
+            .listOfRowsKeyHighlight(design.id, cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -224,5 +238,10 @@ struct HolidayCardCollectionPage: View {
         .accessibilityHint("Shows it large.")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("sendCardDesign.\(design.id)")
+    }
+
+    private func showLarge(_ design: HolidayCardDesign) {
+        viewModel.rackZoomSource = "page/\(design.id)"
+        viewModel.largeDesign = design
     }
 }

@@ -10,12 +10,10 @@
 
 'use client';
 
-import { useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import type {
   PlaceIntelligence,
   PlaceFloodData,
-  FloodRiskLevel,
   PlaceHeatColdData,
   PlaceHeatRiskDay,
   PlaceSeismicData,
@@ -43,26 +41,22 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import Chip, { type ChipVariant } from '@/components/archetypes/primitives/Chip';
-import { SectionCard, DetailHeader, DetailSectionLabel, SourceNote, InfoNote, LockedCard } from '@/components/archetypes/place';
+import { DetailHeader, DetailSectionLabel, SourceNote, InfoNote, LockedCard } from '@/components/archetypes/place';
 import { useRouter } from 'next/navigation';
-import { findPlaceSection, detailAddress } from './sections';
-import { statusToState } from './format';
+import { findPlaceSection, detailAddress, sectionReading } from './sections';
+import { FLOOD_CHIP } from './format';
 import { useLocalDraft } from './useLocalDraft';
-import FridgeCardLeaf from './FridgeCardLeaf';
+import { useLeaf } from './useLeaf';
+import SectionGap from './SectionGap';
+import FridgeCardLeaf, { useFridgeCardDraft } from './FridgeCardLeaf';
 import MailProofCard from '../fastVerify/MailProofCard';
 import { useVerifyOptions } from '../fastVerify/useVerifyOptions';
-
-const FLOOD_CHIP: Record<FloodRiskLevel, { label: string; variant: ChipVariant; icon: LucideIcon }> = {
-  minimal: { label: 'Minimal risk', variant: 'success', icon: ShieldCheck },
-  moderate: { label: 'Moderate risk', variant: 'warning', icon: TriangleAlert },
-  high: { label: 'High risk', variant: 'error', icon: TriangleAlert },
-};
 
 // FEMA's required notice wherever OpenFEMA data is shown.
 const OPENFEMA_NOTICE = 'This product uses the Federal Emergency Management Agency’s OpenFEMA API, but is not endorsed by FEMA.';
 
 function FloodCard({ data }: { data: PlaceFloodData }) {
-  const chip = FLOOD_CHIP[data.risk_level] ?? { label: data.zone_label, variant: 'neutral' as ChipVariant, icon: Waves };
+  const chip = FLOOD_CHIP[data.risk_level];
   // The tract's benchmark, else the county's (sent only when the tract is too thin).
   const nfip = data.nfip ?? data.nfip_area ?? null;
   const countyWide = !data.nfip && Boolean(data.nfip_area);
@@ -75,7 +69,8 @@ function FloodCard({ data }: { data: PlaceFloodData }) {
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2.5 flex-wrap">
             <span className="text-[20px] font-bold -tracking-[0.015em] text-app-text">{data.zone_label}</span>
-            <Chip label={chip.label} variant={chip.variant} icon={chip.icon} />
+            {chip ? <Chip label={chip.label} variant={chip.variant} icon={data.risk_level === 'minimal' ? ShieldCheck : TriangleAlert} />
+              : <Chip label={data.zone_label} variant="neutral" icon={Waves} />}
           </div>
           <div className="text-[13px] text-app-text-secondary mt-0.5">FEMA flood hazard area</div>
         </div>
@@ -195,7 +190,7 @@ function DrinkingWaterCard({ data }: { data: PlaceDrinkingWaterData }) {
         </span>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[15.5px] font-semibold text-app-text -tracking-[0.01em] truncate">{data.utility_name}</span>
+            <span className="text-[15.5px] font-semibold text-app-text -tracking-[0.01em] break-words">{data.utility_name}</span>
             {unconfirmed ? (
               <Chip label="Not confirmed" variant="neutral" />
             ) : (
@@ -236,7 +231,7 @@ function EnvironmentalHazardsCard({ data }: { data: PlaceEnvironmentalHazardsDat
           {data.facilities.map((f, i) => (
             <div key={`${f.name}-${i}`} className={`flex items-center justify-between gap-3 py-2 ${i === data.facilities.length - 1 ? '' : 'border-b border-app-border-subtle'}`}>
               <div className="min-w-0">
-                <div className="text-[13.5px] font-semibold text-app-text truncate">{f.name}</div>
+                <div className="text-[13.5px] leading-[18px] font-semibold text-app-text break-words">{f.name}</div>
                 <div className="text-[12px] text-app-text-muted">{f.program}</div>
               </div>
               {f.distance_mi != null ? <span className="text-[12.5px] text-app-text-secondary shrink-0">{f.distance_mi} mi</span> : null}
@@ -365,7 +360,7 @@ function HeatDayCell({ day, isFirst }: { day: PlaceHeatRiskDay; isFirst: boolean
     ? 'Today'
     : new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' }).format(d);
   return (
-    <div className="flex-1 min-w-[38px] flex flex-col items-center gap-1.5">
+    <div className="flex-1 min-w-0 flex flex-col items-center gap-1.5">
       <span className="text-[12px] font-semibold text-app-text-secondary">{label}</span>
       <span
         role="img"
@@ -427,12 +422,13 @@ function HeatColdCard({ data }: { data: PlaceHeatColdData }) {
   );
 }
 
-const isReady = (s: { status: string; data: unknown } | null | undefined) =>
-  Boolean(s && (s.status === 'ready' || s.status === 'stale' || s.status === 'partial') && s.data);
+const LEAVES = ['fridge-card'] as const;
 
 export default function RiskDetail({ intelligence, homeId }: { intelligence: PlaceIntelligence; homeId: string | null }) {
   const router = useRouter();
-  const [fridgeCardOpen, setFridgeCardOpen] = useState(false);
+  const leaf = useLeaf(LEAVES);
+  // Kept here, beside the leaf, so what a household typed is still there when the card is opened again.
+  const fridgeDraft = useFridgeCardDraft();
   const verified = intelligence.tier === 'T4';
   // Guests and service providers can't verify this address (server `verify_available`).
   const canVerify = intelligence.verify_available !== false;
@@ -441,19 +437,26 @@ export default function RiskDetail({ intelligence, homeId }: { intelligence: Pla
   const fastOnly = verify.data?.level === 'fast';
   const heatCold = findPlaceSection(intelligence, 'heat_cold');
   const flood = findPlaceSection(intelligence, 'flood');
-  const floodReady = isReady(flood);
   const seismic = findPlaceSection(intelligence, 'seismic');
   const wildfire = findPlaceSection(intelligence, 'wildfire');
   const leadRadon = findPlaceSection(intelligence, 'lead_radon');
   const water = findPlaceSection(intelligence, 'drinking_water');
   const hazards = findPlaceSection(intelligence, 'environmental_hazards');
+  const heatColdData = sectionReading(heatCold);
+  const floodData = sectionReading(flood);
+  const seismicData = sectionReading(seismic);
+  const wildfireData = sectionReading(wildfire);
+  const leadRadonData = sectionReading(leadRadon);
+  const waterData = sectionReading(water);
+  const hazardsData = sectionReading(hazards);
 
-  if (fridgeCardOpen && verified && !fastOnly && homeId) {
+  if (leaf.view === 'fridge-card' && verified && !verify.loading && !fastOnly && homeId) {
     return (
       <FridgeCardLeaf
         homeId={homeId}
         address={detailAddress(intelligence.place)}
-        onBack={() => setFridgeCardOpen(false)}
+        draft={fridgeDraft}
+        onBack={leaf.close}
       />
     );
   }
@@ -463,57 +466,57 @@ export default function RiskDetail({ intelligence, homeId }: { intelligence: Pla
       <DetailHeader title="Risk & readiness" address={detailAddress(intelligence.place)} />
       <div className="px-4 sm:px-5 pt-1 pb-16">
         <DetailSectionLabel>Heat &amp; cold</DetailSectionLabel>
-        {isReady(heatCold) ? (
-          <HeatColdCard data={heatCold!.data as PlaceHeatColdData} />
+        {heatColdData ? (
+          <HeatColdCard data={heatColdData} />
         ) : (
-          <SectionCard icon={Thermometer} title="Heat &amp; cold" state={heatCold ? statusToState(heatCold.status) : 'unavailable'} caption={heatCold?.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
+          <SectionGap section={heatCold} icon={Thermometer} title="Heat &amp; cold" />
         )}
         {heatCold?.source ? <SourceNote name={heatCold.source} asOf="7-day forecast" /> : null}
 
         <DetailSectionLabel>Flood</DetailSectionLabel>
-        {floodReady ? (
-          <FloodCard data={flood!.data as PlaceFloodData} />
+        {floodData ? (
+          <FloodCard data={floodData} />
         ) : (
-          <SectionCard icon={Waves} title="Flood" state={flood ? statusToState(flood.status) : 'unavailable'} caption={flood?.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
+          <SectionGap section={flood} icon={Waves} title="Flood" />
         )}
         {flood?.source ? <SourceNote name={flood.source} asOf="as of 2024" /> : null}
 
         <DetailSectionLabel>Health & environment</DetailSectionLabel>
         <div className="flex flex-col gap-2.5">
-          {isReady(leadRadon) ? (
-            <LeadRadonCard data={leadRadon!.data as PlaceLeadRadonData} />
+          {leadRadonData ? (
+            <LeadRadonCard data={leadRadonData} />
           ) : (
-            <SectionCard icon={TestTube} title="Lead & radon" state={leadRadon ? statusToState(leadRadon.status) : 'unavailable'} caption={leadRadon?.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
+            <SectionGap section={leadRadon} icon={TestTube} title="Lead & radon" />
           )}
-          {isReady(water) ? (
-            <DrinkingWaterCard data={water!.data as PlaceDrinkingWaterData} />
+          {waterData ? (
+            <DrinkingWaterCard data={waterData} />
           ) : (
-            <SectionCard icon={GlassWater} title="Drinking water" state={water ? statusToState(water.status) : 'unavailable'} caption={water?.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
+            <SectionGap section={water} icon={GlassWater} title="Drinking water" />
           )}
-          {isReady(hazards) ? (
-            <EnvironmentalHazardsCard data={hazards!.data as PlaceEnvironmentalHazardsData} />
+          {hazardsData ? (
+            <EnvironmentalHazardsCard data={hazardsData} />
           ) : (
-            <SectionCard icon={Factory} title="EPA-regulated nearby" state={hazards ? statusToState(hazards.status) : 'unavailable'} caption={hazards?.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
+            <SectionGap section={hazards} icon={Factory} title="EPA-regulated nearby" />
           )}
         </div>
-        {[leadRadon, water, hazards].some(isReady) ? (
+        {leadRadonData || waterData || hazardsData ? (
           <SourceNote name="EPA radon zones · HUD lead rules · EPA SDWIS · EPA ECHO" />
         ) : null}
 
         <DetailSectionLabel>Other hazards</DetailSectionLabel>
         <div className="flex flex-col gap-2.5">
-          {isReady(seismic) ? (
-            <SeismicCard data={seismic!.data as PlaceSeismicData} />
+          {seismicData ? (
+            <SeismicCard data={seismicData} />
           ) : (
-            <SectionCard icon={Activity} title="Earthquake" state={seismic ? statusToState(seismic.status) : 'unavailable'} caption={seismic?.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
+            <SectionGap section={seismic} icon={Activity} title="Earthquake" />
           )}
-          {isReady(wildfire) ? (
-            <WildfireCard data={wildfire!.data as PlaceWildfireData} />
+          {wildfireData ? (
+            <WildfireCard data={wildfireData} />
           ) : (
-            <SectionCard icon={Flame} title="Wildfire" state={wildfire ? statusToState(wildfire.status) : 'unavailable'} caption={wildfire?.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
+            <SectionGap section={wildfire} icon={Flame} title="Wildfire" />
           )}
         </div>
-        {[seismic, wildfire].some(isReady) ? (
+        {seismicData || wildfireData ? (
           <SourceNote name="USGS seismic design values · USFS Wildfire Hazard Potential" />
         ) : null}
 
@@ -527,7 +530,7 @@ export default function RiskDetail({ intelligence, homeId }: { intelligence: Pla
         ) : verified && homeId ? (
           <button
             type="button"
-            onClick={() => setFridgeCardOpen(true)}
+            onClick={() => leaf.open('fridge-card')}
             className="w-full flex items-center gap-3.5 bg-app-surface border border-app-border rounded-2xl shadow-sm p-4 text-left hover:bg-app-hover transition"
           >
             <span className="w-11 h-11 rounded-xl bg-primary-100 flex items-center justify-center shrink-0">
@@ -549,7 +552,7 @@ export default function RiskDetail({ intelligence, homeId }: { intelligence: Pla
                 : "Issued by this home's verified residents — its headline is the verified address a caller reads to 911."
             }
             cta="Verify address"
-            onCta={canVerify ? () => homeId && router.push(`/app/homes/${homeId}/verify-postcard`) : undefined}
+            onCta={canVerify ? () => homeId && router.push(`/app/homes/${homeId}/verify-postcard?return=place`) : undefined}
           />
         )}
 

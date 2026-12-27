@@ -62,6 +62,8 @@ public struct FeedPostDTO: Decodable, Sendable, Hashable, Identifiable {
     /// `closed_unanswered`, `claimed`, `expired`, `happened`, `reunited`;
     /// nil while open, and from servers before S7.
     public let resolution: String?
+    /// When a question was answered, or a lost or found thing claimed (ISO 8601); nil while open.
+    public let resolvedAt: String?
     /// When the post ends (ISO 8601), when it names a time.
     public let expiresAt: String?
     /// `choose` or `first`; it means something only on an offer.
@@ -98,6 +100,8 @@ public struct FeedPostDTO: Decodable, Sendable, Hashable, Identifiable {
     public let eventEndDate: String?
     public let eventVenue: String?
     public let lostFoundType: String?
+    /// What a Heads-up is about (`road_hazard`, …); nil on other posts.
+    public let safetyAlertKind: String?
     public let mediaURLs: [String]
     public let mediaThumbnails: [String]
     public let mediaTypes: [String]
@@ -146,6 +150,7 @@ public struct FeedPostDTO: Decodable, Sendable, Hashable, Identifiable {
         case repostedAt = "reposted_at"
         case quotedPost = "quoted_post"
         case state, origin, topic, resolution
+        case resolvedAt = "resolved_at"
         case expiresAt = "expires_at"
         case claimMode = "claim_mode"
         case postMetadata = "post_metadata"
@@ -160,6 +165,7 @@ public struct FeedPostDTO: Decodable, Sendable, Hashable, Identifiable {
         case eventEndDate = "event_end_date"
         case eventVenue = "event_venue"
         case lostFoundType = "lost_found_type"
+        case safetyAlertKind = "safety_alert_kind"
         case mediaURLs = "media_urls"
         case mediaThumbnails = "media_thumbnails"
         case mediaTypes = "media_types"
@@ -205,6 +211,7 @@ public struct FeedPostDTO: Decodable, Sendable, Hashable, Identifiable {
         origin = c.lenient(String.self, forKey: .origin)
         topic = c.lenient(String.self, forKey: .topic)
         resolution = c.lenient(String.self, forKey: .resolution)
+        resolvedAt = c.lenient(String.self, forKey: .resolvedAt)
         expiresAt = c.lenient(String.self, forKey: .expiresAt)
         claimMode = c.lenient(String.self, forKey: .claimMode)
         let metadata = c.lenient(PostLifecycleMetadata.self, forKey: .postMetadata)
@@ -224,6 +231,7 @@ public struct FeedPostDTO: Decodable, Sendable, Hashable, Identifiable {
         eventEndDate = c.lenient(String.self, forKey: .eventEndDate)
         eventVenue = c.lenient(String.self, forKey: .eventVenue)
         lostFoundType = c.lenient(String.self, forKey: .lostFoundType)
+        safetyAlertKind = c.lenient(String.self, forKey: .safetyAlertKind)
         // The four media lists are read side by side, so one is kept whole or not at all.
         mediaURLs = c.lenient([String].self, forKey: .mediaURLs) ?? []
         mediaThumbnails = c.lenient([String].self, forKey: .mediaThumbnails) ?? []
@@ -369,30 +377,6 @@ public struct PostConversation: Decodable, Sendable, Hashable {
     }
 }
 
-/// Where a post's story was published: an Around you headline's outlet
-/// ("Read at The Columbian"), or an Official or curator notice's source.
-/// A web link only; anything else reads as no source.
-public struct PostSource: Sendable, Hashable {
-    public let url: URL
-    /// The outlet's name, when the post names it.
-    public let name: String?
-
-    public init?(url raw: String?, name: String?) {
-        guard let raw, let url = URL(string: raw), ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
-              url.host != nil else { return nil }
-        self.url = url
-        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.name = trimmed?.isEmpty == false ? trimmed : nil
-    }
-
-    /// "Read at The Columbian", or "Source: clark.wa.gov" without a name.
-    public var label: String {
-        if let name { return "Read at \(name)" }
-        let host = url.host.map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? url.absoluteString
-        return "Source: \(host)"
-    }
-}
-
 /// Paging envelope returned by `GET /api/posts/feed`.
 public struct FeedPagination: Decodable, Sendable, Hashable {
     /// Opaque cursor id for the next page. The backend v1.1 feed returns an
@@ -481,17 +465,6 @@ public extension FeedPostDTO {
     /// (it stands in for "Visitor"), with the day it was taken once that's
     /// more than a week ago. Nil for every other post.
     func photoProvenanceLabel(now: Date = Date()) -> String? {
-        guard locationBasis == "photo" else { return nil }
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let raw = photoTakenAt,
-              let taken = parser.date(from: raw) ?? ISO8601DateFormatter().date(from: raw),
-              now.timeIntervalSince(taken) > 7 * 86400
-        else { return "Photo taken here" }
-        let formatter = DateFormatter()
-        formatter.locale = .current
-        let sameYear = Calendar.current.isDate(taken, equalTo: now, toGranularity: .year)
-        formatter.setLocalizedDateFormatFromTemplate(sameYear ? "MMMd" : "MMMyyyy")
-        return "Photo taken here \(sameYear ? "on" : "in") \(formatter.string(from: taken))"
+        PostPhotoMark.label(basis: locationBasis, takenAt: photoTakenAt, now: now)
     }
 }

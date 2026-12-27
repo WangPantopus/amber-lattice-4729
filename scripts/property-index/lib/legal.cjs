@@ -47,4 +47,14 @@ function wholeLot(legal) {
   return lotNumber(text);
 }
 
-module.exports = { lotNumber, wholeLot, withoutSurvey, MAY_BE_CUT };
+// A legal description that says something about people: older ones name them ("... ET AL", "PLAT OF ...", "... HEIRS", "LIFE ESTATE"), and some say whose
+// home is excused its tax ("100% EXEMPT", "**VETERAN").
+const ABOUT_PEOPLE = /\bET ?(?:AL|UX|VIR)\b|\bTRUSTEE|\bLIFE EST|\bHEIRS?\b|\b(?:MR|MRS|MS|MISS)\b|\bEST(?:ATE)? OF\b|\bPLAT OF\b|\bC\/O\b|\bOWNER|\bDECEASED|\bWIFE\b|\bWIDOW|EXEMPT|\bVETERAN|\bDISABLED|\bELDERLY/i;
+
+/** A county's legal description as a record holds it, or null when it says something about a person. */
+function legalText(value) {
+  const text = String(value ?? '').replace(/\s+/g, ' ').trim();
+  return !text || /^(?:NONE|NULL|UNKNOWN|N\/A)$/i.test(text) || ABOUT_PEOPLE.test(text) ? null : text.slice(0, 300);
+}
+
+module.exports = { lotNumber, wholeLot, withoutSurvey, legalText, MAY_BE_CUT };

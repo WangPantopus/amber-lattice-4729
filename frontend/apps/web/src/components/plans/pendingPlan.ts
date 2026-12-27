@@ -10,7 +10,11 @@ export interface PendingPlanDraft {
   audience: 'invited' | 'nearby';
   atHome: boolean;
   offerDates: boolean;
-  whenHint: string;
+  /** When it starts and ends, as picked on /plans. Absent from a draft made before December 25, 2026, which has words. */
+  time?: plans.TimeOption;
+  whenHint?: string;
+  /** The kind's own answers (a run, a coffee walk). */
+  details?: plans.KindDetails;
   bringItems: string[];
   expiresAt: number;
 }

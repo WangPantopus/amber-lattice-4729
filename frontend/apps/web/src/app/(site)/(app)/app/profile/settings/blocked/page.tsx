@@ -161,7 +161,7 @@ function BlockedContent() {
       title: 'Unblock User',
       description: entry.madeUp
         ? `Are you sure you want to unblock ${displayName}? What they write under a made-up name will show again.`
-        : `Are you sure you want to unblock ${displayName}? They will be able to find your profile and send you connection requests again.`,
+        : `Are you sure you want to unblock ${displayName}? They can find your profile and write to you again.`,
       confirmLabel: 'Unblock',
       variant: 'destructive',
     });

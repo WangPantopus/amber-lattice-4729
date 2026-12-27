@@ -72,14 +72,17 @@ struct PlanBusinessPayHereField: View {
         .sheet(isPresented: $showsPayouts) {
             if let business = model.hostAs {
                 NavigationStack {
-                    BusinessPaymentsView(businessId: business.userId)
+                    BusinessPaymentsView(businessId: business.userId, isInSheet: true)
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
                                 Button("Done") { showsPayouts = false }.accessibilityIdentifier("planPayoutsDone")
                             }
                         }
+                        .closesOnEscape("Done") { showsPayouts = false }
                 }
                 .presentationDragIndicator(.visible)
+                // The business's payouts screen: page-sized on an iPad, not a tall narrow form.
+                .presentationSizingPageOnIPad()
             }
         }
     }

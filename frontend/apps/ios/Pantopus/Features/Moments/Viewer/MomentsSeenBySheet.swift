@@ -86,6 +86,8 @@ struct MomentsSeenBySheet: View {
         } message: {
             Text("It leaves the map for everyone.")
         }
+        // Beside the Moment the viewer's Escape closes it (`MomentsViewerKeys`).
+        .dismissesOnEscape(enabled: onClose == nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.seenBy")
     }
@@ -125,7 +127,7 @@ struct MomentsSeenBySheet: View {
                     LazyVStack(spacing: 0) {
                         ForEach(viewers) { viewer in
                             if let theirs = MomentsViewerProfile(viewer.user) {
-                                Button { profile = theirs } label: { row(viewer).contentShape(Rectangle()) }
+                                Button { profile = theirs } label: { row(viewer).contentShape(Rectangle()).pointerTextRowHover() }
                                     .buttonStyle(.plain)
                                     .accessibilityHint("Opens their profile")
                             } else {
@@ -182,6 +184,7 @@ struct MomentsSeenBySheet: View {
             .foregroundStyle(color)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.Color.appSurfaceSunken))
+            .pointerLift(cornerRadius: 12)
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)

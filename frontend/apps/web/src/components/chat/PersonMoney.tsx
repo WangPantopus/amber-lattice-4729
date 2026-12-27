@@ -27,11 +27,13 @@ function setupHref(path: string | undefined): string {
  * between two people, always for a named thing and paid by card. The server says what this pair may do
  * (GET /api/money/people/:id); a pair it doesn't allow shows neither. The card for each lands in the conversation.
  */
-export default function PersonMoney({ otherUserId, otherName, onDone }: {
+export default function PersonMoney({ otherUserId, otherName, onDone, openWith = null }: {
   otherUserId: string;
   otherName: string;
   /** After a request is sent or a payment made: the conversation reads its messages again. */
   onDone?: () => void;
+  /** "Pay" or "Request" picked on Pay & Wallet: that sheet opens once, as soon as the pair may use it. */
+  openWith?: Mode | null;
 }) {
   const people = useQuery({
     queryKey: peopleKey(otherUserId),
@@ -49,6 +51,19 @@ export default function PersonMoney({ otherUserId, otherName, onDone }: {
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, [menuOpen]);
+
+  const opened = useRef(false);
+  useEffect(() => {
+    const allowed = people.data;
+    if (opened.current || !openWith || !allowed) return;
+    opened.current = true;
+    const may = openWith === 'pay'
+      ? allowed.can_pay || allowed.pay_blocked?.code === 'THEY_CANNOT_RECEIVE'
+      : allowed.can_request || allowed.request_blocked?.code === 'PAYOUTS_NOT_READY';
+    if (may) setMode(openWith);
+    // Asked for on Pay & Wallet, and nothing would open: the server's own words for why.
+    else toast.info((openWith === 'pay' ? allowed.pay_blocked : allowed.request_blocked)?.error ?? (openWith === 'pay' ? `You can’t pay ${otherName} here.` : `You can’t ask ${otherName} for money here.`));
+  }, [openWith, people.data, otherName]);
 
   const p = people.data;
   if (!p) return null;
@@ -284,7 +299,7 @@ function PersonMoneyDialog({ mode, people, otherUserId, otherName, onClose, onDo
           </button>
         </div>
         {mode === 'request' && (
-          <p className="text-xs text-app-text-muted">{name} gets the request in this chat and under Orders &amp; payments, and pays it by card.</p>
+          <p className="text-xs text-app-text-muted">{name} gets the request in this chat and in Orders, bookings &amp; rewards, and pays it by card.</p>
         )}
       </form>
     );

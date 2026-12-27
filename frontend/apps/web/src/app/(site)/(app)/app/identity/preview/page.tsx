@@ -147,6 +147,10 @@ export default function PrivacyPreviewPage() {
           <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
             {error}
           </div>
+        ) : data?.canOpen === false ? (
+          <p data-testid="privacy-preview-closed" className="rounded-lg border border-app bg-surface px-4 py-3 text-sm text-app">
+            They can&apos;t open your profile, so they see nothing of it.
+          </p>
         ) : data ? (
           <div className="grid gap-4 md:grid-cols-2">
             <section

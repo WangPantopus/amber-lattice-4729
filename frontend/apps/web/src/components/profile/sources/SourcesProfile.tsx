@@ -2,18 +2,20 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { ChevronRight, Eye, Info, Lock, Mail, Phone, Sparkles } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, Info, Lock, Mail, Phone, Sparkles } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type {
   ProfileDoor, ProfileLink, ProfileLinesBlock, ProfileMonthRead, ProfilePage, ProfilePageSummary, ProfilePageTab,
-  ProfilePieceRead, ProfilePreviewView, ProfileRings, ProfileCanDoBlock, ProfileMet, ProfilePiecesBlock, ProfileRoleLine, ProfileCircleRead, ProfileShelfBlock, ProfileKnownForBlock, ProfileKnownForLine, ProfileKnownForWrite, ProfileKnownForWriteBlock, ProfileOpenDoorsBlock,
+  ProfilePieceRead, ProfilePreviewView, ProfileRecordChartBlock, ProfileRings, ProfileCanDoBlock, ProfileMet, ProfilePiecesBlock, ProfileRoleLine, ProfileCircleRead, ProfileShelfBlock, ProfileKnownForBlock, ProfileKnownForLine, ProfileKnownForWrite, ProfileKnownForWriteBlock, ProfileOpenDoorsBlock,
 } from '@pantopus/api';
 import { buildGigPath, buildPlanPath, buildSupportTrainPath, buildUserProfilePath } from '@pantopus/utils';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { MomentAvatar } from '@/components/moments/MomentLinks';
-import { Blocks, HeaderLines, drawable, pieceInks, type BlockContext } from './blocks';
+import SavedRecordCard from '@/components/saved/SavedRecordCard';
+import { Blocks, HeaderLines, drawable, pieceInks, recordRings, type BlockContext } from './blocks';
 import { InkGlyph, InkLine, howText, type Target } from './ink';
 import { RingMark, yearsText } from './RingArt';
+import { ringMonthKey, ringMonthWords, ringMonths } from './rings';
 import PieceView from './PieceView';
 import PieceEditor, { type PieceEditorStart } from './PieceEditor';
 import OwnerWork from './OwnerWork';
@@ -25,22 +27,23 @@ import { DoorsEditor, LeaveCardSheet } from './Doors';
 import { printOnly } from './print';
 import { HandshakesScreen, MetSheet, findMetWith, type Face } from './Handshakes';
 import AskRecord from './AskRecord';
+import { CoverDoor, CoverPicture, CoverStart } from './CoverTop';
+import { COVER_HEIGHT, useCover } from './useCover';
 import { toast } from '@/components/ui/toast-store';
 
-export const SKIES: Record<string, string> = {
-  day: '/profile-sources/sky-day.svg',
-  dawn: '/profile-sources/sky-dawn.svg',
-  evening: '/profile-sources/sky-evening-rain.svg',
-  night: '/profile-sources/sky-night.svg',
-};
+const SKY_TIMES = new Set(['day', 'dawn', 'evening', 'night']);
+const SKY_WEATHERS = new Set(['cloudy', 'fog', 'rain', 'snow', 'storm']);
 
-/** The phone hero's skies (below `lg`): a shorter band, its horizon two soft hills and a mist strip, not firs. */
-const SOFT_SKIES: Record<string, string> = {
-  day: '/profile-sources/sky-day-soft.svg',
-  dawn: '/profile-sources/sky-dawn-soft.svg',
-  evening: '/profile-sources/sky-evening-rain-soft.svg',
-  night: '/profile-sources/sky-night-soft.svg',
-};
+/**
+ * The picture of the server's sky word, "<time>" or "<time>_<weather>" ("evening_rain"): the time's plain sky for a
+ * weather this page doesn't know, none for a time it doesn't. `soft` is the phone hero's (below `lg`): a shorter band,
+ * its horizon two soft hills and a mist strip, not firs. Drawn by scripts/build-profile-skies.mjs.
+ */
+export function skyPicture(word: string | null | undefined, soft = false): string | null {
+  const [time, weather] = String(word || '').split('_');
+  if (!SKY_TIMES.has(time)) return null;
+  return `/profile-sources/sky-${time}${SKY_WEATHERS.has(weather) ? `-${weather}` : ''}${soft ? '-soft' : ''}.svg`;
+}
 
 const LG_UP = '(min-width: 1024px)';
 
@@ -254,8 +257,8 @@ function RecordStrip({ summary, since, onOpenRecord }: { summary: ProfilePageSum
   );
 }
 
-/** The first tab's opening run, as the phones draw it: notices, cards and lines for you, Says, Known for, doors. */
-const LEAD_KINDS = new Set(['notice', 'cards', 'lines_for_you', 'says', 'known_for', 'known_for_write', 'known_for_hidden', 'in_common', 'doors', 'open_doors']);
+/** The first tab's opening run, as the phones draw it: notices, cards and lines for you, the wall, Says, Known for, doors. */
+const LEAD_KINDS = new Set(['notice', 'cards', 'lines_for_you', 'wall', 'says', 'known_for', 'known_for_write', 'known_for_hidden', 'in_common', 'doors', 'open_doors']);
 
 function leadRun(blocks: ProfilePageTab['blocks']): number {
   let at = 0;
@@ -282,9 +285,32 @@ type Opened =
   | { kind: 'month'; month: string; state: 'loading' | 'gone' | 'failed' | ProfileMonthRead }
   | { kind: 'piece'; id: string; state: 'loading' | 'gone' | 'failed' | ProfilePieceRead };
 
-function OpenedSheet({ opened, onClose, onRetry }: { opened: Opened | null; onClose: () => void; onRetry: () => void }) {
+/** To the month with something in it on either side (board 13); dimmed at the first and the last. */
+function MonthStep({ month, later, onOpen }: { month: string | null; later?: boolean; onOpen: (month: string) => void }) {
+  const Arrow = later ? ChevronRight : ChevronLeft;
+  return (
+    <button
+      type="button"
+      disabled={!month}
+      onClick={() => { if (month) onOpen(month); }}
+      aria-label={month ? ringMonthWords(month) : later ? 'No later month' : 'No earlier month'}
+      className="w-11 h-11 shrink-0 rounded-full flex items-center justify-center bg-app-surface-sunken text-app hover-bg-app disabled:opacity-40"
+    >
+      <Arrow aria-hidden="true" className="w-[1.125rem] h-[1.125rem]" />
+    </button>
+  );
+}
+
+function OpenedSheet({ opened, months, onOpenMonth, onClose, onRetry }: {
+  opened: Opened | null;
+  /** The months with something in them, oldest first ("2026-08"). */
+  months: string[];
+  onOpenMonth: (month: string) => void;
+  onClose: () => void;
+  onRetry: () => void;
+}) {
   const state = opened?.state;
-  let title = opened?.kind === 'month' ? 'This month' : 'This piece';
+  let title = opened?.kind === 'month' ? ringMonthWords(opened.month) : 'This piece';
   let body: ReactNode = null;
   if (state === 'loading') {
     body = <div className="py-10 flex justify-center" role="status"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600" aria-hidden="true" /><span className="sr-only">Loading</span></div>;
@@ -306,9 +332,16 @@ function OpenedSheet({ opened, onClose, onRetry }: { opened: Opened | null; onCl
       </div>
     );
   }
+  const month = opened?.kind === 'month' ? opened.month : null;
   return (
     <BottomSheet open={Boolean(opened)} onClose={onClose} title={title}>
       <div className="pb-2">{body}</div>
+      {month && months.length > 1 ? (
+        <div className="flex justify-between pt-2">
+          <MonthStep month={months.filter((m) => m < month).pop() ?? null} onOpen={onOpenMonth} />
+          <MonthStep later month={months.find((m) => m > month) ?? null} onOpen={onOpenMonth} />
+        </div>
+      ) : null}
     </BottomSheet>
   );
 }
@@ -332,7 +365,7 @@ export interface SourcesProfileProps {
   actions?: ReactNode;
   /** Under the header card: what only the owner sees (tips). */
   afterHeader?: ReactNode;
-  /** After the page: the owner's month, account list and Log out. */
+  /** After the page: the owner's month, account list and Sign out. */
   afterPage?: ReactNode;
   /** Signed in and not blocked: pinned posts read themselves. */
   postsReadable: boolean;
@@ -385,6 +418,8 @@ export default function SourcesProfile({
     const firstBlocks = owner ? withOwnDoors(withOwnShelf(split.rest, firstName), firstName) : split.rest;
     const rest = all.map((tab, i) => (i === 0 ? { ...tab, blocks: firstBlocks } : tab)).filter((tab) => tab.blocks.length > 0);
     if (owner && !rest.some((tab) => tab.key === 'work')) rest.splice(Math.min(1, rest.length), 0, { key: 'work', title: 'Work', blocks: [] });
+    // Their Record always has its tab too: what they saved is there (components/saved/SavedRecordCard).
+    if (owner && !rest.some((tab) => tab.key === 'record')) rest.push({ key: 'record', title: 'Record', blocks: [] });
     return { headerLines: split.header, tabs: rest };
   }, [page, owner, firstName]);
   const [editing, setEditing] = useState<PieceEditorStart | null>(null);
@@ -434,8 +469,10 @@ export default function SourcesProfile({
   const tabsRef = useRef<HTMLDivElement>(null);
   const shownKey = tabs.some((tab) => tab.key === activeKey) ? activeKey! : tabs[0]?.key ?? null;
   const place = header.place && header.place.label ? header.place : null;
-  const sky = place ? SKIES[String(place.sky || '').split('_')[0]] ?? null : null;
-  const softSky = place ? SOFT_SKIES[String(place.sky || '').split('_')[0]] ?? null : null;
+  const sky = skyPicture(place?.sky);
+  const softSky = skyPicture(place?.sky, true);
+  const top = useCover({ page, own: page.view === 'owner' && !previewAs, owner, firstName, name, ready, onChanged });
+  const banded = Boolean(top.shown || sky);
   const clock = useCityClock(place?.time ? place.tz : null, place?.time);
   const placeText = place ? [place.label, clock].filter(Boolean).join(' · ') : null;
   const seenAs = header.seen_as?.trim() || null;
@@ -742,6 +779,9 @@ export default function SourcesProfile({
 
   const ctx: BlockContext = {
     firstName, personId, viewerId, postsReadable, inert, target, pieces,
+    settled: ready,
+    rings: header.rings,
+    onAddPiece: owner ? () => setEditing({ kind: 'new' }) : null,
     onEditRole: owner ? (role: ProfileRoleLine) => setRoleEdit({ role }) : null,
     onEditShelf: owner ? () => setShelfEdit(true) : null,
     onReread: inert ? null : onReread ?? onChanged,
@@ -756,7 +796,11 @@ export default function SourcesProfile({
     },
     onConnect: onConnect ?? (() => {}),
     onYouMet: viewerId && !inert && !viaLink && page.view !== 'owner' ? openYouMet : null,
+    openedMonth: opened?.kind === 'month' ? opened.month : null,
   };
+  const recordChart = tabs.flatMap((tab) => tab.blocks).find((block) => block.kind === 'record_chart') as ProfileRecordChartBlock | undefined;
+  const chartRings = recordChart ? recordRings(recordChart) : null;
+  const recordMonths = chartRings ? ringMonths(chartRings).map(ringMonthKey) : [];
   const connectState = (page.actions || []).find((action) => action.kind === 'connect')?.state;
 
   const moveTab = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -779,10 +823,10 @@ export default function SourcesProfile({
   // Phones (below `lg`): one hero, edge to edge, from the sky down to the tab bar, with no card around it (spec 1).
   // Desktop: the bordered card in the left column, as it was.
   const headerCard = (
-    <section aria-label={name} className="relative overflow-hidden flex flex-col bg-surface -mx-5 lg:mx-0 lg:rounded-[1.25rem] lg:border lg:border-app lg:shadow-[0_1px_3px_rgba(0,0,0,0.04)] print:mx-0">
-      {sky || placeText || seenAs ? (
-        <div className={`relative ${sky ? 'h-[120px] lg:h-auto lg:min-h-[132px]' : 'hidden lg:block'}`}>
-          {sky ? (
+    <section ref={top.headerRef} aria-label={name} className="relative overflow-hidden flex flex-col bg-surface -mx-5 lg:mx-0 lg:rounded-[1.25rem] lg:border lg:border-app lg:shadow-[0_1px_3px_rgba(0,0,0,0.04)] print:mx-0">
+      {banded || placeText || seenAs ? (
+        <div className={`relative ${top.shown ? COVER_HEIGHT : sky ? 'h-[120px] lg:h-auto lg:min-h-[132px]' : 'hidden lg:block'}`}>
+          {top.shown ? <CoverPicture cover={top.shown} onFail={top.onFail} /> : sky ? (
             <picture>
               {/* Phones: the shorter band with the soft horizon and nothing drawn on it (spec 2). */}
               <source media="(min-width: 1024px)" srcSet={sky} />
@@ -790,18 +834,21 @@ export default function SourcesProfile({
             </picture>
           ) : null}
           {/* Desktop: the two chips share a row and wrap at large text sizes rather than covering each other. */}
-          <div className={`relative p-2.5 hidden lg:flex flex-wrap items-start justify-between gap-2 ${sky ? 'pb-[92px]' : ''}`}>
+          {banded && top.opens ? <CoverDoor add={!top.cover} camera={owner} label={top.label} onOpen={top.open} /> : null}
+          <div className={`pointer-events-none relative p-2.5 hidden lg:flex flex-wrap items-start justify-between gap-2 ${banded ? 'pb-[92px]' : ''}`}>
             {placeText ? <span className={`${chip} bg-gray-900 text-white`}>{placeText}</span> : <span />}
             {seenAs ? (
-              <span className={`${chip} ${sky ? 'bg-white text-gray-900' : 'bg-app-surface-sunken text-app'}`}>
+              <span className={`${chip} ${banded ? 'bg-white text-gray-900' : 'bg-app-surface-sunken text-app'}`}>
                 <Eye aria-hidden="true" className="w-[13px] h-[13px] shrink-0" strokeWidth={2.2} />{seenAs}
               </span>
             ) : null}
           </div>
         </div>
       ) : null}
+      {/* No city and no picture: there is no top to tap, so the way in stands beside the portrait. */}
+      {owner && !banded ? <CoverStart label={top.label} onOpen={top.open} /> : null}
       {/* Phones: the 140 mark around an 88 portrait, half over the sky; its rings open the record (spec 3). */}
-      <div className={`self-center lg:hidden ${sky ? '-mt-[70px]' : 'mt-4'}`}>
+      <div className={`relative self-center lg:hidden ${banded ? '-mt-[70px]' : 'mt-4'}`}>
         <RingMark
           rings={header.rings}
           name={name}
@@ -816,7 +863,7 @@ export default function SourcesProfile({
           wrapPortrait={wrapPortrait}
         />
       </div>
-      <div className={`self-center hidden lg:block ${sky ? '-mt-[88px]' : placeText || seenAs ? 'mt-1' : 'mt-6'}`}>
+      <div className={`relative self-center hidden lg:block ${banded ? '-mt-[88px]' : placeText || seenAs ? 'mt-1' : 'mt-6'}`}>
         <RingMark
           rings={header.rings}
           name={name}
@@ -951,9 +998,15 @@ export default function SourcesProfile({
                 ) : null}
                 {index === 0 ? (
                   <>
-                    <Blocks blocks={blocks.slice(0, lead)} ctx={ctx} keyPrefix={tab.key} />
+                    <Blocks blocks={blocks.slice(0, lead)} ctx={ctx} keyPrefix={tab.key} opens={tabs.length > 1} />
                     {tipsInTab && afterHeader ? <div className="contents [&>ul]:mt-0">{afterHeader}</div> : null}
                     <Blocks blocks={blocks.slice(lead)} ctx={ctx} keyPrefix={tab.key} />
+                  </>
+                ) : owner && tab.key === 'record' ? (
+                  <>
+                    <Blocks blocks={blocks.filter((block) => block.kind === 'record_chart')} ctx={ctx} keyPrefix={`${tab.key}-chart`} />
+                    <SavedRecordCard />
+                    <Blocks blocks={blocks.filter((block) => block.kind !== 'record_chart')} ctx={ctx} keyPrefix={tab.key} />
                   </>
                 ) : <Blocks blocks={blocks} ctx={ctx} keyPrefix={tab.key} />}
               </div>
@@ -988,6 +1041,8 @@ export default function SourcesProfile({
       <InksExplainer open={explainerOpen} onClose={() => setExplainerOpen(false)} firstName={firstName} />
       <OpenedSheet
         opened={opened?.kind === 'month' ? opened : null}
+        months={recordMonths}
+        onOpenMonth={(month) => load({ kind: 'month', month })}
         onClose={closeOpened}
         onRetry={() => { if (opened?.kind === 'month') load({ kind: 'month', month: opened.month }); }}
       />
@@ -1094,6 +1149,7 @@ export default function SourcesProfile({
           window.setTimeout(() => document.querySelector<HTMLElement>('.profile-sources [role="tab"][aria-selected="true"]')?.focus(), 400);
         }}
       />
+      {top.dialogs}
       {owner && shelfEdit ? (
         <ShelfEditor
           onClose={() => setShelfEdit(false)}

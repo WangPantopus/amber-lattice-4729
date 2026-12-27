@@ -101,6 +101,7 @@ struct PulseQuietCard: View {
                     }
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 44)
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("pulseQuietMapToggle")
@@ -142,6 +143,7 @@ struct PulseQuietCard: View {
         .frame(minHeight: 48)
         .background(Theme.Color.primarySolid)
         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+        .pointerLift(cornerRadius: Radii.md)
     }
 
     private func areaSuffix(_ meter: NeighborhoodMeterDTO) -> String {

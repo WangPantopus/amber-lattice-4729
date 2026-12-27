@@ -51,18 +51,14 @@ final class MessageTemplateLibraryViewModel {
         theme.accentBg
     }
 
-    private var needle: String {
-        query.trimmingCharacters(in: .whitespaces).lowercased()
-    }
-
     var visibleStarters: [StarterTemplate] {
-        guard !needle.isEmpty else { return starters }
-        return starters.filter { $0.name.lowercased().contains(needle) || $0.body.lowercased().contains(needle) }
+        let words = SearchWords(query)
+        return starters.filter { words.match($0.name, $0.body) }
     }
 
     var visibleTemplates: [MessageTemplateDTO] {
-        guard !needle.isEmpty else { return templates }
-        return templates.filter { $0.name.lowercased().contains(needle) || $0.body.lowercased().contains(needle) }
+        let words = SearchWords(query)
+        return templates.filter { words.match($0.name, $0.body) }
     }
 
     init(
@@ -143,8 +139,9 @@ final class MessageTemplateLibraryViewModel {
         }
     }
 
-    func confirmDelete() async {
-        guard let target = deleteTarget else { return }
+    /// The alert passes the template it presented: its dismissal clears `deleteTarget` before this runs.
+    func confirmDelete(_ presented: MessageTemplateDTO? = nil) async {
+        guard let target = presented ?? deleteTarget else { return }
         deleteTarget = nil
         do {
             try await client.send(SchedulingEndpoints.deleteMessageTemplate(owner: owner, id: target.id))

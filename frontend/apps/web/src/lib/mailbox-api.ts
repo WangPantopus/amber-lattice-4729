@@ -23,7 +23,6 @@ import type {
   MailItemDetailResponse,
   MailboxPaginatedResponse,
   VaultFolder,
-  VaultSearchResult,
   EarnWallet,
   WalletTransaction,
   OfferRedemption,
@@ -242,6 +241,12 @@ export async function getDrawers(): Promise<MailboxDrawers> {
     const res = await get<Partial<MailboxDrawers> | null>('/api/mailbox/v2/drawers');
     return { ...res, drawers: Array.isArray(res?.drawers) ? res.drawers : [] };
   });
+}
+
+/** The Mailbox's other pages that can be empty, and whether this person has something in each (GET …/v2/p3/pages). */
+export type MailboxPageKey = 'deleted' | 'map' | 'community' | 'tasks' | 'records' | 'memory' | 'earn';
+export async function getMailboxPages(): Promise<Partial<Record<MailboxPageKey, boolean>>> {
+  return call(async () => (await get<{ pages?: Partial<Record<MailboxPageKey, boolean>> } | null>('/api/mailbox/v2/p3/pages'))?.pages ?? {});
 }
 
 /**
@@ -506,17 +511,6 @@ export async function getFolderItems(
       page,
       has_more: page * limit < res.total,
     };
-  });
-}
-
-export async function searchVault(query: string): Promise<VaultSearchResult[]> {
-  return call(async () => {
-    const res = await get<{
-      results: VaultSearchResult[];
-      total: number;
-      query: string;
-    }>('/api/mailbox/v2/p2/vault/search', { q: query });
-    return res.results;
   });
 }
 

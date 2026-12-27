@@ -3,8 +3,10 @@
 
 import { useState, useEffect, useCallback, useMemo, useReducer, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
+import FindWorkCard from '@/components/deals/FindWorkCard';
 import * as api from '@pantopus/api';
+import { askingAdult } from '@/lib/askingAdult';
 import { getAuthToken } from '@pantopus/api';
 import { GIG_BROWSE_CATEGORIES } from '@pantopus/ui-utils';
 import type { PriceFilterKey, SortKey } from '@pantopus/ui-utils';
@@ -35,7 +37,7 @@ const PRICE_OPTIONS = [
 
 const ENGAGEMENT_OPTIONS = [
   { key: 'all', label: 'All' },
-  { key: 'instant_accept', label: '⚡ Instant' },
+  { key: 'instant_accept', label: '⚡ Need now' },
   { key: 'curated_offers', label: '📋 Offers' },
   { key: 'quotes', label: '💼 Quotes' },
 ] as const;
@@ -211,6 +213,8 @@ export default function GigsBrowseV2Page() {
     getNextPageParam: (lastPage) =>
       lastPage.items.length >= PAGE_SIZE ? lastPage.page + 1 : undefined,
     staleTime: 30_000,
+    // The last tasks stay until the next ones are here.
+    placeholderData: keepPreviousData,
   });
 
   const gigs = useMemo(
@@ -243,7 +247,7 @@ export default function GigsBrowseV2Page() {
   const handleInstantAccept = async (gigId: string) => {
     setAcceptingGigId(gigId);
     try {
-      const resp = await api.gigs.instantAccept(gigId);
+      const resp = await askingAdult(() => api.gigs.instantAccept(gigId));
       if (resp?.requiresPaymentSetup) {
         toast.success("You're assigned! Waiting for the task owner to finish payment authorization.");
       } else {
@@ -288,6 +292,7 @@ export default function GigsBrowseV2Page() {
         <div className="relative mb-4">
           <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-app-text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
           <input
+            autoCorrect="off"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search tasks..."
@@ -302,6 +307,8 @@ export default function GigsBrowseV2Page() {
             </button>
           )}
         </div>
+
+        <FindWorkCard className="mb-3" />
 
         {/* Category chips */}
         <div className="mb-3">

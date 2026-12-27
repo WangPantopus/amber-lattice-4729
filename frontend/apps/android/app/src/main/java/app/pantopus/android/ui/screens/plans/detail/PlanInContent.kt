@@ -161,6 +161,7 @@ internal fun ColumnScope.PlanInBody(
             PlanStackButton(title = "Group chat", icon = PantopusIcon.MessageCircle, onClick = onOpenChat, modifier = Modifier.weight(1f))
         }
     }
+    MyWords(plan)
     PeopleLine(plan, viewerId)
 }
 
@@ -406,6 +407,18 @@ internal fun PlanMaybeBanner(
         tone = PlanBannerTone.Neutral,
         modifier = Modifier.testTag("planMaybeBanner"),
         trailing = { PlanBannerChange(onChange) },
+    )
+}
+
+/** What this person wrote with their answer, and who reads it. */
+@Composable
+private fun MyWords(plan: PlanDto) {
+    val note = plan.myRequest?.note?.takeIf(String::isNotBlank) ?: return
+    Text(
+        text = "You wrote to ${plan.hostFirst}: “$note”",
+        style = PantopusTextStyle.small,
+        color = PantopusColors.appTextSecondary,
+        modifier = Modifier.testTag("planMyWords"),
     )
 }
 

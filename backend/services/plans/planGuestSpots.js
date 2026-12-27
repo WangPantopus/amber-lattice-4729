@@ -158,10 +158,12 @@ async function spotOf(postId, token) {
 async function spotView(plan, row) {
   const { data: now } = await supabaseAdmin.from('PlanRequest').select('*').eq('id', row.id).single();
   const isIn = now.status === 'accepted';
-  const paid = planPaid().paidView(plan, now) || {};
+  const returnedRefunds = require('../returnedRefunds');
+  const returned = now.refunded_cents > 0 ? (await returnedRefunds.shownFor([now.payment_id])).get(now.payment_id) || null : null;
+  const paid = planPaid().paidView(plan, now, null, { returned }) || {};
   return {
     status: isIn ? 'in' : 'left', text: isIn ? `You're in: ${plan.post.title}` : `You're not in ${plan.post.title} any more.`,
-    paid_text: paid.text || null, refunded_cents: now.refunded_cents || 0, leave_text: isIn ? paid.leave_text || null : null,
+    paid_text: paid.text || null, refunded_cents: returnedRefunds.payerReads(now.refunded_cents, returned).cents, refund_note: paid.refund_note || null, leave_text: isIn ? paid.leave_text || null : null,
     refund_until: now.refund_until, starts_at: plan.post.event_date, ends_at: plan.post.event_end_date, timezone: rules.timezoneForPlan(plan),
     place: plan.place_name || plan.place_address ? { name: plan.place_name || null, address: plan.place_address || null } : null,
   };

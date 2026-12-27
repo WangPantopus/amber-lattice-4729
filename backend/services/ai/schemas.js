@@ -70,7 +70,7 @@ const listingDraftJsonSchema = {
     description:        { type: 'string', maxLength: 5000 },
     price:              { type: ['number', 'null'], minimum: 0 },
     isFree:             { type: 'boolean' },
-    category:           { type: 'string', enum: ['electronics', 'furniture', 'clothing', 'sports', 'books', 'toys', 'tools', 'automotive', 'home_garden', 'collectibles', 'music', 'baby_kids', 'other'] },
+    category:           { type: 'string', enum: ['electronics', 'furniture', 'clothing', 'sports', 'books', 'toys', 'tools', 'automotive', 'home_garden', 'collectibles', 'music', 'baby_kids', 'food_baked_goods', 'plants_garden', 'pet_supplies', 'arts_crafts', 'tickets_events', 'other'] },
     condition:          { type: ['string', 'null'], enum: ['new', 'like_new', 'good', 'fair', 'for_parts', null] },
     tags:               { type: 'array', items: { type: 'string' }, maxItems: 3 },
     listingType:        { type: 'string', enum: ['sell_item', 'free_item', 'wanted_request', 'rent_sublet', 'vehicle_sale', 'vehicle_rent', 'service_gig'] },
@@ -414,7 +414,58 @@ function toClaudeSchema(schema) {
   return node;
 }
 
+// Real-world dispatch's optional enrichment of a draft (dispatchEnrich.js): a category key from the server's own
+// table (checked against it there), what a business needs to quote, and how soon. The rules decide without it.
+const dispatchEnrichJsonSchemaStrict = {
+  type: 'object',
+  properties: {
+    category: { type: 'string', maxLength: 40 },
+    summary: { type: 'string', maxLength: 500 },
+    urgency: { type: 'string', enum: ['emergency', 'soon', 'flexible', 'unknown'] },
+  },
+  required: ['category', 'summary', 'urgency'],
+  additionalProperties: false,
+};
+
+// 2C's two goods hooks (goodsAssist.js): an item drafted from its photos, and a buyer's question answered from the
+// item's own facts. Categories and conditions are checked against the server's lists there.
+const goodsItemDraftJsonSchemaStrict = {
+  type: 'object',
+  properties: {
+    title: { type: 'string', maxLength: 120 },
+    category: { type: 'string', maxLength: 40 },
+    condition: { type: 'string', enum: ['new', 'like_new', 'good', 'fair', 'for_parts', 'unknown'] },
+    description: { type: 'string', maxLength: 600 },
+    brand: { type: 'string', maxLength: 80 },
+    model: { type: 'string', maxLength: 80 },
+    facts: {
+      type: 'array',
+      maxItems: 12,
+      items: {
+        type: 'object',
+        properties: { label: { type: 'string', maxLength: 40 }, value: { type: 'string', maxLength: 120 } },
+        required: ['label', 'value'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['title', 'category', 'condition', 'description', 'brand', 'model', 'facts'],
+  additionalProperties: false,
+};
+const goodsItemAnswerJsonSchemaStrict = {
+  type: 'object',
+  properties: {
+    answered: { type: 'boolean' },
+    answer: { type: 'string', maxLength: 300 },
+  },
+  required: ['answered', 'answer'],
+  additionalProperties: false,
+};
+
 const claudeSchemas = {
+  dispatchEnrich: toClaudeSchema(dispatchEnrichJsonSchemaStrict),
+  goodsItemDraft: toClaudeSchema(goodsItemDraftJsonSchemaStrict),
+  goodsItemAnswer: toClaudeSchema(goodsItemAnswerJsonSchemaStrict),
   gigDraft: toClaudeSchema(gigDraftJsonSchemaStrict),
   listingDraft: toClaudeSchema(listingDraftJsonSchemaStrict),
   postDraft: toClaudeSchema(postDraftJsonSchemaStrict),

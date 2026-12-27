@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { messageChanged } from '@/components/chat/items/itemCards';
+import { isRoomEcho } from '@/lib/chatEcho';
 import * as api from '@pantopus/api';
 import type { ChatMessage as BaseChatMessage, ChatRoomWithDetails, User } from '@pantopus/types';
 import { getDateKey, formatDateLabel } from '@pantopus/ui-utils';
@@ -47,8 +49,18 @@ function compareMessages(a: ChatMessage, b: ChatMessage): number {
   return first.fraction.localeCompare(second.fraction) || String(a.id).localeCompare(String(b.id));
 }
 
+/**
+ * The order they're shown in: what is still on its way comes after everything that has arrived, in the order it was sent.
+ * Its time is this computer's and theirs the server's: sorted together, a text sent after a photo jumped above it when the
+ * photo was accepted. A message that failed stays at its own time.
+ */
+function compareRows(a: ChatMessage, b: ChatMessage): number {
+  const waiting = Number(Boolean((a as Record<string, any>)._optimistic)) - Number(Boolean((b as Record<string, any>)._optimistic));
+  return waiting || compareMessages(a, b);
+}
+
 function sortAsc(items: ChatMessage[]): ChatMessage[] {
-  return [...items].sort(compareMessages);
+  return [...items].sort(compareRows);
 }
 
 function clientMessageId(message: ChatMessage): string | undefined {
@@ -112,7 +124,7 @@ function insertMessageSorted(messages: ChatMessage[], incoming: ChatMessage): Ch
   let hi = result.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (compareMessages(result[mid], message) < 0) lo = mid + 1;
+    if (compareRows(result[mid], message) < 0) lo = mid + 1;
     else hi = mid;
   }
   result.splice(lo, 0, message);
@@ -200,6 +212,30 @@ export function chatPersonName(person: ChatPerson): string | undefined {
     || undefined;
 }
 
+const messageIds = (messages?: ChatMessage[]): ReadonlySet<string> => new Set((messages ?? []).map((message) => message.id));
+
+/**
+ * Kept messages name their people as they were read then. The people of the chat are read anew each time it opens, so their
+ * names, as this reader may read them now, go before the kept ones: on a message and among those who reacted to it.
+ */
+export function namedAsNow(messages: ChatMessage[], keptIds: ReadonlySet<string>, people: ChatPerson[]): ChatMessage[] {
+  const now = new Map<string, NonNullable<ChatPerson>>();
+  for (const person of people) if (person?.id && chatPersonName(person)) now.set(String(person.id), person);
+  if (!keptIds.size || !now.size) return messages;
+  let changed = false;
+  const named = messages.map((message) => {
+    if (!keptIds.has(message.id)) return message;
+    const person = now.get(String(message.sender?.id ?? message.user_id ?? message.sender_id ?? ''));
+    const sender = person && message.sender && chatPersonName(person) !== chatPersonName(message.sender) ? person as ChatMessage['sender'] : message.sender;
+    const old = message.reactions?.some((reaction) => reaction.users?.some((user) => now.has(user.id) && user.name !== chatPersonName(now.get(user.id))));
+    if (sender === message.sender && !old) return message;
+    changed = true;
+    return { ...message, sender, ...(old ? { reactions: message.reactions!.map((reaction) => ({ ...reaction,
+      users: reaction.users?.map((user) => (now.has(user.id) ? { ...user, name: chatPersonName(now.get(user.id)) ?? user.name } : user)) })) } : {}) };
+  });
+  return changed ? named : messages;
+}
+
 export function chatPersonHandle(person: ChatPerson): string | undefined {
   return (person?.username as string) || (person?.handle as string) || undefined;
 }
@@ -250,6 +286,8 @@ export interface UseChatMessagesOptions {
   isOwnMessage?: (senderId: string) => boolean;
   /** Current user ID (used for reaction reacted_by_me recalculation) */
   currentUserId?: string | null;
+  /** Room-based mode: the people in the room as just read (namedAsNow). Person-based mode reads its one person itself. */
+  people?: ChatPerson[];
 }
 
 /** Why the first page of a conversation could not load (null when it did). */
@@ -291,7 +329,7 @@ export interface UseChatMessagesReturn {
    */
   sendRefusal: string | null;
   sendMessage: (text: string, files?: File[], draft?: ChatDraftCommit) => Promise<void>;
-  sendSharedMessage: (message: Pick<PendingChatSend, 'text' | 'metadata' | 'topicRequest'> & { messageType: 'gig_offer' | 'listing_offer' }) => Promise<void>;
+  sendSharedMessage: (message: Pick<PendingChatSend, 'text' | 'metadata' | 'topicRequest' | 'messageType'>) => Promise<void>;
   /** The message the next send replies to (the composer shows "Replying to …"), or null. */
   replyingTo: (ChatReplyTarget & { roomHref?: string }) | null;
   beginReply: (target: ChatReplyTarget) => void;
@@ -321,13 +359,16 @@ function sendFailureReason(err: unknown): string | null {
 
 export function useChatMessages(opts: UseChatMessagesOptions): UseChatMessagesReturn {
   useChatOfflineShell();
-  const { roomId, otherUserId, topicId, asBusinessUserId, currentUserId, initialMessageId } = opts;
+  const { roomId, otherUserId, topicId, asBusinessUserId, currentUserId, initialMessageId, people } = opts;
   const isRoomMode = Boolean(roomId);
   const receiptPeerId = otherUserId || opts.receiptPeerId;
 
   const queryClient = useQueryClient();
   const cacheKey = useMemo(() => conversationCacheKey(roomId, otherUserId, topicId, asBusinessUserId, currentUserId), [roomId, otherUserId, topicId, asBusinessUserId, currentUserId]);
   const cacheKeyId = `${currentUserId ?? ''}:${cacheKey ? JSON.stringify(cacheKey) : ''}`;
+  // Where this browser keeps the conversation. "names": copies from before people read each other's names by how they know
+  // each other are left alone, so every conversation is read afresh once.
+  const historyKey = `names:${cacheKeyId}`;
   const scopeRef = useRef({ key: cacheKeyId, generation: 0 });
   if (scopeRef.current.key !== cacheKeyId) scopeRef.current = { key: cacheKeyId, generation: scopeRef.current.generation + 1 };
   const scopeGeneration = scopeRef.current.generation;
@@ -348,6 +389,8 @@ export function useChatMessages(opts: UseChatMessagesOptions): UseChatMessagesRe
   const shownKeyRef = useRef<string | null>(initialSnapshot ? cacheKeyId : null);
 
   const [messages, setMessages] = useState<ChatMessage[]>(() => initialSnapshot?.messages ?? []);
+  // The messages that came from the kept copy: they carry their people's names from when they were read (namedAsNow).
+  const [keptIds, setKeptIds] = useState<ReadonlySet<string>>(() => messageIds(initialSnapshot?.messages));
   const [loading, setLoading] = useState(() => !initialSnapshot);
   const [error, setError] = useState<string | null>(null);
   const [loadFailure, setLoadFailure] = useState<ChatLoadFailure | null>(null);
@@ -760,7 +803,7 @@ export function useChatMessages(opts: UseChatMessagesOptions): UseChatMessagesRe
           historyDeniedScopeRef.current = scopeGeneration;
           await retireChatHistoryRooms(currentUserId, denied).catch(() => { historyDeniedScopeRef.current = null; });
         }
-        void activateChatStorage(currentUserId).then((saved) => deleteChatRecords(saved, [{ kind: 'history', key: cacheKeyId }])).catch(() => {});
+        void activateChatStorage(currentUserId).then((saved) => deleteChatRecords(saved, [{ kind: 'history', key: historyKey }])).catch(() => {});
       }
       throw error;
     }).finally(() => {
@@ -815,7 +858,7 @@ export function useChatMessages(opts: UseChatMessagesOptions): UseChatMessagesRe
           setDirectChatPeer(null);
           setResolvedRoomId(null);
           // Say why, instead of letting a typed message vanish on Send (e.g. 403
-          // "Unable to message this user" when the other person blocked you).
+          // "You can't message this person" when the other person blocked you).
           const reason = sendFailureReason(err) || "We couldn't start this conversation. Try again later.";
           setDirectChatError(reason);
           setError(reason);
@@ -841,6 +884,7 @@ export function useChatMessages(opts: UseChatMessagesOptions): UseChatMessagesRe
       const initial = mergeMessages(initialMessageId ? [] : snapshot?.messages ?? [], messagesRef.current.filter(isUnsent));
       setMessages(initial);
       messagesRef.current = initial;
+      setKeptIds(messageIds(snapshot?.messages));
       setHasMore(snapshot?.hasMore ?? false);
       nextCursorRef.current = snapshot?.nextCursor ?? null;
       syncCursorsRef.current = snapshot?.syncCursors;
@@ -875,7 +919,7 @@ export function useChatMessages(opts: UseChatMessagesOptions): UseChatMessagesRe
       try {
         await startChatOutbox(currentUserId);
         const saved = await activateChatStorage(currentUserId);
-        const disk = await readChatRecord<ConversationSnapshot>(saved, 'history', cacheKeyId);
+        const disk = await readChatRecord<ConversationSnapshot>(saved, 'history', historyKey);
         if (cancelled || !isCurrentScope()) return;
         if (disk && Array.isArray(disk.messages) && completedRefreshRef.current === beforeRefresh) { kept = disk; showKept(disk); }
       } catch { /* The network remains usable when device storage is disabled. */ }
@@ -896,7 +940,7 @@ export function useChatMessages(opts: UseChatMessagesOptions): UseChatMessagesRe
       if (!kept || status === 403 || status === 404) {
         if (cacheKey) queryClient.removeQueries({ queryKey: cacheKey, exact: true });
         if (currentUserId && (status === 403 || status === 404)) {
-          void activateChatStorage(currentUserId).then((saved) => deleteChatRecords(saved, [{ kind: 'history', key: cacheKeyId }])).catch(() => {});
+          void activateChatStorage(currentUserId).then((saved) => deleteChatRecords(saved, [{ kind: 'history', key: historyKey }])).catch(() => {});
         }
         const retainedPending = status !== 403 && status !== 404 && messagesRef.current.some(isUnsent);
         shownKeyRef.current = retainedPending ? cacheKeyId : null;
@@ -924,7 +968,7 @@ export function useChatMessages(opts: UseChatMessagesOptions): UseChatMessagesRe
       const saved = { ...snapshot, messages: recent, hasMore: hasMore || trimmed,
         nextCursor: trimmed ? `${recent[0].created_at}|${recent[0].id}` : snapshot.nextCursor };
       void activateChatStorage(currentUserId).then((scope) => {
-        if (isCurrentScope()) return writeChatRecords(scope, [{ kind: 'history', key: cacheKeyId, value: saved }]);
+        if (isCurrentScope()) return writeChatRecords(scope, [{ kind: 'history', key: historyKey, value: saved }]);
       }).catch(() => {});
     }, 400);
     return () => clearTimeout(timer);
@@ -1107,6 +1151,7 @@ export function useChatMessages(opts: UseChatMessagesOptions): UseChatMessagesRe
         ? mergeMessageRecord(m, updated)
         : m
     ));
+    messageChanged(updated, String(data.messageId));
   }, [isCurrentScope, noteLiveChange]);
 
   type ReactionUpdatedPayload = {
@@ -1202,6 +1247,7 @@ export function useChatMessages(opts: UseChatMessagesOptions): UseChatMessagesRe
     let timer: ReturnType<typeof setTimeout> | undefined;
     const changed = (payload: { topics?: string[] }) => {
       if (!payload?.topics?.some((topic) => topic === 'chats' || activeRoomIds.some((id) => topic === `chat:${id}`))) return;
+      if (isRoomEcho(payload.topics)) return;
       if (timer) clearTimeout(timer);
       // The revision endpoint also repairs unknown DB-only changes. A burst of
       // socket events needs one lightweight delta, never a history reload.
@@ -1299,7 +1345,7 @@ export function useChatMessages(opts: UseChatMessagesOptions): UseChatMessagesRe
     } finally { if (isCurrentScope()) setSending(false); }
   }, [resolveSendTarget, currentUserId, isRoomMode, otherUserId, asBusinessUserId, topicId, isCurrentScope, initialMessageId]);
 
-  const sendSharedMessage = useCallback(async (message: Pick<PendingChatSend, 'text' | 'metadata' | 'topicRequest'> & { messageType: 'gig_offer' | 'listing_offer' }) => {
+  const sendSharedMessage = useCallback(async (message: Pick<PendingChatSend, 'text' | 'metadata' | 'topicRequest' | 'messageType'>) => {
     if (!isCurrentScope()) return;
     try {
       const target = resolveSendTarget();
@@ -1448,8 +1494,10 @@ export function useChatMessages(opts: UseChatMessagesOptions): UseChatMessagesRe
     await request;
   }, [socket, currentUserId, scopeGeneration, isCurrentScope, noteLiveChange]);
 
+  const shownMessages = useMemo(() => namedAsNow(messages, keptIds, people ?? [directChatPeer]), [messages, keptIds, people, directChatPeer]);
+
   return {
-    messages,
+    messages: shownMessages,
     loading,
     loadFailure,
     retryLoad,

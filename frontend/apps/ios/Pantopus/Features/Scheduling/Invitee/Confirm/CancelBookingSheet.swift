@@ -43,6 +43,9 @@ struct CancelBookingSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Theme.Color.appBg)
+        // A reason being written is kept, by Esc and by a tap beside the card.
+        .closesOnEscape("Keep booking", enabled: !isCancelling && reason.isEmpty, perform: onKeep)
+        .keepsTypedWords(!reason.isEmpty)
     }
 
     private var form: some View {
@@ -120,6 +123,7 @@ struct CancelBookingSheet: View {
                     .frame(height: 48)
                     .background(Theme.Color.errorSolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .disabled(isCancelling)
@@ -131,6 +135,9 @@ struct CancelBookingSheet: View {
                         .foregroundStyle(Theme.Color.appTextStrong)
                         .frame(maxWidth: .infinity)
                         .frame(height: 38)
+                        .clickTakesAll()
+                        .pointerHighlight()
+                        .hitAreaOnBigScreens(vertical: 3)
                 }
                 .buttonStyle(.plain)
                 .disabled(isCancelling)
@@ -153,7 +160,7 @@ struct CancelBookingSheet: View {
             onConfirm: { _ in },
             onKeep: {}
         )
-        .presentationDetents([.medium, .large])
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
     }
 }
 #endif

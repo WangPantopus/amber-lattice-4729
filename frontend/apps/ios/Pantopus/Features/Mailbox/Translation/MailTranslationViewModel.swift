@@ -139,6 +139,11 @@ public final class MailTranslationViewModel {
             toast = "Nothing to read aloud yet."
             return
         }
+        // Playing would end what is being recorded in another window, and be heard in it.
+        guard !MomentsVoiceAudio.isRecording else {
+            toast = "Something is being recorded. Listen once that’s done."
+            return
+        }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])

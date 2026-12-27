@@ -4,6 +4,7 @@
 // a stream builds a request outside the @pantopus/api scheduling helpers.
 
 import type { SchedulingOwnerRef } from "@pantopus/types";
+import { ownerQueryString } from "./bookings/owners";
 
 /** Derive the active owner from the route, mirroring AppShell's URL parsing. */
 export function detectOwnerFromPath(
@@ -37,4 +38,27 @@ export function ownerToParams(
     return { owner_type: "home", owner_id: owner.homeId };
   }
   return {};
+}
+
+// The person's own lists: theirs whoever's pages they are opened from.
+const OWN_PAGES = /^\/app\/scheduling\/(?:my-bookings|my-packages)(?:[/?#]|$)/;
+
+/**
+ * A page of /app/scheduling for this owner: "…/event-types" → "…/event-types?ot=business&oid=…", the address the
+ * bookings inbox already uses. Any other page, and one that already names its owner, stays as it is.
+ */
+export function schedulingHref(
+  href: string,
+  owner?: SchedulingOwnerRef | null,
+): string {
+  if (
+    !/^\/app\/scheduling(?:[/?#]|$)/.test(href) ||
+    OWN_PAGES.test(href) ||
+    /[?&]ot=/.test(href)
+  )
+    return href;
+  const query = ownerQueryString(owner).slice(1);
+  if (!query) return href;
+  const [path, hash] = href.split("#", 2);
+  return `${path}${path.includes("?") ? "&" : "?"}${query}${hash ? `#${hash}` : ""}`;
 }

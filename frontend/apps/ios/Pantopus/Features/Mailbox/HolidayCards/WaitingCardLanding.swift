@@ -22,13 +22,17 @@ struct WaitingCardLanding: ViewModifier {
     let tabs: RootTabModel
     /// A link is waiting to open (or its invitation is showing).
     let linkWaiting: () -> Bool
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
-        content.task(id: account) { await land() }
+        // With two windows, the one in use asks and opens the card.
+        content.task(id: AppScenes.shared.waiting(account, in: sceneID)) { await land() }
     }
 
     private func land() async {
-        guard let account, HolidayCardDoors.keysOn, !Self.asked(account) else { return }
+        guard let account = AppScenes.shared.waiting(account, in: sceneID), HolidayCardDoors.keysOn, !Self.asked(account) else {
+            return
+        }
         if linkWon(account) {
             Self.markAsked(account)
             return

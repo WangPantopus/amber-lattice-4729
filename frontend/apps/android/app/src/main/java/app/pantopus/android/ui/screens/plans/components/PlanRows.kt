@@ -31,12 +31,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -288,6 +290,23 @@ fun PlanAvatar(
                 modifier = Modifier.size(size).clip(CircleShape),
             )
         }
+    }
+}
+
+/** What a guest wrote with their answer ("I'll bring bread"), under their name for the host; nothing without words. */
+@Composable
+fun PlanGuestWords(
+    note: String?,
+    /** The row's second line's own. */
+    style: TextStyle = PantopusTextStyle.small,
+) {
+    note?.takeIf(String::isNotBlank)?.let {
+        Text(
+            text = "“$it”",
+            style = style,
+            color = PantopusColors.appTextSecondary,
+            modifier = Modifier.padding(top = 2.dp).testTag("planGuestWords"),
+        )
     }
 }
 

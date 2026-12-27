@@ -66,6 +66,34 @@ public enum MailOffersEndpoints {
         Endpoint(method: .post, path: "\(base(deliveryId))/dismiss", body: OfferDismissRequest(stopBusiness: stopBusiness))
     }
 
+    /// `POST /api/mailbox/v2/offers/seen { delivery_ids }` — route `backend/routes/mailOfferCoupons.js`. Pieces that were
+    /// on screen on the open shelf. For the businesses' totals; nothing waits for it.
+    public static func seen(deliveryIds: [String]) -> Endpoint {
+        Endpoint(method: .post, path: "/api/mailbox/v2/offers/seen", body: OffersSeenRequest(deliveryIds: deliveryIds))
+    }
+
+    /// `POST …/tap { what }` — route `backend/routes/mailOfferCoupons.js`. `directions`, `profile`, `website` or `order`.
+    public static func tap(deliveryId: String, what: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base(deliveryId))/tap", body: OfferTapRequest(what: what))
+    }
+
+    /// `POST …/share` → `{ shared_with, text }` — route `backend/routes/mailOfferCoupons.js`. Tells the others at home,
+    /// once for each offer.
+    public static func share(deliveryId: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base(deliveryId))/share")
+    }
+
+    /// `GET /api/mailbox/v2/offers/savings` → `{ page }` — route `backend/routes/mailOffers.js`. This person's own savings.
+    public static func savings() -> Endpoint {
+        Endpoint(method: .get, path: "/api/mailbox/v2/offers/savings")
+    }
+
+    /// `POST …/feedback { what }` → `{ feedback, text, removed }` — route `backend/routes/mailOffers.js`. What a home says
+    /// about an offer; the business never sees it.
+    public static func feedback(deliveryId: String, what: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base(deliveryId))/feedback", body: OfferFeedbackRequest(what: what))
+    }
+
     /// `POST …/preview { subtotal_cents }` — route `backend/routes/mailOfferCoupons.js`. What the clipped coupon takes
     /// off a price, for a booking's review; nothing is held.
     public static func preview(deliveryId: String, subtotalCents: Int) -> Endpoint {

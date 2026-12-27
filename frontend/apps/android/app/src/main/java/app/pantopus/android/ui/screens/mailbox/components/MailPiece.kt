@@ -68,6 +68,7 @@ import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.ui.components.PerforatedStamp
 import app.pantopus.android.ui.components.Postmark
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardArt
+import app.pantopus.android.ui.screens.mailbox.cards.saidName
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardFrontThumbnail
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardRowPostage
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardRowSeal
@@ -223,7 +224,7 @@ private fun CardTakenOut(
     val rowArt = rememberCardRowArt()
     val envelopeShape = RoundedCornerShape(6.dp)
     val cardShape = RoundedCornerShape(2.dp)
-    val who = (card.sentTo ?: piece.from).trim().substringBefore(' ').ifEmpty { if (card.sentTo != null) "them" else "Someone" }
+    val who = saidName(card.sentTo ?: piece.from).ifEmpty { if (card.sentTo != null) "them" else "Someone" }
     val done = if (card.sentTo != null) "Delivered" else "Opened"
     // A thank-you card (cards-next Wave 5): its cream linen envelope, in the letter's inks, as the web draws it.
     val cream = card.name != null

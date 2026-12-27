@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.plans.PlanInviteRowDto
 import app.pantopus.android.data.plans.PlanFormat
+import app.pantopus.android.data.plans.isAtHome
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
@@ -50,6 +51,7 @@ import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.screens.plans.components.PlanAvatar
 import app.pantopus.android.ui.screens.plans.components.PlanButtonPair
 import app.pantopus.android.ui.screens.plans.components.PlanDivider
+import app.pantopus.android.ui.screens.plans.components.PlanGuestWords
 import app.pantopus.android.ui.screens.plans.components.PlanIconTile
 import app.pantopus.android.ui.screens.plans.components.PlanOverline
 import app.pantopus.android.ui.screens.plans.components.planCard
@@ -57,6 +59,7 @@ import app.pantopus.android.ui.screens.plans.detail.ChipInTextButton
 import app.pantopus.android.ui.screens.plans.detail.PlanInviteSheet
 import app.pantopus.android.ui.screens.plans.detail.PlanPlainScaffold
 import app.pantopus.android.ui.screens.plans.detail.PlanRoundButton
+import app.pantopus.android.ui.screens.plans.detail.planRemovalWords
 import app.pantopus.android.ui.screens.plans.map.PlanRowsSkeleton
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -105,7 +108,16 @@ fun PlanGuestsScreen(
         AlertDialog(
             onDismissRequest = viewModel::keep,
             title = { Text("Remove $first?") },
-            text = { Text("Their invitation will stop working.") },
+            // Someone who asked to join has no invitation to lose.
+            text = {
+                Text(
+                    if (row.inviteId == null) {
+                        planRemovalWords(first, atHome = ui.plan?.isAtHome == true)
+                    } else {
+                        "Their invitation will stop working."
+                    },
+                )
+            },
             confirmButton = { TextButton(onClick = viewModel::remove) { Text("Remove", color = PantopusColors.error) } },
             dismissButton = { TextButton(onClick = viewModel::keep) { Text("Not now") } },
         )
@@ -329,7 +341,8 @@ private fun GuestRow(
                     }
                 }.padding(vertical = Spacing.s2)
                 .testTag("planGuestRow"),
-        verticalAlignment = Alignment.CenterVertically,
+        // Under words of any length, the photo stays level with the name.
+        verticalAlignment = if (row.note.isNullOrBlank()) Alignment.CenterVertically else Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
         when (row.channel) {
@@ -340,6 +353,7 @@ private fun GuestRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(text = row.name, style = semibold, color = PantopusColors.appText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(text = row.line, style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
+            PlanGuestWords(row.note)
         }
         val mark = row.chipIn
         if (chipIn && mark?.who != null) ChipInMark(row.name, paid = mark.paid, working = chipWorking, onMarkPaid = onMarkPaid)

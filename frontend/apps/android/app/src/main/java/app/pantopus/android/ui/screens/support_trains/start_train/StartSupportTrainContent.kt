@@ -133,7 +133,7 @@ enum class StartSupportTrainVisibility(
     Connections(
         "invited_only",
         "My connections",
-        "Your connections and people you invite can see it and sign up.",
+        "Your connections and people you invite can see it and sign up. It isn't listed, so send them the link.",
         PantopusIcon.UserPlus,
         "your connections",
     ),

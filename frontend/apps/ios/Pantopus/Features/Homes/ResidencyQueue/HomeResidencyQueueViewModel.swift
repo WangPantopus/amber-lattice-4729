@@ -55,9 +55,15 @@ final class HomeResidencyQueueViewModel {
     /// A displayed reference never bypasses a current-session check at the tap.
     /// Retire the collection before opening the separately authorized review.
     func beginReview(claimId: String) -> Bool {
-        guard case let .ready(page) = state, page.claims.contains(where: { $0.id == claimId }) else { return false }
+        guard canReview(claimId: claimId) else { return false }
         suspend()
         return true
+    }
+
+    /// The same check for a review that opens beside the collection, which then stays.
+    func canReview(claimId: String) -> Bool {
+        guard case let .ready(page) = state else { return false }
+        return page.claims.contains { $0.id == claimId }
     }
 
     func refresh() async {

@@ -64,13 +64,16 @@ function Press({ id, at, press }: { id: string; at: readonly [number, number]; p
   );
 }
 
-export default function TodaySkyCanvas({ input, presses = null, onReadingRoom }: {
+export default function TodaySkyCanvas({ input, presses = null, onReadingRoom, moment }: {
   input: TodaySkyInput;
   presses?: SkyHousePresses | null;
-  /** The larger house: how far from the card's right edge the reading must stop, or null. */
-  onReadingRoom?: (right: number | null) => void;
+  /** The larger house: how far from the card's right edge the reading must stop, and its last lines (beside the mailbox), or null. */
+  onReadingRoom?: (right: number | null, low: number | null) => void;
+  /** The moment to draw (ms), instead of the clock's: for a picture of a made-up day. */
+  moment?: number;
 }) {
-  const now = useMinuteClock();
+  const clock = useMinuteClock();
+  const now = moment ?? clock;
   const scene = useMemo(() => {
     try {
       return todaySkyScene(input, now);
@@ -103,7 +106,8 @@ export default function TodaySkyCanvas({ input, presses = null, onReadingRoom }:
   }, [larger]);
   const spots = useMemo(() => (scene?.objects && size && size.w > 0 ? houseSpots(size.w, size.h, scene) : null), [scene, size]);
   const room = spots && size ? Math.round(size.w - spots.left + 8) : null;
-  useEffect(() => { onReadingRoom?.(room); }, [room, onReadingRoom]);
+  const low = spots && size && scene?.objects?.mailbox && scene.objects.readingWidth ? Math.round(size.w - spots.mailbox.centre[0] + TARGET / 2) : room;
+  useEffect(() => { onReadingRoom?.(room, low); }, [room, low, onReadingRoom]);
 
   if (!scene) return null;
   const objects = scene.objects;

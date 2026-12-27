@@ -73,6 +73,10 @@ struct QuoteVisitCancelView: View {
     @Bindable var viewModel: CancelRefundViewModel
     let onCompleted: () async -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The room the choices have.
+    @State private var width: CGFloat = 0
+
     var body: some View {
         if let done = viewModel.quoteDone {
             quoteDoneView(title: done.title, body: done.body)
@@ -92,6 +96,7 @@ struct QuoteVisitCancelView: View {
                         .font(.system(size: 12.5))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
+                .closesSheetAtCorner(waits: viewModel.submitting || viewModel.quoteBusyKey != nil)
                 if let message = viewModel.quoteChoiceMessage {
                     Text(message)
                         .font(.system(size: 12.5))
@@ -99,7 +104,7 @@ struct QuoteVisitCancelView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("scheduling.cancel.quoteVisit.message")
                 }
-                ForEach(viewModel.quoteChoices) { quoteChoice($0) }
+                choices
                 if let refusal = viewModel.quoteRefusal { quoteRefusalView(refusal) }
             }
             .padding(Spacing.s4)
@@ -107,7 +112,21 @@ struct QuoteVisitCancelView: View {
         .accessibilityIdentifier("scheduling.cancel.quoteVisit")
     }
 
-    private func quoteChoice(_ choice: QuoteVisitChoiceDTO) -> some View {
+    /// One under the other; side by side, equally tall, where a big screen's card has room for both.
+    private var choices: some View {
+        let across = WideLayout.isBigScreen && width >= 480 && !dynamicTypeSize.isAccessibilitySize
+        let layout = across
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s3))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s4))
+        return layout {
+            ForEach(viewModel.quoteChoices) { quoteChoice($0, fillsHeight: across) }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    private func quoteChoice(_ choice: QuoteVisitChoiceDTO, fillsHeight: Bool) -> some View {
         let isBusy = viewModel.quoteBusyKey == choice.key
         return Button { Task { await viewModel.chooseQuoteVisit(choice) } } label: {
             HStack(alignment: .top, spacing: Spacing.s3) {
@@ -126,13 +145,14 @@ struct QuoteVisitCancelView: View {
                 if isBusy { ProgressView() }
             }
             .padding(Spacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .topLeading)
             .contentShape(Rectangle())
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
             )
             .opacity(choice.available ? 1 : 0.5)
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!choice.available || viewModel.quoteBusyKey != nil)
@@ -177,5 +197,6 @@ struct QuoteVisitCancelView: View {
         }
         .padding(Spacing.s6)
         .frame(maxWidth: .infinity)
+        .closesOnEscape("Done") { Task { await onCompleted() } }
     }
 }

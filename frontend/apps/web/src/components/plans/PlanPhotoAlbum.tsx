@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { plans } from '@pantopus/api';
 import { secondaryClass } from './PlansWorkspace';
+import { askFirst } from '@/components/takenCareOf/useSettling';
 
 export default function PlanPhotoAlbum({ id, summary }: { id: string; summary: plans.PhotoSummary }) {
   const client = useQueryClient();
@@ -78,8 +79,16 @@ export default function PlanPhotoAlbum({ id, summary }: { id: string; summary: p
             <button
               className={secondaryClass}
               disabled={write.isPending}
-              onClick={() => {
-                if (window.confirm('Remove this photo from the plan?')) write.mutate(photo.id);
+              onClick={async () => {
+                if (
+                  await askFirst({
+                    title: 'Remove this photo from the plan?',
+                    confirmLabel: 'Remove photo',
+                    cancelLabel: 'Keep it',
+                    variant: 'destructive',
+                  })
+                )
+                  write.mutate(photo.id);
               }}
             >
               Remove photo

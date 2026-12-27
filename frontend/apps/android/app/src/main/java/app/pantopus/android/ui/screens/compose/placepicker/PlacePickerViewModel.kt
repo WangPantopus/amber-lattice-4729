@@ -70,6 +70,10 @@ class PlacePickerViewModel
         private val _query = MutableStateFlow("")
         val query: StateFlow<String> = _query.asStateFlow()
 
+        /** The answer to the words typed is on its way; what shows is still the last one's (or the nearby list). */
+        private val _searching = MutableStateFlow(false)
+        val searching: StateFlow<Boolean> = _searching.asStateFlow()
+
         /** True when no device fix is available — the sheet hides NEARBY. */
         private val _searchOnly = MutableStateFlow(false)
         val searchOnly: StateFlow<Boolean> = _searchOnly.asStateFlow()
@@ -243,6 +247,7 @@ class PlacePickerViewModel
         fun onQueryChange(value: String) {
             _query.value = value
             searchJob?.cancel()
+            _searching.value = false
             val q = value.trim()
             if (q.length < MIN_QUERY_LENGTH) {
                 // Restore nearby only when a payload was cached — a failed
@@ -251,6 +256,11 @@ class PlacePickerViewModel
                 showNearby()
                 return
             }
+            _searching.value = true
+            // "No places match" and an error were about other words.
+            if (_state.value is PlacePickerUiState.Empty || _state.value is PlacePickerUiState.Error) {
+                _state.value = PlacePickerUiState.Loading
+            }
             searchJob =
                 viewModelScope.launch {
                     delay(SEARCH_DEBOUNCE_MS)
@@ -258,7 +268,9 @@ class PlacePickerViewModel
                     // execution time (post-debounce) so a chip switch
                     // mid-typing biases the request that actually fires.
                     val coordinate = searchProximity()
-                    when (val result = repo.geoSearchPlaces(q, coordinate?.latitude, coordinate?.longitude)) {
+                    val result = repo.geoSearchPlaces(q, coordinate?.latitude, coordinate?.longitude)
+                    _searching.value = false
+                    when (result) {
                         is NetworkResult.Success -> {
                             _attribution.value = result.data.attribution.takeIf { result.data.places.isNotEmpty() }
                             _state.value =
@@ -321,7 +333,13 @@ class PlacePickerViewModel
         }
 
         private fun showNearby() {
-            val cached = lastNearby ?: return
+            val cached = lastNearby
+            if (cached == null) {
+                // The nearby list never came: what shows is the cleared search's, so the list is read (or waited for) instead.
+                val searched = _state.value is PlacePickerUiState.SearchResults || _state.value is PlacePickerUiState.Empty
+                if (searched) load()
+                return
+            }
             // Loaded even when empty — the sheet renders "No places
             // nearby" from the loaded state, matching iOS.
             _state.value = PlacePickerUiState.Loaded(nearby = cached.nearby, locality = cached.locality)

@@ -64,6 +64,7 @@ public struct WalletRail: View {
                     Icon(.chevronRight, size: 12, color: Theme.Color.primaryInk)
                 }
                 .foregroundStyle(Theme.Color.primaryInk)
+                .mailWordHighlight(vertical: 4)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("stampsWalletCollection")

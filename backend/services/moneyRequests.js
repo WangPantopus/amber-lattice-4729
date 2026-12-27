@@ -26,6 +26,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
+const { namingFor } = require('../utils/shownNames');
 const shared = require('./businessMoney/shared');
 const invoicePayments = require('./businessMoney/invoicePayments');
 const moneyCards = require('./moneyCards');
@@ -42,6 +43,7 @@ const PAYER_DAY_CENTS = 200_000; // a person pays people at most $2,000 in any 2
 const PAYER_30_DAYS_CENTS = 1_000_000; // and $10,000 in any 30 days;
 const PAYEE_30_DAYS_CENTS = 1_000_000; // a person is paid by people at most $10,000 in any 30 days.
 const DAY_MS = 24 * 60 * 60 * 1000;
+const REPEAT_MS = 2 * DAY_MS; // an unfinished Pay made again is looked for this far back: one left unpaid is closed after a day
 const BUSINESS_PATH = '/app/businesses/new';
 const UNPAID = ['sent', 'viewed', 'overdue'];
 const SETUP_PATH = '/app/settings/payments';
@@ -131,7 +133,9 @@ async function checkPair(meId, otherId, { verb = 'ask', needAdultConfirm = true 
   return { me, other };
 }
 
-async function nameOf(userId) {
+// For words that go to somebody else than the person asking, `reader` is who reads them (utils/shownNames.js).
+async function nameOf(userId, reader = null) {
+  if (reader) return namingFor(reader, userId, () => nameOf(userId));
   const { people, accounts } = await moneyCards.partiesFor([{ business_user_id: userId }]);
   return moneyCards.partyOf(userId, people, accounts).name;
 }
@@ -161,7 +165,7 @@ async function eligibility(meId, otherId) {
     can_request: true,
     can_pay: true,
     request_blocked: meReady ? null : { code: 'PAYOUTS_NOT_READY', error: 'Set up payouts first.', setup_path: SETUP_PATH },
-    pay_blocked: themReady ? null : { code: 'THEY_CANNOT_RECEIVE', error: `${theirName} can't take payments yet.` },
+    pay_blocked: themReady ? null : { code: 'THEY_CANNOT_RECEIVE', error: `${theirName} can't take payments yet. Ask them to set up payouts in Pay & Wallet.` },
     me: { payouts_ready: meReady, adult_confirmed: adultConfirmed(users.me) },
     them: { id: otherId, name: theirName, can_receive: themReady },
   };
@@ -303,10 +307,10 @@ function rowFor({ payeeId, payerId, amountCents, whatFor, way, feeCents }) {
   };
 }
 
-/** The same request again (a retry with the same client_request_id): the same people, amount and words. */
+/** The same request again: the same people, amount and words (typed again, a capital may differ). */
 function sameRequest(row, { payeeId, payerId, amountCents, whatFor, way }) {
   return same(row.business_user_id, payeeId) && same(row.recipient_user_id, payerId) && row.way_in === way
-    && Number(row.total_cents) === amountCents && String(row.line_items?.[0]?.description || '') === whatFor;
+    && Number(row.total_cents) === amountCents && same(row.line_items?.[0]?.description, whatFor);
 }
 
 async function readRow(id) {
@@ -364,7 +368,7 @@ async function createRequest({ askerId, payerId, amountCents: rawAmount, whatFor
   if (!made && !sameRequest(row, wanted)) throw fail(409, 'REQUEST_REUSED', 'This request was already sent with other details.');
   const written = await moneyCards.writeCard(row);
   if (made) {
-    const askerName = await nameOf(askerId);
+    const askerName = await nameOf(askerId, row.recipient_user_id);
     void notify(row.recipient_user_id, {
       type: 'money_request_received',
       title: `${askerName} asked you for ${shared.money(row.total_cents)}`,
@@ -379,20 +383,49 @@ async function createRequest({ askerId, payerId, amountCents: rawAmount, whatFor
 }
 
 /**
+ * The Pay that request `id` makes again, or null: the payer's newest one neither paid nor closed yet, to the same person,
+ * for the same amount and words. Its card may have been accepted with nobody able to say so yet, and the website or a
+ * restarted app asks again under a new request id: a second payment beside it could charge the card twice. Once it is
+ * paid or closed, paying the same again is a new payment. The row notes each request that went on with it (repeat_ids)
+ * before Stripe is asked anything, so that request sent again ("try again in a moment") finds the same payment also
+ * when it has gone through meanwhile.
+ */
+async function repeatedPay(id, wanted) {
+  for (let tries = 0; tries < 5; tries += 1) {
+    const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('*')
+      .eq('recipient_user_id', wanted.payerId).eq('way_in', 'person_pay')
+      .gte('created_at', new Date(Date.now() - REPEAT_MS).toISOString()).order('created_at', { ascending: false });
+    if (error) break;
+    const found = data.find((row) => row.repeat_ids?.includes(id));
+    const unfinished = data.find((row) => UNPAID.includes(row.status) && sameRequest(row, wanted));
+    if (found || !unfinished) return found || null;
+    const earlier = unfinished.repeat_ids;
+    const note = supabaseAdmin.from('BusinessInvoice').update({ repeat_ids: [...(earlier || []), id] }).eq('id', unfinished.id);
+    const { data: noted, error: noteError } = await (earlier ? note.eq('repeat_ids', `{${earlier.join(',')}}`) : note.is('repeat_ids', null))
+      .select().maybeSingle();
+    if (noteError) break;
+    if (noted) return noted;
+    // Another request was noted on it at the same moment: look again, so neither is lost.
+  }
+  throw fail(503, 'UNAVAILABLE', "We couldn't check this right now. Please try again.");
+}
+
+/**
  * "Pay": `payerId` pays `payeeId` `amountCents` for `whatFor` at once. Answers the payment sheet (as paying an
- * invoice) and the row's id. A retry with the same client_request_id resumes the same payment.
+ * invoice) and the row's id. A retry with the same client_request_id resumes the same payment, and so does the same Pay
+ * under a new one while the first isn't finished (repeatedPay).
  */
 async function startPay({ payerId, payeeId, amountCents: rawAmount, whatFor: rawWhatFor, clientRequestId, paymentMethodId = null }) {
   const amountCents = checkedAmount(rawAmount);
   const whatFor = checkedWhatFor(rawWhatFor);
   const id = invoicePayments.uuidFrom(`person-pay:v1:${String(payerId).toLowerCase()}:${String(clientRequestId).toLowerCase()}`);
   const wanted = { payeeId, payerId, amountCents, whatFor, way: 'person_pay' };
-  let row = await readRow(id);
+  let row = await readRow(id) || await repeatedPay(id, wanted);
   if (row && !sameRequest(row, wanted)) throw fail(409, 'REQUEST_REUSED', 'This payment was already started with other details.');
   if (row?.status === 'paid') throw fail(409, 'ALREADY_PAID', 'This has already been paid.');
   if (row?.status === 'void') throw fail(409, 'ALREADY_CLOSED', 'This payment was closed. Start a new one.');
   await checkPair(payerId, payeeId, { verb: 'pay' });
-  if (!(await canReceive(payeeId))) throw fail(409, 'THEY_CANNOT_RECEIVE', `${await nameOf(payeeId)} can't take payments yet.`);
+  if (!(await canReceive(payeeId))) throw fail(409, 'THEY_CANNOT_RECEIVE', `${await nameOf(payeeId)} can't take payments yet. Ask them to set up payouts in Pay & Wallet.`);
   await checkTotals({ payerId, payeeId, amountCents, actor: 'payer', excludeId: row?.id || null });
   if (!row) {
     const since = new Date(Date.now() - DAY_MS).toISOString();
@@ -437,7 +470,7 @@ async function closeRequest({ invoiceId, userId, as }) {
       .catch((err) => logger.warn('moneyRequests.hold_not_released', { invoiceId: row.id, error: err.message }));
   }
   if (reason === 'declined') {
-    const payerName = await nameOf(row.recipient_user_id);
+    const payerName = await nameOf(row.recipient_user_id, row.business_user_id);
     void notify(row.business_user_id, {
       type: 'money_request_declined',
       title: `${payerName} declined your request for ${shared.money(row.total_cents)}`,
@@ -497,7 +530,7 @@ async function tellRefunded(invoiceId) {
   try {
     const row = await readRow(invoiceId);
     if (!row?.paid_at) return false;
-    const payeeName = await nameOf(row.business_user_id);
+    const payeeName = await nameOf(row.business_user_id, row.recipient_user_id);
     return await notify(row.recipient_user_id, {
       type: 'money_request_refunded',
       title: `${payeeName} refunded ${shared.money(row.total_cents)}`,
@@ -557,7 +590,7 @@ async function notify(userId, { type, title, body, link = null, key, row, roomId
 async function afterPersonPaid(row, payment) {
   try {
     const written = await moneyCards.writeCard(row);
-    const payerName = await nameOf(row.recipient_user_id);
+    const payerName = await nameOf(row.recipient_user_id, row.business_user_id);
     await notify(row.business_user_id, {
       type: 'money_request_paid',
       title: `${payerName} paid ${shared.money(payment.amount_total)}`,

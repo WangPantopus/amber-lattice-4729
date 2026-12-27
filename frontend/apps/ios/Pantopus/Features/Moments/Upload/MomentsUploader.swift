@@ -56,20 +56,6 @@ final class MomentsUploader {
 
     // MARK: - Posting
 
-    /// A new outbox folder for a Moment's files.
-    static func newFolder() throws -> (id: String, url: URL) {
-        let id = UUID().uuidString
-        let url = try outboxRoot().appendingPathComponent(id, isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return (id, url)
-    }
-
-    /// A folder made for a Moment that won't be posted (Retake, the composer closed).
-    static func discardFolder(_ id: String) {
-        guard let folder = try? outboxRoot().appendingPathComponent(id, isDirectory: true) else { return }
-        try? FileManager.default.removeItem(at: folder)
-    }
-
     /// The map has read the rings again: the posting rings that went live make way for the real ones.
     func clearLive() {
         postings.removeAll { $0.phase == .live }
@@ -289,7 +275,7 @@ final class MomentsUploader {
     }
 
     /// The picture of what's in outbox folder `id`: the photo itself, or the video's poster.
-    private static func picture(_ id: String, media: MomentPreparedMedia) -> URL? {
+    static func picture(_ id: String, media: MomentPreparedMedia) -> URL? {
         guard let folder = try? outboxRoot().appendingPathComponent(id, isDirectory: true) else { return nil }
         return folder.appendingPathComponent(media.poster ?? media.file)
     }
@@ -308,10 +294,11 @@ final class MomentsUploader {
         MomentsBackgroundUpload.shared.start()
         let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         var waiting: [MomentOutboxManifest] = []
+        let unsent = MomentsUnsent.keptFolders()
         for folder in folders {
             guard let saved = manifest(folder.lastPathComponent) else {
-                // Never made on the server: nothing to finish.
-                try? FileManager.default.removeItem(at: folder)
+                // Never made on the server: nothing to finish, unless Post was pressed (`MomentsUnsent`).
+                if !unsent.contains(folder.lastPathComponent) { try? FileManager.default.removeItem(at: folder) }
                 continue
             }
             // Another account's waits for it.
@@ -341,6 +328,7 @@ final class MomentsUploader {
             run(id)
         }
         cardsResumed()
+        MomentsUnsent.shared.load(account: account)
     }
 
     private func save(id: String, momentId: String, media: MomentPreparedMedia) {
@@ -388,6 +376,7 @@ final class MomentsUploader {
         liveNote = nil
         (liveSpot, liveMomentId) = (nil, nil)
         resumed = false
+        MomentsUnsent.shared.reset()
         if let root = try? Self.outboxRoot() { try? FileManager.default.removeItem(at: root) }
     }
 
@@ -459,6 +448,21 @@ extension MomentsUploader {
 // MARK: - Live at once, and in with the app closed
 
 extension MomentsUploader {
+    /// A new outbox folder for a Moment's files.
+    static func newFolder() throws -> (id: String, url: URL) {
+        let id = UUID().uuidString
+        let url = try outboxRoot().appendingPathComponent(id, isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return (id, url)
+    }
+
+    /// A folder made for a Moment that won't be posted (Retake, the composer closed).
+    static func discardFolder(_ id: String) {
+        MomentsUnsent.shared.forget(id)
+        guard let folder = try? outboxRoot().appendingPathComponent(id, isDirectory: true) else { return }
+        try? FileManager.default.removeItem(at: folder)
+    }
+
     /// A text card is live the moment it's made: the map says so and reads its rings again.
     func wentLive(_ moment: MomentDTO) {
         if moment.state == .scheduled { return waits(nil, shareAt: moment.sky.shareAt) }

@@ -23,11 +23,18 @@ const REACH_FLOOR = 25;
 const REACH_ROUND = 10;
 
 const RADIUS_MILES = [0.5, 1, 2, 3, 5];
+/** What a business can want from a mailing (the composer's first question; forecast.js has their words). */
+const GOALS = ['new_customers', 'bring_back', 'sell_item', 'fill_bookings', 'announce', 'update_customers'];
+/** Fewer homes than this say little about an offer: the results page says so, and "Draft it wider" looks for this many. */
+const ENOUGH_TO_JUDGE = 50;
 const METERS_PER_MILE = 1609.344;
 // A ring is drawn around the location's point on a grid this fine (about a quarter to a third of a mile).
 const CENTER_GRID_DEGREES = 0.005;
 const MAX_ZIPCODES = 5;
 
+// The smallest budget is what every home it can reach would cost, from $5 and never more than $25 (minBudgetCents): a
+// town of 30 homes never has to prepay $25 for mail that can cost $6 at most.
+const BUDGET_FLOOR_CENTS = 500;
 const BUDGET_MIN_CENTS = 2500;
 const BUDGET_MAX_CENTS = 500000;
 
@@ -43,6 +50,8 @@ const IN_STORE_TYPES = ['free_item', 'bogo'];
 const DEFAULT_MAX_OFFERS_PER_WEEK = 5;
 // One business reaches the same home with a neighborhood mailer at most once in this many days.
 const BUSINESS_COOLDOWN_DAYS = 14;
+// A home that said "Not for me" or "Fewer like this" hears nothing from that business for this long.
+const FEEDBACK_REST_DAYS = 60;
 const WEEKLY_CAP_DAYS = 7;
 
 // Own-customer notes: free, at most this many sends per business in a rolling window, to at most this many people.
@@ -69,10 +78,13 @@ const CAMPAIGN_MEDIA_PREFIX = 'campaign-';
 const CAMPAIGN_PHOTO_WIDTH = 1600;
 const CAMPAIGN_PHOTO_HEIGHT = 900;
 
+const minBudgetCents = (reach) => Math.max(BUDGET_FLOOR_CENTS, Math.min(BUDGET_MIN_CENTS, Math.round(Number(reach) || 0) * PRICE_PER_READ_CENTS));
+
 module.exports = {
+  BUDGET_FLOOR_CENTS, minBudgetCents,
   FLAG, PRICE_PER_READ_CENTS, USPS_PER_HOME_CENTS, READ_RATE_LOW, READ_RATE_HIGH, REACH_FLOOR, REACH_ROUND,
-  RADIUS_MILES, METERS_PER_MILE, CENTER_GRID_DEGREES, IN_STORE_TYPES, MAX_ZIPCODES, BUDGET_MIN_CENTS, BUDGET_MAX_CENTS, FORMATS, AUDIENCE_MODES,
-  AUDIENCE_SEGMENTS, DISCOUNT_TYPES, REDEMPTION_MODES, DEFAULT_MAX_OFFERS_PER_WEEK, BUSINESS_COOLDOWN_DAYS,
+  RADIUS_MILES, GOALS, ENOUGH_TO_JUDGE, METERS_PER_MILE, CENTER_GRID_DEGREES, IN_STORE_TYPES, MAX_ZIPCODES, BUDGET_MIN_CENTS, BUDGET_MAX_CENTS, FORMATS, AUDIENCE_MODES,
+  AUDIENCE_SEGMENTS, DISCOUNT_TYPES, REDEMPTION_MODES, DEFAULT_MAX_OFFERS_PER_WEEK, BUSINESS_COOLDOWN_DAYS, FEEDBACK_REST_DAYS,
   WEEKLY_CAP_DAYS, NOTE_SENDS_PER_WINDOW, NOTE_WINDOW_DAYS, NOTE_MAX_RECIPIENTS, CHUNK_SIZE, PLAN_AHEAD_HOURS,
   QUEUE_PLAN, QUEUE_CHUNK, SHELF_STATUSES, UNOPENED_STATUSES, SHELF_MAX_ITEMS, CAMPAIGN_MEDIA_FOLDER,
   CAMPAIGN_MEDIA_PREFIX, CAMPAIGN_PHOTO_WIDTH, CAMPAIGN_PHOTO_HEIGHT,

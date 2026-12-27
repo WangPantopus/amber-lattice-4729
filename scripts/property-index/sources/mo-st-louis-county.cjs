@@ -24,7 +24,9 @@ function useOf(row, unit) {
   const [luc, fine] = [String(row.LUC || '').trim(), String(row.LANDUSE2 || '').trim()];
   if (fine === '119') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (luc === '110') return unit ? ['unit', 'condo'] : ['property', 'house'];
-  if (luc === '115') return ['building', positive(row.LIVUNIT) > 4 ? 'apartment' : 'multi_unit'];
+  if (luc === '115' || fine === '115') return ['building', positive(row.LIVUNIT) > 4 ? 'apartment' : 'multi_unit'];
+  // A residential living area in a building with a value under any other code: a home, of a kind the code doesn't say. (The county gives its shops and offices none.)
+  if (positive(row.APPIMPVAL) && positive(row.RESQFT)) return [unit ? 'unit' : 'property', null];
   if (luc === '910') return ['parcel', null];
   return ['other', null];
 }

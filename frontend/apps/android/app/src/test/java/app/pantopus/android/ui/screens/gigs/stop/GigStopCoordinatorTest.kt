@@ -131,16 +131,19 @@ class GigStopCoordinatorTest {
             assertEquals(original.terms, command?.expectedTerms)
         }
 
-    @Test fun `changed terms after negative status preserve unknown operation without retry`() =
+    @Test fun `a request the server never took is forgotten once the terms changed, and nothing is sent by itself`() =
         runTest {
             val c = coordinator()
             store.request = saved()
-            coEvery { repo.preview(gig, any()) } returns NetworkResult.Success(preview().copy(terms = terms.copy(amountCents = 1200)))
+            val changed = terms.copy(amountCents = 1200)
+            coEvery { repo.preview(gig, any()) } returns NetworkResult.Success(preview().copy(terms = changed))
             c.open(gig)
             advanceUntilIdle()
-            c.submit()
-            assertFalse(c.state.value.canRetry)
-            assertEquals(saved(), store.request)
+            assertNull(store.request)
+            assertNull(c.state.value.request)
+            assertEquals(changed, c.state.value.preview?.terms)
+            assertTrue(c.state.value.maySubmit)
+            assertNotNull(c.state.value.error)
             coVerify(exactly = 0) { repo.submit(any(), any()) }
         }
 

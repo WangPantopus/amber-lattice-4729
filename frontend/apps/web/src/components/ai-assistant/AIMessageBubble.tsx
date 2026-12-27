@@ -11,6 +11,8 @@ interface AIMessageBubbleProps {
   isStreaming?: boolean;
   /** What the assistant is doing while a tool runs ("Drafting your post…"). */
   statusText?: string | null;
+  /** Puts the question this answers back in the box (an idea's "Change my ask"). */
+  onChangeAsk?: (words?: string) => void;
 }
 
 /**
@@ -30,7 +32,7 @@ function linkButtons(links: AIChatLink[] | undefined): { label: string; href: st
   return out;
 }
 
-export function AIMessageBubble({ message, isStreaming, statusText }: AIMessageBubbleProps) {
+export function AIMessageBubble({ message, isStreaming, statusText, onChangeAsk }: AIMessageBubbleProps) {
   const isUser = message.role === 'user';
   const buttons = isUser ? [] : linkButtons(message.links);
 
@@ -98,7 +100,7 @@ export function AIMessageBubble({ message, isStreaming, statusText }: AIMessageB
         {/* A card keeps a readable width: on a wide window it would otherwise run the width of the thread. */}
         {message.drafts?.map((draft, idx) => (
           <div key={`${message.id}-draft-${idx}`} className="w-full max-w-xl empty:hidden">
-            <AIDraftCard draft={draft} />
+            <AIDraftCard draft={draft} onChangeAsk={onChangeAsk} />
           </div>
         ))}
 

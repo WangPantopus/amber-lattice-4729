@@ -749,8 +749,9 @@ async function recordSecurityEvent({ userId, deviceRowId = null, sessionId = nul
 }
 
 // A letter's one-time code keeps its count of tries in these rows (services/mailClaimCode): bookkeeping, not something
-// the person did, so their security activity leaves them out.
-const BOOKKEEPING_EVENT_TYPES = ['mail_code_sent', 'mail_code_try'];
+// the person did, so their security activity leaves them out. So does the mark of a used confirmation link
+// (routes/users.js linkAlreadyConfirmed).
+const BOOKKEEPING_EVENT_TYPES = ['mail_code_sent', 'mail_code_try', 'email_link_used'];
 
 async function listSecurityEvents(userId, limit = 20) {
   const n = Math.max(1, Math.min(200, Number(limit) || 20));

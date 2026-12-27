@@ -1,4 +1,5 @@
-// The homepage's line icons, drawn once in a hidden sprite and used by name (<Icon name="home" />), as in the sample.
+// The public pages' line icons, drawn once in a hidden sprite (their layout renders it) and used by name
+// (<Icon name="home" />). The redesigned homepage draws its own.
 
 import styles from './home.module.css';
 

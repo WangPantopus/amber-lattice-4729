@@ -15,7 +15,6 @@ import {
   Briefcase,
   Compass,
   Map as MapIcon,
-  Lock,
   Share2,
   Check,
   Home,
@@ -38,8 +37,7 @@ const SURFACES = [
   ...(launchFeatures.openGigs ? [{ icon: Briefcase, title: 'Tasks', subtitle: 'Post and pick up local work, backed by verified addresses', route: '/app/gigs' }] : []),
 ] as const;
 
-// With both hidden, nothing opens at the meter's threshold, so the meter,
-// the locked list and the "open" banner go too (decision 1, as on iOS).
+// With both hidden, the meter, the list and the banner go too (decision 1, as on iOS).
 const HAS_LOCAL_SURFACES = SURFACES.length > 0;
 // Launch cut #1 (Beacon): no Beacons to mention.
 const AVAILABLE_NOW = launchFeatures.beacon ? 'Pulse and Beacons are available now.' : 'Pulse is available now.';
@@ -89,35 +87,41 @@ function MeterCard({ meter }: { meter: NeighborhoodMeter }) {
           {state === 'forming' ? `< ${k_anon_min}` : verified_count} / {threshold}
         </span>
       </div>
-      <div className="h-2.5 rounded-full bg-app-border/60 overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={threshold} aria-valuenow={verified_count ?? undefined} aria-valuetext={verified_count == null ? `Fewer than ${k_anon_min} verified households` : undefined} aria-label="Verified households toward local marketplace and tasks">
+      <div className="h-2.5 rounded-full bg-app-border/60 overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={threshold} aria-valuenow={verified_count ?? undefined} aria-valuetext={verified_count == null ? `Fewer than ${k_anon_min} verified households` : undefined} aria-label="Verified households nearby">
         <div className="h-full rounded-full bg-primary-600 transition-all" style={{ width: `${pct}%` }} />
       </div>
       <p className="mt-3 text-[13.5px] leading-[19px] text-app-text-secondary">
         {state === 'forming'
-          ? `Your area is just forming — be one of the first ${k_anon_min} verified households here. Local marketplace and tasks open at ${threshold}. ${AVAILABLE_NOW}`
-          : `${verified_count} households have verified their address nearby. Local marketplace and tasks open at ${threshold}. ${AVAILABLE_NOW}`}
+          ? `Your area is just forming — be one of the first ${k_anon_min} verified households here. ${AVAILABLE_NOW}`
+          : `${verified_count} households have verified their address nearby. ${AVAILABLE_NOW}`}
       </p>
     </div>
   );
 }
 
-// ── Locked / unlocked surface lists ──────────────────────────
-function LockedSurfaces() {
+// ── The local surfaces ───────────────────────────────────────
+// Always open: the meter is a status and never gates access (founder decision, September 16).
+function SurfaceRows() {
+  const router = useRouter();
   return (
     <div className="space-y-3">
       {SURFACES.map((s) => {
         const Icon = s.icon;
         return (
-          <div key={s.title} className="flex items-center gap-4 p-4 rounded-xl bg-app-surface border border-app-border opacity-80">
-            <div className="w-11 h-11 rounded-xl bg-app-border/50 flex items-center justify-center flex-shrink-0">
-              <Icon className="w-5 h-5 text-app-text-muted" />
+          <button
+            key={s.title}
+            onClick={() => router.push(s.route)}
+            className="w-full flex items-center gap-4 p-4 rounded-xl bg-app-surface border border-app-border hover:bg-app-hover transition text-left"
+          >
+            <div className="w-11 h-11 rounded-xl bg-primary-600 flex items-center justify-center flex-shrink-0">
+              <Icon className="w-5 h-5 text-white" />
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-[15px] font-bold text-app-text">{s.title}</p>
               <p className="text-xs text-app-text-secondary mt-0.5">{s.subtitle}</p>
             </div>
-            <Lock className="w-4 h-4 text-app-text-muted flex-shrink-0" aria-label="Locked" />
-          </div>
+            <ChevronRight className="w-5 h-5 text-app-text-muted flex-shrink-0" />
+          </button>
         );
       })}
     </div>
@@ -129,27 +133,7 @@ function UnlockedSurfaces() {
   return (
     <>
       {/* Launch cuts #3/#4: no empty list when both doors are hidden. */}
-      {HAS_LOCAL_SURFACES && <div className="space-y-3 mb-6">
-        {SURFACES.map((s) => {
-          const Icon = s.icon;
-          return (
-            <button
-              key={s.title}
-              onClick={() => router.push(s.route)}
-              className="w-full flex items-center gap-4 p-4 rounded-xl bg-app-surface border border-app-border hover:bg-app-hover transition text-left"
-            >
-              <div className="w-11 h-11 rounded-xl bg-primary-600 flex items-center justify-center flex-shrink-0">
-                <Icon className="w-5 h-5 text-white" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-[15px] font-bold text-app-text">{s.title}</p>
-                <p className="text-xs text-app-text-secondary mt-0.5">{s.subtitle}</p>
-              </div>
-              <ChevronRight className="w-5 h-5 text-app-text-muted flex-shrink-0" />
-            </button>
-          );
-        })}
-      </div>}
+      {HAS_LOCAL_SURFACES && <div className="mb-6"><SurfaceRows /></div>}
       <div className="grid grid-cols-2 gap-2.5">
         {SECONDARY.map((a) => {
           const Icon = a.icon;
@@ -242,11 +226,11 @@ export default function NearbyPage() {
         </div>
       ) : meter?.unlocked ? (
         <>
-          {/* Launch cuts #3/#4: no "open" banner when both doors are hidden. */}
+          {/* Launch cuts #3/#4: no banner when both doors are hidden. */}
           {HAS_LOCAL_SURFACES && <div className="flex items-center gap-2 mb-5 text-primary-600">
             <Sparkles className="w-4 h-4" />
             <span className="text-[13px] font-semibold">
-              Local marketplace and tasks are open — {meter.verified_count} verified households {areaLabel(meter)}.
+              {meter.verified_count} verified households {areaLabel(meter)}.
             </span>
           </div>}
           {cellsMap ? <div className="mb-5">{cellsMap}</div> : null}
@@ -255,12 +239,12 @@ export default function NearbyPage() {
       ) : meter ? (
         <div className="space-y-5">
           {cellsMap}
-          {/* Launch cuts #3/#4: the meter counts toward the hidden doors. */}
+          {/* Launch cuts #3/#4: the meter goes with the hidden doors. */}
           {HAS_LOCAL_SURFACES && <MeterCard meter={meter} />}
           <InviteButton />
           {HAS_LOCAL_SURFACES && <div>
-            <h2 className="text-base font-bold text-app-text mb-3">Local marketplace and tasks</h2>
-            <LockedSurfaces />
+            <h2 className="text-base font-bold text-app-text mb-3">Near you</h2>
+            <SurfaceRows />
           </div>}
         </div>
       ) : null}

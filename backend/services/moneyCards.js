@@ -19,6 +19,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
+const { shownName, namingFor } = require('../utils/shownNames');
 const { loadChatPeople } = require('./chatPeople');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
 const { money } = require('./businessMoney/shared');
@@ -86,7 +87,9 @@ function partyOf(userId, people, accounts) {
   const person = people.get(String(userId));
   const account = accounts.get(String(userId));
   const isBusiness = account?.account_type === 'business';
-  const name = person?.displayName || person?.name || account?.name || chosenUsernameOrNull(account?.username) || (isBusiness ? 'A business' : 'Pantopus member');
+  // An account that could be read and its Local Profile not is a stranger's (utils/shownNames.js).
+  const accountName = isBusiness ? account.name : account?.name && shownName(userId, account.name);
+  const name = person?.displayName || person?.name || accountName || chosenUsernameOrNull(account?.username) || (isBusiness ? 'A business' : 'Pantopus member');
   return {
     id: userId,
     name,
@@ -96,16 +99,18 @@ function partyOf(userId, people, accounts) {
   };
 }
 
-/** The people on these invoices, named as the chat names them. */
+/** The people on these invoices, named as the chat names them; a business reads the whole name of whom it bills (utils/shownNames.js). */
 async function partiesFor(invoices) {
   const ids = [...new Set(invoices.flatMap((inv) => [inv.business_user_id, inv.recipient_user_id]).filter(Boolean).map(String))];
   if (ids.length === 0) return { people: new Map(), accounts: new Map() };
-  const [people, { data, error }] = await Promise.all([
+  const billed = invoices.filter((inv) => inv.recipient_user_id && !isPersonRow(inv)).map((inv) => inv.recipient_user_id);
+  const [named, customers, { data, error }] = await Promise.all([
     loadChatPeople(ids),
+    billed.length ? loadChatPeople(billed, { because: 'madeWithABusiness' }) : new Map(),
     supabaseAdmin.from('User').select('id, name, username, profile_picture_url, account_type').in('id', ids),
   ]);
   if (error) logger.warn('moneyCards.accounts_unread', { error: error.message });
-  return { people, accounts: new Map((data || []).map((u) => [String(u.id), u])) };
+  return { people: new Map([...named, ...customers]), accounts: new Map((data || []).map((u) => [String(u.id), u])) };
 }
 
 /** Whether these payments can still be refunded by the person paid (captured, not paid out). Map id → boolean. */
@@ -150,11 +155,27 @@ async function businessOfferFor(userId, invoices) {
   }
 }
 
+const returnedRefunds = () => require('./returnedRefunds');
+/** The payments of these invoices whose refund a bank sent back: payment id → how it stands. Asks only when one was refunded. */
+const returnedOf = (invoices) => returnedRefunds().shownFor(invoices.filter((inv) => inv.payment_id && Number(inv.refunded_cents || 0) > 0).map((inv) => inv.payment_id));
+
+/**
+ * What the payer reads of an invoice's refund: { label, refunded_cents, refund_note }. The state stays: the business did give it back,
+ * and nothing is asked for again. `returned`: how a refund stands that their bank sent back.
+ */
+function payerWords(invoice, state, returned) {
+  const cents = state === 'refunded' ? Number(invoice.total_cents || 0) : Number(invoice.refunded_cents || 0);
+  if (!returned || !cents) return { label: LABELS[state].payer, refunded_cents: Number(invoice.refunded_cents || 0), refund_note: null };
+  const back = returnedRefunds().payerReads(cents, returned);
+  const label = !back.note ? LABELS[state].payer : back.cents > 0 ? LABELS.partly_refunded.payer : returnedRefunds().stateText(returned);
+  return { label, refunded_cents: back.cents, refund_note: back.note && `${back.note}.` };
+}
+
 /**
  * The card for `viewerId` (the identity the viewer acts as: themselves, or the business in a business chat), or null
  * when they are neither the payer nor the one paid.
  */
-function cardFromRow(invoice, viewerId, { people, accounts, refundable, offerOn = null }) {
+function cardFromRow(invoice, viewerId, { people, accounts, refundable, offerOn = null, returned = null }) {
   const role = same(viewerId, invoice.recipient_user_id) ? 'payer' : same(viewerId, invoice.business_user_id) ? 'payee' : null;
   if (!role || invoice.plan_post_id) return null;
   const kind = kindOf(invoice);
@@ -163,6 +184,7 @@ function cardFromRow(invoice, viewerId, { people, accounts, refundable, offerOn 
   const fromId = kind === 'payment' ? invoice.recipient_user_id : invoice.business_user_id;
   const toId = kind === 'payment' ? invoice.business_user_id : invoice.recipient_user_id;
   const toPay = state === 'to_pay';
+  const said = role === 'payer' ? payerWords(invoice, state, returned?.get(invoice.payment_id)) : { label: LABELS[state][role], refunded_cents: Number(invoice.refunded_cents || 0), refund_note: null };
   return {
     invoice_id: invoice.id,
     kind,
@@ -173,9 +195,10 @@ function cardFromRow(invoice, viewerId, { people, accounts, refundable, offerOn 
     amount_cents: Number(invoice.total_cents || 0),
     amount_text: money(invoice.total_cents),
     state,
-    label: LABELS[state][role],
+    label: said.label,
     paid_at: invoice.paid_at || null,
-    refunded_cents: Number(invoice.refunded_cents || 0),
+    refunded_cents: said.refunded_cents,
+    refund_note: said.refund_note,
     actions: {
       pay: role === 'payer' && toPay,
       decline: role === 'payer' && toPay && kind === 'request',
@@ -229,9 +252,9 @@ async function cardsForMessages(messages, identityUserId) {
     const invoices = await readInvoices(cards.map((m) => m.metadata.invoice_id));
     if (invoices.length === 0) return out;
     const byId = new Map(invoices.map((inv) => [String(inv.id).toLowerCase(), inv]));
-    const [parties, refundable, members, offerOn] = await Promise.all([
+    const [parties, refundable, members, offerOn, returned] = await Promise.all([
       partiesFor(invoices), refundablePayments(invoices), roomMembers(cards.map((m) => m.room_id)),
-      businessOfferFor(identityUserId, invoices),
+      businessOfferFor(identityUserId, invoices), returnedOf(invoices),
     ]);
     for (const message of cards) {
       const invoice = byId.get(String(message.metadata.invoice_id).toLowerCase());
@@ -242,7 +265,7 @@ async function cardsForMessages(messages, identityUserId) {
       const inRoom = members.get(String(message.room_id)) || new Set();
       if (inRoom.size !== 2 || !inRoom.has(String(invoice.business_user_id).toLowerCase())
         || !inRoom.has(String(invoice.recipient_user_id).toLowerCase())) continue;
-      const card = cardFromRow(invoice, identityUserId, { ...parties, refundable, offerOn });
+      const card = cardFromRow(invoice, identityUserId, { ...parties, refundable, offerOn, returned });
       if (card) out.set(message.id, card);
     }
   } catch (err) {
@@ -257,10 +280,10 @@ async function cardForViewer(invoiceId, identityIds) {
   if (!invoice) return null;
   const viewer = (identityIds || []).find((id) => same(id, invoice.recipient_user_id) || same(id, invoice.business_user_id));
   if (!viewer) return null;
-  const [parties, refundable, offerOn] = await Promise.all([
-    partiesFor([invoice]), refundablePayments([invoice]), businessOfferFor(viewer, [invoice]),
+  const [parties, refundable, offerOn, returned] = await Promise.all([
+    partiesFor([invoice]), refundablePayments([invoice]), businessOfferFor(viewer, [invoice]), returnedOf([invoice]),
   ]);
-  return cardFromRow(invoice, viewer, { ...parties, refundable, offerOn });
+  return cardFromRow(invoice, viewer, { ...parties, refundable, offerOn, returned });
 }
 
 /** The readable line old apps show, the same for both people. */
@@ -292,7 +315,7 @@ async function writeCard(invoice) {
       .limit(1).maybeSingle();
     if (existingError) throw existingError;
     if (existing) return { roomId, messageId: existing.id };
-    const { people, accounts } = await partiesFor([invoice]);
+    const { people, accounts } = await namingFor(otherId, senderId, () => partiesFor([invoice]));
     const sender = partyOf(senderId, people, accounts);
     // The card's id comes from the invoice's, so two writes at once (a double tap, a retry that overlaps) make one card:
     // the second finds the id taken. The look-up above still comes first: cards sent before this have ids of their own.
@@ -323,12 +346,12 @@ async function writeCard(invoice) {
 
 /**
  * How many requests the person owes now: invoices and people's requests sent to them, unpaid, not cancelled or
- * declined. A plan's check, a counter payment, a person's Pay and a quote's deposit are never owed here. Throws on a
+ * declined. A plan's check, a counter payment, a person's Pay, a quote's deposit and a street visit's card hold are never owed here. Throws on a
  * read error.
  */
 async function toPayCount(userId) {
   const { count, error } = await supabaseAdmin.from('BusinessInvoice').select('id', { count: 'exact', head: true })
-    .eq('recipient_user_id', userId).in('status', [...UNPAID]).is('plan_post_id', null)
+    .eq('recipient_user_id', userId).in('status', [...UNPAID]).is('plan_post_id', null).is('crew_day_booking_id', null)
     .or('way_in.is.null,way_in.in.(invoice,pay_link,person_request)')
     .or('quote_part.is.null,quote_part.neq.deposit');
   if (error) throw error;
@@ -337,5 +360,5 @@ async function toPayCount(userId) {
 
 module.exports = {
   CARD_KIND, kindOf, isPersonRow, whatFor, stateOf, cardFromRow, cardsForMessages, cardForViewer, isCardMessage,
-  readableLine, writeCard, partiesFor, partyOf, toPayCount, LABELS,
+  readableLine, writeCard, partiesFor, partyOf, toPayCount, LABELS, payerWords, returnedOf,
 };

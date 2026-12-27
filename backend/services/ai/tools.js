@@ -16,6 +16,7 @@ const { draftPickupSchedule } = require('./pickupDraft');
 const { readToolDefinitions, runReadTool, PLACE_POST_TYPES } = require('./readTools');
 const { nearbyReadToolDefinitions, runNearbyReadTool } = require('./readToolsNearby');
 const { aroundReadToolDefinitions, runAroundReadTool } = require('./readToolsAround');
+const { ideaReadToolDefinitions, runIdeaReadTool } = require('./readToolsIdeas');
 const { supportTrainReadToolDefinitions, runSupportTrainReadTool } = require('./readToolsSupportTrains');
 const { composeToolDefinitions, runComposeTool, COMPOSE_CLOSINGS } = require('./composeDrafts');
 const { verificationReadToolDefinitions, runVerificationReadTool } = require('./readToolsVerification');
@@ -30,6 +31,8 @@ const { memoryToolDefinitions, runMemoryTool } = require('./memory');
 const { followUpToolDefinitions, runFollowUpTool } = require('./followUps');
 const { ruleToolDefinitions, runRuleTool } = require('./rules');
 const { needsYouDefinition, runNeedsYou } = require('./needsYou');
+const { dispatchToolDefinitions, runDispatchTool } = require('./dispatchTools');
+const { dealToolDefinitions, runDealTool } = require('./dealTools');
 const { OUT_OF_SCOPE, outOfScopeDefinition, runOutOfScope } = require('./scope');
 const { homesOf, localToUtc } = require('./assistantKit');
 
@@ -109,7 +112,7 @@ const toolDefinitions = [
         description:       { type: 'string', description: '1-3 sentence description' },
         price:             { type: ['number', 'null'], description: 'Price in dollars, null for free/wanted' },
         isFree:            { type: 'boolean', description: 'True for giveaway listings' },
-        category:          { type: 'string', description: 'Category: electronics, furniture, clothing, sports, books, toys, tools, automotive, home_garden, collectibles, music, baby_kids, other' },
+        category:          { type: 'string', description: 'Category: electronics, furniture, clothing, sports, books, toys, tools, automotive, home_garden, collectibles, music, baby_kids, food_baked_goods, plants_garden, pet_supplies, arts_crafts, tickets_events, other' },
         condition:         { type: ['string', 'null'], enum: ['new', 'like_new', 'good', 'fair', 'for_parts', null] },
         tags:              { type: 'array', items: { type: 'string' }, description: 'Up to 3 search tags' },
         listingType:       { type: 'string', enum: ['sell_item', 'free_item', 'wanted_request', 'rent_sublet', 'vehicle_sale', 'vehicle_rent', 'service_gig'] },
@@ -241,6 +244,8 @@ const toolDefinitions = [
   ...nearbyReadToolDefinitions,
   // Around you, Today's second half: what local outlets report near them (readToolsAround.js).
   ...aroundReadToolDefinitions,
+  // One good idea for right now, for people who have Finding things (readToolsIdeas.js).
+  ...ideaReadToolDefinitions,
   ...verificationReadToolDefinitions,
   // Their Mail: the Mail tab's lists, search and Sent, and one piece in full (readToolsMail.js).
   ...mailReadToolDefinitions,
@@ -261,6 +266,10 @@ const toolDefinitions = [
   // Phase 3: what waits on them (needsYou.js), and check-backs (followUps.js).
   needsYouDefinition,
   ...followUpToolDefinitions,
+  // Real-world dispatch: a job drafted for 2–3 local businesses, sent with one tap (dispatchTools.js).
+  ...dispatchToolDefinitions,
+  // From words to one filled card of the deal agent (dealTools.js): nothing starts without its button.
+  ...dealToolDefinitions,
   // Phase 3: standing rules, what Pantopus does on its own once they turn it on (rules.js).
   ...ruleToolDefinitions,
   showLinkDefinition,
@@ -365,6 +374,21 @@ const TOOL_TIMEOUTS_MS = {
   draft_plan_alert: 8000,
   recall_memory: 8000,
   needs_you: 8000,
+  // The dispatch service's preview: the classifier, the home's facts and the ranker's reads.
+  draft_dispatch: 12000,
+  rebook_dispatch: 12000,
+  route_dispatch: 8000,
+  // 2C: the goods service's matching (nearby open items) and an owner's offers.
+  find_items: 10000,
+  draft_item_watch: 10000,
+  // The deal agent's preview: the home, the prices around it and what already runs.
+  draft_item_search: 12000,
+  draft_bid_help: 12000,
+  draft_help_wanted: 12000,
+  draft_work_search: 12000,
+  draft_offer_help: 12000,
+  show_item_offers: 8000,
+  get_item: 8000,
   draft_follow_up: 8000,
   draft_follow_up_cancel: 5000,
   list_follow_ups: 5000,
@@ -430,6 +454,8 @@ async function _executeToolImpl(name, args, ctx) {
   if (nearby) return nearby;
   const around = await runAroundReadTool(name, args, ctx);
   if (around) return around;
+  const idea = await runIdeaReadTool(name, args, ctx);
+  if (idea) return idea;
   const trains = await runSupportTrainReadTool(name, args, ctx);
   if (trains) return trains;
   const verification = await runVerificationReadTool(name, args, ctx);
@@ -454,6 +480,10 @@ async function _executeToolImpl(name, args, ctx) {
   const remembered = await runMemoryTool(name, args, ctx);
   if (remembered) return remembered;
   if (name === 'needs_you') return runNeedsYou(ctx);
+  const dispatched = await runDispatchTool(name, args, ctx);
+  if (dispatched) return dispatched;
+  const dealt = await runDealTool(name, args, ctx);
+  if (dealt) return dealt;
   const followed = await runFollowUpTool(name, args, ctx);
   if (followed) return followed;
   const ruled = await runRuleTool(name, args, ctx);

@@ -274,6 +274,16 @@ async function wordsRefusal(parts) {
   }
 }
 
+/**
+ * A repost, or a post with their own words, about a post this person wrote under their made-up name: it goes out under
+ * their own name, to the people who know them. Only its writer is ever refused, so the answer tells nobody else. Throws
+ * when who wrote it can't be read: then nothing is reposted.
+ */
+async function repostRefusal(userId, post, postId = post?.id) {
+  if (!owner.isPenNameRow(post) || String(await owner.ownerOf('post', postId)) !== String(userId)) return null;
+  return refusal('PEN_NAME_OWN_REPOST', 'You wrote this under a made-up name. Reposting it would put your own name on it.', 409);
+}
+
 module.exports = {
   MIN_ACCOUNT_DAYS,
   DAILY_LIMITS,
@@ -288,6 +298,7 @@ module.exports = {
   accountRefusal,
   postRefusal,
   replyRefusal,
+  repostRefusal,
   limitRefusal,
   written,
   crowdAt,

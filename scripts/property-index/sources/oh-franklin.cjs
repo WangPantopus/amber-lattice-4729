@@ -41,12 +41,16 @@ const countOf = (cell) => {
 };
 const parcelKey = (id) => String(id ?? '').replace(/\D/g, '');
 
-function useOf(code, unit) {
+// The Auditor's words name each class: 510-515 one family, 520-525 two and 530-535 three (by acres), 431 offices with apartments over them, 560 a mobile home on its land.
+function useOf(code, unit, home) {
   const n = Number(code);
-  if (n === 510 || n === 511 || n === 512 || n === 513 || n === 591) return unit ? ['unit', 'condo'] : ['property', 'house'];
+  if ((n >= 510 && n <= 515) || n === 591) return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (n === 550 || n === 551 || n === 552 || n === 553 || n === 554) return ['unit', 'condo'];
-  if (n === 520 || n === 530 || n === 592) return ['building', 'multi_unit'];
-  if (n === 401 || n === 402 || n === 403 || n === 404) return ['building', 'apartment'];
+  if ((n >= 520 && n <= 525) || (n >= 530 && n <= 535) || n === 592) return ['building', 'multi_unit'];
+  if (n === 401 || n === 402 || n === 403 || n === 404 || n === 431) return ['building', 'apartment'];
+  if (n === 560) return ['property', 'mobile_home'];
+  // Bedrooms in a building with a value on a farm, a business's, an exempt or a vacant parcel, or a class that says housing: a home, of a kind it doesn't say.
+  if (home) return [unit ? 'unit' : 'property', null];
   if (n === 500 || n === 501 || n === 502 || n === 400) return ['parcel', null];
   return ['other', null];
 }
@@ -96,7 +100,7 @@ function fromRow(row, files = {}) {
   const address = line ? parse(line, realUnit(word(row.UNIT))) : null;
   const parcel = word(row.PARCELID);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.CLASSCD, address.unit);
+  const [kind, homeType] = useOf(row.CLASSCD, address.unit, positive(row.BLDVALUEBASE) && (positive(files.dwelling?.card.RMBED) || /\bHOUSING\b/.test(row.CLASSDSCRP || '')));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', line);

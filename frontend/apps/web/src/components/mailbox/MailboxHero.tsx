@@ -148,7 +148,7 @@ export default function MailboxHero({
                 ))}
               </span>
             ) : null}
-            <p className="text-[15px] font-semibold leading-5">{stamps.available > 0 ? haveWords(stamps) : 'No stamps left'}</p>
+            <p className="text-[15px] font-semibold leading-5">{stamps.available > 0 ? haveWords(stamps) : invite.link_free ? 'No stamps left. A card by link is still free.' : 'No stamps left'}</p>
           </div>
         ) : null}
         <Link href="/app/mailbox/cards" data-testid="mail.emptyDayCard.send" className={`mt-3.5 ${WAX_BUTTON}`} style={{ backgroundColor: WAX }}>

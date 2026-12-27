@@ -27,6 +27,7 @@ import { authPageHref } from '@/lib/auth-utils';
 import { jsonLd } from '@/lib/site/jsonLd';
 import { fetchNewsStoryByPost, newsStoryMetadata, newsStoryWhereOfAnswer } from '@/lib/site/news';
 import NewsStoryPage from '../../news/_components/NewsStoryPage';
+import { kindNameOf } from '@/components/reinvented/pulse/kindNames';
 
 const SITE_URL = 'https://pantopus.com';
 
@@ -131,7 +132,7 @@ export async function generateMetadata({
     };
   }
   return buildShareMetadata({
-    title: metaStory?.headline || post.title || post.post_type || 'Pantopus post',
+    title: metaStory?.headline || post.title || summarizeText(post.content, 70, '') || `${kindNameOf(post.post_type)} on Pantopus`,
     description: summarizeText(
       metaStory ? (metaStory.summary || `From ${metaStory.outlet || 'a local outlet'}, on Pantopus.`) : post.content,
       160,
@@ -317,13 +318,10 @@ export default async function PublicPostPage({
           <div className="space-y-5 p-6 sm:p-8">
             <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-app-text-secondary">
               <span className="rounded-full bg-primary-50 px-3 py-1 text-primary-700">
-                {story ? story.topic : moment ? 'Moment' : post.post_type || 'Post'}
+                {story ? story.topic : moment ? 'Moment' : kindNameOf(post.post_type)}
               </span>
-              {post.state ? (
-                <span className="rounded-full bg-surface-muted px-3 py-1">
-                  {String(post.state).replace(/_/g, ' ')}
-                </span>
-              ) : null}
+              {/* Every post is "open" until a question is solved: only that says something. */}
+              {post.state === 'solved' ? <span className="rounded-full bg-surface-muted px-3 py-1">Solved</span> : null}
             </div>
 
             {story ? (

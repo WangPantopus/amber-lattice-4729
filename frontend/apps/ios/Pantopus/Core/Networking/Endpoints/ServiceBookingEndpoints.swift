@@ -37,6 +37,12 @@ public enum ServiceBookingEndpoints {
         Endpoint(method: .post, path: "/api/scheduling/my-bookings/\(bookingId)/manage")
     }
 
+    /// `POST /api/scheduling/my-bookings/:bookingId/new-time { start_at, accept }` — route `backend/routes/scheduling.js`:
+    /// the customer's answer to a time the business suggested. The same yes twice is answered like the first.
+    public static func answerNewTime(bookingId: String, body: BookingNewTimeBody) -> Endpoint {
+        Endpoint(method: .post, path: "/api/scheduling/my-bookings/\(Endpoint.pathSegment(bookingId))/new-time", body: body)
+    }
+
     /// `POST /api/scheduling/bookings/:bookingId/complete` — route `backend/routes/scheduling.js`: the visit is done.
     public static func complete(bookingId: String) -> Endpoint {
         Endpoint(method: .post, path: "/api/scheduling/bookings/\(bookingId)/complete")

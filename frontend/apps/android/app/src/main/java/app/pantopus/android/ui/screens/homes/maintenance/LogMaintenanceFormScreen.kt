@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -298,7 +299,7 @@ internal fun LogMaintenanceFormContent(
                                 checkedThumbColor = PantopusColors.appSurface,
                                 checkedTrackColor = PantopusColors.primary600,
                             ),
-                        modifier = Modifier.testTag("logMaintenance_nextDueToggle"),
+                        modifier = Modifier.switchName("Set next-due reminder").testTag("logMaintenance_nextDueToggle"),
                     )
                 }
                 if (form.nextDueEnabled) {

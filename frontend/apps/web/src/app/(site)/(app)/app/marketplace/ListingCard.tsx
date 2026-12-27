@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { ShieldCheck, Bookmark, Gift, Package, Laptop, BedDouble, Shirt, Leaf, Baby, Trophy, Hammer, Car, BookOpen, MapPin, Globe, ImageIcon } from 'lucide-react';
+import { ShieldCheck, Bookmark, Gift, Package, Laptop, BedDouble, Shirt, Leaf, Baby, Trophy, Hammer, Car, BookOpen, MapPin, Globe, ImageIcon, Utensils, Sprout, PawPrint, Palette, Ticket } from 'lucide-react';
 import Image from 'next/image';
 import { CONDITION_LABELS, LAYER_COLORS, formatTimeAgo, formatDistance, formatExpiration, sellerIsVerifiedNeighbor } from './constants';
 import type { Listing } from '@pantopus/api';
@@ -21,6 +21,11 @@ const CATEGORY_ICON_MAP: Record<string, React.ComponentType<{ className?: string
   collectibles: Package,
   appliances: Package,
   free_stuff: Gift,
+  food_baked_goods: Utensils,
+  plants_garden: Sprout,
+  pet_supplies: PawPrint,
+  arts_crafts: Palette,
+  tickets_events: Ticket,
   other: Package,
 };
 

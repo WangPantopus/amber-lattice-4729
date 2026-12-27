@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -100,7 +101,13 @@ import app.pantopus.android.ui.screens.compose.placepicker.MediaCaptureLocation
 import app.pantopus.android.ui.screens.compose.placepicker.PlacePickerLimits
 import app.pantopus.android.ui.screens.compose.placepicker.PlacePickerSheet
 import app.pantopus.android.ui.screens.compose.placepicker.PostPlaceTag
+import app.pantopus.android.ui.screens.feed.reinvented.PulseMakeCountsViewModel
+import app.pantopus.android.ui.screens.feed.reinvented.PulseMakeStep
+import app.pantopus.android.ui.screens.feed.reinvented.ReinventedCreateKind
+import app.pantopus.android.ui.screens.feed.reinvented.after.StudioPostState
+import app.pantopus.android.ui.screens.feed.reinvented.after.StudioPostViewModel
 import app.pantopus.android.ui.screens.feed.reinvented.after.rememberStudioPost
+import app.pantopus.android.ui.screens.feed.reinvented.after.studioPostKind
 import app.pantopus.android.ui.screens.moments.components.MomentCardBackground
 import app.pantopus.android.ui.screens.moments.components.MomentHaptics
 import app.pantopus.android.ui.screens.moments.components.StageKeyboardResize
@@ -125,7 +132,22 @@ import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
+
+/** A Moment, or a post of a kind, being made from the new Pulse's +: counted as posted, refused or left ([PulseMakeCountsViewModel]). */
+@Composable
+private fun CountsWhatIsMade(
+    state: MomentsComposeUiState,
+    viewModel: MomentsComposeViewModel,
+) {
+    val counts: PulseMakeCountsViewModel = hiltViewModel()
+    val posts: StudioPostViewModel = hiltViewModel()
+    val draft by StudioPostState.draft
+    val kind = if (state.studioPostKind(draft) == null) ReinventedCreateKind.Moment else ReinventedCreateKind.Post
+    SideEffect { counts.at(PulseMakeStep.Studio, kind) }
+    LaunchedEffect(viewModel, posts) { merge(viewModel.presses, posts.presses).collect { counts.press(it) } }
+}
 
 /**
  * Posting a Moment (boards P1 to P4): the camera first, with Library (any photo or video) and Text beside it; then the
@@ -140,6 +162,7 @@ fun MomentsComposeScreen(
     viewModel: MomentsComposeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    CountsWhatIsMade(state, viewModel)
     LaunchedEffect(Unit) { viewModel.loadBusinessOptions() }
     // Back from the Studio to today's Post screen (the switch went off): the Studio's own choices go.
     LaunchedEffect(studio) { if (!studio) viewModel.leaveStudio() }

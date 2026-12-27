@@ -59,6 +59,9 @@ public final class ComposeBroadcastViewModel {
     private let api: APIClient
     private let uploader: MultipartUploader
 
+    /// The draft kept on this phone is read and written: only the real page (`.live`) does.
+    private var keepsDraft = false
+
     /// The persona's broadcast channel id, resolved by `load()`; the send
     /// path needs it. Nil until `load()` resolves it.
     private var channelId: String?
@@ -93,6 +96,14 @@ public final class ComposeBroadcastViewModel {
         self.onSent = onSent
         self.performSend = performSend
         lastSavedDraft = draft
+    }
+
+    /// The words saved earlier for this Beacon, back in the page (`.live` only).
+    func restoreDraft() {
+        keepsDraft = true
+        guard draft.isEmpty, let kept = BroadcastDraftStore.draft(personaId: personaId) else { return }
+        draft = kept
+        lastSavedDraft = kept
     }
 
     // MARK: - Loading
@@ -181,16 +192,12 @@ public final class ComposeBroadcastViewModel {
 
         guard !files.isEmpty else { return }
         guard let messageId = response.message?.id else {
-            throw ComposeBroadcastError(
-                message: "Your update was posted, but some media failed to upload."
-            )
+            throw BroadcastPostedWithoutMedia()
         }
         do {
             _ = try await uploader.uploadPostMedia(postId: messageId, files: files)
         } catch {
-            throw ComposeBroadcastError(
-                message: "Your update was posted, but some media failed to upload."
-            )
+            throw BroadcastPostedWithoutMedia()
         }
     }
 
@@ -306,6 +313,11 @@ public final class ComposeBroadcastViewModel {
         recoverFromError()
     }
 
+    /// Some of the photos dropped in couldn't be read: said over the words, like a send that failed.
+    public func photosWereUnreadable() {
+        phase = .error("Couldn't load some photos. Choose photos under 10 MB, then try again.")
+    }
+
     public func removeMedia(id: String) {
         draft.media.removeAll { $0.id == id }
         recoverFromError()
@@ -359,10 +371,25 @@ public final class ComposeBroadcastViewModel {
         recoverFromError()
     }
 
-    /// Persist the current draft. No backend — we just snapshot it so the
-    /// unsaved-draft chip clears.
+    /// Keeps the words and who they are for on this phone (`BroadcastDraftStore`), to go on with later.
     public func saveDraft() {
         lastSavedDraft = draft
+        if keepsDraft { BroadcastDraftStore.save(draft, personaId: personaId) }
+    }
+
+    /// Leaving without saving: an older saved draft stays as it was saved, unless its words were emptied here.
+    public func discardDraft() {
+        if keepsDraft, draft.isEmpty { BroadcastDraftStore.clear(personaId: personaId) }
+    }
+
+    /// There are words to keep.
+    public var hasWords: Bool {
+        !draft.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Closing the page now would lose something: words not saved yet, or photos, which a draft doesn't keep.
+    public var losesOnClose: Bool {
+        isDirty || !draft.media.isEmpty
     }
 
     /// Leave the error phase and return to the live composer.
@@ -383,8 +410,18 @@ public final class ComposeBroadcastViewModel {
             selectedPlaceTag = nil
             scheduledAt = nil
             lastSavedDraft = draft
+            if keepsDraft { BroadcastDraftStore.clear(personaId: personaId) }
             phase = .idle
             onSent()
+        } catch let error as BroadcastPostedWithoutMedia {
+            // It is posted: with the words still here, a second tap on Send would post them again.
+            draft = ComposeBroadcastDraft(audience: snapshot.audience)
+            selectedPlaceTag = nil
+            scheduledAt = nil
+            lastSavedDraft = draft
+            if keepsDraft { BroadcastDraftStore.clear(personaId: personaId) }
+            phase = .error(Self.message(for: error))
+            await load()
         } catch {
             phase = .error(Self.message(for: error))
         }
@@ -511,5 +548,12 @@ struct ComposeBroadcastError: LocalizedError {
     let message: String
     var errorDescription: String? {
         message
+    }
+}
+
+/// The broadcast is out, and its photos or videos aren't: there is nothing left to send again.
+struct BroadcastPostedWithoutMedia: LocalizedError {
+    var errorDescription: String? {
+        "Your update was posted, but some media failed to upload."
     }
 }

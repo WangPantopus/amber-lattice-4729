@@ -56,7 +56,7 @@ internal fun PlanOccasionStrip(
             }
         }
         Text(
-            text = "Each one starts a plan with the usual things filled in: a headcount with kids, a bring list, the right words.",
+            text = "Each one starts a plan with its own words, and with a bring list or kids welcome where that is usual.",
             style = PantopusTextStyle.small,
             color = PantopusColors.appTextSecondary,
         )

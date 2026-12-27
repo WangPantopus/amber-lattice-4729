@@ -63,8 +63,27 @@ const val BUSINESS_PROFILE_REVIEW_KEY = "review"
 /** Wave F §4.1: where the page was opened from (`business_map`, `business_moment`, `pulse_reply`, `search`). */
 const val BUSINESS_PROFILE_SOURCE_KEY = "source"
 
+/** Wave D: what the page opens on to order from: one item, the bag, and a mail coupon's delivery to put on it. */
+const val BUSINESS_PROFILE_ITEM_KEY = "item"
+const val BUSINESS_PROFILE_BAG_KEY = "bag"
+
+/** Saved opened the page at that item: it is marked in its place. */
+const val BUSINESS_PROFILE_MARK_KEY = "mark"
+const val BUSINESS_PROFILE_OFFER_KEY = "offer"
+
+/** Wave 1: an assistant's bag and the pickup window it asked for, from its link. */
+const val BUSINESS_PROFILE_PREFILL_KEY = "prefill"
+const val BUSINESS_PROFILE_PICKUP_KEY = "pickupAt"
+
+/** Contract 14: the shop's place Pantopus suggested an order for, and the price it said. */
+const val BUSINESS_PROFILE_PLACE_KEY = "place"
+const val BUSINESS_PROFILE_SEEN_KEY = "seen"
+
 /** A page opened from anywhere else (a link, a notification, a list) counts as a direct open (§4.1 allowlist). */
 private const val DIRECT_LINK_SOURCE = "direct_link"
+
+/** A public page carries this many of its things; the rest are read by id. */
+private const val CATALOG_PAGE = 300
 
 /**
  * C4 — state of the named custom page the deep link asked for. [None] when
@@ -125,6 +144,15 @@ class BusinessProfileViewModel
 
         /** A chat's or quote's way in (Wave F): where the page was opened from, else the business's page itself. */
         private val inquirySource: String = openedFrom ?: BusinessBeaconSource.BusinessPage.key
+
+        /** An order's way in (Wave D, `way_in`): where the page was opened from, else the page itself. */
+        val wayIn: String
+            get() =
+                // A visit from mail never makes a buyer one Pantopus brought: its order is the page's own.
+                when (inquirySource) {
+                    BusinessBeaconSource.MailOffer.key, BusinessBeaconSource.MailNote.key -> BusinessBeaconSource.BusinessPage.key
+                    else -> inquirySource
+                }
 
         /** The page view is counted once, on the first read; reads after it (Back, a refresh) aren't visits. */
         private var viewCounted = false
@@ -299,13 +327,14 @@ class BusinessProfileViewModel
         }
 
         /**
-         * Wave F §4.1: a button on this page was tapped (Call, Directions, Message, Quote, Book). Fire-and-forget; never
+         * Wave F §4.1: a button on this page was tapped (Call, Directions, Message, Quote, Book), with where the page was
+         * opened from. Fire-and-forget; never
          * for the business's own team, whom the server would drop anyway.
          */
         fun tapped(event: BusinessBeaconEvent) {
             val loaded = _state.value as? BusinessProfileUiState.Loaded ?: return
             if (loaded.content.viewerOnTeam) return
-            beacons?.send(businessId, event, BusinessBeaconSource.BusinessPage)
+            beacons?.send(businessId, event, BusinessBeaconSource.pageSource(openedFrom) ?: BusinessBeaconSource.BusinessPage)
         }
 
         /**
@@ -527,6 +556,19 @@ class BusinessProfileViewModel
         /** While paying to book is off, a service that takes money then isn't booked here: nobody holds a time they can't pay for. */
         private fun booksHere(booking: BusinessCatalogBookingDto): Boolean =
             BusinessProfileMapper.booksHere(booking, bookingFlags.paidSchedulingEnabled)
+
+        /** Things a link asks for from further down a catalog too long for its page: they join it, so none is called gone. */
+        suspend fun findFurther(ids: List<String>) {
+            val now = page ?: return
+            val shown = now.publicResponse ?: return
+            val missing = ids.filter { id -> shown.catalog.none { it.id.equals(id, ignoreCase = true) } }
+            val username = now.detail.business.username
+            if (missing.isEmpty() || shown.catalog.size < CATALOG_PAGE || username.isNullOrEmpty()) return
+            val more = (businessPages.publicCatalogItems(username, missing) as? NetworkResult.Success)?.data?.items.orEmpty()
+            if (more.isEmpty()) return
+            page = BusinessProfilePage(now.detail, shown.copy(catalog = (shown.catalog + more).distinctBy { it.id }))
+            publish()
+        }
 
         /** Shows the page with the reviews as they stand. Until the page's own reads answer, there is no page to show. */
         private fun publish() {

@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.mailbox.v2.PackageUnboxingRequest
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.files.FilesRepository
 import app.pantopus.android.data.mailbox.MailboxPackageRepository
+import app.pantopus.android.data.upload.photoFile
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -146,7 +147,7 @@ class UnboxingViewModel
         // ── Capture ──────────────────────────────────────────────
 
         /**
-         * Record a condition photo: upload the JPEG the user just picked,
+         * Record a condition photo: upload the one the user just picked,
          * then attach the resulting URL to the package with
          * `POST …/p2/package/:mailId/unboxing`.
          */
@@ -156,10 +157,11 @@ class UnboxingViewModel
             _isBusy.value = true
             viewModelScope.launch {
                 try {
+                    val (filename, mimeType) = photoFile(bytes, "unboxing-${UUID.randomUUID().toString().take(8)}")
                     val upload =
                         filesRepository.uploadFile(
-                            filename = "unboxing-${UUID.randomUUID().toString().take(8)}.jpg",
-                            mimeType = "image/jpeg",
+                            filename = filename,
+                            mimeType = mimeType,
                             bytes = bytes,
                             fileType = "mailbox_unboxing",
                         )

@@ -75,6 +75,8 @@ struct HealthScoreRingCard: View {
                     .fontWeight(.semibold)
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("homeDashboard_healthScoreRetry")
@@ -131,6 +133,8 @@ struct HealthScoreRingCard: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
+            .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("homeDashboard_healthQuickWin_\(actionId)")
@@ -179,6 +183,8 @@ struct HealthScoreRingCard: View {
                     .padding(.horizontal, Spacing.s4)
                     .frame(minHeight: 44)
                     .overlay(Capsule().stroke(tint.opacity(0.4), lineWidth: 1))
+                    .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("homeDashboard_healthTopAction")
@@ -284,6 +290,8 @@ struct SeasonalChecklistCard: View {
                     .fontWeight(.semibold)
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("homeDashboard_seasonalChecklistRetry")
@@ -316,6 +324,7 @@ struct SeasonalChecklistCard: View {
                     .frame(minHeight: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("homeDashboard_seasonalGenerateCTA")
@@ -377,6 +386,7 @@ struct SeasonalChecklistCard: View {
                             .foregroundStyle(Theme.Color.appTextMuted)
                     }
                     .frame(minHeight: 44)
+                    .pointerRowHover(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("homeDashboard_seasonalCarryoverToggle")
@@ -400,6 +410,8 @@ struct SeasonalChecklistCard: View {
             Button { if !done { onComplete(item.id) } } label: {
                 Icon(Self.statusIcon(item.status), size: 22, color: Self.statusTint(item.status))
                     .frame(width: 44, height: 44)
+                    .pointerClickArea()
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .disabled(done || pending || !canEdit)
@@ -425,6 +437,8 @@ struct SeasonalChecklistCard: View {
                 Button { onSkip(item.id) } label: {
                     Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                         .frame(width: 44, height: 44)
+                        .pointerClickArea()
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .disabled(pending)
@@ -443,6 +457,7 @@ struct SeasonalChecklistCard: View {
                             .frame(minHeight: 32)
                             .background(Theme.Color.primarySolid)
                             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                            .pointerLift(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("homeDashboard_seasonalItemHire_\(item.id)")
@@ -537,6 +552,8 @@ struct PropertyValueCard: View {
                             .fontWeight(.semibold)
                             .foregroundStyle(Theme.Color.primaryInk)
                             .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                            .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("homeDashboard_propertyValueRetry")
@@ -819,6 +836,8 @@ struct BillTrendsCard: View {
                         .fontWeight(.semibold)
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("homeDashboard_billTrendsRetry")
@@ -829,9 +848,10 @@ struct BillTrendsCard: View {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     Text("Current bill information is unavailable. Retry to check the current format and amounts.")
                         .pantopusTextStyle(.caption)
-                    Button("Retry", action: onRetry)
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("homeDashboard_billTrendsRetry")
+                    Button(action: onRetry) {
+                        Text("Retry").frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
+                    }
+                    .accessibilityIdentifier("homeDashboard_billTrendsRetry")
                 }
             } else {
                 if trends.billsByType.isEmpty {

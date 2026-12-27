@@ -213,9 +213,9 @@ class GigDetailSaveViewModelTest {
             coEvery { repo.save("g1") } returns NetworkResult.Failure(NetworkError.Server(500, null))
             val vm = loadedVm(savedByUser = false)
             var error: String? = null
-            vm.toggleSave { error = it }
+            vm.toggleSave { words, isError -> if (isError) error = words }
             assertFalse("Optimistic flip must revert on failure", vm.saved.value)
-            assertEquals("Couldn't save this task.", error)
+            assertEquals("Couldn't save this task. Try again.", error)
         }
 
     @Test
@@ -224,9 +224,9 @@ class GigDetailSaveViewModelTest {
             coEvery { repo.unsave("g1") } returns NetworkResult.Failure(NetworkError.Server(500, null))
             val vm = loadedVm(savedByUser = true)
             var error: String? = null
-            vm.toggleSave { error = it }
+            vm.toggleSave { words, isError -> if (isError) error = words }
             assertTrue(vm.saved.value)
-            assertEquals("Couldn't remove the save.", error)
+            assertEquals("Couldn't take it off Saved. Try again.", error)
         }
 
     // MARK: - Phase 5 · lifecycle gates (pure)

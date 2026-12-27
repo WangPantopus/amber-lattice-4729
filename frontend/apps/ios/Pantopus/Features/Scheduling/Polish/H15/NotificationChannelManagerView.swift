@@ -51,16 +51,19 @@ struct NotificationChannelManagerView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s5) {
-                headerSection
-                channelsSection
-                moreChannelsSection
-                legend
+            // Where the screen holds two phone-wide columns: the header and your channels on the left, more
+            // channels and the legend on the right; elsewhere one column in this order.
+            WideColumns {
+                headerSection.schedulingSection(.leading, order: 0, spacing: Spacing.s5)
+                channelsSection.schedulingSection(.leading, order: 1, spacing: Spacing.s5)
+                moreChannelsSection.schedulingSection(.trailing, order: 2, spacing: Spacing.s5)
+                legend.schedulingSection(.trailing, order: 3, spacing: Spacing.s5)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.vertical, Spacing.s5)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationTitle("Notification channels")
         .navigationBarTitleDisplayMode(.inline)
@@ -168,6 +171,8 @@ struct NotificationChannelManagerView: View {
                                 .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.sm)
+                        .hitAreaOnBigScreens(vertical: 6)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(label) — \(row.id.displayName)")
@@ -270,6 +275,9 @@ struct NotificationChannelManagerView: View {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, 10)
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                .clickTakesAll()
+                .pointerHighlight(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(vertical: Spacing.s1)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scheduling.channelManager.retryMore")
@@ -333,6 +341,9 @@ struct NotificationChannelManagerView: View {
                         .strokeBorder(viewModel.theme.accent, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+                .clickTakesAll()
+                .pointerHighlight(cornerRadius: Radii.sm)
+                .hitAreaOnBigScreens(vertical: Spacing.s1)
             }
             .buttonStyle(.plain)
             .disabled(viewModel.isConnecting)
@@ -419,8 +430,7 @@ struct NotificationChannelManagerView: View {
         let promptVM = makePromptViewModel(for: frame)
         return NotificationChannelPromptView(viewModel: promptVM, showsCloseButton: true)
             .task { await promptVM.onAppear() }
-            .presentationDetents([.large, .fraction(0.75)])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.large, .fraction(0.75)], dragIndicator: .visible)
     }
 
     /// Wraps `NotificationPermissionViewModel.init` with a `@MainActor` result

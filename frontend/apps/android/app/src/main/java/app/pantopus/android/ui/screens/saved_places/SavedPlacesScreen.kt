@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,14 +42,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.RefreshFailedLine
 import app.pantopus.android.ui.components.RefreshOnStoreChange
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
+import app.pantopus.android.ui.components.rememberPullAction
 import app.pantopus.android.ui.components.toastDurationMillis
+import app.pantopus.android.ui.screens.homes.HomeCopyLifecycle
+import app.pantopus.android.ui.screens.place.components.placeColumn
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -88,10 +91,7 @@ fun SavedPlacesScreen(
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    LifecycleResumeEffect(Unit) {
-        viewModel.load()
-        onPauseOrDispose { }
-    }
+    HomeCopyLifecycle(viewModel::load, {})
     RefreshOnStoreChange(viewModel::load)
     LaunchedEffect(toast) {
         if (toast != null) {
@@ -106,14 +106,16 @@ fun SavedPlacesScreen(
         }
     }
 
+    val pull = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = refreshing,
-        onRefresh = viewModel::refresh,
+        onRefresh = rememberPullAction(pull, refreshing, viewModel::refresh),
         modifier =
             Modifier
                 .fillMaxSize()
                 .background(PantopusColors.appSurfaceMuted)
                 .testTag(SAVED_PLACES_TAG),
+        state = pull,
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             SavedPlacesTopBar(state = state, onBack = onBack)
@@ -278,7 +280,7 @@ private fun SavedPlacesLoadedList(
             Column(
                 modifier =
                     Modifier
-                        .fillMaxWidth()
+                        .placeColumn()
                         .padding(horizontal = Spacing.s3, vertical = Spacing.s3)
                         .clip(RoundedCornerShape(Radii.xl))
                         .background(PantopusColors.appSurface)
@@ -427,7 +429,7 @@ private fun SavedPlacesLoadingList() {
     Column(
         modifier =
             Modifier
-                .fillMaxWidth()
+                .placeColumn()
                 .padding(Spacing.s3)
                 .clip(RoundedCornerShape(Radii.xl))
                 .background(PantopusColors.appSurface)

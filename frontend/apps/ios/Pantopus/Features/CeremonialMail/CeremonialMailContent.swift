@@ -3,20 +3,19 @@
 //  Pantopus
 //
 //  Render-only models + enums for the T3.7 Ceremonial Mail Compose
-//  wizard. The four-moment flow:
+//  wizard. The three steps:
 //  1. Decide who and why (recipient + intent)
-//  2. Verify the address
-//  3. Compose the letter (stationery + ink + body + voice + seal)
-//  4. Commit and send (send timing)
+//  2. Compose the letter (stationery + ink + body + voice + seal)
+//  3. Read it once more, see whom it goes to, and send
+//  (A step that only asked to confirm the person just picked is gone: founder, December 26, 2026.)
 //
 
 import Foundation
 
-/// The four ordered steps in the wizard. Numbered so the chrome
-/// readout reads "1 of 4 / 2 of 4 / 3 of 4 / 4 of 4".
+/// The three ordered steps in the wizard. Numbered so the chrome
+/// readout reads "1 of 3 / 2 of 3 / 3 of 3".
 public enum CeremonialMailStep: Int, CaseIterable, Sendable {
     case decide = 0
-    case verify
     case compose
     case commit
     case success
@@ -24,14 +23,13 @@ public enum CeremonialMailStep: Int, CaseIterable, Sendable {
     public var stepNumber: Int? {
         switch self {
         case .decide: 1
-        case .verify: 2
-        case .compose: 3
-        case .commit: 4
+        case .compose: 2
+        case .commit: 3
         case .success: nil
         }
     }
 
-    public static let progressTotal: Int = 4
+    public static let progressTotal: Int = 3
 }
 
 /// Why the letter is being sent. Drives copy + recommended

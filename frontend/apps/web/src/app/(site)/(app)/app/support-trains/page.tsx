@@ -8,6 +8,7 @@ import { getAuthToken } from '@pantopus/api';
 import { Heart, Plus, Calendar, Users } from 'lucide-react';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
+import NearbyTrains from '@/components/support-trains/NearbyTrains';
 import { trainStatusLabel } from '@/components/support-trains/contributionLabels';
 import { SUPPORT_TRAIN_FRESH_MS } from '@/components/support-trains/supportTrainQueries';
 import { queryKeys } from '@/lib/query-keys';
@@ -28,7 +29,7 @@ function roleLabel(role: string): string {
   }
 }
 
-type RoleFilter = 'all' | 'organizer' | 'helper';
+type RoleFilter = 'all' | 'organizer' | 'helper' | 'nearby';
 
 // The role tab you were on, so coming back shows the same list (memory only).
 let rememberedRole: RoleFilter = 'all';
@@ -37,6 +38,7 @@ const ROLE_TABS: Array<{ key: RoleFilter; label: string }> = [
   { key: 'all', label: 'All' },
   { key: 'organizer', label: 'Organizing' },
   { key: 'helper', label: 'Helping' },
+  { key: 'nearby', label: 'Nearby' },
 ];
 
 function statusBadgeClasses(status: string): string {
@@ -83,9 +85,10 @@ export default function SupportTrainsPage() {
   const trainsQuery = useQuery({
     queryKey: queryKeys.supportTrainsMine(roleFilter),
     queryFn: () => api.supportTrains.listMySupportTrains({
-      limit: PAGE, offset: 0, ...(roleFilter !== 'all' ? { role: roleFilter } : {}),
+      limit: PAGE, offset: 0, ...(roleFilter === 'organizer' || roleFilter === 'helper' ? { role: roleFilter } : {}),
     }),
-    enabled: signedIn,
+    // Trains near you are a list of their own (NearbyTrains).
+    enabled: signedIn && roleFilter !== 'nearby',
     staleTime: SUPPORT_TRAIN_FRESH_MS,
   });
   // Trains past the first page, read with "Show more"; a new tab or a refresh starts again.
@@ -99,7 +102,7 @@ export default function SupportTrainsPage() {
     setLoadingMore(true);
     try {
       const res = await api.supportTrains.listMySupportTrains({
-        limit: PAGE, offset: trains.length, ...(roleFilter !== 'all' ? { role: roleFilter } : {}),
+        limit: PAGE, offset: trains.length, ...(roleFilter === 'organizer' || roleFilter === 'helper' ? { role: roleFilter } : {}),
       });
       setMore((prev) => [...prev, ...(res.support_trains || [])]);
     } catch {
@@ -149,7 +152,9 @@ export default function SupportTrainsPage() {
       </div>
 
       {/* Content */}
-      {loading ? (
+      {roleFilter === 'nearby' ? (
+        signedIn && <NearbyTrains />
+      ) : loading ? (
         <div className="flex justify-center py-20">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600" />
         </div>

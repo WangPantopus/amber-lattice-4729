@@ -7,5 +7,5 @@
 import LookupRecord from '@/app/(site)/start/record/LookupRecord';
 
 export default function PlaceRecordPage() {
-  return <LookupRecord />;
+  return <LookupRecord inApp />;
 }

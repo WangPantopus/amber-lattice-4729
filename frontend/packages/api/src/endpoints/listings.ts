@@ -305,6 +305,9 @@ export async function createListing(data: {
   isAddressAttached?: boolean;
   isWanted?: boolean;
   budgetMax?: number;
+  // An offer of Food & Baked Goods needs both (a Wanted request doesn't); bestByDate is YYYY-MM-DD
+  ingredients?: string[];
+  bestByDate?: string;
 }): Promise<{ message: string; listing: Listing }> {
   return post('/api/listings', data);
 }
@@ -331,6 +334,8 @@ export async function updateListing(listingId: string, data: {
   visibilityScope?: VisibilityScope;
   radiusMiles?: number;
   tags?: string[];
+  ingredients?: string[];
+  bestByDate?: string;
 }): Promise<{ message: string; listing: Listing }> {
   return patch(`/api/listings/${listingId}`, data);
 }
@@ -349,8 +354,9 @@ export async function deleteListing(listingId: string): Promise<{ message: strin
 
 // ============ SAVE / UNSAVE ============
 
-export async function toggleSave(listingId: string): Promise<{ saved: boolean; saveCount: number }> {
-  return post(`/api/listings/${listingId}/save`);
+/** `saved` asks for that state, so a request sent twice changes nothing; without it the server toggles. */
+export async function toggleSave(listingId: string, saved?: boolean): Promise<{ saved: boolean; saveCount: number }> {
+  return post(`/api/listings/${listingId}/save`, typeof saved === 'boolean' ? { saved } : undefined);
 }
 
 export async function getSavedListings(params?: {
@@ -487,6 +493,8 @@ export interface ListingOffer {
   updated_at: string;
   buyer?: ListingCreator;
   seller?: ListingCreator;
+  /** The buyer's own, once it is accepted: where paying by card stands. `confirm`: their card is held and waits for their yes. */
+  checkout?: { state: string; can_continue: boolean; confirm?: CardConfirm | null };
 }
 
 export async function createOffer(
@@ -508,8 +516,9 @@ export async function counterOffer(
   return post(`/api/listings/${listingId}/offers/${offerId}/counter`, params);
 }
 
-export async function acceptOffer(listingId: string, offerId: string): Promise<{ offer: ListingOffer }> {
-  return post(`/api/listings/${listingId}/offers/${offerId}/accept`);
+/** `termsKey`: the offer that was read (`view.terms_key`); another one by now answers 409 OFFER_CHANGED, and nothing is sold. `overLimit`: a buyer's second yes to a price over what they told Pantopus they'd pay (409 OVER_LIMIT asks for it). */
+export async function acceptOffer(listingId: string, offerId: string, { overLimit = false, termsKey = null }: { overLimit?: boolean; termsKey?: string | null } = {}): Promise<{ offer: ListingOffer }> {
+  return post(`/api/listings/${listingId}/offers/${offerId}/accept`, overLimit || termsKey ? { ...(overLimit ? { over_limit: true } : {}), ...(termsKey ? { terms_key: termsKey } : {}) } : undefined);
 }
 
 export async function declineOffer(listingId: string, offerId: string): Promise<{ offer: ListingOffer }> {
@@ -520,8 +529,18 @@ export async function withdrawOffer(listingId: string, offerId: string): Promise
   return post(`/api/listings/${listingId}/offers/${offerId}/withdraw`);
 }
 
-export async function completeTransaction(listingId: string, offerId: string): Promise<{ offer: ListingOffer }> {
-  return post(`/api/listings/${listingId}/offers/${offerId}/complete`);
+/** What the server asks a buyer whose card is held, once: only their yes charges it, for exactly this total. */
+export interface CardConfirm { total_cents: number; /** The terms they looked at: sent back with the yes. */ terms_key?: string; title: string; body: string; yes: string; no: string;
+  /** With `deal_reserve`: from when it can be pressed, and what to look at first. The button works once each is ticked. */
+  opens_at?: string | null; enabled?: boolean; checks?: { key: string; label: string }[] }
+/**
+ * Handed over. `confirm`: the buyer's yes to being charged, as `checkout.confirm` had it: this total, for these terms. `paidAnotherWay`: the
+ * seller's word that they were paid outside Pantopus, and nobody is charged. A seller whose buyer's card is held sends
+ * neither: it answers 409 BUYER_CONFIRMS, and the buyer is asked.
+ */
+export async function completeTransaction(listingId: string, offerId: string, answer: { confirm?: Pick<CardConfirm, 'total_cents' | 'terms_key'> | null; paidAnotherWay?: boolean } = {}): Promise<{ offer: ListingOffer; payment?: { state: string; amount_cents: number } | null }> {
+  const body = { ...(answer.confirm ? { total_cents: answer.confirm.total_cents, ...(answer.confirm.terms_key ? { terms_key: answer.confirm.terms_key } : {}) } : {}), ...(answer.paidAnotherWay ? { paid_another_way: true } : {}) };
+  return post(`/api/listings/${listingId}/offers/${offerId}/complete`, Object.keys(body).length ? body : undefined);
 }
 
 // ============ LISTING TRADES ============
@@ -546,14 +565,28 @@ export interface ListingTrade {
   proposer?: ListingCreator;
 }
 
+/** What a saved search for items is narrowed by; only what is set. */
+export interface ItemSearchFilters {
+  category?: string;
+  layer?: string;
+  is_free?: boolean;
+  is_wanted?: boolean;
+  min_price?: number;
+  max_price?: number;
+}
+
 export interface SavedSearch {
   id: string;
   user_id: string;
-  label?: string;
-  query?: string;
-  filters: Record<string, any>;
+  label?: string | null;
+  query?: string | null;
+  filters: ItemSearchFilters;
   notify_new_matches: boolean;
-  last_matched_at?: string;
+  /** The point it was saved around and how far from it to look. */
+  latitude: number | null;
+  longitude: number | null;
+  radius_miles: number | null;
+  last_matched_at?: string | null;
   created_at: string;
 }
 
@@ -608,9 +641,10 @@ export async function cancelTrade(tradeId: string): Promise<{ trade: ListingTrad
 
 // ============ SAVED SEARCHES ============
 
+/** The same words and filters again change that search's distance and alerts (`updated`). */
 export async function createSavedSearch(
-  params: { query?: string; filters: Record<string, any>; label?: string },
-): Promise<{ search: SavedSearch }> {
+  params: { query?: string; filters: ItemSearchFilters; latitude: number; longitude: number; radius_miles: number; notify?: boolean; label?: string },
+): Promise<{ search: SavedSearch; updated: boolean }> {
   return post('/api/marketplace/saved-searches', params);
 }
 

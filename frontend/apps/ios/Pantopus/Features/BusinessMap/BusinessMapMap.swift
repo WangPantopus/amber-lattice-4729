@@ -41,6 +41,23 @@ struct BusinessMapMap: View {
                 }
                 .annotationTitles(.hidden)
             }
+            if let addr = map.searchedAddress, addr.isAddress {
+                Annotation("", coordinate: addr.coordinate, anchor: .center) {
+                    ZStack {
+                        Circle()
+                            .fill(Theme.Color.error.opacity(0.24))
+                            .frame(width: 30, height: 30)
+                        Circle()
+                            .fill(Theme.Color.error)
+                            .frame(width: 14, height: 14)
+                            .overlay(Circle().stroke(Color.white, lineWidth: 2.5))
+                    }
+                    .shadow(color: .black.opacity(0.28), radius: 4, y: 2)
+                    .accessibilityLabel("Searched address, \(addr.shortLabel)")
+                    .accessibilityIdentifier("businessMap.searchedPin")
+                }
+                .annotationTitles(.hidden)
+            }
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
         .mapControls {}
@@ -51,13 +68,7 @@ struct BusinessMapMap: View {
             map.moving = false
             map.moved(to: context.region)
         }
-        .background {
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { map.mapSize = geo.size }
-                    .onChange(of: geo.size) { _, size in map.mapSize = size }
-            }
-        }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { map.mapSize = $0 }
         .accessibilityIdentifier("businessMap.map")
     }
 

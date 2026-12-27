@@ -14,10 +14,14 @@ import SwiftUI
 
 struct ForgotPasswordView: View {
     @Environment(AuthManager.self) private var auth
-    @State private var viewModel = ForgotPasswordViewModel()
+    @State private var viewModel: ForgotPasswordViewModel
     let onBack: () -> Void
 
-    init(onBack: @escaping () -> Void = {}) {
+    /// `email`: the address already typed at sign-in.
+    init(email: String = "", onBack: @escaping () -> Void = {}) {
+        let form = ForgotPasswordViewModel()
+        form.email = email.trimmingCharacters(in: .whitespaces)
+        _viewModel = State(initialValue: form)
         self.onBack = onBack
     }
 
@@ -104,6 +108,7 @@ struct ForgotPasswordView: View {
                 }
                 .background(viewModel.canSubmit ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift(cornerRadius: Radii.lg)
                 .disabled(!viewModel.canSubmit)
                 .accessibilityIdentifier("forgotPasswordSubmitButton")
                 .accessibilityLabel(viewModel.isLoading ? "Sending reset link" : "Send reset link")
@@ -113,6 +118,7 @@ struct ForgotPasswordView: View {
             .padding(.horizontal, Spacing.s5)
             .padding(.bottom, Spacing.s5)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .fillsRoomBesideAuthBrand(centred: false)
         }
     }
 
@@ -140,6 +146,7 @@ private struct ForgotPasswordTopBar: View {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                 }
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("forgotPasswordBackButton")
                 Spacer()

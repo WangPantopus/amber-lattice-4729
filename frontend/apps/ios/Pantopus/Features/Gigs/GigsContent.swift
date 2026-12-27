@@ -26,6 +26,8 @@ public struct GigCardContent: Identifiable, Sendable, Hashable {
     public let distanceLabel: String?
     /// Amber "URGENT" chip next to the category badge.
     public let isUrgent: Bool
+    /// The poster set the price: the pill counts offers, not bids.
+    public let hasPostersPrice: Bool
 
     public init(
         id: String,
@@ -36,7 +38,8 @@ public struct GigCardContent: Identifiable, Sendable, Hashable {
         price: String,
         bidCount: Int?,
         distanceLabel: String?,
-        isUrgent: Bool = false
+        isUrgent: Bool = false,
+        hasPostersPrice: Bool = false
     ) {
         self.id = id
         self.category = category
@@ -47,6 +50,7 @@ public struct GigCardContent: Identifiable, Sendable, Hashable {
         self.bidCount = bidCount
         self.distanceLabel = distanceLabel
         self.isUrgent = isUrgent
+        self.hasPostersPrice = hasPostersPrice
     }
 }
 
@@ -198,7 +202,10 @@ public struct GigClusterChipContent: Identifiable, Sendable, Hashable {
 
 /// Shown instead of a price while an offers-priced task hasn't accepted anyone.
 public enum GigOffers {
-    public static let label = "Open to offers"
+    /// On a price the poster set people make offers; with `gig_scope` a task without one is open to bids.
+    @MainActor public static var label: String {
+        GigScopeFlags.shared.isOn ? "Open to bids" : "Open to offers"
+    }
 
     /// An offers-priced task (`pay_type` "offers") has no price until a bid is accepted: its stored
     /// price is only the database floor ($1). True until someone is accepted.

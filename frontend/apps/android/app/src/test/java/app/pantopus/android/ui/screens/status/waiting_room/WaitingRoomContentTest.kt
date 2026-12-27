@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.homes.MyOwnershipClaimsResponse
 import app.pantopus.android.data.api.models.homes.OwnershipClaimDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.homes.HomeResidencyProgressRepository
 import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.data.tenant.TenantRepository
 import app.pantopus.android.ui.components.HaloCircleTone
@@ -181,6 +182,7 @@ class WaitingRoomContentTest {
                     mockk<HomeDashboardAccessFactory>(relaxed = true),
                     SavedStateHandle(mapOf(WAITING_ROOM_HOME_ID_KEY to "home-1")),
                     mockk<TenantRepository>(relaxed = true),
+                    mockk<HomeResidencyProgressRepository>(relaxed = true),
                 )
             model.refresh()
             advanceUntilIdle()

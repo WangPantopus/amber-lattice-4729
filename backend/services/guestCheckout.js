@@ -1,7 +1,8 @@
 'use strict';
 
 /**
- * Paying a business without an account (Phase A): a pay-link, its counter, a booking, a package or a paid plan.
+ * Paying a business without an account (Phase A): a pay-link, its counter, a booking, a package, a paid plan, or a
+ * storefront order paid by card (Wave D; never one paid at pickup).
  *
  *  - A guest is whoever has no session and sends `guest_email`. They never get a "User" row; their purchase keeps their
  *    email and name, its "Payment" has no payer_id (is_guest), and both are theirs by one secret.
@@ -43,6 +44,8 @@ const KINDS = {
   booking: { table: 'Booking', hash: 'guest_checkout_token_hash', owner: 'invitee_user_id' },
   package: { table: 'PackageCredit', hash: 'guest_token_hash', owner: 'buyer_user_id' },
   plan: { table: 'PlanRequest', hash: 'guest_token_hash', owner: 'user_id' },
+  // A storefront order paid by card (Wave D). Saving it to an account makes that account its customer.
+  order: { table: 'BusinessOrder', hash: 'guest_token_hash', owner: 'customer_user_id' },
 };
 
 const available = () => String(process.env.GUEST_CHECKOUT || '').trim().toLowerCase() !== 'off';
@@ -114,10 +117,16 @@ async function paymentOf(row) {
   return data;
 }
 
+/**
+ * Whether a guest's purchase was saved to an account. Most kinds keep who in `claimed_by_user_id`; a storefront order
+ * keeps no such column: the account it was saved to is its owner (`customer_user_id`).
+ */
+const isClaimed = (kind, row) => Boolean(row?.claimed_by_user_id || row?.[KINDS[kind].owner]);
+
 /** A token that saves this purchase to whoever signs in with it: { claim_token, claim_expires_at }; {} once it is claimed. */
 function claimTokenFor({ kind, row, days = CLAIM_DAYS }) {
   const hash = row?.[KINDS[kind].hash];
-  if (!hash || row[KINDS[kind].owner] || row.claimed_by_user_id) return {};
+  if (!hash || isClaimed(kind, row)) return {};
   const exp = Math.floor((Date.now() + days * DAY_MS) / 1000);
   const body = Buffer.from(JSON.stringify([1, kind, row.id, hash.slice(0, 32), exp])).toString('base64url');
   return { claim_token: `${body}.${sign(keys()[0], `pantopus:guest-claim:v1:${body}`)}`, claim_expires_at: new Date(exp * 1000).toISOString() };
@@ -274,7 +283,8 @@ function isPayerOf(payment, viewer) {
 
 /** What a guest's payment is made with (stripeService.createPaymentIntentForGig's `guest`); null for an account. */
 const paymentGuest = (viewer) => (viewer?.guest
-  ? { ref: viewer.guest.ref, email: viewer.guest.email, name: viewer.guest.name, emailHash: sha256(viewer.guest.email) } : null);
+  ? { ref: viewer.guest.ref, email: viewer.guest.email, name: viewer.guest.name, emailHash: sha256(viewer.guest.email),
+    ...(viewer.guest.customerId ? { customerId: viewer.guest.customerId } : {}) } : null);
 
 /** Text for an email's HTML. */
 const escapeText = (text) => String(text ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -345,7 +355,7 @@ const kindOf = {
     title: (row) => String(row.line_items?.[0]?.description || 'Payment').slice(0, 120),
     async afterClaim(row, payment) {
       await require('./businessCustomers').recordBusinessContact({ businessUserId: row.business_user_id, userId: payment.payer_id, feature: 'invoice',
-        wayIn: row.way_in || 'pay_link', basis: payment.fee_basis || 'own', at: row.paid_at });
+        wayIn: require('./businessMoney/invoicePayments').cameBy(row), basis: payment.fee_basis || 'own', at: row.paid_at });
       await require('./businessMoney/invoicePayments').fileReceipt(row, payment);
     },
     review: (row, name) => require('./businessMoney/payLinks').reviewFor(row, name),
@@ -356,7 +366,11 @@ const kindOf = {
  * The paid screen of a purchase that has no invoice, in the pay-link's shape: `lines` [{ key, label, cents }] end with
  * what was paid; `reference` is the purchase's own.
  */
-async function screenOf({ row, payment, businessId, payer, lines }) {
+async function screenOf({ row, payment: paid, businessId, payer, lines }) {
+  // What reached them, when their bank sent a refund back (services/returnedRefunds.js).
+  const returnedRefunds = require('./returnedRefunds');
+  const returned = (await returnedRefunds.ofPayments([paid])).get(paid.id) || null;
+  const payment = returnedRefunds.asReached(paid, returned);
   const { money, businessTimeZone } = require('./businessMoney/shared');
   const { problemMailto } = require('./businessMoney/payLinks');
   const [business, zone] = await Promise.all([businessOf(businessId), businessTimeZone(businessId)]);
@@ -371,13 +385,15 @@ async function screenOf({ row, payment, businessId, payer, lines }) {
   const refunded = payment.refunded_amount || 0;
   const { amount_total: amount } = payment;
   return {
-    state: payment.payment_status === 'refunded_full' ? 'refunded' : 'paid',
+    // Never "paid" again: a screen like that is shown to staff.
+    state: paid.payment_status === 'refunded_full' ? 'refunded' : 'paid',
     amount_cents: amount, amount_text: `Paid ${money(amount)}`, payer, paid_text: paidText, business_name: name,
     method_text: payment.metadata?.method_text || 'Card',
     lines: [...lines, { key: 'total', label: 'Paid', cents: amount }].map((line) => ({ ...line, text: line.text || money(line.cents) })),
-    show_staff_text: 'Show this to your staff',
+    show_staff_text: 'Show this to the staff',
     receipt: null,
-    ...(refunded ? { refunded_cents: refunded, refunded_text: `${name} refunded ${money(refunded)}` } : {}),
+    ...(refunded || returned ? { refunded_cents: refunded,
+      refunded_text: [refunded ? `${name} refunded ${money(refunded)}` : null, returned && returnedRefunds.customerLines(returned, refunded).words].filter(Boolean).join('. ') } : {}),
     problem: { text: "Something's wrong with this payment", business_user_id: businessId, business_username: business?.username || null,
       mailto: await problemMailto(businessId, name, reference),
       prefill: `Hi, about my payment of ${money(amount)} on ${paidText} (reference ${reference}): ` },
@@ -446,6 +462,23 @@ kindOf.plan = {
   review: (row, name, payment) => reviewOf({ userId: row.user_id, businessId: kindOf.plan.businessId(row, payment), id: row.id, name }),
 };
 
+kindOf.order = {
+  businessId: (row) => row.business_user_id,
+  async paidScreen(row, payment) {
+    const lines = [{ key: 'subtotal', label: `Order ${row.order_number}`, cents: row.subtotal_cents }];
+    if (row.discount_cents > 0) lines.push({ key: 'coupon', label: 'Pantopus coupon', cents: -row.discount_cents });
+    if (row.tax_cents > 0) lines.push({ key: 'tax', label: 'Sales tax', cents: row.tax_cents });
+    if (row.tip_cents > 0) lines.push({ key: 'tip', label: 'Tip', cents: row.tip_cents });
+    // What a gift card paid of it (Phase C1): the rest is what the card was charged.
+    if (row.gift_card_applied_cents > 0) lines.push({ key: 'gift_card', label: 'Gift card', cents: -row.gift_card_applied_cents });
+    return screenOf({ row, payment, businessId: row.business_user_id, payer: guestShortName(row.guest_name), lines });
+  },
+  link: (row) => `/order/${row.id}`,
+  title: (row) => `Order ${row.order_number}`,
+  afterClaim: (row, payment) => customerOf({ businessId: row.business_user_id, payment, feature: 'catalog_order', wayIn: row.way_in || 'business_page' }),
+  review: (row, name) => reviewOf({ userId: row.customer_user_id, businessId: row.business_user_id, id: row.id, name }),
+};
+
 const isPaid = (payment) => Boolean(payment?.captured_at);
 
 /** A guest's receipt reopened: { kind, id, claimed, paid_screen, claim_token?, claim_expires_at? }. Throws why not. */
@@ -454,13 +487,13 @@ async function openReceipt(token) {
   if (!found || !kindOf[found.kind]) throw fail(404, 'RECEIPT_NOT_FOUND', "We couldn't find this receipt.");
   const { kind, row, payment } = found;
   if (!isPaid(payment)) throw fail(409, 'PAYMENT_NOT_COMPLETE', "This payment hasn't gone through yet.");
-  return { kind, id: row.id, claimed: Boolean(row.claimed_by_user_id), paid_screen: await guestScreen(kind, row, payment), ...claimTokenFor({ kind, row }) };
+  return { kind, id: row.id, claimed: isClaimed(kind, row), paid_screen: await guestScreen(kind, row, payment), ...claimTokenFor({ kind, row }) };
 }
 
 /** The paid screen by its token alone: never what an account adds to it (a review, a filed receipt). */
 async function guestScreen(kind, row, payment) {
   const { review: _review, invoice_id: _invoiceId, ...screen } = await kindOf[kind].paidScreen(row, payment);
-  return row.claimed_by_user_id ? { ...screen, receipt: null } : screen;
+  return isClaimed(kind, row) ? { ...screen, receipt: null } : screen;
 }
 
 /** What the page shows of a purchase before someone signs in to save it. */
@@ -468,7 +501,7 @@ async function claimPreview(token) {
   const { kind, row, payment } = await claimed(token);
   if (!isPaid(payment)) throw claimRefusal('PAYMENT_NOT_COMPLETE');
   const [business, screen] = await Promise.all([businessOf(kindOf[kind].businessId(row, payment)), kindOf[kind].paidScreen(row, payment)]);
-  return { status: row.claimed_by_user_id ? 'claimed' : 'open', kind, title: kind === 'invoice' ? kindOf.invoice.title(row) : screen.lines[0]?.label || kindOf[kind].title(row), amount_text: screen.amount_text, paid_text: screen.paid_text,
+  return { status: isClaimed(kind, row) ? 'claimed' : 'open', kind, title: kind === 'invoice' ? kindOf.invoice.title(row) : screen.lines[0]?.label || kindOf[kind].title(row), amount_text: screen.amount_text, paid_text: screen.paid_text,
     business: business ? { name: business.name, username: business.username, logo_url: business.logo_url } : null };
 }
 
@@ -516,7 +549,7 @@ async function purchaseOf(payment) {
 }
 
 module.exports = {
-  escapeText, openReceipt, claimPreview, saveToAccount, tellGuestRefunded, purchaseOf, kindOf,
+  escapeText, isClaimed, openReceipt, claimPreview, saveToAccount, tellGuestRefunded, purchaseOf, kindOf,
   KINDS, available, receiptToken, receiptTokenFor, opens, rowForReceipt, claimTokenFor, readClaim, saveLink, payerOrGuest, guestStartLimiter, guestTokenLimiter, guestFrom, checkLimits, correctPayment,
   guestPayer, isPayerOf, paymentGuest, guestShortName, claimed, claim, fail, sha256,
 };

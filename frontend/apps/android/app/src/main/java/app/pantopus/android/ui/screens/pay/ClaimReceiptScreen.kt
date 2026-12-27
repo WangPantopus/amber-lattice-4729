@@ -247,7 +247,7 @@ private fun Saved(
         fontWeight = FontWeight.Bold,
         modifier = Modifier.testTag("claimReceipt.saved"),
     )
-    Words("It's in Orders & receipts, in the side menu.")
+    Words("It's in Orders, bookings & rewards, in the side menu, under Receipts.")
     ReviewAsk(review, answer.business?.id, answer.business?.name, answer.review)
     answer.link?.let { link ->
         PrimaryButton(title = "Open it", onClick = { onOpenLink(link) }, modifier = Modifier.fillMaxWidth().testTag("claimReceipt.open"))

@@ -64,9 +64,11 @@ import app.pantopus.android.core.identity.MadeUpUsername
 import app.pantopus.android.data.api.models.geo.NormalizedAddress
 import app.pantopus.android.data.api.models.mail_compose.MailRecipientDto
 import app.pantopus.android.ui.components.AddressSuggestions
+import app.pantopus.android.ui.components.SearchFailedLine
 import app.pantopus.android.ui.components.TimeOnlyPickerDialog
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.rememberAddressSuggestions
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.shared.wizard.WizardIdentity
 import app.pantopus.android.ui.screens.shared.wizard.WizardShell
 import app.pantopus.android.ui.screens.support_trains.start_train.components.DeliveryAddressPicker
@@ -179,7 +181,7 @@ fun StartSupportTrainWizardScreen(
                 ReviewStep(
                     form = form,
                     selectedBeneficiary = selectedBeneficiary,
-                    slots = viewModel.generatedSlots(),
+                    slots = viewModel.slotsToShow(),
                     onSelectVisibility = viewModel::selectVisibility,
                     launchError = launchError,
                 )
@@ -266,7 +268,7 @@ internal fun WhoAndWhyStep(
                     ResultList(results = results, onSelect = onSelectBeneficiary)
                 }
                 if (searchFailed) {
-                    SearchFailedRow(onRetry = onRetrySearch)
+                    SearchFailedLine(onRetry = onRetrySearch, retryTestTag = "startSupportTrainRecipientSearchRetry")
                 } else {
                     Text(
                         text =
@@ -341,28 +343,6 @@ private fun DeliverToSection(
     }
 }
 
-/** A failed search found nobody, so it says so instead of "no one by that
- *  name", and offers the search again. */
-@Composable
-private fun SearchFailedRow(onRetry: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
-    ) {
-        Text(
-            text = "Couldn't search right now.",
-            style = PantopusTextStyle.caption,
-            color = PantopusColors.appTextMuted,
-        )
-        Text(
-            text = "Try again",
-            style = PantopusTextStyle.caption.copy(fontWeight = FontWeight.SemiBold),
-            color = PantopusColors.primary600,
-            modifier = Modifier.clickable { onRetry() }.testTag("startSupportTrainRecipientSearchRetry"),
-        )
-    }
-}
-
 @Composable
 private fun RecipientSearchField(
     query: String,
@@ -394,7 +374,7 @@ private fun RecipientSearchField(
         },
         singleLine = true,
         // Done ends the edit, which lets the no-match card show.
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
         colors = pantopusTextFieldColors(),
         modifier =
@@ -558,7 +538,7 @@ private fun PrivacyToggleRow(
                     checkedThumbColor = PantopusColors.appTextInverse,
                     checkedTrackColor = PantopusColors.warmAmber,
                 ),
-            modifier = Modifier.testTag(testTag),
+            modifier = Modifier.switchName(title).testTag(testTag),
         )
     }
 }
@@ -1032,7 +1012,7 @@ internal fun ReviewStep(
 
         SummaryCard(form = form, selected = selectedBeneficiary, slotCount = slots.size)
 
-        Overline("SLOT GRID")
+        Overline("DATES TO FILL")
         SlotGrid(slots = slots)
 
         HelperNotesInfo()

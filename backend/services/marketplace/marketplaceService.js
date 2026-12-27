@@ -15,6 +15,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { GeoCache } = require('../../utils/geoCache');
 const { ilikeContains } = require('../../utils/escapeIlike');
+const { typedWords, holdingWords } = require('../../utils/typedWords');
 const { isUuid, isIsoTime, finiteNumber, invalidPosition } = require('../../utils/pagingValues');
 const s3 = require('../s3Service');
 const {
@@ -25,6 +26,7 @@ const {
 } = require('./locationPrivacy');
 const { LISTING_CATEGORIES } = require('../../constants/marketplace');
 const { hydrateListingCreatorIdentities } = require('../../utils/listingCreatorIdentity');
+const { budgetOf } = require('../../utils/wantedBudget');
 const {
   SAFE_CREATOR_SELECT,
   serializeUserAsLocalIdentity,
@@ -132,7 +134,7 @@ function normalizeListingRow(row, savedIds = new Set()) {
     quality_score: row.quality_score || 0,
     context_tags: row.context_tags || [],
     is_wanted: row.is_wanted || false,
-    budget_max: row.budget_max || null,
+    budget_max: (row.is_wanted ? budgetOf(row) : row.budget_max) || null,
     expires_at: row.expires_at || null,
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -990,12 +992,11 @@ async function autocompleteListings({ query: searchQuery, lat, lng, limit = 5 })
   const parsedLimit = Math.min(Number(limit) || 5, 10);
 
   // Title matches
-  let titleQuery = supabaseAdmin
+  let titleQuery = holdingWords(supabaseAdmin
     .from('Listing')
     .select('title, id, latitude, longitude, location_precision')
     .eq('status', 'active')
-    .is('archived_at', null)
-    .ilike('title', `%${cleanQuery}%`)
+    .is('archived_at', null), typedWords(cleanQuery), ['title'])
     .or('expires_at.is.null,expires_at.gt.' + new Date().toISOString());
 
   // If location provided, prefer nearby results: listings whose point, as a
@@ -1145,6 +1146,7 @@ async function findNearestListingPoint({ latitude, longitude, viewerUserId }) {
 // ---------------------------------------------------------------------------
 
 module.exports = {
+  resolveStoredMediaUrl,
   AREA_SEARCH_CANDIDATE_LIMIT,
   browseListings,
   discoverListings,

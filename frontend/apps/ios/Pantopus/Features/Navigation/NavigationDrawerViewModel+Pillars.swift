@@ -6,7 +6,7 @@
 //  in the switcher (founder, 2026-12-04), in the web sidebar's order and with
 //  its labels. `NavigationDrawerDestination.isAllowed(by:)` leaves out what
 //  the person may not open there. Mirrors Android `homeSections` /
-//  `businessSections`.
+//  `businessSections`. And the state under a business's name (spec 3.3).
 //
 
 import Foundation
@@ -46,38 +46,44 @@ extension NavigationDrawerViewModel {
 
     // MARK: Business
 
+    /// The business the menu is on takes orders now, or has paused them.
+    var ordersNow: BusinessOrdersNow? {
+        guard case let .business(id, _, _) = context else { return nil }
+        return ordersByBusiness[id]
+    }
+
+    /// The page of the business the menu is on is published; nil while that isn't known.
+    var pageIsPublished: Bool? {
+        guard case let .business(id, _, _) = context else { return nil }
+        return businesses.first { $0.id == id }?.isPublished
+    }
+
+    /// Reads whether the business the menu is on takes orders now (the settings its Orders tab reads). A failed read,
+    /// or a member who may not see them, leaves the line without it.
+    func loadOrdersNow(api: APIClient = .shared) async {
+        guard case let .business(id, _, _) = context else { return }
+        let read: CommerceSettingsResponse? = try? await StorefrontAPI.send(StorefrontEndpoints.settings(businessId: id), api: api)
+        guard !Task.isCancelled else { return }
+        ordersByBusiness[id] = read.flatMap { BusinessOrdersNow($0.settings) }
+    }
+
+    /// The Home's pages are gone from the screen: its menu goes with them.
+    func leaveHome() {
+        if case .home = context { pick(.personal) }
+    }
+
+    /// Business Mode's menu (spec 3.3, R7): "← Back to Personal" (the view, at the top) and the business's setup; its
+    /// daily work is in the five tabs. Post Task is a seventh row under its gates (lead, 2026-12-20).
     static var businessSections: [NavigationDrawerSection] {
         [
-            NavigationDrawerSection(id: "business", overline: nil, items: [
-                item(.barChart3, "Overview", .businessOverview, active: true),
-                item(.trendingUp, "Insights", .businessInsights),
-                item(.userRound, "Profile", .businessProfileRow),
-                item(.fileSearch, "Business file", .businessFile),
-                item(.mapPin, "Locations & Hours", .businessLocations),
-                item(.tag, "Catalog", .businessCatalog),
-                item(.file, "Pages", .businessPages),
-                item(.inbox, "Inbox", .businessInbox),
-                item(.fileText, "Quotes", .businessQuotes),
-                item(.calendarCheck, "Bookings", .businessBookings),
-                item(.calendarClock, "Booking setup", .businessBookingSetup),
+            NavigationDrawerSection(id: "business-setup", overline: "Business setup", items: [
+                item(.palette, "Public page & profile", .businessPublicPage),
+                item(.mapPin, "Locations & hours", .businessLocations),
+                item(.shieldCheck, "Licenses & business file", .businessFile),
+                item(.users, "Team & permissions", .businessTeam),
+                item(.clipboardList, "Activity & legal", .businessActivityLegal),
+                item(.slidersHorizontal, "Business settings", .businessSettings),
                 item(.plusCircle, "Post Task", .businessPostTask)
-            ]),
-            NavigationDrawerSection(id: "customers", overline: "Customers", items: [
-                item(.usersRound, "People you know", .businessCustomers),
-                item(.star, "Reviews", .businessReviews),
-                item(.mail, "Mail & Offers", .businessMailOffers),
-                item(.scanLine, "Scan coupon", .businessScanCoupon)
-            ]),
-            NavigationDrawerSection(id: "manage", overline: "Manage", items: [
-                item(.users, "Team", .businessTeam),
-                item(.wallet, "Money", .businessMoney),
-                item(.receiptText, "Invoices", .businessInvoices),
-                item(.creditCard, "Payments", .businessPayments),
-                item(.history, "Activity log", .businessActivity)
-            ]),
-            NavigationDrawerSection(id: "settings", overline: "Settings", items: [
-                item(.scale, "Legal", .businessLegal),
-                item(.slidersHorizontal, "Settings", .businessSettings)
             ])
         ]
     }

@@ -2,25 +2,13 @@
 'use client';
 
 import { useEffect, useState, useCallback, useRef } from 'react';
+import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import type { Home } from '@pantopus/types';
 import { toast, toastStore } from '@/components/ui/toast-store';
-import { notifyHomesChanged } from '@/components/ProfileToggle';
 import { HomePermissionsProvider, useHomePermissions } from '@/components/home/useHomePermissions';
-
-const HOME_TYPES = [
-  { value: 'house', label: 'House' },
-  { value: 'apartment', label: 'Apartment' },
-  { value: 'condo', label: 'Condo' },
-  { value: 'townhouse', label: 'Townhouse' },
-  { value: 'studio', label: 'Studio' },
-  { value: 'rv', label: 'RV' },
-  { value: 'mobile_home', label: 'Mobile Home' },
-  { value: 'multi_unit', label: 'Multi-unit' },
-  { value: 'other', label: 'Other' },
-];
 
 const VISIBILITY_OPTIONS = [
   { value: 'private', label: 'Private', desc: 'Only members can see details' },
@@ -66,9 +54,7 @@ function EditHomeForm({ homeId }: { homeId: string }) {
   const saveErrorToast = useRef<number | null>(null);
 
   // Form fields
-  const [name, setName] = useState('');
   const [unit, setUnit] = useState('');
-  const [homeType, setHomeType] = useState('house');
   const [bedrooms, setBedrooms] = useState('');
   const [bathrooms, setBathrooms] = useState('');
   const [sqft, setSqft] = useState('');
@@ -76,8 +62,6 @@ function EditHomeForm({ homeId }: { homeId: string }) {
   const [moveInDate, setMoveInDate] = useState('');
   const [isOwner, setIsOwner] = useState(false);
   const [description, setDescription] = useState('');
-  const [entryInstructions, setEntryInstructions] = useState('');
-  const [parkingInstructions, setParkingInstructions] = useState('');
   const [visibility, setVisibility] = useState('private');
 
   // Location
@@ -95,9 +79,7 @@ function EditHomeForm({ homeId }: { homeId: string }) {
       const h = (res as Record<string, any>)?.home as Record<string, any> | undefined;
       setHome(h);
 
-      setName(h?.name || '');
       setUnit(h?.address2 || h?.unit_number || '');
-      setHomeType(h?.home_type || 'house');
       setBedrooms(h?.bedrooms != null ? String(h.bedrooms) : '');
       setBathrooms(h?.bathrooms != null ? String(h.bathrooms) : '');
       setSqft(h?.sq_ft != null ? String(h.sq_ft) : h?.square_feet != null ? String(h.square_feet) : '');
@@ -105,8 +87,6 @@ function EditHomeForm({ homeId }: { homeId: string }) {
       setMoveInDate(h?.move_in_date || '');
       setIsOwner(h?.is_owner || false);
       setDescription(h?.description || '');
-      setEntryInstructions(h?.entry_instructions || '');
-      setParkingInstructions(h?.parking_instructions || '');
       setVisibility(h?.visibility || 'private');
 
       const { latitude, longitude } = parseLocation(h?.location);
@@ -163,11 +143,7 @@ function EditHomeForm({ homeId }: { homeId: string }) {
     }
     try {
       const payload: Record<string, any> = {
-        name: name.trim() || null,
-        home_type: homeType,
         description: description.trim() || null,
-        ...(Object.hasOwn(home || {}, 'entry_instructions') && { entry_instructions: entryInstructions.trim() || null }),
-        ...(Object.hasOwn(home || {}, 'parking_instructions') && { parking_instructions: parkingInstructions.trim() || null }),
         visibility,
         is_owner: isOwner,
       };
@@ -189,7 +165,6 @@ function EditHomeForm({ homeId }: { homeId: string }) {
       }
 
       await api.homes.updateHome(homeId, payload);
-      if (payload.name !== (home?.name || null)) notifyHomesChanged();
       setSuccessMsg('Saved successfully!');
       setTimeout(() => setSuccessMsg(''), 3000);
       await load();
@@ -221,7 +196,10 @@ function EditHomeForm({ homeId }: { homeId: string }) {
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>
               Back
             </button>
-            <h1 className="text-xl font-semibold text-app-text">Home Settings</h1>
+            <h1 className="text-xl font-semibold text-app-text">Home details</h1>
+            <p className="mt-1 text-sm text-app-text-secondary">
+              Its name, type and instructions are in <Link href={`/app/homes/${homeId}/dashboard?tab=settings`} className="font-semibold text-primary-600 hover:underline">Home Settings</Link>.
+            </p>
           </div>
         </div>
 
@@ -298,17 +276,7 @@ function EditHomeForm({ homeId }: { homeId: string }) {
           <div className="rounded-xl border border-app-border bg-app-surface p-5">
             <h2 className="text-base font-semibold text-app-text mb-4">🏡 Basic Info</h2>
             <div className="space-y-4">
-              <div>
-                <label htmlFor="home-edit-home-nickname-optional" className="block text-sm font-medium text-app-text-strong mb-1.5">Home nickname (optional)</label>
-                <input id="home-edit-home-nickname-optional" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., My Camas Home" className="w-full px-3 py-2 border border-app-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" maxLength={120} />
-              </div>
               <div className="grid sm:grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="home-edit-home-type" className="block text-sm font-medium text-app-text-strong mb-1.5">Home type</label>
-                  <select id="home-edit-home-type" value={homeType} onChange={(e) => setHomeType(e.target.value)} className="w-full px-3 py-2 border border-app-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
-                    {HOME_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-                  </select>
-                </div>
                 <div>
                   <label htmlFor="home-edit-unit-apt" className="block text-sm font-medium text-app-text-strong mb-1.5">Unit / Apt #</label>
                   <input id="home-edit-unit-apt" value={unit} readOnly placeholder="No unit" className="w-full px-3 py-2 border border-app-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
@@ -358,35 +326,6 @@ function EditHomeForm({ homeId }: { homeId: string }) {
               className="w-full px-3 py-2 border border-app-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
             />
           </div>
-
-          {/* ── Instructions ── */}
-          {Object.hasOwn(home || {}, 'entry_instructions') && Object.hasOwn(home || {}, 'parking_instructions') && <div className="rounded-xl border border-app-border bg-app-surface p-5">
-            <h2 className="text-base font-semibold text-app-text mb-4">🚪 Instructions</h2>
-            <div className="space-y-4">
-              <div>
-                <label htmlFor="home-edit-entry-instructions" className="block text-sm font-medium text-app-text-strong mb-1.5">Entry instructions</label>
-                <textarea id="home-edit-entry-instructions"
-                  value={entryInstructions}
-                  onChange={(e) => setEntryInstructions(e.target.value)}
-                  rows={2}
-                  maxLength={2000}
-                  placeholder="e.g., Front door code is 1234, ring bell twice..."
-                  className="w-full px-3 py-2 border border-app-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                />
-              </div>
-              <div>
-                <label htmlFor="home-edit-parking-instructions" className="block text-sm font-medium text-app-text-strong mb-1.5">Parking instructions</label>
-                <textarea id="home-edit-parking-instructions"
-                  value={parkingInstructions}
-                  onChange={(e) => setParkingInstructions(e.target.value)}
-                  rows={2}
-                  maxLength={2000}
-                  placeholder="e.g., Park in driveway, street parking available..."
-                  className="w-full px-3 py-2 border border-app-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                />
-              </div>
-            </div>
-          </div>}
 
           {/* ── Visibility ── */}
           <div className="rounded-xl border border-app-border bg-app-surface p-5">

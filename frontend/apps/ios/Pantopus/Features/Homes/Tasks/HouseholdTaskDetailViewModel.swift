@@ -146,10 +146,10 @@ final class HouseholdTaskDetailViewModel {
     private func assigneeLabel(_ task: HomeTaskDTO) -> String? {
         guard let id = task.assignedTo, !id.isEmpty else { return nil }
         if id == access.openingActorId { return "You" }
-        return memberNames?[id] ?? "Member \(id.prefix(4).uppercased())"
+        return memberNames?[id] ?? "Someone else"
     }
 
-    /// Only for someone else's task; a viewer who may not list members keeps the short label.
+    /// Only for someone else's task; a viewer who may not list members keeps "Someone else".
     private func loadMemberNames(for task: HomeTaskDTO) {
         guard memberNames == nil, namesRead == nil, let id = task.assignedTo, !id.isEmpty,
               id != access.openingActorId else { return }

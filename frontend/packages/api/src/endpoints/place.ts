@@ -207,6 +207,8 @@ export interface PlacePreview {
   flood_cost?: PlacePreviewMoneyLead | null;
   /** Sent back with the reading request (SPEC 5.1a): signed by the server for this lookup's place, good for an hour. */
   reading_ticket?: string;
+  /** The next date to question the county's value by, where the address's state prints one; absent otherwise. */
+  tax_appeal?: { date: string; note: string; source: { name: string; url: string } };
 }
 
 /**

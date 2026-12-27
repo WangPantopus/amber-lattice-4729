@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.homes.accesscodes.search
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.homes.HomeAccessSecretDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.homes.HomesRepository
@@ -121,13 +122,8 @@ class AccessCodesSearchViewModel
         }
 
         private fun recompute() {
-            val needle = _query.value.trim().lowercase()
-            _results.value =
-                if (needle.isEmpty()) {
-                    emptyList()
-                } else {
-                    corpus.filter { searchableText(it).contains(needle) }
-                }
+            val typed = TypedWords(_query.value)
+            _results.value = if (typed.isEmpty) emptyList() else corpus.filter { typed.foundIn(searchableText(it)) }
         }
 
         // ─── Filtering ─────────────────────────────────────────────
@@ -137,7 +133,7 @@ class AccessCodesSearchViewModel
                 secret.label,
                 secret.notes,
                 AccessCategory.from(secret.accessType).label,
-            ).joinToString(" ").lowercase()
+            ).joinToString(" ")
 
         // ─── Row mapping ───────────────────────────────────────────
 

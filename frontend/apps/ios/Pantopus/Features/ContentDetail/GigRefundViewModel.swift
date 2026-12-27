@@ -13,6 +13,8 @@ final class GigRefundViewModel: Identifiable {
 
     private var summary: RefundPaymentSummary?
     private var history: [PaymentRefundRequestDTO] = []
+    /// What became of a refund their bank sent back.
+    private(set) var refundNote: String?
     private var attempt: PaymentRefundAttempt?
     private var ready = false
     private(set) var busy = false
@@ -121,6 +123,7 @@ final class GigRefundViewModel: Identifiable {
             }
             history = result.requests
             summary = result.payment
+            refundNote = result.refundNote
             ready = true
         } catch {
             self.error = "Could not confirm refund status. Check again before starting another request."

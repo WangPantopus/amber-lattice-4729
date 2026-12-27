@@ -212,6 +212,7 @@ fun EditBusinessPageScreen(
                         } else {
                             null
                         },
+                    ownerLetter = { OwnerLetterSetting() },
                     uploadingMedia = uploadingMedia,
                     onPickMedia = pickMedia,
                     access = access,
@@ -365,6 +366,8 @@ internal fun EditBusinessPageLoadedFrame(
     onPickMedia: (EditBusinessMediaKind) -> Unit = {},
     access: EditBusinessPageAccess = EditBusinessPageAccess.Full,
     onRetryAccess: () -> Unit = {},
+    /** The owner's letter setting ([OwnerLetterSetting]); it draws nothing for anyone else. */
+    ownerLetter: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val isSetup = content.mode is EditBusinessPageMode.Setup
@@ -448,6 +451,7 @@ internal fun EditBusinessPageLoadedFrame(
                         }
                     }
                 }
+                ownerLetter()
                 onCloseBusiness?.let { close ->
                     TextButton(onClick = close, modifier = Modifier.padding(horizontal = Spacing.s4)) {
                         Text("Close business", color = PantopusColors.error)

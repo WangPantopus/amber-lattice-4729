@@ -5,6 +5,7 @@
  *
  *   GET /api/profile-page/me/share               the owner's parts and what a visitor sees
  *   PUT /api/profile-page/me/share               save the parts of the main link
+ *   PUT | DELETE /api/profile-page/me/cover      the part of the top's picture that shows, or no picture
  *   GET /api/profile-page/id/:id                 the page, by account id
  *   GET /api/profile-page/:username              the page, by the name in the person's link
  *   GET …/piece/:pieceId, …/month/:month         one piece, one month, under the same viewer rules
@@ -16,19 +17,24 @@
  *   POST | PATCH | DELETE /me/roles[/:id], GET …/circle[/:userId]   roles, schools and the circle (P2.6; PROFILE_TIES=0 too)
  *   GET | POST /:username/card                  the Leave your card sheet and leaving one (P3.3)
  *   POST | GET | DELETE /me/handshakes[/:id], POST /me/handshakes/read, POST /me/handshakes/:id/yes   the handshake (P4.2)
+ *   POST …/me/pieces/:id/links/:linkId/sign-in[/finish], GET /link-proof/:site/return   proving a link by signing in to its
+ *   site (offered only where the site's keys are on the server)
  *   GET | POST /:username/ask, /id/:id/ask      Ask the record (P5.3; signed in, never through a link for one purpose)
  */
 
 const express = require('express');
 const verifyToken = require('../middleware/verifyToken');
 const optionalAuth = require('../middleware/optionalAuth');
+const { namesAsPreviewed } = require('../utils/profilePreview');
 const { previewLimiter } = require('../middleware/rateLimiter');
 const logger = require('../utils/logger');
 const { profileSourcesEnabled, profileLinksEnabled, profileTiesEnabled, profileKnownForEnabled } = require('../utils/featureFlags');
 const profilePage = require('../services/profilePage');
 const pieces = require('../services/profilePage/pieces');
+const linkSignIn = require('../services/profilePage/linkSignIn');
 const ties = require('../services/profilePage/ties');
 const shelf = require('../services/profilePage/shelf');
+const cover = require('../services/profilePage/cover');
 const knownFor = require('../services/profilePage/knownFor');
 const doorsService = require('../services/profilePage/doors');
 const handshakes = require('../services/profilePage/handshakes');
@@ -48,7 +54,7 @@ function handle(label, run, status = 200) {
       return res.status(status).json(await run(req));
     } catch (err) {
       if (err instanceof profilePage.PageRefusal || err instanceof profilePage.LinkRefusal || err instanceof pieces.PieceRefusal
-        || err instanceof ties.TieRefusal || err instanceof shelf.ShelfRefusal || err instanceof knownFor.KnownForRefusal
+        || err instanceof ties.TieRefusal || err instanceof shelf.ShelfRefusal || err instanceof cover.CoverRefusal || err instanceof knownFor.KnownForRefusal
         || err instanceof doorsService.DoorsRefusal || err instanceof handshakes.HandshakeRefusal
         || err instanceof askService.AskRefusal) {
         return res.status(err.status).json({ error: err.message, code: err.code });
@@ -61,7 +67,7 @@ function handle(label, run, status = 200) {
 
 // Signed-out reads (the page is listed by search engines) share the public previews' budget: 60 a minute per visitor
 // (middleware/rateLimiter.js previewLimiter; the web's server forwards the visitor's address with EDGE_PROXY_SECRET).
-const publicRead = [optionalAuth, (req, res, next) => (req.user ? next() : previewLimiter(req, res, next))];
+const publicRead = [optionalAuth, namesAsPreviewed, (req, res, next) => (req.user ? next() : previewLimiter(req, res, next))];
 
 // The owner's own share settings (before /:username, so "me" is never read as a username).
 router.get('/me/share', verifyToken, handle('share', (req) => profilePage.shareBody(req)));
@@ -72,6 +78,9 @@ router.put('/me/work', verifyToken, handle('work-save', (req) => pieces.saveWork
 // The shelf (CONTRACT P3.1).
 router.get('/me/shelf', verifyToken, handle('shelf', (req) => shelf.getShelf(String(req.user.id))));
 router.put('/me/shelf', verifyToken, handle('shelf-save', (req) => shelf.putShelf(String(req.user.id), req.body)));
+// The picture at the top of the page: another part of it, or none (a new one is POST /api/upload/profile-cover).
+router.put('/me/cover', verifyToken, handle('cover-move', (req) => cover.moveCover(String(req.user.id), req.body)));
+router.delete('/me/cover', verifyToken, handle('cover-remove', (req) => cover.removeCover(String(req.user.id))));
 router.get('/me/pieces', verifyToken, handle('pieces', (req) => pieces.listMine(String(req.user.id))));
 router.post('/me/pieces/preview', verifyToken, handle('piece-preview', (req) => pieces.previewPiece(String(req.user.id), req.body)));
 router.post('/me/pieces', verifyToken, handle('piece-make', (req) => pieces.createPiece(String(req.user.id), req.body), 201));
@@ -82,6 +91,22 @@ router.post('/me/pieces/:id/links/:linkId/proof', verifyToken, linkBudget,
   handle('link-proof', (req) => pieces.proofLine(String(req.user.id), req.params.id, req.params.linkId)));
 router.post('/me/pieces/:id/links/:linkId/check', verifyToken, linkBudget,
   handle('link-check', (req) => pieces.checkProof(String(req.user.id), req.params.id, req.params.linkId)));
+// Proving a link by signing in to the site it is on (CONTRACT "Proving a link by signing in").
+router.post('/me/pieces/:id/links/:linkId/sign-in', verifyToken, linkBudget, handle('link-sign-in', (req) => linkSignIn.start(req)));
+router.post('/me/pieces/:id/links/:linkId/sign-in/finish', verifyToken, linkBudget, handle('link-sign-in-finish', (req) => linkSignIn.finish(req)));
+// Where the site sends the browser back. Nobody is signed in to Pantopus here: it only passes them on to the web or the
+// app, which finishes as the piece's owner. The state and code in its address are never logged (the request log keeps
+// paths only) and never passed on.
+router.get('/link-proof/:site/return', previewLimiter, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.set('Referrer-Policy', 'no-referrer');
+  let next = null;
+  try { next = await linkSignIn.returned(req); } catch (err) {
+    logger.error('Link proof return failed', { site: String(req.params.site).slice(0, 20), error: err.message, errorCode: err.code || null });
+  }
+  if (next) return res.redirect(303, next);
+  return res.status(400).type('text/plain; charset=utf-8').send('That sign-in didn\'t finish. Nothing changed. Go back to Pantopus and start it again.');
+});
 router.delete('/me/pieces/:id', verifyToken, handle('piece-delete', (req) => pieces.deletePiece(String(req.user.id), req.params.id)));
 
 // Credits, signing and "Asked of you" (CONTRACT P2.5): on; PROFILE_TIES=0 is their emergency off.

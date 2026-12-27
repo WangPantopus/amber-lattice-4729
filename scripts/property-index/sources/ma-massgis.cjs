@@ -120,7 +120,9 @@ const styleWord = (value) => {
 
 function fromMassGis(row, fips, county, town) {
   const code = useOf(row.USE_CODE);
-  const [kind, homeType, useWord] = USES[code] || ['other', null, null];
+  let [kind, homeType, useWord] = USES[code] || ['other', null, null];
+  // 01x is a home with a shop, a farm or woods. Any other class whose building has a living area (a farm's, a shop's with a flat over it) has a home that may be the address's.
+  if ((kind === 'other' || kind === 'parcel') && positive(row.BLDG_VAL) >= 20000 && (/^01/.test(code) || positive(row.RES_AREA))) [kind, useWord] = ['property', /^01/.test(code) ? 'Residential with another use' : null];
   const facts = { parcel_number: row.PROP_ID, county, fips, municipality: town };
   const on = kind !== 'parcel' && kind !== 'other';
   // A town's extract keeps the unit in LOCATION, or leaves it at the end of the site address.
@@ -366,7 +368,10 @@ async function* build({ work }) {
   const edited = isoDate(info.editingInfo?.dataLastEditDate || info.editingInfo?.lastEditDate);
   if (!edited) throw new Error('The layer no longer says when it changed');
   const only = (process.env.PROPERTY_INDEX_ONLY || '').split(',').filter(Boolean);
-  const towns = await getJson(`${LAYER.replace(/FeatureServer\/0$/, '')}FeatureServer/0/query?${new URLSearchParams({ where: '1=1', outFields: 'TOWN_ID', returnDistinctValues: 'true', returnGeometry: 'false', f: 'json' })}`, 'The layer\'s towns');
+  // Asked as a count per town: since December 2026 the service refuses a distinct list of one column over all its rows (error 400).
+  const byTown = { where: '1=1', groupByFieldsForStatistics: 'TOWN_ID', outStatistics: JSON.stringify([{ statisticType: 'count', onStatisticField: 'TOWN_ID', outStatisticFieldName: 'parcels' }]), f: 'json' };
+  const towns = await getJson(`${LAYER}/query?${new URLSearchParams(byTown)}`, 'The layer\'s towns');
+  if (!towns.features?.length) throw new Error('The layer no longer lists its towns');
   const mapped = new Set(Object.values(COUNTIES).flatMap(([, ids]) => ids));
   const unknown = (towns.features || []).map((feature) => feature.attributes.TOWN_ID).filter((id) => id && !mapped.has(id));
   if (unknown.length) throw new Error(`${unknown.length} town numbers aren't in this connector's table`);

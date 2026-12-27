@@ -66,6 +66,7 @@ public struct PauseBanner: View {
                     .background(Theme.Color.appSurface)
                     .overlay(Capsule().stroke(Theme.Color.appBorderStrong, lineWidth: 1))
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pauseBannerAction")

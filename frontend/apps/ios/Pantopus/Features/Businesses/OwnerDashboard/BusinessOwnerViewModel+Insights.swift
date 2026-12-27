@@ -4,7 +4,8 @@
 //
 //  The owner dashboard's "This week" tiles from `GET /:businessId/insights?period=7d` (pure; testable). Wave F's shape
 //  gives Views · Actions · Customers with honest trend pills (`trend_pct` for views, none when the server sends none)
-//  and the all-time customer count; an older server, or `business_insights_v2` off, keeps the tiles as they were.
+//  and the all-time customer count, then the week's orders or bookings, its revenue (with `finance.view`) and who came
+//  back, each where there is one (spec 3.2 tab 1); an older server, or `business_insights_v2` off, keeps the tiles as they were.
 //
 
 import Foundation
@@ -33,10 +34,10 @@ extension BusinessOwnerViewModel {
                 id: "actions",
                 icon: .handPointer,
                 value: taps.map { formatCount($0.total) } ?? "\u{2014}",
-                label: "Actions",
+                label: "Button taps",
                 trend: BusinessTrendPill(taps?.trend),
-                spoken: taps.map { tileSpoken("\(BusinessInsightsFormat.count($0.total, "action tap")) in \(week.phrase)", $0.trend) }
-                    ?? "Actions aren\u{2019}t available right now"
+                spoken: taps.map { tileSpoken("\(BusinessInsightsFormat.count($0.total, "button tap")) in \(week.phrase)", $0.trend) }
+                    ?? "Button taps aren\u{2019}t available right now"
             ),
             OwnerInsightTile(
                 id: "customers",
@@ -48,7 +49,55 @@ extension BusinessOwnerViewModel {
                     "\(BusinessInsightsFormat.count($0.total, "customer")) all-time, \($0.newInPeriod) new in \(week.phrase)"
                 } ?? "Customers aren\u{2019}t available right now"
             )
-        ]
+        ] + salesTiles(from: insights)
+    }
+
+    /// The last 7 days' orders (the bookings of a business that takes none) and revenue, and the paying customers who paid
+    /// again, all-time: the words of web and Android.
+    private func salesTiles(from insights: BusinessInsightsResponse) -> [OwnerInsightTile] {
+        let week = BusinessInsightsPeriod.week
+        var tiles: [OwnerInsightTile] = []
+        if let services = insights.services, takesOrders || services.hasOrders || services.bookingsCompleted > 0 {
+            let orders = takesOrders || services.hasOrders
+            let done = orders ? services.ordersCompleted : services.bookingsCompleted
+            tiles.append(OwnerInsightTile(
+                id: orders ? "orders" : "bookings",
+                icon: orders ? .shoppingBag : .calendarCheck,
+                value: formatCount(done),
+                label: orders ? "Orders done" : "Bookings done",
+                spoken: "\(BusinessInsightsFormat.count(done, orders ? "order" : "booking")) completed in \(week.phrase)"
+            ))
+        }
+        if let revenue = insights.visibleRevenue {
+            // What customers paid, at pickup too; an older server counts the card payments alone.
+            let money = BusinessInsightsFormat.money(revenue.salesCents ?? revenue.grossCents)
+            let count = revenue.salesCount.map { BusinessInsightsFormat.count($0, "sale") }
+                ?? revenue.paidTransactions.map { BusinessInsightsFormat.count($0, "payment") }
+            let back = (revenue.refundedCents ?? 0) > 0 ? "\(BusinessInsightsFormat.money(revenue.refundedCents ?? 0)) given back" : nil
+            let payments = [count, back].compactMap { $0 }
+            let trend = revenue.salesCount == nil ? revenue.trend : revenue.salesTrend
+            let paid = ([money + " paid by customers in " + week.phrase] + payments).joined(separator: ", ")
+            tiles.append(OwnerInsightTile(
+                id: "revenue",
+                icon: .dollarSign,
+                value: money,
+                label: "Paid by customers",
+                trend: BusinessTrendPill(trend),
+                note: payments.isEmpty ? nil : payments.joined(separator: " \u{00B7} "),
+                spoken: tileSpoken(paid, trend)
+            ))
+        }
+        if let customers = insights.customers, let rate = customers.repeatRate {
+            tiles.append(OwnerInsightTile(
+                id: "cameBack",
+                icon: .repeat2,
+                value: formatCount(customers.repeatCustomers),
+                label: "Came back",
+                note: "All-time \u{00B7} \(rate)%",
+                spoken: "\(customers.repeatCustomers) of \(customers.paidCustomers) paying customers came back, \(rate) percent"
+            ))
+        }
+        return tiles
     }
 
     /// An older server, or `business_insights_v2` off: the tiles as they were.

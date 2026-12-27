@@ -194,15 +194,15 @@ private fun PhaseBody(
             StatePanel(
                 stateTag = VerifyEmailLandingTags.EXPIRED,
                 halo = StatusHalo(tone = HaloCircleTone.Warning, icon = PantopusIcon.AlertTriangle),
-                headline = "This link has expired",
+                headline = "This link no longer works",
                 body =
                     emphasized(
-                        "Verification links last 24 hours. We can send a fresh one to ${state.recipient}.",
+                        "It was used already, is too old, or a newer one took its place. We can send a fresh one to ${state.recipient}.",
                         state.email,
                     ),
                 pill =
                     StatusWaitingPill(
-                        text = "Link expired",
+                        text = "Used or too old",
                         icon = PantopusIcon.Clock,
                         tone = StatusPillTone.Warning,
                     ),
@@ -393,7 +393,7 @@ private fun TrustFooter() {
                 .background(PantopusColors.appBg)
                 .padding(top = Spacing.s3, bottom = Spacing.s5)
                 .testTag(VerifyEmailLandingTags.TRUST_FOOTER)
-                .semantics { contentDescription = "Verified by address, encrypted" },
+                .semantics { contentDescription = "Encrypted connection" },
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -406,7 +406,7 @@ private fun TrustFooter() {
             modifier = Modifier.padding(end = 7.dp),
         )
         Text(
-            text = "Verified by address · encrypted",
+            text = "Encrypted connection",
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             color = PantopusColors.appTextMuted,

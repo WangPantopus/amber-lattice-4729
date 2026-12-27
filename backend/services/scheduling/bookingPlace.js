@@ -229,6 +229,45 @@ async function placeForGuest(booking, eventType) {
 /** The same line for the business's own people, by email. */
 const placeForHost = (booking) => (whereOf(booking) === 'customer' ? AT_THEIRS : booking.location_detail || null);
 
+// ── The business moved ───────────────────────────────────────
+
+const publicPlace = (location) => {
+  const pub = NOT_VISITED.has(location?.location_type) || location?.is_active === false ? null : toPublicBusinessLocation(location);
+  return pub ? joined(pub.address, pub.address2, pub.city) : '';
+};
+
+/**
+ * A business changed the address customers come to: everyone with a booking there still to come is told, with a new
+ * calendar entry, since the place on a booking follows the business. `before` and `after`: the BusinessLocation row.
+ * Not a change nobody may see (a hidden address), a place that isn't visited, nor one the business wrote on the booking
+ * itself. Runs after the change was saved and never throws. Answers how many bookings were told.
+ */
+async function tellOfNewAddress(businessId, before, after) {
+  try {
+    const now = publicPlace(after);
+    if (!schedulingOn() || !now || now === publicPlace(before)) return 0;
+    const rows = await readAllRows((from, to) => supabaseAdmin.from('Booking').select('*').eq('owner_type', 'business').eq('owner_id', businessId)
+      .eq('location_mode', 'in_person').in('status', ['confirmed', 'pending']).is('location_detail', null)
+      .gt('start_at', new Date().toISOString()).order('id').range(from, to));
+    if (!rows.length) return 0;
+    const types = new Map((await readByIds([...new Set(rows.map((r) => r.event_type_id).filter(Boolean))], (some) => supabaseAdmin.from('EventType')
+      .select('*').in('id', some))).map((type) => [type.id, type]));
+    const places = await placesFor(rows);
+    let told = 0;
+    for (const row of rows) {
+      const eventType = types.get(row.event_type_id) || null;
+      if (!places(row, eventType?.location_id)?.text.endsWith(now)) continue;
+      const { data } = await supabaseAdmin.from('Booking').update({ ics_sequence: (row.ics_sequence || 0) + 1 }).eq('id', row.id).select('*').maybeSingle();
+      await require('./bookingNotifyService').notifyBookingEvent({ booking: data || row, eventType, kind: 'place_changed', by: 'business' });
+      told += 1;
+    }
+    return told;
+  } catch (err) {
+    logger.warn('bookingPlace.new_address_not_told', { businessId, error: err.message });
+    return 0;
+  }
+}
+
 // ── The business's choice ────────────────────────────────────
 
 /**
@@ -256,6 +295,7 @@ async function whereChoices(businessId, locationId) {
 }
 
 module.exports = {
+  tellOfNewAddress,
   MODE_OF_WHERE, whereOf, customerAddress, withoutAddress, forTeam, forgetAddresses, placesFor, eventTypeWhere, bookingWhere, whereTextFor,
   serviceNameOf, describeBookings, placeForGuest, placeForHost, whereChoices,
 };

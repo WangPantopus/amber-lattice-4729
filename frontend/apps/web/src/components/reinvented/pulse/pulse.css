@@ -384,9 +384,6 @@
 .rp-top .rp-place-pill {
   margin-right: auto;
 }
-.rp-top[data-phone] .rp-place-pill {
-  max-width: none;
-}
 .rp-place-pill svg {
   flex: none;
 }
@@ -396,7 +393,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.rp-place-pill button {
+.rp-place-x {
   position: relative;
   display: grid;
   flex: none;
@@ -410,10 +407,17 @@
   color: inherit;
 }
 /* 44 px to the finger, past the 28 px pill. */
-.rp-place-pill button::before {
+.rp-place-x::before {
   content: '';
   position: absolute;
   inset: -8px;
+}
+/* Dark: the brand's own blue can hardly be read on the dark sheet. */
+@media (prefers-color-scheme: dark) {
+  .rp-place-pill,
+  .rp-top .rp-scope-wrap[data-place] {
+    --rp-brand: #5cc0ee;
+  }
 }
 /* At the top of the list: the same pill, on the sheet. */
 .rp-place-row {
@@ -551,6 +555,37 @@
 .rp-top[data-phone] .rp-scope-dot {
   width: 8px;
   height: 8px;
+}
+/* With a place searched the two pills are one here (the bag beside Messages took the second's room): pin and name open the
+   dial, ✕ puts the place away. Drawn as the place's pill, 28 px in the line's 44; the dial opens where it always does. */
+.rp-top .rp-scope-wrap[data-place] {
+  display: flex;
+  align-items: center;
+}
+.rp-top .rp-scope-wrap[data-place]::before {
+  content: '';
+  position: absolute;
+  inset: 4px 0;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--rp-brand) 14%, transparent);
+}
+.rp-top .rp-scope-wrap[data-place] .rp-scope {
+  position: relative;
+  padding: 0 0 0 9px;
+}
+.rp-top .rp-scope-wrap[data-place] .rp-scope::before {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+.rp-top .rp-scope-wrap[data-place] :is(.rp-scope, .rp-place-x) {
+  color: var(--rp-brand);
+}
+.rp-top .rp-scope-wrap[data-place] .rp-scope strong {
+  font-size: 12px;
+}
+.rp-top .rp-scope-wrap[data-place] .rp-scope svg {
+  flex: none;
 }
 @media (max-width: 340px) {
   .rp-top[data-phone] {
@@ -953,7 +988,8 @@
 .rp-items[data-stale] {
   opacity: 0.6;
 }
-.rp-items > li[data-selected] {
+.rp-items > li[data-selected],
+.rp-items > li[data-mine] {
   border-radius: 18px;
   box-shadow: 0 0 0 2px var(--rp-brand);
 }
@@ -1432,6 +1468,12 @@
   touch-action: pan-y;
   padding: 4px 12px calc(var(--rp-sheet-below, 0px) + 24px);
   transition: opacity 0.16s ease;
+}
+/* Small, and opened by a swipe up (listPull.ts): a drag up or down on it is the page's own, sideways stays the browser's. Said
+   again on what scrolls in it (the strips, a box for words), which starts over with a `touch-action` of its own. */
+.rp-list[data-pull],
+.rp-list[data-pull] :is(.rp-alive-row, .hw-windows ul, textarea:not(:focus)) {
+  touch-action: pan-x;
 }
 /* At peek on phone width, hide clipped list rows so nothing bleeds behind translucent bottom chrome. */
 .rp-sheet[data-rest='peek']:not([data-dragging]) .rp-list {
@@ -1962,6 +2004,11 @@
   background: #ccfbf1;
   color: #115e59;
 }
+/* A kind with no colour of its own: a Post, an Update, a Visitor guide, a story's topic. */
+.rp-status[data-tone='plain'] {
+  background: color-mix(in srgb, var(--rp-ink) 8%, transparent);
+  color: var(--rp-ink);
+}
 .rp-post .rp-place-button {
   color: var(--rp-brand);
 }
@@ -2123,6 +2170,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The reader's own that share later: "Shares 6:40 PM" whole, on two lines. */
+.rp-alive-later span:last-child {
+  white-space: normal;
+  text-align: center;
+  line-height: 1.25;
+}
 
 /* ── My Atlas ── */
 .rp-atlas {
@@ -2195,6 +2248,9 @@
   background: color-mix(in srgb, var(--rp-ink) 8%, transparent);
   font-size: 11px;
   font-weight: 700;
+}
+.rp-atlas-post-picture[data-kind] {
+  color: var(--rp-muted);
 }
 .rp-atlas-post-picture img {
   width: 100%;
@@ -2628,6 +2684,30 @@
 .rp-filter-sheet small {
   display: block;
   margin-top: 6px;
+  color: var(--rp-muted);
+}
+.rp-filter-left-out {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rp-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+.rp-filter-left-out small {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+}
+.rp-filter-left-out svg {
+  flex: none;
   color: var(--rp-muted);
 }
 .rp-filter-close {
@@ -3216,6 +3296,27 @@
 }
 
 /* "See what's near me" (2026-11-30): one quiet chip at the list's top, for a person with no home and no place shared. */
+.rp-unsent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid rgb(var(--app-border));
+  border-radius: 14px;
+  background: rgb(var(--app-surface));
+}
+.rp-unsent p {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.rp-unsent div {
+  display: flex;
+  gap: 8px;
+}
 .rp-near-me {
   display: flex;
   flex-direction: column;
@@ -3388,4 +3489,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Order, book & shop beside Messages (navigation simplification): on the narrowest phones the town's name keeps its room. */
+@media (max-width: 339px) {
+  .rp-top .rp-shop {
+    display: none;
+  }
 }

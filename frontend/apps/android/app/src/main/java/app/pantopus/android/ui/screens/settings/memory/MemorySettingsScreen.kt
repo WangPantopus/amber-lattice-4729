@@ -55,6 +55,8 @@ import app.pantopus.android.ui.theme.Spacing
 @Composable
 fun MemorySettingsScreen(
     onBack: () -> Unit = {},
+    /** What it may learn from, one preference, or a search that rested on one. */
+    onOpen: (MemorySettingsViewModel.Opens) -> Unit = {},
     viewModel: MemorySettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -84,7 +86,7 @@ fun MemorySettingsScreen(
             callbacks =
                 GroupedListCallbacks(
                     onBack = onBack,
-                    onTapRow = viewModel::onTapRow,
+                    onTapRow = { row -> viewModel.opens(row)?.let(onOpen) ?: viewModel.onTapRow(row) },
                     onRowMenu = viewModel::onRowMenu,
                     onTapBanner = { if (!busy) viewModel.lookRight() },
                     onRetry = viewModel::load,
@@ -108,7 +110,7 @@ fun MemorySettingsScreen(
             onDismissRequest = viewModel::dismissForgetAll,
             containerColor = PantopusColors.appSurface,
             title = { Text(text = if (count == 1) "Forget 1 thing?" else "Forget all $count things?") },
-            text = { Text(text = "This can't be undone.") },
+            text = { Text(text = if (viewModel.learns) "$FORGET_ALL_LEARNED This can't be undone." else "This can't be undone.") },
             confirmButton = {
                 TextButton(
                     onClick = viewModel::confirmForgetAll,
@@ -126,6 +128,11 @@ fun MemorySettingsScreen(
         )
     }
 }
+
+/** With `deal_learning`: what else forgetting everything does, and what it leaves (contract 10, section 7). */
+private const val FORGET_ALL_LEARNED =
+    "A search that was filled in from one of these waits until you've read it again. " +
+        "Things you said No thanks to stay on the list, so I don't ask again."
 
 /** "Pantopus uses these only for you…", and the empty text when nothing is saved. */
 @Composable

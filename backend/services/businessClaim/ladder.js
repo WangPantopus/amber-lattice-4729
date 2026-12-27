@@ -88,6 +88,24 @@ async function approve(row, extra = {}) {
   return saved;
 }
 
+/**
+ * Uses the proof up and carries it out. When carrying it out breaks off (the database didn't answer), the proof is given back,
+ * so the owner tries again with the code they have; nobody is mailed a second postcard for it. A refusal stands.
+ */
+async function finish(row, extra, proof) {
+  const used = await approve(row, extra);
+  try {
+    return await link.completeProof({ ...proof, evidenceId: row.id });
+  } catch (err) {
+    if (!(err instanceof ClaimError)) {
+      await evidence.updateIfUnchanged(used, { status: 'pending', reviewer_notes: null }).catch((again) => {
+        logger.error('businessClaim.proof_not_given_back', { evidenceId: row.id, error: again.message });
+      });
+    }
+    throw err;
+  }
+}
+
 // ─── Phone ──────────────────────────────────────────────────────────────────
 
 /**
@@ -175,7 +193,8 @@ async function phoneConfirm(businessUserId, actorUserId, { evidence_id: evidence
   if (!phone) throw new ClaimError(422, 'no_phone_on_record', 'There\'s no phone number on this record anymore. Try another way.');
   let result;
   try {
-    result = await phoneProvider.checkVerification(phone.e164, String(code));
+    // A code the provider already accepted, given back because the rest broke off: it accepts each code once.
+    result = row.metadata?.proved_at ? 'approved' : await phoneProvider.checkVerification(phone.e164, String(code));
   } catch (err) {
     logger.warn('businessClaim.phone_check_failed', { businessUserId, status: err.status });
     throw new ClaimError(503, 'could_not_send', 'We couldn\'t check the code just now. Try again in a moment.');
@@ -189,8 +208,7 @@ async function phoneConfirm(businessUserId, actorUserId, { evidence_id: evidence
     throw new ClaimError(410, 'code_expired', 'That code has expired. Ask for a new one.');
   }
   if (result !== 'approved') return spendTry(row);
-  await approve(row);
-  return link.completeProof({ businessUserId, actorUserId, method: phone.method, target, evidenceId: row.id });
+  return finish(row, {}, { businessUserId, actorUserId, method: phone.method, target });
 }
 
 // ─── Domain email ───────────────────────────────────────────────────────────
@@ -261,8 +279,7 @@ async function codeConfirm(businessUserId, actorUserId, { evidence_id: evidenceI
   checkCodeRow(row);
   if (!codes.codeMatches(row.id, code, row.metadata?.code_hash)) return spendTry(row);
   const target = await link.reloadTarget(businessUserId, row.metadata?.target);
-  await approve(row);
-  return link.completeProof({ businessUserId, actorUserId, method, target, evidenceId: row.id });
+  return finish(row, {}, { businessUserId, actorUserId, method, target });
 }
 
 const domainConfirm = (b, a, body) => codeConfirm(b, a, body, 'domain_code', 'domain_email');
@@ -318,8 +335,7 @@ async function dnsConfirm(businessUserId, actorUserId, { evidence_id: evidenceId
       { checked });
   }
   const target = await link.reloadTarget(businessUserId, row.metadata?.target);
-  await approve(row, { found_in: found });
-  return link.completeProof({ businessUserId, actorUserId, method: 'dns_txt', target, evidenceId: row.id });
+  return finish(row, { found_in: found }, { businessUserId, actorUserId, method: 'dns_txt', target });
 }
 
 // ─── Postcard ───────────────────────────────────────────────────────────────

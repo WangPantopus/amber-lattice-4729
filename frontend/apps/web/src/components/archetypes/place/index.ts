@@ -44,14 +44,13 @@ export type { PlaceSwitcherProps, PlaceSwitcherHome, PlaceSwitcherStatus } from 
 export { default as VerifyBanner } from './VerifyBanner';
 export type { VerifyBannerProps } from './VerifyBanner';
 
+export { HIT_AREA } from './hitArea';
 export {
   IconTile,
   Chevron,
   TextButton,
   StatusDot,
-  Sparkline,
   PlaceAvatar,
-  PlaceCard,
 } from './primitives';
 export type {
   IconTileProps,
@@ -60,5 +59,4 @@ export type {
   StatusDotTone,
   PlaceAvatarProps,
   PlaceAvatarStatus,
-  PlaceCardProps,
 } from './primitives';

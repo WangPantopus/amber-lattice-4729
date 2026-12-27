@@ -1,0 +1,309 @@
+//
+//  StorefrontBag.swift
+//  Pantopus
+//
+//  What a person has put in their bag at each business (Wave D). A bag is kept on the phone, one for each account and
+//  business, so it is still there after the app was closed; the server never has one. The prices in it are what the
+//  page said when the item went in, for the "View bag" bar only: checkout asks the server for every amount.
+//
+
+import Foundation
+import Observation
+
+/// A choice an item was made with, as the bag shows it ("16 oz").
+struct StorefrontBagOption: Codable, Hashable {
+    let id: String
+    let name: String
+    let priceDeltaCents: Int
+}
+
+struct StorefrontBagLine: Codable, Hashable, Identifiable {
+    let itemId: String
+    var name: String
+    var imageURL: String?
+    /// The item alone, without its options.
+    var priceCents: Int
+    var options: [StorefrontBagOption]
+    var note: String?
+    var quantity: Int
+
+    /// The same item made the same way is one line.
+    var id: String {
+        ([itemId] + options.map(\.id).sorted() + [note ?? ""]).joined(separator: "|")
+    }
+
+    var eachCents: Int {
+        options.reduce(priceCents) { $0 + $1.priceDeltaCents }
+    }
+
+    /// "16 oz, Oat milk".
+    var optionsText: String? {
+        options.isEmpty ? nil : options.map(\.name).joined(separator: ", ")
+    }
+
+    static let mostOfOne = 99
+}
+
+struct StorefrontBag: Codable, Hashable {
+    /// A mail coupon the bag carries: one saved from Mail, or a code the person typed.
+    struct Coupon: Codable, Hashable {
+        var deliveryId: String?
+        var code: String?
+        var label: String
+    }
+
+    /// The order being placed from this bag, so an answer that was lost is asked for again, never ordered twice.
+    struct Attempt: Codable, Hashable {
+        let requestId: String
+        var orderId: String?
+    }
+
+    /// The time it will be picked up, when it isn't as soon as possible.
+    struct Pickup: Codable, Hashable {
+        let startAt: String
+        let endAt: String
+        /// As it was picked, then as the server says it ("Sun, Dec 20 · 9:00 AM – 9:15 AM").
+        var words: String
+    }
+
+    let businessId: String
+    var businessName: String
+    var lines: [StorefrontBagLine] = []
+    var coupon: Coupon?
+    /// A note for the whole order.
+    var note = ""
+    /// How the person found the business (`StorefrontWayIn`), as it was when the first thing went in.
+    var wayIn: String
+    /// The place to pick it up, when the business has more than one; nil is its main one.
+    var locationId: String?
+    var pickup: Pickup?
+    /// What Pantopus said this bag costs when it suggested it, until something in the bag changes.
+    var seenCents: Int?
+    /// A reward from the business's punch card comes off; nil is no. Never together with a coupon.
+    var usesReward: Bool?
+    /// A gift card on the person's account that pays here, by its id; its code is never kept.
+    var giftCardId: String?
+    var attempt: Attempt?
+    var changedAt = Date()
+
+    var count: Int {
+        lines.reduce(0) { $0 + $1.quantity }
+    }
+
+    /// Before a coupon, tax or tip, at the page's prices.
+    var roughCents: Int {
+        lines.reduce(0) { $0 + $1.eachCents * $1.quantity }
+    }
+}
+
+/// How a buyer found the business, as the server takes it.
+enum StorefrontWayIn {
+    static let reorder = "reorder"
+    /// Pantopus suggested it.
+    static let suggested = StorefrontLink.suggested
+
+    static func from(_ source: BusinessPageSource?) -> String {
+        switch source {
+        case .directLink, nil: "direct"
+        // A visit from mail never makes a buyer one Pantopus brought.
+        case .mailOffer, .mailNote: BusinessPageSource.businessPage.rawValue
+        case let source?: source.rawValue
+        }
+    }
+}
+
+@Observable
+@MainActor
+final class StorefrontBags {
+    static let shared = StorefrontBags()
+
+    private var bags: [String: StorefrontBag] = [:]
+    @ObservationIgnored private var account: String?
+    @ObservationIgnored private let defaults: UserDefaults
+    /// A bag nobody has touched for this long is gone: its prices and stock say nothing any more.
+    private static let keptFor: TimeInterval = 14 * 24 * 60 * 60
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    /// The bag at this business, or nil when nothing is in it.
+    func bag(_ businessId: String) -> StorefrontBag? {
+        guard let bag = bags[businessId], !bag.lines.isEmpty else { return nil }
+        return bag
+    }
+
+    func count(_ itemId: String, at businessId: String) -> Int {
+        bags[businessId]?.lines.filter { $0.itemId == itemId }.reduce(0) { $0 + $1.quantity } ?? 0
+    }
+
+    /// Reads the signed-in person's bags; someone else's are never shown.
+    func signedIn(account new: String?) {
+        guard new != account else { return }
+        account = new
+        bags = [:]
+        guard let key, let data = defaults.data(forKey: key),
+              let kept = try? JSONDecoder().decode([String: StorefrontBag].self, from: data) else { return }
+        bags = kept
+            .filter { (!$0.value.lines.isEmpty || $0.value.coupon != nil) && Date().timeIntervalSince($0.value.changedAt) < Self.keptFor }
+    }
+
+    /// Signing out takes every bag off this phone, as it does everything else kept here.
+    func signedOut() {
+        account = nil
+        bags = [:]
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.keyPrefix) {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
+    func add(_ line: StorefrontBagLine, businessId: String, businessName: String, wayIn: String) {
+        edit(businessId, starting: StorefrontBag(businessId: businessId, businessName: businessName, wayIn: wayIn)) { bag in
+            bag.businessName = businessName
+            bag.seenCents = nil
+            // Only a coupon waited here: what is in the bag came from the suggestion.
+            if bag.lines.isEmpty, wayIn == StorefrontWayIn.suggested { bag.wayIn = wayIn }
+            if let index = bag.lines.firstIndex(where: { $0.id == line.id }) {
+                bag.lines[index].quantity = min(StorefrontBagLine.mostOfOne, bag.lines[index].quantity + line.quantity)
+                bag.lines[index].priceCents = line.priceCents
+            } else {
+                bag.lines.append(line)
+            }
+        }
+    }
+
+    /// Puts a whole earlier order in the bag again, in place of what was in it.
+    func replace(_ lines: [StorefrontBagLine], businessId: String, businessName: String, wayIn: String) {
+        bags[businessId] = StorefrontBag(businessId: businessId, businessName: businessName, lines: lines, wayIn: wayIn)
+        save()
+    }
+
+    /// What Pantopus suggested, in place of what was in the bag. A coupon they brought stays theirs, and with the very same
+    /// things the time they chose stays too, unless it is for another place.
+    func suggest(_ suggested: StorefrontBag, movesPlace: Bool) {
+        var bag = suggested
+        if let mine = bags[suggested.businessId] {
+            bag.coupon = mine.coupon
+            if holdsJust(suggested.lines, businessId: suggested.businessId) {
+                bag = mine
+                // An order whose answer was lost is asked for again as it was, or it would become a second one.
+                if mine.attempt == nil { bag.wayIn = suggested.wayIn }
+                bag.seenCents = suggested.seenCents
+                if movesPlace { (bag.locationId, bag.pickup) = (suggested.locationId, nil) }
+            }
+        }
+        bag.changedAt = Date()
+        bags[suggested.businessId] = bag
+        save()
+    }
+
+    /// Whether the bag already holds just these things.
+    func holdsJust(_ lines: [StorefrontBagLine], businessId: String) -> Bool {
+        let mine = bags[businessId]?.lines ?? []
+        return mine.count == lines.count && lines.allSatisfy { line in mine.contains { $0.id == line.id && $0.quantity == line.quantity } }
+    }
+
+    func setQuantity(_ quantity: Int, of lineId: String, businessId: String) {
+        edit(businessId) { bag in
+            guard let index = bag.lines.firstIndex(where: { $0.id == lineId }) else { return }
+            bag.seenCents = nil
+            if quantity <= 0 {
+                bag.lines.remove(at: index)
+            } else {
+                bag.lines[index].quantity = min(StorefrontBagLine.mostOfOne, quantity)
+            }
+        }
+    }
+
+    func remove(items ids: Set<String>, businessId: String) {
+        edit(businessId) { bag in
+            bag.lines.removeAll { ids.contains($0.itemId) }
+            bag.seenCents = nil
+        }
+    }
+
+    /// The coupon a mail offer opened the storefront with. A bag may not be there yet: it waits for the first item.
+    func attach(_ coupon: StorefrontBag.Coupon, businessId: String, businessName: String) {
+        let wayIn = BusinessPageSource.mailCoupon.rawValue
+        edit(businessId, starting: StorefrontBag(businessId: businessId, businessName: businessName, wayIn: wayIn)) { bag in
+            bag.coupon = coupon
+            bag.usesReward = nil
+            bag.wayIn = wayIn
+        }
+    }
+
+    /// One thing comes off an order: a coupon puts a reward back on its card.
+    func setCoupon(_ coupon: StorefrontBag.Coupon?, businessId: String) {
+        edit(businessId) { bag in
+            bag.coupon = coupon
+            if coupon != nil { bag.usesReward = nil }
+        }
+    }
+
+    func setReward(_ on: Bool, businessId: String) {
+        edit(businessId) { bag in
+            bag.usesReward = on ? true : nil
+            if on { bag.coupon = nil }
+        }
+    }
+
+    func setGiftCard(_ id: String?, businessId: String) {
+        edit(businessId) { $0.giftCardId = id }
+    }
+
+    func setNote(_ note: String, businessId: String) {
+        edit(businessId) { $0.note = note }
+    }
+
+    /// Another place has its own hours, so the time is chosen again.
+    func setLocation(_ locationId: String?, businessId: String) {
+        edit(businessId) { bag in
+            bag.locationId = locationId
+            bag.pickup = nil
+            bag.seenCents = nil
+        }
+    }
+
+    func setPickup(_ pickup: StorefrontBag.Pickup?, businessId: String) {
+        edit(businessId) { $0.pickup = pickup }
+    }
+
+    func setAttempt(_ attempt: StorefrontBag.Attempt?, businessId: String) {
+        edit(businessId) { $0.attempt = attempt }
+    }
+
+    /// The order was placed, or the person emptied it.
+    func empty(_ businessId: String) {
+        bags[businessId] = nil
+        save()
+    }
+
+    /// The coupon waiting at a business with nothing in the bag yet.
+    func waitingCoupon(_ businessId: String) -> StorefrontBag.Coupon? {
+        bags[businessId]?.coupon
+    }
+
+    private func edit(_ businessId: String, starting new: StorefrontBag? = nil, _ change: (inout StorefrontBag) -> Void) {
+        guard var bag = bags[businessId] ?? new else { return }
+        change(&bag)
+        bag.changedAt = Date()
+        // An empty bag keeps only a coupon that is waiting for its first item.
+        bags[businessId] = bag.lines.isEmpty && bag.coupon == nil ? nil : bag
+        save()
+    }
+
+    private static let keyPrefix = "pantopus.storefront.bags."
+
+    private var key: String? {
+        account.map { Self.keyPrefix + $0 }
+    }
+
+    private func save() {
+        guard let key else { return }
+        if bags.isEmpty {
+            defaults.removeObject(forKey: key)
+        } else if let data = try? JSONEncoder().encode(bags) {
+            defaults.set(data, forKey: key)
+        }
+    }
+}

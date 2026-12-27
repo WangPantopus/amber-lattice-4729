@@ -15,7 +15,9 @@ import { isPantopusMediaUrl } from '@/lib/media-hosts';
 import { personColor, personInitials } from '@/lib/personColor';
 import { visitorAddress } from '@/lib/server/visitorAddress';
 import { howText } from '@/components/profile/sources/inks';
+import { cardFonts } from '../_font';
 import { markDataUri } from '../_mark';
+import { publicReadLimit } from '@/lib/publicReadLimit';
 
 export const runtime = 'edge';
 
@@ -33,7 +35,7 @@ async function portraitData(url: string | null | undefined): Promise<string | nu
   const local = process.env.NODE_ENV !== 'production' && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//i.test(url || '');
   if (!url || !(isPantopusMediaUrl(url) || local)) return null;
   try {
-    const res = await fetch(url, { cache: 'no-store' });
+    const res = await fetch(url, { cache: 'no-store', signal: publicReadLimit(4_000) });
     const type = res.headers.get('content-type') || '';
     if (!res.ok || !/^image\/(png|jpe?g|webp|gif)/i.test(type)) return null;
     const bytes = new Uint8Array(await res.arrayBuffer());
@@ -65,6 +67,7 @@ export async function GET(req: NextRequest) {
         // counts opens; the server need not count this read).
         headers: { accept: 'application/json', 'x-pantopus-share-card': '1', [PROFILE_PARTS_HEADER]: PROFILE_PARTS, ...(edgeSecret ? { 'x-pantopus-edge': edgeSecret, ...(address ? { 'x-forwarded-for': address } : {}) } : {}) },
         cache: 'no-store',
+        signal: publicReadLimit(),
       });
       if (res.ok) page = (await res.json()) as ProfilePage;
     } catch {
@@ -115,6 +118,6 @@ export async function GET(req: NextRequest) {
       </div>
     ),
     // Crawlers keep a picture for a while: the page's link changes `v` whenever what the picture shows changes.
-    { width: 1200, height: 630, headers: { 'Cache-Control': 'public, max-age=300' } },
+    { width: 1200, height: 630, fonts: await cardFonts(), headers: { 'Cache-Control': 'public, max-age=300' } },
   );
 }

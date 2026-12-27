@@ -90,6 +90,7 @@ fun placeVerifiedMark(
         when (fast?.kind ?: options.verifiedBy) {
             "phone" -> "phone"
             "location" -> "location"
+            "id" -> "ID"
             "bill" -> "bill"
             "document" -> if (fast != null) "bill" else null
             "mail" -> "mail"

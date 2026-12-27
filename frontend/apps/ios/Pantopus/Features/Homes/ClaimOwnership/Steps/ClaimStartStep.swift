@@ -9,49 +9,82 @@ import SwiftUI
 
 struct ClaimStartStep: View {
     let content: ClaimOwnershipStartContent
+    /// VERIFY2: "Confirm with your ID" comes before the document.
+    let offersID: Bool
     /// Only true when the home has a verified owner AND the viewer is
     /// not already a member — RN's condition at
     /// `src/app/homes/[id]/claim-owner/index.tsx:52`.
     let showsAskVerifiedOwner: Bool
     let selectedMethod: ClaimStartMethod
     let onSelectMethod: @MainActor (ClaimStartMethod) -> Void
-    @State private var isWhyExpanded = false
+    /// Nil until it is tapped: closed on phones, open on a big screen, where it stands beside what is needed.
+    @State private var isWhyExpanded: Bool?
+    /// The wizard shows this Home beside the step already.
+    @Environment(\.livePreviewIsShown) private var showsHomeBeside
 
     init(
         content: ClaimOwnershipStartContent = ClaimOwnershipSampleData.canonicalStart,
+        offersID: Bool = false,
         showsAskVerifiedOwner: Bool = false,
         selectedMethod: ClaimStartMethod = .verifyOwnership,
         onSelectMethod: @escaping @MainActor (ClaimStartMethod) -> Void = { _ in }
     ) {
         self.content = content
+        self.offersID = offersID
         self.showsAskVerifiedOwner = showsAskVerifiedOwner
         self.selectedMethod = selectedMethod
         self.onSelectMethod = onSelectMethod
     }
 
     var body: some View {
-        ClaimHomeChip(label: content.homeLabel)
-
-        if let contestedClaim = content.contestedClaim {
-            ContestedClaimNotice(claim: contestedClaim)
-        }
-
-        HeadlineBlock(
-            content.isContested ? "File a competing claim" : "Let's verify you own this home",
-            subtitle: content.isContested ? contestedSubcopy : canonicalSubcopy
-        )
-
-        if showsAskVerifiedOwner {
-            ClaimMethodPicker(
-                selected: selectedMethod,
-                onSelect: onSelectMethod
+        // Where the step holds two columns: this Home and what is needed on the left, the ways to verify and why we ask on
+        // the right. One column (phones, narrow windows) keeps this order and spacing.
+        WideColumns {
+            if !showsHomeBeside {
+                ClaimHomeChip(label: content.homeLabel)
+                    .placeColumn(.leading, order: 0)
+            }
+            if let contestedClaim = content.contestedClaim {
+                ContestedClaimNotice(claim: contestedClaim)
+                    .padding(.top, showsHomeBeside ? 0 : Spacing.s5)
+                    .placeColumn(.leading, order: 1)
+            }
+            HeadlineBlock(
+                content.isContested ? "File a competing claim" : "Let's verify you own this home",
+                // With two ways to pick from, each says what it is itself.
+                subtitle: offersID ? nil : (content.isContested ? contestedSubcopy : canonicalSubcopy)
             )
+            .padding(.top, showsHomeBeside && content.contestedClaim == nil ? 0 : Spacing.s5)
+            .placeColumn(.leading, order: 2)
+            if showsAskVerifiedOwner || offersID {
+                ClaimMethodPicker(
+                    offersID: offersID,
+                    asksOwner: showsAskVerifiedOwner,
+                    selected: selectedMethod,
+                    onSelect: onSelectMethod
+                )
+                .padding(.top, Spacing.s5)
+                .placeColumn(.trailing, order: 3, trimsTop: Spacing.s5)
+            }
+            if selectedMethod == .confirmWithID {
+                FastCheckNote(icon: .lock, text: HomeVerifyWords.ownerConsent, ink: Theme.Color.primaryInkStrong)
+                    .accessibilityIdentifier("claimOwnership_idConsent")
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(.leading, order: 4)
+            }
+            if selectedMethod == .verifyOwnership {
+                RequirementsCardBlock(rows: requirementsRows)
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(.leading, order: 4)
+                WhyWeAskSection(isExpanded: whyExpanded)
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(.trailing, order: 5, trimsTop: Spacing.s5)
+            }
         }
+    }
 
-        if selectedMethod == .verifyOwnership {
-            RequirementsCardBlock(rows: requirementsRows)
-            WhyWeAskSection(isExpanded: $isWhyExpanded)
-        }
+    private var whyExpanded: Binding<Bool> {
+        Binding(get: { isWhyExpanded ?? WideLayout.isBigScreen }, set: { isWhyExpanded = $0 })
     }
 
     private var canonicalSubcopy: String {
@@ -59,7 +92,7 @@ struct ClaimStartStep: View {
     }
 
     private var contestedSubcopy: String {
-        "An existing household dispute requires its dedicated review flow. This upload does not open a challenge."
+        "Pantopus reviews your claim, and the current owner can’t see your documents."
     }
 
     private var requirementsRows: [RequirementsRow] {
@@ -80,6 +113,9 @@ struct ClaimStartStep: View {
 private struct ClaimMethodPicker: View {
     @ScaledMetric(relativeTo: .caption2) private var overlineSize = PantopusTextStyle.overline.size
 
+    /// VERIFY2: the ID first, then the document in the newer words.
+    var offersID = false
+    var asksOwner = true
     let selected: ClaimStartMethod
     let onSelect: @MainActor (ClaimStartMethod) -> Void
 
@@ -89,21 +125,32 @@ private struct ClaimMethodPicker: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .accessibilityAddTraits(.isHeader)
 
+            if offersID {
+                methodRow(
+                    method: .confirmWithID,
+                    icon: .idCard,
+                    label: HomeVerifyWords.idTitle,
+                    subcopy: HomeVerifyWords.ownerIDRow,
+                    identifier: "claimOwnershipMethod.confirmWithID"
+                )
+            }
             methodRow(
                 method: .verifyOwnership,
                 icon: .fileText,
-                label: "Upload ownership document",
-                subcopy: "Deed, tax bill, or closing disclosure.",
+                label: offersID ? HomeVerifyWords.ownerDocument : "Upload ownership document",
+                subcopy: offersID ? HomeVerifyWords.ownerDocumentRow : "Deed, tax bill, or closing disclosure.",
                 identifier: "claimOwnershipMethod.verifyOwnership"
             )
-            methodRow(
-                method: .askVerifiedOwner,
-                icon: .users,
-                label: "Ask a verified owner to add me",
-                subcopy: "Sends a notification to verified owner(s). "
-                    + "They can add you from Members with the role you need.",
-                identifier: "claimOwnershipMethod.askVerifiedOwner"
-            )
+            if asksOwner {
+                methodRow(
+                    method: .askVerifiedOwner,
+                    icon: .users,
+                    label: "Ask a verified owner to add me",
+                    subcopy: "Sends a notification to verified owner(s). "
+                        + "They can add you from Members with the role you need.",
+                    identifier: "claimOwnershipMethod.askVerifiedOwner"
+                )
+            }
         }
         .accessibilityIdentifier("claimOwnershipMethodPicker")
     }
@@ -163,6 +210,7 @@ private struct ClaimMethodPicker: View {
                         lineWidth: 1.5
                     )
             }
+            .pointerCardHover()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -273,6 +321,7 @@ private struct WhyWeAskSection: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isExpanded ? "Hide why we ask" : "Show why we ask")

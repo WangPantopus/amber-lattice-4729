@@ -1,0 +1,824 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pantopus AI • Deal agent design and build plan</title><style>*{box-sizing:border-box}html{font:16px/1.43 -apple-system,BlinkMacSystemFont,Arial,sans-serif;color:#193349;background:#e5edf2;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{margin:0}article{width:820px;min-height:1080px;margin:26px auto;background:#fff;position:relative;padding:38px 54px 78px;break-after:page;scroll-margin-top:14px;box-shadow:0 4px 14px #23365010}article:last-child{break-after:auto}header,footer{display:flex;align-items:center;justify-content:space-between;color:#456179;letter-spacing:1.35px;font-weight:650;text-transform:uppercase;font-size:12px}header{border-bottom:1px solid #c8d8e3;padding-bottom:15px}header a{letter-spacing:-.6px;text-transform:none;font-size:20px}header strong{font-weight:800}footer{position:absolute;left:54px;right:54px;bottom:28px;border-top:1px solid #d2e0e9;padding-top:12px;font-size:11px}footer a{color:inherit}a{color:#0369a1;text-decoration:none}a:hover{text-decoration:underline}h1,h2,h3{color:#0e2941;line-height:1.12;letter-spacing:-.035em}h1{font-size:35px;margin:27px 0 14px}h1+p{font-size:18px;line-height:1.39;color:#405d72;margin:0 0 23px}h2{font-size:21px;margin:23px 0 9px}h3{font-size:17px;margin:17px 0 6px}p{margin:8px 0 12px}ul,ol{padding-left:22px;margin:8px 0 14px}li{margin:6px 0}li::marker{color:#0369a1;font-weight:bold}table{border-collapse:collapse;width:100%;font-size:14.5px;line-height:1.36;margin:14px 0 16px}th{text-align:left;background:#eaf3f8;color:#25516d;font-size:13px}td,th{vertical-align:top;padding:9px 10px;border-bottom:1px solid #d6e3eb}td:first-child{width:22%;font-weight:650;color:#153751}blockquote{background:#eff8ff;border-left:4px solid #0369a1;margin:18px 0 12px;padding:13px 18px;color:#154461}blockquote p{margin:0}code{font:90% ui-monospace,Menlo,monospace;color:#095981;overflow-wrap:anywhere}pre{background:#112f48;padding:16px 18px;white-space:pre-wrap;line-height:1.34;border-radius:10px}pre code{color:#eaf8ff;font-size:13px}.cover{background:linear-gradient(168deg,#e0f2fe 0%,#fff 47%)}.cover h1{font-size:57px;letter-spacing:-.05em;line-height:1.03;margin:49px 0 21px;max-width:670px}.cover h1+p{font-size:22px;color:#244c67}.cover td:first-child{width:32%}.cover blockquote{margin:30px 0}.cover td{font-size:16px;padding:12px}.pair{display:flex;gap:30px;justify-content:center;margin:18px 0}.screens h1+p{margin-bottom:12px;font-size:17px}figure{width:327px;margin:0}figcaption{font-size:13px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:#326078;margin:0 0 8px 7px}.phone{border:4px solid #16334a;background:#f6f8fa;border-radius:28px;height:588px;overflow:hidden;display:flex;flex-direction:column;font-size:14px;line-height:1.32;color:#142738;box-shadow:0 4px 10px #23435712}.bar{background:#fff;font-size:16px;font-weight:700;text-align:center;padding:15px 12px 13px;position:relative;border-bottom:1px solid #dee6ed}.bar span,.bar i{position:absolute;left:15px;top:4px;font-size:30px;font-weight:400;color:#0369a1}.bar i{left:auto;right:16px;top:16px;font-size:14px;letter-spacing:1px;font-style:normal}.body{padding:12px 14px 6px;flex-shrink:0}.bottom{margin-top:auto;background:white;border-top:1px solid #dce5ed;padding:10px 15px 12px;text-align:center;color:#0369a1;font-weight:650}.bottom b{display:block;color:#fff;background:#0369a1;border-radius:11px;padding:12px}.bottom span{display:block;margin:9px 0 0}.body h4{font-size:19px;line-height:1.17;letter-spacing:-.45px;margin:4px 0 11px}.body small{display:block;margin-top:4px;color:#4b6172;font-size:13px;font-weight:400}.card,.sel,.info,.warn,.good,.ask{background:#fff;border-radius:12px;padding:11px 12px;margin:0 0 9px;border:1px solid #d9e2e9}.sel,.info{background:#eff9ff;color:#075985;border-color:#90ceef}.sel{box-shadow:inset 0 0 0 1px #0369a1;border-color:#0369a1}.sel:before{content:'✓';float:right;color:#0369a1;font-weight:bold}.warn{background:#fff7e6;border-color:#edd4a4;color:#81520d}.good{background:#ecfaf4;border-color:#b3e8d2;color:#105d47}.ask{background:#dff2ff;border:0;margin-left:24px}.label{font-size:12px;color:#486379;font-weight:650;letter-spacing:.6px;text-transform:uppercase;margin:13px 0 6px}.note{font-size:13px;color:#506577;margin:9px 2px}.row,.seg{display:flex;justify-content:space-between;gap:5px;background:white;padding:10px 9px;border-bottom:1px solid #dbe4eb}.row b{text-align:right}.sum{font-size:16px;color:#075985;font-weight:700}.seg{background:#e5ebf0;border-radius:11px;padding:3px;margin:5px 0 12px;font-size:13px}.seg>*{padding:7px 4px;text-align:center;flex:1}.seg b{background:white;color:#0369a1;border-radius:9px;box-shadow:0 1px 3px #34495a25}.screens>p:last-of-type{font-size:15px}.screens h2{font-size:19px;margin-top:19px}.diagram{display:grid;grid-template-columns:1fr 1fr;gap:10px;text-align:center;margin:20px auto}.diagram div{background:#edf6fb;border:1px solid #c8dfe9;border-radius:10px;padding:12px;font-size:14px}.diagram b{display:block;font-size:16px;margin:2px}.diagram .wide{grid-column:1/3;background:#133954;color:#fff}.diagram .end{background:#e8f8f1;border-color:#b9e4d1;color:#124d40}
+@page{size:820px 1080px;margin:0}@media print{html{background:white}article{height:1080px;margin:0;box-shadow:none}}
+@media screen and (max-width:830px){article{width:100%;padding:23px 5% 72px;min-height:0;margin:10px 0}footer{left:5%;right:5%}.pair{flex-wrap:wrap}figure{max-width:100%}.phone{height:auto;min-height:588px}td,th{padding:7px 5px;overflow-wrap:anywhere}table{font-size:14px;table-layout:fixed}td:first-child,th:first-child{width:26%}.cover h1{font-size:42px}h1{font-size:30px}header,footer{font-size:10px;letter-spacing:.6px}.cover td{font-size:14px;padding:8px}header a{font-size:17px}.diagram{grid-template-columns:1fr 1fr}pre{overflow-wrap:anywhere}}
+.phone{height:614px}.row{padding:7px 9px}.card,.sel,.info,.warn,.good,.ask{padding:8px 10px;margin-bottom:7px}.body{padding:11px 12px 3px}.label{margin:9px 0 5px}.bottom{padding:9px 14px}.note{margin:6px 2px}.body small{margin-top:3px}@media screen and (max-width:830px){.phone{height:auto}}
+.page{font-size:15px;line-height:1.37}.page h1{font-size:32px;margin:22px 0 12px}.page h1+p{font-size:17px;line-height:1.33;margin-bottom:15px}.page h2{margin:17px 0 8px;font-size:20px}.page table{font-size:14px;line-height:1.31;margin:12px 0 14px}.page td,.page th{padding:8px}.page blockquote{margin:12px 0;padding:11px 15px}.page p{margin-bottom:10px}.page pre{line-height:1.25}.screens h2{margin-top:13px}.screens>p:last-of-type{margin-bottom:0}.page .diagram{margin:15px 0;gap:8px}.diagram div{padding:10px}.page .diagram b{font-size:15px}
+.cover td{padding:9px 11px}.cover h1{margin-top:38px}.cover blockquote{margin:23px 0}#p22 td:first-child{width:35%}#p14 li{margin:4px 0}#p25 .pair{margin:13px 0}#p25 h1+p{margin-bottom:9px}
+@media screen and (max-width:540px){.page table,.cover table{display:block;table-layout:auto}.page thead,.cover thead{display:none}.page td,.cover td,.page th,.cover th{display:block;width:auto!important;border:0;padding:6px 8px}.page td:first-child,.cover td:first-child{background:#edf6fb;margin-top:10px}.page td:nth-child(3){padding-top:0}.page td:nth-child(3):before{content:attr(data-label) ' · ';color:#075985;font-weight:650}.diagram div{padding:6px;font-size:13px}.diagram .wide{min-width:0}.page .diagram b{font-size:14px}.page h1,.screens h1{font-size:27px}.cover h1{font-size:37px}.cover h1+p{font-size:19px}header{gap:14px}header span{text-align:right}header a{white-space:nowrap}.page td:nth-child(2):has(+td):before{content:attr(data-label) ' · ';font-weight:650;color:#075985}}
+
+.cover h1{font-size:52px;margin:29px 0 15px}.cover h1+p{font-size:20px}.cover td{font-size:15px;line-height:1.31;padding:8px 10px}.cover blockquote{margin:19px 0}.cover td:first-child{width:33%}
+.person{display:flex;gap:10px;align-items:center;padding:4px 2px 7px}.portrait{width:44px;height:44px;flex-shrink:0;border-radius:50%;overflow:hidden;background:#ddedf9;display:grid;place-items:center;font-size:16px;color:#075985;font-weight:700}.portrait svg{width:100%}.person small{margin-top:1px}.person strong{font-size:15px}.person small:last-child{color:#006654;font-weight:600;font-size:12px}
+#p4 .body h4{font-size:18px;margin-bottom:6px}#p4 .info{margin-top:6px}#p4 .body{padding-top:8px}#p27 .sel{padding:7px 10px}
+.wideview{display:grid;grid-template-columns:42% 58%;border:4px solid #16324a;border-radius:19px;overflow:hidden;font-size:14px;color:#142738;background:#fff;line-height:1.26}.wideview.duo{grid-template-columns:1fr 1fr;width:92%;margin:0 auto;border-radius:23px}.wideleft,.wideright{padding:14px 17px;display:flex;flex-direction:column;gap:6px;min-width:0}.wideleft{background:#f4f8fb;border-right:1px solid #d2e0e9}.duo .wideleft{border-right:9px solid #16324a}.wideview strong,.wbar{font-size:18px;letter-spacing:-.4px;font-weight:700}.wideview small{font-size:11px;color:#4b6377;font-weight:650;letter-spacing:.55px}.wideview em{font-style:normal;font-size:13px;color:#0369a1;float:right;font-weight:650;line-height:1.55}.wideleft>div:not(.wbar){padding:9px 10px;background:white;border:1px solid #dae3ea;border-radius:10px;font-weight:650}.wideleft>div.pick{background:#e3f4ff;border-color:#0369a1}.wideview span{display:block;color:#415e75;font-weight:400;margin-top:4px;font-size:13px}.wideright p{margin:1px 0 4px;color:#456179}.wideright div:not(.wact){padding:4px 0;border-bottom:1px solid #e1ebf1}.wact{margin-top:auto;text-align:center;padding:9px;background:#0369a1;color:white;font-weight:600;border-radius:9px}.wideview+.wideview{margin-top:12px}#p31 td:first-child{width:18%}#p31 td:nth-child(2){width:40%}#p32 td:first-child{width:24%}
+@media screen and (max-width:660px){.wideview,.wideview.duo{display:block;width:100%}.duo .wideleft{border:0;border-bottom:6px solid #16324a}.cover h1{font-size:37px}.page td{width:auto!important}}
+#p4 .row{padding:6px 9px}#p4 .label{margin-top:6px}#p32 li{margin:4px 0}#p17 .page{margin:0}#p27 .pair{margin-bottom:9px}#p29 .wideright,#p29 .wideleft{padding-block:11px}
+#p17 li{margin:4px 0}#p17 td{padding:7px 8px}
+</style><main><article id="p1" class="cover"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Product design   /   Revision 2   ·   December 25, 2026</span></header><h1>Let Pantopus handle it</h1><p>A personal agent for buying, selling, hiring and finding work. Give it a goal, tell it what matters and decide how far it can go.</p>
+<blockquote>
+<p><strong>First pilot</strong> · “Clear the leaves Saturday morning, including haul-away. Keep the total under $90.” Pantopus compares two bids and explains why the $85 bid fits better than the $70 one. The poster still picks and pays.</p>
+</blockquote>
+<h2>Reading guide</h2>
+<table>
+<thead>
+<tr>
+<th>Section</th>
+<th>What’s inside</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-label="Section"><a href="#p2">02 · Delegation</a></td>
+<td data-label="What’s inside">What the user controls and how to authorize negotiation in one sheet.</td>
+</tr>
+<tr>
+<td data-label="Section"><a href="#p3">03–08 · Screen walkthrough</a></td>
+<td data-label="What’s inside">Twelve views, including <a href="#p4">helper identity, fees and supplies</a>, <a href="#p7">sofa offers</a> and the <a href="#p8">free cancellation period</a>.</td>
+</tr>
+<tr>
+<td data-label="Section"><a href="#p9">09–16 · Architecture</a></td>
+<td data-label="What’s inside">Offer protocol, exclusive reservations, <a href="#p13">immediate holds</a>, privacy and inventory.</td>
+</tr>
+<tr>
+<td data-label="Section"><a href="#p17">17–23 · Build and release</a></td>
+<td data-label="What’s inside">Six phases, including <a href="#p18">structured bids</a> and <a href="#p20">Marketplace 4A and 4B</a>, with release checks.</td>
+</tr>
+<tr>
+<td data-label="Section"><a href="#p24">24 · Confirmed scope</a></td>
+<td data-label="What’s inside">All eight product choices, with implementation boundaries.</td>
+</tr>
+<tr>
+<td data-label="Section"><a href="#p25">25–28 · Mobile screens</a></td>
+<td data-label="What’s inside">Consent and pause, <a href="#p27">per-job preferences</a>, <a href="#p28">earnings goal and weekend schedule</a>.</td>
+</tr>
+<tr>
+<td data-label="Section"><a href="#p29">29–30 · Wide layouts</a></td>
+<td data-label="What’s inside">Taken care of and Compare bids on iPad and open iPhone Duo.</td>
+</tr>
+<tr>
+<td data-label="Section"><a href="#p31">31–32 · Specifications</a></td>
+<td data-label="What’s inside">Four-turn concession schedule and the pre-phase 3 storage proposal.</td>
+</tr>
+</tbody></table>
+<p><strong>Design specification · 20 phone views and 4 wide layouts</strong><br>Reviewed against <code>origin/dev</code> at <code>d2d7662c60</code>. Examples use fictional people and illustrative amounts. No schema, app or production changes accompany this revision.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>01 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p2" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Product   /   Delegation</span></header><h1>What the user puts in charge</h1><p>A goal describes the outcome. A permission says which actions Pantopus may take to get there. Keep both visible whenever the user changes either one.</p>
+<table>
+<thead>
+<tr>
+<th>Choice</th>
+<th>What Pantopus may do</th>
+<th>Where it stops</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-label="Choice">Assist me · default</td>
+<td data-label="What Pantopus may do">Search, explain prices, compare, draft. Watch only after a separate tap.</td>
+<td data-label="Where it stops">Before publishing, contacting anyone or agreeing.</td>
+</tr>
+<tr>
+<td data-label="Choice">Negotiate for me</td>
+<td data-label="What Pantopus may do">Send approved kinds of questions and structured, nonbinding proposals. Compare responses until the deadline.</td>
+<td data-label="Where it stops">Before a binding bid, acceptance, card hold or address disclosure.</td>
+</tr>
+<tr>
+<td data-label="Choice">Handle everything</td>
+<td data-label="What Pantopus may do">For one eligible goal, agree inside confirmed terms. Separate permission is required for a hold.</td>
+<td data-label="Where it stops">Any exception, expired permission, uncertain fact or unsupported payment.</td>
+</tr>
+<tr>
+<td data-label="Choice">Repeat this</td>
+<td data-label="What Pantopus may do">Apply a chosen level to named categories and windows, with a frequency cap and end date.</td>
+<td data-label="Where it stops">No automatic renewal. Repeating a search gives no authority to commit.</td>
+</tr>
+</tbody></table>
+<h2>One request, four ways to measure success</h2>
+<ul>
+<li><strong>Buyer</strong> · Find one item that fits, within a delivered total. An earlier pickup can outweigh a small saving if the buyer says so.</li>
+<li><strong>Seller</strong> · Maximize proceeds after fees subject to a collection deadline. A lower bid that meets a hard deadline beats a higher one that misses it.</li>
+<li><strong>Poster</strong> · Get the complete scope done on time. A quote excluding required work is incomplete, even when it costs less.</li>
+<li><strong>Helper</strong> · Protect take-home pay and availability, including travel and setup. In phase 6, an earnings goal still respects the hourly minimum.</li>
+</ul>
+<h2>One sheet for negotiation</h2>
+<p>Open <strong>Let Pantopus handle it</strong> from the assistant or a task, listing, offer or search. Prefill the permitted actions, private limit, required terms and deadline together. Show what the other person sees. <strong>Use these instructions</strong> saves that scope. Edit in place. No second or third negotiation sheet.</p>
+<p>Posting is still explicit. An existing goal starts on confirmation. Taking over manually suspends that thread and refreshes open cards. <a href="#p25">Commitment and payment</a> each require separate consent.</p>
+<blockquote>
+<p><strong>Promise</strong> · “I’ll look for the best fit within your rules. You can see what I did and stop new actions at any time.”</p>
+</blockquote>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>02 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p3" class="screens"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Walkthrough   /   01   ·   Hiring</span></header><h1>Post once and choose how to hire</h1><p>Keep the existing Gigs composer. In phase 2, Assist me compares bids. From phase 3, one sheet adds negotiation. The example shows that sheet after the poster selects it.</p>
+<div class="pair"><figure><figcaption>01A   ·   Poster / price step</figcaption><div class="phone"><div class="bar"><span>‹</span>Post a task<i>•••</i></div><div class="body"><h4>Clear leaves and haul away</h4><div class="row">When<b>Sat · 9 AM–noon</b></div><div class="row">How long?<b>About 1 hour</b></div><div class="label">How to set the price</div><div class="card"><strong>Set a price</strong><small>People say yes. You pick a helper.</small></div><div class="card"><strong>Need now</strong><small>The first eligible verified helper gets it. A card hold is required.</small></div><div class="sel"><strong>Get bids</strong><small>Each helper names a price. You can compare and counter.</small></div><div class="info"><strong>Let Pantopus handle it  ›</strong><small>Set a limit and choose when to ask you.</small></div></div><div class="bottom"><b>Review task</b><span>Save draft</span></div></div></figure><figure><figcaption>01B   ·   Poster / one sheet</figcaption><div class="phone"><div class="bar"><span>‹</span>Let Pantopus handle it<i>•••</i></div><div class="body"><h4>What can I do for you?</h4><div class="card"><strong>Assist me</strong><small>Compare bids and draft replies.</small></div><div class="sel"><strong>Negotiate for me</strong><small>Ask about supplies and send proposals. You approve the hire.</small></div><div class="row">Total limit, with fees<b>$90</b></div><div class="row">Must include<b>Bags + haul-away</b></div><div class="row">Compare until<b>Fri · 4 PM</b></div><div class="note">Only you see this limit. Helpers see the task, time window and any offer sent.</div><div class="info"><strong>You’ll pick and pay.</strong><small>I’ll start when you post the task.</small></div></div><div class="bottom"><b>Use these instructions</b><span>Keep it manual</span></div></div></figure></div><h2>What happens next</h2>
+<p>Review task shows the public text separately from private instructions. <strong>Post task</strong> is the first publication. A draft never starts work. For Set a price, show the local range or labeled estimate and skip countering. For Need now, show the actual card hold before posting. Hide unsupported automation options.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>03 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p4" class="screens"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Walkthrough   /   02   ·   Paid work</span></header><h1>The same task from both sides</h1><p>The poster sees the full cost and who will come to the house. The helper sees expected earnings. Both use the same <a href="#p27">scope answers</a>. Fees and profiles are illustrative.</p>
+<div class="pair"><figure><figcaption>02A   ·   Helper / private review</figcaption><div class="phone"><div class="bar"><span>‹</span>Review your bid<i>•••</i></div><div class="body"><h4>Leaf cleanup · Saturday</h4><div class="row">Work<b>10–11 AM</b></div><div class="row">Your round-trip estimate<b>30 min</b></div><div class="row">You bring<b>Rake and bags</b></div><div class="row">Included<b>Haul-away + disposal</b></div><div class="label">Your bid</div><div class="row">Task price<b>$85.00</b></div><div class="row">Helper fee<b>−$12.75</b></div><div class="row sum">You receive<b>$72.25</b></div><div class="row">Estimated travel cost<b>−$6.25</b></div><div class="info"><strong>Estimated $44 per hour</strong><small>$66 for 90 minutes after travel. Your minimum is $35 per hour.</small></div><div class="note">Based on straight-line distance and your travel allowances. Edit estimate ›</div></div><div class="bottom"><b>Send $85 bid</b><span>Edit bid</span></div></div></figure><figure><figcaption>02B   ·   Poster / comparison</figcaption><div class="phone"><div class="bar"><span>‹</span>Compare bids<i>•••</i></div><div class="body"><h4>Two bids for Saturday</h4><div class="person"><span class="portrait"><svg viewBox="0 0 48 48" role="img" aria-label="Illustrative profile portrait"><circle cx="24" cy="24" r="24" fill="#c6e2ef"/><path fill="#22557e" d="M2 51Q6 31 24 32T46 51"/><path fill="#b66e45" d="M19 27v7q5 8 10 0v-7"/><ellipse fill="#d99a69" cx="24" cy="21" rx="11" ry="12"/><path fill="#38271e" d="M13 24Q8 18 13 11Q15 4 25 6Q40 5 35 23L32 16L27 12Q24 17 15 17Z"/><path fill="none" stroke="#38271e" stroke-width="1.3" d="M20 26Q24 30 28 26"/><circle cx="20" cy="21" r="1.1"/><circle cx="28" cy="21" r="1.1"/></svg></span><div><strong>Jamie R.</strong><small>★ 4.9 (28 reviews) · 3 mi</small><small>Verified home · Hired before</small></div></div><div class="sel"><strong>$85 total · Fees included</strong><small>10–11 AM · Brings a rake and bags. Includes haul-away and disposal.</small></div><div class="person"><span class="portrait">AD</span><div><strong>Alex D.</strong><small>★ 4.8 (12 reviews) · 4 mi</small><small>Verified home</small></div></div><div class="card"><strong>$70 total · Fees included</strong><small>9–10 AM · Bagging only. No haul-away.</small></div><div class="info"><strong>Why I’d pick Jamie</strong><small>Jamie confirmed every requirement. You pay $85 including $0 in poster fees.</small></div><div class="note">Review by Friday at 4 PM.</div></div><div class="bottom"><b>Review $85 booking</b><span>See both profiles</span></div></div></figure></div><h2>Show only what the poster can verify</h2>
+<p>Use the visible profile photo or initials, whole miles, real review count or “New here.” Show Hired before only for this poster’s completed work with that helper. The helper fee comes out of the bid. Any poster fee counts toward the $90 limit.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>04 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p5" class="screens"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Walkthrough   /   03   ·   Marketplace</span></header><h1>Find one desk and stop looking</h1><p>The same search can start in Pantopus AI or from Saved. An alert remains an alert until its owner explicitly authorizes another action.</p>
+<div class="pair"><figure><figcaption>03A   ·   Buyer / search setup</figcaption><div class="phone"><div class="bar"><span>‹</span>Find it for me<i>•••</i></div><div class="body"><div class="ask">Find a standing desk under $300. I’d like it delivered by Saturday.</div><h4>One standing desk</h4><div class="row">Must have<b>Electric · working</b></div><div class="row">Delivery by<b>Sat · 5 PM</b></div><div class="row">Search within<b>10 miles</b></div><div class="row">Max total<b>$300</b></div><div class="row">Stop looking<b>Fri · 6 PM</b></div><div class="label">Priority</div><div class="seg"><b>Best value</b><span>Soonest</span><span>Lowest cost</span></div><div class="info"><strong>Negotiate for me</strong><small>I can ask about delivery and propose terms. You approve before I buy.</small></div></div><div class="bottom"><b>Start looking</b><span>Save search only</span></div></div></figure><figure><figcaption>03B   ·   Buyer / proposed agreement</figcaption><div class="phone"><div class="bar"><span>‹</span>Standing desk<i>•••</i></div><div class="body"><h4>$230 delivered Saturday</h4><div class="good"><strong>Matches your requirements</strong><small>Electric lift confirmed by seller. Delivery from 10 to 11 AM.</small></div><div class="row">Desk<b>$215</b></div><div class="row">Delivery<b>$15</b></div><div class="row">Other charges<b>$0</b></div><div class="row sum">Total<b>$230</b></div><div class="label">Why this one</div><div class="card"><strong>The $200 desk is pickup only.</strong><small>I found three local asking prices. There aren’t enough confirmed sales to estimate a sale price.</small></div><div class="note">Seller proposed these terms. Review by Friday at 4 PM.</div></div><div class="bottom"><b>Review agreement</b><span>Compare other desks</span></div></div></figure></div><h2>Empty and changed results</h2>
+<p>“Nothing fits yet. I’ll keep looking until Friday at 6 PM.” Offer <strong>Change search</strong> and <strong>Stop</strong>. A pickup-only option stays outside matching results when delivery is required. If the seller revises the window, disable the old approval and show both times. Do not widen a budget or distance automatically.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>05 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p6" class="screens"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Walkthrough   /   04   ·   Selling</span></header><h1>Ask the seller once</h1><p>One listing, one offer inbox. A seller chooses the audience before publishing. Photos produce a draft. Only confirmed details become reusable item facts.</p>
+<div class="pair"><figure><figcaption>04A   ·   Seller / listing review</figcaption><div class="phone"><div class="bar"><span>‹</span>Sell with Pantopus<i>•••</i></div><div class="body"><h4>Three-seat sofa</h4><div class="card"><strong>From your photos</strong><small>Blue fabric · good condition. Check the details before posting.</small></div><div class="row">Who can see it<b>Public listing</b></div><div class="row">Asking price<b>$450</b></div><div class="row">Minimum after fees<b>$350</b></div><div class="row">Collect by<b>Fri · 6 PM</b></div><div class="row">Loading<b>Buyer handles it</b></div><div class="label">Selling strategy</div><div class="seg"><b>Sell fast</b><span>Balanced</span><span>Top price</span></div><div class="note">Your minimum stays private. I can answer from approved facts and compare offers. You accept.</div></div><div class="bottom"><b>Review listing</b><span>Save draft</span></div></div></figure><figure><figcaption>04B   ·   Seller / missing fact</figcaption><div class="phone"><div class="bar"><span>‹</span>Needs you<i>•••</i></div><div class="body"><h4>Can the sofa legs come off?</h4><div class="card"><strong>Two people want to know</strong><small>I couldn’t tell from the photos or your description.</small></div><div class="label">Your answer</div><div class="seg"><b>Yes</b><span>No</span><span>Unsure</span></div><div class="sel"><strong>Add to listing facts</strong><small>Anyone who can see this listing will see that the legs come off.</small></div><div class="info"><strong>What they’ll see</strong><small>The seller confirmed that the legs are removable.</small></div><div class="note">Answer once instead to share only with the people who asked.</div></div><div class="bottom"><b>Save fact and reply</b><span>Answer once</span></div></div></figure></div><h2>Scope of consent</h2>
+<p>The reusable fact option starts unchecked. This view shows it after selection. “Unsure” makes no claim. A seller can skip or correct an answer. New or corrected material facts trigger review of affected offers. A private match never becomes public when a seller saves a fact.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>06 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p7" class="screens"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Walkthrough   /   05   ·   Agreement</span></header><h1>A price can depend on pickup</h1><p>Here the buyer trades same-day collection and loading for a lower price. Both people review the same offer version. Each sees only their own costs and reasoning.</p>
+<div class="pair"><figure><figcaption>05A   ·   Buyer / final proposal</figcaption><div class="phone"><div class="bar"><span>‹</span>Review your offer<i>•••</i></div><div class="body"><h4>$365 with pickup today</h4><div class="card"><strong>Seller’s last proposal · $400</strong><small>Pickup today. Loading arrangements left open.</small></div><div class="label">Your change</div><div class="row">Payment total<b>$365</b></div><div class="row">Pickup<b>Today · 4–5 PM</b></div><div class="row">Loading<b>You handle it</b></div><div class="row">Offer expires<b>Today · 2 PM</b></div><div class="info"><strong>You’ll need help loading.</strong><small>Only send this if you can bring someone with you.</small></div><div class="note">If accepted, you agree to pick up as shown. Payment is a separate step.</div></div><div class="bottom"><b>Send $365 offer</b><span>Change terms</span></div></div></figure><figure><figcaption>05B   ·   Seller / same version</figcaption><div class="phone"><div class="bar"><span>‹</span>Review buyer’s offer<i>•••</i></div><div class="body"><h4>$365 · Collected today</h4><div class="good"><strong>Buyer handles all loading</strong><small>Pickup today from 4 to 5 PM. No delivery needed.</small></div><div class="row">Buyer offers<b>$365</b></div><div class="row">Example seller fees<b>$0</b></div><div class="row sum">You receive<b>$365</b></div><div class="card"><strong>Why I’d accept</strong><small>The $390 alternative is for Monday. You want the sofa gone by Friday.</small></div><div class="note">Decide by 2 PM. The buyer still needs to arrange payment. Wait for confirmation before handoff.</div></div><div class="bottom"><b>Accept $365 offer</b><span>Pass</span></div></div></figure></div><h2>When terms change</h2>
+<p>The seller proposed $400 today to this buyer. Only the seller sees another buyer’s $390 Monday offer. Once the seller accepts, withdraw competing offers and both parties see the payment state. The exact pickup address stays hidden until the authorized handoff step.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>07 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p8" class="screens"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Walkthrough   /   06   ·   Control</span></header><h1>One place to check and stop work</h1><p>Extend Taken care of. Today’s Needs you shows exceptions and approvals. The payment example is a later phase with separate permission to place a hold.</p>
+<div class="pair"><figure><figcaption>06A   ·   Owner / activity</figcaption><div class="phone"><div class="bar"><span>‹</span>Taken care of<i>•••</i></div><div class="body"><div class="label">Coming up</div><div class="card"><strong>Standing desk  ›</strong><small>Comparing two offers. Ends Fri at 6 PM. You approve purchases.</small></div><div class="card"><strong>Weekend work  ›</strong><small>Looking for Saturday jobs within 8 miles. No bookings yet.</small></div><div class="label">Done today</div><div class="good"><strong>Sofa offer accepted  ›</strong><small>You agreed to $365. Waiting for the buyer’s payment step.</small></div><div class="label">Off</div><div class="card"><strong>Garden tools  ›</strong><small>Search ended. No matches.</small></div><div class="row">What Pantopus remembers<b>›</b></div></div><div class="bottom"><b>Pause all</b><span>View earlier activity</span></div></div></figure><figure><figcaption>06B   ·   Buyer / later automatic deal</figcaption><div class="phone"><div class="bar"><span>‹</span>Purchase reserved<i>•••</i></div><div class="body"><h4>Desk · $230 held</h4><div class="good"><strong>Cancel free until 2:30 PM</strong><small>A $230 card hold was placed at 2 PM. You haven’t been charged.</small></div><div class="row">Desk + delivery<b>$215 + $15</b></div><div class="row">Delivery<b>Sat · 10–11 AM</b></div><div class="row">This month incl. desk<b>$410 of $500</b></div><div class="info"><strong>What happens at 2:30 PM</strong><small>The order becomes firm. Your card is charged only at completion.</small></div><div class="note">You allowed one desk up to $250. A hold can reduce available funds. Check the receipt for cancellation details.</div></div><div class="bottom"><b>Cancel purchase free</b><span>See permission and receipt</span></div></div></figure></div><h2>What the seller sees</h2>
+<p>“Buyer’s card held. Reserved until 2:30 PM. Wait for confirmation before preparing or leaving.” The buyer’s <a href="#p25">separate permission</a> covers this automatic purchase. Both see the same deadline in the app, even if a notification never arrives.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>08 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p9" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Architecture   /   Trust boundaries</span></header><h1>How two agents make one deal</h1><p>Run the same software with separate identities and permissions. Each side chooses what to propose. Only the transaction service can turn a proposal into an agreement.</p>
+<div class="diagram">
+<div><b>Buyer or poster · private</b>Goal, preferences, spending guard, permission</div>
+<div><b>Seller or helper · private</b>Facts, availability, minimum proceeds, permission</div>
+<div><b>↓ Local decision</b>Filter, rank, propose an allowed option</div>
+<div><b>↓ Local decision</b>Check fit, accept, counter or pass</div>
+<div class="wide"><b>↕ Shared offer protocol ↕</b>Typed terms only · schema, roles, versions, expiry and round limits</div>
+<div><b>↓ Each side authorizes separately</b>Exact version + permitted action + current eligibility</div>
+<div><b>↓ Resource checks</b>Goal, item or task, time, money and cancellation</div>
+<div class="wide end"><b>One database transaction reserves the outcome</b>Gigs or Marketplace records it → payment workflow → completion and receipt</div>
+</div><h2>Keep the boundaries real</h2>
+<ol>
+<li><strong>Private advisor.</strong> Read only sources the user authorized for this purpose. The advisor can warn or exclude. The offer generator never receives balances, wealth proxies, budget history or the other person’s score.</li>
+<li><strong>Rules for one participant.</strong> Use validated facts, user-selected priorities and permitted options. A separate check enforces that person’s secret ceiling or floor. Rate-limit repeated probing and return a neutral pass. No model or shared pricing function gets both limits.</li>
+<li><strong>Exchange.</strong> Authenticate the actor, validate a proposal and render a fixed sentence for people. A person can respond through the same fields without invoking a model.</li>
+<li><strong>Execution.</strong> Recheck both approvals against the same version. The existing product owns fulfillment, refunds and disputes. Taken care of projects this state. A chat transcript has no authority.</li>
+</ol>
+<blockquote>
+<p><strong>No shared model conversation.</strong> The assistant that reads a user’s words cannot see or invoke another person’s tools. Jobs pass scoped references and fetch current permissions at action time.</p>
+</blockquote>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>09 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p10" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Architecture   /   Contract</span></header><h1>What crosses the negotiation boundary</h1><p>Proposed version 1. The server creates identifiers, sequence numbers and timestamps. The sender selects values from an allowlist for that category and current state.</p>
+<pre><code class="language-json">{
+  &quot;schema&quot;: 1, &quot;subject_kind&quot;: &quot;listing&quot;, &quot;subject_id&quot;: &quot;item_ref&quot;,
+  &quot;thread_id&quot;: &quot;thread_ref&quot;, &quot;version&quot;: 3, &quot;replaces&quot;: 2, &quot;turn&quot;: 3,
+  &quot;intent&quot;: &quot;proposal&quot;, &quot;currency&quot;: &quot;USD&quot;, &quot;item_cents&quot;: 36500,
+  &quot;delivery_cents&quot;: 0, &quot;handoff&quot;: &quot;pickup&quot;, &quot;loading_by&quot;: &quot;buyer&quot;,
+  &quot;window&quot;: { &quot;start&quot;: &quot;2027-01-08T00:00:00Z&quot;,
+              &quot;end&quot;: &quot;2027-01-08T01:00:00Z&quot;, &quot;zone&quot;: &quot;America/Los_Angeles&quot; },
+  &quot;facts_version&quot;: 7, &quot;reason_codes&quot;: [&quot;BUYER_LOADS&quot;, &quot;SAME_DAY&quot;],
+  &quot;expires_at&quot;: &quot;2027-01-07T22:00:00Z&quot;
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Field group</th>
+<th>Required checks</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-label="Field group">Identity</td>
+<td data-label="Required checks">Opaque references above are examples. Bind the actual subject, thread, authenticated role and counterparty server-side. Enforce visibility, blocks and one active version.</td>
+</tr>
+<tr>
+<td data-label="Field group">Money</td>
+<td data-label="Required checks">USD in integer cents for the pilot. No negative, fractional or out-of-range values. Recalculate fees, taxes, extras, buyer total and recipient net from the authoritative quote. Reject stale quotes.</td>
+</tr>
+<tr>
+<td data-label="Field group">Work</td>
+<td data-label="Required checks">Replace item fields with task price, duration, scope version, allowed extras, who supplies materials and selected window. Each extra has a catalog ID, quantity, payer and amount. No arbitrary keys.</td>
+</tr>
+<tr>
+<td data-label="Field group">Timing</td>
+<td data-label="Required checks">Explicit start before end, valid zone, within goal and subject deadlines. Display actual dates in each person’s zone. Require clarification for ambiguous local times.</td>
+</tr>
+<tr>
+<td data-label="Field group">Reasons</td>
+<td data-label="Required checks">Codes describe verifiable changes only. No chat, URLs, model explanations, arbitrary text, limits, addresses or hidden profile data. Reject unknown fields and invalid combinations.</td>
+</tr>
+</tbody></table>
+<h2>Version and approval</h2>
+<p>Count the opener and each changed offer. This packet is nonbinding. To commit, freeze the shared terms and each side’s own fee quote, cancellation policy and expiry under one server revision. Each approval covers that exact revision. Any material change invalidates both approvals. Recording a proposal cannot invoke a legacy accept endpoint.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>10 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p11" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Architecture   /   Decisions</span></header><h1>How an offer earns a recommendation</h1><p>Choose the strongest feasible outcome for each user’s stated priority. Keep the decision reproducible from the authorized inputs, even when the model is offline.</p>
+<h2>1 · Apply hard requirements first</h2>
+<p>Reject blocked or ineligible parties, stale inventory, unconfirmed required facts, overlaps and totals outside the authorization. Unknown costs or duration require clarification. For a helper, compare net pay minus declared costs against the rate floor for work plus travel, setup and disposal time. Use integer arithmetic before rounding for display.</p>
+<h2>2 · Compare options without a model</h2>
+<table>
+<thead>
+<tr>
+<th>Priority</th>
+<th>First comparison, then tie-break</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-label="Priority">Lowest cost / highest net</td>
+<td data-label="First comparison, then tie-break">Total paid or net received, then earliest feasible completion.</td>
+</tr>
+<tr>
+<td data-label="Priority">Fastest</td>
+<td data-label="First comparison, then tie-break">Earliest confirmed completion, then better financial result. Never infer urgency from personal data.</td>
+</tr>
+<tr>
+<td data-label="Priority">Best value</td>
+<td data-label="First comparison, then tie-break">Start with lowest total or highest net. Allow only explicit trade-offs such as “up to $15 extra for delivery.” Then prefer the chosen window and fewer unresolved steps.</td>
+</tr>
+<tr>
+<td data-label="Priority">Multiple valid bids</td>
+<td data-label="First comparison, then tie-break">Respect applicable product ordering in the main list. Explain a separate recommendation. For a tie use earliest valid submission then stable ID. Show other eligible choices.</td>
+</tr>
+</tbody></table>
+<h2>3 · Decide whether a counter helps</h2>
+<p>Honor a fixed public price when it fits. For negotiable items, use an explicit target or a labeled comparison the user approved. Generate alternatives from permitted changes, such as collection today, delivery or included disposal. Test each privately. If no authorized price or reliable basis exists, ask the user. Do not compute a midpoint from private limits or expose the rejected threshold.</p>
+<p><strong><a href="#p31">Four-turn schedule</a></strong> · Open at target, counter with a viable package, then each side may make one final proposal. Accept or pass at any time without using a turn. Private limits stay private. No auction in v1.</p>
+<blockquote>
+<p><strong>Cost controls</strong> · Shortlist up to five candidates. Allow one optional ranking call per side per run over valid options. Set daily run and cost limits. Stop or ask on exhaustion.</p>
+</blockquote>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>11 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p12" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Architecture   /   Concurrency</span></header><h1>One goal can produce only one purchase</h1><p>Four desk conversations can run at once. Only one may become an actionable commitment. A helper may accept several tasks if their time windows and travel buffers permit it.</p>
+<h2>State transitions</h2>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>Allowed next action</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-label="State">Draft → watching</td>
+<td data-label="Allowed next action">Turn on a reviewed instruction. Search and rank. Pause, edit, expire or stop at any time.</td>
+</tr>
+<tr>
+<td data-label="State">Proposing → review</td>
+<td data-label="Allowed next action">Send nonbinding terms when permitted. A counter increases the version. A pass closes this candidate.</td>
+</tr>
+<tr>
+<td data-label="State">Reserved</td>
+<td data-label="Allowed next action">Before a binding offer, reserve the sender’s goal or slot. When both authorize, claim inventory and withdraw incompatible proposals atomically.</td>
+</tr>
+<tr>
+<td data-label="State">Payment → firm</td>
+<td data-label="Allowed next action">Automatic purchases request a hold immediately. Once verified, allow 30 minutes to cancel free. No departure or handoff until firm. Manual checkout retains its own rules.</td>
+</tr>
+<tr>
+<td data-label="State">Fulfillment → closed</td>
+<td data-label="Allowed next action">Confirm work or handoff, complete, settle or enter the existing dispute flow. Unknown financial state stays pending.</td>
+</tr>
+</tbody></table>
+<h2>Commit sequence for every writer</h2>
+<ol>
+<li><strong>Start one short transaction.</strong> Lock the relevant permission and pause rows, goal and winner slots, subject, active offer versions, participants’ schedule owners and spend counters in a consistent order. Ensure a durable row exists even when a schedule is empty.</li>
+<li><strong>Re-read.</strong> Check both roles, generation, deadlines, inventory, terms, approval, blocks and available budget. Check half-open intervals including buffers across all active reservations. Different start times can overlap. Serialize by participant, including across midnight.</li>
+<li><strong>Claim once.</strong> Uniquely reserve one unit for a single-purchase goal and one winner per item or task. A phase 6 earnings goal can have several slots. Invalidate competitors atomically, append receipt and delivery work, then commit. A retry returns the recorded result.</li>
+<li><strong>After commit.</strong> Deliver withdrawals and notifications with stable IDs. If another writer won, return “Already taken” and refresh. Manual, old-client and background writes must all pass the same database guards.</li>
+</ol>
+<blockquote>
+<p><strong>No long-lived database lock.</strong> Durable reservations carry an expiry. Release only after a verified pass, withdrawal or safe timeout. A binding pending offer blocks alternatives until resolved. Restart with fresh authority if the user stopped work.</p>
+</blockquote>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>12 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p13" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Architecture   /   Payments</span></header><h1>Hold immediately, charge at completion</h1><p>For eligible automatic purchases, the buyer explicitly permits a card hold. Both sides agree to a 30-minute free-cancellation window. The server keeps time independently of push delivery.</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Rule and visible state</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-label="Step">1 · Authorize</td>
+<td data-label="Rule and visible state">Verify the mandate, exact terms, selected method, expiry, gross caps, scope and latest consent. Offer manual checkout for unsupported methods, short handoff windows or insufficient authorization lifetime.</td>
+</tr>
+<tr>
+<td data-label="Step">2 · Claim and hold</td>
+<td data-label="Rule and visible state">Atomically reserve inventory and budget. Recheck pause and revocation at dispatch. Request one manual-capture authorization immediately with a stable key. Never hold a database lock during the network call.</td>
+</tr>
+<tr>
+<td data-label="Step">3 · Confirm</td>
+<td data-label="Rule and visible state">On verified success, record the server confirmation time once. Set the deadline 30 minutes later. Show both parties the hold, provisional status, cancellation action and exact deadline. Send best-effort alerts. A retry cannot restart the clock.</td>
+</tr>
+<tr>
+<td data-label="Step">4 · Cancel or firm</td>
+<td data-label="Rule and visible state">Serialize cancellation against finalization. Accept either party’s cancellation before the deadline at no cost. Block capture, cancel the authorization and reconcile. At the deadline, only an uncanceled order with a valid hold becomes firm.</td>
+</tr>
+<tr>
+<td data-label="Step">5 · Complete</td>
+<td data-label="Rule and visible state">No departure, address release, work or handoff during the window. Afterward, use existing fulfillment evidence for capture. No automatic charge on timer expiry. Keep existing dispute and more favorable cancellation rights.</td>
+</tr>
+</tbody></table>
+<h2>Money and failure handling</h2>
+<p>Count settled spend plus each unresolved commitment once, including prior-month exposure. With $180 spent and $230 held, $410 of $500 is used. A parallel $120 request fails. Release the budget only after verified reversal. A canceled hold can remain visible while the issuer updates available funds.</p>
+<p><strong>Declined or verification required</strong> · Ask for checkout. <strong>Unknown</strong> · Keep the original claim and provider key. Reconcile before retrying or releasing inventory. A cancellation during an uncertain attempt blocks capture and cancels any recovered hold. Pause all stops new actions. The buyer cancels an existing hold separately.</p>
+<blockquote>
+<p><strong>Need now</strong> stays on its existing explicit path. Pilot only eligible scheduled purchases. See Stripe’s <a href="https://docs.stripe.com/payments/place-a-hold-on-a-payment-method">authorization and capture</a> and <a href="https://docs.stripe.com/refunds#cancel-payment">cancellation rules</a>.</p>
+</blockquote>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>13 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p14" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Architecture   /   Data and APIs</span></header><h1>Where the implementation belongs</h1><p>Keep the existing products authoritative. Check these proposals against the schema at build time. New tables need approval.</p>
+<table>
+<thead>
+<tr>
+<th>Existing owner</th>
+<th>Proposed extension</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-label="Existing owner"><code>AgentRule</code></td>
+<td data-label="Proposed extension">A tightly validated deal instruction kind with owner, role, subject or saved search, currency, permission bits, schedule, priority, end, revision and suspension state. Update kind constraints and route dispatch. Never send its raw config to a model.</td>
+</tr>
+<tr>
+<td data-label="Existing owner"><code>AgentMemoryItem</code> and <code>HelperPreference</code></td>
+<td data-label="Proposed extension">Owner-approved preferences and optional initial values. Copy only user-confirmed fields into an instruction. Never treat opt-in for Dispatch as permission for Gigs.</td>
+</tr>
+<tr>
+<td data-label="Existing owner"><code>AgentRequest</code> and <code>AgentStep</code></td>
+<td data-label="Proposed extension">Existing action cards, per-run summaries and references to authoritative records. Conversation deletion or assistant retention must never erase a transaction or its financial proof.</td>
+</tr>
+<tr>
+<td data-label="Existing owner"><code>GigBid</code>, <code>ListingOffer</code> and subject</td>
+<td data-label="Proposed extension">Add typed terms version, origin, linked instruction, expiry and completion evidence as needed. Keep existing amount semantics. Payable totals must reconcile with the domain’s checkout before an option is offered.</td>
+</tr>
+<tr>
+<td data-label="Existing owner">Payment and recovery</td>
+<td data-label="Proposed extension">Reuse <code>GigPaymentAcceptance</code>, <code>Payment</code> and existing claim, delivery and reconciliation patterns. Evaluate the final mandate and attempt schema if #6981 lands.</td>
+</tr>
+</tbody></table>
+<h2>Proposed interface contract</h2>
+<ul>
+<li><strong>Read</strong> · Extend <code>GET /api/ai/taken-care-of</code>, its earlier history and <code>GET /api/ai/needs-you?view=today</code> for capable clients. Expose only owner-safe summaries. Existing pause and resume routes remain authoritative.</li>
+<li><strong>Configure</strong> · Extend the existing card confirmation and rules routes for reviewed creation, edit, stop and resume. A preview writes no active permission. Return version, expiry, allowed actions and effective scope.</li>
+<li><strong>Act</strong> · Add a typed proposal operation under the existing gig or listing resource. Reuse domain bid, counter, accept and completion operations for binding actions. Require expected revision and idempotency key. Same key with different content fails.</li>
+<li><strong>Respond</strong> · 403 disallowed, 404 hidden, 409 changed or already claimed, 422 incompatible terms, 503 checks unavailable. A pending provider response returns a status reference. Never queue a stale offline acceptance.</li>
+</ul>
+<p><strong><a href="#p32">Before phase 3</a></strong> · Verify the live schema and #6981. Submit the smallest change for nonbinding threads, exclusive claims and retries. Any new table needs separate founder approval.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>14 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p15" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Architecture   /   Privacy</span></header><h1>What the agent can learn</h1><p>Give the owner a useful explanation and control over the next decision. Keep access to data, remembering a preference and permission to act separate.</p>
+<table>
+<thead>
+<tr>
+<th>Source</th>
+<th>Permitted use and visible control</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-label="Source">Current request</td>
+<td data-label="Permitted use and visible control">Use for this goal. Show inferred constraints for correction. Expire them with the goal unless separately saved.</td>
+</tr>
+<tr>
+<td data-label="Source">Saves, searches and past deals</td>
+<td data-label="Permitted use and visible control">Individually opt in to personalization. Explain source, time range and relevance. No background private chat or mail scanning.</td>
+</tr>
+<tr>
+<td data-label="Source">Explicit preferences</td>
+<td data-label="Permitted use and visible control">“What Pantopus remembers” shows source and date. Edit, forget one or forget all. No silent long-term inferences.</td>
+</tr>
+<tr>
+<td data-label="Source">Budget and financial history</td>
+<td data-label="Permitted use and visible control">Optional private spending check only. A denial can stop an action. No income, hardship, property value, balances or spending profile in pricing, negotiation, seller ranking or model prompts.</td>
+</tr>
+<tr>
+<td data-label="Source">Other people</td>
+<td data-label="Permitted use and visible control">Use only visible facts required for the deal. Never copy private household information or a counterparty’s words into a personal profile.</td>
+</tr>
+</tbody></table>
+<h2>Example inside What Pantopus remembers</h2>
+<blockquote>
+<p><strong>You prefer delivery for large furniture</strong><br>You chose delivery on two purchases and tapped Remember on December 18. I used this to put delivered desks first. Your $300 limit came from this search.<br><strong>Edit preference</strong>　·　<strong>Forget</strong>　·　<strong>See searches using this</strong></p>
+</blockquote>
+<p><strong>After Forget</strong> · Remove the preference and derived ranking features, invalidate cached suggestions and show affected rules. Pause any dependent automation needing a new choice. Explain separately which transaction records remain for payments or disputes. Keep deletion and account export paths aligned.</p>
+<h2>Permission text before rollout</h2>
+<p>“Choose what I can use for this search. I’ll show you any preference before I save it. When you turn on negotiation, I can send offers and questions about the item or work. You choose separately whether I can agree or request a card hold.”</p>
+<p>Update the privacy page, assistant settings, in-app memory cards and financial disclosures for the exact enabled phase. Usage analytics consent grants no personalization rights. New permissions start off. No device calendar reads. Review retention, consent and deletion with the founder before each expansion.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>15 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p16" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Architecture   /   Marketplace</span></header><h1>One catalog with two audiences</h1><p>Ship public Marketplace in 4A and integrate private matches in 4B. A seller chooses public discovery or private matching. An audience choice never expands because a feature switch changed.</p>
+<table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Public listing</th>
+<th>Private match</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-label="Surface">Inventory</td>
+<td data-label="Public listing">Canonical Marketplace listing and its existing offer history.</td>
+<td data-label="Private match">Existing Dispatch item, subject to its home, distance, audience and block checks.</td>
+</tr>
+<tr>
+<td data-label="Surface">Discovery</td>
+<td data-label="Public listing">Search and saved searches. Only eligible public facts may be indexed after launch review.</td>
+<td data-label="Private match">Show a match to an authorized person. No public URL, sitemap, public counts or listing mirror.</td>
+</tr>
+<tr>
+<td data-label="Surface">Offers</td>
+<td data-label="Public listing">Marketplace offer and counter service.</td>
+<td data-label="Private match">Existing Dispatch offer and handoff checks. Keep private names, addresses and demand hidden.</td>
+</tr>
+<tr>
+<td data-label="Surface">Handoff</td>
+<td data-label="Public listing">One verified sale and payment path.</td>
+<td data-label="Private match">Use existing scope and handoff gates. A runner gets only the authorized task details when eligible.</td>
+</tr>
+</tbody></table>
+<h2>Bring the useful parts together</h2>
+<ol>
+<li><strong>One entry point.</strong> Route by chosen audience to exactly one owner. Normalize display fields only after authorization. Keep old links and in-flight transactions on their original service. Do not cross-post. A change of audience requires a new review and safe closure of outstanding offers.</li>
+<li><strong>One search.</strong> Combine authorized results by canonical inventory reference. Do not merge two sofas on visual similarity. Link a saved search or a private Demand Watch to the goal, deduplicate alerts and stop after fulfillment. No automatic conversion of existing alerts.</li>
+<li><strong>One question per missing fact.</strong> Match to a controlled attribute such as removable legs. Dedupe by item, fact version and key. Ask the seller once. Offer publish, answer once, unsure or skip. Batch waiting buyers without disclosing identities. Recheck access before delivery. Never feed raw questions into negotiation.</li>
+<li><strong>One price record.</strong> Preserve final item amount, fees and delivery separately on the completed offer. Mark payment-confirmed, self-reported or unknown. Exclude cancellations, disputed sales, refunds, private matches and unverified amounts from public comparisons.</li>
+</ol>
+<p><strong>Proposed comparison rule</strong> · Use at least five comparable verified public sales from distinct sellers in 90 days, grouped by item type, condition and broad area. Report count, period and median. Suppress sparse slices. Otherwise show explicitly labeled asking prices or “Not enough local evidence.” Never infer a sale from a sold flag.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>16 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p17" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Build plan   /   Phase 1 of 6</span></header><h1>Extend the controls people already have</h1><p>Deliver a private, reviewable instruction that can watch and compare. The first slice ends before any message, offer, booking or charge.</p>
+<h2>What exists on the reviewed branch</h2>
+<table>
+<thead>
+<tr>
+<th>Reuse</th>
+<th>Integration constraint</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-label="Reuse">Taken care of</td>
+<td data-label="Integration constraint"><code>backend/services/ai/takingCare.js</code>, <code>needsYouToday.js</code> and <code>pauses.js</code> supply the activity list, decisions and global pause behind <code>taken_care_of</code>. Extend the existing server summaries and capability filtering.</td>
+</tr>
+<tr>
+<td data-label="Reuse">Rules and memory</td>
+<td data-label="Integration constraint"><code>ai/rules.js</code> handles repeat plans and pickup reminders. Dispatch has a separate <code>item_floor</code> rule. Give deal rules their own validator and executor. Retain tap-to-remember in <code>ai/memory.js</code>.</td>
+</tr>
+<tr>
+<td data-label="Reuse">Ways I Can Help</td>
+<td data-label="Integration constraint"><code>dispatch/helpers.js</code> has private radius and paid-help preferences behind separate eligibility checks. Reuse the controls and explicitly selected defaults. Keep paid Dispatch off.</td>
+</tr>
+<tr>
+<td data-label="Reuse">Autopilot</td>
+<td data-label="Integration constraint">#6969 was reverted by #6982. The proposed replacement in <a href="https://github.com/WangPantopus/amber-lattice-4729/pull/6981">#6981</a> was open at review. Do not depend on its tables or create a competing mandate system.</td>
+</tr>
+</tbody></table>
+<h2>Delivery order</h2>
+<ol>
+<li><strong>Permissions and privacy.</strong> Inventory data sources, revise consent text for the first capability, define allowed client actions, and add a default-off server entitlement for deals. Keep the existing product and Taken care of gates.</li>
+<li><strong>Backend.</strong> Add preview, reviewed activation, revision, per-goal pause, end and expiry. Save explicit windows, zone, days, travel buffer, quantity and deadline. Refuse ambiguous recurrences. Reuse rule jobs with bounded batches and deduplicated wakes.</li>
+<li><strong>Clients.</strong> Add the instruction sheet, active row, history, reason and stop controls to iOS, Android and web. Resume shows current terms before enabling work. Use explicit windows only. See <a href="#p29">iPad and Duo layouts</a>.</li>
+<li><strong>Parallel pilot work.</strong> On completed public sales, record the final negotiated amount, fee and delivery split, payment evidence and reversal status per <a href="#p16">page 16</a>. Keep Marketplace gated. No payment mandate or new automatic charge.</li>
+</ol>
+<h2>Exit check</h2>
+<p>Turn on a Saturday search on one device, pause on another and relaunch both. Confirm no queued action runs. Removing Taken care of can clear its global pause today. Suspend deal permissions independently on loss of access and require reconfirmation when restored. Other rules keep their existing behavior.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>17 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p18" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Build plan   /   Phase 2 of 6</span></header><h1>Make Gigs useful before automation</h1><p>Ship the <a href="#p4">leaf-cleanup comparison</a> with manual approval. Include the <a href="#p27">helper form</a> and <a href="#p30">wide layouts</a> before native implementation.</p>
+<table>
+<thead>
+<tr>
+<th>Composer choice</th>
+<th>Existing behavior to preserve</th>
+<th>Assistant action</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-label="Composer choice">Set a price</td>
+<td data-label="Existing behavior to preserve"><code>set_price</code>. Helper can say yes or suggest a higher price once with a reason. No undercutting or counters.</td>
+<td data-label="Assistant action">Suggest a price, explain the range, flag missing work and compare helpers. Poster picks.</td>
+</tr>
+<tr>
+<td data-label="Composer choice">Need now</td>
+<td data-label="Existing behavior to preserve"><code>need_now</code>. First eligible verified helper accepts. Poster selects a saved card and the immediate hold path runs.</td>
+<td data-label="Assistant action">Estimate an offer. Never increase an active price automatically. If the hold fails, show “Don’t set off yet.”</td>
+</tr>
+<tr>
+<td data-label="Composer choice">Get bids</td>
+<td data-label="Existing behavior to preserve"><code>quotes</code>. Each helper names a price and the poster can counter. Keep “Get quotes” for licensed work.</td>
+<td data-label="Assistant action">Compare scope, time and price. Draft one counter for the poster to review.</td>
+</tr>
+<tr>
+<td data-label="Composer choice">Legacy</td>
+<td data-label="Existing behavior to preserve"><code>open_bids</code> remains readable and editable. No new composer mode or separate bidding launch key.</td>
+<td data-label="Assistant action">Preserve existing controls and deep links. No delegated commitment for unsupported terms.</td>
+</tr>
+</tbody></table>
+<h2>Delivery order</h2>
+<ol>
+<li><strong>Price and eligibility.</strong> Reuse <code>gigPriceRules.js</code>, <code>gigEligibility.js</code> and <code>gig/gigPricingService.js</code>. Preserve age, license, business authority and home verification checks. With known duration use at least three nearby comparable completed tasks or label the approved starting estimate. Show materials and travel separately.</li>
+<li><strong>Manual scope.</strong> In every composer and bid form, show category-specific requirements. Record included, excluded or unknown, supplier and itemized extras against the scope revision. An older bid with no answer is unknown. Notes cannot establish a required fact.</li>
+<li><strong>Helper preferences.</strong> Categories, radius, explicit windows, travel allowances and minimum net hourly rate only. Check overlaps. Defer the weekend target and coordinated schedule to phase 6.</li>
+<li><strong>Comparison.</strong> Keep server ordering and expiry. Show permitted identity, equipment, trust signals, total cost and exclusions. Use existing pick and payment actions. No automatic submission.</li>
+</ol>
+<h2>Exit check</h2>
+<p>Compare complete, partial and unknown bids on two accounts. Relaunch, counter and change scope. Check expiry, one higher suggestion, licensed refusal, unverified instant acceptance, failed test hold and legacy clients.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>18 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p19" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Build plan   /   Phase 3 of 6</span></header><h1>Negotiate within a reviewed instruction</h1><p>Start with negotiated Gigs. A person can participate without enabling AI. New proposals are clearly marked “For discussion” until both sides review a binding action.</p>
+<h2>Delivery order</h2>
+<ol>
+<li><strong>State and storage.</strong> Complete the <a href="#p32">storage review</a> first. Define allowed term combinations, expiry and receipt retention. Build the shared claim operation before enabling any automatic submissions. Use existing eligibility, cancellation and payment checks through the same domain services as manual actions.</li>
+<li><strong>Exchange.</strong> Introduce the versioned packet from page 10. For Gigs, allow only program-defined scope and schedule fields. Use the existing quote flow for real counters. Apply the <a href="#p31">four-turn cap</a> only where supported. Stop earlier at a domain limit. Never bypass a counter restriction by creating another bid.</li>
+<li><strong>Decision engine.</strong> Run rules alone against synthetic scenarios, then in read-only mode against opted-in pilot goals. Add the bounded model selector only where comparing permitted bundles is measurably useful. A timeout, malformed output or unknown option triggers a safe recommendation or a question.</li>
+<li><strong>Clients.</strong> Show who proposed each revision, when it expires and a plain-language difference. Provide accept, pass, edit and take over. An older client can link to a supported review screen. Never present a price-only acceptance for a richer agreement.</li>
+</ol>
+<h2>Separate example with one helper</h2>
+<table>
+<thead>
+<tr>
+<th>Turn</th>
+<th>Visible to both sides</th>
+<th>What happens privately</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-label="Turn">1</td>
+<td data-label="Visible to both sides">Helper offers $70 for bagging.</td>
+<td data-label="What happens privately">Poster requires disposal. The offer stays incomplete.</td>
+</tr>
+<tr>
+<td data-label="Turn">2</td>
+<td data-label="Visible to both sides">Poster proposes $80 with disposal Saturday.</td>
+<td data-label="What happens privately">Helper checks travel, disposal and availability.</td>
+</tr>
+<tr>
+<td data-label="Turn">3</td>
+<td data-label="Visible to both sides">Helper proposes $85 including disposal at 10 AM.</td>
+<td data-label="What happens privately">The poster can accept now without spending turn four. Both must authorize the binding step.</td>
+</tr>
+</tbody></table>
+<h2>Exit check</h2>
+<p>Retry a stale proposal, submit conflicting manual and automatic actions, pause mid-turn, block a participant, and send an unsupported extra. Confirm one winner, no additional messages after pause, no private values in the other view and a working model-off path. Check the product deadline always wins over a longer goal.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>19 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p20" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Build plan   /   Phases 4A and 4B</span></header><h1>Ship public selling first</h1><p>Each part has its own release check. Public Marketplace can deliver value before private matching is connected. Both use the same negotiation rules and existing product gates.</p>
+<h2>4A · Public Marketplace agent</h2>
+<ol>
+<li><strong>Buying.</strong> Connect <code>marketplace/savedSearchService.js</code> to Saved and the reviewed goal. Preserve radius and alerts. Check <a href="https://github.com/WangPantopus/amber-lattice-4729/pull/7174">iOS #7174</a> at build time. Android #7173 is in the reviewed snapshot. Show asking prices separately from pilot sale evidence.</li>
+<li><strong>Listing and Q&amp;A.</strong> Adapt <code>ai/goodsAssist.js</code> to public listings. Require photo-draft review. Ask once per missing attribute, let the seller publish a fact or answer once and invalidate affected offers on correction.</li>
+<li><strong>Selling.</strong> Sell fast prioritizes collection time, Balanced applies authorized trade-offs, Top price ranks net proceeds until the deadline. Derive the listing’s gross threshold from required net and actual fees. Keep Dispatch’s existing ask-based floor intact.</li>
+<li><strong>Offers.</strong> Use <code>Listing</code> and <code>ListingOffer</code> through <code>listingOfferService.js</code>. Respect existing counter rules. Check the exact delivery and checkout total. Pilot single-item seller auto-acceptance first, with explicit terms and exclusive claims. Buyer payment stays manual.</li>
+</ol>
+<p><strong>4A exit</strong> · With private matching off, list and find an item, deduplicate questions, race two offers, verify one winner and complete a test sale. Reverse it and verify the price evidence is excluded.</p>
+<h2>4B · Private matching and one inbox</h2>
+<ol>
+<li><strong>Adapters.</strong> Route private inventory through <code>Dispatch</code>, <code>DispatchInvite</code> and scoped <code>AgentRule</code> checks. Reuse <code>goods/wants.js</code>, <code>floor.js</code>, <code>handoff.js</code> and <code>runner.js</code>. Preserve visibility, floor, verification and address-release rules. A runner requires separate consent and fee review.</li>
+<li><strong>Unified experience.</strong> Project authorized results and offers into one search and inbox. Keep source IDs and original handlers for all writes. Deduplicate notifications and stop the matching watch on fulfillment. Do not copy private inventory into public listings.</li>
+</ol>
+<p><strong>4B exit</strong> · Check both participants and a blocked viewer. Verify old links, private pickup, withdrawal and public search exclusion. Disable 4B and confirm 4A still works and private obligations remain reachable.</p>
+<blockquote>
+<p><strong>Release gates</strong> · Keep <code>marketplace</code> and every Dispatch gate independent. Switching either off never broadens an item’s audience.</p>
+</blockquote>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>20 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p21" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Build plan   /   Phase 5 of 6</span></header><h1>Delegate commitment and payment</h1><p>Enable only after reliable manual transactions, approved instructions, recovery procedures and a founder-reviewed spending design. Release capabilities separately by role.</p>
+<table>
+<thead>
+<tr>
+<th>Increment</th>
+<th>Eligible work</th>
+<th>Required controls</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-label="Increment">5A · Accept work</td>
+<td data-label="Eligible work">Helper accepts a known scope in an explicit window. Start after the 4A seller pilot.</td>
+<td data-label="Required controls">Minimum net, time and travel buffers, maximum jobs, expiry and verified counterparty eligibility. No authority to charge either person.</td>
+</tr>
+<tr>
+<td data-label="Increment">5B · Reserve</td>
+<td data-label="Eligible work">Buyer or poster selects one offer under an approved cap.</td>
+<td data-label="Required controls">Single winner, expiration and notice to both. This manual checkout step still requires a tap.</td>
+</tr>
+<tr>
+<td data-label="Increment">5C · Request a hold</td>
+<td data-label="Eligible work">A small pilot of single purchases with complete terms and compatible checkout.</td>
+<td data-label="Required controls">Verified mandate and caps. Hold immediately, allow 30 minutes to cancel free and capture at completion. See <a href="#p13">page 13</a>.</td>
+</tr>
+<tr>
+<td data-label="Increment">5D · Extend to hiring</td>
+<td data-label="Eligible work">Eligible scheduled fixed-scope work only.</td>
+<td data-label="Required controls">Check hold timing, work start, cancellation and completion. Exclude Need now, regulated or variable-scope work until separately approved.</td>
+</tr>
+</tbody></table>
+<h2>Delivery order</h2>
+<ol>
+<li>Review the actual mandate implementation on <code>dev</code>. Reuse approved Autopilot spend controls if available. Otherwise keep 5C and 5D off pending a founder-approved design. Do not grant payment authority through a general rule.</li>
+<li>Bind the effective terms, maximum gross amount, funding reference, participant, goal revision and expiry. Revalidate immediately before dispatch. Protect manual checkout and automated execution with the same attempt identity.</li>
+<li>Provide the owner a receipt with authorized amount, reservation deadline, hold status, capture and refund trail. Show the other party only operational status such as “Wait for payment confirmation.”</li>
+<li>Stage cancellations before dispatch, issuer challenges, delayed provider events, process restarts and failures after authorization. Use existing reconciliation and notification services. Verify any customer support recovery action cannot duplicate payment.</li>
+</ol>
+<h2>Exit check</h2>
+<p>Race two devices, simultaneous goals near a cap, a cancellation at the deadline, missed pushes and a month rollover. Confirm zero double authorizations or cap overruns. A buyer can find and cancel a reservation after restart. A seller can distinguish waiting, held, completed and reversed. Live money stays founder-controlled.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>21 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p22" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Build plan   /   Phase 6 of 6</span></header><h1>Learn without expanding authority</h1><p>Help people repeat good outcomes. Use preferences to reduce questions and improve ranking. Only a new confirmation can expand what Pantopus may do.</p>
+<h2>Delivery order</h2>
+<ol>
+<li><strong>Feedback.</strong> Ask “Would you choose this again?” Offer reasons like timing, pickup or unclear scope. Silence has no meaning. Keep disputes separate.</li>
+<li><strong>Preference review.</strong> “You chose delivery twice. Prefer delivery for large items?” Show the source. Offer <strong>Remember</strong>, <strong>Just this time</strong> and <strong>No thanks</strong>. Respect refusals.</li>
+<li><strong>Apply and explain.</strong> Use preferences for tie-breaks and form defaults. Current instructions win. Learning cannot authorize payment, acceptance, sharing or a higher limit.</li>
+<li><strong>Ongoing work.</strong> Offer renewable rules with time zone, frequency, end date, maximum items or jobs, quiet hours and per-period caps. Present a weekly summary of results, missed matches and time-sensitive decisions inside existing surfaces.</li>
+<li><strong>Multiple goals.</strong> Introduce the <a href="#p28">weekend earnings target and schedule</a> together. Coordinate non-overlapping jobs. Show projected and settled earnings separately. A sale in progress never funds a new purchase. A future linked move or home project still requires a separate scope for each commitment.</li>
+</ol>
+<h2>Example policy</h2>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-label="Situation">Two approved purchases favored delivery.</td>
+<td data-label="Result">Suggest a delivery preference. Wait for Remember.</td>
+</tr>
+<tr>
+<td data-label="Situation">The next search explicitly says pickup only.</td>
+<td data-label="Result">Apply pickup. Leave the general preference untouched.</td>
+</tr>
+<tr>
+<td data-label="Situation">A lower offer would miss the user’s required date.</td>
+<td data-label="Result">Exclude it. Explain the date conflict.</td>
+</tr>
+<tr>
+<td data-label="Situation">User forgets the preference or revokes history access.</td>
+<td data-label="Result">Remove derived ranking inputs, invalidate pending recommendations and review affected instructions.</td>
+</tr>
+</tbody></table>
+<h2>Exit check</h2>
+<p>Repeat a search before saving and after forgetting on another device. Verify baseline behavior and privacy. Device calendars, external agents and automatic fund release remain out of scope.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>22 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p23" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Release   /   Verification</span></header><h1>What earns a wider rollout</h1><p>Use small, reversible PRs against dev. Each phase starts off and depends on existing product gates. No app tab, public inventory, payment behavior or production flag changes during review.</p>
+<h2>Rollout and rollback</h2>
+<p>Use a server capability per action with separate switches for negotiation, automatic acceptance, holds and learning. Start with local fixtures and test payments, then founder-approved staging accounts. Recheck flags on write. Off means no new delegated actions. Preserve receipts, cancellations, payment reconciliation and dispute access. Re-enabling never replays work that came due while disabled.</p>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Evidence before expanding</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-label="Check">Devices</td>
+<td data-label="Evidence before expanding">Real local backend and database. Browser at desktop and phone widths, Android emulator, iPhone simulator, open Duo and iPad. Relaunch and compare the owner, counterparty, unauthorized viewer and older client.</td>
+</tr>
+<tr>
+<td data-label="Check">Interface</td>
+<td data-label="Evidence before expanding">Retain existing tab order, side menu, back destination and design tokens. Use phone sheets and <a href="#p29">iPad and Duo splits</a>. Check dark mode, large text, focus order, screen readers, offline and retry.</td>
+</tr>
+<tr>
+<td data-label="Check">Safety</td>
+<td data-label="Evidence before expanding">Race accepts, revoke a rule mid-run, change facts and fees, simulate delayed holds, lost notifications and deadline races. Confirm no authority from raw text, no private data in packets or analytics, and no action on failed checks.</td>
+</tr>
+<tr>
+<td data-label="Check">Search</td>
+<td data-label="Evidence before expanding">Follow the <a href="https://github.com/WangPantopus/amber-lattice-4729/blob/d2d7662c6082530d6d27240dae32aae43e5f4dff/docs/seo/README.md">search guide</a> with each product activation. Check public metadata, canonical links, structured data, sitemaps, app links and removal. Private goals, offers, matches and receipts stay excluded.</td>
+</tr>
+<tr>
+<td data-label="Check">Engineering</td>
+<td data-label="Evidence before expanding">Run relevant existing backend and client checks, lint, builds and migration checks. Verify PR CI and real-app evidence before merge to dev. Founder controls production and live-money trials.</td>
+</tr>
+</tbody></table>
+<h2>Measure outcomes, including failures</h2>
+<p>Track eligible goals → qualified matches → approved terms → completed outcomes by role. Compare with manual flows for the same categories. Record median decision time, taps, decline and takeover rates, net earnings, cancellations, disputes, cost per completed deal and share completed without a model. Show denominators. Never equate the gap to a private maximum with savings.</p>
+<p><strong>Stop immediately</strong> on an unauthorized commitment, duplicate, cap breach, private disclosure or prohibited action after pause. Disable the affected capability, reconcile every open attempt and review before restart. Set cost and quality targets from the manual pilot before wider release.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>23 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p24" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Confirmed scope   /   Revision 2</span></header><h1>Confirmed product direction</h1><p>These eight choices guide the six phases. The first pilot uses manual payment. Later capabilities still have rollout checks and separate authorizations.</p>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Confirmed specification</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-label="Area">01 · First pilot</td>
+<td data-label="Confirmed specification"><a href="#p17">Phases 1 and 2</a> plus early recording of completed sale prices, payment evidence and reversals. No automated spending mandate in the pilot.</td>
+</tr>
+<tr>
+<td data-label="Area">02 · Gigs</td>
+<td data-label="Confirmed specification">Set a price, Need now and Get bids. Keep Get quotes for licensed work. Include <a href="#p4">structured scope and full costs</a> in manual bids.</td>
+</tr>
+<tr>
+<td data-label="Area">03 · Authority</td>
+<td data-label="Confirmed specification">Assist me is the default. <a href="#p3">Negotiate for me</a> uses one sheet. Require distinct consent for commitment, payment and repetition.</td>
+</tr>
+<tr>
+<td data-label="Area">04 · Negotiation</td>
+<td data-label="Confirmed specification">Typed terms, rules first, no auction. <a href="#p31">Four substantive turns</a> at most. Each side can accept or pass without using a turn.</td>
+</tr>
+<tr>
+<td data-label="Area">05 · Audience</td>
+<td data-label="Confirmed specification">One Marketplace experience. <a href="#p20">4A ships public inventory, 4B integrates private matches</a>. Keep current privacy boundaries and original transaction owners.</td>
+</tr>
+<tr>
+<td data-label="Area">06 · Learning</td>
+<td data-label="Confirmed specification">Opt in per source and tap to remember. Private financial information can only protect the owner. No calendar reads. <a href="#p28">Weekend earnings coordination</a> starts in phase 6.</td>
+</tr>
+<tr>
+<td data-label="Area">07 · Commitment</td>
+<td data-label="Confirmed specification">Sellers first, then helpers, then buyers and posters. <a href="#p13">Immediate authorized hold</a> with 30 minutes to cancel free on eligible automatic purchases. No push receipt requirement.</td>
+</tr>
+<tr>
+<td data-label="Area">08 · Storage</td>
+<td data-label="Confirmed specification">Check the live schema and #6981. Prepare a <a href="#p32">small proposal before phase 3</a> for nonbinding negotiations and exclusive reservations. New tables require separate approval.</td>
+</tr>
+</tbody></table>
+<h2>Implementation references</h2>
+<p>These links use the reviewed revision. Recheck migrations, flags and open work before coding.</p>
+<ul>
+<li><a href="https://github.com/WangPantopus/amber-lattice-4729/blob/d2d7662c6082530d6d27240dae32aae43e5f4dff/docs/product/gigs-set-prices/README.md">Gigs choices and price rules</a> · <a href="https://github.com/WangPantopus/amber-lattice-4729/blob/d2d7662c6082530d6d27240dae32aae43e5f4dff/backend/services/gigEligibility.js">Eligibility</a> · <a href="https://github.com/WangPantopus/amber-lattice-4729/blob/d2d7662c6082530d6d27240dae32aae43e5f4dff/backend/services/gigPaymentAcceptance.js">Payment acceptance</a></li>
+<li><a href="https://github.com/WangPantopus/amber-lattice-4729/blob/d2d7662c6082530d6d27240dae32aae43e5f4dff/docs/product/autopilot-v2/10-first-part-contract.md">Taken care of contract</a> · <a href="https://github.com/WangPantopus/amber-lattice-4729/blob/d2d7662c6082530d6d27240dae32aae43e5f4dff/backend/services/ai/pauses.js">Pause behavior</a> · <a href="https://github.com/WangPantopus/amber-lattice-4729/blob/d2d7662c6082530d6d27240dae32aae43e5f4dff/backend/services/ai/memory.js">Assistant memory</a> · <a href="https://github.com/WangPantopus/amber-lattice-4729/blob/d2d7662c6082530d6d27240dae32aae43e5f4dff/frontend/apps/web/src/app/%28site%29/privacy/page.tsx">Privacy copy</a></li>
+<li><a href="https://github.com/WangPantopus/amber-lattice-4729/tree/d2d7662c6082530d6d27240dae32aae43e5f4dff/backend/services/marketplace">Marketplace services</a> · <a href="https://github.com/WangPantopus/amber-lattice-4729/tree/d2d7662c6082530d6d27240dae32aae43e5f4dff/backend/services/dispatch/goods">Dispatch Goods</a> · <a href="https://github.com/WangPantopus/amber-lattice-4729/blob/d2d7662c6082530d6d27240dae32aae43e5f4dff/backend/services/ai/goodsAssist.js">Photo drafting and Q&amp;A</a></li>
+</ul>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>24 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p25" class="screens"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Appendix   /   Permissions   ·   Phase 5</span></header><h1>Exactly what can happen on its own</h1><p>Commitment and card access require separate consent. These controls apply only to Handle everything. Negotiation alone stays on <a href="#p3">one sheet</a>.</p>
+<div class="pair"><figure><figcaption>07A   ·   Buyer / one-time authority</figcaption><div class="phone"><div class="bar"><span>‹</span>Handle everything<i>•••</i></div><div class="body"><h4>Reserve one standing desk</h4><div class="row">Maximum total<b>$250</b></div><div class="row">Must have<b>Electric · working</b></div><div class="row">Delivery<b>Sat · 10–11 AM</b></div><div class="row">Stop looking<b>Fri · 6 PM</b></div><div class="sel"><strong>Reserve one match for me</strong><small>Stop all other desk offers when one is reserved. No substitutions.</small></div><div class="card"><strong>Payment is separate</strong><small>Choose whether to approve the card hold yourself on the next screen.</small></div><div class="note">I’ll ask if a required detail is missing or the total changes.</div></div><div class="bottom"><b>Review payment choice</b><span>Ask before reserving</span></div></div></figure><figure><figcaption>07B   ·   Buyer / separate consent</figcaption><div class="phone"><div class="bar"><span>‹</span>Card hold permission<i>•••</i></div><div class="body"><h4>Allow a hold automatically?</h4><div class="row">Payment method<b>Selected card  ›</b></div><div class="row">Per purchase<b>$250</b></div><div class="row">Monthly cap<b>$500</b></div><div class="row">Used this month<b>$180</b></div><div class="sel"><strong>Allow one automatic hold</strong><small>Applies only to this desk search. Ends Friday at 6 PM.</small></div><div class="warn"><strong>Immediate hold · 30 min to cancel</strong><small>A hold can reduce available funds. The clock runs even if an alert never arrives.</small></div><div class="note">You’re charged at completion. I can’t confirm delivery for you.</div></div><div class="bottom"><b>Verify and allow one hold</b><span>Ask me before any hold</span></div></div></figure></div><h2>No preselected payment authority</h2>
+<p>The automatic option appears selected here after a tap. Manual is the default. Show the final terms and verify the owner before activation. A confirmed hold starts the server timer. The receipt shows the deadline even without a push.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>25 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p26" class="screens"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Appendix   /   Exceptions   ·   Phases 1–6</span></header><h1>Make it easy to change course</h1><p>The person should know what will stop, what will remain and what requires a new decision. These sheets open from existing controls in Taken care of and What Pantopus remembers.</p>
+<div class="pair"><figure><figcaption>08A   ·   Owner / pause confirmation</figcaption><div class="phone"><div class="bar"><span>‹</span>Pause all<i>•••</i></div><div class="body"><h4>Pause automatic work?</h4><div class="card"><strong>Two searches will pause</strong><small>No new proposals, reservations or automatic holds. Other standing tasks will pause too.</small></div><div class="warn"><strong>One agreement needs attention</strong><small>Your sofa is promised to a buyer. Pausing won’t cancel that agreement.</small></div><div class="card"><strong>$230 desk hold stays active</strong><small>Cancel separately by 2:30 PM to release this hold for free. View purchase ›</small></div><div class="note">Briefings stay on. Review deal permissions before restarting.</div></div><div class="bottom"><b>Pause all now</b><span>Keep running</span></div></div></figure><figure><figcaption>08B   ·   Owner / memory review</figcaption><div class="phone"><div class="bar"><span>‹</span>What Pantopus remembers<i>•••</i></div><div class="body"><h4>Delivery for large items</h4><div class="info"><strong>Why I used this</strong><small>You approved this preference after two furniture purchases. I ranked delivered items first.</small></div><div class="label">Used in one search</div><div class="card"><strong>Dining table</strong><small>Delivery is preferred. Pickup is also allowed.</small></div><div class="warn"><strong>If you forget this</strong><small>I’ll remove the preference and update the search. Your payments and receipts stay available.</small></div><div class="note">This won’t change an existing deal.</div></div><div class="bottom"><b>Forget preference</b><span>Edit preference</span></div></div></figure></div><h2>Cross-device behavior</h2>
+<p>Show success only after the server confirms Pause all. On failure say “I couldn’t confirm the pause. Check your active deals.” Refresh on foreground, invalidate other open cards and never retry an acceptance offline. A lost connection must not display a completed action based on a local tap.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>26 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p27" class="screens"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Helper walkthrough   /   Phase 2</span></header><h1>Find work that pays enough</h1><p>Choose per-job preferences once. A manual bid uses the same scope answers as a suggested bid. The poster sees included work and price. Travel allowances and minimum pay stay private.</p>
+<div class="pair"><figure><figcaption>09A   ·   Helper / search setup</figcaption><div class="phone"><div class="bar"><span>‹</span>Find work for me<i>•••</i></div><div class="body"><h4>Which jobs fit?</h4><div class="row">Categories<b>Yard work · Moving</b></div><div class="row">Within<b>8 miles</b></div><div class="row">Available<b>Sat–Sun · 9–5</b></div><div class="row">Minimum net rate<b>$35 / hour</b></div><div class="label">Travel estimates</div><div class="row">Round-trip time allowance<b>30 min</b></div><div class="row">Cost per mile<b>$1.25</b></div><div class="row">Time between jobs<b>30 min</b></div><div class="info"><strong>Use my estimates</strong><small>Start with twice the straight-line distance. I can edit the trip before I bid.</small></div><div class="note">I’ll find matches. You choose which bids to send.</div></div><div class="bottom"><b>Find matching jobs</b><span>Edit availability</span></div></div></figure><figure><figcaption>09B   ·   Helper / manual scope</figcaption><div class="phone"><div class="bar"><span>‹</span>Send a bid<i>•••</i></div><div class="body"><h4>Leaf cleanup · Saturday</h4><div class="row">Your time<b>10–11 AM</b></div><div class="row">Total bid<b>$85</b></div><div class="label">What will you provide?</div><div class="sel"><strong>Bring a rake and bags</strong></div><div class="sel"><strong>Collect and bag leaves</strong></div><div class="sel"><strong>Haul away all bags</strong></div><div class="sel"><strong>Include disposal fees</strong></div><div class="row">Other paid extras<b>None</b></div><div class="note">Each row opens Included, Excluded or Unsure. You can add notes about access or equipment.</div><div class="info"><strong>All four requirements covered</strong><small>Review your take-home estimate next.</small></div></div><div class="bottom"><b>Review $85 bid</b><span>Save draft</span></div></div></figure></div><h2>No inferred promises</h2>
+<p>Unknown stays unknown until answered. Here, five estimated miles at $1.25 per mile cost $6.25. Time comes from the helper’s 30-minute allowance. No live routing or driving-time guarantee.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>27 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p28" class="screens"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Helper walkthrough   /   Phase 6</span></header><h1>Plan a weekend around a net goal</h1><p>Introduce the earnings target when the app can coordinate multiple jobs. Availability and minimum rate remain hard constraints. Each job still needs its own authorization.</p>
+<div class="pair"><figure><figcaption>10A   ·   Helper / earnings goal</figcaption><div class="phone"><div class="bar"><span>‹</span>Plan my weekend<i>•••</i></div><div class="body"><h4>How much do you want to earn?</h4><div class="row sum">Target after costs<b>$300</b></div><div class="row">Saturday<b>9 AM–5 PM</b></div><div class="row">Sunday<b>9 AM–3 PM</b></div><div class="row">Distance<b>Up to 8 mi</b></div><div class="row">Minimum net rate<b>$35 / hour</b></div><div class="row">Between jobs<b>At least 30 min</b></div><div class="row">Maximum jobs<b>4</b></div><div class="info"><strong>Suggest a schedule</strong><small>Include fees, your travel allowance and supplies. Ask before booking each job.</small></div><div class="note">Stop looking when expected net pay from booked work reaches $300.</div></div><div class="bottom"><b>Build my weekend</b><span>Change preferences</span></div></div></figure><figure><figcaption>10B   ·   Helper / schedule</figcaption><div class="phone"><div class="bar"><span>‹</span>Weekend schedule<i>•••</i></div><div class="body"><h4>$315 possible · $300 goal</h4><div class="row">Paid so far<b>$0</b></div><div class="row">Booked · estimated net<b>$205</b></div><div class="row">Needs approval<b>$110</b></div><div class="label">Saturday</div><div class="card"><strong>10–11 AM · Leaf cleanup</strong><small>Booked · $66 net estimate</small></div><div class="card"><strong>Noon–2 PM · Move boxes</strong><small>Booked · $139 net estimate</small></div><div class="label">Sunday</div><div class="sel"><strong>10 AM–noon · Garden work</strong><small>Review offer · $110 net estimate</small></div><div class="note">One hour between Saturday jobs. Travel and the 30-minute buffer fit.</div></div><div class="bottom"><b>Review Sunday offer</b><span>See earnings breakdown</span></div></div></figure></div><h2>Replan when something changes</h2>
+<p>Booked work leaves $95 to go. A suggested $110 job cannot count as booked or paid. Recheck buffered intervals and actual net before accepting. If Sunday falls through, resume only within the active search window and remaining authority.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>28 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p29" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Wide layouts   /   Phase 1</span></header><h1>Taken care of on larger screens</h1><p>Keep the activity list visible while someone checks a goal. Pause all is always on the list side. The detail action affects the selected goal only.</p>
+<h3>iPad · resizable window</h3>
+<div class="wideview ipad"><div class="wideleft"><div class="wbar">Taken care of <em>Pause all</em></div><small>COMING UP</small><div class="pick">Standing desk<span>Comparing two offers</span></div><div>Weekend work<span>Looking within 8 miles</span></div><small>DONE TODAY</small><div>Sofa offer accepted</div></div><div class="wideright"><small>SEARCH IN PROGRESS</small><strong>Standing desk</strong><p>One working electric desk, delivered by Saturday.</p><div>Limit including fees <em>$300</em></div><div>Search ends <em>Fri · 6 PM</em></div><p>You approve every purchase.</p><div class="wact">Pause this search</div></div></div><h3>Open iPhone Duo · one pane on each side of the fold</h3>
+<div class="wideview duo"><div class="wideleft"><div class="wbar">Taken care of <em>Pause all</em></div><small>COMING UP</small><div class="pick">Standing desk<span>Comparing two offers</span></div><div>Weekend work<span>Looking within 8 miles</span></div><small>DONE TODAY</small><div>Sofa offer accepted</div></div><div class="wideright"><small>SEARCH IN PROGRESS</small><strong>Standing desk</strong><p>One working electric desk, delivered by Saturday.</p><div>Limit including fees <em>$300</em></div><div>Search ends <em>Fri · 6 PM</em></div><p>You approve every purchase.</p><div class="wact">Pause this search</div></div></div><h2>Adaptive behavior</h2>
+<p>Show a short overview with counts before selection. Never open private details automatically. Keep the selected goal, scroll position and pending edits when folding. On a phone, push detail and return to the same row. Show an empty or retry state when the list cannot load.</p>
+<p>Use <code>ListBesideDetail</code> or <code>opensBeside</code> from 700 pt where supported. Respect the hinge and existing navigation. Allow one column for larger text.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>29 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p30" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Wide layouts   /   Phase 2</span></header><h1>Compare bids without losing context</h1><p>Keep the ordered list on the left. Open a selected bid on the right. Use the poster’s full total and confirmed scope. A review tap opens the existing booking flow.</p>
+<h3>iPad · resizable window</h3>
+<div class="wideview ipad"><div class="wideleft"><div class="wbar">Compare bids <em>2 bids</em></div><small>SATURDAY · LEAF CLEANUP</small><div class="pick">Jamie R. <em>$85 total</em><span>★ 4.9 (28) · 3 mi · Hired before</span><span>10 AM · All work included</span></div><div>Alex D. <em>$70 total</em><span>★ 4.8 (12) · 4 mi</span><span>9 AM · No haul-away</span></div></div><div class="wideright"><small>VERIFIED HOME · HIRED BEFORE</small><strong>Jamie R. <em>View profile</em></strong><p>Saturday · 10–11 AM</p><div>✓ Rake, bags and collection</div><div>✓ Haul-away and disposal fees</div><div>Total with $0 poster fee <em>$85</em></div><div class="wact">Review $85 booking</div></div></div><h3>Open iPhone Duo · one pane on each side of the fold</h3>
+<div class="wideview duo"><div class="wideleft"><div class="wbar">Compare bids <em>2 bids</em></div><small>SATURDAY · LEAF CLEANUP</small><div class="pick">Jamie R. <em>$85 total</em><span>★ 4.9 (28) · 3 mi · Hired before</span><span>10 AM · All work included</span></div><div>Alex D. <em>$70 total</em><span>★ 4.8 (12) · 4 mi</span><span>9 AM · No haul-away</span></div></div><div class="wideright"><small>VERIFIED HOME · HIRED BEFORE</small><strong>Jamie R. <em>View profile</em></strong><p>Saturday · 10–11 AM</p><div>✓ Rake, bags and collection</div><div>✓ Haul-away and disposal fees</div><div>Total with $0 poster fee <em>$85</em></div><div class="wact">Review $85 booking</div></div></div><h2>Adaptive behavior</h2>
+<p>When a bid expires or changes, disable review and explain why. Refresh both panes together. Narrowing the window keeps the open bid in the stack. Restore list focus on Back. A new selection never inherits approval from the previous helper.</p>
+<p>Use <code>ListBesideDetail</code> or <code>opensBeside</code> from 700 pt where supported. Respect the hinge and existing navigation. Allow one column for larger text.</p>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>30 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p31" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Negotiation specification   /   Phase 3</span></header><h1>Four turns, then a decision</h1><p>Each side can make two substantive proposals. The fourth is optional. A recipient may accept, pass or ask the owner at any turn, including after the fourth.</p>
+<table>
+<thead>
+<tr>
+<th>Turn</th>
+<th>Private policy</th>
+<th>Shared terms only</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-label="Turn">1 · Open</td>
+<td data-label="Private policy">Buyer authorizes a $320 target plus $10 for same-day pickup. Use only approved adjustments.</td>
+<td data-label="Shared terms only">Buyer offers $330 for same-day pickup.</td>
+</tr>
+<tr>
+<td data-label="Turn">2 · Respond</td>
+<td data-label="Private policy">Accept if the package already meets the owner’s strategy. Otherwise offer a meaningful step for a specific change.</td>
+<td data-label="Shared terms only">Seller moves from a $450 ask to $410 for collection today.</td>
+</tr>
+<tr>
+<td data-label="Turn">3 · Initiator’s final</td>
+<td data-label="Private policy">Choose the strongest authorized improvement worth making given the next available alternative. Recheck all costs.</td>
+<td data-label="Shared terms only">Buyer offers $370 and takes responsibility for loading.</td>
+</tr>
+<tr>
+<td data-label="Turn">4 · Responder’s final</td>
+<td data-label="Private policy">Accept or make one last viable counter tied to an actual term. Stop if no improvement is possible.</td>
+<td data-label="Shared terms only">Seller offers $385 if the buyer loads today.</td>
+</tr>
+<tr>
+<td data-label="Turn">Accept or pass</td>
+<td data-label="Private policy">Buyer’s $400 max and seller’s $350 net minimum each pass their own check. No fifth proposal.</td>
+<td data-label="Shared terms only">Buyer accepts $385 with loading today. No fees in this example.</td>
+</tr>
+</tbody></table>
+<h2>What makes a concession meaningful</h2>
+<p>Each side independently enumerates approved packages. Price steps come from the owner’s approved target, trade-offs and pricing evidence. Require a better price for the recipient or a concrete benefit they requested. Reject a repeat of earlier terms. Never calculate a fixed fraction of the gap to a secret limit. A final package need not reveal that limit.</p>
+<p><strong>Counting</strong> · Only a new, validated proposal sent to the other party consumes a turn. A retry, factual answer, pass or unchanged acceptance consumes none. Changing price, loading, scope or pickup time is a new proposal. No resetting the cap by reopening the same negotiation. Honor stricter product rules.</p>
+<p><strong>Convergence</strong> · Four turns give both sides a final move. Overlap alone cannot guarantee agreement. When the best remaining package is unresolved, show the owner the latest terms and alternatives. Accepting nonbinding terms still requires authority to commit.</p>
+<blockquote>
+<p>This is a separate negotiation from <a href="#p7">the sofa on page 7</a>. Private values in the middle column explain separate checks. Neither agent sees the other’s limit.</p>
+</blockquote>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>31 &nbsp; / &nbsp; 32</span></footer></article>
+<article id="p32" class="page"><header><a href="#p1"><strong>Pantopus</strong> AI</a><span>Storage specification   /   Before phase 3</span></header><h1>A small schema proposal before building</h1><p>Confirm the deployed schema through an authorized read-only comparison, review pending migrations and recheck <a href="https://github.com/WangPantopus/amber-lattice-4729/pull/6981">Autopilot #6981</a>. New tables require separate approval.</p>
+<h2>What needs durable storage</h2>
+<table>
+<thead>
+<tr>
+<th>Concern</th>
+<th>Minimum information and invariant</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-label="Concern">Negotiation thread</td>
+<td data-label="Minimum information and invariant">One subject, participant pair, goal generation, role, current revision, turn count, open state and expiry. Keep nonbinding discussion distinct from a payable bid.</td>
+</tr>
+<tr>
+<td data-label="Concern">Offer revisions</td>
+<td data-label="Minimum information and invariant">Immutable typed terms, sender role, revision being replaced, action identity, timestamps, fact version and approval references. A stale or replayed action never advances the turn twice.</td>
+</tr>
+<tr>
+<td data-label="Concern">Exclusive reservations</td>
+<td data-label="Minimum information and invariant">Claimant goal or participant, inventory or buffered interval, state, expiry, winning revision and operation ID. Prevent a second item per single-purchase goal or a second winner for one item.</td>
+</tr>
+<tr>
+<td data-label="Concern">Execution evidence</td>
+<td data-label="Minimum information and invariant">Link to the existing domain acceptance, provider attempt and receipt. Keep unresolved claims across restarts. Expiration alone must never release an uncertain financial attempt.</td>
+</tr>
+</tbody></table>
+<h2>What to bring back for approval</h2>
+<ol>
+<li><strong>Reuse map.</strong> Check <code>AgentRule</code>, <code>GigBid</code>, <code>ListingOffer</code>, Dispatch records, acceptance attempts, existing job claims and any approved Autopilot equivalents. Name the exact missing guarantees and compare extending existing rows with the smallest new storage needed.</li>
+<li><strong>Write boundary.</strong> Specify a single transactional claim for manual, assisted and older-client operations. Include deterministic locking, interval conflicts, retry identity, expired claim cleanup and durable notification delivery.</li>
+<li><strong>Privacy and lifecycle.</strong> Provide owner and participant projections, row-level access, retention, account deletion and dispute treatment. Keep private budgets, balances and limits out of shared history. Include backward compatibility and a safe feature-off plan.</li>
+</ol>
+<h2>Evidence required</h2>
+<p>Demonstrate two buyers for one item, one buyer for two desks, an overlap across midnight, a stale revision from a second device, duplicate submission and a recovered payment attempt. Capture expected and observed outcomes before widening access.</p>
+<blockquote>
+<p><strong>Approval boundary</strong> · Keep binding actions manual pending review. Never edit applied migrations.</p>
+</blockquote>
+<footer><a href="#p1">Deal agent  /  Revision 2</a><span>32 &nbsp; / &nbsp; 32</span></footer></article></main></html>

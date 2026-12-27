@@ -81,6 +81,10 @@ router.get('/', verifyToken, aiDraftLimiter, async (req, res) => {
 
     const place = await publicRoutes.geocodeUsAddress(rawAddress);
     if (!place.ok) {
+      // A lookup outage is not "we could not find that address": answered as a failed read, so the page offers Try again.
+      if (place.reason === 'lookup_failed') {
+        return res.status(503).json({ error: 'We couldn’t look up that address right now. Please try again.' });
+      }
       // "We could not place that" and "you are not in the United States" are
       // different answers. Collapsing them told anyone hitting a geocoder
       // outage — every US user at once — that the product was not for them.

@@ -11,6 +11,8 @@ import SwiftUI
 
 struct ChallengeComposerSheet: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// A card in the middle of an iPad window isn't dragged from an edge, so it shows no handle.
+    @Environment(\.sheetIsFittedCard) private var fittedCard
     @FocusState private var questionFocused: Bool
     @ScaledMetric(relativeTo: .body) private var editorHeight = 104.0
     let claimantFirstName: String
@@ -22,6 +24,8 @@ struct ChallengeComposerSheet: View {
     let onToggleReason: (ChallengeReason) -> Void
     let onSend: () -> Void
     let onBack: () -> Void
+    /// The question it opened with (a suggested one, or none), to tell what the reviewer has typed.
+    @State private var openedWith: String?
 
     private let charLimit = 600
 
@@ -29,14 +33,22 @@ struct ChallengeComposerSheet: View {
         NavigationStack {
             content.toolbar(.hidden, for: .navigationBar)
         }
+        // The card's height on an iPad (the stack may not pass its content's height through); phones keep their detents.
+        .cardIdealHeight(600)
+        .onAppear { if openedWith == nil { openedWith = question } }
+        .sendsOnCommandReturn("Save Request", enabled: canSend, isSending: isSubmitting, perform: onSend)
+        .keepsTypedWords(isSubmitting || question != openedWith)
+        .closesOnEscape("Back", enabled: !isSubmitting && question == openedWith, perform: onBack)
     }
 
     private var content: some View {
         VStack(spacing: Spacing.s4) {
-            Capsule()
-                .fill(Theme.Color.appBorderStrong)
-                .frame(width: 38, height: 4)
-                .padding(.top, Spacing.s2)
+            if !fittedCard {
+                Capsule()
+                    .fill(Theme.Color.appBorderStrong)
+                    .frame(width: 38, height: 4)
+                    .padding(.top, Spacing.s2)
+            }
 
             if dynamicTypeSize.isAccessibilitySize {
                 ScrollView {
@@ -58,8 +70,10 @@ struct ChallengeComposerSheet: View {
         .padding(.bottom, Spacing.s6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appSurface)
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.fraction(0.78), .large])
-        .presentationDragIndicator(.hidden)
+        .presentationDetentsFittingContentOnIPad(
+            dynamicTypeSize.isAccessibilitySize ? [.large] : [.fraction(0.78), .large],
+            dragIndicator: .hidden
+        )
         .toolbar {
             // At standard sizes the actions sit just above the keyboard, where its floating Done covered Save
             // request on the closed iPhone Duo, so Done is in the header; at accessibility sizes the header scrolls.
@@ -192,6 +206,7 @@ struct ChallengeComposerSheet: View {
                         RoundedRectangle(cornerRadius: Radii.lg)
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
+                    .pointerLift()
             }
             .buttonStyle(.plain)
             .disabled(isSubmitting)
@@ -213,6 +228,7 @@ struct ChallengeComposerSheet: View {
                 .background(canSend ? Theme.Color.warmAmber : Theme.Color.appBorderStrong)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
                 .shadow(color: canSend ? Theme.Color.warmAmber.opacity(0.28) : .clear, radius: 8, y: 6)
+                .pointerLift()
             }
             .buttonStyle(.plain)
             .disabled(!canSend || isSubmitting)
@@ -257,6 +273,7 @@ private struct ReasonChip: View {
             .overlay(
                 Capsule().stroke(selected ? Theme.Color.warningLight : Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
@@ -335,6 +352,11 @@ struct ReviewClaimNoteCaptureSheet: View {
         NavigationStack {
             content.toolbar(.hidden, for: .navigationBar)
         }
+        // The card's height on an iPad (the stack may not pass its content's height through); phones keep their detents.
+        .cardIdealHeight(420)
+        // Not for its words: the claim's page keeps the note when the sheet is closed by a tap beside it. Cancel empties it.
+        .keepsTypedWords(isSubmitting)
+        .closesOnEscape(enabled: !isSubmitting && note.isEmpty, perform: onCancel)
     }
 
     private var content: some View {
@@ -349,6 +371,7 @@ struct ReviewClaimNoteCaptureSheet: View {
                         Icon(.x, size: 22, color: Theme.Color.appTextSecondary)
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
+                            .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close")
@@ -383,6 +406,7 @@ struct ReviewClaimNoteCaptureSheet: View {
                     .frame(minHeight: 48)
                     .background(primaryBackground)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.xl))
+                    .pointerLift(cornerRadius: Radii.xl)
                 }
                 .buttonStyle(.plain)
                 .disabled(isSubmitting)
@@ -392,6 +416,7 @@ struct ReviewClaimNoteCaptureSheet: View {
                     Text("Cancel")
                         .scaledFont(14, weight: .semibold)
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: 44)
                 }
@@ -402,7 +427,7 @@ struct ReviewClaimNoteCaptureSheet: View {
         .scrollDismissesKeyboard(.interactively)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appSurface)
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDetentsFittingContentOnIPad(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -427,6 +452,7 @@ private struct SheetKeyboardDoneButton: View {
                 .foregroundStyle(Theme.Color.primaryInk)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("reviewClaimDetail_keyboardDone")

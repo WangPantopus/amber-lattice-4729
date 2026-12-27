@@ -88,9 +88,9 @@ export default function SentPieceView({ id }: { id: string }) {
   const [joinedOpen, setJoinedOpen] = useState(false);
   const takeBackReply = useTakeBackCardReply(piece?.card_reply?.card_id ?? id);
   // Send this card to someone else (mail-cards-experience Part 6): only while another card can go now (a stamp left, or
-  // without stamps, today's card not used).
+  // by link with none; without stamps, today's card not used).
   const canSendAgain = Boolean(holidayCards?.open) && launchFeatures.cardTable && (holidayCards?.postage_enabled
-    ? (holidayCards?.stamps?.available ?? 0) > 0
+    ? Boolean(holidayCards?.link_free) || (holidayCards?.stamps?.available ?? 0) > 0
     : !(holidayCards?.today && holidayCards.today.status !== 'withdrawn'));
   // …and only with a picture Pick a card has now (a thank-you one while its days are open, the photo card while it's
   // offered): never one taken out of Pantopus (founder, 2026-11-30), which would open an empty Write on the back.
@@ -154,7 +154,7 @@ export default function SentPieceView({ id }: { id: string }) {
 
   const doTakeBack = async () => {
     const sentToday = calendarDay(new Date(piece.sent_at), timeZone) === calendarDay(new Date(), timeZone);
-    if (!(await askTakeBack({ byEmail: piece.by_email, byLink: piece.by_link, sentToday, postage: Boolean(holidayCards?.postage_enabled), notEmailed: Boolean(piece.email_send_at || piece.email_status) }))) return;
+    if (!(await askTakeBack({ byEmail: piece.by_email, byLink: piece.by_link, sentToday, postage: Boolean(holidayCards?.postage_enabled), notEmailed: Boolean(piece.email_send_at || piece.email_status), noStamp: piece.no_stamp }))) return;
     setTakeBackError(null);
     takeBack.mutate(piece.id, {
       onSuccess: () => { toast.success('You took your card back.'); router.push('/app/mailbox/sent'); },
@@ -470,7 +470,7 @@ export default function SentPieceView({ id }: { id: string }) {
                     <p className="text-sm font-semibold leading-5">Changed your mind?</p>
                     <p className="text-[13px] leading-[18px] text-[#4e5563]">
                       {piece.by_email
-                        ? (piece.by_link ? 'You can take it back until someone opens it.' : 'You can take it back until they open it.')
+                        ? (piece.by_link ? 'You can take it back until someone saves it to a mailbox.' : 'You can take it back until they save it to a mailbox.')
                         : `It waits for the carrier until ${clock(piece.take_back_until)} ${shortDay(piece.take_back_until)} (your clock).`}
                     </p>
                   </div>

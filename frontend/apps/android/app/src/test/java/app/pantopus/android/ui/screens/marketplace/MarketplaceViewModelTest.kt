@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.marketplace
 import app.pantopus.android.data.api.models.listings.ListingDto
 import app.pantopus.android.data.api.models.listings.ListingsNearbyResponse
 import app.pantopus.android.data.api.models.listings.ListingsPagination
+import app.pantopus.android.data.api.models.listings.SavedItemSearchesResponse
 import app.pantopus.android.data.api.models.location.ViewingLocationPayload
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
@@ -48,6 +49,7 @@ class MarketplaceViewModelTest {
         coEvery { viewingLocation.resolve() } returns NetworkResult.Success(ViewingLocationPayload())
         every { location.cachedCoordinate() } returns center
         coEvery { location.requestCurrent(any()) } returns center
+        coEvery { repo.savedItemSearches() } returns NetworkResult.Success(SavedItemSearchesResponse())
     }
 
     @After fun tearDown() {

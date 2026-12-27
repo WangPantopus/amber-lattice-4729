@@ -211,6 +211,7 @@ router.post('/', async (req, res) => {
         if (await require('../services/appealPacket').stripeChargeChanged(event.data.object, event.account)) break;
         if (await require('../services/campaignMoney/settlement').stripeDisputeCreated(event.data.object, event.account)) break;
         await handleDisputeCreated(event.data.object);
+        await returnedRefundsHear(event.data.object);
         await handlePersonaChargeDisputeCreated(event.data.object, event.account);
         break;
 
@@ -221,6 +222,7 @@ router.post('/', async (req, res) => {
       case 'charge.dispute.closed':
         if (await require('../services/campaignMoney/settlement').stripeDisputeClosed(event.data.object, event.account)) break;
         await handleDisputeClosed(event.data.object);
+        await returnedRefundsHear(event.data.object);
         break;
 
       // ============ TRANSFER EVENTS ============
@@ -261,8 +263,13 @@ router.post('/', async (req, res) => {
       case 'refund.updated':
       case 'refund.failed':
       case 'charge.refund.updated':
-        if (await require('../services/campaignMoney/settlement').stripeRefundChanged(event.data.object)) break;
+        if (await require('../services/campaignMoney/settlement').stripeRefundChanged(event.data.object, event.type)) break;
         await handleRefundUpdated(event.data.object);
+        // What has no row in "Refund". One of the messages about the same refund, so that it is told of once.
+        if (event.type !== 'refund.failed') break;
+        if (await require('../services/mailStamps').stripeRefundFailed(event.data.object, event.account)) break;
+        if (await require('../services/appealPacket').stripeRefundFailed(event.data.object, event.account)) break;
+        await handlePersonaRefundFailed(event.data.object, event.account);
         break;
 
       // ============ PAYMENT METHOD EVENTS ============
@@ -465,8 +472,18 @@ async function getGigInfo(gigId) {
 // ============================================================
 
 // A payment for a business invoice: a gig_payment with no gig, tagged by the invoice route.
+/** A storefront order's card payment (Wave D, services/businessCommerce/orderPayments.js). */
+function isOrderPayment(payment) {
+  return payment?.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'catalog_order';
+}
+
 function isInvoicePayment(payment) {
   return payment?.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'invoice_payment';
+}
+
+/** The card payment a business's gift card was bought with (Phase C1, services/businessCommerce/giftCards.js). */
+function isGiftCardPayment(payment) {
+  return payment?.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'gift_card';
 }
 
 async function handleAccountUpdated(account) {
@@ -713,6 +730,21 @@ async function handlePaymentIntentSucceeded(paymentIntent) {
     }
   }
 
+  // A storefront order (Wave D) is charged when its business accepts it. The charge is recorded from Stripe's own
+  // reading; an order that was declined, expired or cancelled meanwhile gets all of it back at once. A failure throws,
+  // so the event comes back.
+  if (isOrderPayment(payment)) {
+    await require('../services/businessCommerce/orderPayments').onCaptured(payment);
+    return;
+  }
+
+  // A business's gift card (Phase C1) becomes active only now, from Stripe's own reading of its payment, and its code
+  // is emailed. A failure throws, so the event comes back.
+  if (isGiftCardPayment(payment)) {
+    await require('../services/businessCommerce/giftCards').onPaymentEvent(payment);
+    return;
+  }
+
   if (paymentIntent.capture_method === 'manual') {
     // ─── Manual capture PI: this means capture() was called ───
     // The capturePayment() in stripeService already transitions to captured_hold,
@@ -829,6 +861,8 @@ async function handlePaymentIntentSucceeded(paymentIntent) {
 
   }
 
+  // A Marketplace sale that waited for this answer ("Checking payment") has it now. The others are told apart there.
+  await require('../services/marketplace/listingOfferService').onPaymentEvent(payment);
 }
 
 async function handlePaymentIntentFailed(paymentIntent, req) {
@@ -956,6 +990,13 @@ async function handlePaymentIntentCanceled(paymentIntent, req) {
       }, 'Payment cancel record failed');
     }
   }
+  // A storefront order (Wave D) whose hold is gone ends: its stock and coupon go back.
+  if (isOrderPayment(payment)) await require('../services/businessCommerce/orderPayments').onCanceled(payment);
+  // A gift card (Phase C1) whose payment was let go before it was charged was never issued and never can be: the
+  // code it would have had is erased.
+  if (isGiftCardPayment(payment)) await require('../services/businessCommerce/giftCards').onPaymentCanceled(payment);
+  // A Marketplace item's hold is gone: a sale that waited for that answer is settled, and a hold the bank ended by itself is said.
+  await require('../services/marketplace/listingOfferService').onPaymentEvent(payment);
 }
 
 async function handlePaymentIntentRequiresAction(paymentIntent, req) {
@@ -1062,6 +1103,8 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
   if (paymentIntent.capture_method !== 'manual') return;
 
   const payment = await findPaymentByPI(paymentIntent.id);
+  // A card that Pantopus asked for by itself, and that nobody wrote down (services/deals/spend/hold.js).
+  if (!payment && paymentIntent.metadata?.agent_attempt_id) return require('../services/deals/spend/hold').turnedUp(paymentIntent);
   if (!payment) return;
   if (await reconcileLegacyAuthorization(payment, req)) return;
   if (payment.payment_type === 'gig_payment' && payment.gig_id) {
@@ -1080,6 +1123,20 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
   // capture still in progress elsewhere throws, and the event comes back.
   if (isInvoicePayment(payment)) {
     await require('../services/businessMoney/invoicePayments').onPaymentAuthorized(payment);
+    return;
+  }
+
+  // A storefront order (Wave D): the hold is placed, so the order reaches the business, as the buyer's confirm does.
+  // It is never charged here: only the business accepting it does that.
+  if (isOrderPayment(payment)) {
+    await require('../services/businessCommerce/orderPayments').onAuthorized(payment);
+    return;
+  }
+
+  // A business's gift card (Phase C1): the buyer approved their card, so it is charged and the gift card issued at
+  // once, as their confirm does.
+  if (isGiftCardPayment(payment)) {
+    await require('../services/businessCommerce/giftCards').onPaymentEvent(payment);
     return;
   }
 
@@ -1134,6 +1191,11 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
       paymentId: payment.id,
       currentStatus: payment.payment_status,
     });
+    // A dispatch's hold already marked authorized (by the payer's own confirm call, or an earlier delivery of this
+    // event that stopped): its dispatch still moves on. Safe to repeat; never throws.
+    if (payment.metadata?.type === 'dispatch' && payment.payment_status === PAYMENT_STATES.AUTHORIZED) {
+      await require('../services/dispatch/payments').onPaymentEvent(payment, 'authorized');
+    }
     return;
   }
 
@@ -1161,6 +1223,13 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
       paymentId: payment.id,
       error: transErr.message,
     });
+  }
+  // A dispatch's card hold (Real-World Dispatch): the hold only stands; the dispatch that waited on it moves on, as
+  // the payer's own confirm call does. It is never charged here. Outside the try, and safe to repeat, so an event
+  // sent again after a stop still moves the dispatch. Never throws.
+  if (payment.metadata?.type === 'dispatch') {
+    const held = await findPaymentByField('id', payment.id);
+    if (held?.payment_status === PAYMENT_STATES.AUTHORIZED) await require('../services/dispatch/payments').onPaymentEvent(held, 'authorized');
   }
   // Outside the try above, so a capture that fails fails the event and is tried again.
   if (isGiftFund) await captureAtOnce();
@@ -1346,7 +1415,32 @@ async function refundedAfterLostDispute(payment, dispute) {
   }
   const charged = capturedFeeCents(payment) ?? payment.amount_total;
   const refundedAmount = Math.max(recorded, Math.min(charged, refunds + dispute.amount));
-  return { refundedAmount, status: refundedAmount >= charged ? PAYMENT_STATES.REFUNDED_FULL : PAYMENT_STATES.REFUNDED_PARTIAL };
+  // What the bank took beyond that: money the payer had back already, or a refund that their bank had sent back (returnedRefunds.js).
+  return { refundedAmount, excess: Math.max(0, refunds + dispute.amount - charged), status: refundedAmount >= charged ? PAYMENT_STATES.REFUNDED_FULL : PAYMENT_STATES.REFUNDED_PARTIAL };
+}
+
+/** Kept on the payment, so that a refund that came back, or comes back later, isn't owed a second time. Throws: Stripe sends the message again. */
+async function keepDisputeExcess(paymentId, cents) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const { data: now, error } = await supabaseAdmin.from('Payment').select('metadata, updated_at').eq('id', paymentId).single();
+    if (error) throw lookupUnavailable('Lost dispute payment lookup failed', { paymentId }, error);
+    if (now.metadata?.dispute_excess_cents === cents) return;
+    // Only on the row as it was read: other steps write to its metadata too.
+    const { data: saved } = assertSupabaseOk(await supabaseAdmin.from('Payment').update({ metadata: { ...now.metadata, dispute_excess_cents: cents } })
+      .eq('id', paymentId).eq('updated_at', now.updated_at).select('id'), 'Lost dispute note failed', { paymentId });
+    if (saved?.length) return;
+  }
+  throw new Error('Lost dispute note failed: the payment kept changing');
+}
+
+/** A dispute changes what the admins should do about a refund of the same payment that the bank sent back. Never throws. */
+async function returnedRefundsHear(dispute) {
+  try {
+    const payment = (await findPaymentByCharge(dispute.charge)) || (dispute.payment_intent && await findPaymentByPI(dispute.payment_intent));
+    if (payment) await require('../services/paymentRefundService').tellReturned(payment.id);
+  } catch (err) {
+    logger.warn('A returned refund was not told of after a dispute', { disputeId: dispute.id, error: err.message });
+  }
 }
 
 async function handleDisputeCreated(dispute) {
@@ -1434,6 +1528,11 @@ async function handleDisputeCreated(dispute) {
       .from('Payment')
       .update(disputeUpdates)
       .eq('id', payment.id), 'Dispute record failed', { paymentId: payment.id });
+  }
+
+  // A dispatch's payment (Real-World Dispatch): its dispatch is paused with it. Never throws.
+  if (payment.metadata?.type === 'dispatch') {
+    await require('../services/dispatch/payments').onPaymentEvent(payment, 'disputed');
   }
 
   // Check if we already transferred funds to the provider
@@ -1620,6 +1719,10 @@ async function handleDisputeClosed(dispute) {
     notifyDisputeResolved({ userId: payment.payer_id, about, won: false });
     const wonPayeeTarget = await payeeNoticeTarget(payment);
     notifyDisputeResolved({ userId: wonPayeeTarget.userId, about, won: true, isProvider: true, walletLink: wonPayeeTarget.walletLink });
+    // A dispatch the dispute paused goes on where it stood, and its held payout with it. Never throws.
+    if (restored && payment.metadata?.type === 'dispatch') {
+      await require('../services/dispatch/payments').onPaymentEvent({ ...payment, dispute_status: 'won', payment_status: restoreState }, 'dispute_won');
+    }
 
   } else if (status === 'lost') {
     logger.error('Dispute LOST — funds are gone', {
@@ -1629,7 +1732,8 @@ async function handleDisputeClosed(dispute) {
     });
 
     // The bank took the money: refunded in full, or in part when the dispute was over less than was left.
-    const { refundedAmount, status: refundedStatus } = await refundedAfterLostDispute(payment, dispute);
+    const { refundedAmount, status: refundedStatus, excess } = await refundedAfterLostDispute(payment, dispute);
+    if (excess > 0) await keepDisputeExcess(payment.id, excess);
     try {
       // disputed → refund_pending → refunded_full or refunded_partial
       await transitionPaymentStatus(payment.id, PAYMENT_STATES.REFUND_PENDING, {
@@ -1680,6 +1784,21 @@ async function handleDisputeClosed(dispute) {
     // The bank took the money back, so an invoice that was paid is not (or is paid less what was taken).
     await require('../services/paymentRefundService')
       .settleInvoiceAfterRefund({ ...payment, dispute_status: 'lost', payment_status: refundedStatus, refunded_amount: refundedAmount });
+    // A street day's home says so too, as after any refund.
+    if (payment.metadata?.crew_day_booking_id) {
+      await require('../services/crewDay/money').onRefundRecorded({ ...payment, refunded_amount: refundedAmount });
+    }
+    // A gift card whose whole purchase the bank took back is voided now, not at the next hourly run (Phase C1; never
+    // throws, and the hourly run asks again for one an order still holds part of).
+    if (payment.metadata?.type === 'gift_card') {
+      await require('../services/businessCommerce/giftCards')
+        .onPurchaseRefunded({ ...payment, dispute_status: 'lost', payment_status: refundedStatus, refunded_amount: refundedAmount });
+    }
+    // A dispatch the dispute paused ends as refunded (all of it went back), or goes on with what is left. Never throws.
+    if (payment.metadata?.type === 'dispatch') {
+      await require('../services/dispatch/payments')
+        .onPaymentEvent({ ...payment, dispute_status: 'lost', payment_status: refundedStatus, refunded_amount: refundedAmount }, 'dispute_lost');
+    }
     // What is left of a business payment not paid out yet is re-priced now, so its page and the statement show the share
     // that will be paid. A share already paid out never changes. If this can't be done yet, the payout does it first.
     if (refundedStatus === PAYMENT_STATES.REFUNDED_PARTIAL && !payment.transfer_completed_at && !payment.stripe_transfer_id) {
@@ -2730,6 +2849,39 @@ async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
   logger.info('persona.charge_refunded', {
     chargeId: charge.id, subscriptionId: subscription.id,
   });
+}
+
+// refund.failed — the member's bank sent back the refund of a membership.
+// The charge and its refund are the creator's own at Stripe, so the money
+// is with them; nothing here can repay it. The admins hear of it. Same
+// chase as above.
+async function handlePersonaRefundFailed(refund, stripeAccountId = null) {
+  const chargeId = typeof refund?.charge === 'object' ? refund.charge?.id : refund?.charge;
+  if (!stripeAccountId || !chargeId) return;
+  const opts = stripeAccountOpts(stripeAccountId);
+  let subscription = null;
+  try {
+    const charge = await stripe.charges.retrieve(chargeId, opts);
+    if (!charge?.invoice) return;
+    const invoice = await stripe.invoices.retrieve(charge.invoice, opts);
+    if (!invoice?.subscription) return;
+    subscription = await stripe.subscriptions.retrieve(invoice.subscription, opts);
+  } catch (err) {
+    logger.error('persona.refund_failed.lookup_failed', { refundId: refund.id, chargeId, error: err.message });
+    return;
+  }
+  if (!subscription?.metadata?.persona_id) return;
+
+  const told = await require('../services/adminAlerts').notifyOwnRefundSentBack({
+    refundId: refund.id,
+    cents: refund.amount,
+    forWhat: 'a membership with a creator',
+    who: 'member',
+    stands: "Pantopus hasn't told the member that it failed. If they asked for the refund themselves, they can't ask for it a second time there.",
+    creatorAccount: stripeAccountId,
+    ids: [['Subscription at Stripe', subscription.id], ['Persona in Pantopus', subscription.metadata.persona_id]],
+  });
+  if (!told) logger.error('persona.refund_failed.admins_not_told', { refundId: refund.id });
 }
 
 // charge.dispute.created — chargeback handling. Audience-profile

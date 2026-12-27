@@ -19,6 +19,7 @@
 const crypto = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { onlyHousehold } = require('../../utils/homeMailAccess');
 const { isUuid, clip } = require('./assistantKit');
 
 // The chat keeps a card's stored result whole up to this (agentLoop MAX_STORED_CARD_CHARS);
@@ -88,11 +89,10 @@ async function insertSteps(rows) {
 /** Whether the person still lives in (can see) this home: a chat turn's request names only such a home. */
 async function visibleHome(userId, homeId) {
   if (!isUuid(homeId)) return null;
-  const { data, error } = await supabaseAdmin.from('HomeOccupancy')
+  const { data, error } = await onlyHousehold(supabaseAdmin.from('HomeOccupancy')
     .select('home_id')
     .eq('user_id', userId)
-    .eq('home_id', homeId)
-    .eq('is_active', true)
+    .eq('home_id', homeId))
     .limit(1);
   if (error) throw new Error(error.message);
   return data && data.length ? homeId : null;

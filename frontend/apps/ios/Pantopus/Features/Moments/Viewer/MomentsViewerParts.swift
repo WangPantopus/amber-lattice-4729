@@ -69,14 +69,30 @@ struct MomentsViewerHeader: View {
     let onSound: () -> Void
     let onMore: () -> Void
     let onClose: () -> Void
+    /// A picture smaller than a phone's, with who, where and when in the column under it: the buttons alone, which fit.
+    @Environment(\.momentWordsBeside) private var saysWho
 
     var body: some View {
+        if saysWho {
+            HStack(spacing: 10) {
+                Spacer(minLength: 0)
+                buttons
+            }
+            .padding(.trailing, Spacing.s1)
+            .frame(height: 48)
+        } else {
+            whole
+        }
+    }
+
+    private var whole: some View {
         HStack(spacing: 10) {
             if let onBack, !compact {
                 Button(action: onBack) {
                     Icon(.chevronLeft, size: 24, strokeWidth: 2.25, color: .white)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .padding(.leading, -6)
@@ -122,6 +138,7 @@ struct MomentsViewerHeader: View {
                             .padding(.vertical, 10)
                             .contentShape(Rectangle())
                             .padding(.vertical, -10)
+                            .pointerHighlight(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                     } else {
@@ -148,41 +165,47 @@ struct MomentsViewerHeader: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("moments.viewer.author")
-            if showsButtons, !compact {
-                if isVideo {
-                    headerButton(
-                        muted ? .volumeX : .volume2,
-                        width: 40,
-                        label: muted ? "Sound off. Turn on" : "Sound on. Mute",
-                        id: "moments.viewer.sound",
-                        action: onSound
-                    )
-                }
-                // Yours has Save to Photos and Delete behind it; someone else's Report, Mute and Block.
-                if isMine || author != nil {
-                    headerButton(
-                        .moreHorizontal,
-                        width: isVideo ? 40 : 44,
-                        label: "More",
-                        id: "moments.viewer.more",
-                        action: onMore
-                    )
-                }
-            }
-            if showsButtons {
-                headerButton(.x, width: isVideo && !compact ? 40 : 44, label: "Close", id: "moments.viewer.close", action: onClose)
-            }
+            buttons
         }
         .padding(.leading, Spacing.s3)
         .padding(.trailing, showsButtons ? Spacing.s1 : Spacing.s3)
         .frame(height: 48)
     }
 
+    @ViewBuilder private var buttons: some View {
+        if showsButtons, !compact {
+            if isVideo {
+                headerButton(
+                    muted ? .volumeX : .volume2,
+                    width: 40,
+                    label: muted ? "Sound off. Turn on" : "Sound on. Mute",
+                    id: "moments.viewer.sound",
+                    action: onSound
+                )
+            }
+            // Yours has Save to Photos and Delete behind it; someone else's Report, Mute and Block.
+            if isMine || author != nil {
+                headerButton(
+                    .moreHorizontal,
+                    width: isVideo ? 40 : 44,
+                    label: "More",
+                    id: "moments.viewer.more",
+                    action: onMore
+                )
+                // Its options point at it on a big screen (`MomentsViewer.menuDialogs`).
+                .anchorPreference(key: MomentsMoreAnchorKey.self, value: .bounds) { $0 }
+            }
+        }
+        if showsButtons {
+            headerButton(.x, width: isVideo && !compact ? 40 : 44, label: "Close", id: "moments.viewer.close", action: onClose)
+        }
+    }
+
     /// The face or the name as a button to the author's profile, when there is one to open.
     @ViewBuilder
     private func opensAuthor(id: String, @ViewBuilder label: () -> some View) -> some View {
         if let onAuthor, !compact {
-            Button(action: onAuthor) { label().contentShape(Rectangle()) }
+            Button(action: onAuthor) { label().contentShape(Rectangle()).pointerHighlight(cornerRadius: Radii.md) }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(id)
         } else {
@@ -198,6 +221,7 @@ struct MomentsViewerHeader: View {
             Icon(icon, size: icon == .x ? 24 : 22, color: .white)
                 .frame(width: width, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -271,10 +295,12 @@ struct MomentsReplyBar: View {
                     Icon(.send, size: 20, strokeWidth: 2.4, color: .white)
                         .frame(width: 44, height: 44)
                         .background(Circle().fill(Theme.Color.primarySolid))
+                        .pointerLift(cornerRadius: Radii.pill)
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .sendsOnCommandReturn(enabled: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, perform: onSend)
                 .accessibilityLabel("Send")
                 .accessibilityIdentifier("moments.viewer.send")
             } else if showsReact {
@@ -290,6 +316,7 @@ struct MomentsReplyBar: View {
                     }
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(signal.map { "Your signal \($0.title). Change" } ?? reaction
@@ -322,6 +349,7 @@ struct MomentsSeenByBar: View {
             .frame(height: 44)
             .background { if floating { MomentsFloatingGlass(shape: Capsule()) } }
             .overlay(Capsule().stroke(Color.white.opacity(0.45), lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -357,6 +385,7 @@ struct MomentsQuickReactions: View {
                                     .fill(Color.white.opacity(isChosen(emoji) ? 0.22 : 0))
                             )
                             .contentShape(Rectangle())
+                            .pointerLift(cornerRadius: 14)
                     }
                     .buttonStyle(.plain)
                     .frame(maxWidth: .infinity)
@@ -393,6 +422,7 @@ struct MomentsToastView: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.Color.primary300)
                     .buttonStyle(.plain)
+                    .pointerHighlight(cornerRadius: Radii.md)
                     .accessibilityIdentifier("moments.viewer.toastAction")
             }
         }
@@ -434,5 +464,15 @@ struct MomentsReactionPop: View {
                     opacity = 0
                 }
             }
+    }
+}
+
+/// Where the viewer's More button is: on the open Duo and an iPad the Moment's options open as a bubble from it, not
+/// from the middle of the screen (`MomentsViewer.menuDialogs`).
+struct MomentsMoreAnchorKey: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
     }
 }

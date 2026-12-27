@@ -76,7 +76,19 @@ fun PhoneCheckScreen(
                 onMailCode = onMailCode.takeIf { state.options?.available("mail") != null },
                 onDone = onDone,
             )
-        PhoneCheckStage.NO_MATCH -> PhoneNoMatchPage(state, onDone = onDone, onOpenMethod = onOpenMethod)
+        PhoneCheckStage.NO_MATCH ->
+            if (state.confirmsWithoutDocuments) {
+                NotConfirmedPage(
+                    "Phone check",
+                    state.options,
+                    PlaceVerifyMethod.PHONE,
+                    onDone,
+                    onOpenMethod,
+                    Modifier.testTag("phoneCheck.noMatch"),
+                )
+            } else {
+                PhoneNoMatchPage(state, onDone = onDone, onOpenMethod = onOpenMethod)
+            }
     }
 }
 
@@ -111,7 +123,11 @@ private fun PhoneNumberPage(
     ) {
         FastCheckHeadline("What's your mobile number?")
         FastCheckBody(
-            "We text you a code. Then we ask the phone company's records one thing: is this number billed to $address?",
+            if (state.confirmsWithoutDocuments) {
+                "We text you a code. Then we ask a records service one thing: do your name, this number and $address belong together?"
+            } else {
+                "We text you a code. Then we ask the phone company's records one thing: is this number billed to $address?"
+            },
             address,
         )
         // The field holds the digits; "(360) 555-0142" is only how they are drawn, so fast typing never races a rewrite.
@@ -168,8 +184,13 @@ private fun PhoneNumberPage(
         }
         FastCheckNote(
             PantopusIcon.Lock,
-            "We send your name, this address and your number to our phone-check service. It answers match or no match. " +
-                "We never see your phone records.",
+            if (state.confirmsWithoutDocuments) {
+                "We send your name, this address and your number to Twilio, our checking service. It answers match or no match. " +
+                    "We keep only that."
+            } else {
+                "We send your name, this address and your number to our phone-check service. It answers match or no match. " +
+                    "We never see your phone records."
+            },
         )
         state.error?.let { PhoneCheckError(it) }
     }
@@ -216,10 +237,11 @@ private fun PhoneCodePage(
 
 /** The six digits in six boxes, one field underneath that takes the whole code (and the SMS autofill). */
 @Composable
-private fun CodeBoxes(
+internal fun CodeBoxes(
     code: String,
     enabled: Boolean,
     onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     BasicTextField(
         value = code,
@@ -229,7 +251,7 @@ private fun CodeBoxes(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(),
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .semantics { contentDescription = "Code" }
                 .testTag("phoneCheck.codeField"),
@@ -262,7 +284,7 @@ private fun CodeBoxes(
 
 /** "Send again in 0:24", then "Send again". */
 @Composable
-private fun ResendLine(
+internal fun ResendLine(
     resendAt: Long,
     sending: Boolean,
     onSend: () -> Unit,
@@ -343,7 +365,7 @@ private const val MS = 1000L
 private const val SECONDS_PER_MINUTE = 60
 
 /** Draws up to ten digits as "(360) 555-0142" and keeps the cursor on the digit it belongs to. */
-private object UsPhoneTransformation : VisualTransformation {
+internal object UsPhoneTransformation : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val digits = text.text
         val shown = formatUsNumber(digits)

@@ -1,5 +1,14 @@
 import Foundation
+import Observation
 import UIKit
+
+/// How much of each waiting message's files has left, 0 to 1, by message id, while they are going out. On its own, so
+/// only the line that shows it is drawn again.
+@MainActor
+@Observable
+final class ChatUploadProgress {
+    fileprivate(set) var fractions: [String: Double] = [:]
+}
 
 /// A conversation may disappear while its request is still running. The signed-in
 /// session owns sends, and screens observe them without owning their lifetime.
@@ -11,6 +20,12 @@ final class ChatOutbox {
 
     private(set) var messages: [ChatOutboxMessage] = []
     private(set) var restoreFailure: String?
+    let uploadProgress = ChatUploadProgress()
+    /// The saved drafts a composer took up, as they were then. The composer they came from, in another window or tab on
+    /// the same chat, may still show them.
+    private var takenUpDrafts: [String: [ChatComposerDraft]] = [:]
+    /// Those of them that have been sent: as they were taken up, and as they went out.
+    private(set) var sentDrafts: [String: [ChatComposerDraft]] = [:]
     private var account: String?
     private var scope = ""
     private var version = 0
@@ -26,8 +41,14 @@ final class ChatOutbox {
     private struct Worker {
         let id: UUID
         let messageId: String
+        let uploads: Bool
         let task: Task<Void, Never>
     }
+
+    /// Conversations that may send at once, and how many of those may be uploading (the server takes two per person):
+    /// a text to someone never waits for videos going to others.
+    private static let sendersAtOnce = 6
+    private static let uploadsAtOnce = 2
 
     private var workers: [String: Worker] = [:]
     private var listeners: [UUID: AsyncStream<Event>.Continuation] = [:]
@@ -43,21 +64,7 @@ final class ChatOutbox {
         version = storage.sessionVersion
         requestGeneration = AuthManager.shared.requestSessionGeneration
         let started = lifetime
-        loadTask = Task { [weak self] in
-            guard let self else { return }
-            do {
-                let saved = try await storage.loadOutbox(scope: scope, version: version)
-                guard lifetime == started else { return }
-                messages = saved
-                restoreFailure = nil
-                publish(.changed)
-                pump()
-            } catch {
-                guard lifetime == started, !Task.isCancelled else { return }
-                restoreFailure = "Couldn't restore unsent messages. Reopen the app to try again."
-                publish(.changed)
-            }
-        }
+        restore(lifetime: started)
         socketTask = Task { [weak self] in
             let stream = SocketClient.shared.events(
                 named: "message:new", as: ChatRealtimeMessageEnvelope.self, keyDecodingStrategy: .useDefaultKeys
@@ -79,8 +86,29 @@ final class ChatOutbox {
         }
     }
 
+    /// Reads the saved queue. It can't be read while the phone is locked: a push or a Lock Screen button may start the app
+    /// then, and the next return to the foreground reads it again.
+    private func restore(lifetime started: Int) {
+        loadTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let saved = try await storage.loadOutbox(scope: scope, version: version)
+                guard lifetime == started else { return }
+                messages = saved
+                restoreFailure = nil
+                publish(.changed)
+                pump()
+            } catch {
+                guard lifetime == started, !Task.isCancelled else { return }
+                restoreFailure = "Couldn't restore unsent messages. Reopen the app to try again."
+                publish(.changed)
+            }
+        }
+    }
+
     func stop() {
         lifetime += 1
+        uploadProgress.fractions.removeAll()
         endBackgroundTime()
         backgroundExpired = false
         loadTask?.cancel()
@@ -92,8 +120,11 @@ final class ChatOutbox {
         }
         workers.removeAll()
         messages.removeAll()
+        takenUpDrafts.removeAll()
+        sentDrafts.removeAll()
         account = nil
         restoreFailure = nil
+        ChatDirectRooms.shared.clear()
         publish(.changed)
     }
 
@@ -119,6 +150,7 @@ final class ChatOutbox {
         guard lifetime == started else { throw CancellationError() }
         messages.append(message)
         messages.sort { $0.queuedAt < $1.queuedAt }
+        if let draft, let takenUp = takenUpDrafts.removeValue(forKey: draft.id) { sentDrafts[draft.id] = takenUp + [draft] }
         publish(.changed)
         pump()
     }
@@ -130,6 +162,7 @@ final class ChatOutbox {
         guard restoreFailure == nil else { throw ChatLocalStorageError.unavailable }
         let restored = try await storage.loadDraft(scope: scope, thread: thread, version: version)
         guard lifetime == started else { throw CancellationError() }
+        if let draft = restored?.0 { takenUpDrafts[draft.id, default: []].append(draft) }
         return restored
     }
 
@@ -172,6 +205,7 @@ final class ChatOutbox {
     private func releaseWorker(for message: ChatOutboxMessage) {
         guard let worker = workers[message.threadKey], worker.messageId == message.id else { return }
         workers[message.threadKey] = nil
+        uploadProgress.fractions[message.id] = nil
         worker.task.cancel()
     }
 
@@ -194,7 +228,9 @@ final class ChatOutbox {
                 nextWake = min(nextWake ?? retryAt, retryAt)
                 continue
             }
-            guard workers.count < 3 else { continue }
+            let uploads = message.fileIds == nil && !message.attachments.isEmpty
+            guard workers.count < Self.sendersAtOnce,
+                  !uploads || workers.values.count(where: \.uploads) < Self.uploadsAtOnce else { continue }
             let started = lifetime
             let workerId = UUID()
             let task = Task { [weak self] in
@@ -202,9 +238,10 @@ final class ChatOutbox {
                 await transmit(message, lifetime: started)
                 guard lifetime == started, workers[thread]?.id == workerId else { return }
                 workers[thread] = nil
+                uploadProgress.fractions[message.id] = nil
                 pump()
             }
-            workers[thread] = Worker(id: workerId, messageId: message.id, task: task)
+            workers[thread] = Worker(id: workerId, messageId: message.id, uploads: uploads, task: task)
         }
         if let nextWake {
             wakeTask = Task { [weak self] in
@@ -244,9 +281,12 @@ final class ChatOutbox {
                         try? FileManager.default.removeItem(at: upload.url)
                         throw CancellationError()
                     }
+                    let id = message.id
                     let response = try await MultipartUploader.shared.uploadChatMedia(
                         roomId: roomId, prepared: upload, expectedSessionGeneration: requestGeneration
-                    )
+                    ) { [weak self] fraction in
+                        Task { @MainActor in self?.noteProgress(fraction, of: id, lifetime: started) }
+                    }
                     message.fileIds = response.media.map(\.id)
                     // Persist successful upload ids before the message request. A
                     // relaunch after a lost POST response reuses both idempotency keys.
@@ -280,21 +320,22 @@ final class ChatOutbox {
         message.attempts += 1
         message.failure = error.localizedDescription
         message.rateLimited = false
-        if Self.isTransient(error) {
+        if ChatSendFailure.isTransient(error) {
             message.status = .retrying
             let backoff = min(60, pow(2, Double(min(message.attempts, 6))))
             if case let APIError.clientError(status, _) = error { message.rateLimited = status == 429 }
-            message.retryAt = Date().addingTimeInterval(max(backoff, Self.serverRetryDelay(error)))
+            message.retryAt = Date().addingTimeInterval(max(backoff, ChatSendFailure.serverRetryDelay(error)))
         } else {
-            message.status = Self.isRefused(error) ? .refused : .failed
+            message.status = ChatSendFailure.isRefused(error) ? .refused : .failed
             message.retryAt = nil
         }
         do {
             try await saveProgress(message, lifetime: started)
         } catch {
             guard lifetime == started, let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
-            message.status = .failed
-            message.failure = "Couldn't save send progress. Reopen the app to retry safely."
+            // Its progress couldn't be saved (a full disk). The message itself is saved, and asking the server again is
+            // safe under the same id: it tries again, here and after a relaunch, instead of giving up.
+            if message.status == .retrying { message.retryAt = max(message.retryAt ?? .distantPast, Date().addingTimeInterval(5)) }
             messages[index] = message
             publish(.changed)
         }
@@ -307,39 +348,26 @@ final class ChatOutbox {
         messages[index] = message
         publish(.changed)
     }
-
-    private static func isRefused(_ error: any Error) -> Bool {
-        if case ChatReplyScopeError.differentAudience = error { return true }
-        if case APIError.forbidden = error { return true }
-        if case let APIError.clientError(status, _) = error { return status == 403 }
-        return false
-    }
-
-    private static func isTransient(_ error: any Error) -> Bool {
-        if let apiError = error as? APIError {
-            if apiError.isTransient { return true }
-            if case .retriesExhausted = apiError { return true }
-            if case let .clientError(status, body) = apiError {
-                return status == 429 && APIError.code(in: body) != "PRE_BID_LIMIT"
-            }
-        }
-        return (error as? URLError).map { $0.code != .cancelled } ?? false
-    }
 }
 
 private extension ChatOutbox {
-    struct RetryDelay: Decodable {
-        let retryAfter: TimeInterval?
+    func noteProgress(_ fraction: Double, of id: String, lifetime started: Int) {
+        guard lifetime == started, workers.values.contains(where: { $0.messageId == id }) else { return }
+        // In whole percents: more often than that only redraws the same number.
+        let percent = (fraction * 100).rounded(.down) / 100
+        if uploadProgress.fractions[id] != percent { uploadProgress.fractions[id] = percent }
     }
 
-    static func serverRetryDelay(_ error: any Error) -> TimeInterval {
-        guard case let APIError.clientError(status, body) = error, status == 429,
-              let data = body?.data(using: .utf8),
-              let value = try? JSONDecoder().decode(RetryDelay.self, from: data).retryAfter,
-              value.isFinite, value > 0 else { return 0 }
-        // Bound malformed upstream delays: the chat limiter asks for at most a minute, and Retry is
-        // unavailable while a cooldown runs, so a bad value must not strand the message for long.
-        return min(value.rounded(.up), 600)
+    /// Asked once a room; afterwards it is known.
+    func verifyDirectRoom(_ room: String, sender: String, message: ChatOutboxMessage) async throws {
+        guard !ChatDirectRooms.shared.isKnown(room: room, sender: sender, peer: message.targetId) else { return }
+        let detail: ChatRoomDetailResponse = try await api.request(
+            ChatEndpoints.room(roomId: room, asBusinessUserId: message.businessUserId),
+            expectedSessionGeneration: requestGeneration
+        )
+        guard detail.hasCompleteReplyAudience else { throw ChatReplyScopeError.unverifiedAudience }
+        guard detail.isDirectConversation(senderId: sender, peerId: message.targetId) else { throw ChatReplyScopeError.differentAudience }
+        ChatDirectRooms.shared.remember(room: room, sender: sender, peer: message.targetId)
     }
 
     func prepareReplyRoom(_ original: ChatOutboxMessage, lifetime started: Int) async throws -> ChatOutboxMessage {
@@ -348,14 +376,8 @@ private extension ChatOutbox {
         guard let replyRoom = message.replyRoomId else { throw ChatReplyScopeError.differentAudience }
         if message.destination == .person {
             guard let account else { throw CancellationError() }
-            let detail: ChatRoomDetailResponse = try await api.request(
-                ChatEndpoints.room(roomId: replyRoom, asBusinessUserId: message.businessUserId),
-                expectedSessionGeneration: requestGeneration
-            )
-            guard detail.hasCompleteReplyAudience else { throw ChatReplyScopeError.unverifiedAudience }
-            guard detail.isDirectConversation(senderId: message.businessUserId ?? account, peerId: message.targetId) else {
-                throw ChatReplyScopeError.differentAudience
-            }
+            let sender = message.businessUserId ?? account
+            try await verifyDirectRoom(replyRoom, sender: sender, message: message)
         } else if replyRoom != message.targetId {
             throw ChatReplyScopeError.differentAudience
         }
@@ -396,6 +418,7 @@ extension ChatOutbox {
     func enteredForeground() {
         backgroundExpired = false
         endBackgroundTime()
+        if account != nil, restoreFailure != nil { restore(lifetime: lifetime) }
         pump()
     }
 

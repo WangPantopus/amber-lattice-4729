@@ -50,6 +50,7 @@ import app.pantopus.android.ui.screens.compose.pulse.PulseSafetyAlertKind
 import app.pantopus.android.ui.screens.feed.reinvented.after.StudioPostDraft
 import app.pantopus.android.ui.screens.feed.reinvented.after.StudioPostKind
 import app.pantopus.android.ui.screens.feed.reinvented.after.StudioPostState
+import app.pantopus.android.ui.screens.feed.reinvented.after.studioPlaceName
 import app.pantopus.android.ui.screens.feed.reinvented.after.studioPostKind
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeUiState
 import app.pantopus.android.ui.theme.PantopusColors
@@ -321,21 +322,8 @@ class MomentsStudioWriteAIViewModel
                     else -> caption
                 }
 
-            /**
-             * The place, for the words: a venue picked, or the name of where it was taken; at home only the town. A name
-             * with a number in it could be an address and never goes.
-             */
-            private fun placeOf(state: MomentsComposeUiState): String? {
-                if (state.noLocationOn) return null
-                val place = state.place ?: return null
-                val name =
-                    when {
-                        state.pickedVenue != null -> state.pickedVenue?.name
-                        place.atHome || state.showArea || state.madeUp -> place.areaLabel
-                        else -> state.pickedPlace?.label ?: place.placeLabel
-                    }
-                return name?.trim()?.takeIf { it.isNotEmpty() && it.none(Char::isDigit) }
-            }
+            /** The place, for the words: the one a post would name, and never a name with a number in it. */
+            private fun placeOf(state: MomentsComposeUiState): String? = state.studioPlaceName()?.takeIf { it.none(Char::isDigit) }
 
             /** The request, with the words: the kind (a Moment unless one is picked), who it goes to and the place. */
             private fun requestOf(

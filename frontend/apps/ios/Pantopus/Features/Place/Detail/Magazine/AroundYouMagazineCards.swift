@@ -44,6 +44,7 @@ struct MagazineLeadCard: View {
                 )
                 .shadow(color: .black.opacity(0.05), radius: 12, y: 6)
                 .contentShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+                .pointerCardHover(cornerRadius: Radii.xl)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
@@ -179,6 +180,7 @@ struct MagazineStoryRow: View {
             .padding(Spacing.s3 + 2)
             .background(selected ? Theme.Color.primary50 : Color.clear)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -426,6 +428,7 @@ struct MagazineStateCard: View {
                     .strokeBorder(selected ? Theme.Color.primarySolid : Theme.Color.appBorder, lineWidth: selected ? 2 : 1)
             )
             .contentShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

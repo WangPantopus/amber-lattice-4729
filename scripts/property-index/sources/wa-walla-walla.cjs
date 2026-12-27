@@ -24,6 +24,9 @@ function useOf(use, unit, row) {
   if (/CONDOMINIUM/.test(u) && /HOUSEHOLD|RESIDENTIAL/.test(u)) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (u === 'HOUSEHOLD 2-4 UNITS') return ['building', 'multi_unit'];
   if (u === 'HOUSEHOLD MULTI-UNITS (5 OR MORE)') return ['building', 'apartment'];
+  if (u === 'LAND WITH MOBILE HOME') return ['property', 'mobile_home'];
+  // Bedrooms on a farm, forest land, a lot still called bare, a shop's parcel or one with no use given: a home, of a kind the use doesn't say.
+  if (positive(row.bedrooms)) return [unit ? 'unit' : 'property', null];
   if (/^UNDEVELOPED LAND|^ALL OTHER RESIDENTIAL|^VACATION & CABIN/.test(u)) return ['parcel', null];
   return ['other', null];
 }

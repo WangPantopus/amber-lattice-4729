@@ -134,7 +134,7 @@ class ProfileSourcesLoader(
         job =
             scope.launch {
                 when (val result = pages.page(identifier)) {
-                    is NetworkResult.Success -> _state.value = ProfileSourcesState.Ready(result.data)
+                    is NetworkResult.Success -> _state.value = ProfileSourcesState.Ready(result.data.copy(readAt = System.nanoTime()))
                     is NetworkResult.Failure ->
                         if (dropOnFailure || _state.value !is ProfileSourcesState.Ready) _state.value = ProfileSourcesState.Unavailable
                 }

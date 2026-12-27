@@ -19,12 +19,11 @@ import styles from './_components/public.module.css';
 
 // The homepage's Newsreader cut and Plex Mono, set up as on the homepage (page.tsx says why: not preloaded, no
 // adjusted fallback; the fallbacks live in home.module.css).
-const serif = localFont({
+const newsreader = localFont({
   src: [
     { path: '../_components/fonts/newsreader-core.woff2', weight: '200 800', style: 'normal' },
     { path: '../_components/fonts/newsreader-italic-core.woff2', weight: '200 800', style: 'italic' },
   ],
-  declarations: [{ prop: 'font-family', value: 'Newsreader' }],
   variable: '--home-serif',
   display: 'swap',
   adjustFontFallback: false,
@@ -34,7 +33,7 @@ const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '500'], variabl
 
 export default function PublicLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <div id="top" className={`${home.page} ${styles.page} ${serif.variable} ${mono.variable}`}>
+    <div id="top" className={`${home.page} ${styles.page} ${newsreader.variable} ${mono.variable}`}>
       <IconSprite />
       <div className={styles.sky} aria-hidden="true" />
       <a className={styles.skip} href="#content">

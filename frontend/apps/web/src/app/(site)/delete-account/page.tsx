@@ -53,8 +53,8 @@ export default function DeleteAccountPage() {
         <section className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pb-20 space-y-12 pt-4">
           <PolicySection title="How to delete it">
             <PolicyList items={[
-              { label: 'In the app (iPhone or Android)', detail: 'Open the menu, tap Profile & Privacy, then Delete account at the bottom, and confirm with your password.' },
-              { label: 'On the web', detail: 'Sign in at pantopus.com, open your profile settings and choose Delete Account, then confirm.' },
+              { label: 'In the app (iPhone or Android)', detail: 'Open the menu, tap Settings, then Delete account. (In older versions: Settings, Visibility preferences, then Delete account at the bottom.) Confirm with your password.' },
+              { label: 'On the web', detail: 'Sign in at pantopus.com, open Settings and choose Delete Account at the bottom, then confirm.' },
             ]} />
             <p>Deletion is permanent.</p>
             <p>
@@ -150,7 +150,7 @@ function SiteNav() {
             <LayoutDashboard className="w-7 h-7 text-primary-600" aria-hidden="true" />
             <span className="text-xl font-bold tracking-tight text-primary-700 dark:text-primary-400">Pantopus</span>
           </Link>
-          <Link href="/login" className="text-sm font-medium text-app-text-strong hover:text-primary-700 dark:hover:text-primary-300 px-3 py-2 transition">Log in</Link>
+          <Link href="/login" className="text-sm font-medium text-app-text-strong hover:text-primary-700 dark:hover:text-primary-300 px-3 py-2 transition">Sign in</Link>
         </div>
       </div>
     </nav>

@@ -11,14 +11,18 @@ const verifyToken = require('../middleware/verifyToken');
 const logger = require('../utils/logger');
 const notificationService = require('../services/notificationService');
 const { ilikeContains } = require('../utils/escapeIlike');
+const { namesHold } = require('../utils/typedWords');
+const { shownName } = require('../utils/shownNames');
+const { findPersonCandidates, checkedSearchPeople } = require('../services/personSearch');
 // Who lives in a Home, for compose, is the household mail rule's: an active occupancy in a trusted
 // verification state. A pending claim (anyone can file one on any Home) is not a household member.
 const { getAccessibleHomeIds, mailReaderIdsOrThrow, hasVerifiedSenderHome, canSendToMailHome, MAIL_TRUSTED_VERIFICATION_STATUSES } = require('../utils/homeMailAccess');
 const { unpublishedBusinessIds, isSearchable, isScopedBlocked, isConnected } = require('../utils/visibilityPolicy');
 const { localProfileVisibilityFor, localDisplayNames } = require('../utils/identityProfiles');
-const { hasBlocked } = require('../services/blockService');
+const { hasBlocked, blockedUserIds } = require('../services/blockService');
 // Other people are named the way neighbors see them: by their Local Profile (a business by the business).
 const { loadChatPeople } = require('../services/chatPeople');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 
 // ─── Helpers ───────────────────────────────────────────────
 
@@ -200,7 +204,8 @@ async function idsFoundByName(searchPattern, { within = null, exclude = [], limi
 function buildRecipientResult(user, homeId, homeAddress, homeMediaUrl, rank) {
   return {
     userId: user.id,
-    name: user.name || user.username,
+    // Named again below; when that can't be read, by the same rule (utils/shownNames.js).
+    name: (user.account_type === 'business' ? user.name : shownName(user.id, user.name)) || user.username,
     username: user.username,
     homeId: homeId || null,
     homeAddress: homeAddress || null,
@@ -220,6 +225,17 @@ function buildRecipientResult(user, homeId, homeAddress, homeMediaUrl, rank) {
  */
 async function searchRecipients(senderId, { query, homeId = null, peopleOnly = false }) {
   const searchPattern = ilikeContains(query);
+  // The people search's index (services/personSearch.js) finds names by their words in any order, without accents and as
+  // people misspell them. Beside it: the names as stored, for a connection who hides from search. Both only suggest;
+  // the rules below decide who is shown.
+  const index = await findPersonCandidates({ viewerId: senderId, query, kind: peopleOnly ? 'people' : 'all', limit: 30 });
+  const fromIndex = (index || []).map((candidate) => String(candidate.userId));
+  const foundByName = async (options) => {
+    const stored = await idsFoundByName(searchPattern, options);
+    const left = new Set((options.exclude || []).map(String));
+    const indexed = fromIndex.filter((id) => !left.has(id) && (!options.within || options.within.includes(id)));
+    return [...new Set([...indexed, ...stored])];
+  };
 
   const results = [];
   const seenUserIds = new Set();
@@ -235,7 +251,7 @@ async function searchRecipients(senderId, { query, homeId = null, peopleOnly = f
         // added_by_user_id, and an unqualified embed fails as ambiguous.
         .select('user_id, role, User!HomeOccupancy_user_id_fkey!inner(id, name, username, verified, profile_picture_url)')
         .eq('home_id', homeId)
-        .eq('is_active', true)
+        .eq('is_active', true).or(notEndedYet())
         .in('verification_status', MAIL_TRUSTED_VERIFICATION_STATUSES),
       supabaseAdmin
         .from('Home')
@@ -259,13 +275,12 @@ async function searchRecipients(senderId, { query, homeId = null, peopleOnly = f
       // A housemate is found by the name and handle they show (their Local Profile) and, since the household's
       // mail comes addressed to them by name, by their account's name and username too.
       const housemates = await loadChatPeople(householdRows.map((row) => row.User?.id));
-      const wanted = query.toLowerCase();
       for (const row of householdRows) {
         const user = row.User;
         if (!user || user.id === senderId) continue;
         const person = housemates.get(String(user.id));
         const names = [user.name, user.username, person?.displayName, person?.handle];
-        if (!names.some((name) => (name || '').toLowerCase().includes(wanted))) continue;
+        if (!namesHold(names, query)) continue;
 
         seenUserIds.add(user.id);
         results.push(buildRecipientResult(user, homeId, homeAddress, homeMediaUrl, 0));
@@ -277,7 +292,7 @@ async function searchRecipients(senderId, { query, homeId = null, peopleOnly = f
   const connectionIds = await getConnectionUserIds(senderId);
 
   if (connectionIds.size > 0) {
-    const connectionMatches = await idsFoundByName(searchPattern, { within: Array.from(connectionIds), limit: 10 });
+    const connectionMatches = await foundByName({ within: Array.from(connectionIds, String), limit: 10 });
     const { data: connectedUsers } = connectionMatches.length
       ? await supabaseAdmin
         .from('User')
@@ -292,15 +307,17 @@ async function searchRecipients(senderId, { query, homeId = null, peopleOnly = f
         .map((u) => u.id);
 
       const homesByUserId = {};
-      for (const userId of connUserIds) {
+      await Promise.all(connUserIds.map(async (userId) => {
         const homes = await getAccessibleHomeIds(userId);
-        if (!homes.length) continue;
+        if (!homes.length) return;
         const { data: home, error: homeError } = await supabaseAdmin.from('Home')
           .select('id, city, state').eq('id', homes[0]).maybeSingle();
         if (homeError) throw homeError;
         if (home) homesByUserId[userId] = home;
-      }
+      }));
 
+      // Best match first, as the index found them.
+      connectedUsers.sort((a, b) => connectionMatches.indexOf(a.id) - connectionMatches.indexOf(b.id));
       for (const user of connectedUsers) {
         if (seenUserIds.has(user.id)) continue;
         if (peopleOnly && user.account_type === 'business') continue;
@@ -319,47 +336,33 @@ async function searchRecipients(senderId, { query, homeId = null, peopleOnly = f
     const remaining = 10 - results.length;
     const excludeIds = [senderId, ...seenUserIds];
 
-    const generalMatches = await idsFoundByName(searchPattern, { exclude: excludeIds, limit: remaining });
-    const { data: generalUsers } = generalMatches.length
-      ? await supabaseAdmin
-        .from('User')
-        .select('id, name, username, verified, profile_picture_url, profile_visibility, account_type')
-        .in('id', generalMatches)
-      : { data: [] };
-
-    if (generalUsers) {
-      const generalUserIds = generalUsers.map((user) => user.id);
-      const unpublishedBusinesses = await unpublishedBusinessIds(generalUserIds);
-      const { data: localProfiles, error: localProfileError } = generalUserIds.length
-        ? await supabaseAdmin.from('LocalProfile').select('user_id, search_visibility, profile_visibility').in('user_id', generalUserIds)
-        : { data: [], error: null };
-      if (localProfileError) throw localProfileError;
-      const localProfileByUserId = new Map((localProfiles || []).map((profile) => [profile.user_id, profile]));
-      // Someone who is neither a housemate nor a connection is matched by name
-      // only: their Home, address and photo stay private.
-      for (const user of generalUsers) {
-        if (results.length >= 10) break;
-        if (seenUserIds.has(user.id)) continue;
-        if (unpublishedBusinesses.has(String(user.id))) continue;
-        if (peopleOnly && user.account_type === 'business') continue;
-        if (!(await isFindableBy(senderId, user, localProfileByUserId.get(user.id)))) continue;
-        seenUserIds.add(user.id);
-        results.push(buildRecipientResult(user, null, null, null, 2));
-      }
+    // The index alone, where there is one: it knows by what a stranger may find somebody (shownNames.mayFind).
+    const ids = index ? fromIndex.filter((id) => !excludeIds.map(String).includes(id)) : await foundByName({ exclude: excludeIds, limit: remaining });
+    // Someone who is neither a housemate nor a connection is matched by name only: their Home, address and photo stay
+    // private. The people search's own rules say who may be found, in one round of reads for all of them.
+    const people = await checkedSearchPeople({ candidates: ids.map((userId) => ({ userId, typed: query })), viewerId: senderId });
+    for (const { account } of people) {
+      if (peopleOnly && account.account_type === 'business') continue;
+      results.push(buildRecipientResult(account, null, null, null, 2));
     }
   }
 
+  // Somebody blocked, by either of the two, can't be written to: offered here, that was said only once the letter or the
+  // card was finished.
+  const blocked = await blockedUserIds(senderId);
+  const offered = results.filter((result) => !blocked.has(String(result.userId)));
   // Sort by rank, limit to 10
-  results.sort((a, b) => a._rank - b._rank);
+  offered.sort((a, b) => a._rank - b._rank);
   // Each person by their Local Profile's name and handle, as neighbors see them (a business, or anyone without one,
   // by the account); someone who can't be read keeps the account row's name.
-  const shown = results.slice(0, 10);
+  const shown = offered.slice(0, 10);
   const people = await loadChatPeople(shown.map((result) => result.userId));
   const recipients = shown.map(({ _rank, ...rest }) => {
     const person = people.get(String(rest.userId));
     if (!person) return rest;
     const { displayName, handle } = person;
-    return { ...rest, name: displayName, username: handle || null };
+    // A handle the sign-up made up ("user_7fafadfdd4c5") tells nobody who this is.
+    return { ...rest, name: displayName, username: handle && !/^user_[a-z0-9_-]+$/i.test(handle) ? handle : null };
   });
 
   return recipients;
@@ -397,6 +400,22 @@ router.get('/recipients', verifyToken, async (req, res) => {
   } catch (err) {
     logger.error('Recipient search error', { error: err.message, userId: req.user.id });
     res.status(500).json({ error: 'Failed to search recipients' });
+  }
+});
+
+/**
+ * GET /api/mailbox/compose/sender
+ *
+ * Whether this person may send letters (the send's own first rule: from a verified home), so a window can say it before
+ * they write one: { can_send }.
+ */
+router.get('/sender', verifyToken, async (req, res) => {
+  try {
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ can_send: await hasVerifiedSenderHome(req.user.id) });
+  } catch (err) {
+    logger.error('Letter sender check error', { error: err.message, userId: req.user.id });
+    res.status(503).json({ error: 'Could not check this right now.' });
   }
 });
 
@@ -456,7 +475,7 @@ router.get('/home-context/:homeId', verifyToken, async (req, res) => {
       .from('HomeOccupancy')
       .select('user_id, role, User!HomeOccupancy_user_id_fkey!inner(id, name, username)')
       .eq('home_id', homeId)
-      .eq('is_active', true)
+      .eq('is_active', true).or(notEndedYet())
       .in('verification_status', MAIL_TRUSTED_VERIFICATION_STATUSES);
 
     // Members by the name they show their household (their Local Profile's); no name, or a failed read, reads

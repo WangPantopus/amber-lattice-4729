@@ -2,11 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check } from 'lucide-react';
 import * as api from '@pantopus/api';
 import TaskAttachmentList from './TaskAttachmentList';
 import { recurrenceStatusText, validAutomaticTaskRecurrence, type AutomaticTaskRecurrence } from './tasks/homeTaskModel';
 import { RETURN_REFRESH_MS, transientFailure } from './returnRefresh';
 import { fetchMe } from '@/lib/me';
+import { myHomesQuery } from '@/lib/myHomes';
+import { NEEDS_YOU_KEY } from '../takenCareOf/keys';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const statuses: Record<string, string> = { open: 'Open', in_progress: 'In progress', done: 'Done', canceled: 'Canceled' };
@@ -124,10 +128,30 @@ export default function HomeTaskNotificationDetail({ homeId, taskId }: { homeId:
   }, [homeId, taskId]);
 
   const retry = useCallback(() => reload.current(), []);
+
+  // Which home it is for: somebody with two reads it here, since Today and a notice open this page directly.
+  const homes = useQuery(myHomesQuery());
+  const homeName = homes.data?.homes?.find((home) => home.id === homeId)?.name || null;
+  const queryClient = useQueryClient();
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const setStatus = async (status: 'done' | 'open') => {
+    if (!task || !scope || saving) return;
+    setSaving(true); setSaveError('');
+    try {
+      await api.homeProfile.updateHomeTask(homeId, taskId, { status }, scope);
+      if (latest.current.homeId !== homeId || latest.current.taskId !== taskId) return;
+      setTask((shownTask) => (shownTask && shownTask.id === taskId ? { ...shownTask, status } : shownTask));
+      void queryClient.invalidateQueries({ queryKey: NEEDS_YOU_KEY });
+    } catch (failure) {
+      setSaveError((failure as { statusCode?: number })?.statusCode === 403
+        ? 'You can’t change this task. Ask whoever manages the home.' : 'That didn’t save. Try again.');
+    } finally { setSaving(false); }
+  };
   const dueDate = task?.due_at ? new Date(task.due_at) : null;
   return <main className="mx-auto max-w-3xl space-y-5 px-4 py-8">
     <Link href={uuid.test(homeId) ? `/app/homes/${homeId}/dashboard?tab=tasks` : '/app/notifications'}
-      className="text-sm text-app-text-secondary underline">Back to Home tasks</Link>
+      className="text-sm text-app-text-secondary underline">{homeName ? `Back to tasks for ${homeName}` : 'Back to Home tasks'}</Link>
     {retired ? <section role="alert" className="rounded-xl border border-app-border p-5">
       <p>Your signed-in session changed. Reload this task to continue.</p>
       <button type="button" className="mt-3 underline" onClick={() => window.location.reload()}>Reload task</button>
@@ -142,8 +166,15 @@ export default function HomeTaskNotificationDetail({ homeId, taskId }: { homeId:
             <span className="shrink-0 rounded-full border border-app-border px-3 py-1 text-sm">{statuses[task.status]}</span>
           </div>
           {task.description && <p className="whitespace-pre-wrap break-words">{task.description}</p>}
+          {homeName && <p className="text-sm text-app-text-secondary">For {homeName}</p>}
           {dueDate && Number.isFinite(dueDate.getTime()) && <p className="text-sm text-app-text-secondary">Due {dueDate.toLocaleString()}</p>}
           {recurrenceStatusText(task.automatic_recurrence, task.recurrence_rule) && <p className="text-sm text-app-text-secondary">{recurrenceStatusText(task.automatic_recurrence, task.recurrence_rule)}</p>}
+          {(task.status === 'open' || task.status === 'in_progress') && <button type="button" disabled={saving} onClick={() => void setStatus('done')}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+            <Check className="h-4 w-4" aria-hidden="true" /> {saving ? 'Saving…' : 'Mark as done'}</button>}
+          {task.status === 'done' && <p role="status" className="text-sm text-app-text-secondary">Done.{' '}
+            <button type="button" disabled={saving} onClick={() => void setStatus('open')} className="underline disabled:opacity-50">Undo</button></p>}
+          {saveError && <p role="alert" className="text-sm text-red-600">{saveError}</p>}
         </section>
         <TaskAttachmentList key={`${homeId}:${taskId}:${scope.session_scope}`} homeId={homeId} taskId={taskId}
           openingScope={scope} onAccess={ignoreAttachmentAccess} />

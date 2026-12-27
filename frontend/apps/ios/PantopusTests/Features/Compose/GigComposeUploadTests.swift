@@ -85,8 +85,7 @@ final class GigComposeUploadTests: XCTestCase {
         ]
         var state = validBasicsState()
         state.step = GigComposeStep.review.rawValue
-        state.budgetType = .fixed
-        state.budgetMin = "60"
+        state.pricing = GigPriceChoice(style: .setPrice, price: "60")
         state.scheduleType = .flexible
         state.locationMode = .yourAddress
         state.homeAddress = GigComposePlaceAddress(

@@ -12,6 +12,7 @@
 //   passwordChangedOtherDevices   — password changed, other devices signed out
 //   securitySignOut               — refresh-token reuse / device mismatch
 //   lockdown                      — sign out everywhere
+//   accountDeleted                — the last email, once the account is gone
 //
 // All functions are best-effort: they never throw and never block the auth
 // path on mail/push failures.
@@ -26,6 +27,7 @@ const authSessionService = require('./authSessionService');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
 
 const SECURITY_URL = authPolicy.SECURITY_DEEP_LINK;
+const CONTACT_URL = new URL('/contact', SECURITY_URL).toString();
 const DEFAULT_PREFS = Object.freeze({ allowRestoreGrants: true, newDeviceEmail: true });
 
 function escapeHtml(str) {
@@ -340,12 +342,14 @@ async function securitySignOut({ userId, device = null, reason = 'reuse', req = 
 async function lockdown({ userId, req = null, cause = 'lockdown' }) {
   if (!userId) return { emailed: false };
   const recipient = await loadRecipient(userId);
+  const reset = cause === 'password_reset';
   const content = buildEmail({
-    title: 'All devices were signed out of Pantopus',
-    preheader: 'Every session on your account was signed out.',
+    // After a reset the person knows what they did: the password changed, and that signed every device out.
+    title: reset ? 'Your Pantopus password was changed' : 'All devices were signed out of Pantopus',
+    preheader: reset ? 'Your password was reset and every device was signed out.' : 'Every session on your account was signed out.',
     greetingName: recipient?.firstName,
     paragraphs: [
-      cause === 'password_reset'
+      reset
         ? `Your password was reset (${formatWhen()}) and every device was signed out. Sign in again with your new password on the devices you use.`
         : `Every device signed in to your Pantopus account was signed out (${formatWhen()}). Sign in again on the devices you use.`,
       "If you didn't do this, reset your password immediately and contact support.",
@@ -359,12 +363,43 @@ async function lockdown({ userId, req = null, cause = 'lockdown' }) {
   return { emailed };
 }
 
+/**
+ * "Your account was deleted": the last email, to the address the account had. `recipient` is loadRecipient's answer
+ * from before the deletion; nothing is kept about it, the account's security record went with the account.
+ */
+async function accountDeleted({ recipient }) {
+  if (!recipient?.email) return { emailed: false };
+  const content = buildEmail({
+    title: 'Your Pantopus account was deleted',
+    preheader: 'Your account and what you kept in it were deleted.',
+    greetingName: recipient.firstName,
+    paragraphs: [
+      `Your Pantopus account was deleted (${formatWhen()}). This is the last email about it.`,
+      "If you did this, there's nothing more to do.",
+      "If you didn't, somebody else could sign in as you. Change the password wherever else you use it, and write to us right away.",
+    ],
+    ctaLabel: 'Write to us',
+    ctaUrl: CONTACT_URL,
+    footerNote: "A deleted account can't be brought back. You can always make a new one with this address.",
+  });
+  try {
+    const result = await emailService.sendEmail({ to: recipient.email, ...content });
+    if (!result?.success) logger.warn('auth.notify.email_failed', { subject: content.subject, error: result?.error });
+    return { emailed: result?.success === true };
+  } catch (err) {
+    logger.warn('auth.notify.email_error', { subject: content.subject, error: err.message });
+    return { emailed: false };
+  }
+}
+
 module.exports = {
   newDeviceLogin,
   deviceRemoved,
   passwordChangedOtherDevices,
   securitySignOut,
   lockdown,
+  accountDeleted,
+  loadRecipient,
   // helpers reused by authDeviceService
   normalizePrefs,
   DEFAULT_PREFS,

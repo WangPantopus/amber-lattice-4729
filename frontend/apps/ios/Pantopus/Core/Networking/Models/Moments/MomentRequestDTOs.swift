@@ -180,9 +180,43 @@ public struct MomentBusinessActionDTO: Decodable, Sendable, Hashable {
     public let cta: String?
     public let status: String?
     public let href: String?
+    /// What an `order_item` chip sells (Wave D).
+    public let item: MomentOrderItemDTO?
 
     public var isInactive: Bool {
         status == "ended" || status == "sold_out"
+    }
+}
+
+/// The catalog item an `order_item` chip puts in the bag (Wave D, addendum S6).
+public struct MomentOrderItemDTO: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let name: String
+    public let priceCents: Int?
+    public let priceText: String?
+    public let imageURL: String?
+    /// It is made with choices: its options open first.
+    public let hasModifiers: Bool
+    public let businessId: String
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name
+        case priceCents = "price_cents"
+        case priceText = "price_text"
+        case imageURL = "image_url"
+        case hasModifiers = "has_modifiers"
+        case businessId = "business_id"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        businessId = try c.decode(String.self, forKey: .businessId)
+        priceCents = c.lenient(Int.self, forKey: .priceCents)
+        priceText = c.lenient(String.self, forKey: .priceText)
+        imageURL = c.lenient(String.self, forKey: .imageURL)
+        hasModifiers = c.lenient(Bool.self, forKey: .hasModifiers) ?? false
     }
 }
 
@@ -243,9 +277,12 @@ public struct BusinessMomentActionChoicesDTO: Decodable, Sendable, Hashable {
     public let bookings: [BusinessMomentActionChoiceItemDTO]
     /// The mail coupons running now that anyone may be shown.
     public let coupons: [BusinessMomentActionChoiceItemDTO]
+    /// What the storefront sells for pickup (Wave D).
+    public let orderItems: [BusinessMomentActionChoiceItemDTO]
 
     private enum CodingKeys: String, CodingKey {
         case plans, bookings, coupons
+        case orderItems = "order_items"
         case catalogItems = "catalog_items"
         case payLinks = "pay_links"
     }
@@ -257,6 +294,7 @@ public struct BusinessMomentActionChoicesDTO: Decodable, Sendable, Hashable {
         payLinks = (try? c.decodeIfPresent([BusinessMomentActionChoiceItemDTO].self, forKey: .payLinks)) ?? []
         bookings = (try? c.decodeIfPresent([BusinessMomentActionChoiceItemDTO].self, forKey: .bookings)) ?? []
         coupons = (try? c.decodeIfPresent([BusinessMomentActionChoiceItemDTO].self, forKey: .coupons)) ?? []
+        orderItems = c.lossyList(BusinessMomentActionChoiceItemDTO.self, forKey: .orderItems)
     }
 
     public init(
@@ -271,6 +309,7 @@ public struct BusinessMomentActionChoicesDTO: Decodable, Sendable, Hashable {
         self.payLinks = payLinks
         self.bookings = bookings
         self.coupons = coupons
+        orderItems = []
     }
 }
 

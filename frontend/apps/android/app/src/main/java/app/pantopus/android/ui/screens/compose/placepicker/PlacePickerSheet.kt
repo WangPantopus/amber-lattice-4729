@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -122,6 +123,7 @@ fun PlacePickerSheet(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
+    val searching by viewModel.searching.collectAsStateWithLifecycle()
     val searchOnly by viewModel.searchOnly.collectAsStateWithLifecycle()
     val anchor by viewModel.anchor.collectAsStateWithLifecycle()
     val findingPlaces by viewModel.findingPlaces.collectAsStateWithLifecycle()
@@ -169,7 +171,7 @@ fun PlacePickerSheet(
         modifier = modifier.sheetKeyboardRules().testTag(PLACE_PICKER_TAG),
     ) {
         Header(onDone = onDismiss)
-        SearchBox(query = query, onQueryChange = viewModel::onQueryChange)
+        SearchBox(query = query, searching = searching, onQueryChange = viewModel::onQueryChange)
         if (mediaLocation != null && limits.anchorChips) {
             // Rendered only when the media carries a capture location —
             // untagged media keeps today's sheet byte-identical.
@@ -302,6 +304,7 @@ private fun Header(onDone: () -> Unit) {
 @Composable
 private fun SearchBox(
     query: String,
+    searching: Boolean,
     onQueryChange: (String) -> Unit,
 ) {
     Row(
@@ -338,6 +341,13 @@ private fun SearchBox(
                 cursorBrush = SolidColor(PantopusColors.primary600),
                 textStyle = PantopusTextStyle.small.copy(color = PantopusColors.appText),
                 modifier = Modifier.fillMaxWidth().testTag("placePickerSearchField"),
+            )
+        }
+        if (searching) {
+            CircularProgressIndicator(
+                modifier = Modifier.padding(end = Spacing.s2).size(ICON_SM).semantics { contentDescription = "Searching" },
+                color = PantopusColors.primary600,
+                strokeWidth = 2.dp,
             )
         }
         if (query.isNotEmpty()) {

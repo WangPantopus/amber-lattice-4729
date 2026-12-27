@@ -80,7 +80,13 @@ describe('authenticated pilot funnel events', () => {
   const actor = 'aaaaaaaa-aaaa-1aaa-8aaa-aaaaaaaaaaaa';
   beforeEach(() => resetTables());
 
+  it('counts an app event without the account until the person shares how they use Pantopus', async () => {
+    await request(makeApp()).post('/api/hub/funnel-events').set('x-test-user-id', actor).send({ event_type: 'session_open' });
+    expect(getTable('FunnelEvent')).toEqual([expect.objectContaining({ event_type: 'session_open', user_id: null })]);
+  });
+
   it('records app events for the authenticated actor with only small allowlisted metadata', async () => {
+    seedTable('UserPrivacySettings', [{ user_id: actor, usage_analytics: true }]);
     const res = await request(makeApp()).post('/api/hub/funnel-events')
       .set('x-test-user-id', actor)
       .send({ event_type: 'session_open', user_id: 'another-person', anon_id: 'untrusted',

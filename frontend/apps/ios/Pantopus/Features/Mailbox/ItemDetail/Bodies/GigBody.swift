@@ -173,6 +173,7 @@ private struct GigActionButton: View {
             .background(background)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
             .overlay(borderOverlay)
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)

@@ -18,6 +18,8 @@ public struct CertifiedConfirmGate: View {
     private let onReviewFirst: @MainActor () -> Void
     private let onSign: @MainActor () -> Void
     @State private var didConfirm = false
+    /// What the sheet holds, for the height it opens at on the open Duo.
+    @State private var contentHeight: CGFloat = 0
 
     public init(
         senderName: String,
@@ -38,11 +40,14 @@ public struct CertifiedConfirmGate: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
-                Capsule()
-                    .fill(Theme.Color.appBorderStrong)
-                    .frame(width: 42, height: 4)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityHidden(true)
+                // On the open Duo the system's handle is enough, and a card in the middle of an iPad has none.
+                if !WideLayout.isBigScreen {
+                    Capsule()
+                        .fill(Theme.Color.appBorderStrong)
+                        .frame(width: 42, height: 4)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityHidden(true)
+                }
 
                 HStack(alignment: .top, spacing: Spacing.s3) {
                     Icon(.badgeCheck, size: 22, color: Theme.Color.warning)
@@ -110,11 +115,18 @@ public struct CertifiedConfirmGate: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
             }
+            .mailPadFormWidth()
             .padding(Spacing.s4)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         .background(Theme.Color.appBg)
-        // On an iPad, a card fitted to what it says instead of a half-empty sheet.
-        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+        // On an iPad, a card fitted to what it says instead of a half-empty sheet; as tall as that on the open Duo too, so
+        // the button to sign with is in sight as it opens.
+        .presentationDetentsFittingContentOnIPad(
+            MailPadLayout.sheetDetents(contentHeight: contentHeight, phone: [.medium, .large]),
+            dragIndicator: .visible
+        )
+        .closesOnEscape("Review first", enabled: !isSigning, perform: onReviewFirst)
         .accessibilityIdentifier("certifiedConfirmGate")
     }
 

@@ -36,15 +36,24 @@ struct PlanInviteSheet: View {
         VStack(spacing: 0) {
             header
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    Text(subtitle)
-                        .planFont(.small)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    searchField
-                    if let email = viewModel.emailInQuery { emailRow(email) }
-                    if viewModel.chosenCount > 0 { chosen }
-                    content
+                // The people to pick; where two columns fit, the other ways to invite and who was invited beside them.
+                PlaceColumns {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        Text(subtitle)
+                            .planFont(.small)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        searchField
+                        if let email = viewModel.emailInQuery { emailRow(email) }
+                        if viewModel.chosenCount > 0 { chosen }
+                        people
+                    }
+                    .placeColumn(.leading, order: 0)
+                    if viewModel.phase == .loaded {
+                        otherWays
+                            .modifier(PlaceColumnGap(oneColumn: Spacing.s4, twoColumns: 0))
+                            .placeColumn(.trailing, order: 1)
+                    }
                 }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s2)
@@ -54,10 +63,13 @@ struct PlanInviteSheet: View {
             sendBar
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+        // People to pick and the open link: page-sized on an iPad, not a tall narrow form.
+        .presentationSizingPageOnIPad()
         .presentationCornerRadius(26)
         .presentationBackground(Theme.Color.appSurface)
+        // While invitations are on their way it stays, on a phone too: only it says who wasn't invited.
+        .keepsTypedWords(holdsChoice, isBusy: viewModel.isSending)
         .task { await viewModel.load() }
         .task { await pastPeople.loadPlans(opening: samePeopleFrom) }
         .task(id: viewModel.searchText) {
@@ -72,12 +84,6 @@ struct PlanInviteSheet: View {
         } message: {
             Text("This plan is at your place. People you invite see your address once they say they're in.")
         }
-        .sheet(item: $viewModel.textInvite) { invite in
-            SystemShareSheet(items: invite.items) {
-                Task { await viewModel.textInviteShared() }
-            }
-            .presentationDetents([.medium, .large])
-        }
         .overlay(alignment: .bottom) { toastView }
         .onChange(of: viewModel.list?.openLink, initial: true) { _, state in openLink?.seed(state) }
         .onChange(of: viewModel.notice) { _, notice in
@@ -91,6 +97,12 @@ struct PlanInviteSheet: View {
 
     // MARK: - Header
 
+    /// People are chosen, a name or an address is typed, or an invitation is on its way: Esc doesn't drop those, nor does a
+    /// tap beside the sheet.
+    private var holdsChoice: Bool {
+        viewModel.chosenCount > 0 || !viewModel.query.isEmpty || viewModel.isSending
+    }
+
     private var header: some View {
         HStack {
             Text("Invite friends")
@@ -102,11 +114,14 @@ struct PlanInviteSheet: View {
                 Icon(.x, size: 16, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
                     .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                    .pointerLift(cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
+            .disabled(viewModel.isSending)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("planInviteClose")
+            .closesOnEscape(enabled: !holdsChoice) { dismiss() }
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s5)
@@ -138,6 +153,10 @@ struct PlanInviteSheet: View {
                 Button { viewModel.query = "" } label: {
                     Icon(.xCircle, size: 18, color: Theme.Color.appTextMuted)
                         .hitArea(horizontal: 8, vertical: 8)
+                        // Around the glyph, as wide as what is tapped.
+                        .padding(Spacing.s2)
+                        .pointerHighlight(cornerRadius: Radii.pill)
+                        .padding(-Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear")
@@ -169,6 +188,7 @@ struct PlanInviteSheet: View {
                 Icon(.plusCircle, size: 22, color: Theme.Color.primary600)
             }
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -203,6 +223,7 @@ struct PlanInviteSheet: View {
             Button(action: onRemove) {
                 Icon(.x, size: 12, strokeWidth: 2.5, color: Theme.Color.primary700)
                     .frame(width: 24, height: 24)
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Remove \(text)")
@@ -217,7 +238,7 @@ struct PlanInviteSheet: View {
 // MARK: - People, text invite and the invitations sent
 
 extension PlanInviteSheet {
-    @ViewBuilder private var content: some View {
+    @ViewBuilder private var people: some View {
         switch viewModel.phase {
         case .loading:
             VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -238,6 +259,12 @@ extension PlanInviteSheet {
             }
         case .loaded:
             peopleSection
+        }
+    }
+
+    /// A text, a past plan's people, the open link and the invitations sent.
+    private var otherWays: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
             textInviteCard
             PlanPastPeopleEntry(model: pastPeople) { sent in Task { await viewModel.invitedFromPlan(sent) } }
             if let openLink { PlanOpenLinkCard(model: openLink) { toast = $0 } }
@@ -253,7 +280,9 @@ extension PlanInviteSheet {
         VStack(alignment: .leading, spacing: 0) {
             Text.planOverline(viewModel.searchText.isEmpty ? "People you know" : "People")
                 .padding(.bottom, Spacing.s1)
-            if viewModel.people.isEmpty {
+            if let problem = viewModel.peopleProblem {
+                RefreshNotice(text: problem) { Task { await viewModel.search() } }
+            } else if viewModel.people.isEmpty {
                 Text(viewModel.searchText.isEmpty
                     ? "Your connections and people who came to your plans show here. Anyone else: type their email."
                     : "No one you know by that name. Type their email to invite them.")
@@ -292,6 +321,7 @@ extension PlanInviteSheet {
             }
             .padding(.vertical, 10)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .disabled(person.state != nil)
@@ -318,6 +348,12 @@ extension PlanInviteSheet {
                 }
                 .planButton(.secondary, size: .small)
                 .disabled(viewModel.isMakingLink)
+                .systemShareSheet(
+                    isPresented: Binding(get: { viewModel.textInvite != nil }, set: { if !$0 { viewModel.textInvite = nil } }),
+                    detents: [.medium, .large],
+                    onCompleted: { Task { await viewModel.textInviteShared() } },
+                    items: { viewModel.textInvite?.items ?? [] }
+                )
                 .accessibilityIdentifier("planInviteText")
             }
         }
@@ -376,6 +412,7 @@ extension PlanInviteSheet {
                 } label: {
                     Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextSecondary)
                         .frame(width: 44, height: 44)
+                        .pointerHighlight()
                 }
                 .accessibilityLabel("More for \(row.title)")
                 .accessibilityIdentifier("planInviteRowMenu")
@@ -412,11 +449,15 @@ extension PlanInviteSheet {
             .planButton(.primary)
             .disabled(viewModel.chosenCount == 0 || viewModel.isSending)
             .accessibilityIdentifier("planInviteSend")
+            .sendsOnCommandReturn(enabled: viewModel.chosenCount > 0, isSending: viewModel.isSending) { Task { await viewModel.send() } }
         }
+        // On a big screen a phone's button, on one page of the Duo while it is half folded, not on the fold.
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s2)
-        .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
+        .background(Theme.Color.appSurface)
         .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
     }
 
@@ -436,63 +477,5 @@ extension PlanInviteSheet {
                     self.toast = nil
                 }
         }
-    }
-}
-
-/// The invitation words the host sees (the same on Android).
-enum PlanInviteLines {
-    /// Why someone is in the people list.
-    static func reason(_ reason: String?) -> String {
-        switch reason {
-        case "came_before": "Came to your plans"
-        case "both": "Connection · came to your plans"
-        default: "Connection"
-        }
-    }
-
-    /// Someone who can't be chosen again.
-    static func candidateState(_ state: String) -> String {
-        switch state {
-        case "in": "In"
-        case "asked": "Asked"
-        default: "Invited"
-        }
-    }
-
-    /// How the host sent it.
-    static func how(_ channel: PlanInviteChannel) -> String {
-        switch channel {
-        case .email: "By email"
-        case .link: "By text"
-        case .account: "On Pantopus"
-        case .openLink: "From your link"
-        }
-    }
-
-    /// Where one invitation stands.
-    static func state(_ row: PlanInviteRowDTO) -> String {
-        let how = how(row.channel)
-        switch row.state {
-        case .invited:
-            return row.emailFailed ? "Couldn't email this address" : "\(how) · Hasn't answered yet"
-        case .opened: return "Opened your text invite · Hasn't answered yet"
-        case .isIn: return "Said yes · In"
-        case .waitlisted: return "Said yes · On the waitlist"
-        case .asked: return "Opened your email invitation from another address · Waiting for your yes in Requests"
-        case .cantMakeIt: return "Can't make it"
-        case .left: return "Said yes, then left"
-        case .maybe: return "\(how) · Maybe"
-        case .waitingOk: return "\(how) · Waiting for your yes"
-        }
-    }
-
-    /// "Invited · 3 waiting · 2 in".
-    static func sentTitle(_ counts: PlanInviteCountsDTO?) -> String {
-        guard let counts else { return "Invited" }
-        var parts: [String] = []
-        if counts.invited > 0 { parts.append("\(counts.invited) waiting") }
-        if counts.isIn > 0 { parts.append("\(counts.isIn) in") }
-        if counts.cantMakeIt > 0 { parts.append("\(counts.cantMakeIt) can't make it") }
-        return parts.isEmpty ? "Invited" : "Invited · " + parts.joined(separator: " · ")
     }
 }

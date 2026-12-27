@@ -17,11 +17,14 @@ import Foundation
 import Observation
 
 /// Where the "Pay" CTA currently sits, so the view can surface the right
-/// result toast (success / declined / canceled) after PaymentSheet returns.
+/// result toast (success / not confirmed yet / declined / canceled) after
+/// PaymentSheet returns.
 public enum InvoicePaymentStatus: Sendable, Equatable {
     case idle
     case paying
     case paid
+    /// The card was accepted, but the server hasn't said the payment went through.
+    case unconfirmed
     case canceled
     case declined(message: String)
 }
@@ -165,7 +168,7 @@ public final class InvoiceDetailViewModel {
     }
 
     private static func unpayableMessage(for invoice: BusinessInvoiceDTO?) -> String {
-        if invoice?.isRefunded == true { return "This invoice was refunded in full." }
+        if invoice?.isRefunded == true { return invoice?.refundNote ?? "This invoice was refunded in full." }
         return switch invoice?.status {
         case "paid": "This invoice has already been paid."
         case "void": "This invoice has been voided."
@@ -263,7 +266,7 @@ public final class InvoiceDetailViewModel {
 
     private static func statusPill(_ invoice: BusinessInvoiceDTO) -> ContentDetailPill {
         if let refund = invoice.refund {
-            return ContentDetailPill(label: refund.label, icon: .undo2, tone: refund == .full ? .neutral : .info)
+            return ContentDetailPill(label: invoice.refundLabel ?? refund.label, icon: .undo2, tone: refund == .full ? .neutral : .info)
         }
         switch invoice.status {
         case "paid":

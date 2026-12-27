@@ -41,6 +41,8 @@ interface Props {
   chosenBusiness: string | null;
   /** Gather the businesses on Pantopus into one pill per area ("14 on Pantopus"): the wide views, with count bubbles. */
   gather: boolean;
+  /** Temporary pin for a street address selected from autocomplete (cleared when dismissed). */
+  searchedPin?: { label: string; latitude: number; longitude: number } | null;
   flyTo: FlyTarget | null;
   /** Changes when the list's height or the layout changes: what the list covers is read again. */
   layoutKey: string;
@@ -157,6 +159,7 @@ export default function BusinessMapView({
   layer,
   chosenBusiness,
   gather,
+  searchedPin,
   flyTo,
   layoutKey,
   onState,
@@ -300,8 +303,23 @@ export default function BusinessMapView({
         });
       }
     }
+    if (searchedPin) {
+      const el = document.createElement('span');
+      el.className = 'bm-pin-searched';
+      el.setAttribute('aria-label', searchedPin.label);
+      el.innerHTML = '<span class="bm-pin-searched-dot"></span>';
+      marks.push({
+        point: { latitude: searchedPin.latitude, longitude: searchedPin.longitude },
+        el,
+        size: null,
+        className: 'bm-leaflet-icon bm-mark',
+        z: 950,
+        title: searchedPin.label,
+        onClick: () => {},
+      });
+    }
     map.draw('pins', marks);
-  }, [map, markers, chosenBusiness, gather, redraw]);
+  }, [map, markers, chosenBusiness, gather, searchedPin, redraw]);
 
   // A fly asked for by the screen: a row chosen in the list, the locate button, a place.
   useEffect(() => {

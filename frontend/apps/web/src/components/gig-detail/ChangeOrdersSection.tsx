@@ -27,6 +27,8 @@ interface ChangeOrdersSectionProps {
   /** The gig's payment; while its hold is live the server refuses price changes. */
   paymentId?: string | null;
   paymentStatus?: string | null;
+  /** "Bigger than described" (NewPrice) handles a higher price on this task, waiting ones included. */
+  newPriceElsewhere?: boolean;
 }
 
 // ─── Constants ───
@@ -48,7 +50,7 @@ const PRICE_CHANGES_AVAILABLE = false;
 // ─── Component ───
 
 export default function ChangeOrdersSection({
-  gigId, isMyGig, iAmWorker, currentUserId, paymentId, paymentStatus,
+  gigId, isMyGig, iAmWorker, currentUserId, paymentId, paymentStatus, newPriceElsewhere = false,
 }: ChangeOrdersSectionProps) {
   // The form doesn't offer price changes and a pending price order can't be approved. The sentence says whether the
   // task has a live payment hold (a payment that isn't canceled or fully refunded).
@@ -81,7 +83,8 @@ export default function ChangeOrdersSection({
     setReadError(null);
     try {
       const data = await api.gigs.getChangeOrders(gigId);
-      setOrders(data.change_orders || []);
+      setOrders((data.change_orders || []).filter((order) =>
+        !(newPriceElsewhere && order.status === 'pending' && Number(order.amount_change) > 0)));
     } catch (err: unknown) {
       setReadError(getErrorMessage(err, 'Failed to load change requests'));
     } finally {
@@ -326,7 +329,7 @@ export default function ChangeOrdersSection({
         <div className="border border-app-border rounded-lg p-4 space-y-3">
           <p className="text-sm font-medium text-app-text-strong">Request a Change</p>
 
-          {!priceChangesAvailable && (
+          {!priceChangesAvailable && !newPriceElsewhere && (
             <p className="text-xs text-app-text-secondary">{priceChangeUnavailableReason}</p>
           )}
 

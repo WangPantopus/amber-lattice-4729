@@ -23,6 +23,7 @@ struct YourDayCard: View {
     @State private var picked: [PhotosPickerItem] = []
     /// "Not now" on the 18+ sheet, until that sheet has gone.
     @State private var declinedAdult = false
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         // Read here, so the card is drawn again when the question is asked and when it is answered.
@@ -32,7 +33,7 @@ struct YourDayCard: View {
             // sheet, as the composer shows it. On its own view: two sheets on one view let only one of them present.
             .background {
                 Color.clear.sheet(
-                    isPresented: .constant(asksAdult),
+                    isPresented: AppScenes.shared.oneWindow(.constant(asksAdult), "moments.yourDay.adult", in: sceneID),
                     onDismiss: {
                         let answered = !declinedAdult
                         declinedAdult = false
@@ -44,7 +45,7 @@ struct YourDayCard: View {
                                 declinedAdult = true
                                 adult.asksAdult = false
                             }
-                            .presentationDetents([.height(300)])
+                            .presentationDetentsFittingContentOnIPad([.height(300)])
                             .interactiveDismissDisabled()
                         }
                     }
@@ -63,6 +64,14 @@ struct YourDayCard: View {
                 picked = []
                 Task { await model.pick(items) }
             }
+            .acceptsDroppedPhotos(limit: max(1, model.room), enabled: takesDrops) { dropped in
+                Task { await model.drop(dropped) }
+            }
+    }
+
+    /// As the card's own picker: before anything is picked, and while there is room for more.
+    private var takesDrops: Bool {
+        model.phase == .invites || (model.phase == .ready && model.room > 0)
     }
 
     @ViewBuilder private var content: some View {
@@ -202,6 +211,7 @@ struct YourDayCard: View {
                                     .accessibilityIdentifier("yourDay.photo.atHome")
                             }
                         }
+                        .pointerLift(cornerRadius: Radii.lg)
                     }
                     .buttonStyle(.plain)
                     .disabled(model.phase != .ready)
@@ -280,6 +290,7 @@ struct YourDayCard: View {
             .frame(maxWidth: wide ? .infinity : nil, minHeight: 42)
             .background(Capsule().fill(strong ? Theme.Color.primarySolid : Theme.Color.appSurface))
             .overlay(Capsule().stroke(strong ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
             .contentShape(Capsule())
     }
 
@@ -381,6 +392,7 @@ struct YourDayAsideBlock: View {
                                 .minimumScaleFactor(0.85)
                         }
                         .frame(width: 104, alignment: .leading)
+                        .pointerLift(cornerRadius: Radii.lg)
                     }
                     .buttonStyle(.plain)
                     .disabled(busy)

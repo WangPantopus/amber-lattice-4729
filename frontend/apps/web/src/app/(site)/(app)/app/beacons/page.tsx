@@ -140,6 +140,7 @@ function BeaconDirectory({ userId }: { userId: string }) {
           }}
         >
           <input
+            autoCorrect="off"
             aria-label="Beacon name or handle"
             value={input}
             maxLength={80}

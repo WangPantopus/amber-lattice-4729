@@ -18,6 +18,13 @@ export function validAutomaticTaskRecurrence(value: unknown): boolean {
   try { new Intl.DateTimeFormat('en', { timeZone: c.timezone }); } catch { return false; }
   return c.state === 'active' ? typeof c.next_due_at === 'string' && Number.isFinite(Date.parse(c.next_due_at)) : c.next_due_at === null;
 }
+/** A task given only a day is kept at 9:00 that morning (dueTimestamp): it is due until the day is over. */
+export function taskIsOverdue(dueAt: string | null | undefined, now = new Date()): boolean {
+  const due = dueAt ? new Date(dueAt) : null;
+  if (!due || Number.isNaN(due.getTime())) return false;
+  if (due.getHours() === 9 && due.getMinutes() === 0) due.setHours(23, 59, 59, 999);
+  return due < now;
+}
 export function recurrenceStatusText(value?: AutomaticTaskRecurrence | null, savedRule?: string | null): string | null {
   if (value?.state === 'active') return `Automatic repeats are on: every ${value.interval} ${
     value.frequency === 'DAILY' ? 'day' : value.frequency === 'WEEKLY' ? 'week' : 'month'}${value.interval === 1 ? '' : 's'}.`;
@@ -25,6 +32,18 @@ export function recurrenceStatusText(value?: AutomaticTaskRecurrence | null, sav
   if (value?.state === 'needs_review') return 'Automatic repeats need review because the task or access changed.';
   return savedRule ? 'A repeat preference is saved. Automatic repeats are off.' : null;
 }
+
+/** Whose a task is, as its row says it. `nameOf` answers null for somebody this viewer can't be told the name of. */
+export function taskPersonLabel(assignedTo: string | null | undefined, viewerId: string | null | undefined,
+  nameOf: (userId: string) => string | null | undefined): string {
+  if (!assignedTo) return 'Anyone at home';
+  if (viewerId && assignedTo.toLowerCase() === viewerId.toLowerCase()) return 'For you';
+  const name = nameOf(assignedTo);
+  return name ? `For ${name}` : 'For someone else at home';
+}
+/** Why the box can't be ticked by this viewer, or undefined when it can. */
+export const taskLockedReason = (task: Pick<HomeTask, 'capabilities'>) => (task.capabilities?.can_complete === true
+  ? undefined : 'Only the person it’s for, whoever added it, or somebody who manages tasks can finish it.');
 
 export interface HomeTask {
   id: string; home_id: string; created_by?: string; updated_at?: string;

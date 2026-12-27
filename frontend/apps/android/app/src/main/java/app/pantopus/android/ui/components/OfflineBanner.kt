@@ -104,7 +104,8 @@ fun OfflineBanner(
 /**
  * Hosts an [OfflineBanner] above [content] when [isOffline] is true
  * and the user hasn't dismissed it. The banner re-appears on the next
- * offline transition.
+ * offline transition. Inside a Business Mode tab the app's own strip
+ * above the tab says it, so the screen's is left out.
  */
 @Composable
 fun OfflineBannerHost(
@@ -123,7 +124,7 @@ fun OfflineBannerHost(
     Column(modifier = modifier) {
         val reduceMotion = rememberReduceMotion()
         AnimatedVisibility(
-            visible = isOffline && !dismissed,
+            visible = isOffline && !dismissed && !LocalHostedInTab.current,
             enter =
                 fadeIn(animationSpec = MotionTokens.componentState(reduceMotion)) +
                     expandVertically(animationSpec = MotionTokens.componentState(reduceMotion)),

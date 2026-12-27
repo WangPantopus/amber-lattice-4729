@@ -2,6 +2,9 @@
 
 package app.pantopus.android.ui.screens.compose.listing
 
+import app.pantopus.android.data.api.models.listings.ListingCategory
+import app.pantopus.android.data.listings.PlacePoint
+import app.pantopus.android.ui.screens.deals.items.ItemDraft
 import java.util.UUID
 
 /**
@@ -93,6 +96,19 @@ enum class ListingComposeCategory(
                 Vehicles -> "vehicles"
                 Free -> "free_stuff"
                 Goods, Rentals, Wanted -> "other"
+            }
+
+    /**
+     * The kinds of item to choose from under this category: the website's list, less what the category says already.
+     * Rentals and Vehicles ask for none, as on the website.
+     */
+    val itemKinds: List<ListingCategory>
+        get() =
+            when (this) {
+                Goods -> ListingCategory.entries - setOf(ListingCategory.Vehicles, ListingCategory.FreeStuff)
+                Wanted -> ListingCategory.entries - ListingCategory.FreeStuff
+                Free -> ListingCategory.entries
+                Rentals, Vehicles -> emptyList()
             }
 
     val isFreeDefault: Boolean get() = this == Free
@@ -220,6 +236,8 @@ data class ListingComposeFormState(
     val step: Int = ListingComposeStep.Photos.ordinal0,
     val entryMode: ListingComposeEntryMode = ListingComposeEntryMode.Snap,
     val photos: List<ListingComposePhoto> = emptyList(),
+    /** The phone ended the app, and what was picked or taken here went with it: said until they are added again. */
+    val photosGone: Boolean = false,
     val title: String = "",
     val category: ListingComposeCategory? = null,
     val condition: ListingComposeCondition? = null,
@@ -230,12 +248,33 @@ data class ListingComposeFormState(
     val deliveryEnabled: Boolean = false,
     val locationKind: ListingComposeLocationKind? = null,
     val locationLabel: String = "",
-    /** Backend category from the AI draft (LISTING_CATEGORIES member).
-     *  Falls back to the wizard chip's `fallbackBackendCategory` at submit. */
+    /** Where the picked meet point is; other words in its name take it away. */
+    val meetPoint: PlacePoint? = null,
+    /** While editing: the person chose another place. Until then what the listing has stays. */
+    val placeChanged: Boolean = false,
+    /** "Show about where it is on the map": off until the seller turns it on. */
+    val showsArea: Boolean = false,
+    /** While editing: whether the listing shows it now; null: it has no point, or this one is new. */
+    val showedArea: Boolean? = null,
+    /** Backend category (LISTING_CATEGORIES member): the "Kind of item"
+     *  picked, from the AI draft, or the edited listing's own. Falls back
+     *  to the wizard chip's `fallbackBackendCategory` at submit. */
     val backendCategory: String? = null,
+    /** Food & Baked Goods only: the ingredients as typed, separated by
+     *  commas, and the best-by day ("2026-12-27"). */
+    val ingredients: String = "",
+    val bestByDay: String? = null,
     /** Comp band from the vision draft; drives the snap-review price track. */
     val priceSuggestion: ListingComposePriceSuggestion? = null,
+    /** What the seller confirmed about it, and how it changes hands (`deal_items`). */
+    val item: ItemDraft = ItemDraft(),
+    /** While editing: what the listing said when the form was opened. Null where it says none of it. */
+    val itemRead: ItemRead? = null,
 ) {
+    /** Given for nothing: it has no price, and nor has bringing it. Something wanted is never given. */
+    val isFree: Boolean
+        get() = !asksBudget && (priceKind == ListingComposePriceKind.Free || category == ListingComposeCategory.Free)
+
     val currentStep: ListingComposeStep get() = ListingComposeStep.fromOrdinal(step)
 
     companion object {
@@ -255,6 +294,13 @@ data class ListingComposeFormState(
         const val TITLE_MAX_LENGTH = 80
         const val DESCRIPTION_MIN_LENGTH = 20
         const val DESCRIPTION_MAX_LENGTH = 2000
+
+        /** Of a private match less is kept (docs/product/deal-agent/08-private-matches-contract.md, section 7). */
+        const val PRIVATE_DESCRIPTION_MAX_LENGTH = 1000
+
+        /** The server's limits on `ingredients` (`backend/routes/listings.js`). */
+        const val MAX_INGREDIENTS = 50
+        const val INGREDIENT_MAX_LENGTH = 200
     }
 }
 
@@ -266,6 +312,11 @@ sealed interface ListingComposeOutboundEvent {
     /** Pop the wizard and navigate to the new listing's detail. */
     data class OpenListingDetail(
         val listingId: String,
+    ) : ListingComposeOutboundEvent
+
+    /** Pop the wizard and open the private match that is up now. */
+    data class OpenPrivate(
+        val id: String,
     ) : ListingComposeOutboundEvent
 
     /** Pop the wizard after an edit save — the host pops back to the

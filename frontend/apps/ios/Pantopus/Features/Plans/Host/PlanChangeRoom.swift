@@ -61,7 +61,7 @@ struct PlanChangeRoomRows: View {
 }
 
 /// The room and "Kids welcome" as the host changes them; only what changed is sent.
-struct PlanRoomChange {
+struct PlanRoomChange: Equatable {
     var spots = 1
     var kidsWelcome = false
 

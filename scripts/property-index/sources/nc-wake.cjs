@@ -23,8 +23,10 @@ function useOf(use, style, land, hasUnit) {
     if (s === 'TOWNHOUSE') return hasUnit ? ['unit', 'condo'] : ['property', 'townhouse'];
     return hasUnit ? ['unit', 'condo'] : ['property', 'house'];
   }
-  if (u === 'TWOFAM' || u === 'THREEFAM' || u === 'FOURFAM') return ['building', 'multi_unit'];
-  if (/ APT$/.test(u)) return ['building', 'apartment'];
+  if (u === 'TWOFAM' || u === 'THREEFAM' || u === 'FOURFAM' || u === 'MUTFAM') return ['building', 'multi_unit'];
+  if (/ APT$/.test(u) || (u === 'STUDENT' && l === 'APARTMENT')) return ['building', 'apartment'];
+  // A home with a business ("RES/BUS"), or over a store or an office ("STOR/APT", "OFC/APT"), of a kind the use doesn't say.
+  if (/^RES\/BUS$|\/APT$/.test(u)) return [hasUnit ? 'unit' : 'property', null];
   if (!u && /VACANT|AGRIC|FOREST|HORTIC|ACRE/.test(l)) return ['parcel', null];
   return ['other', null];
 }

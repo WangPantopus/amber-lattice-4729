@@ -124,7 +124,7 @@ function iosPalette(appearance: 'light' | 'dark'): Palette {
 const androidSource = readFileSync(
   path.join(
     apps,
-    'android/app/src/main/java/app/pantopus/android/ui/theme/Color.kt',
+    'android/data/src/main/java/app/pantopus/android/ui/theme/Color.kt',
   ),
   'utf8',
 );

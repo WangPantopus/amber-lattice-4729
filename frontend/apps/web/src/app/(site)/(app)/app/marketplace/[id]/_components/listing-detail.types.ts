@@ -7,6 +7,8 @@ export const CATEGORY_LABELS: Record<string, string> = {
   kids_baby: 'Kids & Baby', tools: 'Tools', home_garden: 'Home & Garden',
   sports_outdoors: 'Sports', vehicles: 'Vehicles', books_media: 'Books',
   collectibles: 'Collectibles', appliances: 'Appliances', free_stuff: 'Free Stuff',
+  food_baked_goods: 'Food & Baked Goods', plants_garden: 'Plants & Garden',
+  pet_supplies: 'Pet Supplies', arts_crafts: 'Arts & Crafts', tickets_events: 'Tickets & Events',
   other: 'Other',
 };
 
@@ -24,7 +26,8 @@ export const LAYER_COLORS: Record<string, string> = {
 export const LISTING_TYPE_LABELS: Record<string, string> = {
   sell_item: 'For Sale', free_item: 'Free', wanted_request: 'Wanted',
   rent_sublet: 'Rental', vehicle_sale: 'Vehicle Sale', vehicle_rent: 'Vehicle Rental',
-  service_gig: 'Service',
+  service_gig: 'Service', pre_order: 'Pre-Order', recurring: 'Recurring',
+  trade_swap: 'Trade', flash_sale: 'Flash Sale',
 };
 
 export const REFRESH_COOLDOWN_DAYS = 5;

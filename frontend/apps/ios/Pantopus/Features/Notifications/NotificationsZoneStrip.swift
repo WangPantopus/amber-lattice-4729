@@ -50,6 +50,7 @@ public struct NotificationsZoneStrip: View {
                                 : Theme.Color.appSurface
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(zone.label) notifications")

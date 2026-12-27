@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { MessageCircle } from 'lucide-react';
 import * as api from '@pantopus/api';
+import { MyReservation } from '@/components/deals/ReservedForYou';
+import { askingAdult } from '@/lib/askingAdult';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 
@@ -21,6 +23,8 @@ interface BidPanelProps {
   gigId: string;
   gigStatus: string;
   gigPrice: number;
+  /** A task that asks for quotes says quote where the older bidding says bid. */
+  quotes?: boolean;
   isOwner: boolean;
   currentUserId: string | undefined;
   onBidChange?: () => void;
@@ -31,6 +35,7 @@ export default function BidPanel({
   gigId,
   gigStatus,
   gigPrice,
+  quotes = false,
   isOwner,
   currentUserId,
   onBidChange,
@@ -83,7 +88,7 @@ export default function BidPanel({
           return;
         }
       }
-      await api.gigs.placeBid({ gig_id: gigId, amount, message: message || undefined });
+      await askingAdult(() => api.gigs.placeBid({ gig_id: gigId, amount, message: message || undefined }));
     },
     onMutate: () => setSubmittingBid(true),
     onSuccess: async () => {
@@ -200,7 +205,7 @@ export default function BidPanel({
   if (hasPendingCounter) {
     return (
       <div className="bg-app-surface rounded-xl p-6 border border-purple-200">
-        <h3 className="text-lg font-semibold text-app-text mb-1">Your Bid</h3>
+        <h3 className="text-lg font-semibold text-app-text mb-1">{quotes ? 'Your quote' : 'Your Bid'}</h3>
         <p className="text-sm text-app-text-secondary mb-2">
           Status: <span className="font-semibold text-purple-700">Countered</span>
         </p>
@@ -233,10 +238,11 @@ export default function BidPanel({
   if (isOpen && hasMyBid && canEditMyBid) {
     return (
       <div className="bg-app-surface rounded-xl p-6 border border-app-border">
-        <h3 className="text-lg font-semibold text-app-text mb-1">Your Bid</h3>
+        <h3 className="text-lg font-semibold text-app-text mb-1">{quotes ? 'Your quote' : 'Your Bid'}</h3>
         <p className="text-sm text-app-text-secondary mb-4">
           Status: <span className="font-semibold">{String(myBid?.status || 'pending')}</span>
         </p>
+        {myBidStatus === 'pending' ? <div className="mb-4 empty:hidden"><MyReservation gigId={gigId} asOf={`${myBid?.id}:${myBidStatus}`} /></div> : null}
 
         <form onSubmit={handlePlaceOrUpdateBid} className="space-y-4">
           <div>
@@ -274,7 +280,7 @@ export default function BidPanel({
               disabled={submittingBid}
               className="flex-1 bg-primary-600 text-white py-3 rounded-lg hover:bg-primary-700 font-semibold disabled:opacity-50"
             >
-              {submittingBid ? 'Saving...' : 'Update Bid'}
+              {submittingBid ? 'Saving...' : quotes ? 'Update quote' : 'Update Bid'}
             </button>
           </div>
         </form>
@@ -286,10 +292,17 @@ export default function BidPanel({
   if (hasMyBid && !canEditMyBid) {
     return (
       <div className="bg-app-surface rounded-xl p-6 border border-app-border">
-        <h3 className="text-lg font-semibold text-app-text mb-1">Your Bid</h3>
-        <p className="text-sm text-app-text-secondary mb-4">
-          Status: <span className="font-semibold capitalize">{myBidStatus || 'pending'}</span>
-        </p>
+        <h3 className="text-lg font-semibold text-app-text mb-1">{quotes ? 'Your quote' : 'Your Bid'}</h3>
+        {myBidStatus === 'pending_payment' ? (
+          <div className="mb-4 space-y-2.5">
+            <p className="text-sm font-semibold text-app-text" data-testid="myBid.beingPaid">They’re booking you now.</p>
+            <MyReservation gigId={gigId} asOf={`${myBid?.id}:${myBidStatus}`} />
+          </div>
+        ) : (
+          <p className="text-sm text-app-text-secondary mb-4">
+            Status: <span className="font-semibold capitalize">{myBidStatus || 'pending'}</span>
+          </p>
+        )}
         <div className="flex gap-2">
           {myBidStatus === 'accepted' && (
             <button
@@ -314,7 +327,7 @@ export default function BidPanel({
   if (isOpen && !hasMyBid) {
     return (
       <div className="bg-app-surface rounded-xl p-6 border border-app-border">
-        <h3 className="text-lg font-semibold text-app-text mb-4">Place Your Bid</h3>
+        <h3 className="text-lg font-semibold text-app-text mb-4">{quotes ? 'Send a quote' : 'Place Your Bid'}</h3>
         <p className="text-xs text-app-text-secondary mb-3 flex items-center gap-1">
           <MessageCircle className="w-4 h-4 inline-block" /> Have questions? You can <button type="button" onClick={onOpenChat} className="text-primary-600 hover:underline font-medium">send up to 3 messages</button> before bidding.
         </p>
@@ -328,7 +341,7 @@ export default function BidPanel({
               required
               value={bidAmount}
               onChange={(e) => setBidAmount(e.target.value)}
-              placeholder={`Min: $${gigPrice}`}
+              placeholder={quotes ? 'Your price' : `Min: $${gigPrice}`}
               className="w-full px-4 py-2 border border-app-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </div>
@@ -347,7 +360,7 @@ export default function BidPanel({
             disabled={submittingBid}
             className="w-full bg-primary-600 text-white py-3 rounded-lg hover:bg-primary-700 font-semibold disabled:opacity-50"
           >
-            {submittingBid ? 'Submitting...' : 'Submit Bid'}
+            {submittingBid ? 'Submitting...' : quotes ? 'Send quote' : 'Submit Bid'}
           </button>
         </form>
       </div>

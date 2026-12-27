@@ -98,6 +98,10 @@ public struct ContentDetailHero: Sendable, Hashable {
     public let priceCheckDisc: Bool
     /// Pill row rendered directly under the price (listing condition / pickup / distance).
     public let inlinePills: [ContentDetailPill]
+    /// Beside the big words, larger than a caption ("Budget up to $300").
+    public let priceNote: String?
+    /// The price and what stands beside it as they are read out, where that isn't what is written.
+    public let priceSpoken: String?
 
     public init(
         title: String,
@@ -111,7 +115,9 @@ public struct ContentDetailHero: Sendable, Hashable {
         saleTag: String? = nil,
         priceTrailingLabel: String? = nil,
         priceCheckDisc: Bool = false,
-        inlinePills: [ContentDetailPill] = []
+        inlinePills: [ContentDetailPill] = [],
+        priceNote: String? = nil,
+        priceSpoken: String? = nil
     ) {
         self.title = title
         self.categoryChip = categoryChip
@@ -125,6 +131,8 @@ public struct ContentDetailHero: Sendable, Hashable {
         self.priceTrailingLabel = priceTrailingLabel
         self.priceCheckDisc = priceCheckDisc
         self.inlinePills = inlinePills
+        self.priceNote = priceNote
+        self.priceSpoken = priceSpoken
     }
 }
 
@@ -212,13 +220,36 @@ public struct ContentDetailDockButton: Sendable, Hashable {
 }
 
 /// Sticky dock CTA. `secondary == nil` → primary spans full width.
+/// `quiet` is a plain text button under the row, for the lesser choice.
 public struct ContentDetailDock: Sendable, Hashable {
     public let secondary: ContentDetailDockButton?
     public let primary: ContentDetailDockButton
+    public let quiet: ContentDetailDockButton?
+    /// What the lesser choice is, under it.
+    public let quietNote: String?
+    /// False when there is nothing to press but the second button: it has the bar to itself.
+    public let showsPrimary: Bool
 
-    public init(secondary: ContentDetailDockButton? = nil, primary: ContentDetailDockButton) {
+    public init(
+        secondary: ContentDetailDockButton? = nil,
+        primary: ContentDetailDockButton,
+        quiet: ContentDetailDockButton? = nil,
+        quietNote: String? = nil
+    ) {
         self.secondary = secondary
         self.primary = primary
+        self.quiet = quiet
+        self.quietNote = quietNote
+        showsPrimary = true
+    }
+
+    /// The second button alone.
+    public init(only button: ContentDetailDockButton) {
+        secondary = button
+        primary = button
+        quiet = nil
+        quietNote = nil
+        showsPrimary = false
     }
 }
 
@@ -257,6 +288,37 @@ public struct ContentDetailContent: Sendable, Hashable {
         self.modules = modules
         self.trustCapsules = trustCapsules
         self.dock = dock
+    }
+
+    /// The same page over another dock.
+    /// The same page with this before everything it says.
+    func topped(by module: ContentDetailModule?) -> ContentDetailContent {
+        guard let module else { return self }
+        return ContentDetailContent(
+            kind: kind,
+            cover: cover,
+            statusPill: statusPill,
+            hero: hero,
+            statStrip: statStrip,
+            counterparty: counterparty,
+            modules: [module] + modules,
+            trustCapsules: trustCapsules,
+            dock: dock
+        )
+    }
+
+    func replacing(dock: ContentDetailDock) -> ContentDetailContent {
+        ContentDetailContent(
+            kind: kind,
+            cover: cover,
+            statusPill: statusPill,
+            hero: hero,
+            statStrip: statStrip,
+            counterparty: counterparty,
+            modules: modules,
+            trustCapsules: trustCapsules,
+            dock: dock
+        )
     }
 }
 

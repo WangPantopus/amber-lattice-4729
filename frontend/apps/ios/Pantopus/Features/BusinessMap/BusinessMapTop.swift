@@ -14,14 +14,38 @@ struct BusinessMapTopLine: View {
     let map: BusinessMapModel
     let onSearch: () -> Void
     let onClear: () -> Void
+    var onFocusChange: (Bool) -> Void = { _ in }
+    var onTextChange: (String) -> Void = { _ in }
+    /// The place typed couldn't be found: the box is typed in again, under the words that say so.
+    var typesAgain = false
+    /// Back to the screen under the map; nil (nothing is under it) keeps the side menu's button.
+    var onBack: (@MainActor () -> Void)?
     @FocusState private var typing: Bool
 
     var body: some View {
         HStack(spacing: Spacing.s2) {
-            NavigationMenuButton(accessibilityIdentifier: "businessMap.menu", floating: true)
+            if let onBack {
+                Button(action: onBack) {
+                    Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
+                        .frame(width: Spacing.s12, height: Spacing.s12)
+                        .background(Circle().fill(.regularMaterial))
+                        .shadow(color: .black.opacity(0.12), radius: 5, x: 0, y: 2)
+                        .contentShape(Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back")
+                .accessibilityIdentifier("businessMap.back")
+            } else {
+                NavigationMenuButton(accessibilityIdentifier: "businessMap.menu", floating: true)
+            }
             searchBox
         }
         .padding(.horizontal, Spacing.s3)
+        .onChange(of: typing) { _, now in onFocusChange(now) }
+        .onChange(of: list.text) { _, now in onTextChange(now) }
+        .onChange(of: typesAgain) { _, now in if now { typing = true } }
+        .offersKeys(search: AppCommandAction(title: list.findsItems ? "Search Items Nearby" : "Search Businesses") { typing = true })
     }
 
     private var searchBox: some View {
@@ -29,15 +53,18 @@ struct BusinessMapTopLine: View {
         return HStack(spacing: Spacing.s2) {
             Icon(.search, size: 18, strokeWidth: 2, color: Theme.Color.appTextSecondary)
                 .allowsHitTesting(false)
-            TextField("Coffee, plumber, a name\u{2026}", text: $list.text)
-                .pulseFont(sized: 15)
-                .foregroundStyle(Theme.Color.appText)
-                .focused($typing)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-                .onSubmit(onSearch)
-                .accessibilityLabel("Search businesses")
-                .accessibilityIdentifier("businessMap.search")
+            TextField(
+                list.findsItems ? "Sourdough, latte, haircut\u{2026}" : "Search businesses, services, or addresses\u{2026}",
+                text: $list.text
+            )
+            .pulseFont(sized: 15)
+            .foregroundStyle(Theme.Color.appText)
+            .focused($typing)
+            .submitLabel(.search)
+            .autocorrectionDisabled()
+            .onSubmit(onSearch)
+            .accessibilityLabel(list.findsItems ? "Search items nearby" : "Search businesses or addresses")
+            .accessibilityIdentifier("businessMap.search")
             if !list.text.isEmpty || list.isSearching {
                 Button {
                     onClear()
@@ -46,6 +73,7 @@ struct BusinessMapTopLine: View {
                     Icon(.x, size: 16, strokeWidth: 2.2, color: Theme.Color.appTextSecondary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear the search")
@@ -65,11 +93,15 @@ struct BusinessMapTopLine: View {
 /// Verified are filters on top.
 struct BusinessMapChips: View {
     let filters: BusinessMapEndpoints.Filters
+    /// "Items nearby" is on: the search looks for what people sell.
+    var findsItems = false
+    var onItems: (Bool) -> Void = { _ in }
     let onChange: (BusinessMapEndpoints.Filters) -> Void
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.s2) {
+                chip("Items nearby", id: "items", on: findsItems) { onItems(!findsItems) }
                 ForEach(BusinessMapGroup.chips) { group in
                     chip(group.label, id: group.rawValue, on: filters.groups.contains(group.rawValue)) {
                         var next = filters
@@ -111,6 +143,7 @@ struct BusinessMapChips: View {
                 .overlay(Capsule().stroke(on ? Theme.Color.primarySolid : Theme.Color.appBorder, lineWidth: 1))
                 .shadow(color: .black.opacity(0.08), radius: 3, y: 1)
                 .contentShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
@@ -134,6 +167,7 @@ struct BusinessMapSearchThisArea: View {
             .frame(minHeight: 40)
             .background(Capsule().fill(Theme.Color.primarySolid))
             .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Capsule())
         }
@@ -166,6 +200,7 @@ struct BusinessMapRail: View {
                 .background(Circle().fill(.regularMaterial))
                 .overlay(Circle().stroke(Theme.Color.appBorder.opacity(0.6), lineWidth: 0.5))
                 .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }

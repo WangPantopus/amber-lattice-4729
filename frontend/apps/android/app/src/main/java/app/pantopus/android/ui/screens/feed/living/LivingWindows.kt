@@ -51,6 +51,7 @@ import app.pantopus.android.data.living.LivingRepository
 import app.pantopus.android.data.living.LivingWindowDto
 import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
@@ -233,7 +234,7 @@ internal fun LivingCircleWindowChoice(
                 checked = label != null || editing,
                 onCheckedChange = { on -> if (on) editing = true else viewModel.send(circleId, null) { editing = false } },
                 enabled = state.read && !state.saving,
-                modifier = Modifier.testTag("reinventedWindows.switch"),
+                modifier = Modifier.switchName("Show a window for my home to this circle").testTag("reinventedWindows.switch"),
             )
         }
         when {

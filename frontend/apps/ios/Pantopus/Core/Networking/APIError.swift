@@ -53,6 +53,15 @@ public enum APIError: Error, LocalizedError, Sendable {
         }
     }
 
+    /// The server read it and said no; after anything else, a fault of its own included, it may have gone through all the same.
+    public var isPlainNo: Bool {
+        switch self {
+        case let .clientError(status, _): status != 408
+        case .unauthorized, .forbidden, .notFound, .invalidURL: true
+        case .invalidResponse, .server, .transport, .decoding, .retriesExhausted: false
+        }
+    }
+
     /// Whether this error is worth retrying on an idempotent request.
     public var isTransient: Bool {
         switch self {

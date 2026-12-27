@@ -11,20 +11,23 @@ import SwiftUI
 
 struct ReinventedPulseTopLine: View {
     let model: ReinventedPulseModel
+    let placeSearched: ReinventedSearchedPlace.Place?
     let inAtlas: Bool
     /// Filters and When apply (not in My Atlas or Explore).
     let filtering: Bool
-    @Binding var lensOpen: Bool
     @Binding var showsFilters: Bool
     let onMap: () -> Void
     let onAtlas: () -> Void
     /// ✕ on the place searched in the lens (2026-11-29).
     var onClearPlace: () -> Void = {}
-    @State private var showsDial = false
+    /// The line is narrow (a 402 pt iPhone): Map | Atlas draw as icons so the town keeps its name (lead, BRIEF 9).
+    @State private var compactSwitch = false
+    /// At the accessibility sizes they are icons on every phone: the two words alone left the rest of the line no room.
+    @Environment(\.dynamicTypeSize) private var textSize
 
     /// The place searched in the lens, while Around me shows it.
     private var searched: ReinventedSearchedPlace.Place? {
-        inAtlas || model.reach != "around" ? nil : ReinventedSearchedPlace.shared.place
+        inAtlas || model.reach != "around" ? nil : placeSearched
     }
 
     var body: some View {
@@ -33,19 +36,34 @@ struct ReinventedPulseTopLine: View {
         HStack(spacing: 2) {
             NavigationMenuButton(accessibilityIdentifier: "reinventedPulse.menu", floating: false)
                 .background(Circle().fill(.regularMaterial).frame(width: 36, height: 36))
-            scopePill
-            // The place searched, beside the scope pill; the line has room for one name, so the scope pill keeps its icon.
             if let searched {
-                ReinventedPlacePill(place: searched, onClear: onClearPlace)
-                Spacer(minLength: 0)
+                // The place searched beside the scope pill, which keeps its icon, where both fit with the whole name (an
+                // iPad). On a phone one pill is both: nothing on the line leaves the screen (lead, L49).
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 2) {
+                        scopePill
+                        ReinventedPlacePill(place: searched, onClear: onClearPlace)
+                    }
+                    ReinventedPlacePill(place: searched, onClear: onClearPlace) { model.over.shown = .dial }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                scopePill
             }
             viewSwitch
             lensButton
+            // 🔍 (Order, book & shop) and + (Create or ask) beside the chat button (2026-12-20).
+            // One "Order, book & shop" button, as a shopping bag; no second + (lead, BRIEF 9).
+            TopActionButtons(screen: "reinventedPulse", floating: true, searchIcon: .shoppingBag, showsCreate: false)
             MessagesButton(accessibilityIdentifier: "reinventedPulse.chat", floating: false)
                 .background(Circle().fill(.regularMaterial).frame(width: 36, height: 36))
         }
         .frame(height: 44)
         .padding(.horizontal, Spacing.s3)
+        // As wide as the screen gives it, whatever stands in it: a line wider than the phone took the list along, off the right
+        // edge, and was then wide enough for the words that made it wider still.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { compactSwitch = $0 < 420 }
         .contentShape(Rectangle())
         .gesture(pullDown)
     }
@@ -62,7 +80,7 @@ struct ReinventedPulseTopLine: View {
 
     /// The town's name (or Close circle, or Explore); it opens the reach dial.
     private var scopePill: some View {
-        Button { showsDial = true } label: {
+        Button { model.over.shown = .dial } label: {
             HStack(spacing: 5) {
                 Icon(scopeIcon, size: 14, strokeWidth: 2.2, color: Theme.Color.primaryTint)
                 // The town and its reach where it fits; on a narrow phone (the 375 pt iPhone SE read "Nearby · 25…"),
@@ -78,17 +96,13 @@ struct ReinventedPulseTopLine: View {
             .padding(.horizontal, 10)
             .frame(height: 36)
             .background(Capsule().fill(.regularMaterial))
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Showing \(scopeTitle). Change what Pulse shows")
         .accessibilityIdentifier("reinventedPulse.scope")
-        .sheet(isPresented: $showsDial) {
-            ReinventedReachDial(reach: model.reach, miles: model.miles, circle: model.circle) { reach, miles, circle in
-                Task { await model.pick(reach: reach, miles: miles, circle: circle) }
-            }
-        }
     }
 
     private var scopeIcon: PantopusIcon {
@@ -107,42 +121,55 @@ struct ReinventedPulseTopLine: View {
             .minimumScaleFactor(0.85)
     }
 
+    /// No Home and no location: nothing is around somebody whose place isn't known.
+    private var noPlaceTitle: String {
+        model.placeUnknown ? "No place yet" : "Around me"
+    }
+
     /// The pill's words without the reach's miles.
     private var shortScopeTitle: String {
-        model.reach == "around" ? model.placeLabel ?? "Around me" : scopeTitle
+        model.reach == "around" ? model.placeLabel ?? noPlaceTitle : scopeTitle
     }
 
     private var scopeTitle: String {
         switch model.reach {
-        case "close": model.circle?.name ?? "Close circle"
+        case "close": model.circle?.name ?? "Connections"
         case "explore": "Explore"
-        default: model.placeLabel.map { "\($0) · \(model.miles) mi" } ?? "Around me"
+        default: model.placeLabel.map { "\($0) · \(model.miles) mi" } ?? noPlaceTitle
         }
     }
 
     /// Map | Atlas, small, in the top line (PHASE-6 A1: the List button is gone, the sheet is the list).
     private var viewSwitch: some View {
         HStack(spacing: 2) {
-            switchButton("Map", on: !inAtlas, action: onMap)
-            switchButton("Atlas", on: inAtlas, action: onAtlas)
+            switchButton("Map", icon: .map, on: !inAtlas, action: onMap)
+            switchButton("Atlas", icon: .layers, on: inAtlas, action: onAtlas)
         }
         .padding(2)
         .background(Capsule().fill(.regularMaterial))
         .fixedSize()
     }
 
-    private func switchButton(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+    private func switchButton(_ title: String, icon: PantopusIcon, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .pulseFont(sized: 13, weight: .semibold)
-                .foregroundStyle(on ? Color.white : Theme.Color.appText)
-                .padding(.horizontal, 8)
-                .frame(height: 32)
-                .background(Capsule().fill(on ? Theme.Color.primarySolid : Color.clear))
-                .frame(minHeight: 44)
-                .contentShape(Capsule())
+            Group {
+                if compactSwitch || textSize.isAccessibilitySize {
+                    Icon(icon, size: 16, strokeWidth: 2.2, color: on ? Color.white : Theme.Color.appText)
+                } else {
+                    Text(title)
+                        .pulseFont(sized: 13, weight: .semibold)
+                        .foregroundStyle(on ? Color.white : Theme.Color.appText)
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 32)
+            .background(Capsule().fill(on ? Theme.Color.primarySolid : Color.clear))
+            .pointerControl(filled: on, cornerRadius: Radii.pill)
+            .frame(minHeight: 44)
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("reinventedPulse.view.\(title.lowercased())")
     }
@@ -150,11 +177,12 @@ struct ReinventedPulseTopLine: View {
     /// The search lens: one field for both jobs (Ask the map, and search).
     private var lensButton: some View {
         Button {
-            withAnimation(.snappy(duration: 0.2)) { lensOpen = true }
+            withAnimation(.snappy(duration: 0.2)) { model.over.opensSearch() }
         } label: {
             Icon(.search, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
                 .frame(width: 36, height: 36)
                 .background(Circle().fill(.regularMaterial))
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
@@ -179,7 +207,7 @@ struct ReinventedPulsePills: View {
         }
         if let asked = Self.askedLine(map: map) {
             ReinventedFilterPill(words: asked, onOpen: onLens) {
-                ReinventedMapAsk.shared.clear()
+                map.ask.clear()
             }
         }
     }
@@ -190,12 +218,15 @@ struct ReinventedPulsePills: View {
         return (filtered ? 1 : 0) + (askedLine(map: map) == nil ? 0 : 1)
     }
 
-    /// "3 lit for "cafe"", that nothing here matched, or why it couldn't ask.
+    /// "3 lit for "cafe"", the grounded answer headline, that nothing here matched, or why it couldn't ask.
     static func askedLine(map: ReinventedMapModel) -> String? {
-        let ask = ReinventedMapAsk.shared
+        let ask = map.ask
         if let error = ask.error { return error }
         guard let lit = ask.lit else { return nil }
         let shown = map.items.filter { lit.pins[$0.id] != nil }.count
+        if let answer = lit.answer, !answer.headline.isEmpty {
+            return shown > 0 ? "\(answer.headline) \u{00B7} \(shown) lit" : answer.headline
+        }
         guard shown > 0 else { return "Nothing here for \u{201C}\(lit.q)\u{201D}" }
         return "\(shown) lit for \u{201C}\(lit.q)\u{201D}" + (lit.more ? ", and more" : "")
     }

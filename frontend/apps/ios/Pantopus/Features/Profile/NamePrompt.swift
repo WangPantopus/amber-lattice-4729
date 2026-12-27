@@ -33,10 +33,14 @@ struct NamePromptModifier: ViewModifier {
     /// The signed-in account, or nil when nobody is signed in.
     let userId: String?
 
+    @Environment(\.appSceneID) private var sceneID
+    /// The same, for the question's wait: a task keeps the environment it started with, from before the window was up.
+    @State private var ownSceneID: String?
     @State private var model: NamePromptViewModel?
 
     func body(content: Content) -> some View {
         content
+            .onChange(of: sceneID, initial: true) { _, id in ownSceneID = id }
             .task(id: userId) { await evaluate() }
             .sheet(isPresented: Binding(get: { model != nil }, set: { if !$0 { model = nil } })) {
                 if let model {
@@ -56,10 +60,12 @@ struct NamePromptModifier: ViewModifier {
         // Let a link opened before sign-in land first: showing this at the same
         // time made UIKit refuse the destination's sheet, so the link was lost.
         // And wait until nothing covers the shell, where UIKit would refuse this.
-        while Self.isDeepLinkInFlight || Self.isShellCovered {
+        while Self.isDeepLinkInFlight || isShellCovered {
             try? await Task.sleep(for: .milliseconds(500))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !NamePromptMemory.wasAsked(userId) else { return }
         }
+        // Another window of the app may have asked while this one read the profile.
+        guard !NamePromptMemory.wasAsked(userId) else { return }
         // Asked once: remembered as soon as it shows.
         NamePromptMemory.markAsked(userId)
         model = NamePromptViewModel(profile: response.user)
@@ -74,12 +80,12 @@ struct NamePromptModifier: ViewModifier {
     }
 
     /// Something is presented over the shell: a destination's sheet, the
-    /// login cover on its way out, or a system prompt.
+    /// login cover on its way out, or a system prompt. Of several windows the
+    /// one in use asks; the others wait as if covered.
     @MainActor
-    private static var isShellCovered: Bool {
-        let scene = UIApplication.shared.connectedScenes
-            .first { $0.activationState == .foregroundActive } as? UIWindowScene
-        return scene?.keyWindow?.rootViewController?.presentedViewController != nil
+    private var isShellCovered: Bool {
+        guard AppScenes.shared.takesLinks(in: ownSceneID) else { return true }
+        return AppScenes.currentWindow?.rootViewController?.presentedViewController != nil
     }
 }
 
@@ -102,12 +108,22 @@ final class NamePromptViewModel {
     private(set) var isSaving = false
 
     private let api: APIClient
+    /// The name as the account has it.
+    private let nameOnAccount: [String]
 
     init(profile: UserProfile, api: APIClient = .shared) {
-        firstName = profile.firstName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        middleName = profile.middleName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        lastName = profile.lastName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let name = [profile.firstName, profile.middleName, profile.lastName]
+            .map { $0?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+        firstName = name[0]
+        middleName = name[1]
+        lastName = name[2]
+        nameOnAccount = name
         self.api = api
+    }
+
+    /// A name typed here, not saved yet.
+    var holdsWords: Bool {
+        [firstName, middleName, lastName] != nameOnAccount
     }
 
     static func isMissingName(_ profile: UserProfile) -> Bool {
@@ -198,6 +214,7 @@ struct NamePromptSheet: View {
                 PrimaryButton(title: "Save", isLoading: model.isSaving) {
                     if await model.save() { onDone() }
                 }
+                .sendsOnCommandReturn("Save", isSending: model.isSaving) { Task { if await model.save() { onDone() } } }
                 .accessibilityIdentifier("namePromptSave")
                 GhostButton(title: "Not now", isEnabled: !model.isSaving) {
                     onDone()
@@ -209,7 +226,8 @@ struct NamePromptSheet: View {
         .background(Theme.Color.appBg)
         .onChange(of: model.firstName) { _, _ in model.clearFirstNameError() }
         .onChange(of: model.lastName) { _, _ in model.clearLastNameError() }
-        .interactiveDismissDisabled(model.isSaving)
-        .presentationDetents([.large])
+        .mailClosesOnEscape("Not now", dropsWords: model.holdsWords || model.isSaving, perform: onDone)
+        .keepsTypedWords(model.holdsWords, isBusy: model.isSaving)
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 }

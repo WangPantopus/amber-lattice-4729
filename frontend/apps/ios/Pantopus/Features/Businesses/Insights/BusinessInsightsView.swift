@@ -2,11 +2,9 @@
 //  BusinessInsightsView.swift
 //  Pantopus
 //
-//  Business Insights (Wave F, spec §5.2), a frame of the owner dashboard (A10.7) like its catalog and inbox: a
-//  7d · 30d · 90d switcher, the headline tiles (views, actions, customers, and revenue with `finance.view`), then the
-//  cards: page views by day and where people found you, how people reach you, Moments and Pulse, quotes and
-//  bookings, customers and retention, revenue, and the verified homes near the business. A business with nothing yet
-//  sees one warm card with three things to do, and the verified-homes card, which is useful from the first day.
+//  Business Insights: Business Mode's Customers · Insights, and a frame of the owner dashboard (A10.7). A 7, 30 and 90
+//  days switcher, then the page as the server wrote it for this reader (`BusinessInsightsPageDTO`): the headline tiles and
+//  the cards, in one column on a phone and two on a wide window. Its words and numbers are the web's and Android's own.
 //
 //  Android twin: `BusinessInsightsScreen.kt`; web: `InsightsTab.tsx`.
 //
@@ -17,36 +15,33 @@ import SwiftUI
 public struct BusinessInsightsView: View {
     @State private var viewModel: BusinessInsightsViewModel
     @State private var sharing: BizInsightsShareText?
+    /// The scroll view's height, for a message in the middle of a big screen.
+    @State private var height: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private let onBack: @MainActor () -> Void
+    private let embedded: Bool
     private let shareText: String?
-    private let onShareMoment: (@MainActor () -> Void)?
-    private let onOpenAsks: (@MainActor () -> Void)?
-    private let onOpenCustomers: (@MainActor () -> Void)?
-    private let onSendMailer: (@MainActor () -> Void)?
+    private let actions: BizInsightsActions
 
     /// - Parameters:
     ///   - seed: an answer already read for `period` (the Owner Home's 7-day read), shown at once.
     ///   - shareText: "Share your page link"'s words; nil hides it.
-    public init(
+    ///   - actions: what the page's buttons do here; one left out isn't drawn.
+    init(
         businessId: String,
         period: BusinessInsightsPeriod = .week,
         seed: BusinessInsightsResponse? = nil,
         shareText: String? = nil,
         onBack: @escaping @MainActor () -> Void,
-        onShareMoment: (@MainActor () -> Void)? = nil,
-        onOpenAsks: (@MainActor () -> Void)? = nil,
-        onOpenCustomers: (@MainActor () -> Void)? = nil,
-        onSendMailer: (@MainActor () -> Void)? = nil
+        actions: BizInsightsActions = BizInsightsActions(),
+        embedded: Bool = false
     ) {
         _viewModel = State(initialValue: BusinessInsightsViewModel(businessId: businessId, period: period, seed: seed))
         self.shareText = shareText
         self.onBack = onBack
-        self.onShareMoment = onShareMoment
-        self.onOpenAsks = onOpenAsks
-        self.onOpenCustomers = onOpenCustomers
-        self.onSendMailer = onSendMailer
+        self.actions = actions
+        self.embedded = embedded
     }
 
     /// Test / preview seam.
@@ -54,32 +49,36 @@ public struct BusinessInsightsView: View {
         _viewModel = State(initialValue: viewModel)
         shareText = nil
         self.onBack = onBack
-        onShareMoment = nil
-        onOpenAsks = nil
-        onOpenCustomers = nil
-        onSendMailer = nil
+        actions = BizInsightsActions()
+        embedded = false
     }
 
     public var body: some View {
         VStack(spacing: Spacing.s0) {
-            ContentDetailTopBar(title: "Insights", onBack: onBack, action: nil)
+            if !embedded {
+                ContentDetailTopBar(title: "Insights", onBack: onBack, action: nil)
+            }
             periodBar
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     stateBody
                 }
-                .padding(.horizontal, Spacing.s4)
+                // A wider margin around the two columns on a wide window (`WideColumns`); phones keep 16 pt.
+                .wideColumnsMargins(Spacing.s4)
                 .padding(.top, Spacing.s3)
                 .padding(.bottom, Spacing.s10)
             }
             // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
             .refreshable { await Task { await viewModel.refresh() }.value }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
-        // No `.offlineBanner` here: this frame always renders inside `BusinessOwnerView`, which carries it.
+        // No `.offlineBanner` here: `BusinessOwnerView` and `BusinessInsightsTab`, which draw this frame, carry it.
         .background(Theme.Color.appBg)
+        // On a window that holds two columns the tiles and cards take the window's whole width (`WideColumns`), as Business
+        // Mode's Customers · Insights too: each of its sub-tabs has a reading column of its own.
+        .wideColumnsScreen()
         .accessibilityIdentifier("insights.screen")
         .task { await viewModel.load() }
-        .sheet(item: $sharing) { SystemShareSheet(items: [$0.text]) }
     }
 
     // MARK: - The window
@@ -94,7 +93,7 @@ public struct BusinessInsightsView: View {
                 ForEach(BusinessInsightsPeriod.allCases) { option in
                     let isOn = viewModel.period == option
                     Button { Task { await viewModel.select(option) } } label: {
-                        Text(option.label)
+                        Text(option.spoken)
                             .scaledFont(13.5, weight: .semibold)
                             .lineLimit(1)
                             .fixedSize()
@@ -103,6 +102,7 @@ public struct BusinessInsightsView: View {
                             .frame(minWidth: 52, minHeight: 34)
                             .background(isOn ? Theme.Color.businessSolid : Color.clear)
                             .clipShape(Capsule())
+                            .pointerControl(filled: isOn, cornerRadius: Radii.pill)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -115,6 +115,8 @@ public struct BusinessInsightsView: View {
             .padding(.horizontal, 3)
             .background(Theme.Color.appSurfaceSunken)
             .clipShape(Capsule())
+            // "Updated 12 min ago" gives way, on two lines if it must, never the three choices.
+            .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
             if !typeSize.isAccessibilitySize { Spacer(minLength: Spacing.s0) }
             // Re-read every 30 s so "Updated N min ago" appears (and counts up) while the screen stays open.
             TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -128,7 +130,8 @@ public struct BusinessInsightsView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Spacing.s4)
+        // The page's own margins, so the switcher starts where the tiles do.
+        .wideColumnsMargins(Spacing.s4)
         .padding(.vertical, Spacing.s1)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
@@ -156,7 +159,9 @@ public struct BusinessInsightsView: View {
                 tint: Theme.Color.businessBg,
                 accent: Theme.Color.business
             )
-            .padding(.top, Spacing.s6)
+            .padding(.top, WideLayout.isBigScreen ? Spacing.s0 : Spacing.s6)
+            // In the middle of a big screen, inside the page's own padding.
+            .centeredClearOfFold(minHeight: WideLayout.isBigScreen ? max(0, height - Spacing.s3 - Spacing.s10) : 0)
             .accessibilityIdentifier("insights.error")
         case let .loaded(response):
             loaded(response)
@@ -165,104 +170,56 @@ public struct BusinessInsightsView: View {
 
     @ViewBuilder
     private func loaded(_ response: BusinessInsightsResponse) -> some View {
-        let period = viewModel.period
         if let note = viewModel.staleNote {
             Text(note)
                 .scaledFont(12.5)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .accessibilityIdentifier("insights.staleNote")
         }
-        if response.isWaveF, response.hasNoActivity {
-            // Nothing yet: one warm card, never a wall of zeros.
-            emptyCard
-        } else {
-            Text("\(period.heading). Trends compare with the \(period.spoken) before.")
-                .scaledFont(12.5)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            BizInsightsKPIGrid(tiles: response.kpis(for: period), period: period)
-            cards(response, period: period)
-        }
-        if response.isWaveF {
-            BizInsightsLocalPotentialCard(
-                potential: viewModel.localPotential,
-                radiusMiles: $viewModel.radiusMiles,
-                onSendMailer: onSendMailer
-            )
-        }
-    }
-
-    @ViewBuilder
-    private func cards(_ response: BusinessInsightsResponse, period: BusinessInsightsPeriod) -> some View {
-        let capabilities = response.capabilities
-        if response.views != nil || response.isWaveF {
-            BizInsightsViewsCard(views: response.views, period: period, timezone: response.timezone)
-        }
-        if response.isWaveF, let capabilities {
-            BizInsightsFunnelCard(funnel: response.funnel, views: response.views, showsMap: capabilities.businessMapOn, period: period)
-            if capabilities.businessMomentsOn || capabilities.businessPulseRepliesOn {
-                BizInsightsPresenceCard(
-                    presence: response.presence,
-                    capabilities: capabilities,
-                    period: period,
-                    onShareMoment: onShareMoment,
-                    onOpenAsks: onOpenAsks
-                )
-            }
-            BizInsightsServicesCard(
-                services: response.services,
-                reviews: response.reviews,
-                showsBookings: capabilities.publicSchedulingOn || (response.services?.bookingsCompleted ?? 0) > 0,
-                period: period
-            )
-            BizInsightsCustomersCard(customers: response.customers, period: period, onOpenCustomers: onOpenCustomers)
-            if capabilities.canViewFinance {
-                BizInsightsRevenueCard(revenue: response.revenue, period: period)
-            }
-        }
-    }
-
-    /// A business with nothing yet: one warm card and three things to do.
-    private var emptyCard: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            Icon(.sparkles, size: 22, color: Theme.Color.business)
-                .accessibilityHidden(true)
-            Text("Your Insights will fill in as neighbors find your page")
-                .scaledFont(17, weight: .semibold)
-                .foregroundStyle(Theme.Color.appText)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Views, taps, quotes and customers show here as they happen.")
-                .scaledFont(13.5)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let shareText {
-                BizInsightsCardButton(title: "Share your page link", icon: .share, identifier: "insights.empty.share") {
-                    sharing = BizInsightsShareText(text: shareText)
+        if let page = response.page {
+            if let intro = page.intro { BizInsightsWords.quiet(intro) }
+            if !page.tiles.isEmpty { BizInsightsTiles(tiles: page.tiles) { actions.run($0) } }
+            // The server's order is a phone's; on a wide window each card stands in the column it names.
+            let firstTrailing = page.cards.firstIndex(where: \.isTrailing)
+            WideColumns {
+                ForEach(Array(page.cards.enumerated()), id: \.element.id) { index, card in
+                    cardView(card, response)
+                        // The gap to the card above; the first of the other column has none.
+                        .padding(.top, index == 0 ? Spacing.s0 : Spacing.s3)
+                        .placeColumn(
+                            card.isTrailing ? .trailing : .leading,
+                            order: index,
+                            trimsTop: index == firstTrailing ? Spacing.s3 : Spacing.s0
+                        )
                 }
             }
-            if let onShareMoment {
-                BizInsightsCardButton(
-                    title: "Share a Business Moment",
-                    icon: .camera,
-                    identifier: "insights.empty.shareMoment",
-                    action: onShareMoment
-                )
-            }
-            if let onOpenAsks {
-                BizInsightsCardButton(
-                    title: "Check nearby Pulse asks",
-                    icon: .messageSquare,
-                    identifier: "insights.empty.asks",
-                    action: onOpenAsks
-                )
+            if let foot = page.foot { BizInsightsWords.quiet(foot) }
+        } else {
+            // An older server: its counts, plainly.
+            BizInsightsCard(title: "Your page", identifier: "insights.card.legacy") {
+                BizInsightsWords.strong(BusinessInsightsFormat.count(response.views?.total ?? 0, "page view"))
+                BizInsightsWords.quiet(BusinessInsightsFormat.count(response.followers?.total ?? 0, "follower") + " all time")
             }
         }
-        .padding(Spacing.s4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.businessBg)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("insights.empty")
+    }
+
+    private func cardView(_ card: BusinessInsightsPageDTO.Card, _ response: BusinessInsightsResponse) -> some View {
+        BizInsightsPageCard(card: card) { way in
+            if way.action == .sharePage { return shareText.map { text in { sharing = BizInsightsShareText(text: text) } } }
+            return actions.run(way.action, itemId: way.itemId)
+        } views: {
+            if let views = response.views {
+                BizInsightsDailyBars(days: views.byDay, period: viewModel.period, timezone: response.timezone)
+            }
+        } homes: { canSend in
+            BizInsightsNearbyHomes(
+                potential: viewModel.localPotential,
+                radiusMiles: $viewModel.radiusMiles,
+                canSend: canSend,
+                onSendMailer: actions.sendMailer
+            )
+        }
+        .systemShareSheet(item: card.key == "empty" ? $sharing : .constant(nil)) { [$0.text] }
     }
 }
 
@@ -272,25 +229,53 @@ struct BizInsightsShareText: Identifiable {
     let text: String
 }
 
-/// The loading frame: the tiles and the first cards' shapes.
+/// The loading frame: the tiles and the first cards' shapes, where they come. A wide window has the tiles in one row and
+/// cards on both sides.
 @MainActor
 private struct BizInsightsSkeleton: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var width: CGFloat = 0
+    @State private var hinge: PlaceHinge?
+
     var body: some View {
+        // The tiles' own rule (`BizInsightsTiles`), inside the page's margins.
+        let isWide = WideLayout.splits(width: width + 2 * Spacing.s4, dynamicTypeSize: typeSize)
+        let columns = BizInsightsTiles.columns(isWide ? 4 : 2, width: width, hinge: isWide ? hinge : nil)
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Shimmer(width: 220, height: 14, cornerRadius: Radii.sm)
-            HStack(spacing: Spacing.s3) {
-                Shimmer(height: 92, cornerRadius: Radii.lg)
-                Shimmer(height: 92, cornerRadius: Radii.lg)
+            LazyVGrid(columns: columns, spacing: Spacing.s3) {
+                ForEach(0..<4, id: \.self) { _ in Shimmer(height: 92, cornerRadius: Radii.lg) }
             }
-            HStack(spacing: Spacing.s3) {
-                Shimmer(height: 92, cornerRadius: Radii.lg)
-                Shimmer(height: 92, cornerRadius: Radii.lg)
+            WideColumns {
+                VStack(spacing: Spacing.s3) {
+                    Shimmer(height: 220, cornerRadius: Radii.lg)
+                    Shimmer(height: 160, cornerRadius: Radii.lg)
+                }
+                .placeColumn(.leading, order: 0)
+                BizInsightsBesideSkeleton()
+                    .placeColumn(.trailing, order: 1)
             }
-            Shimmer(height: 220, cornerRadius: Radii.lg)
-            Shimmer(height: 160, cornerRadius: Radii.lg)
         }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading Insights")
         .accessibilityIdentifier("insights.loading")
+    }
+}
+
+/// The other side's cards, where there is one.
+@MainActor
+private struct BizInsightsBesideSkeleton: View {
+    @Environment(\.wideColumnsSplit) private var isBeside
+
+    var body: some View {
+        if isBeside {
+            VStack(spacing: Spacing.s3) {
+                Shimmer(height: 150, cornerRadius: Radii.lg)
+                Shimmer(height: 230, cornerRadius: Radii.lg)
+            }
+        }
     }
 }

@@ -50,8 +50,11 @@ struct InboxSplitView<List: View, Destination: View>: View {
         ZStack {
             list { listIsEmpty = $0 }
                 .environment(\.selectedConversationRowId, selectedRowId)
+                .environment(\.chatOpensBesideList, true)
+                .environment(\.listTakesArrowKeys, !searching)
                 .opacity(searching ? 0 : 1)
                 .allowsHitTesting(!searching)
+                .keysRest(while: searching)
                 .accessibilityHidden(searching)
             if searching {
                 destination(.search)
@@ -84,6 +87,27 @@ extension RouteStack where Route == InboxRoute {
             return
         }
         replace(with: (routes.first == .search ? [.search] : []) + [route])
+    }
+
+    /// A link's chat: opened as any other. Only with more windows than one, a chat that is on the stack already is gone
+    /// back to instead (a chat's own window, asked for its chat again): what lies over it comes off, unless something is
+    /// being written there (`holdsUnsent`). True if so: it is loaded, so nothing more arrives.
+    @MainActor
+    mutating func openLinked(
+        _ destination: InboxConversationDestination,
+        sideBySide: Bool,
+        _ models: InboxConversationModels
+    ) -> Bool {
+        let there = routes.lastIndex { route in
+            if case let .conversation(open) = route { return open.mode == destination.mode }
+            return false
+        }
+        guard !sideBySide, let there, AppScenes.windowScenes.count > 1, !models.holdsUnsent(in: Array(routes[(there + 1)...])) else {
+            open(.conversation(destination), sideBySide: sideBySide)
+            return false
+        }
+        removeLast(routes.count - 1 - there)
+        return true
     }
 
     /// Chat search: on top of the stack, or side by side in the list's place, the conversation column kept.

@@ -40,6 +40,8 @@ struct ChatOutboxAttachment: Codable, Identifiable, Equatable {
     let isImage: Bool
     let size: Int
     let liveVideoSize: Int?
+    /// A video's still, when one could be made. Optional, so queues saved before it still decode.
+    let posterSize: Int?
 
     var file: String {
         ScreenStoreDisk.hashed(id) + ".sealed"
@@ -49,6 +51,17 @@ struct ChatOutboxAttachment: Codable, Identifiable, Equatable {
         ScreenStoreDisk.hashed(id) + "-live.sealed"
     }
 
+    var posterFile: String {
+        ScreenStoreDisk.hashed(id) + "-poster.sealed"
+    }
+
+    /// Each file kept for it: the attachment, a Live Photo's clip, a video's still.
+    func parts(of attachment: ChatQueuedAttachment) -> [(bytes: Data, file: String)] {
+        guard let data = attachment.data else { return [] }
+        return [(data, file)] + (attachment.liveVideo.map { [($0, liveVideoFile)] } ?? [])
+            + (attachment.poster.map { [($0, posterFile)] } ?? [])
+    }
+
     init(_ attachment: ChatQueuedAttachment) {
         id = attachment.id
         filename = attachment.filename
@@ -56,6 +69,7 @@ struct ChatOutboxAttachment: Codable, Identifiable, Equatable {
         isImage = attachment.kind == .image
         size = attachment.data?.count ?? 0
         liveVideoSize = attachment.liveVideo?.count
+        posterSize = attachment.poster?.count
     }
 }
 
@@ -68,7 +82,7 @@ enum ChatLocalStorageError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .quota: "Unsent messages are using 100 MB. Let uploads finish or discard a failed message, then try again."
+        case .quota: "What waits to be sent can be up to 250 MB. Let uploads finish or send fewer files, then try again."
         case let .attachmentLimit(megabytes): "This attachment exceeds the \(megabytes) MB file limit. Choose a smaller file."
         case .unsupportedAttachment: "Choose a photo, video, PDF, Word, Excel, or text file. Other file types aren't supported in chat."
         case .damagedAttachment: "That queued file could not be restored. Attach it again to send it."
@@ -104,5 +118,10 @@ struct ChatComposerDraft: Codable {
 
     var isEmpty: Bool {
         text.isEmpty && attachments.isEmpty && reply == nil && editingMessageId == nil
+    }
+
+    /// The same words, files and reply, whenever they were saved.
+    func holdsTheSame(as other: ChatComposerDraft) -> Bool {
+        text == other.text && attachments == other.attachments && reply == other.reply && editingMessageId == other.editingMessageId
     }
 }

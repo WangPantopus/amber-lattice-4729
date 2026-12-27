@@ -122,5 +122,13 @@ fun emptyFor(segment: BookingSegment): InboxEmpty =
             )
     }
 
+/** The search found nobody in the tab it looked in. */
+val noOneFound =
+    InboxEmpty(
+        icon = PantopusIcon.Search,
+        headline = "No bookings match",
+        subcopy = "Check the spelling, or look in another tab.",
+    )
+
 /** Accent for the All scope (sky / primary600). */
 val ALL_SCOPE_ACCENT: Color = PantopusColors.primary600

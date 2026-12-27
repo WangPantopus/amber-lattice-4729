@@ -33,7 +33,9 @@ function fromRow(row, fips, county) {
   const parsed = parse(row.E911ADDR);
   const parcel = word(row.SPAN) || word(row.PARCID);
   if (!parsed || !parcel) return null;
-  const [kind, homeType, useWord] = CATEGORIES[String(row.CAT ?? '').trim()] || ['other', null, null];
+  let [kind, homeType, useWord] = CATEGORIES[String(row.CAT ?? '').trim()] || ['other', null, null];
+  // F is a farm, with its house, and O takes in condominiums: with a building worth something they're a home or not, as is land with one.
+  if (/^[FOMW]$/.test(String(row.CAT ?? '').trim()) && positive(row.IMPRV_LV) >= 20000) [kind, useWord] = ['property', { F: 'Farm', M: null, W: null }[row.CAT.trim()] ?? null];
   const facts = { parcel_number: parcel, county, fips };
   put(facts, 'address_on_record', word(row.E911ADDR));
   put(facts, 'municipality', word(row.TOWN));

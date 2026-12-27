@@ -12,6 +12,7 @@ const { isoDate } = require('../lib/addresses.cjs');
 const { zipsByCounty } = require('../lib/zcta.cjs');
 const { positive, put, word } = require('../lib/values.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
+const { addLocalRooms } = require('../lib/local-rooms.cjs');
 const { log } = require('../lib/log.cjs');
 
 const SERVICE = 'https://services1.arcgis.com/RbMX0mRVOFNTdLzd/arcgis/rest/services/Maine_Parcels_Organized_Towns/FeatureServer';
@@ -111,9 +112,9 @@ async function* build({ work }) {
     log(`${county}: ${records.length} records, ${noAssessor} parcels without an assessor row, ${emptyAssessor} with an empty one, ${noAddress} without a street number`);
     if (!records.length) continue;
     for (const building of condoBuildings(records, { fips, county })) records.push(building);
-    yield {
+    yield await addLocalRooms({
       fips, state: 'ME', name: county, publisher: 'Maine GeoLibrary', dataset: 'organized towns\' parcels', method: 'state', source: 'me-parcels', title: 'State records', as_of: asOf, stale_after_days: 730, extra_zips: zips.get(fips) || [], records,
-    };
+    }, work);
   }
 }
 

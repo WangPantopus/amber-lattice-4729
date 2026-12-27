@@ -20,6 +20,12 @@ struct BusinessInboxReplySheet: View {
 
     private static let limit = 600
 
+    init(viewModel: BusinessInboxViewModel, mention: BusinessInboxMention) {
+        self.viewModel = viewModel
+        self.mention = mention
+        _draft = State(initialValue: viewModel.unsentReplies[mention.id] ?? "")
+    }
+
     private var canSend: Bool {
         !isSending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -34,11 +40,17 @@ struct BusinessInboxReplySheet: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             submit
+                .padBottomActionWidth()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, Spacing.s3)
         }
         .background(Theme.Color.appBg)
         .interactiveDismissDisabled(isSending)
+        .onChange(of: draft) { _, words in
+            if WideLayout.mayBeBigScreen { viewModel.unsentReplies[mention.id] = words }
+        }
+        .sendsOnCommandReturn("Post business reply", enabled: canSend, isSending: isSending, perform: send)
+        .closesOnEscape("Close", enabled: !isSending) { dismiss() }
     }
 
     private var fields: some View {
@@ -56,7 +68,8 @@ struct BusinessInboxReplySheet: View {
             Text("\(mention.authorName): \(mention.body)")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.Color.appTextSecondary)
-                .lineLimit(3)
+                // A big screen has room for nearly every post whole.
+                .lineLimit(WideLayout.isBigScreen ? 12 : 3)
             TextField("Write a helpful reply", text: $draft, axis: .vertical)
                 .lineLimit(3...6)
                 .font(.system(size: 15))
@@ -80,47 +93,51 @@ struct BusinessInboxReplySheet: View {
     }
 
     private var actions: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                pill("No link", nil)
-                pill("Message for a quote", BusinessReplyAttachmentRequest(type: "message_quote"))
-                pill("Business page", BusinessReplyAttachmentRequest(type: "business_page"))
-                ForEach((viewModel.attachmentChoices?.catalogItems ?? []).prefix(6)) { item in
-                    pill(item.label, BusinessReplyAttachmentRequest(type: "catalog_item", id: item.id))
-                }
-                ForEach((viewModel.attachmentChoices?.plans ?? []).prefix(4)) { plan in
-                    pill(plan.title, BusinessReplyAttachmentRequest(type: "plan", planId: plan.planId))
-                }
-                ForEach((viewModel.attachmentChoices?.bookingLinks ?? []).prefix(4)) { booking in
-                    pill(booking.name, BusinessReplyAttachmentRequest(type: "booking_link", eventTypeId: booking.eventTypeId))
-                }
+        // In lines on a big screen, all in view; one that slides on a phone.
+        BizChipRow(spacing: WideLayout.isBigScreen ? Spacing.s2 : 6) {
+            pill("No link", nil)
+            pill("Message for a quote", BusinessReplyAttachmentRequest(type: "message_quote"))
+            pill("Business page", BusinessReplyAttachmentRequest(type: "business_page"))
+            ForEach((viewModel.attachmentChoices?.catalogItems ?? []).prefix(6)) { item in
+                pill(item.label, BusinessReplyAttachmentRequest(type: "catalog_item", id: item.id))
             }
-            // Picking one while writing leaves the keyboard up.
-            .keepsKeyboardOnTap()
+            ForEach((viewModel.attachmentChoices?.plans ?? []).prefix(4)) { plan in
+                pill(plan.title, BusinessReplyAttachmentRequest(type: "plan", planId: plan.planId))
+            }
+            ForEach((viewModel.attachmentChoices?.bookingLinks ?? []).prefix(4)) { booking in
+                pill(booking.name, BusinessReplyAttachmentRequest(type: "booking_link", eventTypeId: booking.eventTypeId))
+            }
         }
+        // Picking one while writing leaves the keyboard up.
+        .keepsKeyboardOnTap()
     }
 
     private var submit: some View {
-        Button {
-            Keyboard.close()
-            Task {
-                isSending = true
-                error = await viewModel.submitBusinessReply(postId: mention.id, text: draft, attachment: attachment)
-                isSending = false
-                if error == nil { dismiss() }
-            }
-        } label: {
+        Button(action: send) {
             Text(isSending ? "Sending…" : "Post business reply")
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 46)
                 .background(Capsule().fill(Theme.Color.businessSolid))
                 .opacity(canSend ? 1 : 0.5)
+                .pointerLift(cornerRadius: Radii.pill)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .disabled(!canSend)
         .accessibilityIdentifier("businessInbox.replySubmit")
+    }
+
+    private func send() {
+        Keyboard.close()
+        Task {
+            isSending = true
+            error = await viewModel.submitBusinessReply(postId: mention.id, text: draft, attachment: attachment)
+            isSending = false
+            guard error == nil else { return }
+            viewModel.unsentReplies[mention.id] = nil
+            dismiss()
+        }
     }
 
     private func pill(_ title: String, _ value: BusinessReplyAttachmentRequest?) -> some View {
@@ -134,7 +151,9 @@ struct BusinessInboxReplySheet: View {
                 .frame(height: 32)
                 .background(Capsule().fill(selected ? Theme.Color.businessBg : Theme.Color.appSurface))
                 .overlay(Capsule().stroke(selected ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
                 .contentShape(Capsule())
+                .hitAreaOnBigScreens(vertical: 4)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

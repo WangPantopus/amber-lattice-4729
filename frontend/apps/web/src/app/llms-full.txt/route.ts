@@ -29,7 +29,7 @@ function body(): string {
     '## Verification & Privacy Rules',
     '',
     '- Four ways to verify a home: a code on a mailed postcard, a utility bill or lease, landlord confirmation, or a fast check (phone number, being at home, or an on-the-spot bill check).',
-    '- Others see a first name and a street, at most. House numbers and unit numbers are never publicly displayed.',
+    '- Others see a first name, a last initial and a street, at most. House numbers and unit numbers are never publicly displayed.',
     '- Addresses are never sold and never used for ads.',
     '- Looking up any U.S. address on /start or /tax-check requires no account and notifies nobody at that address.',
     '- Pulse refuses crime and suspicious-person alerts by rule.',
@@ -39,7 +39,7 @@ function body(): string {
     '- Free: the iPhone and Android apps, creating an account (no credit card required), looking up any U.S. address, letters between verified homes, and organizing or helping with a Support Train.',
     ...(CARDS_ON
       ? [
-          '- Christmas cards: every account starts with 7 free stamps (first 7 cards are free). Additional stamps on the web are sold in books of 5 ($2.99), 20 ($7.99) or 50 ($14.99).',
+          '- Cards: a card you send by its link is free, with or without an account. When Pantopus delivers a card (to a Pantopus mailbox, by email or to a list), an account’s first 7 are free and each one after that takes a stamp. Stamps on the web are sold in books of 5 ($2.99), 20 ($7.99) or 50 ($14.99).',
         ]
       : []),
     '',
@@ -55,7 +55,8 @@ function body(): string {
     '- Claim & verify: local businesses can claim their presence on Pantopus and verify ownership, location, domain, or official state licenses and registrations.',
     '- Business File: official public business records (Secretary of State registration, state contractor/trade licenses, and domain verification) shown transparently beside the business.',
     `- Free public page: published businesses get a public page at ${SITE_URL}/b/<username> (with hours, service catalog, locations and verification credentials; home-based private businesses never expose their street address).`,
-    '- Tools: send invoices and payment links, manage crew schedules with Crew Day, host local Plans and send business Mail to real homes.',
+    '- Tools: bring in a menu or catalog from a website, photos, a PDF or a spreadsheet, take orders for pickup now or at a chosen time up to 14 days ahead, paid by card or at pickup (by people with a verified home or a verified phone number), offer a punch card with a reward after so many orders or so much spent, send invoices and payment links, host local Plans and send business Mail to real homes.',
+    '- Crew Day: a home-service crew serves up to eight homes on one street in one trip. The crew shares one link or a printed QR card. Each household gets its own private price, with no account needed to ask, reserves with a card that is held 24 to 48 hours before the visit, and is charged only after the work is reported and reviewed. A day is either guaranteed or goes ahead once enough homes join; if it falls short, nobody pays.',
     '',
     '## Topics',
     '',

@@ -177,12 +177,13 @@ function MaintenanceContent() {
                     <span className={`inline-flex items-center gap-1 text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${meta.badge}`}>
                       <StatusIcon className="w-3 h-3" />{meta.label}
                     </span>
-                    {item.updated_at && <span className="text-xs text-app-text-muted">{new Date(item.updated_at).toLocaleDateString()}</span>}
+                    {/* When it was last changed, not the day somebody comes. */}
+                    {item.updated_at && <span className="text-xs text-app-text-muted">Updated {new Date(item.updated_at).toLocaleDateString()}</span>}
                   </div>
                 </div>
                 {canUpdate && <div className="flex flex-col gap-1 flex-shrink-0">
                   {(item.status === 'suggested' || item.status === 'open') && (
-                    <button onClick={() => updateStatus(item.id, 'scheduled')} title="Schedule" className="p-1.5 text-sky-600 hover:bg-sky-50 rounded-lg transition">
+                    <button onClick={() => updateStatus(item.id, 'scheduled')} title="Mark as scheduled" aria-label={`Mark ${item.title} as scheduled`} className="p-1.5 text-sky-600 hover:bg-sky-50 rounded-lg transition">
                       <CalendarDays className="w-4 h-4" />
                     </button>
                   )}

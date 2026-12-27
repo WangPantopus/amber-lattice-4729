@@ -12,6 +12,8 @@ import SwiftUI
 struct InvoicesListView: View {
     @State private var model: InvoicesListViewModel
     @Environment(\.dismiss) private var dismiss
+    /// The invoice the arrow keys are on.
+    @State private var keyedId: String?
 
     init(
         owner: SchedulingOwner,
@@ -22,6 +24,47 @@ struct InvoicesListView: View {
     }
 
     var body: some View {
+        @Bindable var model = model
+        // On a big screen the list keeps a column and the invoice opens beside it; elsewhere the list alone, and a
+        // tap pushes the invoice as before.
+        return ListBesideDetail(
+            opened: $model.openedInvoiceId,
+            hasRows: model.mayHaveRows,
+            list: { beside in
+                invoices
+                    .onChange(of: beside, initial: true) { _, isBeside in model.opensBeside = isBeside }
+            },
+            detail: { invoiceId in
+                SchedulingRouter.destination(
+                    for: .invoiceDetail(owner: model.owner, invoiceId: invoiceId),
+                    owner: model.owner
+                ) { model.open($0) }
+                    .readableColumn()
+            },
+            placeholder: { besideNote }
+        )
+        .accessibilityIdentifier("scheduling.invoices.list")
+    }
+
+    /// Beside the list while nothing is open: the invoice that waits longest to be paid, with a button that opens it.
+    private var besideNote: BesideListNote {
+        guard let waiting = model.waitsLongest else {
+            return BesideListNote(icon: .receipt, title: "Invoices", line: "Pick one to see it here.")
+        }
+        return BesideListNote(
+            icon: .receipt,
+            title: waiting.shownStatus == "overdue" ? "Overdue" : "Waiting to be paid",
+            line: "\(model.service(waiting)) · \(model.amount(waiting))\n\(model.reference(waiting))",
+            counts: [InvoicesListViewModel.InvoiceFilter.overdue, .sent].map { filter in
+                BesideListNote.Count(label: filter.rawValue, value: model.invoices.count(where: filter.matches))
+            },
+            action: BesideListNote.Action(title: "Open invoice", identifier: "scheduling.invoices.openWaiting") {
+                model.openInvoice(waiting)
+            }
+        )
+    }
+
+    private var invoices: some View {
         VStack(spacing: Spacing.s0) {
             PkgTopBar(title: "Invoices", onBack: { dismiss() }, trailing: {
                 PkgTopBarIconButton(icon: .search, accessibilityLabel: "Search", tint: Theme.Color.appText) {
@@ -34,7 +77,6 @@ struct InvoicesListView: View {
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .accessibilityIdentifier("scheduling.invoices.list")
     }
 
     @ViewBuilder
@@ -67,6 +109,14 @@ struct InvoicesListView: View {
     }
 
     private var loadedBody: some View {
+        ScrollViewReader { proxy in
+            rows.arrowKeysMove(selection: $keyedId, through: model.sections.flatMap(\.invoices).map(\.id), scrollingWith: proxy) { id in
+                if let invoice = model.sections.flatMap(\.invoices).first(where: { $0.id == id }) { model.openInvoice(invoice) }
+            }
+        }
+    }
+
+    private var rows: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 summary
@@ -93,8 +143,11 @@ struct InvoicesListView: View {
                                 service: model.service(invoice),
                                 amount: model.amount(invoice),
                                 status: invoice.shownStatus,
-                                ownerType: model.theme.title.lowercased()
+                                ownerType: model.theme.title.lowercased(),
+                                isOpened: model.openedInvoiceId == invoice.id
                             ) { model.openInvoice(invoice) }
+                                .cardRowKeysAndPointer(inset: PkgRowCardInset.side, isKeyed: keyedId == invoice.id)
+                                .id(invoice.id)
                             if index < section.invoices.count - 1 { Divider().background(Theme.Color.appBorder) }
                         }
                     }
@@ -128,13 +181,17 @@ struct InvoicesListView: View {
                                 }
                             }
                             .clipShape(Capsule())
+                            .pointerCardHover(cornerRadius: Radii.pill)
+                            .hitAreaOnBigScreens(vertical: 7)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
                 }
             }
-            .padding(.vertical, 2)
+            // The strip takes no tap outside itself: on a big screen it holds the chips' whole reach and gives the room back.
+            .padding(.vertical, WideLayout.isBigScreen ? 7 : 2)
         }
+        .padding(.vertical, WideLayout.isBigScreen ? -5 : 0)
     }
 
     private var summary: some View {
@@ -223,6 +280,8 @@ private struct InvoiceRow: View {
     /// `InvoiceDTO.shownStatus`; nil (no pill) on an old row without one.
     var status: String?
     let ownerType: String
+    /// Its invoice is open beside the list (a big screen).
+    var isOpened = false
     let onTap: () -> Void
 
     private var spokenLabel: String {
@@ -264,9 +323,14 @@ private struct InvoiceRow: View {
                 }
             }
             .padding(.vertical, 11)
+            .background {
+                // Out to the card's edges: the card (`PkgRowCard`) keeps this much each side of its rows.
+                if isOpened { Theme.Color.primary50.padding(.horizontal, -PkgRowCardInset.side) }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(spokenLabel)
+        .accessibilityAddTraits(isOpened ? .isSelected : [])
     }
 }

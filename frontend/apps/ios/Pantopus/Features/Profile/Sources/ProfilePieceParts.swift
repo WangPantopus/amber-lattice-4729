@@ -64,6 +64,7 @@ struct ProfileLinkCardView: View {
         if let url, let onOpen {
             Button { onOpen(url) } label: { content }
                 .buttonStyle(.plain)
+                .pointerCardHover(cornerRadius: 14)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(spoken)
                 .accessibilityHint("Opens the page")
@@ -309,9 +310,14 @@ struct ProfilePiecePicture: View {
 struct ProfileAutoFitGrid: Layout {
     var minWidth: CGFloat = 144
     var spacing: CGFloat = Spacing.s3
+    /// Between the rows; the columns' gap unless it is given.
+    var rowSpacing: CGFloat?
+    /// A row's few stretch to fill it; false keeps every one a column wide.
+    var fillsRow = true
 
     private func columns(_ width: CGFloat, count: Int) -> Int {
-        max(1, min(count, Int((width + spacing) / (minWidth + spacing))))
+        let fit = Int((width + spacing) / (minWidth + spacing))
+        return max(1, fillsRow ? min(count, fit) : fit)
     }
 
     private func rows(_ subviews: Subviews, width: CGFloat) -> (cell: CGFloat, rows: [(LayoutSubviews, CGFloat)]) {
@@ -327,7 +333,7 @@ struct ProfileAutoFitGrid: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
         let width = proposal.width ?? minWidth * CGFloat(max(1, subviews.count))
         let laid = rows(subviews, width: width)
-        let height = laid.rows.map(\.1).reduce(0, +) + spacing * CGFloat(max(0, laid.rows.count - 1))
+        let height = laid.rows.map(\.1).reduce(0, +) + (rowSpacing ?? spacing) * CGFloat(max(0, laid.rows.count - 1))
         return CGSize(width: width, height: height)
     }
 
@@ -339,7 +345,36 @@ struct ProfileAutoFitGrid: Layout {
                 let x = bounds.minX + CGFloat(index) * (laid.cell + spacing)
                 view.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(width: laid.cell, height: nil))
             }
-            y += height + spacing
+            y += height + (rowSpacing ?? spacing)
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// The profile's page has room for its pieces as tiles (`ProfilePieceList`): a big screen, 600 pt wide or more.
+    @Entry var profilePiecesAsTiles = false
+}
+
+/// The pieces of a list: a row each on a phone; on a big screen's wide page, tiles with the row's own words under a
+/// picture large enough to see. With no picture among them there is nothing to show larger, so they stay rows.
+struct ProfilePieceList: View {
+    let pieces: [ProfilePieceDTO]
+    let context: ProfileBlockContext
+
+    @Environment(\.profilePiecesAsTiles) private var asTiles
+
+    var body: some View {
+        if asTiles, pieces.contains(where: { $0.coverURL != nil }) {
+            // Two or three across in half an iPad's page or the open Duo's.
+            ProfileAutoFitGrid(minWidth: 152, rowSpacing: Spacing.s5, fillsRow: false) {
+                ForEach(pieces) { ProfilePieceRow(piece: $0, context: context, asTile: true) }
+            }
+            .padding(.vertical, Spacing.s3)
+        } else {
+            ForEach(Array(pieces.enumerated()), id: \.element.id) { index, piece in
+                if index > 0 { ProfileRowDivider(inset: 0) }
+                ProfilePieceRow(piece: piece, context: context)
+            }
         }
     }
 }

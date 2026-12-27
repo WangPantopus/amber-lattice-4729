@@ -4,16 +4,17 @@
 //
 //  Cross-tab hand-off into the launch-cut Tasks and Marketplace surfaces.
 //
-//  With the Pulse redesign on (Pulse S3) Tasks and Marketplace present as
-//  sheets from the Pulse tab: when a deep link targets one of them, the
+//  With the Pulse redesign on (Pulse S3) Tasks and Marketplace present over
+//  the Pulse tab (`PresentedSurface`: a sheet on phones, the whole window on
+//  an iPad and the open Duo): when a deep link targets one of them, the
 //  dispatcher selects the Pulse tab and stashes the surface here;
-//  `PulseTabRoot` observes the stash and presents the matching sheet, whose
-//  tab root then consumes the pending deep-link destination exactly as it
-//  did when it was a tab.
+//  `PulseTabRoot` observes the stash and presents it, and its tab root then
+//  consumes the pending deep-link destination exactly as it did when it was
+//  a tab.
 //
 //  While the Pulse redesign is off (launch cut #11) the bar's Pulse tab is
-//  `NeighborhoodTabRoot`, which presents Tasks or Marketplace as sheets the
-//  same way. (Its Neighborhood segment is gone since the founder's November 7
+//  `NeighborhoodTabRoot`, which presents Tasks or Marketplace the same way.
+//  (Its Neighborhood segment is gone since the founder's November 7
 //  decision: the density window is "Verified homes nearby" on Place.)
 //
 
@@ -46,8 +47,7 @@ public final class NeighborhoodDoorStore {
     /// Set by the cross-tab dispatcher; consumed (nil-ed) by
     /// `PulseTabRoot` when it presents the surface. (`.pulse` is the Pulse
     /// tab itself and presents nothing.) While the Pulse redesign is off,
-    /// `NeighborhoodTabRoot` consumes it, and Tasks and Marketplace present
-    /// as sheets.
+    /// `NeighborhoodTabRoot` consumes it and presents them the same way.
     public var pendingSurface: Surface?
 
     public init() {}

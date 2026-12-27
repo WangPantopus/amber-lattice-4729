@@ -328,7 +328,17 @@ function check(root, base) {
     }
     if (previous?.mode === 'baselined') {
       const names = git(['ls-tree', '-r', '--name-only', base, 'supabase/migrations']).trim().split('\n').filter(n => n.endsWith('.sql'));
-      const newest = names.map(n => path.basename(n).slice(0, 14)).sort().at(-1);
+      const versionOf = name => path.basename(name).slice(0, 14);
+      const newest = names.map(versionOf).sort().at(-1);
+      // Two pull requests that were green alone can bring the same version in together. Nothing can be released then, and one of
+      // the two has to move. policy.renumbered says which, where to and why, once somebody has made sure that no hosted database
+      // applied it. Only while the base has both, byte for byte, and to a version after its newest.
+      const renumbered = (name, original) => {
+        const note = policy.renumbered?.[name];
+        return Boolean(note?.reason) && files[name] === undefined && files[note.to] !== undefined && !names.includes(note.to)
+          && names.some(other => other !== name && versionOf(other) === versionOf(name))
+          && execFileSync('git', ['hash-object', '--no-filters', '--', note.to], { cwd: root, env, encoding: 'utf8' }).trim() === original;
+      };
       for (const name of names) {
         // Compare exact Git blob identities without buffering a complete schema
         // dump through stdout (canonical baselines can exceed Node's 1 MiB cap).
@@ -336,7 +346,7 @@ function check(root, base) {
         const current = files[name] === undefined ? null : execFileSync('git', ['hash-object', '--no-filters', '--', name], {
           cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
         }).trim();
-        if (current !== original) errors.push(`Applied migrations are immutable: ${name}`);
+        if (current !== original && !renumbered(name, original)) errors.push(`Applied migrations are immutable: ${name}`);
       }
       for (const name of Object.keys(files).filter(n => n.startsWith('supabase/migrations/') && !names.includes(n))) {
         if (path.basename(name).slice(0, 14) <= newest) errors.push(`New migrations must sort after ${newest}: ${name}`);

@@ -80,6 +80,7 @@ struct UnlistedProgressUnavailableCard: View {
                     } label: {
                         Text("Try again")
                             .font(.system(size: 12.5, weight: .semibold))
+                            .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.Color.primaryInk)

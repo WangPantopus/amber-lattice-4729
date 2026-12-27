@@ -88,6 +88,7 @@ struct ProfileDoorsBlock: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .accessibilityLabel("Change your doors")
                 .accessibilityIdentifier("profileDoorsChange")
             }
@@ -292,6 +293,7 @@ struct ProfileDoorsEditor: View {
     @State private var model: ProfileDoorsEditorModel
     @State private var confirmingDiscard = false
     @FocusState private var focusedEnd: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(firstName: String, onFinished: @escaping () -> Void) {
         _model = State(initialValue: ProfileDoorsEditorModel(firstName: firstName))
@@ -302,9 +304,7 @@ struct ProfileDoorsEditor: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 if model.loading {
-                    Shimmer(height: 64, cornerRadius: 20)
-                    Shimmer(height: 64, cornerRadius: 20)
-                    Shimmer(height: 64, cornerRadius: 20)
+                    ProfileCardColumns(items: [0, 1, 2], id: \.self) { _ in Shimmer(height: 64, cornerRadius: 20) }
                 } else if model.loadFailed {
                     VStack(spacing: Spacing.s3) {
                         Text("Couldn't open your doors.").scaledFont(15).foregroundStyle(Theme.Color.appTextSecondary)
@@ -313,17 +313,7 @@ struct ProfileDoorsEditor: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, Spacing.s6)
                 } else {
-                    Text(
-                        "Up to five ways people can reach you, each finished in your words. A door opens a message to you "
-                            + "that starts with its sentence; Send a card opens the card flow. Who sees your doors is set in "
-                            + "Share your profile."
-                    )
-                    .scaledFont(15)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    ForEach(model.ordered) { kind in
-                        doorCard(kind)
-                    }
+                    doors
                 }
             }
             .padding(Spacing.s4)
@@ -331,20 +321,21 @@ struct ProfileDoorsEditor: View {
         .background(Theme.Color.appBg)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) { bottomBar }
+        // Half folded like a book, the doors stand on both pages of the iPhone Duo; one column keeps to one page.
+        .keepsToOnePage(while: typeSize.isAccessibilitySize || model.loadFailed)
         .profileColumn()
         .navigationTitle("Your doors")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button {
-                    if model.isDirty { confirmingDiscard = true } else { onFinished() }
-                } label: {
+                Button(action: close) {
                     Icon(.x, size: 20, strokeWidth: 2.25, color: Theme.Color.appText).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Close")
             }
         }
+        .closesOnEscape(enabled: !model.saving, perform: close)
         .alert("Leave without saving your doors?", isPresented: $confirmingDiscard) {
             Button("Leave without saving", role: .destructive) { onFinished() }
             Button("Keep changing", role: .cancel) {}
@@ -353,29 +344,71 @@ struct ProfileDoorsEditor: View {
         .accessibilityIdentifier("profileDoorsEditor")
     }
 
+    /// What doors are and each door's card: two across on a big screen, row by row in their order, the words first.
+    @ViewBuilder private var doors: some View {
+        if WideLayout.mayBeBigScreen {
+            WideColumns {
+                intro
+                    .placeColumn(.leading, order: 0)
+                ForEach(Array(model.ordered.enumerated()), id: \.element.id) { index, kind in
+                    doorCard(kind)
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(
+                            index.isMultiple(of: 2) ? .trailing : .leading,
+                            order: index + 1,
+                            trimsTop: index == 0 ? Spacing.s3 : Spacing.s0
+                        )
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .wideColumnsScreen()
+        } else {
+            intro
+            ForEach(model.ordered) { doorCard($0) }
+        }
+    }
+
+    private var intro: some View {
+        Text(
+            "Up to five ways people can reach you, each finished in your words. A door opens a message to you "
+                + "that starts with its sentence; Send a card opens the card flow. Who sees your doors is set in "
+                + "Share your profile."
+        )
+        .scaledFont(15)
+        .foregroundStyle(Theme.Color.appTextSecondary)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private var bottomBar: some View {
         VStack(spacing: Spacing.s2) {
             if let problem = model.problem {
                 Text(problem).scaledFont(14).foregroundStyle(Theme.Color.error).fixedSize(horizontal: false, vertical: true)
             }
-            PrimaryButton(
-                title: model.saving ? "Saving…" : "Save doors",
-                isLoading: model.saving,
-                isEnabled: !model.loading && !model.loadFailed
-            ) {
-                focusedEnd = nil
-                let result = await model.save()
-                if result.saved {
-                    onFinished()
-                } else if let key = result.unfinished {
-                    focusedEnd = key
-                }
-            }
-            .accessibilityIdentifier("profileDoorsSave")
+            let canSave = !model.loading && !model.loadFailed
+            PrimaryButton(title: model.saving ? "Saving…" : "Save doors", isLoading: model.saving, isEnabled: canSave) { await save() }
+                .sendsOnCommandReturn("Save doors", enabled: canSave, isSending: model.saving) { Task { await save() } }
+                .accessibilityIdentifier("profileDoorsSave")
         }
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appBg)
+    }
+
+    private func save() async {
+        focusedEnd = nil
+        let result = await model.save()
+        if result.saved {
+            onFinished()
+        } else if let key = result.unfinished {
+            focusedEnd = key
+        }
+    }
+
+    private func close() {
+        if model.isDirty { confirmingDiscard = true } else { onFinished() }
     }
 
     private func doorCard(_ kind: ProfileDoorsEditorModel.Kind) -> some View {
@@ -403,7 +436,15 @@ struct ProfileDoorsEditor: View {
                 if let at {
                     if kind.hasEnd { endField(kind, at: at) }
                     openTo(kind, at: at)
-                    if model.rows.count > 1 { moveButtons(kind, at: at) }
+                    if model.rows.count > 1 {
+                        ProfileMoveButtons(
+                            name: "\u{201C}\(model.sentence(kind))\u{201D}",
+                            canMoveBack: at > 0,
+                            canMoveOn: at < model.rows.count - 1,
+                            oneColumnWords: (back: "up", on: "down")
+                        ) { model.move(kind.key, by: $0) }
+                            .padding(.leading, -Spacing.s2)
+                    }
                 }
             }
         }
@@ -451,25 +492,5 @@ struct ProfileDoorsEditor: View {
         .pickerStyle(.segmented)
         .frame(minHeight: 44)
         .accessibilityIdentifier("profileDoorsOpenTo_\(kind.key)")
-    }
-
-    private func moveButtons(_ kind: ProfileDoorsEditorModel.Kind, at: Int) -> some View {
-        HStack(spacing: Spacing.s1) {
-            Button { model.move(kind.key, by: -1) } label: {
-                Icon(.arrowUp, size: 20, color: Theme.Color.appTextSecondary).frame(width: 44, height: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(at == 0)
-            .opacity(at == 0 ? 0.4 : 1)
-            .accessibilityLabel("Move \u{201C}\(model.sentence(kind))\u{201D} up")
-            Button { model.move(kind.key, by: 1) } label: {
-                Icon(.arrowDown, size: 20, color: Theme.Color.appTextSecondary).frame(width: 44, height: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(at == model.rows.count - 1)
-            .opacity(at == model.rows.count - 1 ? 0.4 : 1)
-            .accessibilityLabel("Move \u{201C}\(model.sentence(kind))\u{201D} down")
-        }
-        .padding(.leading, -Spacing.s2)
     }
 }

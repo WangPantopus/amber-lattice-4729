@@ -23,6 +23,7 @@
  */
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { namesHold } = require('../../utils/typedWords');
 const {
   serializeLocalProfileForViewer,
   serializeUserAsLocalIdentity,
@@ -91,7 +92,7 @@ const chatReadToolDefinitions = [
  * reads isn't needed here. Unlike the list, a failed profile read fails the tool instead of
  * falling back to the account's name.
  */
-async function inboxIdentities(userIds) {
+async function inboxIdentities(userIds, { asGiven = false } = {}) {
   const ids = [...new Set((userIds || []).filter(isUuid).map(String))];
   const identities = new Map();
   for (let offset = 0; offset < ids.length; offset += 100) {
@@ -109,8 +110,8 @@ async function inboxIdentities(userIds) {
     for (const user of users.data) {
       const profile = profileOf.get(String(user.id));
       const identity = profile
-        ? serializeLocalProfileForViewer({ ...profile, user })
-        : serializeUserAsLocalIdentity(user);
+        ? serializeLocalProfileForViewer({ ...profile, user }, { asGiven })
+        : serializeUserAsLocalIdentity(user, { asGiven });
       identities.set(String(user.id), {
         displayName: identity?.displayName || null,
         handle: identity?.handle || null,
@@ -128,7 +129,6 @@ async function inboxIdentities(userIds) {
  */
 async function matchingInboxPeople(userId, query) {
   const matching = [];
-  const needle = query.toLowerCase();
   let after = null;
   for (;;) {
     const { data: candidates, error } = await supabaseAdmin.rpc('get_chat_inbox_search_candidates', {
@@ -136,10 +136,9 @@ async function matchingInboxPeople(userId, query) {
     });
     if (error || !Array.isArray(candidates)) throw error || new Error('Inbox search unavailable');
     if (!candidates.length) break;
-    const identities = await inboxIdentities(candidates.map((candidate) => candidate.user_id));
+    const identities = await inboxIdentities(candidates.map((candidate) => candidate.user_id), { asGiven: true });
     for (const [id, identity] of identities) {
-      if ([identity.displayName, identity.handle, identity.handle && `@${identity.handle}`]
-        .some((value) => value && value.toLowerCase().includes(needle))) matching.push(id);
+      if (namesHold([identity.displayName, identity.handle && `@${identity.handle}`], query)) matching.push(id);
     }
     if (candidates.length < 200) break;
     after = candidates.at(-1).user_id;
@@ -370,6 +369,8 @@ async function findChats(args, ctx) {
   // the person's own inbox page and their mutes. get_chat_inbox_page and the search candidates are
   // read-only (STABLE) functions over the person's active memberships, and leave out assigned task
   // chats closed to them (supabase/migrations/20261023220000_chat_unmuted_badges.sql).
+  // A chat this person hid ("Hide this chat") is found when they ask for it by name and left out of the list and the
+  // unread numbers otherwise, as in their own Messages.
   const matchingPeople = query ? await matchingInboxPeople(userId, query) : [];
   const [result, preferences] = await Promise.all([
     supabaseAdmin.rpc('get_chat_inbox_page', {
@@ -516,7 +517,7 @@ async function conversationMessages(roomIds, limit, before) {
 async function roomAccess(roomId, userId) {
   const [own, taskBusiness, closed] = await Promise.all([
     supabaseAdmin.from('ChatParticipant')
-      .select('user_id, is_active, left_at')
+      .select('user_id, is_active, left_at, history_from')
       .eq('room_id', roomId)
       .eq('user_id', userId)
       .maybeSingle(),
@@ -529,11 +530,11 @@ async function roomAccess(roomId, userId) {
   if (!member || closed) return { refusal: NOT_IN };
   const leftAt = member.is_active === false ? member.left_at : null;
   if (member.is_active === false && !leftAt) return { refusal: NOT_IN };
-  return { leftAt };
+  return { leftAt, historyFrom: member.history_from || null };
 }
 
-/** The newest messages of one room, up to when the person left it (about line 2167). */
-async function roomMessages(roomId, limit, before, leftAt) {
+/** The newest messages of one room, from when the person joined a group later and up to when they left it (about line 2167). */
+async function roomMessages(roomId, limit, before, { leftAt, historyFrom }) {
   let query = supabaseAdmin.from('ChatMessage')
     .select(MESSAGE_COLUMNS)
     .eq('room_id', roomId)
@@ -542,6 +543,7 @@ async function roomMessages(roomId, limit, before, leftAt) {
     .order('id', { ascending: false })
     .limit(limit + 1);
   if (leftAt) query = query.lte('created_at', leftAt);
+  if (historyFrom) query = query.gte('created_at', historyFrom);
   if (before) query = query.lt('created_at', before);
   const { data, error } = await query;
   if (error) throw error;
@@ -619,7 +621,7 @@ async function readChat(args, ctx) {
     if (access.refusal) return { error: access.refusal };
     const details = await roomDetails(roomId, userId);
     if (!details) return { error: NOT_IN };
-    rows = await roomMessages(roomId, limit, before, access.leftAt);
+    rows = await roomMessages(roomId, limit, before, access);
     const { room, others, planStates, trainTitle } = details;
     const personRoom = room.type === 'direct' || room.type === 'gig';
     chat = { room_id: room.id };

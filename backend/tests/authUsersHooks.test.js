@@ -1454,7 +1454,7 @@ describe('POST /api/users/reset-password — the JWT branch only accepts recover
     const stolen = jwtWith({ session_id: SID });
     const res = await request(app).post('/api/users/reset-password').send({ token: stolen, newPassword: NEW_PW });
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('Invalid or expired reset token');
+    expect(res.body.error).toBe('This link was used already, or is too old. Ask for a new one.');
     expect(updateUserById).not.toHaveBeenCalled();
     expect(findRow('AuthSession', SID).revoked_at).toBeNull();
     expect(findRow('User', UID).sessions_valid_after).toBeFalsy();

@@ -86,6 +86,7 @@ extension AddHouseholdTaskFormView {
                     )
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(option.label)
@@ -144,6 +145,7 @@ extension AddHouseholdTaskFormView {
                         )
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(unit.label)

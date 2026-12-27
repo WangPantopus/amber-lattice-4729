@@ -116,7 +116,10 @@ public final class TokenAcceptViewModel {
             return
         }
         let allMissing = home.isMissing && seat.isMissing && guest.isMissing
-        state = allMissing ? .expired(message: "This invitation is unavailable. Check the complete link with the sender.")
+        let isClosed = home.isClosed || seat.isClosed || guest.isClosed
+        state = allMissing ? .expired(message: isClosed
+            ? "This link is no longer active. Ask the person who sent it for a new one."
+            : "This invitation is unavailable. Check the complete link with the sender.")
             : .error(message: "The invitation could not be checked right now. Retry to review its current status.")
     }
 
@@ -256,9 +259,14 @@ public final class TokenAcceptViewModel {
     }
 
     private enum Resolution<Value> {
-        case success(Value), missing, unavailable
+        case success(Value), missing, closed, unavailable
+        /// Asking again can't change it.
         var isMissing: Bool {
-            if case .missing = self { true } else { false }
+            if case .missing = self { true } else { isClosed }
+        }
+
+        var isClosed: Bool {
+            if case .closed = self { true } else { false }
         }
     }
 
@@ -270,6 +278,9 @@ public final class TokenAcceptViewModel {
         } catch APIError.clientError(400, _) {
             // A 400 means the link's token is malformed for this kind of invitation; like a 404, retrying can't change it.
             return .missing
+        } catch APIError.clientError(410, _) {
+            // It was a real link once: ended, used up or taken back.
+            return .closed
         } catch {
             return .unavailable
         }

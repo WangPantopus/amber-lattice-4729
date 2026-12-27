@@ -58,6 +58,7 @@ extension BusinessPageBlock {
 public struct BusinessPageBlockPreview: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var statsWidth: CGFloat = 0
     private let block: BusinessPageBlock
     private let forVisitors: Bool
 
@@ -186,10 +187,7 @@ public struct BusinessPageBlockPreview: View {
     }
 
     private var stats: some View {
-        LazyVGrid(
-            columns: Array(repeating: GridItem(spacing: Spacing.s2), count: usesVerticalActions ? 1 : 2),
-            spacing: Spacing.s2
-        ) {
+        LazyVGrid(columns: statColumns, spacing: Spacing.s2) {
             ForEach(Array(block.stats.enumerated()), id: \.offset) { _, stat in
                 VStack(spacing: Spacing.s1) {
                     Text(stat.value)
@@ -206,6 +204,16 @@ public struct BusinessPageBlockPreview: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { statsWidth = $0 }
+    }
+
+    /// Two across on a phone. On a big screen as many as fit, but no more columns than there are numbers.
+    private var statColumns: [GridItem] {
+        var count = usesVerticalActions ? 1 : 2
+        if WideLayout.isBigScreen, !dynamicTypeSize.isAccessibilitySize {
+            count = max(2, min(block.stats.count, Int((statsWidth + Spacing.s2) / (140 + Spacing.s2))))
+        }
+        return Array(repeating: GridItem(spacing: Spacing.s2), count: count)
     }
 
     @ViewBuilder private var embed: some View {
@@ -227,6 +235,7 @@ public struct BusinessPageBlockPreview: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                 }
+                .pointerCardHover(cornerRadius: Radii.md)
             }
             .accessibilityIdentifier("businessPageBlocks.embedLink")
         } else {
@@ -295,7 +304,7 @@ public struct BusinessPageBlockPreview: View {
             buttonLayout {
                 ForEach(Array(shown.enumerated()), id: \.offset) { index, button in
                     if forVisitors, let address = BusinessPageBlockButton.webAddress(button.url) {
-                        Link(destination: address) { pill(button, index: index, onDark: onDark) }
+                        Link(destination: address) { pill(button, index: index, onDark: onDark).pointerLift(cornerRadius: Radii.sm) }
                             .accessibilityIdentifier("businessPageBlocks.buttonLink.\(index)")
                     } else {
                         pill(button, index: index, onDark: onDark)

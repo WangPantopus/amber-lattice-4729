@@ -7,10 +7,11 @@ import UniformTypeIdentifiers
 /// PHLivePhoto preserves its paired resources without asking for library access.
 struct PulseMediaPicker: UIViewControllerRepresentable {
     let limit: Int
-    let onPicked: ([PulseComposePhoto], String?) -> Void
+    /// What was chosen, still to be read (`load`). Nothing on Cancel.
+    let onChosen: ([PHPickerResult]) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onPicked: onPicked)
+        Coordinator(onChosen: onChosen)
     }
 
     func makeUIViewController(context: Context) -> PHPickerViewController {
@@ -30,31 +31,35 @@ struct PulseMediaPicker: UIViewControllerRepresentable {
         return PHPickerViewController(configuration: config)
     }
 
-    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
-        let onPicked: ([PulseComposePhoto], String?) -> Void
+    /// Reads what was chosen, one after another. The words say that something couldn't be read.
+    @MainActor
+    static func load(_ results: [PHPickerResult]) async -> (media: [PulseComposePhoto], error: String?) {
+        var media: [PulseComposePhoto] = []
+        var failed = false
+        for result in results {
+            do {
+                try await media.append(PulsePickedMedia.load(result.itemProvider))
+            } catch {
+                failed = true
+            }
+        }
+        return (
+            media,
+            failed ? "Couldn't load some attachments. Choose photos under 10 MB or videos under 100 MB, then try again." : nil
+        )
+    }
 
-        init(onPicked: @escaping ([PulseComposePhoto], String?) -> Void) {
-            self.onPicked = onPicked
+    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        private var onChosen: (([PHPickerResult]) -> Void)?
+
+        init(onChosen: @escaping ([PHPickerResult]) -> Void) {
+            self.onChosen = onChosen
         }
 
+        /// Once: the picker says it again for each tap on Add before it closes, and everything was attached twice.
         func picker(_: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-            Task { @MainActor in
-                var media: [PulseComposePhoto] = []
-                var failed = false
-                for result in results {
-                    do {
-                        try await media.append(PulsePickedMedia.load(result.itemProvider))
-                    } catch {
-                        failed = true
-                    }
-                }
-                onPicked(
-                    media,
-                    failed ?
-                        "Couldn't load some attachments. Choose photos under 10 MB or videos under 100 MB, then try again." :
-                        nil
-                )
-            }
+            onChosen?(results)
+            onChosen = nil
         }
     }
 }
@@ -77,10 +82,13 @@ final class PulseSystemPickers {
     /// The Photos picker. It stays up while what was picked loads, then closes and `onPicked` gets it (nothing on
     /// Cancel). Swiping it down does nothing, as with the sheet it replaces: Cancel and Add close it.
     func openPhotos(limit: Int, onPicked: @escaping ([PulseComposePhoto], String?) -> Void) {
-        let coordinator = PulseMediaPicker.Coordinator { [weak self] media, error in
-            self?.photosPicker?.dismiss(animated: true)
-            self?.delegate = nil
-            onPicked(media, error)
+        let coordinator = PulseMediaPicker.Coordinator { [weak self] results in
+            Task { @MainActor in
+                let picked = await PulseMediaPicker.load(results)
+                self?.photosPicker?.dismiss(animated: true)
+                self?.delegate = nil
+                onPicked(picked.media, picked.error)
+            }
         }
         let picker = PulseMediaPicker.picker(limit: limit)
         picker.delegate = coordinator
@@ -192,6 +200,11 @@ extension PulseComposePhoto {
     static func shared(file url: URL, isVideo: Bool) async throws -> PulseComposePhoto {
         try await PulsePickedMedia.load(file: url, isVideo: isVideo)
     }
+
+    /// A photo dragged onto the composer (`acceptsDroppedPhotos`), read as a picked one is.
+    static func dropped(_ photo: DroppedPhoto) async throws -> PulseComposePhoto {
+        try await PulsePickedMedia.still(photo.data)
+    }
 }
 
 private enum PulsePickedMedia {
@@ -226,7 +239,7 @@ private enum PulsePickedMedia {
             let clipURL = directory.appendingPathComponent("clip.mov")
             try await write(still, to: stillURL)
             try await write(clip, to: clipURL)
-            let bytes = try imageData(at: stillURL)
+            let bytes = try jpeg(from: boundedData(at: stillURL, megabytes: 30))
             let motion = try await videoData(at: clipURL)
             let location = try await MediaLocationExtractor.imageLocation(from: boundedData(at: stillURL, megabytes: 30))
             return PulseComposePhoto(
@@ -261,7 +274,11 @@ private enum PulsePickedMedia {
         if isVideo {
             return try await video(at: url)
         }
-        let original = try boundedData(at: url, megabytes: 30)
+        return try await still(boundedData(at: url, megabytes: 30))
+    }
+
+    /// A photo's own bytes, at most 30 MB.
+    static func still(_ original: Data) async throws -> PulseComposePhoto {
         let location = await MediaLocationExtractor.imageLocation(from: original)
         // Preserve transparency; the server removes image metadata before storage.
         if original.starts(with: [0x89, 0x50, 0x4E, 0x47]) {
@@ -281,7 +298,7 @@ private enum PulsePickedMedia {
             return PulseComposePhoto(data: original, mimeType: "image/gif", filename: "photo.gif")
         }
         return try PulseComposePhoto(
-            data: imageData(at: url),
+            data: jpeg(from: original),
             capturedLatitude: location?.latitude,
             capturedLongitude: location?.longitude,
             capturedAt: location?.capturedAt,
@@ -323,27 +340,21 @@ private enum PulsePickedMedia {
         return try Data(contentsOf: url)
     }
 
-    private static func imageData(at url: URL) throws -> Data {
-        let original = try boundedData(at: url, megabytes: 30)
-        guard let image = UIImage(data: original), let jpeg = image.jpegData(compressionQuality: 0.9),
-              jpeg.count <= 10 * 1024 * 1024 else { throw URLError(.cannotDecodeContentData) }
-        return jpeg
+    private static func jpeg(from original: Data) throws -> Data {
+        guard let image = UIImage(data: original), let jpeg = image.jpegData(compressionQuality: 0.9) else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        // A 48-megapixel photo passes 10 MB at full size: made smaller, it goes instead of being refused.
+        guard jpeg.count > 10 * 1024 * 1024 else { return jpeg }
+        guard let smaller = ChatMediaPreparation.smallerJPEG(original, longestSide: 4096), smaller.count <= 10 * 1024 * 1024 else {
+            throw URLError(.dataLengthExceedsMaximum)
+        }
+        return smaller
     }
 
     private static func videoData(at url: URL) async throws -> Data {
-        let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-        guard size > 0, size <= 100 * 1024 * 1024 else { throw URLError(.dataLengthExceedsMaximum) }
-        let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("mp4")
-        defer { try? FileManager.default.removeItem(at: output) }
-        guard let exporter = AVAssetExportSession(asset: AVURLAsset(url: url), presetName: AVAssetExportPreset1920x1080) else {
-            throw URLError(.cannotDecodeContentData)
-        }
-        exporter.outputURL = output
-        exporter.outputFileType = .mp4
-        exporter.metadata = []
-        exporter.shouldOptimizeForNetworkUse = true
-        await exporter.export()
-        guard exporter.status == .completed else { throw exporter.error ?? URLError(.cannotDecodeContentData) }
-        return try boundedData(at: output, megabytes: 100)
+        guard try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 > 0 else { throw URLError(.cannotDecodeContentData) }
+        // What counts is the size after the export, which makes a minute of 4K about a tenth as large.
+        return try await ChatMediaPreparation.export(url, limit: 100 * 1024 * 1024)
     }
 }

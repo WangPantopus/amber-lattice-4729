@@ -62,8 +62,8 @@
   z-index: 30;
   padding-top: env(safe-area-inset-top, 0px);
   background: rgba(4, 6, 13, 0.82);
-  backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--line);
 }
 .navWrap {
@@ -499,6 +499,10 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
   gap: 16px;
+}
+/* Four cards sit two by two, not three and one left over. */
+.groups:has(> .group:nth-child(4):last-child) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
 }
 .group {
   border: 1px solid var(--line);

@@ -47,6 +47,12 @@ public final class UnboxingViewModel {
     public let mailId: String?
     /// Non-nil marker for the preview / test seam: skips every network leg.
     private let isSeeded: Bool
+    /// How far it is read: the Mail tab draws the page anew in each layout.
+    let readingPlace = MailReadingPlace()
+    /// Where a condition photo comes from, and the camera or the library itself: open through a turn or a fold.
+    var showsPhotoSourcePicker = false
+    var showsCamera = false
+    var showsLibrary = false
     private let client: APIClient
     private let uploader: MultipartUploader
     private let onScanNext: @MainActor () -> Void
@@ -152,12 +158,8 @@ public final class UnboxingViewModel {
         defer { isBusy = false }
         do {
             let upload = try await uploader.uploadFile(
-                MultipartFile(
-                    fieldName: "file",
-                    filename: "unboxing-\(UUID().uuidString.prefix(8)).jpg",
-                    mimeType: "image/jpeg",
-                    data: data
-                ),
+                // From the photo library it comes as it was taken (HEIC, PNG): named by what it is.
+                MultipartFile.photo(data, name: "unboxing-\(UUID().uuidString.prefix(8))"),
                 formFields: ["file_type": "mailbox_unboxing", "visibility": "private"]
             )
             let result = await client.perform(
@@ -184,6 +186,24 @@ public final class UnboxingViewModel {
         } catch {
             toast = "Couldn't upload the photo — try again"
         }
+    }
+
+    /// A photo dropped in from another app, the shutter's way: first redrawn as the JPEG the upload says it is (it may be
+    /// a HEIC), its place left out. Busy from then on, so nothing else starts meanwhile and makes the photo lost; what
+    /// had started while the photo came goes first.
+    func capture(dropped data: Data) async {
+        while isBusy {
+            if Task.isCancelled { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        isBusy = true
+        let made = await Task.detached(priority: .userInitiated) { HolidayCardAttachments.jpeg(from: data) }.value
+        isBusy = false
+        guard let made else {
+            toast = "Couldn't read that photo. Try another one."
+            return
+        }
+        await capture(photo: made.data)
     }
 
     /// Preview/test shutter: appends the next labeled fixture shot so the

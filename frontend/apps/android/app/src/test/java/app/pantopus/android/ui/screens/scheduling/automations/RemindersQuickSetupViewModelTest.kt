@@ -58,14 +58,14 @@ class RemindersQuickSetupViewModelTest {
     private fun loaded(vm: RemindersQuickSetupViewModel) = vm.state.value as RemindersUiState.Loaded
 
     @Test
-    fun `smart default on first open`() =
+    fun `no reminders stay none`() =
         runTest(dispatcher) {
             coEvery { repo.getBookingPage(any()) } returns NetworkResult.Success(page(emptyList()))
             val vm = vm()
             vm.load()
             advanceUntilIdle()
-            assertTrue(loaded(vm).firstOpen)
-            assertEquals(listOf(1440, 60), loaded(vm).reminderMinutes)
+            assertFalse(loaded(vm).firstOpen)
+            assertEquals(emptyList<Int>(), loaded(vm).reminderMinutes)
         }
 
     @Test

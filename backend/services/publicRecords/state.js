@@ -23,15 +23,16 @@ const jobLock = () => require('../../jobs/jobLock');
 let cached = null;
 let cachedAt = 0;
 
-async function read() {
-  const kept = await jobLock().readState(JOB);
+async function read({ orThrow = false } = {}) {
+  const kept = await jobLock()[orThrow ? 'readStateOrThrow' : 'readState'](JOB);
   return kept && typeof kept === 'object' ? kept : {};
 }
 
 /** Records one load's outcome (and its linked changes). A limited local load never counts as a good full read. */
 async function recordRun(report, { limited = false } = {}) {
   try {
-    const kept = await read();
+    // Written back whole: what couldn't be read mustn't be written over with nothing.
+    const kept = await read({ orThrow: true });
     const sources = kept.sources && typeof kept.sources === 'object' ? kept.sources : {};
     const entry = { ...(sources[report.source] || {}) };
     entry.last_run_at = report.at;
@@ -39,8 +40,11 @@ async function recordRun(report, { limited = false } = {}) {
     entry.last_reason = report.reason || null;
     if (report.status === 'loaded' && !limited) {
       entry.last_good_at = report.at;
+      delete entry.first_failed_at;
       entry.last_good_rows = report.staged;
       entry.quarantined = null;
+    } else if (report.status === 'failed') {
+      entry.first_failed_at = entry.first_failed_at || report.at;
     } else if (report.status === 'quarantined') {
       entry.quarantined = { at: report.at, reason: report.reason, staged: report.staged ?? null, live_before: report.live_before ?? null };
     }
@@ -49,7 +53,7 @@ async function recordRun(report, { limited = false } = {}) {
     const changes = [...(Array.isArray(kept.changes) ? kept.changes : []), ...(report.changes || [])]
       .filter((change) => Date.parse(change.at) >= cutoff)
       .slice(-MAX_CHANGES);
-    await jobLock().writeState(JOB, { ...kept, sources, changes });
+    if (!await jobLock().writeState(JOB, { ...kept, sources, changes })) throw new Error('the state was not kept');
     cached = null;
   } catch (error) {
     logger.warn('publicRecords: run not recorded', { source: report.source, error: error.message });

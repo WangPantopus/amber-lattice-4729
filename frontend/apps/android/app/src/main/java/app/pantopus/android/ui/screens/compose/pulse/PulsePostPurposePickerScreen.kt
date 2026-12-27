@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.ui.screens.feed.pulse.pulseKindName
 import app.pantopus.android.ui.screens.shared.form.FormShell
 import app.pantopus.android.ui.screens.shared.form.FormShellLeading
 import app.pantopus.android.ui.theme.PantopusColors
@@ -40,6 +41,8 @@ fun PulsePostPurposePickerScreen(
     target: PulsePostingTarget,
     onSelect: (PulseComposePurpose) -> Unit,
     onBack: () -> Unit,
+    /** The kinds by the new Pulse's names for them; false keeps the older Pulse's. */
+    newNames: Boolean = false,
 ) {
     val purposes = PulseComposePurpose.allowedFor(target)
 
@@ -107,6 +110,7 @@ fun PulsePostPurposePickerScreen(
                         row.forEach { purpose ->
                             PurposeCard(
                                 purpose = purpose,
+                                name = if (newNames) pulseKindName(purpose.postType) else purpose.label,
                                 modifier = Modifier.weight(1f),
                                 onClick = { onSelect(purpose) },
                             )
@@ -124,6 +128,7 @@ fun PulsePostPurposePickerScreen(
 @Composable
 private fun PurposeCard(
     purpose: PulseComposePurpose,
+    name: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -139,7 +144,7 @@ private fun PurposeCard(
                 .clickable(onClick = onClick)
                 .padding(Spacing.s3)
                 .testTag("pulsePurpose-${purpose.key}")
-                .semantics { contentDescription = "${purpose.label}. $description" },
+                .semantics { contentDescription = "$name. $description" },
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
         Box(
@@ -160,7 +165,7 @@ private fun PurposeCard(
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = purpose.label,
+                text = name,
                 style = PantopusTextStyle.small.copy(fontWeight = FontWeight.SemiBold),
                 color = PantopusColors.appText,
                 maxLines = 1,

@@ -71,11 +71,12 @@ function redactEmails(text) {
  * Bearer-link paths: the segment after these prefixes IS the credential (a guest
  * pass, a scoped share or its document receipt, a Home invitation, a fridge
  * card, a residency claim or letter, an invite opt-out, a scheduling booking
- * link, a gig share-status link, a public join code). The request logger and
- * the auth middleware log paths absolute (/api/homes/guest/…) or relative to
- * their router (/guest/…), so both forms match where auth middleware runs.
+ * link, a gig share-status link, a public join code, a card's short link). The
+ * request logger and the auth middleware log paths absolute
+ * (/api/homes/guest/…) or relative to their router (/guest/…), so both forms
+ * match where auth middleware runs.
  */
-const BEARER_PATH = /(\/(?:api\/homes\/)?(?:guest|shared|shared-documents|invitations\/token)|\/(?:api\/public\/)?(?:fridge-cards|residency-claims|residency-letters|block-invites\/opt-out)|\/api\/public\/(?:book\/o|booking)|\/api\/gigs\/status|\/api\/users\/public\/join)\/[^/?#\s"]+/gi;
+const BEARER_PATH = /(\/(?:api\/homes\/)?(?:guest|shared|shared-documents|invitations\/token)|\/(?:api\/public\/)?(?:fridge-cards|residency-claims|residency-letters|block-invites\/opt-out)|\/api\/public\/(?:book\/o|booking)|\/api\/gigs\/status|\/api\/users\/public\/join|\/(?:api\/mailbox\/)?claim\/code)\/[^/?#\s"]+/gi;
 /** Keys whose string values are request paths or URLs. Matched case-insensitively. */
 const PATH_KEYS = new Set(['path', 'url', 'originalurl']);
 

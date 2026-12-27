@@ -4,6 +4,7 @@ import { useState, useCallback, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { X } from 'lucide-react';
 import * as api from '@pantopus/api';
+import { askingAdult } from '@/lib/askingAdult';
 import { toast } from '@/components/ui/toast-store';
 import type {
   MagicDraftResponse,
@@ -136,7 +137,7 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
     }
 
     try {
-      const result = await api.magicTask.magicPost({
+      const result = await askingAdult(() => api.magicTask.magicPost({
         text: text.trim(),
         draft: finalDraft,
         location,
@@ -145,7 +146,7 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
         source_flow: 'magic',
         ai_confidence: draft.confidence,
         ai_draft_json: draft.draft as unknown as Record<string, any>,
-      });
+      }));
       setPostResult(result);
       setPhase('posted');
     } catch (err: unknown) {

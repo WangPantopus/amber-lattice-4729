@@ -13,6 +13,8 @@ import SwiftUI
 
 /// One frame of the channel-connect prompt, driven by the shared view model.
 struct NotificationChannelPromptView: View {
+    /// A card in the middle of an iPad window (`presentationDetentsFittingContentOnIPad`) draws no drag handle.
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
     @Bindable var viewModel: NotificationPermissionViewModel
     /// Sheet presentations show a close X; the routed screen relies on nav back.
     var showsCloseButton = true
@@ -38,7 +40,18 @@ struct NotificationChannelPromptView: View {
             ctaDock
         }
         .background(Theme.Color.appSurface)
+        .closesOnEscape(enabled: showsCloseButton && !holdsDigits) { viewModel.dismiss() }
+        .keepsTypedWords(holdsDigits)
         .accessibilityIdentifier("scheduling.notificationPrompt.\(content.id)")
+    }
+
+    /// On a big screen neither Esc nor a tap beside the card drops a number or a code being typed; the ✕ does.
+    private var holdsDigits: Bool {
+        guard WideLayout.isBigScreen, showsCloseButton else { return false }
+        switch viewModel.frame {
+        case .emailVerify, .smsVerify: return !viewModel.code.isEmpty || !viewModel.phone.isEmpty
+        default: return false
+        }
     }
 
     // MARK: - Header
@@ -48,10 +61,14 @@ struct NotificationChannelPromptView: View {
             Capsule()
                 .fill(Theme.Color.appBorderStrong)
                 .frame(width: 36, height: 5)
+                // None on a card in the middle of an iPad window, which isn't dragged; the room stays.
+                .opacity(isFittedCard ? 0 : 1)
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .trailing) {
                     Button { viewModel.dismiss() } label: {
                         Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
+                            .iconPointer()
+                            .hitAreaOnBigScreens(horizontal: 13, vertical: 13)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close")
@@ -100,11 +117,16 @@ struct NotificationChannelPromptView: View {
     private var codeEntry: some View {
         VStack(spacing: Spacing.s3) {
             CodeBoxField(code: $viewModel.code, accent: viewModel.accent)
-            Button("Resend code") { viewModel.resendCode() }
-                .font(Theme.Font.small)
-                .fontWeight(.semibold)
-                .foregroundStyle(viewModel.accent)
-                .accessibilityIdentifier("scheduling.notificationPrompt.resend")
+            Button { viewModel.resendCode() } label: {
+                Text("Resend code")
+                    .frame(minHeight: WideLayout.isBigScreen ? 20 : nil)
+                    .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s3)
+            }
+            .font(Theme.Font.small)
+            .fontWeight(.semibold)
+            .foregroundStyle(viewModel.accent)
+            .accessibilityIdentifier("scheduling.notificationPrompt.resend")
         }
     }
 

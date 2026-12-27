@@ -72,6 +72,7 @@ struct PlaceChangesSheet: View {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("place.changes.close")
+                    .closesOnEscape(perform: onClose)
             }
             .padding(.horizontal, 20)
             .padding(.top, 14)
@@ -118,6 +119,7 @@ struct PlaceChangesSheet: View {
                                 }
                                 .padding(.vertical, 12)
                                 .contentShape(Rectangle())
+                                .pointerTextRowHover()
                             }
                             .buttonStyle(.plain)
                             .accessibilityElement(children: .combine)

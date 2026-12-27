@@ -85,6 +85,7 @@ public struct ChannelChip: View {
                 }
             }
             .frame(width: 22, height: 22)
+            .pointerLift(cornerRadius: Radii.sm)
         }
         .buttonStyle(.plain)
         .disabled(state == .locked || onTap == nil)

@@ -35,28 +35,46 @@ struct ListingComposeSnapReviewStep: View {
         ) {
             showsPhotosPicker = true
         }
+        .id("listing.at.photos")
         .photosPicker(
             isPresented: $showsPhotosPicker,
             selection: $photosPickerSelection,
             maxSelectionCount: max(1, remainingSlots),
             matching: .images
         )
-        .onChange(of: photosPickerSelection) { _, newItems in
-            handleLibraryPicks(newItems)
+        .onChange(of: photosPickerSelection) { lastItems, newItems in
+            // Opened again while photos come in, the library still has them chosen: they aren't taken twice.
+            handleLibraryPicks(newItems.filter { !lastItems.contains($0) })
         }
         SuggestionsBanner(
             aiApplied: viewModel.aiDraftApplied,
             basis: viewModel.form.priceSuggestion?.basis
         )
         SuggestedTitleField(viewModel: viewModel)
-        SuggestedCategoryField(viewModel: viewModel)
-        SuggestedPriceField(viewModel: viewModel)
+        SuggestedCategoryField(viewModel: viewModel).id("listing.at.category")
+        if viewModel.asksItemKind {
+            SuggestedItemKindField(viewModel: viewModel)
+        }
+        if viewModel.needsFoodDetails {
+            FoodIngredientsField(viewModel: viewModel)
+            FoodBestByField(viewModel: viewModel)
+        }
+        SuggestedPriceField(viewModel: viewModel).id("listing.at.price")
+        ListingPriceSum(viewModel: viewModel)
         SuggestedConditionControl(viewModel: viewModel)
-        PickupDeliveryPanel(viewModel: viewModel)
+        if viewModel.asksAudience { WhoCanSee(viewModel: viewModel).id("listing.at.audience") }
+        if viewModel.asksItem { ListingFactFields(model: viewModel.item) }
+        if viewModel.isPrivate {
+            PrivateTermsFields(viewModel: viewModel)
+        } else {
+            PickupDeliveryPanel(viewModel: viewModel)
+            if viewModel.asksItem { ListingHandoffFields(model: viewModel.item) }
+        }
     }
 
     private func handleLibraryPicks(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
+        viewModel.picksLoading += 1
         Task {
             var loaded: [Data] = []
             for item in items.prefix(remainingSlots) {
@@ -68,6 +86,7 @@ struct ListingComposeSnapReviewStep: View {
             let images = loaded
             await MainActor.run {
                 viewModel.addLibraryPhotos(images)
+                viewModel.picksLoading -= 1
                 photosPickerSelection = []
             }
         }
@@ -118,7 +137,7 @@ private struct PhotoStripGrid: View {
             let heroWidth = smallWidth * 2 + gap
             HStack(spacing: gap) {
                 PhotoStripTile(index: 0, photo: photos.first, isHero: true)
-                    .frame(width: heroWidth, height: 168)
+                    .frame(width: heroWidth, height: proxy.size.height)
                 VStack(spacing: gap) {
                     HStack(spacing: gap) {
                         PhotoStripTile(index: 1, photo: photo(at: 1))
@@ -133,14 +152,26 @@ private struct PhotoStripGrid: View {
                         }
                     }
                 }
-                .frame(width: heroWidth, height: 168)
+                .frame(width: heroWidth, height: proxy.size.height)
             }
         }
-        .frame(height: 168)
+        .modifier(ListingPhotoStripHeight())
     }
 
     private func photo(at index: Int) -> ListingComposePhoto? {
         photos.indices.contains(index) ? photos[index] : nil
+    }
+}
+
+/// The photo strip's height: 168 on a phone. On a big screen it grows with the step's width, so the photos keep their
+/// shape. The strip's placeholder takes it too, so nothing jumps when the photos come.
+struct ListingPhotoStripHeight: ViewModifier {
+    @State private var width: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .frame(height: WideLayout.isBigScreen ? max(168, width * 0.42) : 168)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 }
 
@@ -203,6 +234,7 @@ private struct AddMorePhotoTile: View {
                             .foregroundStyle(Theme.Color.appTextSecondary)
                     }
                 }
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("listingComposeSnapAddPhoto")
@@ -312,10 +344,79 @@ private struct CategoryChip: View {
                     Capsule()
                         .stroke(isSelected ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1)
                 )
+                .pointerLift(cornerRadius: Radii.pill)
+                .mailTapReach(vertical: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("listingComposeSnapCategory_\(category.rawValue)")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// What kind of item it is, as the photos suggest. The box opens the list.
+private struct SuggestedItemKindField: View {
+    @Bindable var viewModel: ListingComposeWizardViewModel
+
+    var body: some View {
+        ListingComposeItemKindMenu(viewModel: viewModel, identifier: "listingComposeSnapItemKind") {
+            SuggestedFieldShell(label: "Kind of item", showsAIBadge: viewModel.aiDraftApplied && viewModel.itemKind != nil) {
+                ChosenText(value: viewModel.itemKind?.label, placeholder: "Choose one")
+                Icon(.chevronDown, size: 14, color: Theme.Color.appTextMuted)
+            }
+        }
+    }
+}
+
+/// The two food details are the seller's to give: no photo shows what is in it.
+private struct FoodIngredientsField: View {
+    @Bindable var viewModel: ListingComposeWizardViewModel
+
+    var body: some View {
+        SuggestedFieldShell(
+            label: "Ingredients",
+            hint: viewModel.ingredientsProblem ?? "Separate them with commas.",
+            showsAIBadge: false,
+            isRequired: true,
+            holdsTextField: true
+        ) {
+            TextField(
+                "Flour, butter, eggs",
+                text: Binding(get: { viewModel.form.ingredients }, set: { viewModel.setIngredients($0) }),
+                axis: .vertical
+            )
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Theme.Color.appText)
+            .padding(.vertical, Spacing.s2)
+            .accessibilityLabel("Ingredients, required")
+            .accessibilityIdentifier("listingComposeSnapIngredients")
+        }
+    }
+}
+
+private struct FoodBestByField: View {
+    @Bindable var viewModel: ListingComposeWizardViewModel
+
+    var body: some View {
+        ListingComposeBestByButton(viewModel: viewModel, identifier: "listingComposeSnapBestBy") {
+            SuggestedFieldShell(label: "Best by", showsAIBadge: false, isRequired: true) {
+                Icon(.calendar, size: 14, color: Theme.Color.appTextSecondary)
+                ChosenText(value: ListingBestByDay.label(viewModel.form.bestByDay), placeholder: "Choose a date")
+            }
+        }
+    }
+}
+
+/// What was picked in a box that opens a choice, or what to do there.
+private struct ChosenText: View {
+    let value: String?
+    let placeholder: String
+
+    var body: some View {
+        Text(value ?? placeholder)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(value == nil ? Theme.Color.appTextMuted : Theme.Color.appText)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -324,7 +425,10 @@ private struct SuggestedPriceField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            SuggestedLabel(label: "Price", showsAIBadge: viewModel.aiDraftApplied)
+            SuggestedLabel(
+                label: viewModel.asksBudget ? "Max budget (optional)" : "Price",
+                showsAIBadge: viewModel.aiDraftApplied && !viewModel.asksBudget
+            )
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.s1) {
                     Text("$")
@@ -342,7 +446,7 @@ private struct SuggestedPriceField: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .allowsHitTesting(false)
                 }
-                if let suggestion = viewModel.form.priceSuggestion {
+                if let suggestion = viewModel.form.priceSuggestion, !viewModel.asksBudget {
                     PriceCompRangeTrack(
                         suggestion: suggestion,
                         currentPrice: viewModel.parsedPrice
@@ -457,6 +561,8 @@ private struct SuggestedConditionControl: View {
                                         lineWidth: viewModel.form.condition == condition ? 1.5 : 1
                                     )
                             )
+                            .pointerLift(cornerRadius: Radii.md)
+                            .mailTapReach(vertical: 6)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("listingComposeSnapCondition_\(condition.rawValue)")
@@ -484,7 +590,7 @@ private struct PickupDeliveryPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            Text("Pickup & delivery", style: .overline)
+            Text(viewModel.asksItem ? "Where it is" : "Pickup & delivery", style: .overline)
                 .foregroundStyle(Theme.Color.appTextSecondary)
             VStack(spacing: Spacing.s0) {
                 Button {
@@ -501,59 +607,32 @@ private struct PickupDeliveryPanel: View {
                         }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(locationTitle)
-                                .font(.system(size: 13, weight: .semibold))
+                                .scaledFont(13, weight: .semibold)
                                 .foregroundStyle(Theme.Color.appText)
-                            Text("Shown as approximate location to buyers")
-                                .font(.system(size: 11))
+                            Text(viewModel.placeWords(viewModel.form.locationKind ?? .savedAddress))
+                                .scaledFont(11)
                                 .foregroundStyle(Theme.Color.appTextSecondary)
                         }
-                        Spacer()
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: Spacing.s0)
                         Icon(.chevronRight, size: 14, color: Theme.Color.appTextMuted)
                     }
                     .padding(Spacing.s3)
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("listingComposeSnapLocation")
                 if viewModel.form.locationKind == .meetPoint {
-                    PantopusTextField(
-                        "Meet point name",
-                        text: Binding(
-                            get: { viewModel.form.locationLabel },
-                            set: { viewModel.setLocationLabel($0) }
-                        ),
-                        placeholder: "Lincoln Park bandshell",
-                        identifier: "listingComposeSnapLocationLabel"
-                    )
-                    .padding(.horizontal, Spacing.s3)
-                    .padding(.bottom, Spacing.s3)
+                    ListingMeetPointField(viewModel: viewModel, identifier: "listingComposeSnapLocationLabel")
+                        .padding(.horizontal, Spacing.s3)
+                        .padding(.bottom, Spacing.s3)
                 }
-                Divider()
-                VStack(spacing: Spacing.s2) {
-                    FulfillmentToggleRow(
-                        icon: .handCoins,
-                        title: "Local pickup",
-                        subtitle: "Buyers come to you",
-                        isOn: viewModel.form.fulfillment == .pickup
-                    ) {
-                        viewModel.setFulfillment(.pickup)
-                    }
-                    FulfillmentToggleRow(
-                        icon: .package,
-                        title: "Local delivery",
-                        subtitle: "You drop off nearby",
-                        isOn: viewModel.form.deliveryEnabled
-                    ) {
-                        viewModel.setDeliveryEnabled(!viewModel.form.deliveryEnabled)
-                    }
-                    FulfillmentToggleRow(
-                        icon: .package,
-                        title: "Ship nationwide",
-                        subtitle: "Coming soon",
-                        isOn: false,
-                        isDisabled: true
-                    ) {}
+                if viewModel.asksPin {
+                    Divider()
+                    ListingPinChoice(viewModel: viewModel, isInCard: true)
                 }
-                .padding(Spacing.s3)
+                if !viewModel.asksItem { toggles }
             }
             .background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
@@ -563,6 +642,37 @@ private struct PickupDeliveryPanel: View {
             )
         }
         .accessibilityIdentifier("listingComposePickupDelivery")
+    }
+
+    /// Before a seller could say when (`ListingHandoffFields`).
+    @ViewBuilder private var toggles: some View {
+        Divider()
+        VStack(spacing: Spacing.s2) {
+            FulfillmentToggleRow(
+                icon: .handCoins,
+                title: "Local pickup",
+                subtitle: "Buyers come to you",
+                isOn: viewModel.form.fulfillment == .pickup
+            ) {
+                viewModel.setFulfillment(.pickup)
+            }
+            FulfillmentToggleRow(
+                icon: .package,
+                title: "Local delivery",
+                subtitle: "You drop off nearby",
+                isOn: viewModel.form.deliveryEnabled
+            ) {
+                viewModel.setDeliveryEnabled(!viewModel.form.deliveryEnabled)
+            }
+            FulfillmentToggleRow(
+                icon: .package,
+                title: "Ship nationwide",
+                subtitle: "Coming soon",
+                isOn: false,
+                isDisabled: true
+            ) {}
+        }
+        .padding(Spacing.s3)
     }
 
     private var locationTitle: String {
@@ -601,6 +711,7 @@ private struct FulfillmentToggleRow: View {
                 TogglePill(isOn: isOn)
             }
             .opacity(isDisabled ? 0.55 : 1)
+            .pointerRowHover(outset: Spacing.s2)
         }
         .disabled(isDisabled)
         .buttonStyle(.plain)
@@ -628,6 +739,7 @@ private struct SuggestedFieldShell<Content: View>: View {
     let label: String
     var hint: String?
     var showsAIBadge: Bool = true
+    var isRequired = false
     /// A tap anywhere in a box that holds a text field types there; the category chips' box has none.
     var holdsTextField = false
     @ViewBuilder let content: Content
@@ -642,7 +754,7 @@ private struct SuggestedFieldShell<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            SuggestedLabel(label: label, showsAIBadge: showsAIBadge)
+            SuggestedLabel(label: label, showsAIBadge: showsAIBadge, isRequired: isRequired)
             Group {
                 if holdsTextField {
                     box.typesInFieldOnTap()
@@ -668,13 +780,21 @@ private struct SuggestedFieldShell<Content: View>: View {
 private struct SuggestedLabel: View {
     let label: String
     var showsAIBadge: Bool = true
+    var isRequired = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(label)
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .textCase(.uppercase)
+            HStack(spacing: 2) {
+                Text(label)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .textCase(.uppercase)
+                if isRequired {
+                    Text("*")
+                        .foregroundStyle(Theme.Color.error)
+                        .accessibilityHidden(true)
+                }
+            }
+            .font(.system(size: 10.5, weight: .semibold))
             Spacer()
             if showsAIBadge {
                 HStack(spacing: 3) {

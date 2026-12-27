@@ -4,14 +4,20 @@ package app.pantopus.android.ui.screens.businesses.quotes
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.businesses.MoneyLineDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteCardDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuoteDepositChoiceDto
 import app.pantopus.android.data.api.models.businessquotes.BusinessQuotePreviewRequest
 import app.pantopus.android.data.api.models.businessquotes.SendBusinessQuoteRequest
+import app.pantopus.android.data.api.models.dispatch.DispatchInvitePreviewRequest
+import app.pantopus.android.data.api.models.dispatch.DispatchWindowDto
+import app.pantopus.android.data.api.models.dispatch.RespondDispatchInviteRequest
+import app.pantopus.android.data.api.models.money.SenderQuoteDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.businesses.refusedField
+import app.pantopus.android.data.dispatch.DispatchRepository
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.businesses.money.SendQuoteUi
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -56,13 +62,16 @@ data class QuoteSheetUi(
 /**
  * The quote sheet in a business's chat with a customer (Wave C): one line and Send, the rest a tap away. The server
  * prices the draft about 300 ms after each change. One `client_request_id` per draft, kept across retries, so a lost
- * reply never sends twice. An unsent draft waits for the next opening in the same chat.
+ * reply never sends twice. An unsent draft waits for the next opening in the same chat. The same sheet answers a
+ * private quote request ("What do you need?", Track A 2A) when opened with [openForInvite]: the quote goes out through
+ * the request, which sends it as a real Wave C quote to a customer the business doesn't know yet.
  */
 @HiltViewModel
 class QuoteSheetViewModel
     @Inject
     constructor(
         private val quotes: BusinessQuotesRepository,
+        private val dispatch: DispatchRepository,
     ) : ViewModel() {
         private val _ui = MutableStateFlow(QuoteSheetUi())
         val ui: StateFlow<QuoteSheetUi> = _ui.asStateFlow()
@@ -70,6 +79,9 @@ class QuoteSheetViewModel
         private var businessId = ""
         private var customerId = ""
         private var replaces: BusinessQuoteCardDto? = null
+
+        /** The private quote request this sheet answers, or null in a chat. */
+        private var inviteId: String? = null
         private var opened: Any? = null
         private var nextKey = FIRST_NEW_KEY
         private var previewJob: Job? = null
@@ -91,6 +103,7 @@ class QuoteSheetViewModel
             opened = target
             this.businessId = businessId
             this.customerId = customerId
+            inviteId = null
             replaces = change
             pendingRequest = null
             previewJob?.cancel()
@@ -98,6 +111,32 @@ class QuoteSheetViewModel
             loadJob?.cancel()
             _ui.value = QuoteSheetUi(customerName = customerName, changing = change != null)
             if (change != null) retryLoad()
+        }
+
+        /**
+         * Answers a private quote request: [about] names the job ("Gutter cleaning in Camas, WA"); [changing] when the
+         * business already quoted it (the new quote takes the old one's place).
+         */
+        fun openForInvite(
+            businessId: String,
+            inviteId: String,
+            about: String,
+            changing: Boolean,
+        ) {
+            val target = listOf(businessId, INVITE, inviteId)
+            if (target == opened) {
+                _ui.update { it.copy(customerName = about, error = null) }
+                return
+            }
+            opened = target
+            this.businessId = businessId
+            customerId = ""
+            this.inviteId = inviteId
+            replaces = null
+            pendingRequest = null
+            previewJob?.cancel()
+            loadJob?.cancel()
+            _ui.value = QuoteSheetUi(customerName = about, changing = changing)
         }
 
         /** Reads the quote being changed into the sheet. */
@@ -201,21 +240,36 @@ class QuoteSheetViewModel
             previewJob =
                 viewModelScope.launch {
                     if (wait) delay(PREVIEW_WAIT_MILLIS)
+                    val invite = inviteId
                     val result =
-                        quotes.preview(
-                            businessId,
-                            BusinessQuotePreviewRequest(
-                                customerUserId = customerId,
-                                lineItems = items,
-                                taxCents = cents(draft.tax),
-                                depositCents = cents(draft.deposit),
-                            ),
-                        )
+                        if (invite != null) {
+                            // A private quote request: priced for the requester it would go to (2A.Q), nobody named.
+                            dispatch.previewInvite(
+                                invite,
+                                DispatchInvitePreviewRequest(
+                                    businessId = businessId,
+                                    quoteCents = items.sumOf { it.amountCents * it.quantity } + (cents(draft.tax) ?: 0),
+                                    depositCents = cents(draft.deposit),
+                                    taxCents = cents(draft.tax),
+                                    lineItems = items,
+                                ),
+                            )
+                        } else {
+                            quotes.preview(
+                                businessId,
+                                BusinessQuotePreviewRequest(
+                                    customerUserId = customerId.ifEmpty { null },
+                                    lineItems = items,
+                                    taxCents = cents(draft.tax),
+                                    depositCents = cents(draft.deposit),
+                                ),
+                            )
+                        }
                     _ui.update { ui ->
                         when (result) {
                             is NetworkResult.Success ->
                                 ui.copy(
-                                    money = SendQuoteUi(quote = result.data.quote),
+                                    money = SendQuoteUi(quote = result.data.quote.withLines()),
                                     payoutsReady = result.data.payoutsReady,
                                     depositError = result.data.depositError?.takeIf { it.isNotBlank() },
                                     depositChoices = result.data.depositChoices.filter { (it.cents ?: 0) > 0 },
@@ -237,6 +291,10 @@ class QuoteSheetViewModel
             val request = checkedRequest() ?: return
             val requestId = requestIdFor(request)
             _ui.update { it.copy(sending = true, error = null) }
+            inviteId?.let { invite ->
+                answerInvite(invite, request.copy(clientRequestId = requestId), onSent)
+                return
+            }
             viewModelScope.launch {
                 when (val result = quotes.send(businessId, request.copy(clientRequestId = requestId))) {
                     is NetworkResult.Success -> {
@@ -256,6 +314,51 @@ class QuoteSheetViewModel
                             )
                         }
                     }
+                }
+            }
+        }
+
+        /**
+         * The quote, sent through the private request (contract addendum, `ta-core` D.12): the Wave C form's own keys,
+         * with the whole price (the lines and tax together, as the server checks) and the time as a window.
+         */
+        private fun answerInvite(
+            invite: String,
+            request: SendBusinessQuoteRequest,
+            onSent: () -> Unit,
+        ) {
+            val total = request.lineItems.sumOf { it.amountCents * it.quantity } + (request.taxCents ?: 0)
+            val window =
+                request.startAt?.let { start ->
+                    val minutes = (request.durationMin ?: DEFAULT_WINDOW_MINUTES).toLong()
+                    DispatchWindowDto(startAt = start, endAt = java.time.Instant.parse(start).plusSeconds(minutes * SECONDS).toString())
+                }
+            viewModelScope.launch {
+                val body =
+                    RespondDispatchInviteRequest(
+                        action = DispatchRepository.ACTION_QUOTE,
+                        quoteCents = total,
+                        depositCents = request.depositCents,
+                        quoteScopeNotes = request.note,
+                        proposedWindow = window,
+                        businessId = businessId,
+                        title = request.title,
+                        lineItems = request.lineItems,
+                        taxCents = request.taxCents,
+                        expiresAt = request.expiresAt,
+                        clientRequestId = request.clientRequestId,
+                    )
+                when (val result = dispatch.quote(invite, body)) {
+                    is NetworkResult.Success -> {
+                        opened = null
+                        pendingRequest = null
+                        _ui.value = QuoteSheetUi()
+                        onSent()
+                    }
+                    is NetworkResult.Failure ->
+                        _ui.update {
+                            it.copy(sending = false, error = result.error.moneyMessage("Couldn't send the quote. Try again."))
+                        }
                 }
             }
         }
@@ -315,6 +418,11 @@ class QuoteSheetViewModel
             const val NO_PRICE = "Couldn't work out the fees. They'll show again in a moment."
             const val ZONE_NOT_KNOWN = "Couldn't check this quote's time yet. Try again in a moment."
             const val GOOD_FOR_DAYS = 14L
+            const val INVITE = "invite"
+
+            /** A time with no length set is offered as an hour's window. */
+            const val DEFAULT_WINDOW_MINUTES = 60
+            const val SECONDS = 60L
             const val MAX_DESCRIPTION = 255
             const val MAX_NOTE = 1000
 
@@ -322,3 +430,25 @@ class QuoteSheetViewModel
             const val FIRST_NEW_KEY = 1_000L
         }
     }
+
+/**
+ * A Crew Day invite's preview answers the short form (2A.Q: who pays, the fee, the card fee and what the crew gets,
+ * no `lines`): the same lines are written from the server's own texts, so the form shows them as for any quote.
+ */
+private fun SenderQuoteDto.withLines(): SenderQuoteDto {
+    if (lines.isNotEmpty()) return this
+    val pct = feePct?.let { if (it % 1.0 == 0.0) "${it.toInt()}%" else "$it%" }
+    val written =
+        listOf(
+            MoneyLineDto("customer_pays", "Customer pays", customerPaysCents, customerPaysText),
+            MoneyLineDto(
+                "pantopus_fee",
+                pct?.let { "Pantopus keeps ($it)" } ?: "Pantopus keeps",
+                -pantopusFeeCents,
+                "\u2212$pantopusFeeText",
+            ),
+            MoneyLineDto("card_fee", cardFeeNote?.takeIf { it.isNotBlank() } ?: "Card fee", -cardFeeCents, "\u2212$cardFeeText"),
+            MoneyLineDto("you_get", "You get", youGetCents, youGetText),
+        ).filter { it.text.trim('\u2212').isNotBlank() }
+    return copy(lines = written)
+}

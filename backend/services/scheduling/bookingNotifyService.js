@@ -16,7 +16,7 @@ const { isEmailSuppressed, schedulingOn } = require('./schedulingShared');
 const notifyPrefs = require('./schedulingNotifyPrefs');
 const { placeForGuest, placeForHost, serviceNameOf } = require('./bookingPlace');
 const { BUSINESS_ROLE_RANK, getBusinessMemberIdsByRole } = require('../../utils/businessPermissions');
-const { loadChatPeople } = require('../chatPeople');
+const { nameFor } = require('../chatPeople');
 const { isInternalBusinessEmail } = require('../businessClaim/internalEmail');
 
 const APP_URL = process.env.APP_URL || 'http://localhost:3000';
@@ -56,8 +56,7 @@ async function inviteOrganizer(booking) {
   if (booking.owner_type !== 'business') {
     const hostId = booking.host_user_id || booking.owner_user_id;
     if (!hostId) return null;
-    const host = (await loadChatPeople([hostId])).get(String(hostId));
-    return { email: platformSenderAddress(), name: host?.displayName || 'Pantopus' };
+    return { email: platformSenderAddress(), name: await nameFor(booking.invitee_user_id, hostId, 'Pantopus') };
   }
   const [{ data: business }, { data: profile }] = await Promise.all([
     supabaseAdmin.from('User').select('name').eq('id', booking.owner_id).maybeSingle(),
@@ -245,7 +244,7 @@ async function businessNameOf(booking) {
  * @param {'business'|'customer'} [by]  who did it; neither, when both agreed or it ran out
  * @returns {{ title: string, body: string, more: string }|null} title also heads the email, and `more` follows it there
  */
-function customerWords({ kind, name, service, when, proposed, by, back }) {
+function customerWords({ kind, name, service, when, proposed, by, back, nothing, place = '' }) {
   const mine = by === 'customer';
   const its = by === 'business';
   const yours = `your ${service}`;
@@ -256,6 +255,7 @@ function customerWords({ kind, name, service, when, proposed, by, back }) {
       title: its ? `${name} moved ${yours}` : mine ? `You moved ${yours} with ${name}` : `Your ${service} with ${name} was moved`,
       body: `It's now ${when}.`, more: 'The new invite is attached.',
     },
+    place_changed: { title: `${name} changed the address for ${yours}`, body: `${place}. ${when}, as before.`, more: `Now ${place.replace(/^At /, 'at ')}. The time stays. The new invite is attached.` },
     cancelled: {
       title: its ? `${name} cancelled ${yours}` : mine ? `You cancelled ${yours} with ${name}` : `Your ${service} with ${name} was cancelled`,
       body: `${back ? `${back} ` : ''}It was ${when}.`, more: back || '',
@@ -264,7 +264,7 @@ function customerWords({ kind, name, service, when, proposed, by, back }) {
     no_show: { title: `${name} marked ${yours} as missed`, body: `${back ? `${back} ` : ''}It was ${when}.`, more: back || '' },
     reschedule_proposed: {
       title: `${name} suggested a new time for ${yours}`, body: `${proposed || when}. Open your booking to accept it.`,
-      more: proposed ? `It would be ${proposed}.` : '',
+      more: [proposed ? `It would be ${proposed}.` : '', nothing].filter(Boolean).join(' '),
     },
   }[kind] || null;
 }
@@ -275,13 +275,15 @@ function customerWords({ kind, name, service, when, proposed, by, back }) {
  * @param {Object} args.booking    the (post-transition) booking row
  * @param {Object} args.eventType
  * @param {Object} [args.page]
- * @param {'request'|'confirmed'|'cancelled'|'declined'|'rescheduled'|'no_show'} args.kind  no_show: its customer only, told
+ * @param {'request'|'confirmed'|'cancelled'|'declined'|'rescheduled'|'no_show'|'place_changed'} args.kind  place_changed:
+ *   its customer only, when the business's address changed (bookingPlace.tellOfNewAddress). no_show: its customer only, told
  *   what comes back of what they paid (`back`); the business marked it
  * @param {string} [args.manageToken]  raw token for the invitee manage link
  * @param {'business'|'customer'} [args.by]  who did it, for a business's customer
  * @param {string|null} [args.back]  what comes back to their card, in words (schedulingPaymentsService.backText)
+ * @param {string|null} [args.nothing]  reschedule_proposed: what happens when they don't answer
  */
-async function notifyBookingEvent({ booking: given, eventType, page, kind, manageToken, by, back = null }) {
+async function notifyBookingEvent({ booking: given, eventType, page, kind, manageToken, by, back = null, nothing = null }) {
   try {
     const { booking, onTeam } = await withCurrentTeam(given, { orOwners: true });
     const inviteeTz = booking.invitee_timezone || (page && page.timezone) || 'UTC';
@@ -350,6 +352,14 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
         invType: 'booking_rescheduled',
         attachIcs: false,
       },
+      place_changed: {
+        invSubject: `The place changed: ${eventName}`,
+        invHeading: 'The place changed',
+        invIntro: `Your booking for <strong>${escapeHtml(eventName)}</strong> is at a new address. The time stays.`,
+        invType: 'booking_rescheduled',
+        attachIcs: true,
+        icsMethod: 'REQUEST',
+      },
       no_show: {
         invSubject: `Marked as missed: ${eventName}`,
         invHeading: 'Marked as missed',
@@ -358,7 +368,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
         attachIcs: false,
       },
     }[kind];
-    const customerOnly = kind === 'no_show';
+    const customerOnly = kind === 'no_show' || kind === 'place_changed';
 
     if (!copy) return;
 
@@ -367,7 +377,8 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
     const lengthMs = Date.parse(booking.end_at) - Date.parse(booking.start_at);
     const proposed = booking.proposed_start_at
       ? formatWhen(booking.proposed_start_at, new Date(Date.parse(booking.proposed_start_at) + lengthMs).toISOString(), inviteeTz) : null;
-    const words = businessName ? customerWords({ kind, name: businessName, service: eventName, when: whenInvitee, proposed, by, back }) : null;
+    const words = businessName ? customerWords({ kind, name: businessName, service: eventName, when: whenInvitee, proposed, by, back, nothing,
+      ...(kind === 'place_changed' ? { place: (await placeForGuest(booking, eventType)).text || 'At a new address' } : {}) }) : null;
 
     const link = hostBookingLink(booking);
 
@@ -448,6 +459,35 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
   } catch (err) {
     // Notifications are best-effort; never fail the booking transition because of them.
     logger.error('[bookingNotifyService] notifyBookingEvent failed', { error: err.message, kind, bookingId: given && given.id });
+  }
+}
+
+/**
+ * What became of a new time the business suggested, to its people: the customer keeps the old one (`no`), or said yes and the
+ * time can't be booked (`not_free`). A yes that moved the booking is told as any move is. `booking`: as it was before the answer.
+ */
+async function notifyNewTimeAnswer({ booking: given, answer }) {
+  const kept = answer === 'no';
+  try {
+    const { booking } = await withCurrentTeam(given, { orOwners: true });
+    const { data: eventType } = await supabaseAdmin.from('EventType').select('name').eq('id', booking.event_type_id).maybeSingle();
+    const eventName = serviceNameOf(booking, eventType) || 'Appointment';
+    const who = booking.invitee_name || 'The customer';
+    const when = formatWhen(booking.start_at, booking.end_at, booking.invitee_timezone || 'UTC');
+    const people = [...new Set([...await appRecipients(booking.host_user_id), ...await appRecipients(booking.owner_user_id)])];
+    for (const userId of people) {
+      if (!(await notifyPrefs.hostWants(userId, 'rescheduled'))) continue;
+      await notifyAppUser(userId, {
+        type: 'booking_rescheduled',
+        title: kept ? `New time declined: ${eventName}` : `The new time couldn't be booked: ${eventName}`,
+        body: kept ? `${who} keeps ${when}.` : `${who} said yes, but it isn't free. It stays ${when}.`,
+        link: hostBookingLink(booking),
+        metadata: { booking_id: booking.id, event_type_id: booking.event_type_id, kind: 'reschedule_answered' },
+        idempotencyKey: `booking-new-time:${booking.id}:${Date.parse(booking.proposed_start_at)}:${answer}:${userId}`,
+      });
+    }
+  } catch (err) {
+    logger.error('[bookingNotifyService] notifyNewTimeAnswer failed', { error: err.message, bookingId: given && given.id });
   }
 }
 
@@ -610,12 +650,14 @@ async function sendBookingReminder({ booking: given, eventType, page, kind, offs
     if (await isEmailSuppressed(emailTo, booking.owner_type, booking.owner_id)) return;
     const [organizer, place] = await Promise.all([inviteOrganizer(booking), placeForGuest(booking, eventType)]);
     const attachments = [await buildBookingIcs({ booking: { ...booking, invitee_email: emailTo }, eventType, method: 'REQUEST', organizer, location: place.calendar })];
+    // A guest gets a link of their own, as in the confirmation: to see, move or cancel it. (Required here: a loop.)
+    const guestToken = accountEmail ? null : await require('./bookingService').emailManageToken(booking);
     const html = bookingEmailHtml({
       heading: `Reminder: ${what}`,
       intro: `This is a reminder for your upcoming <strong>${escapeHtml(what)}</strong>, ${label}.`,
       whenLabel: whenInvitee,
       locationLabel: place.text,
-      manageUrl: accountEmail ? `${APP_URL}/app/scheduling/my-bookings` : null,
+      manageUrl: accountEmail ? `${APP_URL}/app/scheduling/my-bookings` : (guestToken ? `${APP_URL}/booking/${guestToken}` : null),
       footerNote: accountEmail ? 'You can turn these emails off in Settings, under email notifications.' : 'You are receiving this because you have an upcoming booking.',
     });
     const delivery = await emailService.sendEmail({ to: emailTo, subject: `Reminder: ${what} ${label}`, html, attachments });
@@ -627,4 +669,4 @@ async function sendBookingReminder({ booking: given, eventType, page, kind, offs
   }
 }
 
-module.exports = { notifyBookingEvent, notifyBookingReassigned, sendBookingReminder, businessNameOf, formatWhen, hostBookingLink, _internal: { bookingEmailHtml, buildBookingIcs } };
+module.exports = { notifyBookingEvent, notifyNewTimeAnswer, notifyBookingReassigned, sendBookingReminder, businessNameOf, formatWhen, hostBookingLink, _internal: { bookingEmailHtml, buildBookingIcs } };

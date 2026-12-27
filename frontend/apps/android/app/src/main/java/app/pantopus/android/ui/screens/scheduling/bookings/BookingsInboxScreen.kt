@@ -31,8 +31,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -59,9 +61,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
+import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
+import app.pantopus.android.ui.components.actionAccent
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.toastDurationMillis
@@ -86,6 +90,7 @@ object BookingsInboxTags {
 
 private const val TOAST_MS = 2000L
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BookingsInboxScreen(
     onBack: () -> Unit = {},
@@ -100,6 +105,7 @@ fun BookingsInboxScreen(
     val searching by viewModel.searching.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
+    val decline by viewModel.decline.collectAsStateWithLifecycle()
     val mayShare by viewModel.mayShare.collectAsStateWithLifecycle()
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -175,21 +181,34 @@ fun BookingsInboxScreen(
                             sections = s.sections,
                             onOpen = { id -> onNavigate(viewModel.detailRoute(id)) },
                             onApprove = viewModel::approve,
-                            onDecline = viewModel::decline,
+                            onDecline = viewModel::openDecline,
                         )
                 }
             }
         }
         if (state is BookingsInboxUiState.Content && mayShare) {
             // Design frame 222: FAB background is always PRIMARY (primary600), never
-            // the pillar accent — host operational CTA, not identity-tinted.
+            // the pillar accent — host operational CTA, not identity-tinted. Business Mode's
+            // tab is violet throughout.
             ShareFab(
-                accent = SchedulingPillar.operationalPrimary,
+                accent = actionAccent(),
                 onClick = { onNavigate(viewModel.shareRoute()) },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(Spacing.s4),
             )
         }
         toastText?.let { Toast(text = it, modifier = Modifier.align(Alignment.TopCenter)) }
+    }
+    decline?.let { sheet ->
+        ApproveDeclineSheet(
+            state = sheet,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            onDismiss = viewModel::dismissDecline,
+            onApprove = {},
+            onExpandDecline = {},
+            onSelectReason = viewModel::selectDeclineReason,
+            onSetNote = viewModel::setDeclineNote,
+            onDecline = viewModel::confirmDecline,
+        )
     }
 }
 
@@ -218,12 +237,16 @@ private fun InboxTopBar(
                 .padding(horizontal = Spacing.s1),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TopBarIcon(
-            icon = PantopusIcon.ChevronLeft,
-            label = "Back",
-            tint = PantopusColors.appText,
-            onClick = onBack,
-        )
+        // Inside a Business Mode tab (nav simplification): no Back or title, the tab has them; search and filter stay.
+        val hosted = LocalHostedInTab.current
+        if (!hosted) {
+            TopBarIcon(
+                icon = PantopusIcon.ChevronLeft,
+                label = "Back",
+                tint = PantopusColors.appText,
+                onClick = onBack,
+            )
+        }
         if (searching) {
             InboxSearchField(
                 query = query,
@@ -238,7 +261,7 @@ private fun InboxTopBar(
             )
         } else {
             Text(
-                text = "Bookings",
+                text = if (hosted) "" else "Bookings",
                 modifier = Modifier.weight(1f),
                 fontSize = 15.5.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -289,7 +312,7 @@ private fun InboxSearchField(
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (query.isEmpty()) {
                 Text(
-                    text = "Search invitee name",
+                    text = "Search by name or email",
                     fontSize = 13.sp,
                     color = PantopusColors.appTextMuted,
                 )
@@ -614,10 +637,11 @@ private fun BookingRowCard(
                         ).testTag("${BookingsInboxTags.DECLINE_PREFIX}${row.id}"),
                 )
                 // Design: Approve button is always PRIMARY blue (primary600) for all pillars
-                // (bookings-inbox-frames.jsx:33, :206 — background:PRIMARY). Not accent-polymorphic.
+                // (bookings-inbox-frames.jsx:33, :206 — background:PRIMARY). Not accent-polymorphic,
+                // but violet with the rest of Business Mode's tab.
                 PillarFilledButton(
                     label = "Approve",
-                    accent = SchedulingPillar.operationalPrimary,
+                    accent = actionAccent(),
                     leadingIcon = PantopusIcon.Check,
                     onClick = onApprove,
                     modifier =

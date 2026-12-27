@@ -107,6 +107,7 @@ struct MomentsPlayAllButton: View {
             .padding(.horizontal, floats ? Spacing.s4 : 10)
             .frame(height: floats ? 48 : 44)
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Play all, \(people) new")

@@ -32,6 +32,7 @@ struct MomentsPostMap: View {
                 framed
                     .overlay(alignment: .topTrailing) { expandSign.padding(Spacing.s2) }
                     .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .pointerCardHover(cornerRadius: 16)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)

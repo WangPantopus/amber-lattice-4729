@@ -100,6 +100,8 @@ final class EventTypeEditorViewModel {
     private let client: SchedulingClient
     private var scheduleId: String?
     private var baselineSignature = ""
+    /// The service as it was last read. Booking limits, opened from this form, saves to it too.
+    private var lastRead: EventTypeDTO?
 
     var isEditing: Bool {
         eventTypeId != nil
@@ -137,7 +139,7 @@ final class EventTypeEditorViewModel {
     // MARK: Load
 
     func load() async {
-        if case .ready = phase { return }
+        if case .ready = phase { return await comeBack() }
         guard let eventTypeId else {
             // Create — start from the backend's documented defaults.
             baselineSignature = signature()
@@ -162,6 +164,7 @@ final class EventTypeEditorViewModel {
                 SchedulingEndpoints.getEventType(owner: owner, id: id)
             )
             apply(response.eventType)
+            lastRead = response.eventType
             questionCount = response.questions?.count
             baselineSignature = signature()
             phase = .ready
@@ -173,13 +176,30 @@ final class EventTypeEditorViewModel {
         }
     }
 
+    /// Back from a page this form opened: what Booking limits saved stands here too, and the payout account may be
+    /// connected now. What was changed in this form stays.
+    private func comeBack() async {
+        await loadPaymentsStatus()
+        guard let eventTypeId, let before = lastRead,
+              let answer = try? await client.request(
+                  SchedulingEndpoints.getEventType(owner: owner, id: eventTypeId),
+                  as: EventTypeDetailResponse.self
+              ) else { return }
+        let now = answer.eventType, changedHere = isDirty
+        if now.minNoticeMin != before.minNoticeMin { minNoticeHours = Self.noticeHours(now) }
+        if now.maxHorizonDays != before.maxHorizonDays { maxHorizonDays = Self.horizonDays(now) }
+        if now.dailyCap != before.dailyCap { dailyCap = now.dailyCap ?? 0 }
+        questionCount = answer.questions?.count
+        lastRead = now
+        if !changedHere { baselineSignature = signature() }
+    }
+
     private func loadPaymentsStatus() async {
-        guard paidVisible else { return }
-        let status = try? await client.request(
+        guard paidVisible, let status = try? await client.request(
             SchedulingEndpoints.paymentsStatus(owner: owner),
             as: PaymentsStatusDTO.self
-        )
-        stripeConnected = status?.chargesEnabled ?? status?.connected
+        ) else { return }
+        stripeConnected = status.chargesEnabled ?? status.connected
     }
 
     // MARK: Field editing
@@ -358,8 +378,8 @@ extension EventTypeEditorViewModel {
         isActiveField = dto.isActive ?? true
         bufferBeforeMin = dto.bufferBeforeMin ?? 0
         bufferAfterMin = dto.bufferAfterMin ?? 0
-        minNoticeHours = (dto.minNoticeMin ?? 0) / 60
-        maxHorizonDays = dto.maxHorizonDays ?? 60
+        minNoticeHours = Self.noticeHours(dto)
+        maxHorizonDays = Self.horizonDays(dto)
         dailyCap = dto.dailyCap ?? 0
         chargeEnabled = (dto.priceCents ?? 0) > 0
         priceDollars = chargeEnabled ? Self.dollarString(dto.priceCents ?? 0) : ""
@@ -438,7 +458,8 @@ extension EventTypeEditorViewModel {
                 }
             }
             if error.validationDetails.isEmpty {
-                saveError = error.userMessage ?? "Couldn't save your event type."
+                saveError = BusinessCatalogRights.refusal(error, of: owner, what: "services")
+                    ?? error.userMessage ?? "Couldn't save your event type."
             }
         }
     }
@@ -476,8 +497,18 @@ extension EventTypeEditorViewModel {
         )
     }
 
+    private static func noticeHours(_ dto: EventTypeDTO) -> Int {
+        (dto.minNoticeMin ?? 0) / 60
+    }
+
+    private static func horizonDays(_ dto: EventTypeDTO) -> Int {
+        dto.maxHorizonDays ?? 60
+    }
+
+    /// The limits only when they were changed here: Booking limits may have saved newer ones since they were read.
     private func updateRequest() -> UpdateEventTypeRequest {
-        UpdateEventTypeRequest(
+        let read = lastRead
+        return UpdateEventTypeRequest(
             name: trimmedName,
             slug: slug,
             description: detailDescription,
@@ -491,9 +522,9 @@ extension EventTypeEditorViewModel {
             visibility: visibilitySecret ? "secret" : "public",
             bufferBeforeMin: bufferBeforeMin,
             bufferAfterMin: bufferAfterMin,
-            minNoticeMin: minNoticeHours * 60,
-            maxHorizonDays: maxHorizonDays,
-            dailyCap: dailyCap == 0 ? nil : dailyCap,
+            minNoticeMin: minNoticeHours == read.map(Self.noticeHours) ? nil : minNoticeHours * 60,
+            maxHorizonDays: maxHorizonDays == read.map(Self.horizonDays) ? nil : maxHorizonDays,
+            dailyCap: dailyCap == 0 || dailyCap == read?.dailyCap ? nil : dailyCap,
             seatCap: seatCap,
             priceCents: chargeEnabled ? parsedPriceCents : 0,
             currency: currency.uppercased(),

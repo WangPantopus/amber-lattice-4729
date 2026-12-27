@@ -23,17 +23,23 @@ import SwiftUI
 public struct BusinessProfileView: View {
     @State private var viewModel: BusinessProfileViewModel
     @State private var savedStore = SavedPlacesStore()
+    @State private var sendingInChat: ChatItemRef?
     @State private var following = BusinessFollowModel()
     @State private var endorsing = BusinessEndorsementModel()
     @State private var showsEndorse = false
     /// The business takes payments at its counter now: "Pay" shows.
     @State private var takesPayments = false
+    /// Where this person may ask it for a table (`table_requests`).
+    @State private var tables = AsksForTableModel()
     @State private var paying: CounterPayTarget?
+    @State private var givingCard: GiftCardTarget?
     @State private var showsReportSheet = false
     /// Writing, seeing and reporting reviews (business Wave C).
     @State private var reviewing = BusinessReviewPresenter()
     /// Where a time is being picked: one service's times, or the business's booking page (the dock's "Book").
     @State private var bookingStart: ServiceBookingStart?
+    /// An item's choices, and the bag (Wave D).
+    @State private var shopping: StorefrontPresenter
     private let onBack: @MainActor () -> Void
     /// Host pushes the chat conversation after Contact resolves a room.
     private let onOpenMessages: @MainActor (InboxConversationDestination) -> Void
@@ -55,8 +61,10 @@ public struct BusinessProfileView: View {
         onOpenWebsite: @escaping @MainActor (URL) -> Void = { _ in },
         onBook: @escaping @MainActor () -> Void = {},
         onEdit: @escaping @MainActor (String) -> Void = { _ in },
-        source: BusinessPageSource? = nil
+        source: BusinessPageSource? = nil,
+        markedItemId: String? = nil
     ) {
+        _shopping = State(initialValue: StorefrontPresenter(marking: markedItemId))
         _viewModel = State(
             initialValue: BusinessProfileViewModel(businessId: businessId, pageSlug: pageSlug, source: source)
         )
@@ -76,33 +84,14 @@ public struct BusinessProfileView: View {
                 ToastView(message: ToastMessage(text: toast, kind: .neutral))
                     .padding(.bottom, Spacing.s16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .dismissToast(after: toast, minimum: 2) {
+                    .dismissToast(after: toast, minimum: viewModel.toastSeconds) {
                         viewModel.toastMessage = nil
+                        viewModel.toastSeconds = 2
                     }
             }
             savedAffordanceOverlay
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .confirmationDialog(
-            "More",
-            isPresented: Binding(
-                get: { viewModel.showOverflow },
-                set: { viewModel.showOverflow = $0 }
-            ),
-            titleVisibility: .hidden
-        ) {
-            if let ownedBusinessId {
-                Button("Edit business page") { onEdit(ownedBusinessId) }
-            }
-            if let pending = loadedSavedPlace {
-                Button(savedPlaceIsSaved(pending) ? "Remove saved place" : "Save business") {
-                    savedStore.toggle(pending)
-                }
-            }
-            Button("Share business") { shareBusiness() }
-            Button("Report", role: .destructive) { showsReportSheet = true }
-            Button("Cancel", role: .cancel) {}
-        }
         .accessibilityIdentifier("businessProfile")
         // Taps that count for the business's funnel (Wave F); the owner's preview sets none.
         .environment(\.businessPageTap, BusinessPageTap { viewModel.beacon($0) })
@@ -110,6 +99,10 @@ public struct BusinessProfileView: View {
         .task { await savedStore.loadIfNeeded() }
         .task(id: shownBusinessId) {
             if let shownBusinessId { await following.read(businessId: shownBusinessId) }
+        }
+        // Taken off Saved, or put back, in the list beside this page.
+        .hearsSaved { change in
+            Task { if await following.heard(change, businessId: shownBusinessId) { await savedStore.reload() } }
         }
         .task(id: followableBusinessId) {
             if let followableBusinessId { await endorsing.read(businessId: followableBusinessId) }
@@ -128,16 +121,22 @@ public struct BusinessProfileView: View {
             guard followableBusinessId != nil, case let .loaded(payload) = viewModel.state else { return }
             takesPayments = await CounterPayViewModel.isOpen(username: payload.header.handle)
         }
+        .modifier(AsksForTable(model: tables, businessId: followableBusinessId, name: viewModel.loadedName))
         // Businesses are User rows, so the existing report sheet and
         // POST /api/users/:id/report cover them.
+        .sendsInChat($sendingInChat)
         .sheet(isPresented: $showsReportSheet) { reportSheet }
         .modifier(BusinessReviewSheets(presenter: reviewing, viewModel: viewModel))
+        .modifier(StorefrontSheets(presenter: shopping, viewModel: viewModel) { bookingStart = .service($0) })
+        // Over an item's own sheet, the sheet says what its bookmark did.
+        .modifier(SavesProducts(businessId: shownBusinessId, isQuiet: shopping.item != nil))
         .fullScreenCover(item: $bookingStart) { start in
             ServiceBookingFlow(start: start) { bookingStart = nil }
         }
         .sheet(item: $paying) { target in
-            CounterPaySheet(target: target) { problem in Task { await tellBusiness(problem) } }
+            CounterPaySheet(target: target, onProblem: tellBusiness)
         }
+        .sheet(item: $givingCard) { GiftCardBuySheet(target: $0) }
         .sheet(item: $savedBindable.pendingSave) { pending in
             SavePlaceSheet(
                 pending: pending,
@@ -145,21 +144,6 @@ public struct BusinessProfileView: View {
                     try await savedStore.commitSave(label: label, choice: choice)
                 },
                 onClose: { savedStore.pendingSave = nil }
-            )
-        }
-    }
-
-    @ViewBuilder private var reportSheet: some View {
-        if case let .loaded(payload) = viewModel.state {
-            ReportUserSheet(
-                userId: payload.businessId,
-                handle: payload.header.handle,
-                displayName: payload.header.displayName,
-                onClose: { showsReportSheet = false },
-                onSubmitted: {
-                    showsReportSheet = false
-                    viewModel.toastMessage = "Report received"
-                }
             )
         }
     }
@@ -226,6 +210,7 @@ public struct BusinessProfileView: View {
                         Text("Undo")
                             .font(.system(size: 13.5, weight: .bold))
                             .foregroundStyle(Theme.Color.primary300)
+                            .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                 }
@@ -298,7 +283,10 @@ public struct BusinessProfileView: View {
                 links: links(for: payload),
                 followers: following.followers,
                 endorsements: endorsing.summary,
-                onRetryReviews: retryReviews
+                onRetryReviews: retryReviews,
+                shop: shopping.actions(for: payload, viewModel: viewModel),
+                onOpenBag: shopping.bagAction(for: payload),
+                moreMenu: moreMenu
             )
         case .notFound:
             NotFoundLayout(onBack: onBack) { Task { await viewModel.refresh() } }
@@ -311,12 +299,25 @@ public struct BusinessProfileView: View {
         viewModel.showOverflow = true
     }
 
-    private func openReport() {
-        showsReportSheet = true
+    /// The ••• button's choices.
+    private func moreMenu(_ place: DialogPlace) -> BusinessPageMenu {
+        let saved = loadedSavedPlace
+        return BusinessPageMenu(
+            isOpen: Binding(get: { viewModel.showOverflow }, set: { viewModel.showOverflow = $0 }),
+            place: place,
+            onEdit: ownedBusinessId.map { id in { onEdit(id) } },
+            onToggleSaved: saved.map { pending in { savedStore.toggle(pending) } },
+            isSaved: saved.map(savedPlaceIsSaved) ?? false,
+            onSendInChat: sendInChat,
+            onShare: shareBusiness,
+            onReport: openReport
+        )
     }
 
-    private func retryReviews() {
-        Task { await viewModel.retryReviews() }
+    /// Its page in a chat, once it is published.
+    private var sendInChat: (@MainActor () -> Void)? {
+        guard case let .loaded(payload) = viewModel.state, payload.hasPublicPage else { return nil }
+        return { sendingInChat = ChatItemRef(kind: "business", id: payload.businessId) }
     }
 
     /// Contact dock → `POST …/inbox/start` → host chat push.
@@ -332,17 +333,48 @@ public struct BusinessProfileView: View {
     }
 
     /// "Something's wrong with this payment": the same chat, with the payment's reference already written.
-    private func tellBusiness(_ problem: PaidScreenDTO.Problem) async {
-        guard let destination = await viewModel.resolveChatDestination(writing: problem.prefill) else { return }
-        onOpenMessages(destination)
+    private func tellBusiness(_ problem: PaidScreenDTO.Problem) {
+        Task {
+            guard let destination = await viewModel.resolveChatDestination(writing: problem.prefill) else { return }
+            onOpenMessages(destination)
+        }
+    }
+}
+
+// MARK: - What its buttons do
+
+private extension BusinessProfileView {
+    func openReport() {
+        showsReportSheet = true
     }
 
-    private func callBusiness() {
+    func retryReviews() {
+        Task { await viewModel.retryReviews() }
+    }
+
+    func callBusiness() {
         guard case let .loaded(content) = viewModel.state,
               let phone = content.phoneNumber, !phone.isEmpty else { return }
         let digits = phone.filter { $0.isNumber || $0 == "+" }
         if let url = URL(string: "tel:\(digits)") {
             onOpenWebsite(url)
+        }
+    }
+}
+
+private extension BusinessProfileView {
+    @ViewBuilder var reportSheet: some View {
+        if case let .loaded(payload) = viewModel.state {
+            ReportUserSheet(
+                userId: payload.businessId,
+                handle: payload.header.handle,
+                displayName: payload.header.displayName,
+                onClose: { showsReportSheet = false },
+                onSubmitted: {
+                    showsReportSheet = false
+                    viewModel.toastMessage = "Report received"
+                }
+            )
         }
     }
 }
@@ -365,6 +397,17 @@ private extension BusinessProfileView {
                     businessId: payload.businessId,
                     businessName: payload.header.displayName,
                     username: payload.header.handle
+                )
+            }
+        }
+        if tables.canAsk { links.onTable = { tables.isAsking = true } }
+        if followableBusinessId != nil, let offer = payload.giftCards {
+            links.onGiftCard = {
+                givingCard = GiftCardTarget(
+                    businessId: payload.businessId,
+                    businessName: payload.header.displayName,
+                    offer: offer,
+                    wayIn: viewModel.storefrontWayIn
                 )
             }
         }
@@ -419,11 +462,30 @@ struct BusinessProfileLoadedView: View {
     var endorsements: BusinessEndorsementsDTO?
     /// Reads the reviews again. The owner preview has none, so its Reviews section offers no retry.
     var onRetryReviews: (@MainActor () -> Void)?
+    /// Putting things in the bag (Wave D). The owner preview shows the buttons and leaves them inert.
+    var shop = StorefrontActions()
+    /// "View bag"; nil (the owner preview, the business's own team) draws no bar.
+    var onOpenBag: (@MainActor () -> Void)?
+    /// What the ••• button opens at itself on a big screen; phones open it from the screen.
+    var moreMenu: (@MainActor (DialogPlace) -> BusinessPageMenu)?
+    @State private var bags = StorefrontBags.shared
     /// The status bar's height. The banner runs under it, so the floating Back, Share and More buttons sit on the
     /// banner instead of on the logo (no status bar above the screen, as on the iPhone Duo's side strip: 0).
     @State private var topInset: CGFloat = 0
+    /// Beside a list the bar above is the list's: the banner starts under it.
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+    /// The page's size, and the Duo's fold where it runs down it.
+    @State private var page: CGSize = .zero
+    @State private var hinge: PlaceHinge?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        let wide = BusinessPageWide.header(
+            page: page,
+            hinge: hinge,
+            hasPicture: content.header.bannerImageURL != nil,
+            dynamicTypeSize: dynamicTypeSize
+        )
         ZStack(alignment: .top) {
             ScrollView {
                 VStack(spacing: Spacing.s0) {
@@ -439,13 +501,26 @@ struct BusinessProfileLoadedView: View {
                         status: bannerStatus,
                         // No shield on the chip for an unverified business.
                         chipIcon: content.header.isVerified ? .shieldCheck : nil,
-                        topInset: topInset
+                        topInset: isOpenedBesideList ? 0 : topInset,
+                        wide: wide
                     )
-                    StatStrip(stats: stats)
-                    BusinessProfileNamedPageSection(state: namedPage)
-                        .padding(.horizontal, Spacing.s4)
+                    .overlay(alignment: .bottomTrailing) {
+                        if let wide {
+                            StatStrip(stats: stats, isInHeader: true)
+                                .frame(width: BusinessPageWide.numbersWidth(in: page.width))
+                                .padding(.trailing, wide.margin)
+                                .padding(.bottom, Spacing.s4)
+                        }
+                    }
+                    if wide == nil { StatStrip(stats: stats) }
+                    // On a big screen it is one of the sections below, so it gets a column.
+                    if !WideLayout.mayBeBigScreen {
+                        BusinessProfileNamedPageSection(state: namedPage)
+                            .padding(.horizontal, Spacing.s4)
+                    }
                     BusinessProfileSections(
                         content: content,
+                        namedPage: namedPage,
                         onContact: onContact,
                         onShare: onShare,
                         onReport: onReport,
@@ -454,20 +529,25 @@ struct BusinessProfileLoadedView: View {
                         onBookService: onBookService,
                         reviews: reviews,
                         links: links,
-                        endorsements: endorsements
+                        endorsements: endorsements,
+                        shop: shop
                     )
-                    .padding(.horizontal, Spacing.s4)
-                    .padding(.top, 14)
-                    .padding(.bottom, 132)
+                    .wideColumnsMargins()
+                    .padding(.top, wide == nil ? Spacing.s0 : Spacing.s5)
+                    .padding(.bottom, bag == nil ? 132 : 132 + 56)
                 }
             }
-            .ignoresSafeArea(edges: .top)
+            .ignoresSafeArea(edges: isOpenedBesideList ? [] : .top)
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
+            .readsBusinessPageSize($page)
+            .readsPlaceHinge($hinge)
+            .scrollsToMenuSearch()
 
             FloatingControls(
                 onBack: onBack,
                 onShare: onShare,
                 onMore: onMore,
+                moreMenu: moreMenu,
                 showsSave: content.savedPlace != nil,
                 isSaved: isSaved,
                 onToggleSavedPlace: onToggleSavedPlace
@@ -476,17 +556,31 @@ struct BusinessProfileLoadedView: View {
         .background(Theme.Color.appBg)
         // On an iPad window that holds two columns the banner and the sections take the window's whole width.
         .wideColumnsScreen()
-        .overlay(alignment: .bottom) {
-            ActionBar(
-                dock: content.dock,
-                onContact: onContact,
-                onBook: onBook,
-                onAskQuote: { onAskQuote(nil) },
-                onBookPage: onBookPage,
-                onCall: onCall
-            )
+        .footBar {
+            VStack(spacing: Spacing.s2) {
+                if let bag, let onOpenBag {
+                    StorefrontBagBar(bag: bag, action: onOpenBag)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                ActionBar(
+                    dock: content.dock,
+                    onContact: onContact,
+                    onBook: onBook,
+                    onAskQuote: { onAskQuote(nil) },
+                    onBookPage: onBookPage,
+                    onCall: onCall
+                )
+            }
+            .animation(.snappy(duration: 0.25), value: bag == nil)
+            .sensoryFeedback(.impact(weight: .light), trigger: bag?.count ?? 0) { before, now in now > before }
         }
         .accessibilityIdentifier("businessProfile.loaded")
+    }
+
+    /// What the person has in their bag here, while the business takes orders.
+    private var bag: StorefrontBag? {
+        guard onOpenBag != nil, content.storefront != nil else { return nil }
+        return bags.bag(content.businessId)
     }
 
     private var bannerStatus: BizStatusBadge? {
@@ -505,6 +599,8 @@ struct BusinessProfileLoadedView: View {
 @MainActor
 private struct BusinessProfileSections: View {
     let content: BusinessProfileContent
+    /// Drawn here on a big screen only; a phone has it above the sections.
+    let namedPage: BusinessProfileNamedPageState
     /// "Hire to review" starts the same inquiry as the Contact dock.
     let onContact: @MainActor () -> Void
     let onShare: @MainActor () -> Void
@@ -515,77 +611,52 @@ private struct BusinessProfileSections: View {
     let reviews: BusinessReviewActions
     let links: BusinessProfileLinks
     let endorsements: BusinessEndorsementsDTO?
+    let shop: StorefrontActions
     /// Every service shows, past the first few.
     @State private var showsAllServices = false
+    @Environment(\.scrollToMenuItem) private var scrollToMenuItem
 
-    /// How many services show before "See all".
-    private static let servicesShown = 5
+    /// Over the first section.
+    private static let topGap: CGFloat = 14
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
-            if content.isNewlyClaimed {
-                JustOpenedNote(isVerified: content.header.isVerified)
-                    .padding(.bottom, Spacing.s1)
-            }
-
-            if !links.isEmpty {
-                ProfileLinksRow(links: links)
-                    .padding(.top, content.isNewlyClaimed ? Spacing.s2 : Spacing.s0)
-                    .padding(.bottom, content.categories.isEmpty ? Spacing.s0 : Spacing.s3)
-            }
-
-            BizCategoryRow(categories: content.categories)
-                .padding(.top, content.isNewlyClaimed && links.isEmpty ? Spacing.s2 : Spacing.s0)
-
-            // Plans with businesses (board B6): its upcoming plans, only when the server sends any.
-            BusinessUpcomingPlansSection(businessId: content.businessId)
-
-            // P1 (fast business onboarding): the official record's lines, only when the server sends any.
-            if !content.trustLines.isEmpty {
-                BizSectionHeader(title: "Licence, bond and insurance")
-                BusinessTrustCard(
-                    lines: content.trustLines,
-                    source: content.trustSource,
-                    checkedOn: content.trustCheckedOn
-                )
-            }
-
-            if WideLayout.isPad {
-                padColumns
+            // Picked by device, which a fold doesn't change, so the page keeps its place.
+            if WideLayout.mayBeBigScreen {
+                wideColumns
             } else {
-                aboutSection
-                hoursSection
-                serviceAreaSection
-                otherLocationsSection
-                servicesSection
-                recentWorkSection
-                endorsementsSection
-                reviewsSection
+                VStack(alignment: .leading, spacing: Spacing.s0) { atTheTop }
+                    .padding(.top, Self.topGap)
+                plansAndRecord
+                whatTheySell
+                whoTheyAre
+                whatTheyDo
+                whatPeopleSay
             }
             footer
         }
     }
 
-    /// On an iPad window wide enough: who they are and where they work (About, Hours, Service area) in one column,
-    /// what they do and what people say (Services, Recent work, Reviews) beside it. A narrower window keeps one
-    /// column, in the phone's order.
-    private var padColumns: some View {
-        WideColumns {
-            VStack(alignment: .leading, spacing: Spacing.s0) {
-                aboutSection
-                hoursSection
-                serviceAreaSection
-                otherLocationsSection
-            }
-            .placeColumn(.leading, order: 0)
-            VStack(alignment: .leading, spacing: Spacing.s0) {
-                servicesSection
-                recentWorkSection
-                endorsementsSection
-                reviewsSection
-            }
-            .placeColumn(.trailing, order: 1)
-        }
+    @ViewBuilder private var whatTheySell: some View {
+        punchCardSection
+        storefrontSection
+    }
+
+    @ViewBuilder private var whoTheyAre: some View {
+        aboutSection
+        hoursSection
+        serviceAreaSection
+        otherLocationsSection
+    }
+
+    @ViewBuilder private var whatTheyDo: some View {
+        servicesSection
+        recentWorkSection
+    }
+
+    @ViewBuilder private var whatPeopleSay: some View {
+        endorsementsSection
+        reviewsSection
     }
 
     // About
@@ -659,14 +730,34 @@ private struct BusinessProfileSections: View {
 
     // Services
 
+    /// The business's punch card, and how far this person is on it (Phase C1).
+    @ViewBuilder private var punchCardSection: some View {
+        if let loyalty = content.loyalty {
+            BizSectionHeader(title: "Punch card")
+            PunchCardView(card: loyalty, progress: loyalty.mine)
+        }
+    }
+
+    /// What can be ordered comes first on the page (Wave D), and takes the place of the Services list.
+    @ViewBuilder private var storefrontSection: some View {
+        if let storefront = content.storefront {
+            StorefrontSection(storefront: storefront, businessId: content.businessId, actions: shop)
+        }
+    }
+
     @ViewBuilder private var servicesSection: some View {
-        let total = content.services.count
-        let hidesSome = total > Self.servicesShown
+        if content.storefront == nil { servicesList }
+    }
+
+    @ViewBuilder private var servicesList: some View {
+        let services = (content.services + shop.further.map(\.service)).showing(shop.marked, within: ServicesList.shownFirst)
+        let total = services.count
+        let hidesSome = total > ServicesList.shownFirst
         BizSectionHeader(
             title: "Services",
             seeAll: hidesSome ? (showsAllServices ? "Show fewer" : "See all \(total)") : nil
         ) { withAnimation(.easeInOut(duration: 0.2)) { showsAllServices.toggle() } }
-        if content.services.isEmpty {
+        if services.isEmpty {
             EmptyBlock(
                 icon: .tag,
                 title: "No services yet",
@@ -674,26 +765,35 @@ private struct BusinessProfileSections: View {
             )
         } else {
             ServicesList(
-                services: hidesSome && !showsAllServices ? Array(content.services.prefix(Self.servicesShown)) : content.services,
+                services: hidesSome && !showsAllServices
+                    ? Array(services.prefix(ServicesList.shownFirst)) : services,
                 onAskQuote: { onAskQuote($0) },
-                onBook: onBookService
+                onBook: onBookService,
+                marked: shop.marked
             )
+            .onChange(of: shop.marked, initial: true) { _, marked in
+                if let marked { scrollToMenuItem?(marked) }
+            }
         }
     }
 
     // Recent work
 
+    /// Nothing sends the app such photos yet, so on a big screen the section waits for the first one; a phone's page keeps
+    /// its note.
     @ViewBuilder private var recentWorkSection: some View {
-        // The strip scrolls through every photo, so there is nothing more to see.
-        BizSectionHeader(title: "Recent work")
-        if content.gallery.isEmpty {
-            EmptyBlock(
-                icon: .image,
-                title: "No photos yet",
-                message: "Work photos will appear here after the first few jobs."
-            )
-        } else {
-            GalleryStrip(tiles: content.gallery.map(galleryTile))
+        if !content.gallery.isEmpty || !WideLayout.isBigScreen {
+            // The strip scrolls through every photo, so there is nothing more to see.
+            BizSectionHeader(title: "Recent work")
+            if content.gallery.isEmpty {
+                EmptyBlock(
+                    icon: .image,
+                    title: "No photos yet",
+                    message: "Photos will show here once it adds some."
+                )
+            } else {
+                GalleryStrip(tiles: content.gallery.map(galleryTile))
+            }
         }
     }
 
@@ -770,10 +870,9 @@ private struct BusinessProfileSections: View {
                 EmptyBlock(
                     icon: .messageSquarePlus,
                     title: "No reviews yet",
-                    message: "Be the first to hire \(content.header.displayName). Your review helps "
-                        + "the next person decide.",
+                    message: "Be its first customer. Your review helps the next person decide.",
                     cta: EmptyBlock.CTA(
-                        label: "Hire to review",
+                        label: "Contact them",
                         icon: .pencil,
                         identifier: "businessProfile.reviews.cta",
                         action: onContact
@@ -791,6 +890,7 @@ private struct BusinessProfileSections: View {
             footerItem(icon: .share, label: "Share", action: onShare)
         }
         .frame(maxWidth: .infinity)
+        .besideFold()
         .padding(.top, Spacing.s4)
     }
 
@@ -807,6 +907,7 @@ private struct BusinessProfileSections: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.appTextMuted)
             }
+            .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -833,10 +934,86 @@ private struct BusinessProfileSections: View {
     }
 }
 
+// MARK: - The columns of a big screen, and the top of the page
+
+private extension BusinessProfileSections {
+    /// Where the page is wide enough, on an iPad and the open Duo: following and paying them, who they are and where
+    /// they work beside what they sell and what they do, and what people say under the shorter of the two: a shop's
+    /// shelves are the longer one. Narrower, one column in the phone's order.
+    var wideColumns: some View {
+        WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s0) { BusinessProfileNamedPageSection(state: namedPage) }
+                .placeColumn(.trailing, order: 0, trimsTop: Spacing.s4)
+            // The closed Duo keeps the phone's gap here when there is nothing in it.
+            if hasTop || !WideLayout.isBigScreen {
+                VStack(alignment: .leading, spacing: Spacing.s0) { atTheTop }
+                    .padding(.top, Self.topGap)
+                    .placeColumn(.leading, order: 1, trimsTop: Self.topGap)
+            }
+            VStack(alignment: .leading, spacing: Spacing.s0) { plansAndRecord }
+                .placeColumn(.leading, order: 2, trimsTop: BizSectionHeader.topPadding)
+            VStack(alignment: .leading, spacing: Spacing.s0) { whatTheySell }
+                .placeColumn(.trailing, order: 3, trimsTop: BizSectionHeader.topPadding)
+            VStack(alignment: .leading, spacing: Spacing.s0) { whoTheyAre }
+                .placeColumn(.leading, order: 4, trimsTop: BizSectionHeader.topPadding)
+            VStack(alignment: .leading, spacing: Spacing.s0) { whatTheyDo }
+                .placeColumn(.trailing, order: 5, trimsTop: BizSectionHeader.topPadding)
+            VStack(alignment: .leading, spacing: Spacing.s0) { whatPeopleSay }
+                .placeColumn(content.storefront == nil ? .trailing : .leading, order: 6, trimsTop: BizSectionHeader.topPadding)
+        }
+    }
+
+    private var hasTop: Bool {
+        content.isNewlyClaimed || !links.isEmpty || !content.categories.isEmpty
+    }
+
+    /// Following, paying and its website, and the categories it works in.
+    @ViewBuilder var atTheTop: some View {
+        if content.isNewlyClaimed {
+            JustOpenedNote(isVerified: content.header.isVerified)
+                .padding(.bottom, Spacing.s1)
+        }
+
+        if !links.isEmpty {
+            ProfileLinksRow(links: links)
+                .padding(.top, content.isNewlyClaimed ? Spacing.s2 : Spacing.s0)
+                .padding(.bottom, content.categories.isEmpty ? Spacing.s0 : Spacing.s3)
+        }
+
+        BizCategoryRow(categories: content.categories)
+            .padding(.top, content.isNewlyClaimed && links.isEmpty ? Spacing.s2 : Spacing.s0)
+    }
+
+    @ViewBuilder var plansAndRecord: some View {
+        // Plans with businesses (board B6): its upcoming plans, only when the server sends any.
+        BusinessUpcomingPlansSection(businessId: content.businessId)
+
+        // Its open Crew Days, and asking it for one: whoever may ask it a quote and isn't on its team.
+        CrewDaysOfBusiness(
+            businessId: content.businessId,
+            canAsk: content.dock.asksQuote && !content.viewerOnTeam,
+            name: content.header.displayName
+        )
+
+        // P1 (fast business onboarding): the official record's lines, only when the server sends any.
+        if !content.trustLines.isEmpty {
+            BizSectionHeader(title: "License, bond and insurance")
+            BusinessTrustCard(
+                lines: content.trustLines,
+                source: content.trustSource,
+                checkedOn: content.trustCheckedOn
+            )
+        }
+    }
+}
+
 // MARK: - Section header
 
 @MainActor
-private struct BizSectionHeader: View {
+struct BizSectionHeader: View {
+    /// The gap over a section, left out where one starts a column.
+    static let topPadding: CGFloat = 18
+
     let title: String
     var seeAll: String?
     var onSeeAll: (@MainActor () -> Void)?
@@ -854,7 +1031,7 @@ private struct BizSectionHeader: View {
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(Theme.Color.business)
                 if let onSeeAll {
-                    Button { onSeeAll() } label: { words.hitArea(horizontal: 8, vertical: 14) }
+                    Button { onSeeAll() } label: { words.pointerHighlightsWords().hitArea(horizontal: 8, vertical: 14) }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("businessProfile.seeAll.\(title.lowercased())")
                 } else {
@@ -862,7 +1039,7 @@ private struct BizSectionHeader: View {
                 }
             }
         }
-        .padding(.top, 18)
+        .padding(.top, Self.topPadding)
         .padding(.bottom, 8)
     }
 }
@@ -874,20 +1051,18 @@ private struct FlowChips: View {
     let chips: [BusinessAboutChip]
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(chips) { chip in
-                    HStack(spacing: Spacing.s1) {
-                        Icon(chip.icon, size: 11, strokeWidth: 2.2, color: Theme.Color.business)
-                        Text(chip.label)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Theme.Color.business)
-                    }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(Theme.Color.businessBg)
-                    .clipShape(Capsule())
+        BizChipRow {
+            ForEach(chips) { chip in
+                HStack(spacing: Spacing.s1) {
+                    Icon(chip.icon, size: 11, strokeWidth: 2.2, color: Theme.Color.business)
+                    Text(chip.label)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.Color.business)
                 }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Theme.Color.businessBg)
+                .clipShape(Capsule())
             }
         }
     }
@@ -913,9 +1088,9 @@ private struct JustOpenedNote: View {
                 Text("Just opened on Pantopus")
                     .font(.system(size: 12.5, weight: .bold))
                     .tracking(-0.1)
-                    .foregroundStyle(Theme.Color.businessDark)
-                Text((isVerified ? "Address and business identity are verified." : "Verification pending.")
-                    + " Reviews and photos build up after the first few jobs — early customers set the tone.")
+                    .foregroundStyle(Theme.Color.businessInk)
+                Text((isVerified ? "This business is verified." : "This business is not verified.")
+                    + " Reviews and photos come with its first customers.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.Color.appTextStrong)
                     .lineSpacing(2)
@@ -966,7 +1141,7 @@ private struct OtherLocationCards: View {
 // MARK: - Service area card
 
 @MainActor
-private struct ServiceAreaCard: View {
+struct ServiceAreaCard: View {
     let area: BusinessServiceArea
     /// Another location's own number. The main place's is on the dock's Call.
     var phoneNumber: String?
@@ -1013,6 +1188,7 @@ private struct ServiceAreaCard: View {
                             Text(phoneNumber)
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundStyle(Theme.Color.business)
+                                .pointerHighlightsWords()
                                 .hitArea(horizontal: 8, vertical: 12)
                         }
                         .buttonStyle(.plain)
@@ -1054,6 +1230,7 @@ private struct ServiceAreaCard: View {
         .padding(.vertical, 7)
         .background(Theme.Color.businessBg)
         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+        .pointerHighlight(cornerRadius: Radii.md)
         .accessibilityLabel("Directions")
     }
 }
@@ -1082,6 +1259,7 @@ private struct FloatingControls: View {
     let onBack: @MainActor () -> Void
     let onShare: @MainActor () -> Void
     let onMore: @MainActor () -> Void
+    let moreMenu: (@MainActor (DialogPlace) -> BusinessPageMenu)?
     let showsSave: Bool
     let isSaved: Bool
     let onToggleSavedPlace: @MainActor () -> Void
@@ -1089,6 +1267,7 @@ private struct FloatingControls: View {
     var body: some View {
         HStack {
             control(.chevronLeft, label: "Back", action: onBack)
+                .backHiddenBesideList()
             Spacer()
             HStack(spacing: Spacing.s2) {
                 if showsSave {
@@ -1096,6 +1275,7 @@ private struct FloatingControls: View {
                 }
                 control(.share, label: "Share", action: onShare)
                 control(.moreHorizontal, label: "More actions", action: onMore)
+                    .dialogsOpenHere { if let moreMenu { $0.modifier(moreMenu(.button("more"))) } }
             }
         }
         .padding(.horizontal, Spacing.s3)
@@ -1110,6 +1290,7 @@ private struct FloatingControls: View {
                 .frame(width: 34, height: 34)
                 .background(Theme.Color.appText.opacity(0.32))
                 .clipShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -1121,8 +1302,16 @@ private struct FloatingControls: View {
 @MainActor
 private struct LoadingLayout: View {
     let onBack: @MainActor () -> Void
+    @State private var page: CGSize = .zero
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        // The loaded page's header. Whether it has a picture isn't known yet; with the bar over it, the lower banner ends
+        // about where either does.
+        let wide = BusinessPageWide.header(page: page, hinge: nil, hasPicture: false, dynamicTypeSize: dynamicTypeSize)
+        let nameLayout = wide == nil
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s2))
+            : AnyLayout(HStackLayout(alignment: .bottom, spacing: Spacing.s4))
         VStack(spacing: Spacing.s0) {
             ContentDetailTopBar(title: nil, onBack: onBack, action: nil)
             ScrollView {
@@ -1132,23 +1321,37 @@ private struct LoadingLayout: View {
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
-                    .frame(height: 116)
+                    .frame(height: wide?.bannerHeight ?? 116)
                     .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: Spacing.s2) {
-                        Shimmer(width: 68, height: 68, cornerRadius: 18)
-                        Shimmer(width: 200, height: 22, cornerRadius: Radii.sm)
-                        Shimmer(width: 130, height: 14, cornerRadius: Radii.sm)
+                    nameLayout {
+                        Shimmer(width: wide == nil ? 68 : 96, height: wide == nil ? 68 : 96, cornerRadius: wide == nil ? 18 : 24)
+                        VStack(alignment: .leading, spacing: Spacing.s2) {
+                            Shimmer(width: 200, height: 22, cornerRadius: Radii.sm)
+                            Shimmer(width: 130, height: 14, cornerRadius: Radii.sm)
+                        }
                     }
-                    .padding(.horizontal, Spacing.s4)
-                    .offset(y: -34)
-                    Shimmer(height: 64, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s4)
-                    Shimmer(height: 100, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s4)
-                    Shimmer(height: 120, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s4)
+                    .wideColumnsMargins()
+                    .offset(y: wide == nil ? -34 : -64)
+                    // The loaded page's columns where it has two (about and hours | what they sell and reviews).
+                    WideColumns {
+                        Shimmer(height: 64, cornerRadius: Radii.lg)
+                            .placeColumn(.leading, order: 0)
+                        Shimmer(height: 100, cornerRadius: Radii.lg)
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.leading, order: 1)
+                        Shimmer(height: 120, cornerRadius: Radii.lg)
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.trailing, order: 2, trimsTop: Spacing.s4)
+                    }
+                    .wideColumnsMargins()
                 }
                 .padding(.bottom, Spacing.s4)
             }
+            .readsBusinessPageSize($page)
         }
         .background(Theme.Color.appBg)
+        // The banner across the window where the loaded page has two columns, so nothing jumps when it loads.
+        .wideColumnsScreen()
         .accessibilityIdentifier("businessProfile.loading")
     }
 }

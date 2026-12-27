@@ -40,6 +40,7 @@ import {
   RESOURCE_TYPES,
   durationLabel,
   parseAvailableHours,
+  storedAvailableHours,
   typeDefaults,
   type AvailableHours,
 } from "./resourceMeta";
@@ -89,11 +90,12 @@ export default function ResourceEditor({
     resource?.who_can_book ?? "members",
   );
   const [specific, setSpecific] = useState<string[]>([]);
+  const shownMaxHr = resource?.max_duration_min
+    ? Math.round(resource.max_duration_min / 60)
+    : 0;
   const [maxHr, setMaxHr] = useState<number>(
     resource
-      ? resource.max_duration_min
-        ? Math.round(resource.max_duration_min / 60)
-        : 0
+      ? shownMaxHr
       : initialDefaults.max_duration_min
         ? Math.round(initialDefaults.max_duration_min / 60)
         : 4,
@@ -114,8 +116,16 @@ export default function ResourceEditor({
   const [formError, setFormError] = useState<string | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 
-  const durError = maxHr <= 0;
-  const hoursError = days.length === 0 || startTime >= endTime;
+  // What was only looked at stays as it is: a thing without a maximum or hours, or with an hour and a half.
+  const maxUntouched = editing && maxHr === shownMaxHr;
+  const hoursUntouched =
+    editing &&
+    startTime === initialHours.start &&
+    endTime === initialHours.end &&
+    days.slice().sort().join() === initialHours.days.slice().sort().join();
+  const durError = maxHr <= 0 && !maxUntouched;
+  const hoursError =
+    !hoursUntouched && (days.length === 0 || startTime >= endTime);
   const canSave = name.trim().length > 0 && !durError && !hoursError && !saving;
 
   const helperLine = useMemo(() => {
@@ -158,10 +168,12 @@ export default function ResourceEditor({
       resource_type: type,
       photo_url: photoUrl.trim() || undefined,
       who_can_book: whoCanBook,
-      max_duration_min: maxHr * 60,
+      max_duration_min: maxUntouched ? undefined : maxHr * 60,
       buffer_min: bufferMin,
       requires_approval: requiresApproval,
-      available_hours: availableHours as unknown as Record<string, unknown>,
+      available_hours: hoursUntouched
+        ? undefined
+        : storedAvailableHours(availableHours),
     };
 
     setSaving(true);

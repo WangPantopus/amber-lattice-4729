@@ -44,6 +44,7 @@ const { actingForBusiness, audit } = require('../services/businessActing');
 const { isFeatureEnabled } = require('../services/featureFlagService');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
+const { namesHold } = require('../utils/typedWords');
 const shared = require('../services/businessMoney/shared');
 const invoicePayments = require('../services/businessMoney/invoicePayments');
 const invoiceSending = require('../services/businessMoney/invoices');
@@ -53,6 +54,7 @@ const payLinks = require('../services/businessMoney/payLinks');
 const customers = require('../services/businessMoney/customers');
 const moneyCards = require('../services/moneyCards');
 const senderQuote = require('../services/businessMoney/senderQuote');
+const { listReceived, payerRows, payerView } = require('../services/businessMoney/receivedInvoices');
 const quoteCards = require('../services/quotes/quoteCards');
 const quotes = require('../services/quotes/quotes');
 const { financialWriteLimiter, couponCodeLimiter } = require('../middleware/rateLimiter');
@@ -60,7 +62,7 @@ const { guestShortName } = require('../services/guestCheckout');
 const { couponFrom } = require('../services/coupons/savedCoupons');
 const { hasPermission, canReplyInInbox } = require('../utils/businessPermissions');
 
-const { knownInvoiceRecipients, subtotalOf, MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW, NOT_AN_UNPAID_DEPOSIT } = invoiceSending;
+const { knownInvoiceRecipients, subtotalOf, MAX_TAX_SHARE, NOT_AN_UNPAID_COUNTER_ROW, NOT_AN_UNPAID_DEPOSIT, NOT_AN_UNCHARGED_VISIT } = invoiceSending;
 
 const router = express.Router();
 
@@ -91,41 +93,6 @@ function sendError(res, err, fallback, logLine) {
   return res.status(500).json({ error: fallback, code: 'INTERNAL_ERROR' });
 }
 
-// What the payer may see of an invoice: never the staff's note, the address a link was emailed to, the link's
-// secret, or who holds its checkout.
-const PAYER_HIDDEN = ['pay_link_token', 'recipient_email', 'customer_label', 'checkout_payer_id', 'checkout_hold_until',
-  'offer_redemption_id', 'fee_cents', 'fee_basis', 'after_paid_at', 'guest_token_hash', 'claimed_by_user_id'];
-function payerView(invoice) {
-  const out = { ...invoice };
-  for (const key of PAYER_HIDDEN) delete out[key];
-  return out;
-}
-
-/**
- * The payer's rows as the To pay list and the pay screen show them (money loop): `kind` ('invoice' from a business,
- * 'request' from a person), `from` (who asked, by their chat name: a person's Local Profile, never the private
- * account's name), and the card's `state` and `label` for the payer. For a person's request `business` carries `from`
- * too, so an app that only reads `business` (the store apps) shows a readable name.
- */
-async function payerRows(invoices) {
-  const rows = invoices || [];
-  if (rows.length === 0) return [];
-  const { people, accounts } = await moneyCards.partiesFor(rows);
-  return rows.map((inv) => {
-    const out = payerView(inv);
-    const from = moneyCards.partyOf(inv.business_user_id, people, accounts);
-    const state = moneyCards.stateOf(inv);
-    out.kind = moneyCards.kindOf(inv);
-    out.from = from;
-    out.state = state;
-    out.label = moneyCards.LABELS[state].payer;
-    if (moneyCards.isPersonRow(inv)) {
-      out.business = { id: from.id, name: from.name, username: from.username, profile_picture_url: from.profile_picture_url };
-    }
-    return out;
-  });
-}
-
 const payLinkUrl = (token) => payLinks.payLinkUrl(token);
 
 // ============ THE PAYER'S SIDE ============
@@ -135,39 +102,13 @@ router.get('/invoices/received', verifyToken, async (req, res) => {
     const userId = req.user.id;
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const pageSize = Math.min(50, Math.max(1, parseInt(req.query.page_size, 10) || 20));
-    // To pay (money loop): state=owed lists what is owed now, oldest due first; state=paid what was paid, newest first.
-    // Without it, both, newest first (the store apps). Paid ones include those refunded in full since (void, with when
-    // they were paid kept); one called off before it was paid is in none of them.
+    // state=owed lists what is owed now, state=paid what was paid; without it, both (listReceived).
     const state = ['owed', 'paid'].includes(req.query.state) ? req.query.state : null;
-    let query = supabaseAdmin
-      .from('BusinessInvoice')
-      .select('*, business:business_user_id(id, name, username, profile_picture_url)', { count: 'exact' })
-      .eq('recipient_user_id', userId)
-      .in('status', state === 'owed' ? ['sent', 'viewed', 'overdue'] : state === 'paid' ? ['paid', 'void'] : ['sent', 'viewed', 'overdue', 'paid', 'void'])
-      // A check at a plan (Plans for the holidays B5) is paid on the plan, never listed as an invoice.
-      .is('plan_post_id', null)
-      .or(NOT_AN_UNPAID_COUNTER_ROW)
-      .or(NOT_AN_UNPAID_DEPOSIT)
-      // A person's Pay (money loop) is never owed and never listed here: its card in the chat is its record.
-      .or('way_in.is.null,way_in.neq.person_pay');
-    if (state === 'paid') query = query.not('paid_at', 'is', null);
-    else if (!state) query = query.or('status.neq.void,paid_at.not.is.null');
-    if (state === 'owed') {
-      query = query.order('due_date', { ascending: true, nullsFirst: false }).order('created_at', { ascending: true });
-    } else if (state === 'paid') {
-      query = query.order('paid_at', { ascending: false, nullsFirst: false }).order('created_at', { ascending: false });
-    } else {
-      query = query.order('created_at', { ascending: false });
-    }
-    const { data: invoices, error, count } = await query.range((page - 1) * pageSize, page * pageSize - 1);
-    if (error) {
-      logger.error('List received invoices error', { error: error.message });
-      return res.status(500).json({ error: 'Failed to fetch invoices' });
-    }
-    res.json({ invoices: await payerRows(invoices), pagination: { page, page_size: pageSize, total: count || 0 } });
+    const { invoices, total } = await listReceived(userId, { page, pageSize, state });
+    res.json({ invoices, pagination: { page, page_size: pageSize, total } });
   } catch (err) {
     logger.error('List received invoices error', { error: err.message });
-    res.status(500).json({ error: 'Failed to fetch invoices', code: 'INTERNAL_ERROR' });
+    res.status(500).json({ error: 'Failed to fetch invoices', ...(err.listUnread ? {} : { code: 'INTERNAL_ERROR' }) });
   }
 });
 
@@ -330,7 +271,8 @@ const INVOICE_RECIPIENT_RESULT_LIMIT = 20;
 
 /**
  * GET /:businessId/invoice-recipients?q= — the people this crew can pick when sending an invoice, each by their Local
- * Profile (services/chatPeople.js) and matched by that name or handle. Never an open member search. Without q, the most
+ * Profile (services/chatPeople.js) and matched by that name or handle. Someone who made something with the business is
+ * shown by the whole name; who only wrote to it, by the short one (utils/shownNames.js). Never an open member search. Without q, the most
  * recent ones. For those who send invoices (finance.manage).
  */
 router.get('/:businessId/invoice-recipients', verifyToken, async (req, res) => {
@@ -339,7 +281,7 @@ router.get('/:businessId/invoice-recipients', verifyToken, async (req, res) => {
     const userId = req.user.id;
     if (!(await actingFor(req, res, 'finance.manage'))) return;
 
-    const query = String(req.query.q || '').trim().slice(0, 80).toLowerCase();
+    const query = String(req.query.q || '').trim().slice(0, 80);
     const relationById = await knownInvoiceRecipients(businessId, userId);
     const { blockedUserIds } = require('../services/blockService');
     const [crewBlocks, senderBlocks] = await Promise.all([blockedUserIds(businessId), blockedUserIds(userId)]);
@@ -351,20 +293,26 @@ router.get('/:businessId/invoice-recipients', verifyToken, async (req, res) => {
     // Looked up (and named) in chunks so a crew that knows many people doesn't send one huge id list.
     const chunks = [];
     for (let i = 0; i < order.length; i += 100) chunks.push(order.slice(i, i + 100));
-    const [lookups, namedChunks] = await Promise.all([
+    const madeSomething = (id) => !['messaged', 'connection'].includes(relationById.get(id));
+    const [lookups, namedChunks, compared] = await Promise.all([
       Promise.all(chunks.map((ids) => supabaseAdmin.from('User').select('id, name, username, profile_picture_url, account_type').in('id', ids))),
-      Promise.all(chunks.map((ids) => loadChatPeople(ids))),
+      Promise.all([
+        ...chunks.map((ids) => loadChatPeople(ids.filter((id) => !madeSomething(id)))),
+        ...chunks.map((ids) => loadChatPeople(ids.filter(madeSomething), { because: 'madeWithABusiness' })),
+      ]),
+      query ? Promise.all(chunks.map((ids) => loadChatPeople(ids, { asGiven: true }))) : [],
     ]);
     const failed = lookups.find((r) => r.error);
     if (failed) throw failed.error;
 
     const byId = new Map(lookups.flatMap((r) => r.data || []).map((u) => [u.id, u]));
     const named = new Map(namedChunks.flatMap((chunk) => [...chunk]));
+    const wholeNames = new Map(compared.flatMap((chunk) => [...chunk]));
     const people = order
       .map((id) => byId.get(id))
       .filter((u) => u && u.account_type !== 'business')
       .map((u) => chatPersonRow(u, named))
-      .filter((u) => !query || (u.name || '').toLowerCase().includes(query) || (u.username || '').toLowerCase().includes(query))
+      .filter((u) => !query || namesHold([wholeNames.get(String(u.id))?.displayName || u.name, u.username], query))
       .slice(0, INVOICE_RECIPIENT_RESULT_LIMIT)
       .map((u) => ({
         id: u.id,
@@ -422,6 +370,7 @@ const quoteSchema = Joi.object({
     quantity: Joi.number().integer().min(1).max(10_000).default(1),
   })).max(50).default([]),
   tax_cents: Joi.number().integer().min(0).default(0),
+  pay_link: Joi.boolean().default(false), // the draft is a link anyone can pay, not an invoice to one person
 });
 
 /**
@@ -439,11 +388,12 @@ router.post('/:businessId/invoices/quote', verifyToken, validate(quoteSchema), a
       return res.status(400).json({ error: "An invoice can't come to more than $999,999.99.", code: 'INVOICE_TOO_LARGE' });
     }
     const [basis, ready] = await Promise.all([
-      shared.feeBasisFor({ businessUserId: businessId, customerUserId: req.body.recipient_user_id || null, lead: Boolean(req.body.gig_id) }),
+      req.body.pay_link ? 'own'
+        : shared.feeBasisFor({ businessUserId: businessId, customerUserId: req.body.recipient_user_id || null, lead: Boolean(req.body.gig_id) }),
       shared.payoutAccountReady(businessId).then(Boolean),
     ]);
     const [quote, bookingText] = await Promise.all([
-      senderQuote.senderQuote({ payeeUserId: businessId, amountCents: subtotal, taxCents, basis }),
+      senderQuote.senderQuote({ payeeUserId: businessId, amountCents: subtotal, taxCents, basis, payLink: req.body.pay_link }),
       req.body.booking_id ? require('../services/scheduling/bookingMoney').billPayoutText(businessId, req.body.booking_id) : null,
     ]);
     res.json({ quote: { ...quote, payout_text: bookingText || quote.payout_text, payouts_ready: ready, payouts_text: ready ? null : 'Set up payouts first.' } });
@@ -478,7 +428,8 @@ router.post('/:businessId/invoices', verifyToken, validate(createInvoiceSchema),
 /**
  * An invoice row as the business's finance staff see it. A named invoice shows its recipient by their Local Profile, as
  * the recipient picker did. Someone who paid a pay-link or the counter shows as a first name and last initial only
- * (money invariant 8). An open pay-link carries its URL to copy.
+ * (money invariant 8). An open pay-link carries its URL to copy. What a house paid on a Crew Day's link is a pay-link
+ * here, named by its house.
  */
 async function businessRows(invoices) {
   const namedIds = [...new Set((invoices || []).filter((inv) => invoicePayments.wayOf(inv) === 'invoice' && inv.recipient_user_id)
@@ -486,21 +437,22 @@ async function businessRows(invoices) {
   const otherIds = (invoices || []).filter((inv) => invoicePayments.wayOf(inv) !== 'invoice' && inv.recipient_user_id).map((inv) => inv.recipient_user_id);
   const [{ data: accounts }, people, short] = await Promise.all([
     namedIds.length ? supabaseAdmin.from('User').select('id, name, username, profile_picture_url').in('id', namedIds) : { data: [] },
-    loadChatPeople(namedIds),
+    // An invoice made out to somebody by name (utils/shownNames.js).
+    loadChatPeople(namedIds, { because: 'madeWithABusiness' }),
     shared.personNames(otherIds),
   ]);
   const accountOf = new Map((accounts || []).map((u) => [u.id, u]));
   return Promise.all((invoices || []).map(async (inv) => {
     const way = invoicePayments.wayOf(inv);
-    const out = { ...inv, kind: way };
+    const out = { ...inv, kind: way, ...(invoicePayments.isCrewDay(inv) ? { kind: 'pay_link', kind_text: 'Crew Day' } : {}) };
     delete out.checkout_payer_id;
     delete out.after_paid_at;
     delete out.guest_token_hash;
     // Someone paying right now without an account is the business's to see only once they have paid.
     if (!inv.paid_at) { delete out.guest_email; delete out.guest_name; }
     if (way === 'invoice') out.recipient = inv.recipient_user_id ? chatPersonRow(accountOf.get(inv.recipient_user_id) || { id: inv.recipient_user_id }, people) : null;
-    else if (inv.recipient_user_id) out.recipient = { id: inv.recipient_user_id, name: short.get(String(inv.recipient_user_id))?.first || 'A customer' };
-    else out.recipient = out.guest_email ? { id: null, name: guestShortName(inv.guest_name), guest: true } : null;
+    else if (inv.recipient_user_id) out.recipient = { id: inv.recipient_user_id, name: shared.withHouse(inv, short.get(String(inv.recipient_user_id))?.first || 'A customer') };
+    else out.recipient = out.guest_email ? { id: null, name: shared.withHouse(inv, guestShortName(inv.guest_name)), guest: true } : null;
     out.pay_link_url = inv.pay_link_token && ['sent', 'viewed', 'overdue'].includes(inv.status) ? payLinkUrl(inv.pay_link_token) : null;
     delete out.pay_link_token;
     return out;
@@ -520,6 +472,7 @@ router.get('/:businessId/invoices', verifyToken, async (req, res) => {
       .is('plan_post_id', null)
       .or(NOT_AN_UNPAID_COUNTER_ROW)
       .or(NOT_AN_UNPAID_DEPOSIT)
+      .or(NOT_AN_UNCHARGED_VISIT)
       .order('created_at', { ascending: false })
       .range((page - 1) * pageSize, page * pageSize - 1);
     // Refunded in full, an invoice is void with when it was paid kept: 'refunded' lists those, 'voided' the ones called
@@ -527,9 +480,10 @@ router.get('/:businessId/invoices', verifyToken, async (req, res) => {
     if (req.query.status === 'refunded') query = query.eq('status', 'void').not('paid_at', 'is', null);
     else if (req.query.status === 'voided') query = query.eq('status', 'void').is('paid_at', null);
     else if (req.query.status) query = query.eq('status', String(req.query.status));
-    if (['invoice', 'pay_link', 'counter_qr'].includes(req.query.way)) {
-      query = req.query.way === 'invoice' ? query.or('way_in.is.null,way_in.eq.invoice') : query.eq('way_in', req.query.way);
-    }
+    // As businessRows names them: a Crew Day's payment is a pay-link's, not the counter's.
+    if (req.query.way === 'invoice') query = query.or('way_in.is.null,way_in.eq.invoice');
+    else if (req.query.way === 'pay_link') query = query.or('way_in.eq.pay_link,crew_day_link_id.not.is.null');
+    else if (req.query.way === 'counter_qr') query = query.eq('way_in', 'counter_qr').is('crew_day_link_id', null);
     const { data: invoices, error, count } = await query;
     if (error) {
       logger.error('List invoices error', { error: error.message });

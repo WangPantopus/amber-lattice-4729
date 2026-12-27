@@ -16,20 +16,12 @@
 
 import Foundation
 
-/// Endpoint builders for the five search surfaces the universal search
+/// Endpoint builders for the search surfaces (tasks use the task list's own, `GigsEndpoints.search`) the universal search
 /// screen fans out to. Every helper names its backend route file + line.
 public enum UniversalSearchEndpoints {
-    /// `GET /api/gigs/search?q=&limit=&offset=&status=` — route
-    /// `backend/routes/gigs.js:1822` (mounted `backend/app.js:309`).
-    /// Rejects a `q` shorter than 2 characters with a 400, so callers
-    /// must gate on `trimmed.count >= 2`. `limit` is capped at 50
-    /// server-side.
-    public static func gigs(query: String, limit: Int) -> Endpoint {
-        Endpoint(
-            method: .get,
-            path: "/api/gigs/search",
-            query: ["q": query, "limit": String(limit), "status": "open"]
-        )
+    /// `GET /api/go-to?q=`: the screens these words ask for, for the person asking. Route `backend/routes/goTo.js:28`.
+    static func goTo(words: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/go-to", query: ["q": words])
     }
 
     /// `GET /api/users/search?q=&type=&limit=` — route
@@ -65,15 +57,29 @@ public enum UniversalSearchEndpoints {
         )
     }
 
-    /// `GET /api/businesses/discover?q=&limit=&offset=` — route
+    /// `GET /api/businesses/discover?q=&limit=&offset=&lat=&lng=` — route
     /// `backend/routes/businesses.js:832` (mounted `backend/app.js:348`).
-    /// Returns published `BusinessProfile` rows only. Rejects a `q`
-    /// shorter than 2 characters with a 400.
-    public static func businesses(query: String, limit: Int) -> Endpoint {
-        Endpoint(
+    /// Returns published `BusinessProfile` rows and, with
+    /// `include_listings=1`, the listings nobody has claimed yet, nearer
+    /// ones first (from the person's home when there is no point). Rejects
+    /// a `q` shorter than 2 characters with a 400.
+    public static func businesses(
+        query: String,
+        limit: Int,
+        includeListings: Bool = false,
+        latitude: Double? = nil,
+        longitude: Double? = nil
+    ) -> Endpoint {
+        var params = ["q": query, "limit": String(limit)]
+        if includeListings { params["include_listings"] = "1" }
+        if let latitude, let longitude {
+            params["lat"] = String(format: "%.4f", latitude)
+            params["lng"] = String(format: "%.4f", longitude)
+        }
+        return Endpoint(
             method: .get,
             path: "/api/businesses/discover",
-            query: ["q": query, "limit": String(limit)]
+            query: params
         )
     }
 
@@ -88,5 +94,20 @@ public enum UniversalSearchEndpoints {
             path: "/api/homes/discover",
             query: ["q": query, "limit": String(limit)]
         )
+    }
+
+    /// `GET /api/identity/search?include_items=1&lat=&lon=` — route
+    /// `backend/routes/identitySearch.js`. The items nearby businesses sell
+    /// that match, at most six, as `items` and `items_total`; a server that
+    /// doesn't search items leaves both out. The one profile asked for along
+    /// with them isn't read. Without a point the server searches around the
+    /// person's home.
+    public static func items(query: String, latitude: Double?, longitude: Double?) -> Endpoint {
+        var parameters = ["q": query, "scope": "public_profiles", "limit": "1", "include_items": "1"]
+        if let latitude, let longitude {
+            parameters["lat"] = String(format: "%.5f", latitude)
+            parameters["lon"] = String(format: "%.5f", longitude)
+        }
+        return Endpoint(method: .get, path: "/api/identity/search", query: parameters, timeout: 5)
     }
 }

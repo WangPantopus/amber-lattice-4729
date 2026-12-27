@@ -19,23 +19,27 @@ struct SideBySideColumnWidth {
     let min: CGFloat
     let ideal: CGFloat
     let max: CGFloat
+    /// The narrowest the other column may be: the narrowest iPhone's width.
+    var beside: CGFloat = 375
 
     /// The chat list: a bit narrower than a phone, so the conversation gets the bigger side (the founder's pick).
     static let chatList = SideBySideColumnWidth(min: 320, ideal: 340, max: 480)
     /// The Pulse tab's leading column: a phone's width, so the Pulse header's buttons fit as they do closed (the
     /// founder's pick); "Verified homes nearby" uses it beside its map too. Never narrower, because the split
     /// view otherwise narrows a column it laid out before a rotation. Half folded like a book, the split view widens
-    /// it to the fold, as it does the chat list, so the open post or the map has the other side to itself.
-    static let nearby = SideBySideColumnWidth(min: 382, ideal: 382, max: 480)
+    /// it to the fold, as it does the chat list, so the open post or the map has the other side to itself. The post or
+    /// map beside it may be 360 pt, so the iPad mini held upright (744 pt) has both (founder, 2026-12-20: every iPad
+    /// size); every half of an iPad's Split View (683 pt at most) keeps one column.
+    static let nearby = SideBySideColumnWidth(min: 382, ideal: 382, max: 480, beside: 360)
 
-    /// The narrowest screen that holds the column with the narrowest iPhone's width (375 pt) beside it.
+    /// The narrowest screen that holds the column with a page beside it: 742 pt for the Pulse and Plans column.
     var screenWidthBeside: CGFloat {
-        ideal + 375
+        ideal + beside
     }
 
-    /// Whether a screen this wide holds the column with the narrowest iPhone's width beside it. Upright, the open
-    /// iPhone Duo (669 pt) doesn't hold the Nearby column: a post beside it got 287 pt, and a map beside the column
-    /// centered its cells under the column. There the screen keeps one column, as closed.
+    /// Whether a screen this wide holds the column with a page beside it. Upright, the open iPhone Duo (669 pt) doesn't
+    /// hold the Nearby column: a post beside it got 287 pt, and a map beside the column centered its cells under the
+    /// column. There the screen keeps one column, as closed.
     func fitsBeside(in width: CGFloat) -> Bool {
         width >= screenWidthBeside
     }

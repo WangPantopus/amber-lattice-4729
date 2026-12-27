@@ -77,6 +77,7 @@ extension MailCampaignComposerViewModel {
         bodyText = composer.creative.body ?? ""
         heroImageURL = composer.creative.heroImageUrl
         photoError = nil
+        goal = composer.goal
         ctaLabel = composer.creative.cta?.label ?? ""
         ctaURL = composer.creative.cta?.url ?? ""
         writesOwnFinePrint = composer.creative.finePrint != nil
@@ -116,11 +117,12 @@ extension MailCampaignComposerViewModel {
         case 5000: budgetChoice = "50"
         case 10000: budgetChoice = "100"
         case 20000: budgetChoice = "200"
-        case Self.budgetMinCents...Self.budgetMaxCents:
+        case Self.budgetFloorCents...Self.budgetMaxCents:
             budgetChoice = "custom"
             customBudgetText = Self.dollarsText(cents: cents)
-        default: break
+        default: return
         }
+        hasPickedBudget = true
     }
 
     private func fillDates(_ composer: MailCampaignComposerDTO) {

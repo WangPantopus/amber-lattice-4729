@@ -12,6 +12,12 @@ import SwiftUI
 @MainActor
 struct MailComposerBudgetStep: View {
     @Bindable var viewModel: MailCampaignComposerViewModel
+    @State private var opensOrdering = false
+
+    /// What the forecast is about: read again a moment after either changes.
+    private var forecastKey: String {
+        "\(viewModel.budgetCents ?? 0)|\(viewModel.deliversNextRound ? "" : MailOffersFormat.dayKey(viewModel.deliverDate))"
+    }
 
     var body: some View {
         if viewModel.isNote {
@@ -24,14 +30,35 @@ struct MailComposerBudgetStep: View {
                 )
                 .accessibilityIdentifier("mailOffers.composer.locked")
             }
-            budgetCard
-                .disabled(viewModel.fundingStarted)
-            if let estimate = viewModel.estimate, !estimate.belowFloor {
-                MailComposerPaperCard(estimate: estimate, showsBudget: true)
+            // On a wide sheet: the budget and the morning on the left, what they buy against paper and the lock notice
+            // on the right. Elsewhere one column, in this order.
+            WideColumns {
+                budgetCard
+                    .disabled(viewModel.fundingStarted)
+                    .placeColumn(.leading, order: 0)
+                deliveryCard
+                    .disabled(viewModel.fundingStarted)
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.leading, order: 1, trimsTop: Spacing.s3)
+                if !viewModel.fundingStarted {
+                    MailComposerForecastCards(viewModel: viewModel) { opensOrdering = true }
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.trailing, order: 2, trimsTop: Spacing.s3)
+                }
+                lockNotice
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 3, trimsTop: Spacing.s3)
             }
-            deliveryCard
-                .disabled(viewModel.fundingStarted)
-            lockNotice
+            .task(id: forecastKey) {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard !Task.isCancelled else { return }
+                await viewModel.refreshForecast(saving: true)
+            }
+            .sheet(isPresented: $opensOrdering) {
+                OrderingSettingsSheet(businessId: viewModel.businessId)
+                    .presentationSizingPageOnIPad()
+                    .onDisappear { Task { await viewModel.refreshForecast(saving: false) } }
+            }
         }
     }
 
@@ -40,13 +67,13 @@ struct MailComposerBudgetStep: View {
     private var budgetCard: some View {
         MailOffersCard(title: "Budget", identifier: "mailOffers.composer.budgetCard") {
             MailOffersChoice(
-                options: [preset(5000), preset(10000), preset(20000), .init(id: "custom", label: "Custom")],
+                options: viewModel.budgetChoices.map(preset) + [.init(id: "custom", label: "Custom")],
                 selection: viewModel.budgetChoice,
                 identifier: "mailOffers.composer.budget"
-            ) { viewModel.budgetChoice = $0 }
+            ) { viewModel.pickBudget($0) }
             if viewModel.budgetChoice == "custom" {
                 PantopusTextField(
-                    "Your budget ($25 to $5,000)",
+                    "Your budget (\(viewModel.budgetRangeText))",
                     text: $viewModel.customBudgetText,
                     placeholder: "75",
                     keyboardType: .decimalPad,
@@ -137,9 +164,22 @@ struct MailComposerBudgetStep: View {
 
     // MARK: - A customer note's review
 
-    @ViewBuilder private var noteReview: some View {
-        LocalOfferTicket(model: viewModel.previewTicket)
-            .accessibilityIdentifier("mailOffers.composer.preview")
+    /// On a wide sheet the note as people will get it on the left, its review beside it; elsewhere one under the other.
+    private var noteReview: some View {
+        WideColumns {
+            LocalOfferTicket(model: viewModel.previewTicket)
+                .accessibilityIdentifier("mailOffers.composer.preview")
+                .placeColumn(.leading, order: 0)
+            noteFacts
+                .padding(.top, Spacing.s3)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+            MailOffersNoteLine(icon: .lock, text: "Once it\u{2019}s sent, a note can\u{2019}t be changed.")
+                .padding(.top, Spacing.s3)
+                .placeColumn(.trailing, order: 2, trimsTop: Spacing.s3)
+        }
+    }
+
+    private var noteFacts: some View {
         MailOffersCard(title: "Review", identifier: "mailOffers.composer.noteReview") {
             row("Goes to", viewModel.estimate?.recipientsText ?? "Your customers and followers")
             row("Arrives", "Next 7:00 AM round")
@@ -148,7 +188,6 @@ struct MailComposerBudgetStep: View {
                 row("Notes left", "\(left) of \(viewModel.estimate?.sendsPerWindow ?? 2) in \(viewModel.estimate?.windowDays ?? 30) days")
             }
         }
-        MailOffersNoteLine(icon: .lock, text: "Once it\u{2019}s sent, a note can\u{2019}t be changed.")
     }
 
     private func row(_ label: String, _ value: String) -> some View {

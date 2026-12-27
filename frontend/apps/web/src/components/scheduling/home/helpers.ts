@@ -106,6 +106,11 @@ export const EVENT_CATEGORIES: Record<string, EventCategoryMeta> = {
     color: "#0891b2",
   },
   other: { value: "other", label: "Other", color: "#6b7280" },
+  // Saved by the phone apps' event form, with the name and color they show.
+  medical: { value: "medical", label: "Medical", color: "#e11d48" },
+  meal: { value: "meal", label: "Meal", color: "#d97706" },
+  family: { value: "family", label: "Family", color: "#7c3aed" },
+  school: { value: "school", label: "School", color: "#2980b9" },
 };
 
 const FALLBACK_CATEGORY: EventCategoryMeta = EVENT_CATEGORIES.other;
@@ -128,6 +133,16 @@ export const PICKABLE_CATEGORIES: EventCategoryMeta[] = [
   EVENT_CATEGORIES.trash_recycling,
   EVENT_CATEGORIES.other,
 ];
+
+/** The picker's categories, led by the event's own when the picker doesn't offer it (a phone's Family, say). */
+export function pickableFor(
+  eventType: string | null | undefined,
+): EventCategoryMeta[] {
+  const own = categoryFor(eventType);
+  return PICKABLE_CATEGORIES.includes(own)
+    ? PICKABLE_CATEGORIES
+    : [own, ...PICKABLE_CATEGORIES];
+}
 
 // ─── Date / time formatting (render local, store/compare UTC) ──
 export function parseDate(iso: string): Date {

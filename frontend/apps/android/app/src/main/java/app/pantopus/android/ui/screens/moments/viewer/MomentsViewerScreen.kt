@@ -146,6 +146,9 @@ import app.pantopus.android.ui.components.CutoutBand
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.screens.business_profile.storefront.QuickBuyRequest
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontQuickBuyHost
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontQuickBuyViewModel
 import app.pantopus.android.ui.screens.businesses.BusinessActionLink
 import app.pantopus.android.ui.screens.businesses.BusinessActionRoutes
 import app.pantopus.android.ui.screens.businesses.rememberBusinessActionOpener
@@ -158,6 +161,8 @@ import app.pantopus.android.ui.screens.feed.reinvented.after.MomentRepliesChip
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentRepliesState
 import app.pantopus.android.ui.screens.feed.reinvented.after.keepWaits
 import app.pantopus.android.ui.screens.feed.reinvented.window.nextByItself
+import app.pantopus.android.ui.screens.inbox.items.SendInChat
+import app.pantopus.android.ui.screens.insights.OwnInsights
 import app.pantopus.android.ui.screens.moments.components.MomentBeforeAfterLayer
 import app.pantopus.android.ui.screens.moments.components.MomentCardBackground
 import app.pantopus.android.ui.screens.moments.components.MomentCurtainGrab
@@ -226,6 +231,7 @@ fun MomentsViewerScreen(
     // "Pulse, reinvented" (its switch on for the person): the Moment's stamps over its picture.
     studio: Boolean = false,
     viewModel: MomentsViewerViewModel = hiltViewModel(),
+    quickBuy: StorefrontQuickBuyViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val close by rememberUpdatedState(onClose)
@@ -259,6 +265,16 @@ fun MomentsViewerScreen(
     // "Pulse, reinvented" (PHASE-6 O): inside the new Pulse's floating window, beside its column; null everywhere else.
     val column = app.pantopus.android.ui.screens.feed.reinvented.window.LocalWindowColumn.current
 
+    // Wave D: an item's sheet, or the checkout after it, is over the Moment.
+    var buying by remember { mutableStateOf(false) }
+    StorefrontQuickBuyHost(
+        viewModel = quickBuy,
+        onBusy = { buying = it },
+        onAdded = { toast.show("Added $it to your bag") },
+        onOpenOrder = businessActions.openOrder,
+        onVerifyHome = businessActions.verifyHome,
+        onOpenItem = businessActions.openItem,
+    )
     // What stops the clock: a finger held down, typing a reply, the reactions or a menu open, the app away.
     var holding by remember { mutableStateOf(false) }
     // "Pulse, reinvented": your own Moment open in the Studio's 15-minute edit; never set while the switch is off.
@@ -294,7 +310,7 @@ fun MomentsViewerScreen(
     val touched = handling || holding || typing || reacting
     val paused =
         touched || menuOpen || reporting || confirmingBlock || seenByOpen || confirmingDelete || away || covered ||
-            editing != null || updatedNote || guessing || (studio && moment?.guessWaits(mine) == true) ||
+            editing != null || updatedNote || guessing || buying || (studio && moment?.guessWaits(mine) == true) ||
             (studio && moment?.keepWaits(mine) == true) ||
             (studio && MomentRepliesState.open.value) || (studio && MomentLayerHold.holds(moment?.id))
     // Play picks up where it was; a Moment whose time ran out during the pause says so instead.
@@ -814,6 +830,13 @@ fun MomentsViewerScreen(
                         deleteFromMenu = true
                         confirmingDelete = true
                     },
+                    onInsights =
+                        moment?.takeIf { mine && it.author.kind != "business" }?.let { own ->
+                            {
+                                menuOpen = false
+                                OwnInsights.open("moment/${own.id}")
+                            }
+                        },
                     onEdit =
                         moment?.takeIf { studio && mine && it.editableNow() }?.let { own ->
                             {
@@ -842,6 +865,13 @@ fun MomentsViewerScreen(
                                 menuOpen = false
                                 clipboard.setText(AnnotatedString("https://pantopus.com/app/moments/${live.id}"))
                                 toast.show("Moment link copied")
+                            }
+                        },
+                    onSendInChat =
+                        moment?.takeIf { it.state == "live" }?.let { live ->
+                            {
+                                menuOpen = false
+                                SendInChat.open("moment", live.id)
                             }
                         },
                 )
@@ -923,6 +953,19 @@ fun MomentsViewerScreen(
                         action = action,
                         onOpen = {
                             viewModel.recordActionTap(moment.id)
+                            val selling = action.item?.takeIf { action.type == "order_item" }
+                            if (selling != null) {
+                                quickBuy.open(
+                                    QuickBuyRequest(
+                                        businessId = selling.businessId ?: moment.business?.id ?: moment.author.id,
+                                        username = selling.businessUsername ?: moment.business?.username,
+                                        businessName = moment.author.name ?: "this business",
+                                        itemId = selling.id,
+                                        wayIn = BusinessBeaconSource.BusinessMoment.key,
+                                    ),
+                                )
+                                return@BusinessMomentActionPill
+                            }
                             openAction(
                                 BusinessActionLink(
                                     type = action.type,
@@ -1405,12 +1448,15 @@ private fun ViewerHeader(
     onBlock: () -> Unit,
     /** "Pulse, reinvented": Edit on your own Moment, while the switch is on and its 15 minutes hold; null hides it. */
     onEdit: (() -> Unit)? = null,
+    /** "View insights" on your own Moment; null hides it (a business's has its own Insights). */
+    onInsights: (() -> Unit)? = null,
     /** The place is a button that shows it on the map; none for a Moment with no location or a page coming in. */
     onPlace: (() -> Unit)? = null,
     /** The face and the name open the author's profile; none on your own Moment, the Pantopus account's or a page coming in. */
     onAuthor: (() -> Unit)? = null,
     /** "Copy link", as on the web and iPhone: a live Moment's link; null hides it. */
     onCopyLink: (() -> Unit)? = null,
+    onSendInChat: (() -> Unit)? = null,
 ) {
     val ring = state.ring?.ring
     val opensAuthor =
@@ -1568,9 +1614,10 @@ private fun ViewerHeader(
                     containerColor = PantopusColors.momentMenuSurface,
                     modifier = Modifier.semantics { testTagsAsResourceId = true },
                 ) {
+                    if (onSendInChat != null) SendInChatMenuItem(onSendInChat)
                     if (onCopyLink != null) CopyLinkMenuItem(onCopyLink)
                     if (mine) {
-                        OwnMenuItems(onSave = onSave, onDelete = onDelete, onEdit = onEdit)
+                        OwnMenuItems(onSave = onSave, onDelete = onDelete, onEdit = onEdit, onInsights = onInsights)
                         return@DropdownMenu
                     }
                     DropdownMenuItem(
@@ -1630,12 +1677,23 @@ private fun CopyLinkMenuItem(onCopyLink: () -> Unit) {
     )
 }
 
+@Composable
+private fun SendInChatMenuItem(onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text("Send in a chat", color = Color.White) },
+        leadingIcon = { PantopusIconImage(icon = PantopusIcon.Send, contentDescription = null, size = 18.dp, tint = Color.White) },
+        onClick = onClick,
+        modifier = Modifier.testTag("moments.menu.sendInChat"),
+    )
+}
+
 /** Your own Moment's More menu (founder 11-15, as on iPhone): what Seen by also offers, where a person looks first. */
 @Composable
 private fun OwnMenuItems(
     onSave: () -> Unit,
     onDelete: () -> Unit,
     onEdit: (() -> Unit)? = null,
+    onInsights: (() -> Unit)? = null,
 ) {
     if (onEdit != null) {
         DropdownMenuItem(
@@ -1646,6 +1704,14 @@ private fun OwnMenuItems(
         )
     }
     MomentPlanMenuItem()
+    if (onInsights != null) {
+        DropdownMenuItem(
+            text = { Text("View insights", color = Color.White) },
+            leadingIcon = { PantopusIconImage(icon = PantopusIcon.BarChart3, contentDescription = null, size = 18.dp, tint = Color.White) },
+            onClick = onInsights,
+            modifier = Modifier.testTag("moments.menu.insights"),
+        )
+    }
     DropdownMenuItem(
         text = { Text("Save to Photos", color = Color.White) },
         leadingIcon = {

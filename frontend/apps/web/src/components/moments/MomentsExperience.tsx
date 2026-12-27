@@ -105,6 +105,7 @@ function AreaPicker({
         <label className="mo-search">
           <Search size={18} />
           <input
+            autoCorrect="off"
             autoFocus
             value={term}
             onChange={(e) => setTerm(e.target.value)}
@@ -223,6 +224,15 @@ function Board({ account }: { account: string }) {
     const draft = takeMomentDraft();
     if (!draft) return;
     setAiDraft(draft);
+    setEditor(true);
+  }, []);
+  // "Post a Moment" in Create or ask (`?create=1`): the composer opens once, and the word leaves the address.
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    if (query.get('create') !== '1') return;
+    query.delete('create');
+    const rest = query.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`);
     setEditor(true);
   }, []);
   const [focus, setFocus] = useState<{ rings: string[]; title: string; previous: MapTarget } | null>(null);

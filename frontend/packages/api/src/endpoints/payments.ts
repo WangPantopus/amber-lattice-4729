@@ -85,6 +85,12 @@ export async function createPaymentIntent(data: {
     paymentIntentId: string;
   }>('/api/payments/intent', data);
 }
+/** What Stripe's own form needs. `amount`: in cents, as the server has it. */
+export interface CardSheet { clientSecret: string; publishableKey: string | null; paymentIntentId: string; amount: number }
+/** The buyer's card for an offer that was accepted. The server owns the amount and who is paid; the same offer never has two. */
+export async function beginListingPayment(listingId: string, offerId: string): Promise<CardSheet> {
+  return post<CardSheet>('/api/payments/intent', { listingId, offerId });
+}
 
 /** @deprecated Use wallet.getWallet() instead — same endpoint, canonical location. */
 export async function getBalance(): Promise<{
@@ -204,6 +210,8 @@ export interface PaymentRefundHistory {
   requests: PaymentRefundRequest[];
   refunds: PaymentRefundReceipt[];
   payment: RefundPaymentSummary;
+  /** What became of a refund that the payer's bank sent back. */
+  refund_note?: string | null;
 }
 
 export interface PaymentRefundResult {

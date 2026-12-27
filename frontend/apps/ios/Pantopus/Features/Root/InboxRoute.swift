@@ -10,6 +10,11 @@ import Foundation
 
 /// Typed routes within the Inbox tab's NavigationStack.
 public enum InboxRoute: Hashable {
+    /// Whose chat it opens; nil for any other screen.
+    var chat: InboxConversationDestination.Mode? {
+        if case let .conversation(chat) = self { chat.mode } else { nil }
+    }
+
     case conversation(InboxConversationDestination)
     case compose
     case search

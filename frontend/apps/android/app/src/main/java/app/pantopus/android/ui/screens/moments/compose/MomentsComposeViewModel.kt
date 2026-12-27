@@ -10,6 +10,8 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.ai.AIComposerDraft
+import app.pantopus.android.data.ai.AIComposerDrafts
 import app.pantopus.android.data.api.models.moments.BusinessMomentDailyCapDto
 import app.pantopus.android.data.api.models.moments.BusinessMomentLocationDto
 import app.pantopus.android.data.api.models.moments.BusinessMomentOptionDto
@@ -38,10 +40,14 @@ import app.pantopus.android.data.moments.MomentMediaFile
 import app.pantopus.android.data.moments.MomentPhotostrip
 import app.pantopus.android.data.moments.MomentsPosting
 import app.pantopus.android.data.moments.MomentsRepository
+import app.pantopus.android.data.moments.MomentsUnsent
 import app.pantopus.android.data.moments.PreparedVideo
+import app.pantopus.android.data.moments.UnsentMoment
 import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.plans.PlanGpsFix
 import app.pantopus.android.data.plans.PlanLocationResolver
+import app.pantopus.android.data.pulse.MADE_FROM_KEY
+import app.pantopus.android.data.pulse.MADE_FROM_PULSE
 import app.pantopus.android.data.pulse.PulseReinventedFeature
 import app.pantopus.android.sharein.shareInFile
 import app.pantopus.android.ui.screens.compose.placepicker.PostPlaceTag
@@ -49,6 +55,8 @@ import app.pantopus.android.ui.screens.compose.pulse.MediaLocationAccess
 import app.pantopus.android.ui.screens.compose.pulse.PickedPlace
 import app.pantopus.android.ui.screens.compose.pulse.readPickedPlace
 import app.pantopus.android.ui.screens.feed.living.livingHeading
+import app.pantopus.android.ui.screens.feed.reinvented.PulsePress
+import app.pantopus.android.ui.screens.feed.reinvented.PulseRefusal
 import app.pantopus.android.ui.screens.feed.reinvented.after.TogetherCreate
 import app.pantopus.android.ui.screens.feed.reinvented.after.sentExplore
 import app.pantopus.android.ui.screens.moments.MomentsRoutes
@@ -94,8 +102,11 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -462,6 +473,7 @@ class MomentsComposeViewModel
         savedState: SavedStateHandle,
         private val repository: MomentsRepository,
         private val posting: MomentsPosting,
+        private val unsent: MomentsUnsent,
         private val locations: PlanLocationResolver,
         private val auth: AuthRepository,
         @ApplicationContext private val context: Context,
@@ -471,12 +483,39 @@ class MomentsComposeViewModel
         private val choices = context.getSharedPreferences(CHOICES_PREFS, Context.MODE_PRIVATE)
         private val accountId: String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
 
+        /** Opened from the new Pulse's +: once live, the Moment shows first in its list there. */
+        private val fromPulse = savedState.get<String>(MADE_FROM_KEY) == MADE_FROM_PULSE
+
+        private val _presses = MutableSharedFlow<PulsePress>(extraBufferCapacity = 4)
+
+        /** What became of each press on Post, for the counting. */
+        val presses: SharedFlow<PulsePress> = _presses.asSharedFlow()
+
+        /**
+         * Opened from a draft the assistant wrote ("Open in Moments" in the Pantopus AI thread): the text card's words
+         * and background, or a photo's caption, with the draft's "How long" and "Who sees it". Everything else, and
+         * Post, is the person's, as on any Moment.
+         */
+        private val draft: AIComposerDraft.Moment? =
+            AIComposerDrafts.take(savedState.get<String>(AIComposerDrafts.KEY)) as? AIComposerDraft.Moment
+
+        /** What the caption starts as: a photo draft's words until one posts with them (a Retake keeps them), else empty. */
+        private var startingCaption: String = draft?.caption?.take(MAX_CAPTION).orEmpty()
+
         private val _state =
             MutableStateFlow(
                 MomentsComposeUiState(
                     step = if (savedState.get<String>(MomentsRoutes.MODE_KEY) == "text") ComposeStep.Text else ComposeStep.Camera,
-                    hours = choices.getInt("$accountId.hours", DEFAULT_HOURS).takeIf { it in ALLOWED_HOURS } ?: DEFAULT_HOURS,
-                    audience = choices.getString("$accountId.audience", null).takeIf { it in ALLOWED_AUDIENCES } ?: "nearby",
+                    text = draft?.text?.take(MAX_TEXT).orEmpty(),
+                    background = draft?.background?.let(MomentCardBackground::fromWire) ?: MomentCardBackground.Teal,
+                    hours =
+                        draft?.hours?.takeIf { it in ALLOWED_HOURS }
+                            ?: choices.getInt("$accountId.hours", DEFAULT_HOURS).takeIf { it in ALLOWED_HOURS }
+                            ?: DEFAULT_HOURS,
+                    audience =
+                        draft?.audience?.takeIf { it in ALLOWED_AUDIENCES }
+                            ?: choices.getString("$accountId.audience", null).takeIf { it in ALLOWED_AUDIENCES }
+                            ?: "nearby",
                     showHeight = choices.getBoolean("$accountId.showHeight", false),
                     showWeather = choices.getBoolean("$accountId.showWeather", true),
                 ),
@@ -682,7 +721,7 @@ class MomentsComposeViewModel
                     takenAt = takenAt,
                     shot = shot,
                     step = ComposeStep.Review,
-                    caption = "",
+                    caption = startingCaption,
                     notice = null,
                     videoParts = 1,
                 )
@@ -813,6 +852,7 @@ class MomentsComposeViewModel
                 is VideoReady.Failed -> {
                     // One that couldn't be read is tried again on the next Post; one too large stays too large.
                     if (ready.message != TOO_LARGE) preparation = null
+                    _presses.tryEmit(PulsePress.Refused(PulseRefusal.Details))
                     _state.update { it.copy(posting = false, notice = ready.message) }
                     null
                 }
@@ -879,6 +919,8 @@ class MomentsComposeViewModel
          * opened is passed over), or with none left the composer closes.
          */
         private fun postedOne() {
+            _presses.tryEmit(PulsePress.Sent)
+            startingCaption = ""
             viewModelScope.launch {
                 requestId = java.util.UUID.randomUUID().toString()
                 while (waiting.isNotEmpty()) {
@@ -949,7 +991,7 @@ class MomentsComposeViewModel
                         pinsAtPlace = it.pinsAtPlaceFor(pin),
                         takenAt = takenAt,
                         step = ComposeStep.Review,
-                        caption = "",
+                        caption = startingCaption,
                         notice = null,
                         videoParts = 1,
                     )
@@ -1029,6 +1071,7 @@ class MomentsComposeViewModel
         fun backFromReview() {
             val current = _state.value
             if (!current.canRetake) return
+            unsent.forget(requestId)
             requestId = java.util.UUID.randomUUID().toString()
             dropPreparation()
             current.media?.file?.delete()
@@ -1712,11 +1755,14 @@ class MomentsComposeViewModel
         ): Boolean {
             val media = current.media
             if (videos != null && videos.size > 1 && media is MomentMediaFile.Video) {
-                return publishParts(body, media, videos, pinned, retried)
+                return publishParts(body, current, videos, pinned, retried)
             }
+            keep(listOf(body), current, videos)
             return when (val result = create(body, current)) {
                 is NetworkResult.Success -> {
+                    unsent.forget(requestId)
                     val moment = result.data
+                    if (fromPulse) posting.madeFromPulse(moment.id)
                     val video = videos?.firstOrNull()
                     when {
                         media == null -> posting.posted(moment)
@@ -1757,34 +1803,77 @@ class MomentsComposeViewModel
             return result
         }
 
+        /**
+         * Written down before it goes: with no connection, a Moment is still there after the app was closed, and Pulse's list
+         * offers it ([MomentsUnsent]).
+         */
+        private suspend fun keep(
+            bodies: List<CreateMomentBody>,
+            current: MomentsComposeUiState,
+            videos: List<PreparedVideo>?,
+        ) {
+            val account = accountId ?: return
+            // A Business Moment and a longer video's parts go without the Studio's extras.
+            val extra = if (current.isBusinessMode || bodies.size > 1) emptyMap() else TogetherCreate.fields(current)
+            val photo = (current.media as? MomentMediaFile.Photo)?.file
+            val sounds = app.pantopus.android.data.moments.sound.MomentsStudioSounds
+            val hasSound = sounds.voice.value != null || sounds.place.value != null || sounds.whispers.value.isNotEmpty()
+            unsent.keep(
+                UnsentMoment(
+                    id = requestId,
+                    account = account,
+                    created = System.currentTimeMillis(),
+                    parts = bodies.mapIndexed { at, body -> UnsentMoment.Part(unsent.request(body, extra), photo, videos?.getOrNull(at)) },
+                    losesSound = hasSound && pulse.on.value && !current.madeUp && !current.isBusinessMode,
+                ),
+            )
+        }
+
+        /** The requests of a longer video's [count] parts, under this Post's own id. */
+        private fun partBodies(
+            body: CreateMomentBody,
+            count: Int,
+        ): List<CreateMomentBody> {
+            val series = derivedId("$requestId:series")
+            return (1..count).map { index ->
+                body.copy(
+                    series = MomentSeriesDto(id = series, index = index, count = count),
+                    // Each part is its own Post: a retry of it gets back the part it made.
+                    clientRequestId = if (index == 1) requestId else derivedId("$requestId:$index"),
+                    caption = body.caption.takeIf { index == 1 },
+                )
+            }
+        }
+
         /** The parts of a longer video, made in order; a part the server won't make undoes the ones made before it. */
         private suspend fun publishParts(
             body: CreateMomentBody,
-            media: MomentMediaFile.Video,
+            current: MomentsComposeUiState,
             videos: List<PreparedVideo>,
             pinned: Pair<Double, Double>?,
             retried: Boolean,
         ): Boolean {
-            val series = derivedId("$requestId:series")
             val made = mutableListOf<MomentDto>()
-            for ((at, video) in videos.withIndex()) {
-                val index = at + 1
-                val part =
-                    body.copy(
-                        series = MomentSeriesDto(id = series, index = index, count = videos.size),
-                        // Each part is its own Post: a retry of it gets back the part it made.
-                        clientRequestId = if (index == 1) requestId else derivedId("$requestId:$index"),
-                        caption = body.caption.takeIf { index == 1 },
-                    )
+            val parts = partBodies(body, videos.size)
+            keep(parts, current, videos)
+            for (part in parts) {
                 when (val result = createPart(part)) {
                     is NetworkResult.Success -> made += result.data
                     is NetworkResult.Failure -> {
+                        val old = requestId
                         undoParts(made, result.error, retried)
+                        // The next try is a new Post: what is kept goes under its id.
+                        if (requestId != old) {
+                            unsent.forget(old)
+                            keep(partBodies(body, videos.size), current, videos)
+                        }
                         return false
                     }
                 }
             }
-            handOff(media, videos)
+            unsent.forget(requestId)
+            (current.media as? MomentMediaFile.Video)?.let { handOff(it, videos) }
+            if (fromPulse) made.forEach { posting.madeFromPulse(it.id) }
             made.zip(videos).forEach { (moment, video) -> startUpload(moment, video, pinned) }
             return true
         }
@@ -1955,12 +2044,21 @@ class MomentsComposeViewModel
             _state.value.selectedBusinessId?.let { refreshBusinessPreview(it, storefront) }
         }
 
+        /** An old fix is read again and posted once more by itself: that isn't an answer to the press yet. */
+        private fun countRefusal(
+            error: NetworkError,
+            retried: Boolean,
+        ) {
+            if (retried || error.serverCode != "LOCATION_TOO_OLD") _presses.tryEmit(PulsePress.Refused(error.refusal))
+        }
+
         private fun handlePostFailure(
             error: NetworkError,
             retried: Boolean,
             motion: StudioMotion.Selection? = null,
         ) {
             _state.update { it.copy(posting = false) }
+            countRefusal(error, retried)
             when (error.serverCode) {
                 "ADULT_CONFIRM_REQUIRED" -> _state.update { it.copy(gate = ComposeGate.NeedsAdult) }
                 "AGE_NOT_ELIGIBLE" -> _state.update { it.copy(gate = ComposeGate.NotEligible) }
@@ -1971,7 +2069,10 @@ class MomentsComposeViewModel
                                 val pin = freshPin(fix, _state.value.place)
                                 _state.update { it.copy(pin = pin) }
                                 post(retried = true, motion = motion)
-                            } ?: _state.update { it.copy(notice = NO_FIX) }
+                            } ?: run {
+                                _presses.tryEmit(PulsePress.Refused(PulseRefusal.Place))
+                                _state.update { it.copy(notice = NO_FIX) }
+                            }
                         }
                     } else {
                         _state.update { it.copy(notice = NO_FIX) }
@@ -2000,10 +2101,15 @@ class MomentsComposeViewModel
         override fun onCleared() {
             // A capture that was never posted doesn't stay on the phone, nor does what was made ready to post it.
             val current = _state.value
-            if (!current.done) current.media?.file?.delete()
-            marksKeeper.drop()
             preparation?.cancel()
-            readyVideos?.forEach { deleteFiles(it, keep = null) }
+            if (unsent.holds(requestId)) {
+                // Post was pressed, it couldn't be sent, and nobody said "Discard": Pulse's list offers it.
+                unsent.release(requestId)
+            } else {
+                if (!current.done) current.media?.file?.delete()
+                readyVideos?.forEach { deleteFiles(it, keep = null) }
+            }
+            marksKeeper.drop()
             super.onCleared()
         }
 
@@ -2034,3 +2140,9 @@ class MomentsComposeViewModel
             const val MARKS_FAILED = "Couldn't make your changes to the photo. Try again."
         }
     }
+
+/** What the server's refusal of a Moment is counted as: the place, or anything else. */
+private val NetworkError.refusal: PulseRefusal
+    get() = if (serverCode in PLACE_REFUSALS) PulseRefusal.Place else PulseRefusal.Server
+
+private val PLACE_REFUSALS = setOf("LOCATION_TOO_OLD", "PLACE_NOT_NEARBY", "NO_PLACE_HERE")

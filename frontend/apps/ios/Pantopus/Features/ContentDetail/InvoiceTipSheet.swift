@@ -65,10 +65,16 @@ struct InvoiceTipSheet: View {
                 }
             }
         }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .interactiveDismissDisabled(viewModel.isPayingWithTip)
+        // The card's height on an iPad, whether or not the stack passes its content's height through; phones keep
+        // the full sheet (an ideal height only applies where the sheet asks for one).
+        .cardIdealHeight(560)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+        .keepsTypedWords(!viewModel.customTipText.isEmpty, isBusy: viewModel.isPayingWithTip)
         .accessibilityIdentifier("tipSheet")
+        // No ⌘↩: a key never pays.
+        .closesOnEscape("Cancel", enabled: !viewModel.isPayingWithTip && viewModel.customTipText.isEmpty) {
+            viewModel.isTipSheetPresented = false
+        }
     }
 
     private func choices(_ quote: InvoicePayQuoteDTO) -> some View {
@@ -116,6 +122,7 @@ struct InvoiceTipSheet: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(isOn ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: isOn ? 2 : 1)
             )
+            .pointerLift(cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -161,6 +168,7 @@ struct InvoiceTipSheet: View {
                     }
                     .frame(minWidth: 64, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("tipSheet.customApply")

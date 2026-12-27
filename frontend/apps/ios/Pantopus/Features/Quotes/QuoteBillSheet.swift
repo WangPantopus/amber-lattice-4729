@@ -4,7 +4,8 @@
 //
 //  "Send the final bill" from an accepted quote (business Wave C): what is
 //  left to pay, as the server filled it in, and one button. Another line,
-//  sales tax and a due date are one tap each.
+//  sales tax and a due date are one tap each. A wide sheet keeps the bill
+//  beside what is added to it.
 //
 
 import SwiftUI
@@ -15,48 +16,31 @@ struct QuoteBillSheet: View {
     let onSent: @MainActor (BusinessQuoteCardDTO) -> Void
     let onDismiss: @MainActor () -> Void
     let onOpenPayouts: @MainActor () -> Void
+    /// What the sheet holds is this tall: an iPad's card is as tall. The bill's usual height until it is measured.
+    @State private var height: CGFloat = 440
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(viewModel.card.title)
-                            .scaledFont(17, weight: .semibold)
-                            .foregroundStyle(Theme.Color.appText)
-                        if let customer = viewModel.card.customer?.displayName {
-                            Text("For \(customer)")
-                                .scaledFont(14)
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                    if !viewModel.payoutsReady {
-                        QuotePayoutsBanner(
-                            text: viewModel.preview?.payoutsText,
-                            identifier: "quoteBill",
-                            onOpenPayouts: onOpenPayouts
-                        )
-                    }
-                    bill
-                    additions
+            QuoteFormBeside(identifier: "quoteBill", contentHeight: $height) { isBeside in
+                job
+                if !viewModel.payoutsReady {
+                    QuotePayoutsBanner(
+                        text: viewModel.preview?.payoutsText,
+                        identifier: "quoteBill",
+                        onOpenPayouts: onOpenPayouts
+                    )
                 }
-                .padding(Spacing.s4)
-                .frame(maxWidth: 640)
-                .frame(maxWidth: .infinity)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .background(Theme.Color.appBg)
-            .navigationTitle("Final bill")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel", action: onDismiss)
-                        .disabled(viewModel.isSending)
-                        .accessibilityIdentifier("quoteBill.cancel")
+                if !isBeside {
+                    bill(isBeside: false)
+                    fees
                 }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+                additions
+            } result: {
+                LivePreviewHeading(text: "The bill they get")
+                bill(isBeside: true)
+                if viewModel.preview?.quote?.lines.isEmpty == false { LivePreviewHeading(text: "What you get") }
+                fees
+            } bar: {
                 QuoteSendBar(
                     title: "Send final bill",
                     error: viewModel.sendError,
@@ -68,16 +52,45 @@ struct QuoteBillSheet: View {
                     if let card = await viewModel.send() { onSent(card) }
                 }
             }
+            .background(Theme.Color.appBg)
+            .navigationTitle("Final bill")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel", action: onDismiss)
+                        .disabled(viewModel.isSending)
+                        .accessibilityIdentifier("quoteBill.cancel")
+                }
+            }
         }
-        .interactiveDismissDisabled(viewModel.isSending)
-        .presentationDragIndicator(.visible)
+        .quoteCardHeight(height)
+        .keepsTypedWords(!viewModel.hasNothingTyped, isBusy: viewModel.isSending)
+        // A few rows: page-wide on an iPad and only as tall as they are. Phones keep their sheet.
+        .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("quoteBill")
+        .closesOnEscape("Cancel", enabled: !viewModel.isSending && viewModel.hasNothingTyped, perform: onDismiss)
         .onChange(of: viewModel.previewInput, initial: true) { _, _ in viewModel.schedulePreview() }
     }
 
     // MARK: - The bill
 
-    @ViewBuilder private var bill: some View {
+    private var job: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(viewModel.card.title)
+                .scaledFont(17, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+            if let customer = viewModel.card.customer?.displayName {
+                Text("For \(customer)")
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The bill as it goes out. Beside what is added to it, its due date and its tips are on it too; over them they
+    /// would say what stands just under.
+    @ViewBuilder private func bill(isBeside: Bool) -> some View {
         if let preview = viewModel.preview {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 ForEach(Array(preview.bill.lines.enumerated()), id: \.offset) { _, line in
@@ -92,21 +105,16 @@ struct QuoteBillSheet: View {
                     QuoteAmountRow(label: "Sales tax", text: tax, isQuiet: true)
                 }
                 if let total = preview.bill.totalText { QuoteAmountRow(label: "Total", text: total, isTotal: true) }
-                if let deposit = preview.bill.depositPaidText {
-                    Text("\(deposit) deposit paid, already taken off")
-                        .scaledFont(13)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                if let deposit = preview.bill.depositPaidText { term("\(deposit) deposit paid, already taken off") }
+                if isBeside, viewModel.has(.dueDate) {
+                    term("Due \(viewModel.dueDate.formatted(date: .abbreviated, time: .omitted))")
                 }
+                if isBeside, preview.bill.tipsAvailable, viewModel.tipsOn { term("They can add a tip when they pay.") }
             }
             .quotePanel()
             .opacity(viewModel.isPreviewing ? 0.5 : 1)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("quoteBill.lines")
-            if let quote = preview.quote, !quote.lines.isEmpty {
-                SendQuoteBlock(quote: quote, identifier: "quoteBill")
-                    .opacity(viewModel.isPreviewing ? 0.5 : 1)
-            }
         } else if let error = viewModel.previewError {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 Text(error)
@@ -120,6 +128,20 @@ struct QuoteBillSheet: View {
         } else {
             Shimmer(height: 140, cornerRadius: Radii.lg)
             Shimmer(height: 110, cornerRadius: Radii.lg)
+        }
+    }
+
+    private func term(_ words: String) -> some View {
+        Text(words)
+            .scaledFont(13)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var fees: some View {
+        if let quote = viewModel.preview?.quote, !quote.lines.isEmpty {
+            SendQuoteBlock(quote: quote, identifier: "quoteBill")
+                .opacity(viewModel.isPreviewing ? 0.5 : 1)
         }
     }
 

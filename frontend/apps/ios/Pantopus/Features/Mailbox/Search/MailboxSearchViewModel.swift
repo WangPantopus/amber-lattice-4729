@@ -97,7 +97,6 @@ final class MailboxSearchViewModel {
         searchTask?.cancel()
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         failureMessage = nil
-        results = []
         isLoadingMore = false
         hasMore = false
         nextOffset = 0
@@ -112,12 +111,19 @@ final class MailboxSearchViewModel {
             failureMessage = "That's longer than search takes. Try a few words."
             return
         }
+        // The mail found last stays up until the answer to these words.
         isLoading = true
         searchTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
             await self?.search(text)
         }
+    }
+
+    /// Under a search that couldn't be read; nil while there is nothing to try again.
+    var tryAgain: (@MainActor () -> Void)? {
+        guard failureMessage != nil, query.count <= maxQueryLength else { return nil }
+        return { [weak self] in self?.scheduleSearch() }
     }
 
     func loadMore() {
@@ -156,8 +162,6 @@ final class MailboxSearchViewModel {
         switch error as? APIError {
         case .transport:
             "You're offline. Check your connection and try again."
-        case let .clientError(_, message):
-            message ?? "Search couldn't use that text. Try different words."
         case .server, .retriesExhausted:
             "Search isn't working right now. Try again in a moment."
         default:

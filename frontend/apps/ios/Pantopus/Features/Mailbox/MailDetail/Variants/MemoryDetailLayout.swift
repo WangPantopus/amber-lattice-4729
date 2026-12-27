@@ -321,6 +321,7 @@ private struct MemorySenderCard: View {
                 onOpenProfile(userId)
             }
         }
+        .mailSenderHover(opens: onOpenProfile != nil && content.senderUserId != nil, cornerRadius: Radii.lg)
         .background(Theme.Color.appSurface)
         .overlay(
             RoundedRectangle(cornerRadius: Radii.lg)
@@ -360,6 +361,7 @@ private struct MemoryDetailActions: View {
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .opacity(inFlight ? 0.6 : 1)
+            .pointerLift(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .disabled(inFlight)

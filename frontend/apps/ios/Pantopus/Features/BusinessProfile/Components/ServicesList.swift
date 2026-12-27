@@ -12,23 +12,34 @@ import SwiftUI
 
 @MainActor
 struct ServicesList: View {
+    /// How many a page shows before "See all".
+    static let shownFirst = 5
+    @Environment(\.savedProducts) private var savedProducts
+
     let services: [BusinessServiceRow]
     /// "Ask for a quote" on a service; nil where nothing can be asked (the owner's preview).
     var onAskQuote: (@MainActor (BusinessServiceRow) -> Void)?
     /// "Book" on a service a time can be picked for online.
     var onBook: (@MainActor (BusinessServiceBooking) -> Void)?
+    /// The one a link or Saved asked for.
+    var marked: String?
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
             ForEach(Array(services.enumerated()), id: \.element.id) { index, service in
                 VStack(alignment: .leading, spacing: Spacing.s0) {
-                    row(service)
+                    HStack(spacing: Spacing.s0) {
+                        row(service)
+                        SaveProductButton(id: service.id, name: service.name)
+                            .padding(.trailing, savedProducts == nil ? Spacing.s0 : Spacing.s2)
+                    }
                     if let booking = service.booking, let onBook {
                         book(service, booking, onBook)
                     } else if service.asksQuote, let onAskQuote {
                         askQuote(service, onAskQuote)
                     }
                 }
+                .markedOnPage(marked == service.id)
                 if index != services.count - 1 {
                     Rectangle()
                         .fill(Theme.Color.appBorderSubtle)
@@ -65,6 +76,7 @@ struct ServicesList: View {
                     .padding(.horizontal, Spacing.s4)
                     .frame(minHeight: 32)
                     .background(Theme.Color.businessSolid, in: Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                     .hitArea(vertical: 6)
             }
             .buttonStyle(.plain)
@@ -84,6 +96,7 @@ struct ServicesList: View {
                 .padding(.horizontal, Spacing.s3)
                 .frame(minHeight: 32)
                 .background(Theme.Color.businessBg, in: Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .hitArea(vertical: 6)
         }
         .buttonStyle(.plain)
@@ -95,11 +108,15 @@ struct ServicesList: View {
 
     private func row(_ service: BusinessServiceRow) -> some View {
         HStack(spacing: Spacing.s3) {
-            ZStack {
-                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                    .fill(Theme.Color.businessBg)
-                    .frame(width: 34, height: 34)
-                Icon(service.icon, size: 16, strokeWidth: 2, color: Theme.Color.business)
+            if let photo = service.imageURL.flatMap(URL.init(string:)) {
+                StorefrontItemPicture(url: photo, size: 44)
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                        .fill(Theme.Color.businessBg)
+                        .frame(width: 34, height: 34)
+                    Icon(service.icon, size: 16, strokeWidth: 2, color: Theme.Color.business)
+                }
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(service.name)

@@ -206,6 +206,9 @@ async function paidFields(plan, check, businessName) {
   const { data: payment } = await supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, metadata, captured_at')
     .eq('id', check.payment_id).maybeSingle();
   const { data: payer } = await supabaseAdmin.from('User').select('first_name, last_name, name').eq('id', check.recipient_user_id).maybeSingle();
+  // What reached them, when their bank sent a refund back.
+  const returnedRefunds = require('../returnedRefunds');
+  const back = returnedRefunds.payerReads(payment?.refunded_amount, payment?.refunded_amount > 0 ? (await returnedRefunds.shownFor([payment.id])).get(payment.id) : null);
   const first = (payer?.first_name || payer?.name || '').trim().split(/\s+/)[0] || 'Guest';
   const initial = (payer?.last_name || '').trim().charAt(0);
   const when = new Date(check.paid_at || payment?.captured_at || Date.now());
@@ -217,8 +220,8 @@ async function paidFields(plan, check, businessName) {
     payer: initial ? `${first} ${initial}.` : first,
     method_text: payment?.metadata?.method_text || 'Card',
     paid_total_text: `Paid ${money(payment?.amount_total || check.total_cents)}`,
-    refunded_cents: payment?.refunded_amount || 0,
-    ...(payment?.refunded_amount ? { refunded_text: `${businessName} refunded ${money(payment.refunded_amount)}` } : {}),
+    refunded_cents: back.cents,
+    ...(back.cents || back.note ? { refunded_text: [back.cents ? `${businessName} refunded ${money(back.cents)}` : null, back.note].filter(Boolean).join('. ') } : {}),
     receipt: payment?.metadata?.receipt_mail_id ? { link: `/app/mailbox/${payment.metadata.receipt_mail_id}` } : null,
   };
 }

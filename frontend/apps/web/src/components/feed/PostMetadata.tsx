@@ -63,10 +63,12 @@ export function aroundStory(post: Post): { outlet: string | null; topic: string 
 }
 
 /** Keep the same saved details visible in cards, reply panels and full post pages. */
-export default function PostMetadata({ post, onClick, spacing = 'mx-4 mb-2' }: {
+export default function PostMetadata({ post, onClick, spacing = 'mx-4 mb-2', kindSaid = false }: {
   post: Post;
   onClick?: () => void;
   spacing?: string;
+  /** The card's own line already says Lost or Found (PostCard's `kindSaid`): only how to reach the author is drawn. */
+  kindSaid?: boolean;
 }) {
   const plan = post.post_metadata?.plan === true;
   const source = postSource(post);
@@ -122,12 +124,12 @@ export default function PostMetadata({ post, onClick, spacing = 'mx-4 mb-2' }: {
         </div>
       )}
 
-      {post.post_type === 'lost_found' && post.lost_found_type && (
+      {post.post_type === 'lost_found' && post.lost_found_type && !(kindSaid && !post.lost_found_contact_pref) && (
         <div className={`${spacing} p-3 bg-yellow-50 rounded-xl border-l-4 border-yellow-400${onClick ? ' cursor-pointer' : ''}`} onClick={onClick}>
           <div className="flex items-center gap-2 text-xs text-yellow-800 font-bold">
             {post.lost_found_type === 'lost' ? <Search className="w-3.5 h-3.5 flex-shrink-0" /> : <CheckCircle className="w-3.5 h-3.5 flex-shrink-0" />}
-            <span className="uppercase">{post.lost_found_type}</span>
-            {post.lost_found_contact_pref && <span className="font-normal">· Contact: {lostFoundContactLabel(post.lost_found_contact_pref)}</span>}
+            {!kindSaid && <span className="uppercase">{post.lost_found_type}</span>}
+            {post.lost_found_contact_pref && <span className="font-normal">{kindSaid ? '' : '· '}Contact: {lostFoundContactLabel(post.lost_found_contact_pref)}</span>}
           </div>
         </div>
       )}

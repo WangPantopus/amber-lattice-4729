@@ -55,6 +55,10 @@ struct PulseOfferRequestsSheet: View {
                 Text("The other requesters will be told someone else got this one.")
             }
         }
+        // A card on an iPad (a plain sheet there is a window-tall card); a navigation stack gives the card no height of
+        // its own, so it is given one near its usual content. Phones keep the sheet.
+        .frame(idealHeight: 560)
+        .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityIdentifier("pulseOfferRequests")
     }
 

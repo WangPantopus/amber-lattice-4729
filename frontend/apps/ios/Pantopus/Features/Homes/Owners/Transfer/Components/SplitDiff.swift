@@ -180,7 +180,7 @@ private struct LegendStrip: View {
                         Text("NEW")
                             .font(.system(size: 8.5, weight: .bold))
                             .tracking(0.8)
-                            .foregroundStyle(Theme.Color.businessDark)
+                            .foregroundStyle(Theme.Color.businessInk)
                             .padding(.horizontal, Spacing.s1)
                             .padding(.vertical, 1)
                             .background(Theme.Color.businessBg)

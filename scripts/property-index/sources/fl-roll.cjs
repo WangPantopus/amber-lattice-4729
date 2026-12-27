@@ -14,7 +14,7 @@ const { condoBuildings } = require('../lib/condos.cjs');
 const { log } = require('../lib/log.cjs');
 
 // Counties read by their own connector.
-const OWN_CONNECTOR = new Set(['12001', '12011', '12031', '12053', '12057', '12071', '12073', '12081', '12085', '12086', '12095', '12097', '12109', '12115', '12117']);
+const OWN_CONNECTOR = new Set(['12001', '12005', '12011', '12031', '12053', '12057', '12071', '12073', '12081', '12083', '12085', '12086', '12095', '12097', '12109', '12115', '12117', '12127']);
 // [county, the Department's county number, FIPS]
 const COUNTIES = [
   ['Alachua', 11, '12001'],
@@ -135,7 +135,10 @@ async function buildCounty(work, year, [name, number, fips], singleUnitHouses) {
   let noAddress = 0;
   for await (const row of zipTable(zip, table, COLUMNS)) {
     const use = String(row.DOR_UC || '').padStart(3, '0');
-    const [kind, homeType] = USES[use] || ['other', null];
+    let [kind, homeType] = USES[use] || ['other', null];
+    // A farm (050 to 069), open land (099) or a building of mixed use (012) with homes counted on it and a year: one may be the address's. On a shop or an office the count is
+    // filler in some counties (one for every office in St. Johns).
+    if (/^0(?:12|5\d|6\d|99)$/.test(use) && positive(row.NO_RES_UNTS) && positive(row.ACT_YR_BLT)) kind = 'property';
     const parsed = readAddress(row.PHY_ADDR1, row.PHY_ADDR2, kind);
     if (!parsed) {
       noAddress += 1;

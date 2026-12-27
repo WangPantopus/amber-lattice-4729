@@ -8,7 +8,9 @@ const HOME_ACTIVITY_LABELS = {
   member_role: 'Member role changed',
   member_override: 'Member permission changed',
   member_remove: 'Member removed',
+  member_access_end: 'Member access end day changed',
   member_attached: 'Household member added',
+  HOME_GRANTS_CLEARED: 'Pantopus removed old permissions left over from an earlier role',
   apply_role_preset: 'Member role changed',
   OCCUPANCY_ATTACHED: 'Household member added',
   OCCUPANCY_DETACHED: 'Household member removed',
@@ -30,6 +32,7 @@ const HOME_ACTIVITY_LABELS = {
   residency_submission_saved: 'Residency claim submitted',
   residency_legacy_submission_saved: 'Residency claim submitted',
   residency_claim_rejected: 'Residency claim declined',
+  RESIDENCY_CLAIM_CLOSED_FOR_OWNER: 'Residency claim closed: ownership confirmed',
   HOME_CLAIM_CONFIRMED: 'Verified resident confirmed a member',
   MAIL_CODE_VERIFIED: 'Address verified by mail',
   POSTCARD_CODE_VERIFIED: 'Address verified by postcard',
@@ -51,6 +54,13 @@ const HOME_ACTIVITY_LABELS = {
   AUTHORITY_VERIFIED: 'Landlord verified',
   AUTHORITY_REVOKED: 'Landlord verification revoked',
   TENANT_MOVE_OUT: 'Tenant moved out',
+  // Pantopus's decisions from the address review queue (routes/adminAddressReview.js). They name no reporter.
+  MEMBER_MOVED_OUT_CONFIRMED: 'Pantopus confirmed a member moved out',
+  MEMBER_MOVED_OUT_DECLINED: 'Pantopus looked into a moved-out report: the member stays',
+  MEMBER_MOVED_OUT_DISMISSED: 'Moved-out report closed: the member stays',
+  RESIDENCY_PROBATION_DISPUTE_UPHELD: 'Pantopus reviewed a proof of address: the person was let in',
+  RESIDENCY_PROBATION_DISPUTE_DECLINED: 'Pantopus reviewed a proof of address: the household\'s answer stands',
+  RESIDENCY_PROBATION_DISPUTE_DISMISSED: 'Review of a proof of address closed without a decision',
 };
 const CHECKLIST_ACTIVITY_LABELS = { completed: 'Checklist item completed', skipped: 'Checklist item skipped' };
 // A household removal vote's outcome (home_removal_vote_decide, or Pantopus's review of a contested one); its rows

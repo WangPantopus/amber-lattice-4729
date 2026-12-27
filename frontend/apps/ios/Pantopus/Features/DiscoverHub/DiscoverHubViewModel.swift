@@ -225,10 +225,16 @@ public final class DiscoverHubViewModel: ListOfRowsDataSource {
 
     // MARK: - A11.3 Magazine state
 
+    /// "Sports & outdoors", not the server's "sports_outdoors".
+    private static func categoryLabel(_ raw: String) -> String {
+        ListingCategory(rawValue: raw)?.label ?? raw.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+
     public func loadMagazine() async {
         magazineGeneration += 1
         let generation = magazineGeneration
-        magazineState = .loading
+        // Coming back reads again under what stands there: the page keeps its place.
+        if case .populated = magazineState {} else { magazineState = .loading }
         if let magazineScenario {
             switch magazineScenario {
             case .loading: break
@@ -260,7 +266,7 @@ public final class DiscoverHubViewModel: ListOfRowsDataSource {
                         id: $0.id,
                         title: $0.title,
                         price: $0.price ?? "See details",
-                        distance: $0.category ?? "",
+                        distance: $0.category.map(Self.categoryLabel) ?? "",
                         icon: Self.icon(forListingCategory: $0.category)
                     )
                 },

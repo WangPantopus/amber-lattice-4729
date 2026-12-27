@@ -21,6 +21,16 @@ public struct PackagesListView: View {
 
     public var body: some View {
         ListOfRowsView(dataSource: viewModel)
+            .opensBeside(placeholder: "Pick a package to see it here.", icon: .package) { row in
+                AnyView(OpenedBesideList { list in
+                    PackageDetailView(
+                        homeId: viewModel.homeId,
+                        packageId: row.id,
+                        onBack: { Task { @MainActor in list.close() } },
+                        onChanged: { Task { @MainActor in list.itemChanged() } }
+                    )
+                })
+            }
             .accessibilityIdentifier("packagesList")
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .onAppear {

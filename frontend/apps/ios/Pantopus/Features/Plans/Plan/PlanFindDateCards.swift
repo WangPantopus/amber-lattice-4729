@@ -218,6 +218,7 @@ struct PlanDatesSaveBar: View {
 struct PlanDatesHostCard: View {
     let card: PlanCardDTO
     let dates: PlanDatesDTO
+    @Environment(\.planOpenRoute) private var openRoute
 
     var body: some View {
         PlanCardBox(padding: 14) {
@@ -235,11 +236,9 @@ struct PlanDatesHostCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .accessibilityElement(children: .combine)
-                NavigationLink(value: PlansRoute.pickDate(planId: card.id)) {
-                    Text("Pick a date")
-                }
-                .planButton(.primary, size: .small)
-                .accessibilityIdentifier("planPickDate")
+                Button("Pick a date") { openRoute?(.pickDate(planId: card.id)) }
+                    .planButton(.primary, size: .small)
+                    .accessibilityIdentifier("planPickDate")
             }
         }
         .accessibilityElement(children: .contain)

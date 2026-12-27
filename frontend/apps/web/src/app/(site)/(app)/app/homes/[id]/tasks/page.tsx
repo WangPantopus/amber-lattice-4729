@@ -5,9 +5,10 @@ import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, Plus, CheckCircle2, Circle, Clock, Trash2, Repeat } from 'lucide-react';
 import TaskSlidePanel from '@/components/home/TaskSlidePanel';
 import { useHomeTaskCollection } from '@/components/home/tasks/useHomeTaskCollection';
-import { recurrenceStatusText, type HomeTask } from '@/components/home/tasks/homeTaskModel';
+import { recurrenceStatusText, taskLockedReason, taskPersonLabel, type HomeTask } from '@/components/home/tasks/homeTaskModel';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
+import { chosenUsername } from '@pantopus/utils';
 
 type TaskTab = 'active' | 'completed' | 'recurring';
 const PRIORITY_COLOR: Record<string, string> = { high: '#dc2626', medium: '#f59e0b', low: '#16a34a' };
@@ -27,6 +28,10 @@ function TasksContent() {
   const activeTasks = tasks.filter(task => task.status === 'open' || task.status === 'in_progress');
   const completedTasks = tasks.filter(task => task.status === 'done');
   const recurringTasks = tasks.filter(task => !!task.automatic_recurrence || !!task.recurrence_rule);
+  const nameOf = (userId: string) => {
+    const m = collection.members.find((row) => row.user_id === userId);
+    return m?.display_name || m?.user?.name || chosenUsername(m?.user?.username) || null;
+  };
   const currentList = tab === 'active' ? activeTasks : tab === 'completed' ? completedTasks : recurringTasks;
   const mutate = async (task: HomeTask, remove: boolean) => {
     if (action.current) return;
@@ -91,13 +96,14 @@ function TasksContent() {
             const inProgress = task.status === 'in_progress';
             return (
               <div key={task.id} className="flex items-start gap-3 bg-app-surface border border-app-border rounded-xl p-4">
-                <button aria-label={done ? `Reopen ${task.title}` : `Complete ${task.title}`} disabled={busy || task.capabilities?.can_complete !== true} onClick={() => void mutate(task, false)} className="mt-0.5 flex-shrink-0">
+                <button aria-label={done ? `Reopen ${task.title}` : `Complete ${task.title}`} title={taskLockedReason(task)} disabled={busy || task.capabilities?.can_complete !== true} onClick={() => void mutate(task, false)} className="mt-0.5 flex-shrink-0">
                   {done ? <CheckCircle2 className="w-5 h-5 text-green-600" /> : inProgress ? <Clock className="w-5 h-5 text-amber-500" /> : <Circle className="w-5 h-5 text-gray-300" />}
                 </button>
                 <div className="flex-1 min-w-0">
                   <button type="button" onClick={() => setPanel({ open: true, task })} className={`text-left text-sm font-medium ${done ? 'line-through text-app-text-muted' : 'text-app-text'}`}>{task.title}</button>
                   {task.description && <p className="text-xs text-app-text-secondary mt-1 line-clamp-2">{task.description}</p>}
-                  <div className="flex items-center gap-2 mt-1.5">
+                  <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                    {(task.assigned_to || !done) && <span className="text-xs text-app-text-secondary">{taskPersonLabel(task.assigned_to, collection.scope?.actor_id, nameOf)}</span>}
                     {task.priority && (
                       <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded" style={{ color: PRIORITY_COLOR[task.priority] || '#6b7280', backgroundColor: (PRIORITY_COLOR[task.priority] || '#6b7280') + '15' }}>
                         {task.priority}
@@ -108,9 +114,9 @@ function TasksContent() {
                   </div>
                   {recurrenceStatusText(task.automatic_recurrence, task.recurrence_rule) && <p className="mt-1 text-xs text-app-text-secondary">{recurrenceStatusText(task.automatic_recurrence, task.recurrence_rule)}</p>}
                 </div>
-                <button aria-label={`Delete ${task.title}`} disabled={busy || task.capabilities?.can_delete !== true} onClick={() => void mutate(task, true)} className="p-1.5 text-app-text-muted hover:text-red-500 hover:bg-red-50 rounded-lg transition flex-shrink-0">
+                {task.capabilities?.can_delete === true && <button aria-label={`Delete ${task.title}`} disabled={busy} onClick={() => void mutate(task, true)} className="p-1.5 text-app-text-muted hover:text-red-500 hover:bg-red-50 rounded-lg transition flex-shrink-0">
                   <Trash2 className="w-4 h-4" />
-                </button>
+                </button>}
               </div>
             );
           })}

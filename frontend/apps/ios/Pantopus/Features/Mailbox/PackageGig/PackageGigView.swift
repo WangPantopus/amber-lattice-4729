@@ -26,6 +26,9 @@ import SwiftUI
 
 public struct PackageGigView: View {
     @State private var viewModel: PackageGigViewModel
+    /// The form's width, for keeping one column at a form's width where two don't fit.
+    @State private var pageWidth: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     public init(viewModel: PackageGigViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -41,6 +44,10 @@ public struct PackageGigView: View {
             }
         }
         .background(Theme.Color.appBg)
+        // One column of fields and a button: half folded like a book, the iPhone Duo keeps it on the page beside the fold.
+        .readableColumnBesideFold()
+        // The form beside the package it's about, across an iPad window wide enough.
+        .wideColumnsScreen()
         .accessibilityIdentifier("packageGig")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .alert(
@@ -69,6 +76,8 @@ public struct PackageGigView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
                 .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .mailWordHighlight()
             })
             .buttonStyle(.plain)
             .accessibilityIdentifier("packageGig_back")
@@ -98,67 +107,93 @@ public struct PackageGigView: View {
 
     // MARK: - Form frame
 
+    /// On a big screen wide enough (an iPad window, the open Duo held sideways) the form in one column, and the package
+    /// it's about with the safety note beside it; one column in the phone's order and gaps everywhere else. One view
+    /// tree either way, so turning, folding or resizing keeps what's typed and where the page is scrolled.
     private var formFrame: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                Text("Ask for help nearby")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(Theme.Color.appText)
-
-                contextCard
-
-                section(label: "WHAT DO YOU NEED?") {
-                    VStack(spacing: Spacing.s2) {
-                        ForEach(viewModel.options) { option in
-                            optionCard(option)
-                        }
+                // Over both columns, so their first cards stand level.
+                formTitle
+                WideColumns {
+                    contextCard
+                        .placeColumn(.trailing, order: 0)
+                    whatSection
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.leading, order: 1, trimsTop: Spacing.s3)
+                    if viewModel.selectedType != nil {
+                        detailsSection
+                            .padding(.top, Spacing.s3)
+                            .placeColumn(.leading, order: 2)
                     }
+                    safetyNote
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.trailing, order: 3)
+                    submitButton
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.leading, order: 4)
                 }
-
-                if viewModel.selectedType != nil {
-                    section(label: "DETAILS (OPTIONAL)") {
-                        VStack(spacing: Spacing.s2) {
-                            TextField("Custom title", text: Binding(
-                                get: { viewModel.draftTitle },
-                                set: { viewModel.draftTitle = $0 }
-                            ))
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 13))
-                            .padding(Spacing.s3)
-                            .typesInFieldOnTap()
-                            .background(Theme.Color.appSurfaceSunken)
-                            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                            .accessibilityIdentifier("packageGig_field_title")
-
-                            TextEditor(text: Binding(
-                                get: { viewModel.draftDescription },
-                                set: { viewModel.draftDescription = $0 }
-                            ))
-                            .font(.system(size: 13))
-                            .frame(height: 76)
-                            .scrollContentBackground(.hidden)
-                            .padding(Spacing.s2)
-                            .typesInFieldOnTap()
-                            .background(Theme.Color.appSurfaceSunken)
-                            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                            .accessibilityIdentifier("packageGig_field_description")
-                            .accessibilityLabel("Additional instructions for your helper")
-
-                            compensationRow
-                        }
-                    }
-                }
-
-                safetyNote
-
-                submitButton
             }
-            // A form's width on an iPad, centered.
-            .mailPadFormWidth()
-            .padding(.horizontal, Spacing.s4)
+            // One column (an iPad mini upright, a window beside another app) keeps a form's width, as the phone body.
+            .mailPadFormWidth(
+                WideLayout.splits(width: pageWidth, dynamicTypeSize: dynamicTypeSize) ? .infinity : MailPadLayout.formWidth
+            )
+            .wideColumnsMargins(Spacing.s4)
             .padding(.top, Spacing.s4)
             .padding(.bottom, Spacing.s10)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
+    }
+
+    private var formTitle: some View {
+        Text("Ask for help nearby")
+            .font(.system(size: 18, weight: .bold))
+            .foregroundStyle(Theme.Color.appText)
+    }
+
+    private var whatSection: some View {
+        section(label: "WHAT DO YOU NEED?") {
+            VStack(spacing: Spacing.s2) {
+                ForEach(viewModel.options) { option in
+                    optionCard(option)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var detailsSection: some View {
+        if viewModel.selectedType != nil {
+            section(label: "DETAILS (OPTIONAL)") {
+                VStack(spacing: Spacing.s2) {
+                    TextField("Custom title", text: Binding(
+                        get: { viewModel.draftTitle },
+                        set: { viewModel.draftTitle = $0 }
+                    ))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .padding(Spacing.s3)
+                    .typesInFieldOnTap()
+                    .background(Theme.Color.appSurfaceSunken)
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .accessibilityIdentifier("packageGig_field_title")
+
+                    TextEditor(text: Binding(
+                        get: { viewModel.draftDescription },
+                        set: { viewModel.draftDescription = $0 }
+                    ))
+                    .font(.system(size: 13))
+                    .frame(height: 76)
+                    .scrollContentBackground(.hidden)
+                    .padding(Spacing.s2)
+                    .typesInFieldOnTap()
+                    .background(Theme.Color.appSurfaceSunken)
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .accessibilityIdentifier("packageGig_field_description")
+                    .accessibilityLabel("Additional instructions for your helper")
+
+                    compensationRow
+                }
+            }
         }
     }
 
@@ -218,6 +253,7 @@ public struct PackageGigView: View {
                     .stroke(selected ? Theme.Color.business : Color.clear, lineWidth: 2)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.md)
         })
         .buttonStyle(.plain)
         .accessibilityIdentifier("packageGig_option_\(option.type.rawValue)")
@@ -288,9 +324,11 @@ public struct PackageGigView: View {
             .background(Theme.Color.businessSolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .opacity(viewModel.canSubmit ? 1 : 0.5)
+            .pointerLift()
         })
         .buttonStyle(.plain)
         .disabled(!viewModel.canSubmit)
+        .sendsOnCommandReturn("Post", enabled: viewModel.canSubmit) { Task { await viewModel.create() } }
         .accessibilityIdentifier("packageGig_submit")
     }
 
@@ -342,6 +380,7 @@ public struct PackageGigView: View {
                         .padding(.vertical, 13)
                         .background(Theme.Color.businessSolid)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .pointerLift()
                 })
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("packageGig_backToPackage")
@@ -354,6 +393,7 @@ public struct PackageGigView: View {
                         .padding(.vertical, 11)
                         .background(Theme.Color.appSurfaceSunken)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .pointerLift()
                 })
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("packageGig_viewListing")

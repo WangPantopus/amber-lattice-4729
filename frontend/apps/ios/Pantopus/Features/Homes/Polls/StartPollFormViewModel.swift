@@ -206,11 +206,19 @@ final class StartPollFormViewModel {
         return false
     }
 
+    /// It started: the form closes once the toast has shown.
+    private var isStarted: Bool {
+        if case .success = state { return true }
+        return false
+    }
+
     // MARK: - Submit
 
     /// Validate + POST. Returns true on success.
     @discardableResult
     func submit() async -> Bool {
+        // A second tap while it goes out, or in the moment before the form closes, starts no other poll.
+        if isSubmitting || isStarted { return false }
         if let error = firstValidationError() {
             shakeTrigger &+= 1
             toast = ToastMessage(text: error, kind: .error)

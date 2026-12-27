@@ -36,6 +36,7 @@ struct QuickActionChip: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .stroke(border, lineWidth: 1)
                 )
+                .pointerLift(cornerRadius: Radii.md)
             }
         )
         .buttonStyle(.plain)

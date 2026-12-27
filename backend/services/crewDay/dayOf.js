@@ -1,0 +1,189 @@
+'use strict';
+
+/**
+ * The visit itself: the route and its order, "On our way", running late, a gate that is ready or locked, starting the
+ * work, and reporting it done with photos and a summary, which opens the household's 24 hours of review.
+ *
+ * A home is on the active route only while its card holds its total. One whose card needs attention is listed apart.
+ */
+
+const { DateTime } = require('luxon');
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const rules = require('./rules');
+const store = require('./store');
+const days = require('./days');
+const bookings = require('./bookings');
+const money = require('./money');
+const notices = require('./notices');
+const photos = require('./photos');
+
+const { CrewDayError, ON_ROUTE } = rules;
+const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, field ? { field } : {});
+const nowIso = () => new Date().toISOString();
+
+async function startDay(day) {
+  if (day.status !== 'open') return;
+  const { data } = await supabaseAdmin.from('CrewDay').update({ status: 'in_progress', started_at: nowIso(), updated_at: nowIso() }).eq('id', day.id).eq('status', 'open')
+    .select('id').maybeSingle();
+  if (data) await store.addEvent({ day, actorRole: 'system', kind: 'day_started', visibleTo: 'crew' });
+}
+
+/** POST /:id/route/order { booking_ids }: the crew's order for the homes on one date. */
+async function order(dayId, userId, body = {}) {
+  const day = await store.getDay(dayId, { kind: 'offer' });
+  await days.requireRoute(day, userId);
+  const ids = Array.isArray(body.booking_ids) ? [...new Set(body.booking_ids.map(String))] : [];
+  if (!ids.length || ids.length > rules.CAPACITY.max) throw invalid('Send the homes in their new order.', 'booking_ids');
+  const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => ids.includes(b.id));
+  if (homes.length !== ids.length || new Set(homes.map((b) => b.service_date)).size !== 1) throw invalid('The order has to list homes on one date of this Crew Day.', 'booking_ids');
+  for (const [position, id] of ids.entries()) {
+    // eslint-disable-next-line no-await-in-loop -- at most eight homes
+    const { error } = await supabaseAdmin.from('CrewDayBooking').update({ route_position: position + 1, updated_at: nowIso() }).eq('id', id);
+    if (error) throw store.unavailable('route_order', error);
+  }
+  return homes[0].service_date;
+}
+
+/**
+ * The home, on its own day, with its card holding: what every step of a visit needs first. `late`: work that was started can
+ * be reported after midnight too.
+ */
+async function onItsDay(bookingId, userId, { late = false } = {}) {
+  const { booking, day } = await bookings.crewBooking(bookingId, userId);
+  if (!ON_ROUTE.includes(booking.status)) {
+    throw new CrewDayError(409, 'NOT_ON_ROUTE', booking.status === 'new_dates' ? 'This home is picking a new date.' : "This home isn't waiting for the crew.");
+  }
+  const today = rules.todayIn(day.timezone);
+  if (booking.service_date !== today && !(late && booking.started_at && booking.service_date < today)) throw new CrewDayError(409, 'NOT_TODAY', `This home is on ${rules.formatDay(booking.service_date)}.`);
+  if (!day.confirmed_at) throw new CrewDayError(409, 'NOT_CONFIRMED', 'Confirm the day first.');
+  const held = money.covers(booking, day) ? booking : await money.placeHold(booking, day);
+  if (held.hold_state !== 'placed') throw new CrewDayError(409, 'CARD_NEEDS_ATTENTION', "This home's card needs attention, so it's off the route. We've asked the household to fix it.");
+  return { booking: held, day };
+}
+
+function etaInstant(value, field) {
+  const at = DateTime.fromISO(String(value || ''));
+  if (!at.isValid) throw invalid('Pick when you expect to arrive.', field);
+  return at.toUTC();
+}
+
+/** POST /bookings/:id/on-the-way { eta_start, eta_end }: tells the household; a later call moves the time. */
+async function onTheWay(bookingId, userId, body = {}) {
+  const { booking, day } = await onItsDay(bookingId, userId);
+  const start = etaInstant(body.eta_start, 'eta_start');
+  const end = etaInstant(body.eta_end, 'eta_end');
+  if (end <= start || end.diff(start, 'hours').hours > 4) throw invalid('Give a window of up to four hours.', 'eta_end');
+  const moved = booking.status === 'on_the_way';
+  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', eta_start: start.toISO(), eta_end: end.toISO(), eta_updated_at: nowIso() });
+  await startDay(day);
+  await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: moved ? 'eta_changed' : 'on_the_way',
+    data: { eta_start: updated.eta_start, eta_end: updated.eta_end }, visibleTo: 'both' });
+  await (moved ? notices.etaChanged(day, updated) : notices.onTheWay(day, updated)).catch(() => {});
+  return updated;
+}
+
+/** POST /bookings/:id/start: the crew begins. From here the visit can't be cancelled free. */
+async function startWork(bookingId, userId) {
+  const { booking, day } = await onItsDay(bookingId, userId);
+  if (booking.started_at) return booking;
+  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', started_at: nowIso(), cant_get_in_at: null });
+  await startDay(day);
+  await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_started', visibleTo: 'both' });
+  return updated;
+}
+
+/** POST /:id/running-late { minutes, date }: every home still waiting that date moves back and is told. */
+async function runningLate(dayId, userId, body = {}) {
+  const day = await store.getDay(dayId, { kind: 'offer' });
+  await days.requireRoute(day, userId);
+  const minutes = Number(body.minutes);
+  if (![15, 30, 60, 90].includes(minutes)) throw invalid('Pick 15, 30, 60 or 90 minutes.', 'minutes');
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || '')) ? String(body.date) : rules.todayIn(day.timezone);
+  const { data: rows, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', day.id)
+    .eq('service_date', date).in('status', ON_ROUTE).is('started_at', null);
+  if (error) throw store.unavailable('running_late', error);
+  const shift = (time) => DateTime.fromISO(`${date}T${rules.hhmm(time)}`).plus({ minutes });
+  if ((rows || []).some((b) => shift(b.window_end).toISODate() !== date)) {
+    throw new CrewDayError(409, 'TOO_LATE', 'That would run past midnight. Message the households instead.');
+  }
+  const moved = [];
+  for (const b of rows || []) {
+    const fields = { window_start: shift(b.window_start).toFormat('HH:mm'), window_end: shift(b.window_end).toFormat('HH:mm') };
+    if (b.eta_start) {
+      Object.assign(fields, {
+        eta_start: DateTime.fromISO(b.eta_start).plus({ minutes }).toUTC().toISO(),
+        eta_end: DateTime.fromISO(b.eta_end).plus({ minutes }).toUTC().toISO(),
+        eta_updated_at: new Date().toISOString(),
+      });
+    }
+    const updated = await bookings.transition(b, ON_ROUTE, fields).catch(() => null);
+    if (!updated) continue;
+    moved.push(updated.id);
+    await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'eta_changed',
+      data: { minutes, window_start: updated.window_start, window_end: updated.window_end }, visibleTo: 'both' });
+    await notices.etaChanged(day, updated).catch(() => {});
+  }
+  return { date, moved: moved.length };
+}
+
+/** From when the household can say the gate is ready: the evening before its visit. */
+function nearVisit(booking, day, now = new Date()) {
+  const from = DateTime.fromISO(booking.service_date, { zone: day.timezone }).minus({ days: 1 }).set({ hour: 17 });
+  return DateTime.fromJSDate(now) >= from && booking.service_date >= rules.todayIn(day.timezone, now);
+}
+
+/** POST /bookings/:id/gate-ready */
+async function gateReady(bookingId, who) {
+  const { booking, day } = await bookings.householdBooking(bookingId, who);
+  if (!ON_ROUTE.includes(booking.status)) throw new CrewDayError(409, 'NOT_ON_ROUTE', "The crew isn't coming to your home right now.");
+  if (!nearVisit(booking, day)) throw new CrewDayError(409, 'TOO_EARLY', 'You can say so from the evening before your visit.');
+  if (booking.gate_ready_at) return booking;
+  const updated = await bookings.transition(booking, ON_ROUTE, { gate_ready_at: nowIso(), cant_get_in_at: null });
+  await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'gate_ready', visibleTo: 'both' });
+  await notices.gateReady(day, updated).catch(() => {});
+  return updated;
+}
+
+/** POST /bookings/:id/cant-get-in { note }: the attempt is recorded and the household asked, privately. */
+async function cantGetIn(bookingId, userId, body = {}) {
+  const { booking, day } = await onItsDay(bookingId, userId);
+  if (booking.started_at) throw new CrewDayError(409, 'NOT_ON_ROUTE', 'The work has already started here.');
+  const note = bookings.text(body.note, 300) || "We're outside and can't get in. Can you open the gate or tell us how?";
+  const updated = await bookings.transition(booking, ON_ROUTE, { cant_get_in_at: nowIso(), gate_ready_at: null, last_crew_message_at: nowIso() });
+  await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'cant_get_in', data: { note }, visibleTo: 'both' });
+  await notices.cantGetIn(day, updated, note).catch(() => {});
+  return updated;
+}
+
+/**
+ * POST /bookings/:id/done { photo_paths (1–8), summary }: the work is reported. The household has 24 hours to look; then,
+ * or as soon as it says it looks good, its card is charged.
+ */
+async function markDone(bookingId, userId, body = {}) {
+  const now = await bookings.crewBooking(bookingId, userId);
+  if (['done', 'paid', 'payment_failed'].includes(now.booking.status)) return now.booking;
+  const { booking, day } = await onItsDay(bookingId, userId, { late: true });
+  if (booking.extra?.status === 'open') throw new CrewDayError(409, 'EXTRA_OPEN', 'The household is still deciding on the extra work. Wait for its answer, or take the proposal back.');
+  const paths = photos.validPaths(booking, 'done', body.photo_paths, { min: 1, max: 8 });
+  if (!paths) throw invalid('Add one to eight photos of the finished work.', 'photo_paths');
+  const summary = bookings.text(body.summary, 500);
+  if (!summary) throw invalid('Write a short summary of the work.', 'summary');
+  const doneAt = DateTime.now().toUTC();
+  const updated = await bookings.transition(booking, ON_ROUTE, { status: 'done', done_at: doneAt.toISO(), started_at: booking.started_at || doneAt.toISO(), done_by: userId,
+    done_note: summary, photo_paths: paths, charge_due_at: doneAt.plus({ hours: rules.CHARGE_DELAY_HOURS }).toISO(), access_note: null, cant_get_in_at: null },
+  (q) => q.eq('price_cents', booking.price_cents));
+  await startDay(day);
+  await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_reported', data: { photos: paths.length, charge_due_at: updated.charge_due_at }, visibleTo: 'both' });
+  await notices.workDone(day, updated).catch(() => {});
+  return updated;
+}
+
+/** Stores a photo: the crew's finished work, or the household's for a price or a problem. Answers its path. */
+async function upload(bookingId, { who, crewUserId = null, purpose, buffer }) {
+  const { booking } = crewUserId ? await bookings.crewBooking(bookingId, crewUserId) : await bookings.householdBooking(bookingId, who);
+  if (!buffer?.length) throw invalid('Add a photo.', 'photo');
+  return { path: await photos.store({ booking, purpose, buffer }) };
+}
+
+module.exports = { order, onTheWay, startWork, runningLate, nearVisit, gateReady, cantGetIn, markDone, upload };

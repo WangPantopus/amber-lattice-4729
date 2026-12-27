@@ -66,6 +66,7 @@ import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.geo.GeoSuggestion
+import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.data.gigs.GigCameraPhotos
 import app.pantopus.android.ui.components.FutureDateTimePickerDialogs
 import app.pantopus.android.ui.components.ListKeptAboveKeyboard
@@ -73,6 +74,15 @@ import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.rememberAddressSearchArea
+import app.pantopus.android.ui.components.switchName
+import app.pantopus.android.ui.screens.compose.gig.GigEngagementMode
+import app.pantopus.android.ui.screens.compose.gig.GigHoldCardSection
+import app.pantopus.android.ui.screens.compose.gig.GigPriceChoice
+import app.pantopus.android.ui.screens.compose.gig.GigPriceFields
+import app.pantopus.android.ui.screens.compose.gig.GigTaskLength
+import app.pantopus.android.ui.screens.compose.gig.Includes
+import app.pantopus.android.ui.screens.compose.gig.IncludesFields
+import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.gigs.GigsCategory
 import app.pantopus.android.ui.screens.shared.form.FormFieldGroup
 import app.pantopus.android.ui.screens.shared.form.FormShell
@@ -174,6 +184,14 @@ fun PostGigV1Screen(
         viewModel.preselectCategoryIfNeeded(GigsCategory.fromBackendKey(preselectedCategoryKey))
     }
 
+    // A moment after the last letter, the rows the words name are ticked (`gig_scope`).
+    LaunchedEffect(content?.form?.title, content?.form?.description) {
+        if (content != null) {
+            kotlinx.coroutines.delay(WORDS_REST_MS)
+            viewModel.wordsWritten()
+        }
+    }
+
     LaunchedEffect(pendingEvent) {
         when (val event = pendingEvent) {
             is PostGigV1Event.Posted -> {
@@ -203,6 +221,13 @@ fun PostGigV1Screen(
                 PostGigV1Content(
                     state = s,
                     isEditMode = viewModel.isEditMode,
+                    holdCard = {
+                        GigHoldCardSection(
+                            price = s.form.price.toDoubleOrNull()?.takeIf { it > 0.0 },
+                            card = s.form.holdCard,
+                            onCard = viewModel::setHoldCard,
+                        )
+                    },
                     actions =
                         PostGigV1Actions(
                             onCategory = viewModel::updateCategory,
@@ -210,6 +235,8 @@ fun PostGigV1Screen(
                             onDescription = viewModel::updateDescription,
                             onPrice = viewModel::updatePrice,
                             onPriceType = viewModel::updatePriceType,
+                            onWay = viewModel::selectWay,
+                            onLength = viewModel::selectLength,
                             onPickDate = { showDateTimePicker = true },
                             onLocation = viewModel::updateLocation,
                             onSelectAddress = viewModel::selectAddress,
@@ -233,6 +260,8 @@ fun PostGigV1Screen(
                             onAddItem = viewModel::addItem,
                             onUpdateItem = viewModel::updateItem,
                             onRemoveItem = viewModel::removeItem,
+                            onIncludes = viewModel::updateIncludes,
+                            onRetryIncludes = viewModel::loadIncludes,
                         ),
                 )
         }
@@ -261,12 +290,16 @@ fun PostGigV1Screen(
     }
 }
 
+private const val WORDS_REST_MS = 700L
+
 data class PostGigV1Actions(
     val onCategory: (GigsCategory) -> Unit = {},
     val onTitle: (String) -> Unit = {},
     val onDescription: (String) -> Unit = {},
     val onPrice: (String) -> Unit = {},
     val onPriceType: (PostGigV1PriceType) -> Unit = {},
+    val onWay: (GigEngagementMode) -> Unit = {},
+    val onLength: (GigTaskLength) -> Unit = {},
     val onPickDate: () -> Unit = {},
     val onLocation: (String) -> Unit = {},
     val onSelectAddress: (GeoSuggestion) -> Unit = {},
@@ -288,6 +321,9 @@ data class PostGigV1Actions(
     val onAddItem: () -> Unit = {},
     val onUpdateItem: (String, (PostGigV1Item) -> PostGigV1Item) -> Unit = { _, _ -> },
     val onRemoveItem: (String) -> Unit = {},
+    /** What the job must include (`gig_scope`). */
+    val onIncludes: (Includes) -> Unit = {},
+    val onRetryIncludes: () -> Unit = {},
 )
 
 @Composable
@@ -295,6 +331,8 @@ fun PostGigV1Content(
     state: PostGigV1UiState.Content,
     actions: PostGigV1Actions,
     isEditMode: Boolean = false,
+    /** Need now's card. */
+    holdCard: @Composable () -> Unit = {},
 ) {
     val errors = state.validationErrors
     val form = state.form
@@ -333,24 +371,47 @@ fun PostGigV1Content(
         )
     }
 
+    state.includes?.takeIf { it.applies }?.let { includes ->
+        FormFieldGroup(title = "What must the job include?") {
+            IncludesFields(includes, form.includes.orEmpty(), actions.onIncludes, actions.onRetryIncludes)
+            if (isEditMode && form.includes != null) {
+                DealNote("When you change this, helpers who have answered check their bid once more.")
+            }
+        }
+    }
+
     FormFieldGroup(title = "Pay") {
-        PriceField(
-            value = form.price,
-            unit = form.priceType.unitLabel,
-            // P4 — Free disables (and the VM clears) the price input.
-            enabled = form.priceType != PostGigV1PriceType.Free,
-            error = errors.messageFor(PostGigV1Field.Price),
-            onValueChange = actions.onPrice,
-        )
-        PriceTypeRow(selected = form.priceType, onSelect = actions.onPriceType)
+        if (isEditMode) {
+            EditedPrice(form = form, error = errors.messageFor(PostGigV1Field.Price), actions = actions)
+        } else {
+            GigPriceFields(
+                choice =
+                    GigPriceChoice(
+                        way = form.way,
+                        length = form.length,
+                        price = form.price,
+                        typicalPrice = state.typicalPrice,
+                        priceError = errors.messageFor(PostGigV1Field.Price),
+                    ),
+                onLength = actions.onLength,
+                onWay = actions.onWay,
+                onPrice = actions.onPrice,
+                category = form.categoryForBody(),
+                holdCard = holdCard,
+            )
+        }
     }
 
     FormFieldGroup(title = "When") {
-        DateField(
-            scheduledAt = form.scheduledAt,
-            error = errors.messageFor(PostGigV1Field.DateTime),
-            onClick = actions.onPickDate,
-        )
+        if (!isEditMode && form.way == GigEngagementMode.InstantAccept) {
+            Text(text = "As soon as someone accepts", style = PantopusTextStyle.body, color = PantopusColors.appText)
+        } else {
+            DateField(
+                scheduledAt = form.scheduledAt,
+                error = errors.messageFor(PostGigV1Field.DateTime),
+                onClick = actions.onPickDate,
+            )
+        }
     }
 
     FormFieldGroup(title = "Photos") {
@@ -388,15 +449,18 @@ fun PostGigV1Content(
             onToggle = actions.onDeadlineToggle,
             onPick = actions.onPickDeadline,
         )
-        PantopusTextField(
-            label = "Estimated duration (hours)",
-            value = form.estimatedDuration,
-            onValueChange = actions.onEstimatedDuration,
-            placeholder = "1.5",
-            state = errors.fieldState(PostGigV1Field.EstimatedDuration),
-            keyboardType = KeyboardType.Decimal,
-            fieldTestTag = "postGigV1_estimatedDuration",
-        )
+        // A new task says how long it takes beside its price.
+        if (isEditMode) {
+            PantopusTextField(
+                label = "Estimated duration (hours)",
+                value = form.estimatedDuration,
+                onValueChange = actions.onEstimatedDuration,
+                placeholder = "1.5",
+                state = errors.fieldState(PostGigV1Field.EstimatedDuration),
+                keyboardType = KeyboardType.Decimal,
+                fieldTestTag = "postGigV1_estimatedDuration",
+            )
+        }
         PantopusTextField(
             label = "Tags",
             value = form.tags,
@@ -497,6 +561,7 @@ private fun DeadlineField(
                         checkedThumbColor = PantopusColors.appTextInverse,
                         checkedTrackColor = PantopusColors.primary600,
                     ),
+                modifier = Modifier.switchName("Set a deadline"),
             )
         }
         if (deadline != null) {
@@ -575,6 +640,7 @@ private fun UrgentToggle(
                     checkedThumbColor = PantopusColors.appTextInverse,
                     checkedTrackColor = PantopusColors.primary600,
                 ),
+            modifier = Modifier.switchName("Mark as urgent"),
         )
     }
 }
@@ -966,6 +1032,28 @@ private fun PriceField(
         }
         if (error != null) InlineError(error)
     }
+}
+
+/** An edited task keeps the way it was posted: a price to change, nothing for quotes, or the older bidding's own fields. */
+@Composable
+private fun EditedPrice(
+    form: PostGigV1Form,
+    error: String?,
+    actions: PostGigV1Actions,
+) {
+    if (form.priceStyle == GigPriceStyle.QUOTES) {
+        Text(text = GigEngagementMode.Quotes.subcopy, style = PantopusTextStyle.body, color = PantopusColors.appText)
+        return
+    }
+    PriceField(
+        value = form.price,
+        unit = form.priceType.unitLabel.takeIf { form.keepsBidding },
+        // P4 — Free disables (and the VM clears) the price input.
+        enabled = form.priceType != PostGigV1PriceType.Free,
+        error = error,
+        onValueChange = actions.onPrice,
+    )
+    if (form.keepsBidding) PriceTypeRow(selected = form.priceType, onSelect = actions.onPriceType)
 }
 
 @Composable

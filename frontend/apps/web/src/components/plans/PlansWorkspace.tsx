@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarDays,
   Check,
@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { plans } from '@pantopus/api';
-import { useAreaPicker } from '@/hooks/useAreaPicker';
+import { AREA_MIN_CHARS, useAreaPicker } from '@/hooks/useAreaPicker';
 import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { toast } from '@/components/ui/toast-store';
@@ -95,9 +95,15 @@ function PlansGate({ pathname, children }: { pathname: string; children: ReactNo
             <h1 className="text-xl font-semibold">
               {flag.error ? 'Couldn’t load Plans' : 'Plans is unavailable'}
             </h1>
-            <Link href="/app/place" className="text-primary-700">
-              Back to Place
-            </Link>
+            {flag.error ? (
+              <button type="button" className={secondaryClass} onClick={flag.retry}>
+                Try again
+              </button>
+            ) : (
+              <Link href="/app/place" className="text-primary-700">
+                Back to Place
+              </Link>
+            )}
           </>
         )}
       </div>
@@ -138,6 +144,15 @@ function Workspace({ pathname, children }: { pathname: string; children: ReactNo
       socket.off('notification:new', refresh);
     };
   }, [client, socket]);
+
+  // An invitation that waits is the first thing on the page: the list, where it stands on top, opens over the map once.
+  const mine = useQuery({ queryKey: ['plans', 'mine'], queryFn: plans.mine, enabled: onList });
+  const invitedShown = useRef(false);
+  useEffect(() => {
+    if (!onList || invitedShown.current || !mine.data?.invited.length) return;
+    invitedShown.current = true;
+    setShowList(true);
+  }, [onList, mine.data]);
 
   useEffect(() => {
     if (onList && showList) resultsRef.current?.focus({ preventScroll: true });
@@ -345,11 +360,17 @@ function Workspace({ pathname, children }: { pathname: string; children: ReactNo
               {area.showAreaPicker && (
                 <div className="mt-2 space-y-1">
                   <input
+                    autoCorrect="off"
                     className={fieldClass}
                     aria-label="Search area"
                     placeholder="Search city or area"
                     value={area.areaQuery}
                     onChange={(e) => area.setAreaQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter') return;
+                      e.preventDefault();
+                      if (!area.areaSearching && area.areaSuggestions[0]) area.selectAreaSuggestion(area.areaSuggestions[0]);
+                    }}
                   />
                   <button
                     className="flex min-h-10 items-center gap-2 text-sm font-medium text-primary-700"
@@ -358,6 +379,18 @@ function Workspace({ pathname, children }: { pathname: string; children: ReactNo
                     <LocateFixed size={16} />
                     Use my location
                   </button>
+                  {area.areaSearchFailed ? (
+                    <p role="alert" className="px-2 py-2 text-sm">
+                      {area.areaSearchFailed}{' '}
+                      <button type="button" className="font-medium text-primary-700" onClick={area.retryAreaSearch}>
+                        Try again
+                      </button>
+                    </p>
+                  ) : area.areaQuery.trim().length >= AREA_MIN_CHARS && !area.areaSuggestions.length ? (
+                    <p role="status" className="px-2 py-2 text-sm text-app-muted">
+                      {area.areaSearching ? 'Searching…' : 'No match. Check the spelling, or add the state.'}
+                    </p>
+                  ) : null}
                   {area.areaSuggestions.map((suggestion, i) => (
                     <button
                       key={suggestion.id ?? i}

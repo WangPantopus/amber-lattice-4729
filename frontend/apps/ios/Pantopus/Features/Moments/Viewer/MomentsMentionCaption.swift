@@ -33,7 +33,10 @@ struct MomentsMentionCaption: View {
                 ForEach(Array(Self.pieces(caption, people).enumerated()), id: \.offset) { _, piece in
                     if let person = piece.person {
                         Button { onPerson(person) } label: {
-                            Text(piece.words).bold().underline()
+                            Text(piece.words)
+                                .bold()
+                                .underline()
+                                .pointerHighlight(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(person.name)

@@ -443,7 +443,8 @@ internal fun HubReadOnlyStatus(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.5.sp,
             )
-            Text("Managed by the home owner", color = PantopusColors.appTextSecondary, fontSize = 11.5.sp)
+            val managedBy = if (pillar == SchedulingPillar.Business) "Managed by the business" else "Managed by the home owner"
+            Text(managedBy, color = PantopusColors.appTextSecondary, fontSize = 11.5.sp)
         }
         PantopusIconImage(icon = PantopusIcon.Lock, contentDescription = null, size = 16.dp, tint = PantopusColors.appTextMuted)
     }

@@ -1,0 +1,36 @@
+-- Backwards compatible: yes. One function keeps its signature, grants and answers; a server from before this never sends the
+-- new key, and nothing changes for it.
+--
+-- Two people on a business's team who refund the same payment a moment apart could both go through, though each had looked at
+-- it before the other's refund. A new refund can now say what was refunded when the person looked (`refunded_before` beside the
+-- payment's own terms), and that is compared while the payment is locked.
+SET LOCAL lock_timeout='5s';
+
+CREATE OR REPLACE FUNCTION public.reserve_business_payment_refund(p_payment_id uuid, p_request_key text, p_actor_id uuid,
+ p_actor_mode text, p_amount integer, p_reason text, p_description text, p_expected jsonb, p_operation text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+ SET lock_timeout TO '5s'
+AS $function$
+DECLARE p public."Payment";
+BEGIN
+ SELECT * INTO p FROM public."Payment" WHERE id = p_payment_id FOR UPDATE;
+ IF NOT FOUND THEN RETURN jsonb_build_object('error', 'NOT_FOUND'); END IF;
+ IF NOT EXISTS (SELECT FROM public."PaymentRefundRequest" WHERE request_key = p_request_key) THEN
+  -- What was refunded when the person looked at it, for a new refund only: the same one again is answered as before.
+  IF p_expected ? 'refunded_before' AND (p_expected->>'refunded_before')::integer IS DISTINCT FROM coalesce(p.refunded_amount, 0) THEN
+   RETURN jsonb_build_object('error', 'REFUNDED_SINCE');
+  END IF;
+  IF p.transfer_completed_at IS NOT NULL OR p.stripe_transfer_id IS NOT NULL
+   OR p.payment_status IN ('transfer_scheduled', 'transfer_pending', 'transferred')
+   OR EXISTS (SELECT FROM public."WalletTransaction" WHERE payment_id = p.id AND type IN ('gig_income', 'tip_income')) THEN
+   RETURN jsonb_build_object('error', 'PAID_OUT');
+  END IF;
+ END IF;
+ RETURN public.reserve_payment_refund(p_payment_id, p_request_key, p_actor_id, p_actor_mode, p_amount, p_reason,
+  p_description, p_expected - 'refunded_before', p_operation);
+END $function$;
+
+REVOKE ALL ON FUNCTION public.reserve_business_payment_refund(uuid, text, uuid, text, integer, text, text, jsonb, text) FROM PUBLIC, anon, authenticated;

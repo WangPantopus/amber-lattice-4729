@@ -15,6 +15,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
 const processPendingTransfers = require('../jobs/processPendingTransfers');
 const { sendAlert, SEVERITY } = require('../services/alertingService');
+const returnedRefunds = require('../services/returnedRefunds');
 const logger = require('../utils/logger');
 
 // All routes require admin auth
@@ -517,6 +518,112 @@ async function checkMoneyStalls(now = new Date()) {
   }
   return alerts;
 }
+
+// ============================================================
+// GET  /api/admin/payment-ops/returned-refunds?refund=…
+// POST /api/admin/payment-ops/returned-refunds/:id/settled { settled, owed_cents, note }, or { settled: false }
+// Refunds the customer's bank sent back (services/returnedRefunds.js), and "settled another way" with its undo: who said it,
+// when and why stays on the refund, and in the log. It moves no money. The admins' email links here (/app/admin/refunds).
+// ============================================================
+const REFUND_ROW = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+router.get('/returned-refunds', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const id = req.query.refund ? String(req.query.refund) : null;
+  if (id && !REFUND_ROW.test(id)) return res.status(400).json({ error: 'This refund could not be found.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json({ refunds: await returnedRefunds.listForAdmins({ id }) });
+  } catch (err) {
+    logger.error('payment-ops returned refunds error', { error: err.message });
+    return res.status(503).json({ error: "We couldn't read these refunds. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+router.post('/returned-refunds/:id/settled', async (req, res) => {
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+  if (!REFUND_ROW.test(req.params.id) || typeof req.body?.settled !== 'boolean' || note.length > 500) {
+    return res.status(400).json({ error: 'Say how it was settled, in up to 500 letters.', code: 'INVALID_REQUEST' });
+  }
+  // How it was settled is the whole point of the trace; its undo speaks for itself.
+  if (req.body.settled && !note) return res.status(400).json({ error: 'Say how it was settled.', code: 'NOTE_NEEDED' });
+  // What the page showed as owed: more may have come back since.
+  if (req.body.settled && !Number.isSafeInteger(req.body.owed_cents)) return res.status(400).json({ error: 'Look at this refund again.', code: 'INVALID_REQUEST' });
+  try {
+    const row = await require('../services/paymentRefundService').settleReturned(req.params.id, { settled: req.body.settled, owedCents: req.body.owed_cents, note: note || null, adminId: req.user.id });
+    auditLog(req.body.settled ? 'returned_refund_settled' : 'returned_refund_unsettled', req.user.id, { refund_id: row.id, payment_id: row.payment_id });
+    return res.json({ refund: (await returnedRefunds.listForAdmins({ id: row.id }))[0] });
+  } catch (err) {
+    if (err.statusCode && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.message, code: err.code });
+    logger.error('payment-ops settle refund error', { error: err.message });
+    return res.status(503).json({ error: "That wasn't saved. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+// ============================================================
+// Marketplace handovers where something is wrong (services/marketplace/handoverProblems.js): the open ones with their deadlines, or one with its
+// log, and what an admin does with it. No card is ever charged from here. The admins' email links to /app/admin/handovers?offer=….
+// ============================================================
+router.get('/item-problems', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const id = req.query.offer ? String(req.query.offer) : null;
+  if (id && !REFUND_ROW.test(id)) return res.status(400).json({ error: 'This sale could not be found.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json({ problems: await require('../services/marketplace/handoverProblems').list({ id }) });
+  } catch (err) {
+    logger.error('payment-ops item problems error', { error: err.message });
+    return res.status(503).json({ error: "We couldn't read these. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+router.post('/item-problems/:offerId', async (req, res) => {
+  const { what, note, starts_at: startsAt, ends_at: endsAt, request_id: requestId } = req.body || {};
+  const said = typeof note === 'string' ? note.trim() : '';
+  const instant = (value) => value == null || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
+  if (!REFUND_ROW.test(req.params.offerId) || !['begin', 'ask', 'new_time', 'let_go', 'give_back', 'settle'].includes(what) || said.length > 1000 || !instant(startsAt) || !instant(endsAt) || (requestId != null && !REFUND_ROW.test(String(requestId)))) {
+    return res.status(400).json({ error: 'Look at this again.', code: 'INVALID_REQUEST' });
+  }
+  try {
+    const problem = await require('../services/marketplace/handoverProblems').act({ offerId: req.params.offerId, adminId: req.user.id, what, note: said || null, startsAt, endsAt, requestId });
+    auditLog(`item_problem_${what}`, req.user.id, { offer_id: req.params.offerId });
+    return res.json({ problem });
+  } catch (err) {
+    const status = err.status || err.statusCode;
+    if (status && status < 500) return res.status(status).json({ error: err.message, code: err.code, ...(err.more || {}) });
+    logger.error('payment-ops item problem error', { error: err.message, offerId: req.params.offerId });
+    return res.status(503).json({ error: "That wasn't saved. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+// ============================================================
+// The late fee of a task that somebody canceled for an emergency and asked us to look at (services/gigLateFee.js): it waits until somebody decides here, and
+// is never charged when nobody does in time.
+// ============================================================
+router.get('/task-fees', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const id = req.query.request ? String(req.query.request) : null;
+  if (id && !REFUND_ROW.test(id)) return res.status(400).json({ error: 'This fee could not be found.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json({ fees: await require('../services/gigLateFee').list({ id }) });
+  } catch (err) {
+    logger.error('payment-ops task fees error', { error: err.message });
+    return res.status(503).json({ error: "We couldn't read these. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+router.post('/task-fees/:requestId', async (req, res) => {
+  const { what, note } = req.body || {};
+  const said = typeof note === 'string' ? note.trim() : '';
+  if (!REFUND_ROW.test(req.params.requestId) || !['waive', 'stand'].includes(what) || said.length > 1000) return res.status(400).json({ error: 'Look at this again.', code: 'INVALID_REQUEST' });
+  try {
+    const fee = await require('../services/gigLateFee').decide({ requestId: req.params.requestId, adminId: req.user.id, what, note: said || null });
+    auditLog(`task_fee_${what}`, req.user.id, { request_id: req.params.requestId });
+    return res.json({ fee });
+  } catch (err) {
+    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message, code: err.code });
+    logger.error('payment-ops task fee error', { error: err.message, requestId: req.params.requestId });
+    return res.status(503).json({ error: "That wasn't saved. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
 
 module.exports = router;
 module.exports.checkAndAlertStuckPayments = checkAndAlertStuckPayments;

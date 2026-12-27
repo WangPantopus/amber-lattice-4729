@@ -93,6 +93,13 @@ fun MyHomesListScreen(
     var deleteTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     LaunchedEffect(Unit) {
+        viewModel.load()
+        Analytics.track(AnalyticsEvent.ScreenMyHomesViewed)
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(viewModel, lifecycleOwner) {
+        // Before the first read, which the observer starts: the rows are built with these.
         viewModel.configureNavigation(
             onOpenHome = onOpenHome,
             onOpenTasks = onOpenTasks,
@@ -101,12 +108,6 @@ fun MyHomesListScreen(
             onVerifyResidency = onVerifyResidency,
             onOpenWaitingRoom = onOpenWaitingRoom,
         )
-        viewModel.load()
-        Analytics.track(AnalyticsEvent.ScreenMyHomesViewed)
-    }
-
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(viewModel, lifecycleOwner) {
         val observer =
             LifecycleEventObserver { _, event ->
                 when (event) {

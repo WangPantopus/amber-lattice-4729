@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.upload.photoFile
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -134,12 +135,13 @@ fun DeliveryProofSheet(
             scope.launch {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 if (bytes != null && photos.size < MAX_PHOTOS) {
+                    val (filename, mimeType) = photoFile(bytes, "proof-${UUID.randomUUID().toString().take(6)}")
                     photos.add(
                         DeliveryProofPhoto(
                             id = UUID.randomUUID().toString(),
                             bytes = bytes,
-                            filename = "proof-${UUID.randomUUID().toString().take(6)}.jpg",
-                            mimeType = "image/jpeg",
+                            filename = filename,
+                            mimeType = mimeType,
                         ),
                     )
                 }

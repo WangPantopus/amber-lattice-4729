@@ -119,8 +119,33 @@ function hoursOn(weather, date, zone) {
 // A day's condition that names rain or snow.
 const WET_SKY = /rain|drizzle|shower|snow|sleet|hail|storm|thunder/;
 
+// "an 87% chance", "a 60% chance": by how the number is said.
+function chanceOf(pct) {
+  const n = Math.round(pct);
+  return `${n === 8 || n === 11 || n === 18 || (n >= 80 && n < 90) ? 'an' : 'a'} ${n}% chance`;
+}
+
 function precipWord(type) {
   return type === 'snow' ? 'snow' : type === 'sleet' ? 'sleet' : 'rain';
+}
+
+/** What a sky's words say falls: 'snow', 'sleet' or 'rain'; null for a dry sky. */
+function falls(sky) {
+  if (/snow/.test(sky)) return 'snow';
+  if (/sleet|freezing/.test(sky)) return 'sleet';
+  return WET_SKY.test(sky) ? 'rain' : null;
+}
+
+/**
+ * The day's sky beside its wettest hour. The forecast words the day by its heaviest kind, so a day of rain with a flake in it
+ * reads "Slight snowfall today, … with a 94% chance of rain": it is then "Rain and snow" while snow is still ahead, else that
+ * hour's own sky.
+ */
+function skyWith(sky, wet, ahead) {
+  const [day, hour] = [falls(sky), precipWord(wet.precip_type)];
+  if (!day || day === hour) return sky;
+  const both = ahead.some((h) => h.precip_type === day && (h.precip_chance_pct || 0) >= 20);
+  return both ? `${hour} and ${day}` : lower(wet.condition_label) || hour;
 }
 
 function weatherLines(weather, { zone, now, today }) {
@@ -130,14 +155,17 @@ function weatherLines(weather, { zone, now, today }) {
   const ahead = hoursOn(weather, today, zone).filter((hour) => Date.parse(hour.datetime_utc) >= now - HOUR_MS);
   const out = [];
   if (day && day.high_f != null && day.low_f != null) {
-    const sky = lower(day.condition_label || weather.current.condition_label);
     const wet = ahead.find((hour) => (hour.precip_chance_pct || 0) >= 40);
-    let text = `${sky ? `${sentenceCase(sky)} today` : 'Today'}, ${Math.round(day.low_f)} to ${Math.round(day.high_f)}°F`;
+    const daySky = lower(day.condition_label || weather.current.condition_label);
+    const sky = wet ? skyWith(daySky, wet, ahead) : daySky;
+    const range = `${Math.round(day.low_f)} to ${Math.round(day.high_f)}°F`;
+    const dryAhead = !wet && ahead.length >= 3 && ahead.every((hour) => (hour.precip_chance_pct || 0) < 20);
+    let text = `${sky ? `${sentenceCase(sky)} today` : 'Today'}, ${range}`;
     if (wet) {
-      text += `, with a ${Math.round(wet.precip_chance_pct)}% chance of ${precipWord(wet.precip_type)} around ${clock(wet.datetime_utc, zone)}`;
-    } else if (ahead.length >= 3 && ahead.every((hour) => (hour.precip_chance_pct || 0) < 20)) {
+      text += `, with ${chanceOf(wet.precip_chance_pct)} of ${precipWord(wet.precip_type)} around ${clock(wet.datetime_utc, zone)}`;
+    } else if (dryAhead) {
       // A day the forecast calls wet whose hours ahead are dry: "Moderate rain today, … and dry" would contradict itself.
-      text += WET_SKY.test(sky) ? ', dry for the rest of the day' : ', and dry';
+      text = WET_SKY.test(sky) ? `${sentenceCase(sky)} earlier today, dry from now on, ${range}` : `${text}, and dry`;
     }
     out.push(line('weather', `${text}.`, source));
   }
@@ -376,6 +404,9 @@ async function composeDayBrief({ userId, location, hub: hubRead, around: aroundR
   // The answer rides the location's own preferences read; read here only when that read failed or for a caller without
   // it (the push's facts).
   const known = location.briefInterests !== undefined;
+  // Whether the home has a pet, which starts Pets chosen: read only until the question is answered, and beside the
+  // reads below when the location already brought the answers.
+  const petsRead = known && !interestsOf(location.briefInterests).asked ? homeHasPet(location.homeId).catch(() => false) : null;
   const [around, saved, hub, shared] = await Promise.all([
     aroundRead !== undefined ? Promise.resolve(aroundRead).catch(() => null)
       : dayItems({ latitude: location.latitude, longitude: location.longitude, userId }).catch(() => null),
@@ -383,11 +414,11 @@ async function composeDayBrief({ userId, location, hub: hubRead, around: aroundR
     Promise.resolve(hubRead),
     Promise.resolve(weatherRead).catch(() => null),
   ]);
-  // Today's own read hands over the forecast it fetched; only a memoized Today (or the push) reads it here.
-  const weather = shared || await fetchWeather(location.latitude, location.longitude).catch(() => null);
+  // Today's own read hands over the forecast it fetched, or `false` when it got none in its time; only a memoized Today
+  // (or the push) reads it here.
+  const weather = shared === false ? null : shared || await fetchWeather(location.latitude, location.longitude).catch(() => null);
   const interests = interestsOf(saved);
-  // Whether the home has a pet, which starts Pets chosen: read only until the question is answered.
-  const pets = interests.asked ? false : await homeHasPet(location.homeId).catch(() => false);
+  const pets = interests.asked ? false : await (petsRead || homeHasPet(location.homeId).catch(() => false));
   const items = around?.items || [];
   const at = { zone, now, today };
   const kidsChosen = interests.kids.length > 0;

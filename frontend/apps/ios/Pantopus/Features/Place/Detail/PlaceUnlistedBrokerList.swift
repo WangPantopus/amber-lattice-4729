@@ -88,6 +88,7 @@ private struct UnlistedBrokerCard: View {
                             Icon(.externalLink, size: 13, strokeWidth: 2, color: Theme.Color.primaryInk)
                         }
                         .foregroundStyle(Theme.Color.primaryInk)
+                        .pointerHighlight(outset: Spacing.s2)
                     }
                     .accessibilityIdentifier("place.unlisted.broker.\(broker.id).optOut")
                 }
@@ -159,6 +160,10 @@ private struct UnlistedStatusControl: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.warning)
             }
+            if let notice = vm.notice, notice.brokerId == broker.id {
+                PlaceInlineNotice(message: notice.message, isError: notice.isError, clear: vm.clearNotice)
+                    .accessibilityIdentifier("place.unlisted.toast")
+            }
         }
         .padding(.top, 2)
         .accessibilityIdentifier("place.unlisted.broker.\(broker.id).status")
@@ -187,6 +192,7 @@ private struct UnlistedStatusControl: View {
                         )
                 )
                 .foregroundStyle(selected ? Theme.Color.primaryInk : Theme.Color.appTextSecondary)
+                .pointerLift(cornerRadius: 9)
         }
         .buttonStyle(.plain)
         .disabled(vm.savingBrokerId == broker.id)

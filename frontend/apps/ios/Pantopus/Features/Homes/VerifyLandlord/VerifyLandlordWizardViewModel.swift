@@ -545,3 +545,14 @@ extension VerifyLandlordWizardViewModel {
         }
     }
 }
+
+// MARK: - Steps listed beside the wizard on a big screen
+
+extension VerifyLandlordWizardViewModel: WizardStepNaming {
+    /// The steps' short names, listed down the left of the wizard on a big screen (`WizardShell`).
+    var stepNames: [String] {
+        Self.stepNameList
+    }
+
+    private static let stepNameList = ["Start", "Lease and landlord", "Status"]
+}

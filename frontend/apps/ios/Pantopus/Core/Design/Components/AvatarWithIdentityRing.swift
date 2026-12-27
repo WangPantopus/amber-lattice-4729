@@ -74,9 +74,10 @@ public struct AvatarWithIdentityRing: View {
         }
         .frame(width: size, height: size)
         .accessibilityElement()
-        // A new account has no name yet; don't read a stray comma.
+        // A new account has no name yet; don't read a stray comma. A whole ring is somebody else's picture or a finished
+        // profile: nothing to say.
         .accessibilityLabel(
-            [name.isEmpty ? nil : name, "\(Int(ringProgress * 100))% profile complete"]
+            [name.isEmpty ? nil : name, ringProgress < 1 ? "\(Int(ringProgress * 100))% profile complete" : nil]
                 .compactMap { $0 }
                 .joined(separator: ", ")
         )

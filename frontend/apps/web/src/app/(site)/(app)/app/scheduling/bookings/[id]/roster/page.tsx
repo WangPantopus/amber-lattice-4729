@@ -28,7 +28,7 @@ import { decodeError } from "@/components/scheduling/decodeError";
 import RosterSeats from "@/components/scheduling/bookings-extras/RosterSeats";
 import NudgeSheet from "@/components/scheduling/bookings-extras/NudgeSheet";
 import { PillarBadge } from "@/components/scheduling/bookings-extras/ui";
-import { computeCapacity } from "@/components/scheduling/bookings-extras/roster";
+import { classPeople, computeCapacity } from "@/components/scheduling/bookings-extras/roster";
 import { fmtDateTime } from "@/components/scheduling/bookings-extras/format";
 import { businessAccessQuery } from "@/components/business/useBusinessData";
 
@@ -67,6 +67,7 @@ export default function RosterPage() {
   const [phase, setPhase] = useState<"loading" | "error" | "ready">("loading");
   const [detail, setDetail] = useState<Exclude<BookingDetail, { participant: unknown }> | null>(null);
   const [eventType, setEventType] = useState<EventType | null>(null);
+  const [attendees, setAttendees] = useState<BookingAttendee[]>([]);
   const [waitlist, setWaitlist] = useState<WaitlistEntry[]>([]);
   const [promotingId, setPromotingId] = useState<string | null>(null);
   const [nudgeOpen, setNudgeOpen] = useState(false);
@@ -85,18 +86,22 @@ export default function RosterPage() {
         setDetail(d);
         const etId = d.booking.event_type_id;
         if (etId) {
-          const [etDetail, wl] = await Promise.all([
+          const { start_at: start } = d.booking;
+          const [etDetail, wl, sameClass] = await Promise.all([
             api.scheduling.getEventType(etId, owner).catch(() => null),
             api.scheduling
               .getEventTypeWaitlist(etId, owner)
               .catch(() => ({ waitlist: [] as WaitlistEntry[] })),
+            api.scheduling.listBookings({ event_type_id: etId, from: start, to: start }, owner),
           ]);
           if (!alive) return;
           setEventType(etDetail?.eventType ?? null);
           setWaitlist(wl.waitlist ?? []);
+          setAttendees(classPeople(sameClass.bookings ?? []));
         } else {
           setEventType(null);
           setWaitlist([]);
+          setAttendees([]);
         }
         setPhase("ready");
       })
@@ -143,7 +148,6 @@ export default function RosterPage() {
   };
 
   const seatCap = eventType?.seat_cap ?? 1;
-  const attendees: BookingAttendee[] = detail?.attendees ?? [];
   const waiting = waitlist.filter((w) => w.status === "waiting");
   const capacity = computeCapacity(attendees, seatCap, waiting.length);
   const isGroup = seatCap > 1;
@@ -252,7 +256,7 @@ export default function RosterPage() {
           booking={{
             id: detail.booking.id,
             title,
-            subtitle: `${title} · ${attendees.length} attendees`,
+            subtitle: `${title} · ${capacity.filled} ${capacity.filled === 1 ? "attendee" : "attendees"}`,
             inviteeName: detail.booking.invitee_name,
             attendees,
           }}

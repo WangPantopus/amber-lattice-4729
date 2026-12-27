@@ -295,6 +295,14 @@ public enum HomeAgendaBuilder {
         return isoDay(anchor, calendar: cal)
     }
 
+    /// How many events start on each day, by ISO yyyy-MM-dd.
+    static func countsByDay(_ events: [CalendarEventDTO], calendar cal: Calendar) -> [String: Int] {
+        events.reduce(into: [:]) { counts, dto in
+            guard let date = parseInstant(dto.startAt, zone: cal.timeZone) else { return }
+            counts[isoDay(date, calendar: cal), default: 0] += 1
+        }
+    }
+
     // swiftlint:disable function_parameter_count
     /// Build a 7-day `MonthStripState` for the week anchored at `anchorIso`,
     /// counting events per day. Used by the gated scheduler (F15).
@@ -311,11 +319,7 @@ public enum HomeAgendaBuilder {
         cal.timeZone = timeZone
         guard let anchor = parseIso(anchorIso, calendar: cal) else { return nil }
 
-        var dotCounts: [String: Int] = [:]
-        for dto in events {
-            guard let date = parseInstant(dto.startAt, zone: cal.timeZone) else { continue }
-            dotCounts[isoDay(date, calendar: cal), default: 0] += 1
-        }
+        let dotCounts = countsByDay(events, calendar: cal)
 
         let monthFmt = DateFormatter()
         monthFmt.locale = Locale(identifier: "en_US_POSIX")
@@ -379,7 +383,7 @@ public struct HomeAgendaRowCard: View {
                 .accessibilityLabel(accessibilityLabel)
                 .accessibilityIdentifier("homeAgendaRow_\(item.id)")
         } else {
-            Button(action: onTap) { card }
+            Button(action: onTap) { card.pointerCardHover(cornerRadius: Radii.xl) }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(accessibilityLabel)

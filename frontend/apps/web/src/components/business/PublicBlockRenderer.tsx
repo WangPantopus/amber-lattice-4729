@@ -13,6 +13,10 @@ import HolidayHours, { type SpecialDay } from './public/HolidayHours';
 import { streetLine } from './shared/streetLine';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { ServiceAction, businessBookPath } from './public/AskForQuote';
+import SaveProductButton from '@/components/saved/SaveProduct';
+import OrderButton from '@/components/storefront/OrderButton';
+import OnlyAt from './shared/OnlyAt';
+import { useStorefront } from '@/components/storefront/Storefront';
 import type { InquirySource } from '@pantopus/api';
 
 interface BlockData {
@@ -235,7 +239,9 @@ function PublicText({ data }: { data: Record<string, any> }) {
 }
 
 function PublicCatalogGrid({ data, catalog, ctx }: { data: Record<string, any>; catalog: Record<string, any>[]; ctx: BusinessContext }) {
-  let items = catalog || [];
+  // Where people order, what is sold out is read again while the page is open (nothing in the page editor's preview).
+  const store = useStorefront();
+  let items: Record<string, any>[] = store?.catalog ?? catalog ?? [];
   if (data.filter_kind) {
     items = items.filter((i) => i.kind === data.filter_kind);
   }
@@ -251,7 +257,8 @@ function PublicCatalogGrid({ data, catalog, ctx }: { data: Record<string, any>; 
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {items.map((item) => (
-          <div key={item.id as string} className="rounded-xl border border-app-border bg-app-surface overflow-hidden hover:shadow-md transition">
+          <div key={item.id as string} className="relative rounded-xl border border-app-border bg-app-surface overflow-hidden hover:shadow-md transition">
+            <SaveProductButton item={{ id: String(item.id), name: String(item.name) }} />
             {item.image_url && (
               <Image src={item.image_url as string} alt={item.name as string} className="w-full h-36 object-cover" width={400} height={144} sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw" quality={80} />
             )}
@@ -286,6 +293,8 @@ function PublicCatalogGrid({ data, catalog, ctx }: { data: Record<string, any>; 
                   ))}
                 </div>
               )}
+              <OnlyAt ids={item.sold_at_location_ids} locations={ctx.locations} />
+              {ctx.signedIn !== undefined && <OrderButton item={item} />}
               {ctx.signedIn !== undefined && ctx.business?.id && (
                 <ServiceAction item={item} businessId={String(ctx.business.id)} signedIn={ctx.signedIn} canAskQuote={Boolean(ctx.canAskQuote)} confirm={ctx.confirmCanAsk} getSource={ctx.getInquirySource} />
               )}
@@ -568,7 +577,7 @@ function PublicContactForm({
           data-cta={canContact ? 'cta_message' : undefined}
           className="px-5 py-2.5 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          {canContact ? (sending ? 'Sending…' : 'Send Message') : 'Log in to Contact'}
+          {canContact ? (sending ? 'Sending…' : 'Send Message') : 'Sign in to contact'}
         </button>
       </div>
     </section>

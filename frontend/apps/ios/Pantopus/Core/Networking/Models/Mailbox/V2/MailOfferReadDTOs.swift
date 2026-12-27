@@ -165,6 +165,39 @@ public struct OfferQRResponse: Decodable, Sendable, Hashable {
     }
 }
 
+/// `POST /api/mailbox/v2/offers/seen` body.
+public struct OffersSeenRequest: Encodable, Sendable {
+    public let deliveryIds: [String]
+
+    private enum CodingKeys: String, CodingKey {
+        case deliveryIds = "delivery_ids"
+    }
+
+    public init(deliveryIds: [String]) {
+        self.deliveryIds = deliveryIds
+    }
+}
+
+/// `POST …/tap` body: `directions`, `profile`, `website` or `order`.
+public struct OfferTapRequest: Encodable, Sendable {
+    public let what: String
+
+    public init(what: String) {
+        self.what = what
+    }
+}
+
+/// `POST …/share` answer: how many heard, and the line to show.
+public struct OfferShareResponse: Decodable, Sendable, Hashable {
+    public let sharedWith: Int
+    public let text: String
+
+    private enum CodingKeys: String, CodingKey {
+        case text
+        case sharedWith = "shared_with"
+    }
+}
+
 /// `POST …/dismiss` body.
 public struct OfferDismissRequest: Encodable, Sendable {
     public let stopBusiness: Bool

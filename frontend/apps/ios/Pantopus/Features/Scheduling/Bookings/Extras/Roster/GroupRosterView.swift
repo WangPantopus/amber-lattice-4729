@@ -25,6 +25,7 @@ struct GroupRosterView: View {
 
     var body: some View {
         content
+            .wideColumnsScreen()
             .background(Theme.Color.appBg)
             .navigationTitle("Roster")
             .navigationBarTitleDisplayMode(.inline)
@@ -32,7 +33,9 @@ struct GroupRosterView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("Message all attendees") { showNudge = true }
-                        Button("Mark no-show", role: .destructive) { showNoShow = true }
+                        if !viewModel.noShowTargets.isEmpty {
+                            Button("Mark no-show", role: .destructive) { showNoShow = true }
+                        }
                     } label: {
                         Icon(.moreVertical, size: 19, color: Theme.Color.appTextStrong)
                     }
@@ -76,6 +79,8 @@ struct GroupRosterView: View {
                     pending: viewModel.pendingCount,
                     accent: theme.accent
                 )
+                // On a big screen a card over the note, not one across the window; half folded, both beside the Duo's fold.
+                .frame(maxWidth: WideLayout.isBigScreen ? 560 : .infinity)
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s3)
 
@@ -102,6 +107,7 @@ struct GroupRosterView: View {
                 .padding(.horizontal, Spacing.s8 - 2)
                 .padding(.top, Spacing.s10)
             }
+            .centeredClearOfFold(minHeight: 0)
         }
     }
 
@@ -123,7 +129,7 @@ struct GroupRosterView: View {
                 Task { await viewModel.refresh() }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8 - 2)
     }
 
@@ -140,7 +146,9 @@ struct GroupRosterView: View {
 
     private var loaded: some View {
         ScrollView {
-            VStack(spacing: 0) {
+            // Where the screen holds two phone-wide columns: who's seated on the left (while nobody is, who waits), the
+            // seats, the waitlist and the host's controls on the right; elsewhere one column in this order.
+            WideColumns {
                 CapacityHeaderCard(
                     filled: viewModel.filled,
                     total: viewModel.seatTotal,
@@ -150,8 +158,7 @@ struct GroupRosterView: View {
                     pending: viewModel.pendingCount,
                     accent: theme.accent
                 )
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s3)
+                .schedulingSection(.trailing, order: 0, alignment: .center)
 
                 if !viewModel.seated.isEmpty {
                     section("Seated · \(viewModel.filled)") {
@@ -160,13 +167,13 @@ struct GroupRosterView: View {
                                 initials: person.initials,
                                 name: person.name,
                                 meta: person.meta,
-                                verified: true,
                                 statusRaw: person.statusRaw,
                                 accent: theme.accent,
                                 accentBackground: theme.accentBg
                             ) { showNudge = true }
                         }
                     }
+                    .schedulingSection(.leading, order: 1, alignment: .center)
                 }
 
                 if !viewModel.waitlist.isEmpty {
@@ -186,16 +193,18 @@ struct GroupRosterView: View {
                             )
                         }
                     }
+                    .schedulingSection(viewModel.seated.isEmpty ? .leading : .trailing, order: 2, alignment: .center)
                 }
 
-                hostControls
+                hostControls.schedulingSection(.trailing, order: 3, spacing: Spacing.s4 - 1, alignment: .center)
 
                 if let actionError = viewModel.actionError {
                     ExtrasInlineError(message: actionError)
-                        .padding(.horizontal, Spacing.s4)
-                        .padding(.top, Spacing.s3)
+                        .schedulingSection(.trailing, order: 4, spacing: Spacing.s3, alignment: .center)
                 }
             }
+            .wideColumnsMargins()
+            .padding(.top, Spacing.s3)
             .padding(.bottom, 96)
         }
         .overlay(alignment: .bottomTrailing) { messageAllFAB }
@@ -207,16 +216,6 @@ struct GroupRosterView: View {
             return "Waitlist · \(viewModel.waitingCount) · \(open) seat\(open == 1 ? "" : "s") open"
         }
         return "Waitlist · \(viewModel.waitingCount)"
-    }
-
-    private func section(_ overline: String, @ViewBuilder rows: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s2 + 1) {
-            ExtrasOverline(text: overline)
-                .padding(.horizontal, Spacing.s4 + 2)
-            VStack(spacing: Spacing.s2 + 1) { rows() }
-                .padding(.horizontal, Spacing.s4)
-        }
-        .padding(.top, Spacing.s4)
     }
 
     // MARK: Host controls
@@ -233,6 +232,8 @@ struct GroupRosterView: View {
                     Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
                 }
                 .controlRowStyle()
+                .clickTakesAll()
+                .pointerCardHover(cornerRadius: Radii.lg + 2)
             }
             .buttonStyle(.plain)
 
@@ -245,6 +246,7 @@ struct GroupRosterView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     HStack(spacing: Spacing.s3) {
                         stepperButton(.minus) { Task { await viewModel.adjustCapacity(by: -1) } }
+                            .hoverEffectDisabled(viewModel.seatTotal <= max(viewModel.filled, 1))
                         Text("\(viewModel.seatTotal)")
                             .font(.system(size: 14, weight: .bold))
                             .monospacedDigit()
@@ -256,8 +258,6 @@ struct GroupRosterView: View {
                 .controlRowStyle()
             }
         }
-        .padding(.horizontal, Spacing.s4)
-        .padding(.top, Spacing.s4 - 1)
     }
 
     private func iconTile(_ icon: PantopusIcon, background: Color, foreground: Color) -> some View {
@@ -277,6 +277,9 @@ struct GroupRosterView: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                 )
+                .clickTakesAll()
+                .pointerHighlight(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
         }
         .buttonStyle(.plain)
     }
@@ -296,6 +299,7 @@ struct GroupRosterView: View {
             .background(SchedulingIdentityTheme.operationalPrimary)
             .clipShape(Capsule())
             .shadow(color: SchedulingIdentityTheme.operationalPrimary.opacity(0.34), radius: 10, y: 8)
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .padding(.trailing, Spacing.s4)
@@ -307,30 +311,24 @@ struct GroupRosterView: View {
 
     private var loadingSkeleton: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
+            // In the roster's columns: who's seated on the left, the seats and controls on the right.
+            WideColumns {
                 Shimmer(height: 118, cornerRadius: Radii.xl)
-                    .padding(.top, Spacing.s3)
-                ForEach(0..<3, id: \.self) { _ in
+                    .schedulingSection(.trailing, order: 0)
+                ForEach(0..<3, id: \.self) { index in
                     Shimmer(height: 60, cornerRadius: Radii.lg + 2)
+                        .schedulingSection(index < 2 ? .leading : .trailing, order: 1 + index, spacing: Spacing.s3)
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.top, Spacing.s3)
         }
     }
 
     // MARK: Presented sheets / overlays
 
     private var nudgeSheet: some View {
-        SendNudgeSheet(
-            viewModel: SendNudgeViewModel(
-                owner: viewModel.owner,
-                bookingId: viewModel.bookingId,
-                eventTitle: "Attendees",
-                eventSubtitle: "\(viewModel.filled) attendee\(viewModel.filled == 1 ? "" : "s")",
-                counts: viewModel.nudgeCounts,
-                client: .shared
-            )
-        ) { showNudge = false }
+        SendNudgeSheet(viewModel: viewModel.nudge()) { showNudge = false }
     }
 
     @ViewBuilder private var noShowOverlay: some View {
@@ -360,5 +358,15 @@ private extension View {
                     .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg + 2, style: .continuous))
+    }
+}
+
+private extension GroupRosterView {
+    func section(_ overline: String, @ViewBuilder rows: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2 + 1) {
+            ExtrasOverline(text: overline)
+                .padding(.horizontal, 2)
+            VStack(spacing: Spacing.s2 + 1) { rows() }
+        }
     }
 }

@@ -22,6 +22,7 @@ const reach = require('./reach');
 const orderTargets = require('./orderTargets');
 const { K_ANON_MIN } = require('../place/densityReader');
 const C = require('./constants');
+const { smallerDiscount } = require('../campaignMoney/resultsPage');
 
 class CampaignError extends Error {
   constructor(statusCode, code, message, field = null) {
@@ -205,8 +206,9 @@ async function buildDraft(businessUserId, actorUserId, input, now = new Date()) 
   }
   if (!isNote) {
     const budget = input.budget_total_cents;
-    if (budget != null && budget !== 0 && (budget < C.BUDGET_MIN_CENTS || budget > C.BUDGET_MAX_CENTS)) {
-      throw invalid('A budget is from $25 to $5,000.', 'budget_total_cents');
+    // What this very area needs at least is asked again when it is paid for (campaignMoney/funding).
+    if (budget != null && budget !== 0 && (budget < C.BUDGET_FLOOR_CENTS || budget > C.BUDGET_MAX_CENTS)) {
+      throw invalid('A budget is from $5 to $5,000.', 'budget_total_cents');
     }
     fields.budget_total_cents = budget || 0;
   }
@@ -219,6 +221,9 @@ async function buildDraft(businessUserId, actorUserId, input, now = new Date()) 
 
   const creativeIn = input.creative || {};
   if (!creativeIn.headline) throw invalid('Write a headline.', 'creative.headline');
+  // A notice template's blanks (forecast.js): "We’re closed [day]" never goes out like that.
+  const blank = ['headline', 'subline', 'body'].find((part) => /\[[^\]]+\]/.test(creativeIn[part] || ''));
+  if (blank && input.format !== 'coupon') throw invalid('Fill in the words in [brackets] first.', `creative.${blank}`);
   let offer = null;
   if (input.format === 'coupon') {
     checkOffer(input.offer);
@@ -245,6 +250,8 @@ async function buildDraft(businessUserId, actorUserId, input, now = new Date()) 
     fine_print: finePrint(creativeIn, offer, endsAt, timeZone),
     fine_print_custom: Boolean(creativeIn.fine_print),
     offer,
+    // What the business wants from it; it only chooses what the composer offers first.
+    goal: input.goal || null,
     // What the composer chose, kept so a later change starts from the same answers.
     deliver_on: input.deliver_on || null,
     expires_in_days: input.expires_on ? null : (input.expires_in_days || 14),
@@ -402,6 +409,7 @@ function composerOf(row) {
   const offer = creative.offer || null;
   return {
     name: row.name || null,
+    goal: creative.goal || null,
     format: row.format,
     audience_mode: row.audience_mode,
     audience_segment: row.audience_segment || 'all',
@@ -444,6 +452,7 @@ function inputOf(row) {
   const offer = creative.offer || null;
   return {
     name: row.name,
+    goal: creative.goal || undefined,
     format: row.format,
     audience_mode: row.audience_mode,
     audience_segment: row.audience_segment,
@@ -522,6 +531,96 @@ async function updateDraft(business, actorUserId, campaignId, changes) {
   return view(data);
 }
 
+// What "Draft it wider", "Draft with 30 days" and the rest on a results page change, and the composer's step to open on.
+const ring = (miles) => `${miles} ${miles === 1 ? 'mile' : 'miles'}`;
+
+/** The next ring out with enough homes to judge an offer by, and more than the first one reached: in a small town, one step may add nobody. */
+async function widerRing(businessUserId, input, reached) {
+  const rings = C.RADIUS_MILES.filter((miles) => miles > (input.radius_miles || 0));
+  if (input.audience_mode !== 'radius' || rings.length === 0) return {};
+  const nearest = await targetFor(businessUserId, { ...input, radius_miles: rings[0] });
+  const targets = rings.map((miles) => ({ ...nearest, radius_meters: Math.round(miles * C.METERS_PER_MILE) }));
+  return { radius_miles: rings[await reach.firstWith(targets, Math.max(C.ENOUGH_TO_JUDGE, reached + C.REACH_ROUND))] };
+}
+
+const AGAIN = {
+  wider: { step: 'audience', change: async (input, from) => ({ ...input, budget_total_cents: 0,
+    ...await widerRing(from.business_user_id, input, Number(from.delivered_count) || 0) }),
+    said: ({ before, after, homes }) => (before.radius_miles && after.radius_miles > before.radius_miles
+      ? `The ring was ${ring(before.radius_miles)}. Now it’s ${ring(after.radius_miles)}${homes ? `, about ${homes.toLocaleString('en-US')} homes` : ''}.`
+      : 'Choose who gets it this time.') },
+  '30_days': { step: 'offer', change: (input) => ({ ...input, expires_in_days: 30 }), said: () => 'A copy that runs for 30 days.' },
+  smaller_discount: { step: 'offer', change: (input) => ({ ...input, offer: { ...input.offer, discount_value: smallerDiscount(input.offer) || input.offer?.discount_value } }),
+    said: ({ from, after }) => (after.offer?.discount_type === 'percentage' ? `A copy of “${from.name}” with ${after.offer.discount_value}% off.`
+      : `A copy of “${from.name}” with $${(after.offer.discount_value / 100).toFixed(2).replace(/\.00$/, '')} off.`) },
+  words: { step: 'offer', change: (input) => input, said: ({ from }) => `A copy of “${from.name}”. Give it a new headline or photo.` },
+  offer: { step: 'offer', change: (input) => input, said: ({ from }) => `A copy of “${from.name}”. Make the offer simpler, or its minimum lower.` },
+};
+
+/**
+ * A new draft from a campaign that went out, with one thing changed: it is opened in the composer and never sent by
+ * itself. Asked for twice, the draft that is already there (and not touched since) is answered again.
+ * Answers { campaign, step, said }: `said` is what is different from the first one, or what there is to change.
+ */
+async function draftAgain(business, actorUserId, campaignId, change) {
+  const from = await loadCampaign(business.id, campaignId);
+  if (from.status === 'draft') throw invalid('This one is still a draft: open it to change it.', 'campaign_id');
+  const { step, change: apply, said } = AGAIN[change];
+  // The same answers, delivered on the next round, ending the usual number of days after it.
+  const input = { ...inputOf(from), deliver_on: undefined, expires_on: undefined };
+  const tag = `${from.id}:${change}`;
+  const { data: there, error } = await supabaseAdmin.from('AdCampaign').select(CAMPAIGN_COLUMNS)
+    .eq('business_user_id', business.id).eq('status', 'draft').eq('creative_payload->>again_of', tag).limit(1);
+  if (error) throw new Error(error.message);
+  const words = (row) => said({ from, before: input, after: inputOf(row), homes: Number(row.k_anon_reach_estimate) || 0 });
+  if (there?.length) return { campaign: view(there[0]), step, said: words(there[0]) };
+  const made = await createDraft(business, actorUserId, await apply(input, from));
+  const { data: row, error: unread } = await supabaseAdmin.from('AdCampaign').select(CAMPAIGN_COLUMNS).eq('id', made.id).single();
+  if (unread) throw new Error(unread.message);
+  await supabaseAdmin.from('AdCampaign').update({ creative_payload: { ...(row.creative_payload || {}), again_of: tag } }).eq('id', made.id).eq('status', 'draft');
+  return { campaign: made, step, said: words(row) };
+}
+
+const REMIND_DAYS = 21;
+
+/** "Remind me in 3 weeks", on "Don't send again yet": kept on the campaign, and told once, to who asked, by the hourly sweep (remindDue). */
+async function remindLater(businessUserId, campaignId, userId) {
+  const row = await loadCampaign(businessUserId, campaignId);
+  const at = row.creative_payload?.remind_at || new Date(Date.now() + REMIND_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  if (!row.creative_payload?.remind_at) {
+    const { error } = await supabaseAdmin.from('AdCampaign').update({ creative_payload: { ...(row.creative_payload || {}), remind_at: at, remind_user_id: userId } }).eq('id', row.id);
+    if (error) throw new Error(error.message);
+  }
+  const zone = row.creative_payload?.time_zone || FALLBACK_TIME_ZONE;
+  return { remind_at: at, text: `We’ll remind you on ${DateTime.fromISO(at, { zone: 'utc' }).setZone(zone).toFormat('cccc, LLLL d')}.` };
+}
+
+/** Tells whoever asked that their reminder has come, once; nobody when the business has sent something since, or they left it. */
+async function remindDue(now = new Date()) {
+  const { data, error } = await supabaseAdmin.from('AdCampaign').select('id, name, business_user_id, creative_payload')
+    .lte('creative_payload->>remind_at', now.toISOString()).is('creative_payload->>reminded_at', null).limit(100);
+  if (error) throw new Error(error.message);
+  let told = 0;
+  for (const row of data || []) {
+    const askedAt = new Date(new Date(row.creative_payload.remind_at).getTime() - REMIND_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    const { data: since, error: unread } = await supabaseAdmin.from('AdCampaign').select('id').eq('business_user_id', row.business_user_id)
+      .neq('audience_mode', 'own_customers').not('status', 'in', '(draft,funding_pending,cancelled)').gte('starts_at', askedAt).limit(1);
+    // Read again in an hour.
+    if (unread) continue;
+    const { data: mine } = await supabaseAdmin.from('AdCampaign').update({ creative_payload: { ...row.creative_payload, reminded_at: now.toISOString() } })
+      .eq('id', row.id).is('creative_payload->>reminded_at', null).select('id').maybeSingle();
+    const userId = row.creative_payload.remind_user_id;
+    if (!mine || since.length || !userId || !(await require('../../utils/businessPermissions').hasPermission(row.business_user_id, userId, 'ads.manage'))) continue;
+    await require('../notificationService').createNotification({
+      userId, type: 'business_mail_campaign', title: 'Time for your next mailing?',
+      body: `You asked us to remind you after “${row.name}”. You haven’t sent an offer since.`,
+      link: `/app/businesses/${row.business_user_id}/dashboard?tab=mail`, metadata: { campaign_id: row.id, business_id: row.business_user_id },
+    });
+    told += 1;
+  }
+  return told;
+}
+
 async function listCampaigns(businessUserId, { limit = 50, offset = 0 } = {}) {
   const { data, error, count } = await supabaseAdmin.from('AdCampaign').select(CAMPAIGN_COLUMNS, { count: 'exact' })
     .eq('business_user_id', businessUserId).order('created_at', { ascending: false }).order('id', { ascending: false })
@@ -549,5 +648,5 @@ async function targetFor(businessUserId, input) {
     radius_meters: Math.round(input.radius_miles * C.METERS_PER_MILE), ...shared };
 }
 
-module.exports = { CampaignError, CAMPAIGN_COLUMNS, getCampaign, createDraft, updateDraft, listCampaigns, loadCampaign, loadLocation,
+module.exports = { CampaignError, CAMPAIGN_COLUMNS, AGAIN: Object.keys(AGAIN), getCampaign, createDraft, updateDraft, draftAgain, remindLater, remindDue, listCampaigns, loadCampaign, loadLocation,
   targetFor, view, offerPill };

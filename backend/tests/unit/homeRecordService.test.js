@@ -7,7 +7,7 @@ test('list binds Home, actor, record and date/source filters to one RPC', async 
   db.setRpcMock(rpc);
   await expect(service.list({ homeId: 'home', actorId: 'actor', kind: 'task', recordId: 'record', mailOnly: true }))
     .resolves.toMatchObject({ records: [record] });
-  expect(rpc).toHaveBeenCalledWith('get_home_records', { p_home_id: 'home', p_actor_id: 'actor', p_kind: 'task',
+  expect(rpc).toHaveBeenCalledWith('read_home_records', { p_home_id: 'home', p_actor_id: 'actor', p_kind: 'task',
     p_record_id: 'record', p_start_after: null, p_start_before: null, p_mail_only: true });
 });
 test.each(['create', 'update'])('%s preserves explicit null and omission in the atomic mutation', async action => {

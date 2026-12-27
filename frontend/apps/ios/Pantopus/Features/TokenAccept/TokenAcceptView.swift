@@ -16,6 +16,8 @@ public struct TokenAcceptView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var viewModel: TokenAcceptViewModel
     @State private var visible = false
+    /// The offer's width, which says whether it has two columns.
+    @State private var width: CGFloat = 0
 
     public init(viewModel: TokenAcceptViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -26,6 +28,7 @@ public struct TokenAcceptView: View {
             topBar
             content
         }
+        .closesOnEscape { viewModel.close() }
         .background(Theme.Color.appBg)
         .task { visible = true
             await viewModel.load()
@@ -51,10 +54,14 @@ public struct TokenAcceptView: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s2))
             : AnyLayout(HStackLayout())
         return layout {
-            Button("Close") { viewModel.close() }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(minWidth: 44, minHeight: 44)
-                .accessibilityIdentifier("tokenAcceptClose")
+            Button { viewModel.close() } label: {
+                Text("Close")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                    .pointerHighlightsWords()
+            }
+            .accessibilityIdentifier("tokenAcceptClose")
             if !dynamicTypeSize.isAccessibilitySize { Spacer() }
             Text("Invitation")
                 .scaledFont(16, weight: .semibold)
@@ -85,10 +92,9 @@ public struct TokenAcceptView: View {
             switch viewModel.state {
             case .loading:
                 loadingFrame
-            case let .ready(offer):
-                offerBody(offer, submitting: false)
-            case let .accepting(offer):
-                offerBody(offer, submitting: true)
+            case let .ready(offer), let .accepting(offer):
+                // One case, so the page stays where it is scrolled to while the answer is sent.
+                offerBody(offer, submitting: isSubmitting)
             case let .accepted(offer, message):
                 acceptedFrame(offer: offer, message: message)
             case .declined:
@@ -113,23 +119,53 @@ public struct TokenAcceptView: View {
     private func offerBody(_ offer: TokenAcceptOffer, submitting: Bool) -> some View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
+                // Where the page holds two columns: the invitation, its safety note and when it ends on the left, the
+                // role and what comes with it on the right. One column (phones, narrow windows) keeps this order.
+                WideColumns {
                     headerCard(offer)
+                        .placeColumn(.leading, order: 0)
                     roleCard(offer)
+                        .padding(.top, Spacing.s4)
+                        .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                     if !offer.benefits.isEmpty {
                         benefitsCard(offer)
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.trailing, order: 2)
                     }
                     safetyBand(offer.safetyBand)
+                        .padding(.top, Spacing.s4)
+                        .placeColumn(.leading, order: 3)
                     if let expiry = offer.expiry {
                         expiryCard(text: expiry)
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.leading, order: 4)
                     }
-                    Spacer(minLength: Spacing.s8)
+                    // Two columns end well above a tall window's foot: the answer stands under what is offered.
+                    if hasTwoColumns {
+                        stickyCTAs(offer: offer, submitting: submitting)
+                            .padding(.top, Spacing.s5)
+                            .placeColumn(.trailing, order: 5)
+                    }
                 }
-                .padding(Spacing.s4)
+                .wideColumnsMargins()
+                .padding(.vertical, Spacing.s4)
+                // The stack's last spacing and its closing spacer.
+                .padding(.bottom, Spacing.s4 + Spacing.s8)
             }
-            stickyCTAs(offer: offer, submitting: submitting)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            if !hasTwoColumns { stickyCTAs(offer: offer, submitting: submitting) }
         }
+        // On an iPad window that holds two columns the invitation takes the window's whole width.
+        .wideColumnsScreen()
         .accessibilityIdentifier("tokenAcceptOffer")
+    }
+
+    private var isSubmitting: Bool {
+        if case .accepting = viewModel.state { true } else { false }
+    }
+
+    private var hasTwoColumns: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize)
     }
 
     private func headerCard(_ offer: TokenAcceptOffer) -> some View {
@@ -266,9 +302,10 @@ public struct TokenAcceptView: View {
         .accessibilityIdentifier("tokenAcceptExpiry")
     }
 
+    /// The two answers: a bar at the foot of one column, the last part of the right one of two.
     private func stickyCTAs(offer: TokenAcceptOffer, submitting: Bool) -> some View {
         VStack(spacing: Spacing.s0) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            if !hasTwoColumns { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
             HStack(spacing: Spacing.s3) {
                 Button {
                     Task { await viewModel.decline() }
@@ -280,6 +317,7 @@ public struct TokenAcceptView: View {
                         .frame(height: 48)
                         .background(Theme.Color.appSurfaceSunken)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .pointerLift(cornerRadius: 10)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("tokenAcceptDecline")
@@ -299,13 +337,17 @@ public struct TokenAcceptView: View {
                     .frame(height: 48)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .pointerLift(cornerRadius: 10)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("tokenAcceptAccept")
                 .disabled(submitting)
             }
-            .padding(Spacing.s4)
-            .background(Theme.Color.appSurface)
+            // Buttons, not a banner, across a wide iPad window; half folded like a book, on one side of the Duo's fold.
+            .padBottomActionWidth()
+            .besideFold()
+            .padding(hasTwoColumns ? Spacing.s0 : Spacing.s4)
+            .background(hasTwoColumns ? Color.clear : Theme.Color.appSurface)
         }
     }
 
@@ -313,19 +355,26 @@ public struct TokenAcceptView: View {
 
     private var loadingFrame: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
+            // The answer's own places: the invitation on the left, the role and what comes with it on the right.
+            WideColumns {
                 Shimmer(height: 130, cornerRadius: 14)
+                    .placeColumn(.leading, order: 0)
                 Shimmer(height: 80, cornerRadius: Radii.lg)
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
                 Shimmer(height: 120, cornerRadius: Radii.lg)
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 2)
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
+        .wideColumnsScreen()
         .accessibilityIdentifier("tokenAcceptLoading")
     }
 
     private func acceptedFrame(offer _: TokenAcceptOffer, message: String) -> some View {
         VStack(spacing: 14) {
-            Spacer()
             Icon(.check, size: 36, color: Theme.Color.success)
                 .frame(width: 72, height: 72)
                 .background(Theme.Color.successBg)
@@ -338,15 +387,13 @@ public struct TokenAcceptView: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, Spacing.s8)
-            Spacer()
         }
-        .frame(maxWidth: .infinity)
+        .inviteResult()
         .accessibilityIdentifier("tokenAcceptAccepted")
     }
 
     private var declinedFrame: some View {
         VStack(spacing: Spacing.s3) {
-            Spacer()
             Icon(.x, size: 32, color: Theme.Color.appTextSecondary)
             Text("Invitation declined")
                 .font(.system(size: 18, weight: .bold))
@@ -356,8 +403,8 @@ public struct TokenAcceptView: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, Spacing.s8)
-            Spacer()
         }
+        .inviteResult()
         .accessibilityIdentifier("tokenAcceptDeclined")
     }
 
@@ -367,7 +414,6 @@ public struct TokenAcceptView: View {
         identifier: String = "tokenAcceptExpiredFrame"
     ) -> some View {
         VStack(spacing: Spacing.s3) {
-            Spacer()
             Icon(.alertCircle, size: 36, color: Theme.Color.warning)
             Text(title)
                 .font(.system(size: 18, weight: .bold))
@@ -377,14 +423,13 @@ public struct TokenAcceptView: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, Spacing.s8)
-            Spacer()
         }
+        .inviteResult()
         .accessibilityIdentifier(identifier)
     }
 
     private func errorFrame(message: String) -> some View {
         VStack(spacing: Spacing.s3) {
-            Spacer()
             Icon(.alertCircle, size: 36, color: Theme.Color.error)
             Text("Couldn't load this invite")
                 .font(.system(size: 18, weight: .bold))
@@ -403,11 +448,12 @@ public struct TokenAcceptView: View {
                     .frame(height: 36)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("tokenAcceptRetry")
-            Spacer()
         }
+        .inviteResult()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tokenAcceptError")
     }
@@ -437,6 +483,14 @@ public struct TokenAcceptView: View {
             label = "Guest pass"
         }
         return (label, bg, fg)
+    }
+}
+
+private extension View {
+    /// How an invitation ended, alone in the middle of its page. On a big screen its lines are no longer than a card's,
+    /// and it stands beside the fold of a half-folded Duo; phones center it as before.
+    func inviteResult() -> some View {
+        padBottomActionWidth().centeredClearOfFold()
     }
 }
 

@@ -77,6 +77,7 @@ private struct KeyFactRowView: View {
                     Icon(justCopied ? .check : .copy, size: 16, color: Theme.Color.primaryInk)
                 }
                 .frame(minWidth: 44, minHeight: 44)
+                .pointerHighlight()
                 .accessibilityLabel(justCopied ? "Copied" : "Copy \(row.label)")
             } else {
                 Text(row.value)

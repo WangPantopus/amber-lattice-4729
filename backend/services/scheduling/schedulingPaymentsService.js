@@ -58,10 +58,17 @@ function payoutAfter(booking) {
   return Number.isFinite(endMs) ? new Date(endMs + BOOKING_PAYOUT_AFTER_MS).toISOString() : null;
 }
 
-/** How the guest found the business: its own booking link, or Pantopus (booked in the app). */
+/**
+ * How the guest found the business: its own booking link, Pantopus (booked in the app), or a link Pantopus's MCP server
+ * gave an outside AI assistant (`?source=mcp_agent`, kept on the booking when it was made).
+ */
 function bookingWayIn(booking) {
+  if (booking.policy_snapshot?.way_in === 'mcp_agent') return 'mcp_agent';
   return booking.created_via === 'in_app' ? 'directory' : 'booking_link';
 }
+
+/** Whether Pantopus brought this guest, as it is for an order or a quote that came the same way (the fee's basis). */
+const bookingDiscovered = (booking) => ['directory', 'mcp_agent'].includes(bookingWayIn(booking));
 
 /**
  * Create a manual-capture PaymentIntent for a priced booking and link it to the Payment row.
@@ -97,7 +104,7 @@ async function createPaymentForBooking({ booking, eventType, coupon = null, gues
       return { success: false, error: businessMoney.CANNOT_RECEIVE.code, message: businessMoney.CANNOT_RECEIVE.error };
     }
     const basis = await businessMoney.feeBasisFor({ businessUserId: businessId, customerUserId: payerId,
-      discovered: bookingWayIn(booking) === 'directory' });
+      discovered: bookingDiscovered(booking) });
     sale = { ...sale, basis, payoutAfter: payoutAfter(booking) };
   }
 
@@ -214,7 +221,8 @@ async function burnCouponOfBooking(booking) {
   if (!used) return true;
   const outcome = await coupons().burnCaptured({
     redemptionId: used.redemptionId, paymentId: used.paymentId, payerId: used.payerId,
-    // The sale is the whole service at its price less the coupon, whether or not a deposit was all that was taken now.
+    // What was booked: the whole service at its price less the coupon, whether or not a deposit was all that was taken
+    // now. What has come in is counted from the booking's payments (mail_campaign_counts).
     orderTotalCents: booking.policy_snapshot.total_cents ?? booking.policy_snapshot.price_cents ?? null, discountCents: used.discountCents,
   });
   return outcome !== 'retry';
@@ -243,11 +251,18 @@ async function movePayout(booking) {
   if (bill.error) unmoved(bill.error);
   const quoteId = booking.policy_snapshot?.quote_id;
   const quotes = quoteId ? require('../quotes/quotes') : null;
+  // A job paused by a problem reported on its dispatch keeps its payouts held whatever its visit does
+  // (services/dispatch: needs_attention); moving the visit never gives them a payout time again.
+  const pause = quoteId ? await require('../dispatch/quoteLink').pauseState(quoteId) : 'clear';
+  if (pause === 'paused') return;
   const [deposit, quoteBill] = quotes ? await Promise.all([quotes.depositPaymentOf(quoteId), quotes.billPaymentOf(quoteId)]) : [null, null];
   const paymentIds = [booking.payment_id || deposit, bill.data?.payment_id, quoteBill].filter(Boolean);
   if (!paymentIds.length) return;
-  const { error } = await supabaseAdmin.from('Payment').update({ payout_after: payoutAfter(booking) })
+  let move = supabaseAdmin.from('Payment').update({ payout_after: payoutAfter(booking) })
     .in('id', paymentIds).not('payout_after', 'is', null).is('transfer_completed_at', null);
+  // The pause could not be read: a payment that is held stays held, and the rest still move with the visit.
+  if (pause === 'unread') move = move.neq('payout_after', 'infinity');
+  const { error } = await move;
   if (error) unmoved(error);
 }
 
@@ -396,6 +411,10 @@ async function refundForBooking({ booking, initiatedBy, reason = 'booking_cancel
   }
   try {
     const result = await stripeService.createSmartRefund(payment.id, amount, reason, initiatedBy || 'system');
+    // The business's share for what is left, at once: its Money page and statement show it before the payout does. The
+    // payout job does it before any payout when this can't (the card fee isn't reported yet).
+    await require('../businessMoney/refunds').repriceAfterPartialRefund(payment.id)
+      .catch((err) => logger.warn('[schedulingPaymentsService] share re-priced later', { paymentId: payment.id, error: err.message }));
     return { refunded: result.success === true, amount, pending: ['pending', 'requires_action'].includes(result.refundRequest?.status),
       refundRequest: result.refundRequest || null };
   } catch (err) {
@@ -625,6 +644,7 @@ module.exports = {
   chargeNowCents,
   payText,
   bookingWayIn,
+  bookingDiscovered,
   createPaymentForBooking,
   captureForBooking,
   settleCardFee,

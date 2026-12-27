@@ -202,9 +202,6 @@ private fun LoadedList(
                 onDelete = { onDelete(row) },
             )
         }
-        if (schedules.size == 1) {
-            SpecNote("With one schedule, this list is skipped — opening Availability drops you straight into the editor.")
-        }
     }
 }
 
@@ -330,23 +327,6 @@ private fun ScheduleCard(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun SpecNote(text: String) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(Radii.lg))
-                .background(PantopusColors.appSurfaceRaised)
-                .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
-                .padding(Spacing.s3),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-    ) {
-        PantopusIconImage(icon = PantopusIcon.Info, contentDescription = null, size = 14.dp, tint = PantopusColors.appTextMuted)
-        Text(text, color = PantopusColors.appTextSecondary, fontSize = 11.sp)
     }
 }
 

@@ -914,7 +914,7 @@ internal fun lookTakeBackLine(
     if (comesRightAway(to, arrival)) {
         RIGHT_AWAY_NO_TAKE_BACK
     } else if (to is CardRecipient.Email || to is CardRecipient.Link) {
-        "You can take it back until they open it."
+        "You can take it back until they save it to a mailbox."
     } else {
         "You can take it back until the carrier picks it up at 7 a.m. their time."
     }

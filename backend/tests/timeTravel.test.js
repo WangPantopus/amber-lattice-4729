@@ -148,6 +148,7 @@ describe('authorizeUpcomingGigs', () => {
       payment_id: 'pay-fail',
       title: 'Urgent Gig',
       scheduled_start: hoursFromNow(1), // 1 hour from now
+      accepted_at: hoursFromNow(-1), // long enough for the owner to fix a refused card
       status: 'assigned',
       payment_status: PAYMENT_STATES.AUTHORIZATION_FAILED,
     }]);

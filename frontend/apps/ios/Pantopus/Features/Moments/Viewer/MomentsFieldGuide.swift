@@ -18,6 +18,15 @@ struct MomentsFieldGuide: View {
     @State private var next: String?
     @State private var reading = true
     @State private var failed = false
+    /// The sheet's width, for the cards side by side; read before the list is in, so it never opens one across first.
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// Two across where the sheet has two halves (the page sheet from My Atlas on an iPad, the open Duo's); one across
+    /// everywhere else, as on a phone.
+    private var across: Int {
+        WideLayout.sheetSplits(width: width, dynamicTypeSize: dynamicTypeSize) ? 2 : 1
+    }
 
     var body: some View {
         // No NavigationStack: shown as a sheet from inside the viewer, a guide with one was shown again about once a
@@ -60,9 +69,11 @@ struct MomentsFieldGuide: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         }
         .background(Theme.Color.appBg.ignoresSafeArea())
         .task { await load(reset: true) }
+        .closesOnEscape("Done", perform: onClose)
         .accessibilityIdentifier("moments.fieldGuide")
     }
 
@@ -70,11 +81,17 @@ struct MomentsFieldGuide: View {
         List {
             if !decks.isEmpty {
                 Section("Steps you saved") {
-                    ForEach(decks) { deck in MomentsSavedDeckRow(deck: deck) { Task { await letGo(deck) } } }
+                    ForEach(sideBySide(decks)) { row in
+                        FieldGuideRow(row: row) { deck, alone in
+                            MomentsSavedDeckRow(deck: deck, swipes: alone) { Task { await letGo(deck) } }
+                        }
+                    }
                 }
             }
             Section {
-                ForEach(entries) { entry in row(entry) }
+                ForEach(sideBySide(entries)) { row in
+                    FieldGuideRow(row: row) { entry, alone in card(entry, swipes: alone) }
+                }
                 if next != nil {
                     Button("Show more") { Task { await load(reset: false) } }
                         .disabled(reading)
@@ -86,7 +103,16 @@ struct MomentsFieldGuide: View {
         }
     }
 
-    private func row(_ entry: FieldGuidePageDTO.Entry) -> some View {
+    /// The items a row of the list holds, in their order: `across` of them.
+    private func sideBySide<Item: Identifiable>(_ items: [Item]) -> [FieldGuideRowItems<Item>] {
+        let across = across
+        return stride(from: 0, to: items.count, by: across).map { start in
+            FieldGuideRowItems(items: Array(items[start..<min(start + across, items.count)]), across: across)
+        }
+    }
+
+    /// `swipes`: "Let it go" as a swipe too, on a card that has its row to itself.
+    private func card(_ entry: FieldGuidePageDTO.Entry, swipes: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             (Text("Likely \(entry.card.name ?? "something")").bold() + Text(entry.card.scientific.map { "  \($0)" } ?? "").italic())
                 .font(.system(size: 16))
@@ -112,7 +138,7 @@ struct MomentsFieldGuide: View {
         }
         .padding(.vertical, 4)
         .swipeActions {
-            Button("Let it go", role: .destructive) { Task { await letGo(entry) } }
+            if swipes { Button("Let it go", role: .destructive) { Task { await letGo(entry) } } }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.fieldGuide.card")
@@ -152,6 +178,43 @@ struct MomentsFieldGuide: View {
     }
 }
 
+/// A row of the guide: one card, or two side by side.
+private struct FieldGuideRowItems<Item: Identifiable>: Identifiable {
+    let items: [Item]
+    let across: Int
+
+    /// The first item's: a row keeps its place as cards are let go or added under it.
+    var id: Item.ID {
+        items[0].id
+    }
+}
+
+/// Draws a row of the guide. One across, the card alone, exactly the phone's row; two across, the cards from the top with
+/// a line between them, and the last one alone keeps its half.
+private struct FieldGuideRow<Item: Identifiable, Card: View>: View {
+    let row: FieldGuideRowItems<Item>
+    /// The card, and whether it has the row to itself.
+    @ViewBuilder let card: (Item, Bool) -> Card
+
+    var body: some View {
+        if row.across < 2, let item = row.items.first {
+            card(item, true)
+        } else {
+            HStack(alignment: .top, spacing: Spacing.s4) {
+                ForEach(row.items) { item in
+                    if item.id != row.id { Divider() }
+                    card(item, false)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                if row.items.count < row.across {
+                    Divider().hidden()
+                    Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+                }
+            }
+        }
+    }
+}
+
 extension MomentsFieldGuide {
     /// How tall the guide opens over the viewer. Shown from inside the viewer, a sheet at full height closed by itself
     /// right after it opened (the new Pulse shows the viewer from inside its tab's navigation stack; the Pulse track
@@ -162,7 +225,13 @@ extension MomentsFieldGuide {
 extension View {
     /// The field guide's sheet over the viewer (`MomentsFieldGuide.overViewerDetents`).
     func overViewerSheet() -> some View {
-        presentationDetents(MomentsFieldGuide.overViewerDetents)
-            .presentationDragIndicator(.visible)
+        frame(idealHeight: MomentsSheetHeight.list)
+            .presentationDetentsFittingContentOnIPad(MomentsFieldGuide.overViewerDetents, dragIndicator: .visible)
     }
+}
+
+/// How tall a sheet that is a list opens as a card on an iPad (`presentationDetentsFittingContentOnIPad` sizes a card
+/// to its content, and a list has no height of its own). Phones size the sheet by its detents and never read it.
+enum MomentsSheetHeight {
+    static let list: CGFloat = 560
 }

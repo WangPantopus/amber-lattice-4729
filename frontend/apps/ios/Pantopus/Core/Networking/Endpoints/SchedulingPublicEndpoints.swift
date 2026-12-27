@@ -38,19 +38,22 @@ public enum SchedulingPublicEndpoints {
         Endpoint(method: .get, path: "/api/public/book/\(Endpoint.pathSegment(slug))", authenticated: false)
     }
 
-    /// `GET /api/public/book/:slug/:eventTypeSlug/slots?from&to&tz` — slots.
+    /// `GET /api/public/book/:slug/:eventTypeSlug/slots?from&to&tz` — slots. `asked`, from a customer's page only: `page` as
+    /// it opens, or the day (yyyy-MM-dd) somebody tapped that has no time. A business is told how many asked and had none,
+    /// never who; the session goes along so that its own team isn't counted.
     public static func slots(
         slug: String,
         eventTypeSlug: String,
         from: String,
         to: String,
-        tz: String? = nil
+        tz: String? = nil,
+        asked: String? = nil
     ) -> Endpoint {
         Endpoint(
             method: .get,
             path: "/api/public/book/\(Endpoint.pathSegment(slug))/\(Endpoint.pathSegment(eventTypeSlug))/slots",
-            query: filtered(["from": from, "to": to, "tz": tz]),
-            authenticated: false
+            query: filtered(["from": from, "to": to, "tz": tz, "asked": asked]),
+            authenticated: asked != nil
         )
     }
 

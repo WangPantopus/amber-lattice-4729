@@ -90,6 +90,16 @@ export function tableEdge(hex: string | null | undefined): string {
 }
 
 /**
+ * How large the handwritten line under a picture is, in hundredths of the card's width: a long one is smaller, so it ends
+ * before the postmark (the hand runs up to 0.53 em a letter). Capitals run wider, so past the few any line has they count
+ * for more: a sender's own line may be all capitals.
+ */
+export function handLineSize(text: string): number {
+  const capitals = text.match(/\p{Lu}/gu)?.length ?? 0;
+  return Math.min(4.8, 70 / Math.max(1, text.length * 0.53 + Math.max(0, capitals - 4) * 0.17));
+}
+
+/**
  * A Bible verse reference ("John 3:16 (KJV)"), the caption of the Christmas with Jesus Christ pictures. It prints in the
  * card's serif, italic, not in the pen, so the colon reads (design plan 1.12). Stored captions don't change.
  */
@@ -97,10 +107,21 @@ export function isVerseReference(caption: string | null | undefined): boolean {
   return /\d+:\d+(?:[-\u2013]\d+)?(?:\s*\([A-Z]+\))?$/u.test((caption || '').trim());
 }
 
-/** The first name of a shown name ("Juniper H." is Juniper). */
+// Said with the name after it, never alone: "Aunt Lin", "Mr. Lee", "Your neighbors".
+const GOES_WITH_A_NAME = /^(?:the|my|your|our|aunt|auntie|aunty|uncle|cousin|grandma|grandpa|granny|nana|papa|mr|mrs|ms|miss|dr|pastor|father|mother|sister|brother|coach|t[ií]a|t[ií]o|abuela|abuelo)\.? /i;
+/**
+ * The first name of a shown name ("Juniper H." is Juniper). A family, people signing together, or a name that starts with
+ * what someone is called is said whole: "The Patel family", "Ana and Luis", "Aunt Lin". So is a name typed on a card made
+ * without an account, whose words the server joins with no-break spaces.
+ */
 export function firstNameOf(name: string | null | undefined): string {
-  return (name || '').trim().split(/\s+/)[0] || 'Someone';
+  const whole = (name || '').trim().replace(/[^\S\u00a0]+/g, ' ');
+  if (GOES_WITH_A_NAME.test(whole) || /\s(?:and|&|y)\s| family$/i.test(whole)) return whole;
+  return whole.split(' ')[0] || 'Someone';
 }
+
+/** A name typed on a card made without an account, for a line that may wrap: the server joins its words so the apps say it whole. */
+export const looseName = (name: string | null | undefined): string => (name || '').replace(/\u00a0/g, ' ');
 
 /** A small repeatable random: the same seed draws the same numbers in every app. */
 export function seededRandom(seed: number): () => number {
@@ -126,6 +147,13 @@ export function postmarkDay(when: string | null | undefined): string {
   const date = new Date(when.length === 10 ? `${when}T12:00:00` : when);
   if (Number.isNaN(date.getTime())) return '';
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase();
+}
+
+/** The postmark's year: the year it was mailed, by the same clock as its day; `year` (the card's own) when there's no day.
+ *  They differ on a New Year card, mailed in December for the year it brings in. */
+export function postmarkYear(when: string | null | undefined, year: number): number {
+  const date = when ? new Date(when.length === 10 ? `${when}T12:00:00` : when) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.getFullYear() : year;
 }
 
 /** Days from now until `iso`, counted by calendar day in this browser. */

@@ -21,11 +21,14 @@ public struct BusinessMapResponse: Decodable, Sendable, Hashable {
     public let cells: [BusinessMapCell]
     public let listingsTotal: Int?
     public let listingsTruncated: Bool
+    /// The first look at a place: some of its shops are still being read. Ask again in a moment.
+    public let listingsPending: Bool
     public let release: String?
     public let attribution: String?
 
     private enum CodingKeys: String, CodingKey {
         case markers, listings, cells, release, attribution
+        case listingsPending = "listings_pending"
         case listingsMode = "listings_mode"
         case listingsTotal = "listings_total"
         case listingsTruncated = "listings_truncated"
@@ -39,6 +42,7 @@ public struct BusinessMapResponse: Decodable, Sendable, Hashable {
         cells = c.lossyList(BusinessMapCell.self, forKey: .cells)
         listingsTotal = c.lenient(Int.self, forKey: .listingsTotal)
         listingsTruncated = c.lenient(Bool.self, forKey: .listingsTruncated) ?? false
+        listingsPending = c.lenient(Bool.self, forKey: .listingsPending) ?? false
         release = c.lenient(String.self, forKey: .release)
         attribution = c.lenient(String.self, forKey: .attribution)
     }
@@ -66,6 +70,8 @@ public struct BusinessMapMarker: Decodable, Sendable, Hashable, Identifiable {
     public let activeMomentCount: Int
     /// The newest of them, or nil.
     public let latestMoment: BusinessLiveMoment?
+    /// What of its catalog matched the search, at most three (Wave D).
+    public let matchedItems: [MatchedCatalogItemDTO]
 
     public var id: String {
         businessUserId
@@ -82,6 +88,7 @@ public struct BusinessMapMarker: Decodable, Sendable, Hashable, Identifiable {
         case listingId = "listing_id"
         case activeMomentCount = "active_moment_count"
         case latestMoment = "latest_moment"
+        case matchedItems = "matched_items"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -102,6 +109,37 @@ public struct BusinessMapMarker: Decodable, Sendable, Hashable, Identifiable {
         group = c.lenient(String.self, forKey: .group)
         activeMomentCount = c.lenient(Int.self, forKey: .activeMomentCount) ?? 0
         latestMoment = c.lenient(BusinessLiveMoment.self, forKey: .latestMoment)
+        matchedItems = c.lossyList(MatchedCatalogItemDTO.self, forKey: .matchedItems)
+    }
+
+    public init(
+        businessUserId: String,
+        username: String?,
+        name: String,
+        latitude: Double,
+        longitude: Double,
+        categories: [String],
+        isOpenNow: Bool?,
+        verified: Bool,
+        group: String?
+    ) {
+        self.businessUserId = businessUserId
+        self.username = username
+        self.name = name
+        profilePictureUrl = nil
+        self.latitude = latitude
+        self.longitude = longitude
+        self.categories = categories
+        businessType = nil
+        averageRating = nil
+        reviewCount = 0
+        self.isOpenNow = isOpenNow
+        self.verified = verified
+        listingId = nil
+        self.group = group
+        activeMomentCount = 0
+        latestMoment = nil
+        matchedItems = []
     }
 }
 
@@ -196,15 +234,35 @@ public struct BusinessMapListing: Decodable, Sendable, Hashable, Identifiable {
 
     /// A listing of the list's search, drawn on the map; one that serves an area (no point) has none.
     public init?(_ found: BusinessMapSearchListing) {
-        guard !found.servesArea, let lat = found.lat, let lng = found.lng else { return nil }
+        guard let point = found.point else { return nil }
         id = found.id
         name = found.name
         group = found.group
         category = found.category
-        self.lat = lat
-        self.lng = lng
+        lat = point.lat
+        lng = point.lng
         openNow = found.openNow
         brand = nil
+    }
+
+    public init(
+        id: String,
+        name: String,
+        group: String?,
+        category: String?,
+        lat: Double,
+        lng: Double,
+        openNow: Bool?,
+        brand: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.group = group
+        self.category = category
+        self.lat = lat
+        self.lng = lng
+        self.openNow = openNow
+        self.brand = brand
     }
 }
 
@@ -325,80 +383,45 @@ public struct BusinessListingClaimedBy: Decodable, Sendable, Hashable {
     }
 }
 
-// MARK: - The list (§7)
-
-/// `GET /api/businesses/search?listings=1&south=…`: the Pantopus businesses in `results` (as today), the listings
-/// after them.
-public struct BusinessMapSearchResponse: Decodable, Sendable, Hashable {
-    public let results: [BusinessDiscoverySearchResponse.Item]
-    public let hasMoreResults: Bool
-    public let listings: [BusinessMapSearchListing]
-    public let listingsTotal: Int?
-    public let listingsPage: Int
-    public let listingsHasMore: Bool
-
-    private enum CodingKeys: String, CodingKey {
-        case results, pagination, listings
-        case listingsTotal = "listings_total"
-        case listingsPage = "listings_page"
-        case listingsHasMore = "listings_has_more"
-    }
-
-    private enum PaginationKeys: String, CodingKey {
-        case hasMore = "has_more"
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        results = c.lossyList(BusinessDiscoverySearchResponse.Item.self, forKey: .results)
-        let pagination = try? c.nestedContainer(keyedBy: PaginationKeys.self, forKey: .pagination)
-        hasMoreResults = pagination?.lenient(Bool.self, forKey: .hasMore) ?? false
-        listings = c.lossyList(BusinessMapSearchListing.self, forKey: .listings)
-        listingsTotal = c.lenient(Int.self, forKey: .listingsTotal)
-        listingsPage = c.lenient(Int.self, forKey: .listingsPage) ?? 1
-        listingsHasMore = c.lenient(Bool.self, forKey: .listingsHasMore) ?? false
-    }
-}
-
-/// A listing in the list. A `serves_area` one has no point and no street: "Serves this area" with its city.
-public struct BusinessMapSearchListing: Decodable, Sendable, Hashable, Identifiable {
-    public let id: String
-    public let name: String
-    public let group: String?
-    public let category: String?
-    public let city: String?
-    public let lat: Double?
-    public let lng: Double?
-    public let servesArea: Bool
-    public let openNow: Bool?
-    public let distanceM: Double?
-
-    private enum CodingKeys: String, CodingKey {
-        case id, name, group, category, city, lat, lng
-        case servesArea = "serves_area"
-        case openNow = "open_now"
-        case distanceM = "distance_m"
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        name = try c.decode(String.self, forKey: .name)
-        group = c.lenient(String.self, forKey: .group)
-        category = c.lenient(String.self, forKey: .category)
-        city = c.lenient(String.self, forKey: .city)
-        lat = c.lenient(Double.self, forKey: .lat)
-        lng = c.lenient(Double.self, forKey: .lng)
-        servesArea = c.lenient(Bool.self, forKey: .servesArea) ?? false
-        openNow = c.lenient(Bool.self, forKey: .openNow)
-        distanceM = c.lenient(Double.self, forKey: .distanceM)
-    }
-}
-
 // MARK: - Report (§8)
 
 /// `POST /api/businesses/listings/:id/reports` body.
 public struct BusinessListingReportBody: Encodable, Sendable, Hashable {
     public let kind: String
     public let note: String?
+}
+
+// MARK: - Neighbor Business Submission (Step 6a)
+
+/// `POST /api/businesses/listings/submissions` body.
+public struct BusinessListingSubmissionBody: Encodable, Sendable, Hashable {
+    public let name: String
+    public let categoryGroup: String
+    public let street: String
+    public let city: String
+    public let state: String
+    public let zipcode: String
+    public let phone: String?
+    public let website: String?
+    public let note: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case name, street, city, state, zipcode, phone, website, note
+        case categoryGroup = "category_group"
+    }
+}
+
+public struct BusinessListingSubmissionResponse: Decodable, Sendable, Hashable {
+    public struct Submission: Decodable, Sendable, Hashable {
+        public let id: String
+        public let pantopusId: String
+        public let status: String
+
+        private enum CodingKeys: String, CodingKey {
+            case id, status
+            case pantopusId = "pantopus_id"
+        }
+    }
+
+    public let submission: Submission
 }

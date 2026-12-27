@@ -30,6 +30,8 @@ public final class EarnViewModel {
     }
 
     public private(set) var state: State = .loading
+    /// Here rather than in the page, so it stays when the Mail tab lays the page out anew (the Duo folded, an iPad turned).
+    public var selectedTab: EarnTab = .offers
 
     /// How this instance resolves `load()`.
     private enum Source {
@@ -225,4 +227,11 @@ private extension String {
         let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
+}
+
+/// The two tabs' models of one Earn page, kept together while the page is on the Mail tab's stack (`MailScreenModels`).
+@MainActor
+final class EarnScreenModels {
+    let earnings = EarnViewModel()
+    let offers = EarnOffersViewModel()
 }

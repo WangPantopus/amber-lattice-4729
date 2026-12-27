@@ -15,16 +15,14 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import ErrorState from '@/components/ui/ErrorState';
 import InviteMemberModal from '@/components/home/InviteMemberModal';
 import HouseholdVotes from '@/components/home/members/HouseholdVotes';
+import MovedOutNotice from '@/components/home/members/MovedOutNotice';
 import { failureMessage } from '@/components/home/share/shareFailure';
 import { chosenUsername, usernameHandle } from '@pantopus/utils';
 import { RETURN_REFRESH_MS, transientFailure } from '@/components/home/returnRefresh';
+import { assignableRolesFor, mayRemoveMember } from '@/components/home/members/memberRoles';
+import { useResidencyQueue } from '@/components/home/residency/queue/useResidencyQueue';
+import { ResidencyQueueContent } from '@/components/home/residency/queue/ResidencyQueueContent';
 
-// Roles "Change role" can give, and each role's rank on the server (home_role_rank). Owners change
-// through the ownership flow, and a non-owner can only give roles below their own.
-const ASSIGNABLE_ROLES = ['admin', 'manager', 'member', 'restricted_member', 'guest'];
-const ROLE_RANK: Record<string, number> = {
-  service_provider: 5, guest: 10, restricted_member: 20, member: 30, lease_resident: 35, manager: 40, admin: 50, owner: 60,
-};
 const DISPLAY_ROLE_ORDER = ['owner', 'admin', 'manager', 'lease_resident', 'member', 'restricted_member', 'guest', 'service_provider'];
 // `color` is a shade that keeps 12px bold text at WCAG AA (4.5:1) on the page and card backgrounds;
 // `dark` is a lighter shade of the same hue, for text on dark mode's dark surfaces.
@@ -40,16 +38,6 @@ const ROLE_META: Record<string, { icon: typeof ShieldCheck; color: string; dark:
 };
 const ACCENT_TEXT = 'text-[color:var(--accent)] dark:text-[color:var(--accent-dark)]';
 const accentStyle = (meta: { color: string; dark: string }) => ({ '--accent': meta.color, '--accent-dark': meta.dark } as CSSProperties);
-
-/** The roles the viewer may give this member, as mutate_home_member (and the iOS/Android role pickers) allow. */
-function assignableRolesFor(access: any, member: any): string[] {
-  const current = member.role_base || member.role;
-  if (!access || member.id === access.occupancy?.id || current === 'owner') return [];
-  const actorIsOwner = access.isOwner === true;
-  const actorRank = actorIsOwner ? ROLE_RANK.owner : ROLE_RANK[access.effective_role_base || access.role_base] || 0;
-  if (!actorIsOwner && (ROLE_RANK[current] || 0) >= actorRank) return [];
-  return ASSIGNABLE_ROLES.filter((r) => r !== current && (actorIsOwner || ROLE_RANK[r] < actorRank));
-}
 
 type MemberTab = 'members' | 'requests' | 'audit';
 
@@ -87,6 +75,8 @@ function MembersContent() {
   // members they could ask the household about now.
   const [removalVotes, setRemovalVotes] = useState<HouseholdRemovalVote[]>([]);
   const [canStartVoteFor, setCanStartVoteFor] = useState<string[]>([]);
+  // "This person moved out" (GET /:id/moved-out-reports): a report about this person, and the members they reported or could.
+  const [movedOut, setMovedOut] = useState<api.homeOwnership.MovedOutReports | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<MemberTab>('members');
   const [busyRequestId, setBusyRequestId] = useState<string | null>(null);
@@ -115,7 +105,7 @@ function MembersContent() {
     pageConfirmation.current = null;
     if (dialog && confirmStore.getSnapshot() === dialog) confirmStore.close(false);
     setRoleMenuFor(null); setMembers([]); setMyAccess(null); setAuditLog([]); setAuditError(''); setAccessRequests([]); setRequestsError(''); setMembersError(''); setBusyRequestId(null);
-    setRemovalVotes([]); setCanStartVoteFor([]);
+    setRemovalVotes([]); setCanStartVoteFor([]); setMovedOut(null);
   }, []);
   // A full load clears the page first. A background re-check (coming back to the page) keeps it and applies
   // only complete, verified answers; a refusal or an answer that doesn't verify reloads in full instead.
@@ -129,10 +119,10 @@ function MembersContent() {
     lastAttempt.current = Date.now();
     if (!background) setLoading(true);
     inFlight.current++;
-    const [membersRes, accessRes, auditRes, reqRes, votesRes] = await Promise.allSettled([
+    const [membersRes, accessRes, auditRes, reqRes, votesRes, movedOutRes] = await Promise.allSettled([
       api.homeIam.getHomeMembers(homeId), api.homeIam.getMyHomeAccess(homeId),
       api.homeIam.getAuditLog(homeId), api.getHouseholdAccessRequests(homeId, { status: 'pending' }),
-      api.homeOwnership.getRemovalVotes(homeId),
+      api.homeOwnership.getRemovalVotes(homeId), api.homeOwnership.getMovedOutReports(homeId),
     ]).finally(() => { inFlight.current--; });
     if (!current()) return;
     const memberRows = (value: any) => {
@@ -164,6 +154,7 @@ function MembersContent() {
     if (votesRes.status === 'fulfilled' && Array.isArray(votesRes.value?.votes) && Array.isArray(votesRes.value?.can_start_for)) {
       setRemovalVotes(votesRes.value.votes); setCanStartVoteFor(votesRes.value.can_start_for);
     }
+    if (movedOutRes.status === 'fulfilled' && Array.isArray(movedOutRes.value?.can_report)) setMovedOut(movedOutRes.value);
     setLoading(false);
   }, [homeId, retire]);
 
@@ -193,6 +184,10 @@ function MembersContent() {
   }, [tabFromUrl]);
 
   const canManage = !membersError && myAccess?.hasAccess === true && myAccess.permissions.includes('members.manage');
+  // Somebody who adds this address and says they live here waits in the residency queue; an invitation-link request waits
+  // in accessRequests. Both are requests to join, so both are here.
+  const residencyQueue = useResidencyQueue(homeId, canManage);
+  const requestCount = accessRequests.length + residencyQueue.claims.length;
 
   const grouped = DISPLAY_ROLE_ORDER.reduce<Record<string, any[]>>((acc, role) => {
     const roleMembers = members.filter((m: any) => m.role === role || m.role_base === role);
@@ -251,7 +246,9 @@ function MembersContent() {
     const name = member.display_name || chosenUsername(member.user?.username || member.username) || 'this member';
     const confirmation = confirmStore.open({
       title: 'Confirm they live here',
-      description: `Confirm that ${name} lives here? They'll see the home's codes, documents, bills and emergency info again. You can still remove them later.`,
+      // Somebody nobody answered never saw more than the overview; a claim that stepped back had its role's rights before.
+      description: `Confirm that ${name} lives here? ${member.claim_review.reason === 'unanswered'
+        ? 'They can then open what everybody who lives here can.' : 'What their role opens is open to them again.'} You can still remove them later.`,
       confirmLabel: 'Yes, they live here',
       variant: 'primary',
     });
@@ -299,6 +296,33 @@ function MembersContent() {
       await fetchData();
     } catch (err: any) { if (current()) toast.error(err?.message || 'The vote couldn’t start. Please try again.'); }
   }, [homeId, canStartVoteFor, fetchData]);
+
+  // Tell Pantopus that a past tenant moved out. It changes nobody's access: Pantopus decides (homeMovedOutService).
+  const handleMovedOut = useCallback(async (member: any) => {
+    if (!homeId || typeof member.user_id !== 'string' || !movedOut?.can_report.includes(member.user_id)) return;
+    const name = member.display_name || chosenUsername(member.user?.username || member.username) || 'this member';
+    const revision = generation.current, token = api.getAuthToken(), origin = api.getApiBaseUrl();
+    const marker = localStorage.getItem(api.AUTH_SESSION_CHANGE_KEY);
+    const current = () => generation.current === revision && api.getAuthToken() === token && api.getApiBaseUrl() === origin
+      && localStorage.getItem(api.AUTH_SESSION_CHANGE_KEY) === marker && document.visibilityState !== 'hidden';
+    const confirmation = confirmStore.open({
+      title: `Did ${name} move out?`,
+      description: `We’ll tell Pantopus that ${name} doesn’t live here any more. ${name} keeps access until Pantopus decides, and is asked whether they still live here. They aren’t told who said so.`,
+      confirmLabel: 'Tell Pantopus',
+      variant: 'primary',
+    });
+    const dialog = confirmStore.getSnapshot();
+    pageConfirmation.current = dialog;
+    const yes = await confirmation;
+    if (pageConfirmation.current === dialog) pageConfirmation.current = null;
+    if (!yes || !current()) return;
+    try {
+      await api.homeOwnership.reportMovedOut(homeId, member.user_id);
+      if (!current()) return;
+      toast.success('Thanks. Pantopus will look into it and tell you.');
+      await fetchData();
+    } catch (err: any) { if (current()) toast.error(err?.message || 'That wasn’t sent. Please try again.'); }
+  }, [homeId, movedOut, fetchData]);
 
   const handleApproveAccessRequest = useCallback(async (requestId: string) => {
     if (!canManage || !homeId) return;
@@ -364,7 +388,7 @@ function MembersContent() {
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-6">
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div className="flex items-center gap-3">
           <button onClick={() => router.back()} aria-label="Back" className="p-1.5 hover:bg-app-hover rounded-lg transition"><ArrowLeft className="w-5 h-5 text-app-text" /></button>
           <h1 className="text-xl font-bold text-app-text">Members</h1>
@@ -384,6 +408,7 @@ function MembersContent() {
         {membersError && <p role="alert" className="text-sm text-amber-800">{membersError}</p>}
       </div>
       <HouseholdVotes homeId={homeId} votes={removalVotes} onChanged={() => void fetchData()} />
+      {movedOut?.about_you && <MovedOutNotice homeId={homeId} report={movedOut.about_you} onChanged={() => void fetchData()} />}
 
       {/* Tabs */}
       <div className="flex border-b border-app-border mb-4 overflow-x-auto">
@@ -392,7 +417,7 @@ function MembersContent() {
         </button>
         {canManage && (
           <button type="button" onClick={() => setTab('requests')} className={`px-4 py-2.5 text-sm font-medium transition whitespace-nowrap ${tab === 'requests' ? 'text-emerald-600 border-b-2 border-emerald-600' : 'text-app-text-secondary hover:text-app-text'}`}>
-            Requests {!requestsError && `(${accessRequests.length})`}
+            Requests {!requestsError && residencyQueue.phase !== 'error' && `(${requestCount})`}
           </button>
         )}
         {canManage && (
@@ -433,12 +458,24 @@ function MembersContent() {
                         {member.joined_at && <p className="text-[11px] text-app-text-muted mt-0.5">Joined {new Date(member.joined_at).toLocaleDateString()}</p>}
                         {member.claim_review && (
                           <p className="text-xs text-amber-800 dark:text-amber-300 mt-1">
-                            {member.claim_review.set_aside
-                              ? 'Claimed this home before you verified your address. They can’t see the home’s codes, documents, bills or emergency info until you confirm they live here.'
+                            {member.claim_review.reason === 'unanswered'
+                              ? 'Proved the address by mail, and nobody at home answered. They see only the overview and tasks until you confirm they live here.'
+                              : member.claim_review.set_aside
+                              ? 'Claimed this home before you verified your address. They see only the overview and tasks until you confirm they live here.'
                               : 'Claimed this home. A verified resident confirmed they live here.'}
                           </p>
                         )}
+                        {movedOut?.reported.includes(member.user_id) && (
+                          <p className="text-xs text-app-text-secondary mt-1">You said they moved out. Pantopus is looking into it.</p>
+                        )}
                       </div>
+                      {movedOut?.can_report.includes(member.user_id) && (
+                        <button type="button" onClick={() => void handleMovedOut(member)}
+                          aria-label={`Tell Pantopus that ${member.display_name || chosenUsername(member.user?.username || member.username) || 'this member'} moved out`}
+                          className="px-2 py-1 text-xs font-medium text-app-text-secondary border border-app-border rounded-lg hover:bg-app-hover transition flex-shrink-0">
+                          Moved out?
+                        </button>
+                      )}
                       {canStartVoteFor.includes(member.user_id) && (
                         <button type="button" onClick={() => void handleStartVote(member)}
                           aria-label={`Ask the household whether ${member.display_name || chosenUsername(member.user?.username || member.username) || 'this member'} lives here`}
@@ -476,7 +513,7 @@ function MembersContent() {
                               )}
                             </div>
                           )}
-                          {(canManage || member.claim_review?.can_remove) && (
+                          {((canManage && mayRemoveMember(myAccess, member)) || member.claim_review?.can_remove) && (
                             <button onClick={() => handleRemove(member)} title="Remove" aria-label={`Review removal of ${member.display_name || chosenUsername(member.user?.username || member.username) || 'this member'}`} className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition">
                               <UserMinus className="w-4 h-4" />
                             </button>
@@ -503,14 +540,18 @@ function MembersContent() {
         </div>
       ) : tab === 'requests' ? (
         canManage ? (
-          requestsError ? (
+          <>
+          {(residencyQueue.phase === 'error' || residencyQueue.claims.length > 0) && (
+            <div className="mb-3"><ResidencyQueueContent homeId={homeId} queue={residencyQueue} fromMembers /></div>
+          )}
+          {requestsError ? (
             <ErrorState message={requestsError} onRetry={() => void fetchData()} />
-          ) : accessRequests.length === 0 ? (
+          ) : requestCount > accessRequests.length && accessRequests.length === 0 ? null : accessRequests.length === 0 ? (
             <div className="text-center py-16 px-4">
               <Mail className="w-10 h-10 mx-auto text-app-text-muted mb-3" />
               <p className="text-sm text-app-text-secondary">No pending requests</p>
               <p className="text-xs text-app-text-muted mt-2 max-w-sm mx-auto">
-                When someone asks to join from the claim flow, their request appears here.
+                When someone adds this address and asks to join, their request appears here.
               </p>
             </div>
           ) : (
@@ -558,7 +599,8 @@ function MembersContent() {
                 );
               })}
             </div>
-          )
+          )}
+          </>
         ) : (
           <div className="text-center py-16 text-sm text-app-text-secondary">
             You don&apos;t have access to review requests.

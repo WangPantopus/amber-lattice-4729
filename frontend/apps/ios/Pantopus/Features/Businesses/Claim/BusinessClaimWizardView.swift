@@ -24,6 +24,7 @@ struct BusinessClaimWizardView: View {
                 case .confirm: ClaimConfirmStep(model: model)
                 }
             }
+            .livePreview { BusinessClaimPreview(model: model) }
             // A refused Publish is said under the page; bring it into view and read it out.
             .onChange(of: model.saveFailure) { _, failure in
                 guard let failure else { return }
@@ -32,10 +33,17 @@ struct BusinessClaimWizardView: View {
                     AccessibilityNotification.Announcement(failure).post()
                 }
             }
-            // Every other refusal sits right under what it refuses; VoiceOver hears it as it appears.
+            // Every other refusal sits right under what it refuses; on a code step a taller refusal can push "Send it
+            // again" behind the sticky button while the keypad is up, so bring it into view and read the refusal out.
             .onChange(of: model.refusal) { _, refusal in
                 guard let refusal else { return }
-                AccessibilityNotification.Announcement(refusal.message).post()
+                Task { @MainActor in
+                    if model.step == .prove {
+                        let target = model.showsResendRow ? ClaimProveStep.resendRowID : ClaimProveStep.refusalID
+                        withAnimation { proxy.scrollTo(target, anchor: .bottom) }
+                    }
+                    AccessibilityNotification.Announcement(refusal.message).post()
+                }
             }
             .onChange(of: model.pendingEvent) { _, event in
                 guard let event else { return }

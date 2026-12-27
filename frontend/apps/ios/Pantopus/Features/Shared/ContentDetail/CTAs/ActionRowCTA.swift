@@ -69,6 +69,7 @@ private struct PersonaFollowFooter: View {
             .frame(maxWidth: .infinity, minHeight: 48)
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(state == .inFlight)
@@ -111,6 +112,7 @@ private struct LocalMessageConnectFooter: View {
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .disabled(connectState == .inFlight)
@@ -128,6 +130,7 @@ private struct LocalMessageConnectFooter: View {
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .disabled(messageState == .inFlight)

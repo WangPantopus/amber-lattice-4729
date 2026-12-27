@@ -20,16 +20,18 @@ const LAYER = 'https://portal.henrico.gov/mapping/rest/services/Layers/Tax_Parce
 const COLUMNS = ['OBJECTID', 'GPIN', 'CAMA_GPIN', 'PARCEL_STREET_NUMBER', 'PARCEL_STREET_DIRECTION', 'PARCEL_STREET_NAME', 'PARCEL_UNIT', 'CITY', 'ZIP_CODE', 'USE_CODE', 'USE_DESCRIPTION', 'SUBDIVISION_NAME', 'LEGAL_DESCRIPTION', 'NEIGHBORHOOD_CODE', 'TAX_YEAR', 'LAND_VALUE_CURRENT', 'IMPROVEMENTS_VALUE_CURRENT', 'PARCEL_ACREAGE', 'Shape__Area', 'YEAR_BUILT', 'SQFT_FINISHED', 'NUMBER_BEDROOMS', 'NUMBER_FULL_BATHS', 'NUMBER_HALF_BATHS', 'NUMBER_ROOMS', 'NUMBER_STORIES_RESIDENTIAL', 'HOUSE_STYLE_DESCRIPTION', 'SQFT_BASEMENT', 'SQFT_FINISHED_BASEMENT', 'EXTERIOR_WALL_TYPE_DESCRIPTION', 'ROOF_MATERIAL_DESCRIPTION', 'HEATING_TYPE_DESCRIPTION', 'AIR_COOLING_DESCRIPTION', 'NUMBER_UNITS_APARTMENT', 'LAST_SALE_DATE', 'LAST_SALE_PRICE'];
 
 // The county's use codes: 210 and 223-227 a house (by subdivision or acreage), 699 a dwelling on commercial land, 270 a townhouse, 280 a condominium,
-// 260 a manufactured home, 220 and 230 two and three families, 352 and 451 apartments, 0xx and 70x vacant land; common areas and master cards are other.
+// 260 a manufactured home, 220 and 230 two and three families, 352 and 451 apartments, 290 a cooperative, 0xx and 70x vacant land; common areas and master cards are other.
 const HOUSES = new Set(['210', '223', '224', '225', '226', '227', '699', '699R']);
 const VACANT = new Set(['011', '013', '023', '024', '025', '026', '027', '701', '702', '703', '704', '705', '706']);
-function useOf(code, unit) {
+function useOf(code, unit, bedrooms) {
   const c = String(code || '').trim().toUpperCase();
   if (HOUSES.has(c) || c === '270') return unit ? ['unit', 'condo'] : ['property', c === '270' ? 'townhouse' : 'house'];
   if (c === '280') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (c === '260') return ['property', 'mobile_home'];
   if (c === '220' || c === '230') return ['building', 'multi_unit'];
-  if (c === '352' || c === '451') return ['building', 'apartment'];
+  if (c === '352' || c === '451' || c === '290') return ['building', 'apartment'];
+  // Bedrooms in a building with a value (a parsonage, a flat over a shop): a home, of a kind the code doesn't say.
+  if (bedrooms) return [unit ? 'unit' : 'property', null];
   if (VACANT.has(c)) return ['parcel', null];
   return ['other', null];
 }
@@ -47,7 +49,7 @@ function fromRow(row) {
   // A condominium's units share their complex's GPIN; the assessment's own GPIN tells each unit apart.
   const parcel = word(row.CAMA_GPIN) || word(row.GPIN);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.USE_CODE, address.unit);
+  const [kind, homeType] = useOf(row.USE_CODE, address.unit, positive(row.IMPROVEMENTS_VALUE_CURRENT) && !(positive(row.SQFT_FINISHED) > 8000) && inRange(row.NUMBER_BEDROOMS, 15));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord([row.PARCEL_STREET_NUMBER, row.PARCEL_STREET_DIRECTION, row.PARCEL_STREET_NAME].map(word).filter(Boolean).join(' '), unit));

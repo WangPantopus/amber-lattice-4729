@@ -50,6 +50,10 @@ export function writingStyle(fit: NoteFit): CSSProperties {
     ...(fit.rules ? ruledAt(fit.line) : {}),
     // The pen's tall letters overhang the last line by a few pixels; a scrollbar for that would narrow the lines.
     scrollbarWidth: 'none',
+    // Room for the tops of taller letters over the first line (CardPaper .writing), with the rules where they were.
+    padding: '3.5cqw 0 0',
+    backgroundPosition: '0 3.5cqw',
+    backgroundRepeat: 'no-repeat',
   };
 }
 

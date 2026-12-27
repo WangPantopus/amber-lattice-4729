@@ -27,6 +27,8 @@ public struct UploadDocumentFormView: View {
     @State private var showsFilePicker = false
     @State private var showsLinkPicker = false
     @State private var hasClosed = false
+    /// The document over the whole screen, opened from its page beside the form on a big screen.
+    @State private var opened: OpenedDocument?
     @Environment(\.dismiss) private var dismiss
     private let onClose: (@MainActor () -> Void)?
 
@@ -60,9 +62,21 @@ public struct UploadDocumentFormView: View {
                 visibilitySection
             }
         )
+        .livePreview {
+            UploadDocumentPreview(viewModel: viewModel) {
+                if let file = viewModel.pickedFile, let data = file.data { opened = OpenedDocument(file: file, data: data) }
+            }
+        }
+        .fullScreenCover(item: $opened) { opened in
+            PickedFileViewer(data: opened.data, mimeType: opened.file.mimeType, filename: opened.file.filename) {
+                self.opened = nil
+            }
+        }
         .formShakeOnChange(of: viewModel.shakeTrigger)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("uploadDocumentShell")
+        // It opens empty, so it doesn't ask, as adding an access code doesn't; the file picked here is still private.
+        .sensitiveScreen()
         .fileImporter(
             isPresented: $showsFilePicker,
             allowedContentTypes: allowedUploadTypes,
@@ -74,6 +88,8 @@ public struct UploadDocumentFormView: View {
             LinkedEntityPickerSheet(viewModel: viewModel) {
                 showsLinkPicker = false
             }
+            // A card sized to what it says in the middle of an iPad window; the full sheet on phones, as before.
+            .presentationDetentsFittingContentOnIPad([.large])
         }
         .overlay(alignment: .bottom) { toastOverlay }
         .onChange(of: viewModel.shouldDismiss) { _, dismissNow in
@@ -81,6 +97,12 @@ public struct UploadDocumentFormView: View {
             viewModel.acknowledgeDismiss()
             handleClose()
         }
+    }
+
+    private struct OpenedDocument: Identifiable {
+        let id = UUID()
+        let file: PickedFile
+        let data: Data
     }
 
     private func handleClose() {
@@ -191,6 +213,7 @@ public struct UploadDocumentFormView: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(Theme.Color.appSurfaceSunken)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+                    .pointerRowHover(cornerRadius: Radii.md)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -248,6 +271,7 @@ private struct FilePickerCTA: View {
                 RoundedRectangle(cornerRadius: Radii.lg)
                     .strokeBorder(Theme.Color.appBorder, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
             )
+            .pointerCardHover(cornerRadius: Radii.lg)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -279,6 +303,8 @@ private struct PickedFileCard: View {
             Button(action: onRemove) {
                 Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                     .frame(width: 44, height: 44)
+                    .pointerClickArea()
+                    .pointerHighlight()
             }
             .accessibilityIdentifier("uploadDocumentRemoveFile")
             .accessibilityLabel("Remove file")
@@ -296,6 +322,8 @@ private struct PickedFileCard: View {
                 }
                 .padding(.horizontal, Spacing.s2)
                 .padding(.vertical, Spacing.s1)
+                .pointerClickArea()
+                .pointerHighlight(cornerRadius: Radii.md)
             }
             .accessibilityIdentifier("uploadDocumentReplaceFile")
             .accessibilityLabel("Replace file")
@@ -383,6 +411,7 @@ private struct CategoryChip: View {
                         lineWidth: isSelected ? 1.5 : 1
                     )
             )
+            .pointerHighlight(cornerRadius: Radii.pill)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -425,6 +454,7 @@ private struct TagsEditor: View {
                     .accessibilityIdentifier("uploadDocumentTagField")
                 Button(action: onCommit) {
                     Icon(.plusCircle, size: 20, color: draft.isEmpty ? Theme.Color.appTextMuted : Theme.Color.primary600)
+                        .pointerHighlight(outset: Spacing.s2)
                         .hitArea(horizontal: 8, vertical: 8)
                 }
                 .buttonStyle(.plain)
@@ -452,6 +482,7 @@ private struct TagChip: View {
                 .foregroundStyle(Theme.Color.appText)
             Button(action: onRemove) {
                 Icon(.x, size: 10, color: Theme.Color.appTextSecondary)
+                    .pointerHighlight(outset: Spacing.s1)
             }
             .accessibilityLabel("Remove tag \(tag)")
         }
@@ -527,6 +558,8 @@ private struct LinkedRow: View {
             Button(action: onClear) {
                 Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                     .frame(width: 44, height: 44)
+                    .pointerClickArea()
+                    .pointerHighlight()
             }
             .accessibilityIdentifier("uploadDocumentLinkClear")
             .accessibilityLabel("Remove linked entity")
@@ -562,6 +595,7 @@ private struct LinkedEntityPickerSheet: View {
                     Text("Cancel")
                         .pantopusTextStyle(.body)
                         .foregroundStyle(Theme.Color.primaryInk)
+                        .pointerHighlight(outset: Spacing.s2)
                 }
                 .accessibilityIdentifier("uploadDocumentLinkSheetCancel")
             }
@@ -570,6 +604,7 @@ private struct LinkedEntityPickerSheet: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Theme.Color.appBg)
+        .closesOnEscape(perform: onDismiss)
         .accessibilityIdentifier("uploadDocumentLinkSheet")
     }
 
@@ -714,6 +749,7 @@ private struct VisibilityRow: View {
                 RoundedRectangle(cornerRadius: Radii.md)
                     .stroke(isSelected ? Theme.Color.home : Theme.Color.appBorder, lineWidth: isSelected ? 1.5 : 1)
             )
+            .pointerCardHover(cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -75,8 +75,6 @@ internal class PreviewJumps(private val scrollable: ScrollableState) {
     /** On a card a glance line can go to. */
     fun anchor(sectionId: String): Modifier = Modifier.onGloballyPositioned { tops[sectionId] = it.positionInWindow().y }
 
-    fun canJump(sectionId: String?): Boolean = sectionId != null && sectionId in tops
-
     /** Scrolls [sectionId]'s card to the top of the page, a little below its edge. */
     suspend fun jump(
         sectionId: String,

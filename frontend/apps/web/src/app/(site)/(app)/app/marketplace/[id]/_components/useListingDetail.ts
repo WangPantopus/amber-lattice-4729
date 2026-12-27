@@ -2,17 +2,20 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import { buildListingShareUrl } from '@pantopus/utils';
 import { toast } from '@/components/ui/toast-store';
+import { shareStore } from '@/components/chat/send/share-store';
 import { confirmStore } from '@/components/ui/confirm-store';
+import { handoverOf } from '@/components/deals/items/useHandover';
 import { changeListingStatus } from '@/lib/listingStatus';
 import { REFRESH_COOLDOWN_DAYS, STATUS_OPTIONS } from './listing-detail.types';
 import type { ListingDetail, ListingQuestion, ListingStatus, User } from '@pantopus/types';
 import type { ListingOffer } from '@pantopus/api';
 import { fetchMe } from '@/lib/me';
+import { savedChanged, savedToast } from '@/components/saved/saved';
 
 export function useListingDetail() {
   const router = useRouter();
@@ -56,6 +59,10 @@ export function useListingDetail() {
   // Offer state
   const [showOfferModal, setShowOfferModal] = useState(false);
   const [existingOffer, setExistingOffer] = useState<ListingOffer | null>(null);
+  /** The newest one, also once it is over: a buyer reads what became of it. */
+  const [lastOffer, setLastOffer] = useState<ListingOffer | null>(null);
+  /** The one whose handover is under way, or ended a moment ago, for either of its two people. */
+  const [handover, setHandover] = useState<api.dealItems.SeenOffer | null>(null);
   // Offers still waiting on the seller or the handoff (the seller's "View Offers" count). For a seller the
   // offers read returns every offer on the listing; the listing payload carries no offer count.
   const [openOfferCount, setOpenOfferCount] = useState(0);
@@ -122,6 +129,8 @@ export function useListingDetail() {
         (o: ListingOffer) => o.buyer_id === userId && ['pending', 'countered', 'accepted'].includes(o.status)
       );
       setExistingOffer(myOffer || null);
+      setHandover(handoverOf(offers));
+      setLastOffer(offers.filter((o: ListingOffer) => o.buyer_id === userId).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))[0] ?? null);
       setOpenOfferCount(
         offers.filter((o: ListingOffer) => ['pending', 'countered', 'accepted'].includes(o.status)).length
       );
@@ -138,11 +147,15 @@ export function useListingDetail() {
     setLoading(false);
   }, [fetchUser, fetchListing, fetchExistingOffer]);
 
+  /** The listing and this person's offer on it, read again; what is open stays open. */
+  const refreshOffer = useCallback(async () => {
+    await Promise.all([fetchListing(), user?.id ? fetchExistingOffer(user.id) : null]);
+  }, [fetchListing, fetchExistingOffer, user?.id]);
+
   const handleOfferSent = useCallback(async () => {
     setShowOfferModal(false);
-    await fetchListing();
-    if (user?.id) await fetchExistingOffer(user.id);
-  }, [fetchListing, fetchExistingOffer, user?.id]);
+    await refreshOffer();
+  }, [refreshOffer]);
 
   useEffect(() => {
     const token = getAuthToken();
@@ -155,8 +168,9 @@ export function useListingDetail() {
   }, [fetchUser, fetchListing, fetchQuestions, fetchExistingOffer, router]);
 
   // ── Actions ────────────────────────────────────────────────
+  const queryClient = useQueryClient();
   const saveMutation = useMutation({
-    mutationFn: () => api.listings.toggleSave(listingId),
+    mutationFn: (saved: boolean) => api.listings.toggleSave(listingId, saved),
     onMutate: () => {
       const wasSaved = listing?.userHasSaved ?? false;
       setListing((prev) => {
@@ -170,8 +184,10 @@ export function useListingDetail() {
       return { wasSaved };
     },
     onSuccess: (data) => {
-      // The endpoint toggles; settle on the state it reports (as the native apps do).
+      // Settle on the state the server reports (as the native apps do).
       if (typeof data?.saved !== 'boolean') return;
+      savedToast(data.saved, (path) => router.push(path), 'items');
+      savedChanged(queryClient);
       setListing((prev) => {
         if (!prev) return prev;
         return {
@@ -184,6 +200,7 @@ export function useListingDetail() {
     onError: (_err, _vars, context) => {
       if (!context) return;
       const { wasSaved } = context;
+      toast.error(wasSaved ? 'Couldn’t take it off Saved. Try again.' : 'Couldn’t save this item. Try again.');
       setListing((prev) => {
         if (!prev) return prev;
         return {
@@ -200,7 +217,7 @@ export function useListingDetail() {
   const handleSave = () => {
     if (!listing || saveInFlight.current) return;
     saveInFlight.current = true;
-    saveMutation.mutate(undefined, {
+    saveMutation.mutate(!listing.userHasSaved, {
       onSettled: () => {
         saveInFlight.current = false;
       },
@@ -244,18 +261,10 @@ export function useListingDetail() {
     sendMessageMutation.mutate(text);
   };
 
-  const handleShare = async () => {
-    const url = buildListingShareUrl(listingId);
-    const title = listing?.title || 'Listing';
+  const handleShare = () => {
     const price = listing?.is_free ? 'Free' : listing?.price != null ? `$${Number(listing.price).toFixed(0)}` : '';
-    const text = `${title}${price ? ` — ${price}` : ''} on Pantopus`;
-
-    if (navigator.share) {
-      try { await navigator.share({ title, text, url }); } catch {}
-    } else {
-      await navigator.clipboard.writeText(url);
-      toast.success('Link copied to clipboard!');
-    }
+    const title = listing?.title || 'Listing';
+    shareStore.open({ kind: 'listing', id: listingId, title, text: `${title}${price ? ` — ${price}` : ''} on Pantopus`, url: buildListingShareUrl(listingId) });
   };
 
   const handleStatusChange = async (status: string) => {
@@ -271,12 +280,13 @@ export function useListingDetail() {
     }
     try {
       if (!(await changeListingStatus(listingId, status as ListingStatus))) return;
-      await fetchListing();
+      // With the offers: a sale's card above says that it is off sale, or whom it is kept for, and that may be over now.
+      await refreshOffer();
       toast.success(`Listing marked ${status.replace(/_/g, ' ')}.`);
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : 'Failed to update status.');
       // Refused: the listing stands differently now, such as sold while its buyer's card payment goes through.
-      if ((err as { statusCode?: number } | null)?.statusCode === 409) await fetchListing();
+      if ((err as { statusCode?: number } | null)?.statusCode === 409) await refreshOffer();
     }
   };
 
@@ -386,8 +396,11 @@ export function useListingDetail() {
     showOfferModal,
     setShowOfferModal,
     existingOffer,
+    lastOffer,
+    handover,
     openOfferCount,
     handleOfferSent,
+    refreshOffer,
 
     // Actions
     handleSave,

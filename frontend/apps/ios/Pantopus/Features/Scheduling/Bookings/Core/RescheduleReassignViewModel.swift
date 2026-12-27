@@ -329,7 +329,7 @@ final class RescheduleReassignViewModel {
     /// Returns whether the booking was moved (so the view can chain `onCompleted`).
     @discardableResult
     func submit() async -> Bool {
-        guard let slot = selectedSlot else { return false }
+        guard !submitting, let slot = selectedSlot else { return false }
         submitting = true
         error = nil
         do {
@@ -350,6 +350,8 @@ final class RescheduleReassignViewModel {
     /// `submit()` does.
     @discardableResult
     func chooseAlternative(_ alt: SchedulingSlotAlternative) async -> Bool {
+        // Only the first one tapped: the others can still be tapped while the sheet slides away.
+        guard !submitting, !succeeded else { return false }
         showSlotTaken = false
         let slot = SlotDTO(start: alt.start, end: alt.end, startLocal: alt.startLocal)
         selectedSlot = slot

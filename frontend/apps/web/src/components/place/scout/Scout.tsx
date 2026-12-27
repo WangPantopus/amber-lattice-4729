@@ -38,11 +38,6 @@ type Phase =
   | { kind: 'rate_limited' }
   | { kind: 'error' };
 
-/**
- * The API client rejects with a PLAIN OBJECT, never an Error, so
- * `err instanceof Error` is always false and silently swallows the
- * server's message. Read the shape it actually sends.
- */
 function isRateLimited(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   const e = err as { statusCode?: number; code?: string };
@@ -169,13 +164,14 @@ export default function Scout() {
             scope note does not cover and the reader did not agree to.
           */}
           <input
+            autoCorrect="off"
             id="scout-address"
             value={address}
             onChange={(e) => setAddress(e.target.value)}
             maxLength={200}
             autoComplete="off"
             placeholder="1421 SE Oak St, Portland, OR"
-            className="w-full h-[50px] px-4 text-[15.5px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-xl outline-none transition focus:border-primary-600 focus:ring-4 focus:ring-primary-600/10 placeholder:text-app-text-muted"
+            className="w-full h-[50px] px-4 text-[16px] md:text-[15.5px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-xl outline-none transition focus:border-primary-600 focus:ring-4 focus:ring-primary-600/10 placeholder:text-app-text-muted"
           />
 
           <div className="grid grid-cols-3 gap-2.5 mt-3">
@@ -189,7 +185,7 @@ export default function Scout() {
                 onChange={(e) => setAskingRent(e.target.value)}
                 inputMode="numeric"
                 placeholder="2,400"
-                className="w-full h-[44px] px-3 text-[14.5px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-[11px] outline-none transition focus:border-primary-600 placeholder:text-app-text-muted"
+                className="w-full h-[44px] px-3 text-[16px] md:text-[14.5px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-[11px] outline-none transition focus:border-primary-600 placeholder:text-app-text-muted"
               />
             </div>
             <div>
@@ -200,7 +196,7 @@ export default function Scout() {
                 id="scout-bedrooms"
                 value={bedrooms}
                 onChange={(e) => setBedrooms(e.target.value)}
-                className="w-full h-[44px] px-3 text-[14.5px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-[11px] outline-none transition focus:border-primary-600"
+                className="w-full h-[44px] px-3 text-[16px] md:text-[14.5px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-[11px] outline-none transition focus:border-primary-600"
               >
                 <option value="">Not sure</option>
                 <option value="0">Studio</option>
@@ -227,7 +223,7 @@ export default function Scout() {
                 onChange={(e) => setYearBuilt(e.target.value)}
                 inputMode="numeric"
                 placeholder="1961"
-                className="w-full h-[44px] px-3 text-[14.5px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-[11px] outline-none transition focus:border-primary-600 placeholder:text-app-text-muted"
+                className="w-full h-[44px] px-3 text-[16px] md:text-[14.5px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-[11px] outline-none transition focus:border-primary-600 placeholder:text-app-text-muted"
               />
             </div>
           </div>

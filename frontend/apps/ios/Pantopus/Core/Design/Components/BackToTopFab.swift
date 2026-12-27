@@ -42,6 +42,7 @@ public struct BackToTopFab: View {
                 .background(Circle().fill(Theme.Color.appSurfaceSunken))
                 .overlay(Circle().strokeBorder(Theme.Color.appBorder, lineWidth: 1))
                 .shadow(color: Theme.Color.appText.opacity(0.12), radius: 16, x: 0, y: 6)
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .frame(width: 44, height: 44)

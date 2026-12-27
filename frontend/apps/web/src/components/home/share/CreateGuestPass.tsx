@@ -5,6 +5,7 @@ import * as api from '@pantopus/api';
 import QRCode from '../../ui/QRCode';
 import type { GuestPass } from '@pantopus/api';
 import SlidePanel from '../SlidePanel';
+import PassContents, { passNeedsWifi, useSavedPassParts } from './PassContents';
 import { failureMessage } from './shareFailure';
 
 // ---- Template defaults ----
@@ -87,6 +88,7 @@ export default function CreateGuestPass({
   onDraftUnmount?: (draft: GuestPassDraft) => void;
 }) {
   const [step, setStep] = useState<Step>('template');
+  const savedParts = useSavedPassParts(homeId);
 
   // Configure fields
   const [kind, setKind] = useState<GuestPass['kind']>('guest');
@@ -396,6 +398,7 @@ export default function CreateGuestPass({
                   </button>
                 ))}
               </div>
+              <div className="mt-2"><PassContents kind={kind} sections={sections} saved={savedParts} /></div>
             </div>
 
             {/* Security Options */}
@@ -448,7 +451,7 @@ export default function CreateGuestPass({
               </button>
               <button
                 onClick={handleCreate}
-                disabled={creating || sections.length === 0 || passcodeTooShort}
+                disabled={creating || sections.length === 0 || passcodeTooShort || passNeedsWifi(kind, savedParts)}
                 className="flex-1 py-2 rounded-lg bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 disabled:opacity-50 transition"
               >
                 {creating ? 'Creating...' : 'Create'}

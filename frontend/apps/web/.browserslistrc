@@ -1,0 +1,7 @@
+# The oldest browsers the website runs in: what its packages (TanStack Query, on every page) already need. Without
+# this list Next 16 builds for Safari 16.4 and Chrome 111, and an iPhone on iOS 15 can't read any page's scripts.
+chrome 91
+edge 91
+firefox 90
+safari 15
+ios_saf 15

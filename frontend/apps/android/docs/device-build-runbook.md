@@ -40,7 +40,7 @@ Step 5 has the one-line fix for each.
 
 ### 2. The default backend URL points at the emulator, not a phone
 
-With no `.env`, `app/build.gradle.kts` falls back to `http://10.0.2.2:8000` for
+With no `.env`, the build falls back to `http://10.0.2.2:8000` for
 *both* the REST and socket URLs. `10.0.2.2` is an alias that only exists inside
 an AVD — a real phone can never reach it.
 
@@ -77,8 +77,8 @@ else — see the two-line trap below.
 ## The trap: the backend URL is frozen into the APK at Gradle *configuration* time
 
 There is no regeneration step here and no `xcodegen` equivalent — but
-`app/build.gradle.kts:22-28` reads `.env` while Gradle is *configuring* and
-bakes the values into `BuildConfig`. The app has **no runtime host override and
+`gradle/build-values.gradle.kts` reads `.env` while Gradle is *configuring* and
+bakes the values into each module's `BuildConfig`. The app has **no runtime host override and
 no in-app display of which backend it points at**; the About screen shows only a
 version string.
 
@@ -208,16 +208,16 @@ Phone and Mac must be on the same non-guest Wi-Fi; client isolation breaks it.
   `MAPS_API_KEY=` yields `""`, not null — so it *shadows* the same-named
   environment variable. Exporting in your shell will not work. Put the value in
   `.env`, or delete the empty line.
-- Two comments in `app/build.gradle.kts` (:78-79 and :83) claim values can come
+- Two comments in `app/build.gradle.kts` (the Maps key and signing) claim values can come
   from `~/.gradle/gradle.properties`. **They are wrong.** `envOr` reads `.env`,
   then `System.getenv()`, then the default — never Gradle properties.
 
 Verify before you pay for a build — one second versus ten minutes:
 
 ```bash
-./gradlew :app:generateDebugBuildConfig
-grep -E 'PANTOPUS_API_BASE_URL|PANTOPUS_SOCKET_URL|APPLICATION_ID' \
-  app/build/generated/source/buildConfig/debug/app/pantopus/android/BuildConfig.java
+./gradlew :app:generateDebugBuildConfig :data:generateDebugBuildConfig
+grep -hE 'PANTOPUS_API_BASE_URL|PANTOPUS_SOCKET_URL|APPLICATION_ID' \
+  {app,data}/build/generated/source/buildConfig/debug/app/pantopus/android/{,data/}BuildConfig.java 2>/dev/null
 ```
 
 ---
@@ -304,8 +304,9 @@ cd ~/skinny-pantopus/frontend/apps/android
 ./gradlew --no-build-cache :app:assembleDebug
 ```
 
-Expect **6–12 minutes** cold, **1–2.5 minutes** warm. It is one enormous Gradle
-module built serially (`org.gradle.parallel=false`, `workers.max=1`). The
+Expect **6–12 minutes** cold, **1–2.5 minutes** warm. It is two modules, the
+data layer (`:data`) and then the much larger `:app`, built serially
+(`org.gradle.parallel=false`, `workers.max=1`). The
 README's "second build ~30s" is optimistic.
 
 | If it dies with | Do this |

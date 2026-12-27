@@ -102,6 +102,7 @@ export default function AuthenticatedInvitationPage({ token }: { token: string }
       <h2 className="text-xl font-semibold break-words">{context.preview.home?.name || 'This Home'}</h2>
       <p className="text-app-text-secondary">{context.preview.home?.city}</p>
       <p>Invited by {context.preview.inviter?.name || 'the household'}</p>
+      {context.preview.invitation.message && <blockquote className="rounded-lg bg-app-surface-raised p-3 text-sm italic whitespace-pre-line break-words">“{context.preview.invitation.message}”</blockquote>}
       <p className="rounded-lg bg-blue-50 p-3 text-blue-950">Offered role: {invitationRoleLabel(context.preview.invitation.proposed_role)}</p>
       <p className="text-sm text-app-text-secondary">Household permissions determine what you can open or manage. This invitation gives you household access. To send messages between homes or get a residency letter, verify the address yourself.</p>
       {context.preview.invitation.access_start_at && <p className="text-sm">Access starts {new Date(context.preview.invitation.access_start_at).toLocaleString()}.</p>}

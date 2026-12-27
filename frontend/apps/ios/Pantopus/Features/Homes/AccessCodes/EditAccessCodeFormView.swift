@@ -317,6 +317,7 @@ private struct ValueField: View {
                     )
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isRevealed ? "Hide code" : "Show code")
@@ -325,6 +326,7 @@ private struct ValueField: View {
                     Icon(.copy, size: 18, color: Theme.Color.appTextSecondary)
                         .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Copy code")
@@ -444,6 +446,7 @@ private struct VisibilityRow: View {
                         lineWidth: isSelected ? 2 : 1
                     )
             )
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("\(EditAccessCodeA11y.sharedWithOption)_\(scope.rawValue)")

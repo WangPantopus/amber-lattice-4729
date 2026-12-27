@@ -145,6 +145,7 @@ struct PlansEmptyCard: View {
             .padding(14)
             .background(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).fill(PlanKind.watchParty.tint))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("plansEmptyWatch")

@@ -35,7 +35,6 @@ import app.pantopus.android.ui.screens.place.components.placeSurface
 import app.pantopus.android.ui.screens.place.detail.TodayHairline
 import app.pantopus.android.ui.screens.place.detail.TodayHouseCard
 import app.pantopus.android.ui.screens.place.detail.TodayTextAction
-import app.pantopus.android.ui.screens.place.detail.needsYouShown
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -66,6 +65,11 @@ class NeedsYouViewModel
         /** The list to show; null before the first answer, or after a refused one (nothing shows). */
         val items: StateFlow<List<AINeedsYouItemDto>?> = _items.asStateFlow()
 
+        private val _answered = MutableStateFlow(false)
+
+        /** The server has said what waits, or that it has no such list: none is then really none. */
+        val answered: StateFlow<Boolean> = _answered.asStateFlow()
+
         private var reading: Job? = null
 
         /** Today appeared, or the store marked the list out of date: the store reads only an out-of-date copy. */
@@ -82,38 +86,52 @@ class NeedsYouViewModel
                     // A token refresh at launch can set an answer aside (no data and no failure): ask once more.
                     if (stored.data == null && stored.failure == null) stored = repo.needsYouStored(force = true)
                     val data = stored.data
-                    when {
-                        data != null -> _items.value = data.items
-                        stored.failure.refusesStoredCopy -> _items.value = null
-                    }
+                    val refused = data == null && stored.failure.refusesStoredCopy
+                    if (data != null || refused) _items.value = data?.items
+                    if (refused || (data != null && stored.failure == null)) _answered.value = true
                 }
         }
     }
 
 /**
  * The card: "Needs you", then up to three rows, each opening its screen with the deep-link router; "Show all (N)"
- * expands it in place. A task row whose task "Coming up at home" lists on the same screen ([agendaTaskIds]) is left
- * out, and N counts what the card shows. Nothing shows when nothing waits.
+ * expands it in place, and N counts what the card shows. A task here is left out of "Coming up at home". Nothing shows
+ * when nothing waits.
  */
 @Composable
 fun NeedsYouCard(
     items: List<AINeedsYouItemDto>?,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
-    agendaTaskIds: Set<String> = emptySet(),
     /** Space above the title: a section's under the sky, none at the top of the screen. */
     topGap: Dp = 24.dp,
+    /** Live order, bill, booking and business rows, first (nav simplification spec 2.1); each only while above zero. */
+    live: List<NeedsYouLiveRow> = emptyList(),
 ) {
-    val shown = needsYouShown(items, agendaTaskIds)
-    if (shown.isEmpty()) return
-    NeedsYouRows(shown.map { item -> NeedsYouLine.of(item, onOpen) }, modifier, topGap)
+    val shown = items.orEmpty()
+    if (shown.isEmpty() && live.isEmpty()) return
+    NeedsYouRows(live.map { NeedsYouLine.of(it) }, shown.map { item -> NeedsYouLine.of(item, onOpen) }, modifier, topGap)
 }
+
+/**
+ * A live row slotted into Needs you beside its own rows (nav simplification spec 2.1): a pickup order ready, bills to
+ * pay, a booking soon, or a business's new orders. The host builds them from lists it already reads, only while their
+ * count is above zero.
+ */
+data class NeedsYouLiveRow(
+    val icon: PantopusIcon,
+    val title: String,
+    val subtitle: String?,
+    val tag: String,
+    val onOpen: () -> Unit,
+)
 
 /**
  * The card with the house on Today (JOURNEYS section 3): right under the picture, it says in words what the picture
  * shows. A first row while mail waits unopened ("You have mail", "{n} unopened", opening Mail), then the
  * list as always, then on a pickup evening "Pickup is tomorrow" with the kinds (opening the pickup schedule, as the
- * bins do). With nothing to list, a person with a home reads one line instead of an empty space.
+ * bins do). With nothing to list, a person with a home reads one line instead of an empty space, once everything the
+ * card lists has answered: never while it is read, or when it couldn't be.
  */
 @Composable
 fun TodayHouseNeedsYouCard(
@@ -124,6 +142,8 @@ fun TodayHouseNeedsYouCard(
     onOpenMail: () -> Unit,
     page: TodayHouseCard,
     modifier: Modifier = Modifier,
+    /** Live order, bill, booking and business rows, first (nav simplification spec 2.1). */
+    live: List<NeedsYouLiveRow> = emptyList(),
 ) {
     val mail =
         NeedsYouLine(PantopusIcon.Mail, PlaceTileTone.SKY, "You have mail", "$unopenedMail unopened", "today.house.mailRow", onOpenMail)
@@ -132,10 +152,11 @@ fun TodayHouseNeedsYouCard(
         page.pickup?.let { (kinds, open) ->
             NeedsYouLine(PantopusIcon.Trash2, PlaceTileTone.HOME, "Pickup is tomorrow", kinds, "today.house.pickupRow", open)
         }
-    val rows = listOfNotNull(mail) + needsYouShown(items, page.agendaTaskIds).map { NeedsYouLine.of(it, onOpen) } + listOfNotNull(pickup)
+    val listed = items.orEmpty().map { NeedsYouLine.of(it, onOpen) }
+    val rows = listOfNotNull(mail) + listed + listOfNotNull(pickup)
     when {
-        rows.isNotEmpty() -> NeedsYouRows(rows, modifier, topGap = 16.dp)
-        page.hasHome -> NeedsYouQuiet(modifier.padding(top = 10.dp))
+        rows.isNotEmpty() || live.isNotEmpty() -> NeedsYouRows(live.map { NeedsYouLine.of(it) }, rows, modifier, topGap = 16.dp)
+        page.saysQuiet -> NeedsYouQuiet(modifier.padding(top = 10.dp))
     }
 }
 
@@ -180,13 +201,19 @@ private data class NeedsYouLine(
             tag = "needsYou.row.${item.type}",
             onOpen = item.link?.let { link -> { onOpen(link) } },
         )
+
+        fun of(row: NeedsYouLiveRow) = NeedsYouLine(row.icon, PlaceTileTone.SKY, row.title, row.subtitle, row.tag, row.onOpen)
     }
 }
 
-/** "Needs you", up to three rows and "Show all (N)" over three. */
+/**
+ * "Needs you": every [live] row, then up to three of the [listed] ones, and "Show all (N)" over three of those. The live
+ * rows come on top and take none of the listed ones' places.
+ */
 @Composable
 private fun NeedsYouRows(
-    shown: List<NeedsYouLine>,
+    live: List<NeedsYouLine>,
+    listed: List<NeedsYouLine>,
     modifier: Modifier,
     topGap: Dp,
 ) {
@@ -202,15 +229,15 @@ private fun NeedsYouRows(
             modifier = Modifier.padding(top = topGap, bottom = 8.dp, start = 2.dp).semantics { heading() },
         )
         Column(modifier = Modifier.fillMaxWidth().animateContentSize().placeSurface().padding(horizontal = 14.dp)) {
-            val rows = if (showsAll) shown else shown.take(NEEDS_YOU_FIRST_ROWS)
+            val rows = live + if (showsAll) listed else listed.take(NEEDS_YOU_FIRST_ROWS)
             rows.forEachIndexed { index, line ->
                 if (index > 0) TodayHairline()
                 NeedsYouRow(line)
             }
-            if (shown.size > NEEDS_YOU_FIRST_ROWS) {
+            if (listed.size > NEEDS_YOU_FIRST_ROWS) {
                 TodayHairline()
                 TodayTextAction(
-                    if (showsAll) "Show fewer" else "Show all (${shown.size})",
+                    if (showsAll) "Show fewer" else "Show all (${live.size + listed.size})",
                     onClick = { showsAll = !showsAll },
                     modifier = Modifier.testTag("needsYou.showAll"),
                 )
@@ -245,7 +272,9 @@ private fun NeedsYouRow(line: NeedsYouLine) {
     }
 }
 
-private fun needsYouIcon(type: String): PantopusIcon =
+internal fun needsYouIcon(type: String): PantopusIcon = dispatchIcon(type) ?: homeIcon(type)
+
+private fun homeIcon(type: String): PantopusIcon =
     when (type) {
         "still_coming" -> PantopusIcon.CalendarCheck
         "plan_requests" -> PantopusIcon.Users
@@ -256,4 +285,20 @@ private fun needsYouIcon(type: String): PantopusIcon =
         "nudge_card" -> PantopusIcon.Sparkles
         "question_answered" -> PantopusIcon.MessageCircle
         else -> PantopusIcon.Bell
+    }
+
+/** "What do you need?" (Track A): quotes to compare, new terms, a job to confirm, a deposit, a request, a job. */
+private fun dispatchIcon(type: String): PantopusIcon? =
+    when (type) {
+        "dispatch_offers", "dispatch_quotes" -> PantopusIcon.FileText
+        "dispatch_changed" -> PantopusIcon.FileWarning
+        "dispatch_confirm", "dispatch_done" -> PantopusIcon.CheckCircle
+        "dispatch_pay_deposit" -> PantopusIcon.CreditCard
+        "dispatch_invite" -> PantopusIcon.Briefcase
+        "dispatch_job" -> PantopusIcon.Wrench
+        // 2B and 2C: a hold to put on the card, an offer on your item, a pickup to confirm or a time to answer.
+        "dispatch_pay", "dispatch_item_pay" -> PantopusIcon.CreditCard
+        "dispatch_item_offer" -> PantopusIcon.Tag
+        "dispatch_item_confirm", "dispatch_item_window" -> PantopusIcon.Package
+        else -> null
     }

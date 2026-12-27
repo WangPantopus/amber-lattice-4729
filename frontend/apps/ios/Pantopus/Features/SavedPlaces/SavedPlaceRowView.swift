@@ -43,6 +43,7 @@ struct SavedPlaceRowView: View {
                     textColumn
                 }
                 .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
 
@@ -99,7 +100,8 @@ struct SavedPlaceRowView: View {
         Button(action: onOverflow) {
             Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextMuted)
                 .frame(width: 28, height: 28)
-                .contentShape(Rectangle())
+                .hitArea(horizontal: 8, vertical: 8)
+                .pointerHighlight(cornerRadius: Radii.sm)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("More")
@@ -139,6 +141,7 @@ struct SavedPlaceRowView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(tint)
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)

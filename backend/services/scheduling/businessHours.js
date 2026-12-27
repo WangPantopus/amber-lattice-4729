@@ -7,6 +7,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const parsePostGISPoint = require('../../utils/parsePostGISPoint');
+const { readByIds } = require('../businessMoney/shared');
 const { timezoneFromCoordinates, validTimezone } = require('../../utils/timezone');
 
 const minutesOf = (time) => {
@@ -23,6 +24,14 @@ function interval(row) {
   if (close === 23 * 60 + 59) close = 24 * 60;
   if (close === open) return null;
   return { open, close: close < open ? close + 24 * 60 : close };
+}
+
+/** Where a location's clock is: the time zone it keeps, else its map point's; null when neither says. */
+function locationZone(location) {
+  const kept = validTimezone(location?.timezone);
+  if (kept) return kept;
+  const point = parsePostGISPoint(location?.location);
+  return point ? timezoneFromCoordinates(point.latitude, point.longitude, null) : null;
 }
 
 const hasOpenTimes = (location) => (location.hours || []).some(interval) || (location.special || []).some(interval);
@@ -51,10 +60,9 @@ async function loadBusinessHours(businessId, locationId = null) {
   const locations = data || [];
   const location = locations.find((l) => l.id === locationId) || locations.find(hasOpenTimes);
   if (!location || !hasOpenTimes(location)) return null;
-  const point = parsePostGISPoint(location.location);
   return {
     location_id: location.id,
-    timezone: validTimezone(location.timezone) || (point ? timezoneFromCoordinates(point.latitude, point.longitude, null) : null),
+    timezone: locationZone(location),
     weekly: location.hours || [],
     special: new Map((location.special || []).map((s) => [s.date, s])),
   };
@@ -139,6 +147,8 @@ function datesBetween(from, to) {
 // ── What a business's page shows ──
 
 const UPCOMING_DAYS = 30;
+// A chain's hours are read this many locations at a time: one read answers 1,000 rows at most, and a location can have 21.
+const LOCATIONS_A_READ = 25;
 
 /** Whether it is open now: true, false, or null when its hours or its time zone aren't known (as Discover reads it). */
 function isOpenNow({ timezone, weekly, special }, nowMs = Date.now()) {
@@ -162,19 +172,21 @@ async function publicHours(locations) {
   const ids = (locations || []).map((l) => l.id);
   if (ids.length === 0) return { hours: [], special_hours: [], locations: locations || [] };
   const now = DateTime.utc();
-  const [weekly, special] = await Promise.all([
-    supabaseAdmin.from('BusinessHours').select('*').in('location_id', ids)
-      .order('day_of_week').order('open_time', { ascending: true }),
+  let unread = false;
+  const read = (rows) => readByIds(ids, rows, LOCATIONS_A_READ).catch((err) => {
+    logger.warn('Public business hours not read in full', { error: err.message });
+    unread = true;
+    return [];
+  });
+  const [weeklyRows, specialRows] = await Promise.all([
+    read((some) => supabaseAdmin.from('BusinessHours').select('*').in('location_id', some)
+      .order('day_of_week').order('open_time', { ascending: true })),
     // From yesterday in the furthest-behind time zone (its late hours can run into today).
-    supabaseAdmin.from('BusinessSpecialHours').select('id, location_id, date, label, open_time, close_time, is_closed')
-      .in('location_id', ids).gte('date', now.minus({ days: 3 }).toISODate()).lte('date', now.plus({ days: UPCOMING_DAYS + 1 }).toISODate())
-      .order('date'),
+    read((some) => supabaseAdmin.from('BusinessSpecialHours').select('id, location_id, date, label, open_time, close_time, is_closed')
+      .in('location_id', some).gte('date', now.minus({ days: 3 }).toISODate()).lte('date', now.plus({ days: UPCOMING_DAYS + 1 }).toISODate())
+      .order('date')),
   ]);
-  if (weekly.error || special.error) {
-    logger.warn('Public business hours not read in full', { error: (weekly.error || special.error).message });
-  }
-  const weeklyRows = weekly.data || [];
-  const specialRows = special.data || [];
+  specialRows.sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const zoneOf = new Map(locations.map((l) => [l.id, validTimezone(l.timezone) || 'utc']));
   const upcoming = specialRows.filter((row) => {
     const today = now.setZone(zoneOf.get(row.location_id));
@@ -186,7 +198,7 @@ async function publicHours(locations) {
     locations: locations.map((l) => ({
       ...l,
       // A holiday that couldn't be read is not "open as usual".
-      is_open_now: weekly.error || special.error ? null : isOpenNow({
+      is_open_now: unread ? null : isOpenNow({
         timezone: l.timezone, weekly: weeklyRows.filter((h) => h.location_id === l.id), special: specialRows.filter((s) => s.location_id === l.id),
       }),
     })),
@@ -194,6 +206,6 @@ async function publicHours(locations) {
 }
 
 module.exports = {
-  loadBusinessHours, openWindows, hasOpenTimes, weeklyHoursProblem, specialDayProblem, datesBetween, isOpenNow, publicHours,
+  loadBusinessHours, locationZone, openWindows, hasOpenTimes, weeklyHoursProblem, specialDayProblem, datesBetween, isOpenNow, publicHours,
   MAX_TIMES_A_DAY, MAX_SPECIAL_DAYS,
 };

@@ -254,6 +254,7 @@ public struct SlotTakenSheet: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .pantopusShadow(.sm)
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
@@ -273,6 +274,7 @@ public struct SlotTakenSheet: View {
             .background(accent)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .pantopusShadow(.primary)
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)

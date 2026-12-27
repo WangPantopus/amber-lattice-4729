@@ -23,6 +23,10 @@ import SwiftUI
 @MainActor
 public struct ProfilePortfolioSection: View {
     @State private var viewModel: ProfilePortfolioViewModel
+    /// The portfolio open full screen (big screens).
+    @State private var viewing: ProfilePieceViewing?
+    /// The cards' width, for whether two fit side by side.
+    @State private var cardsWidth: CGFloat = 0
 
     /// `viewModel`: the section's model when the profile keeps it (through a fold or a turn); a new one otherwise.
     public init(userId: String, isOwnProfile: Bool, viewModel: ProfilePortfolioViewModel? = nil) {
@@ -52,25 +56,14 @@ public struct ProfilePortfolioSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("profilePortfolioSection")
         .task { await viewModel.load() }
-        .confirmationDialog(
-            deleteTitle,
-            isPresented: Binding(
-                get: { viewModel.pendingDelete != nil },
-                set: { if !$0 { viewModel.pendingDelete = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: viewModel.pendingDelete
-        ) { item in
-            Button("Delete", role: .destructive) {
-                Task { await viewModel.confirmDelete(item) }
-            }
-            Button("Cancel", role: .cancel) { viewModel.pendingDelete = nil }
-        }
         .sheet(isPresented: Binding(
             get: { viewModel.showAddSheet },
             set: { viewModel.showAddSheet = $0 }
         )) {
             AddPortfolioItemSheet(viewModel: viewModel)
+                // A short form: on an iPad a card sized to it, a page wide for the photo beside the words; the whole
+                // height on a phone as before.
+                .presentationSizingPageFittedOnIPad([.large])
         }
         .sheet(item: Binding(
             get: { viewModel.viewerItem },
@@ -79,6 +72,37 @@ public struct ProfilePortfolioSection: View {
             ProfileMediaViewer(url: item.fullURL ?? item.imageURL, title: item.title) {
                 viewModel.viewerItem = nil
             }
+            // Page-sized on an iPad, so the photo isn't a small form sheet's.
+            .presentationSizingPageOnIPad()
+        }
+        .fullScreenCover(item: $viewing) { viewing in
+            MediaViewerView(items: viewing.items, startIndex: viewing.start)
+        }
+    }
+
+    /// A big screen shows the item full screen, with the rest of the portfolio to swipe through; a phone in its sheet, or
+    /// full screen too when it is a video or a PDF, which the sheet can't show.
+    private func open(_ item: PortfolioItem) {
+        let shows = WideLayout.isBigScreen || ProfilePieceViewing.isFile(item)
+        if shows, let pages = ProfilePieceViewing.portfolio(viewModel.filteredItems, from: item) {
+            viewing = pages
+        } else {
+            viewModel.viewerItem = item
+        }
+    }
+
+    /// Asked at the item.
+    private func deleteDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
+            deleteTitle,
+            isPresented: place.isPresented(viewModel.pendingDelete?.id) { viewModel.pendingDelete = nil },
+            titleVisibility: .visible,
+            presenting: viewModel.pendingDelete
+        ) { item in
+            Button("Delete", role: .destructive) {
+                Task { await viewModel.confirmDelete(item) }
+            }
+            Button("Cancel", role: .cancel) { viewModel.pendingDelete = nil }
         }
     }
 
@@ -106,6 +130,7 @@ public struct ProfilePortfolioSection: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
             .accessibilityIdentifier("profilePortfolioAddButton")
         }
 
@@ -113,17 +138,26 @@ public struct ProfilePortfolioSection: View {
             filterChips
         }
 
-        VStack(spacing: Spacing.s3) {
+        // Side by side where two cards fit (Your pieces, page-sized on an iPad); one under another on a phone.
+        let layout = cardsWidth >= 2 * Self.cardMinWidth + Spacing.s3
+            ? AnyLayout(ProfileAutoFitGrid(minWidth: Self.cardMinWidth, spacing: Spacing.s3))
+            : AnyLayout(VStackLayout(spacing: Spacing.s3))
+        layout {
             ForEach(viewModel.filteredItems) { item in
                 PortfolioCard(
                     item: item,
                     canDelete: viewModel.canEdit,
-                    onOpen: { viewModel.viewerItem = item },
+                    onOpen: { open(item) },
                     onDelete: { viewModel.pendingDelete = item }
                 )
+                .dialogsOpenHere { deleteDialog($0, at: .button(item.id)) }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cardsWidth = $0 }
     }
+
+    /// The narrowest a card gets beside another: a phone's card.
+    private static let cardMinWidth: CGFloat = 300
 
     private var filterChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -155,6 +189,7 @@ public struct ProfilePortfolioSection: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.pill)
     }
 
     private var emptyState: some View {
@@ -196,6 +231,7 @@ private struct PortfolioCard: View {
                 thumbnail
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
             .accessibilityLabel("Open \(item.title)")
 
             VStack(alignment: .leading, spacing: Spacing.s1) {
@@ -224,6 +260,7 @@ private struct PortfolioCard: View {
                         .frame(width: 32, height: 32)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityIdentifier("profilePortfolioDelete_\(item.id)")
                 .accessibilityLabel("Delete \(item.title)")
             }
@@ -269,22 +306,38 @@ private struct AddPortfolioItemSheet: View {
     @State private var pickedData: Data?
     @State private var pickedName: String = "portfolio.jpg"
     @State private var pickedMime: String = "image/jpeg"
+    /// A photo dropped in is still loading: Add waits for it.
+    @State private var isAddingDrop = false
+    /// The last photo dropped in couldn't be read.
+    @State private var dropFailed = false
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
 
     var body: some View {
         FormShell(
             title: "Add portfolio item",
             rightActionLabel: nil,
             bottomActionLabel: "Add",
-            isValid: !title.trimmingCharacters(in: .whitespaces).isEmpty && pickedData != nil,
+            isValid: !title.trimmingCharacters(in: .whitespaces).isEmpty && pickedData != nil && !isAddingDrop,
             isDirty: true,
             isSaving: viewModel.isMutating,
             onClose: { viewModel.showAddSheet = false },
             onCommit: submit
         ) {
-            Button { showsPicker = true } label: { picker }
-                .buttonStyle(.plain)
-                .padding(.horizontal, Spacing.s4)
-                .accessibilityIdentifier("portfolioAddPhotoButton")
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                Button { showsPicker = true } label: { picker }
+                    .buttonStyle(.plain)
+                    .pointerCardHover(cornerRadius: Radii.lg)
+                    .accessibilityIdentifier("portfolioAddPhotoButton")
+                if dropFailed {
+                    Text("Couldn't load that photo. Choose one under 10 MB, then try again.")
+                        .font(.system(size: PantopusTextStyle.small.size))
+                        .foregroundStyle(Theme.Color.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("portfolioAddPhotoError")
+                }
+            }
+            .padding(.horizontal, Spacing.s4)
+            .formColumnGroup()
 
             FormFieldGroup("Details") {
                 PantopusTextField(
@@ -323,6 +376,7 @@ private struct AddPortfolioItemSheet: View {
                                     .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
                             }
                             .buttonStyle(.plain)
+                            .pointerLift(cornerRadius: Radii.pill)
                         }
                     }
                 }
@@ -336,6 +390,11 @@ private struct AddPortfolioItemSheet: View {
             guard let newValue else { return }
             selection = nil
             load(newValue)
+        }
+        .addsDroppedPhotos(limit: 1, enabled: !viewModel.isMutating, isAdding: $isAddingDrop) { photos, someFailed in
+            dropFailed = someFailed
+            guard let photo = photos.first else { return }
+            keep(photo.data, ext: photo.filename.map { ($0 as NSString).pathExtension }, mimeType: photo.mimeType)
         }
     }
 
@@ -363,7 +422,8 @@ private struct AddPortfolioItemSheet: View {
                 }
             }
         }
-        .frame(height: 140)
+        // Beside the fields on an iPad's card, about their height; over them on a phone as before.
+        .frame(height: isFittedCard ? 240 : 140)
     }
 
     private func submit() {
@@ -383,13 +443,15 @@ private struct AddPortfolioItemSheet: View {
         Task {
             let data = try? await item.loadTransferable(type: Data.self)
             let type = item.supportedContentTypes.first
-            let ext = type?.preferredFilenameExtension ?? "jpg"
-            await MainActor.run {
-                pickedData = data
-                pickedName = "portfolio-\(Int(Date().timeIntervalSince1970)).\(ext)"
-                pickedMime = type?.preferredMIMEType ?? "image/jpeg"
-            }
+            keep(data, ext: type?.preferredFilenameExtension, mimeType: type?.preferredMIMEType)
         }
+    }
+
+    private func keep(_ data: Data?, ext: String?, mimeType: String?) {
+        if data != nil { dropFailed = false }
+        pickedData = data
+        pickedName = "portfolio-\(Int(Date().timeIntervalSince1970)).\(ext ?? "jpg")"
+        pickedMime = mimeType ?? "image/jpeg"
     }
 }
 
@@ -436,6 +498,7 @@ public struct ProfileGigsSection: View {
                         ProfileGigCard(row: row)
                     }
                     .buttonStyle(.plain)
+                    .pointerCardHover(cornerRadius: Radii.lg)
                     .accessibilityIdentifier("profileGigRow_\(row.id)")
                 }
             case let .error(message):
@@ -512,6 +575,8 @@ private struct ProfileGigCard: View {
 @MainActor
 public struct ProfileGigReviewsSection: View {
     @State private var viewModel: ProfileGigReviewsViewModel
+    /// The reviews' photos open full screen (big screens).
+    @State private var viewing: ProfilePieceViewing?
     private let onOpenReviewer: @MainActor (String) -> Void
 
     public init(
@@ -560,6 +625,21 @@ public struct ProfileGigReviewsSection: View {
             ProfileMediaViewer(url: wrapper.url, title: "Review photo") {
                 viewModel.viewerURL = nil
             }
+            // Page-sized on an iPad, as a portfolio photo is.
+            .presentationSizingPageOnIPad()
+        }
+        .fullScreenCover(item: $viewing) { viewing in
+            MediaViewerView(items: viewing.items, startIndex: viewing.start)
+        }
+    }
+
+    /// A big screen shows the photo full screen, with every other review's to swipe through; a phone in its sheet.
+    private func open(_ photo: URL, of review: ProfileGigReview) {
+        if WideLayout.isBigScreen,
+           let pages = ProfilePieceViewing.reviewPhotos(viewModel.filteredReviews, from: review, photo: photo) {
+            viewing = pages
+        } else {
+            viewModel.viewerURL = photo
         }
     }
 
@@ -580,7 +660,7 @@ public struct ProfileGigReviewsSection: View {
                     GigReviewCard(
                         review: review,
                         onOpenReviewer: { id in onOpenReviewer(id) },
-                        onOpenMedia: { url in viewModel.viewerURL = url }
+                        onOpenMedia: { url in open(url, of: review) }
                     )
                 }
             }
@@ -615,6 +695,7 @@ public struct ProfileGigReviewsSection: View {
                         .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.pill)
                 .accessibilityIdentifier("profileReviewsFilter_\(filter.rawValue)")
             }
             Spacer(minLength: Spacing.s0)
@@ -724,6 +805,7 @@ private struct GigReviewCard: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .disabled(review.reviewerId == nil)
 
                 Spacer(minLength: Spacing.s0)
@@ -763,6 +845,7 @@ private struct GigReviewCard: View {
                                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                             }
                             .buttonStyle(.plain)
+                            .pointerLift(cornerRadius: Radii.md)
                             .accessibilityLabel("Open review photo")
                         }
                     }
@@ -822,11 +905,13 @@ private struct ProfileMediaViewer: View {
                 Spacer()
                 Button(action: onClose) {
                     Icon(.x, size: 20, color: Theme.Color.appText)
+                        .pointerHighlightsIcon()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
             }
             .padding(Spacing.s4)
+            .closesOnEscape(perform: onClose)
 
             if let url {
                 CachedAsyncImage(url: url) { phase in

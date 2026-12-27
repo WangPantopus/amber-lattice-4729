@@ -164,6 +164,8 @@ public struct BlockCountsDTO: Decodable, Sendable, Hashable {
 public struct ViewAsResponse: Decodable, Sendable, Hashable {
     public let viewer: String?
     public let viewerLabel: String?
+    /// False when this viewer can't open the profile at all: nothing is `visible` then.
+    public var canOpen: Bool?
     public let visible: ViewAsVisibleProfile?
     public let hidden: [String]?
     public let context: ViewAsContextDTO?
@@ -176,6 +178,7 @@ public struct ViewAsResponse: Decodable, Sendable, Hashable {
         public let locality: Locality?
         public let stats: Stats?
         public let viewer: ViewerRelationship?
+        public var avatarUrl: String?
 
         public struct Locality: Decodable, Sendable, Hashable {
             public let city: String?

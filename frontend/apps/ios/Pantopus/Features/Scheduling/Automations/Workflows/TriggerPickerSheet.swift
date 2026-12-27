@@ -84,8 +84,7 @@ struct TriggerPickerSheet: View {
             }
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("scheduling.workflows.triggerPicker")
     }
 

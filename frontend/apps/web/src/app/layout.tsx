@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import QueryProvider from '@/lib/query-provider';
 import ToastContainer from '@/components/ui/ToastContainer';
+import SendInChatHost from '@/components/chat/send/SendInChatHost';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import StylesheetsFirst from '@/components/StylesheetsFirst';
 import VisitorCounts from '@/components/VisitorCounts';
@@ -51,7 +52,7 @@ export default function RootLayout({
     <html lang="en" className="h-full" suppressHydrationWarning>
       <body className="min-h-full antialiased bg-app text-app selection:bg-primary-200/70 selection:text-app-text dark:selection:text-gray-950">
         <StylesheetsFirst />
-        <QueryProvider>{children}</QueryProvider>
+        <QueryProvider>{children}<SendInChatHost /></QueryProvider>
         <ToastContainer />
         <ConfirmDialog />
         <VisitorCounts />

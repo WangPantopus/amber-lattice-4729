@@ -42,7 +42,7 @@ const COLUMNS = ['SWIS', 'PRINT_KEY', 'SWIS_PRINT_KEY_ID', 'MUNI_NAME', 'PARCEL_
 const CLASSES = {
   210: ['property', 'house', 'One family, year-round'], 211: ['property', 'house', 'One family, year-round'], 215: ['property', 'house', 'One family with an accessory apartment'], 220: ['building', 'multi_unit', 'Two family'], 230: ['building', 'multi_unit', 'Three family'],
   240: ['property', 'house', 'Rural residence with acreage'], 241: ['property', 'house', 'Rural residence, also farmed'], 242: ['property', 'house', 'Rural residence, recreational'], 250: ['property', 'house', 'Estate'], 260: ['property', 'house', 'Seasonal residence'],
-  270: ['property', 'mobile_home', 'Mobile home'], 280: ['building', 'multi_unit', 'Several residences'], 281: ['building', 'multi_unit', 'Several residences'], 283: ['property', 'house', 'Residence with incidental business'],
+  270: ['property', 'mobile_home', 'Mobile home'], 271: ['property', null, 'Several mobile homes'], 280: ['building', 'multi_unit', 'Several residences'], 281: ['building', 'multi_unit', 'Several residences'], 283: ['property', 'house', 'Residence with incidental business'],
   310: ['parcel', null, 'Vacant residential land'], 311: ['parcel', null, 'Vacant residential land'], 312: ['parcel', null, 'Residential land with a small improvement'], 314: ['parcel', null, 'Rural vacant land, under 10 acres'], 322: ['parcel', null, 'Rural vacant land, over 10 acres'], 323: ['parcel', null, 'Other rural vacant land'],
   411: ['building', 'apartment', 'Apartments'],
 };
@@ -58,6 +58,10 @@ function fromRoll(row, fips, county) {
   const klass = String(row.PROP_CLASS ?? '').trim().slice(0, 3);
   const unit = realUnit(row.LOC_UNIT);
   let [kind, homeType, useWord] = CLASSES[klass] || ['other', null, null];
+  // A farm's house, a flat over a shop, a home on land classed vacant: the file has its bedrooms, or a farm's or lot's living area, whatever the class.
+  if ((kind === 'other' || kind === 'parcel') && positive(row.TOTAL_AV) > positive(row.LAND_AV) && (positive(row.NBR_BEDROOMS) || (/^[13]/.test(klass) && positive(row.SQFT_LIVING)))) {
+    [kind, homeType, useWord] = [unit ? 'unit' : 'property', null, /^1/.test(klass) ? 'Farm' : null];
+  }
   // Each tax parcel with its own unit number is a home owned on its own, whatever its class: a condominium's unit.
   if (unit && (kind === 'property' || (kind === 'building' && klass === '411'))) [kind, homeType] = ['unit', 'condo'];
   const parsed = parse(`${String(row.LOC_ST_NBR ?? '').trim()} ${String(row.LOC_STREET ?? '').trim()}`, unit);

@@ -628,8 +628,9 @@ object SupportTrainDetailProjection {
         today: Date,
     ): Boolean = slot.isPast ?: parseDate(slot.slotDate)?.let { it.time < today.time } ?: false
 
+    /** The person's letters, also in "Meals for Ana Vale", as the app names a train. */
     private fun initials(name: String): String {
-        val words = name.trim().split(" ").filter { it.isNotEmpty() }.take(2)
+        val words = name.trim().removePrefix("Meals for ").removePrefix("the ").split(" ").filter { it.isNotEmpty() }.take(2)
         val letters = words.mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("")
         return letters.ifEmpty { "ST" }
     }

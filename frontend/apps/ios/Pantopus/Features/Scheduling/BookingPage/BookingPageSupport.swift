@@ -83,17 +83,23 @@ enum BookingLinkActions {
     /// Presents the system `UIActivityViewController` via UIKit topmost-VC so it
     /// works from inside another SwiftUI sheet.
     static func presentShare(_ items: [Any]) {
-        guard let scene = UIApplication.shared.connectedScenes
-            .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene,
-            let root = scene.keyWindow?.rootViewController
-        else { return }
-        var top = root
+        // The window the person is using: an iPad can show more than one.
+        guard var top = AppScenes.currentWindow?.rootViewController else { return }
         while let presented = top.presentedViewController {
             top = presented
         }
         let activity = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        activity.popoverPresentationController?.sourceView = top.view
+        centerPopover(of: activity, on: top.view)
         top.present(activity, animated: true)
+    }
+
+    /// Should an iPad come here (its Share tiles open the share themselves, `systemShareSheet`): a popover centred over
+    /// what it opens from, with no arrow, not pointing at its top-left corner. iPhones show a sheet and ignore this.
+    static func centerPopover(of controller: UIViewController, on view: UIView) {
+        guard let popover = controller.popoverPresentationController else { return }
+        popover.sourceView = view
+        popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 0, height: 0)
+        popover.permittedArrowDirections = []
     }
 }
 
@@ -315,6 +321,7 @@ struct BookingLinkRow: View {
                 }
                 .padding(.vertical, Spacing.s2)
                 .contentShape(Rectangle())
+                .marginRowPointer()
             }
             .buttonStyle(.plain)
             if showsDivider {
@@ -344,6 +351,9 @@ struct BookingSegmented<Value: Hashable>: View {
                         .background(isSelected ? Theme.Color.appSurface : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                         .bookingShadow(isSelected ? .sm : nil)
+                        .clickTakesAll()
+                        .pointerCardHover(cornerRadius: Radii.sm)
+                        .hitAreaOnBigScreens(vertical: 7)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.segment.\(option.0)")
@@ -428,6 +438,8 @@ struct BookingPillChip: View {
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
                 .bookingShadow(isSelected ? .primary : nil)
+                .pointerCardHover(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
     }

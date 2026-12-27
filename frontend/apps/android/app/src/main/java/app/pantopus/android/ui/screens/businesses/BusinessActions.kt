@@ -43,6 +43,12 @@ data class BusinessActionRoutes(
     val openChat: (BusinessChat) -> Unit = {},
     /** Opens a payment page's address in the app; false when the host can't, and the browser does. */
     val openPayment: (url: String) -> Boolean = { false },
+    /** Wave D: a business's page on one thing it sells (an `order_item` chip). */
+    val openItem: (businessId: String, itemId: String) -> Unit = { _, _ -> },
+    /** Wave D: a pickup order's pass, once it is placed. */
+    val openOrder: (orderId: String) -> Unit = {},
+    /** Wave D: where the person verifies their home, for pay at pickup. */
+    val verifyHome: () -> Unit = {},
 )
 
 /** The chat with a business that its "Message" chip opened. */
@@ -118,6 +124,7 @@ fun rememberBusinessActionOpener(
                     if (!to.openPayment(url)) runCatching { web.openUri(url) }
                 }
                 ownScreen != null -> DeepLinkRouter.handle(ownScreen)
+                link.type == "order_item" && link.id != null -> to.openItem(link.businessId, link.id)
                 else -> to.openBusiness(link.businessId)
             }
         }

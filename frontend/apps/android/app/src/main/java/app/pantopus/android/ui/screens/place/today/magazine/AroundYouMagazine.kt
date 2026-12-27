@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -51,6 +52,7 @@ import app.pantopus.android.data.api.models.aroundyou.AroundYouMagazineDto
 import app.pantopus.android.data.api.models.aroundyou.MagazineTopicDto
 import app.pantopus.android.data.api.models.aroundyou.StoryCardDto
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.screens.autopilot.ideas.RightNowCard
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.place.today.AroundYouLists
 import app.pantopus.android.ui.screens.place.today.AroundYouListsUi
@@ -93,6 +95,7 @@ internal fun AroundYouMagazine(
     actions: MagazineActions,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
+    rightNow: RightNowCard? = null,
 ) {
     ScrollAwayHeaderPage(listState)
     val muted = pendingMuted ?: magazine.mutedTopics.toSet()
@@ -162,6 +165,17 @@ internal fun AroundYouMagazine(
         modifier = modifier.fillMaxSize().background(PantopusColors.appBg).testTag("aroundYouMagazine"),
         contentPadding = PaddingValues(top = top, bottom = 48.dp),
     ) {
+        // Its place is always there, empty without a card: the list holds on to its first item, so one added over it later
+        // would stand out of sight. With nothing over the list (a tablet) an empty item counts as gone, so it keeps a hair.
+        item(key = "rightNow") {
+            if (rightNow != null) {
+                Box(Modifier.fillMaxWidth().heightIn(min = 1.dp)) {
+                    rightNow.takeUnless { it.below }?.content?.invoke(
+                        Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 14.dp),
+                    )
+                }
+            }
+        }
         if (chips.size > 1) {
             item(key = "chips") { MagazineChips(chips, selected) { id -> lists?.onSelect?.invoke(id) } }
         }
@@ -213,6 +227,10 @@ internal fun AroundYouMagazine(
                 }
                 storyRows("rows", rows, nowMs, counts, selectedStoryId, open, actions.menu)
             }
+            // It came while someone was reading: under the first stories, so nothing moves.
+            val late = rightNow?.takeIf { it.below }?.content
+            val storiesFirst = lead != null || rows.isNotEmpty()
+            if (storiesFirst) lateRightNow(late)
             if (magazine.upcoming.isNotEmpty()) {
                 item(key = "upcoming") {
                     Column(modifier = Modifier.padding(top = Spacing.s6), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -233,6 +251,8 @@ internal fun AroundYouMagazine(
                     }
                 }
             }
+            // No stories yet: what comes up is what they are reading.
+            if (!storiesFirst) lateRightNow(late)
             if (stateStories.isNotEmpty()) {
                 item(key = "acrossState") {
                     Column(modifier = Modifier.padding(top = Spacing.s6), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -315,6 +335,12 @@ internal fun AroundYouMagazine(
         }
         if (canAsk) magazineFoot(selected, chips, state, listed, onRetry = { lists?.onMore?.invoke() })
     }
+}
+
+/** "Right now", come while someone was reading. */
+private fun LazyListScope.lateRightNow(card: (@Composable (Modifier) -> Unit)?) {
+    if (card == null) return
+    item(key = "rightNowBelow") { card(Modifier.padding(horizontal = 16.dp).padding(top = Spacing.s6)) }
 }
 
 /** A day's (or a section's) rows in one rounded card, a hairline between rows. */

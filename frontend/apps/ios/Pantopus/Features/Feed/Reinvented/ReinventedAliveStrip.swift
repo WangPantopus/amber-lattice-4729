@@ -6,7 +6,8 @@
 //  previews — Moments live from here with their weather, plans starting soon, and compact rings for people you know.
 //  When only person rings are present the strip collapses to a sleek compact avatar row instead of hollow tall cards;
 //  when mixed with tall live/plan cards, a person ring with a preview draws its preview thumbnail behind the avatar.
-//  Nothing is drawn when the strip is empty.
+//  A Moment of your own that shares later waits here too, with its time and Delete. Nothing is drawn when the strip
+//  is empty.
 //
 
 import CoreLocation
@@ -29,7 +30,10 @@ final class ReinventedStripModel {
         guard let response = try? await api.requestDataResponse(endpoint, includingForbidden: true, includingNotFound: true),
               (200..<300).contains(response.response.statusCode) else { return }
         // An answer that can't be read leaves the last strip where it is.
-        if let read = try? JSONDecoder().decode(ReinventedStripResponse.self, from: response.data) { strip = read }
+        if let read = try? JSONDecoder().decode(ReinventedStripResponse.self, from: response.data) {
+            strip = read
+            if let scheduled = read.scheduled { MomentsScheduled.shared.moments = scheduled }
+        }
     }
 }
 
@@ -51,6 +55,8 @@ struct ReinventedAliveStrip: View {
                 .accessibilityAddTraits(.isHeader)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: hasTallCards ? Spacing.s2 : Spacing.s3) {
+                    // Your own that share later: they say when, and can be deleted before.
+                    if MomentsScheduled.shared.waiting { MomentsScheduledCells() }
                     ForEach(strip.liveHere) { live in liveTile(live.moment) }
                     ForEach(strip.plansSoon) { plan in planTile(plan) }
                     ForEach(strip.people) { ring in
@@ -73,6 +79,7 @@ struct ReinventedAliveStrip: View {
             .frame(width: 98, height: 136)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift(cornerRadius: 16)
     }
 
     private func liveTile(_ moment: MomentDTO) -> some View {
@@ -117,7 +124,7 @@ struct ReinventedAliveStrip: View {
             tile {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     Icon(.calendarCheck, size: 18, strokeWidth: 2.2, color: .white)
-                    Text("Starting soon")
+                    Text(plan.state == .live ? "Happening now" : "Starting soon")
                         .pulseFont(11, weight: .bold)
                         .foregroundStyle(.white.opacity(0.85))
                     Text(plan.title)
@@ -132,7 +139,7 @@ struct ReinventedAliveStrip: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Plan starting soon: \(plan.title)")
+        .accessibilityLabel("\(plan.state == .live ? "Plan happening now" : "Plan starting soon"): \(plan.title)")
         .accessibilityIdentifier("reinventedPulse.alive.plan.\(plan.id)")
     }
 
@@ -149,6 +156,7 @@ struct ReinventedAliveStrip: View {
             }
             .frame(width: 68)
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(ring.author.shortName)'s Moments")

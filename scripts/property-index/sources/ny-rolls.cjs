@@ -29,7 +29,10 @@ const townName = (name) => String(name ?? '').trim().toUpperCase().replace(/\s*\
 
 function fromRoll(row, fips, county) {
   const klass = String(row.property_class ?? '').trim().slice(0, 3);
-  const [kind, homeType, useWord] = CLASSES[klass] || ['other', null, null];
+  let [kind, homeType, useWord] = CLASSES[klass] || ['other', null, null];
+  // A farm's class (100 to 199) takes in its house. The roll says no more of its buildings than their value, here at the town's rate of assessment.
+  const [total, land] = [positive(row.assessment_total), positive(row.assessment_land)];
+  if (kind === 'other' && /^1/.test(klass) && total > land && (positive(row.full_market_value) || 0) * (1 - land / total) >= 20000) [kind, useWord] = ['property', 'Farm'];
   const line = [row.parcel_address_number, row.parcel_address_street, row.parcel_address_suff].map((part) => String(part ?? '').trim()).filter(Boolean).join(' ');
   const parsed = parse(line);
   const printKey = word(row.print_key_code);

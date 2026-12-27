@@ -84,7 +84,8 @@ async function tellTeamItIsTaken(quote, { unpaid = false } = {}) {
       userId,
       type: 'quote_visit_taken',
       title: `Pick another time with ${who}`,
-      body: unpaid ? `They wanted to accept your quote, but ${when} is already booked, so their deposit wasn't taken. Change the quote to another time.`
+      // (A quote with no deposit: nothing was to be taken, so nothing is said of one.)
+      body: unpaid ? `They wanted to accept your quote, but ${when} is already booked${Number(quote.deposit_cents) > 0 ? ", so their deposit wasn't taken" : ''}. Change the quote to another time.`
         : `They accepted your quote, but ${when} is already booked.`,
       icon: '📅',
       link: quote.room_id ? `/app/businesses/${quote.business_user_id}/chat/${quote.room_id}` : `/app/businesses/${quote.business_user_id}/dashboard`,
@@ -170,7 +171,7 @@ async function bookQuoteVisit(quote, { id: visitId = null, tellTeam = true, hold
     if (startMs <= Date.now()) return { booked: false, reason: 'past' };
 
     // The customer goes by the name the business knows from the chat the quote is in.
-    const [types, people, zone] = await Promise.all([visitTypes(quote), loadChatPeople([quote.customer_user_id]), businessTimeZone(quote.business_user_id)]);
+    const [types, people, zone] = await Promise.all([visitTypes(quote), loadChatPeople([quote.customer_user_id], { because: 'madeWithABusiness' }), businessTimeZone(quote.business_user_id)]);
     const title = String(quote.title || '').trim().slice(0, 200);
     const end = new Date(startMs + (quote.duration_min || types[0].default_duration || DEFAULT_MINUTES) * 60 * 1000).toISOString();
     // Whoever does the service and is free then; the business picked the time, so its hours don't come into it.

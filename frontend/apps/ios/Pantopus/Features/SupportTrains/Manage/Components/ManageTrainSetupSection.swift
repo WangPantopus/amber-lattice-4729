@@ -61,6 +61,8 @@ struct ManageTrainSetupSection: View {
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(Theme.Color.primaryInk)
                                 .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                                .pointerHighlightsWords()
                         }
                         .disabled(isBusy)
                         .accessibilityIdentifier("manageTrainAudienceMenu")
@@ -130,6 +132,8 @@ struct ManageTrainSetupSection: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .disabled(isBusy)
@@ -160,6 +164,7 @@ struct ManageTrainAddressSheet: View {
                 }
                 .padding(Spacing.s4)
             }
+            .tellsCardItsHeight()
             .background(Theme.Color.appBg)
             .navigationTitle("Where help goes")
             .navigationBarTitleDisplayMode(.inline)
@@ -168,14 +173,28 @@ struct ManageTrainAddressSheet: View {
                     Button("Cancel", action: onClose)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        guard let body = model.body else { return }
-                        Task { if await onSave(body) { onClose() } }
-                    }
-                    .disabled(model.body == nil || isBusy)
-                    .accessibilityIdentifier("manageTrainWhereSave")
+                    Button("Save", action: save)
+                        .disabled(!canSave)
+                        .accessibilityIdentifier("manageTrainWhereSave")
                 }
             }
         }
+        .sendsOnCommandReturn("Save", enabled: canSave, perform: save)
+        // Esc is Cancel while nothing is typed or picked, and so is a tap beside the sheet on a big screen.
+        .closesOnEscape("Cancel", enabled: isUntouched, perform: onClose)
+        .keepsTypedWords(!isUntouched)
+    }
+
+    private var isUntouched: Bool {
+        model.query.isEmpty && model.body == nil
+    }
+
+    private var canSave: Bool {
+        model.body != nil && !isBusy
+    }
+
+    private func save() {
+        guard let body = model.body else { return }
+        Task { if await onSave(body) { onClose() } }
     }
 }

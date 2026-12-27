@@ -186,6 +186,8 @@ public struct BusinessServiceRow: Sendable, Hashable, Identifiable {
     public let asksQuote: Bool
     /// "Book" shows on it instead: a time can be picked online.
     public let booking: BusinessServiceBooking?
+    /// Its photo, where the business gave it one.
+    public let imageURL: String?
 
     public init(
         id: String,
@@ -195,8 +197,10 @@ public struct BusinessServiceRow: Sendable, Hashable, Identifiable {
         unit: String? = nil,
         icon: PantopusIcon = .tag,
         asksQuote: Bool = false,
-        booking: BusinessServiceBooking? = nil
+        booking: BusinessServiceBooking? = nil,
+        imageURL: String? = nil
     ) {
+        self.imageURL = imageURL
         self.id = id
         self.name = name
         self.detail = detail
@@ -400,8 +404,14 @@ public struct BusinessProfileContent: Sendable, Hashable {
     public let liveMoments: [BusinessLiveMoment]
     /// Its booking page while customers can book it (contract §11); nil for its own team.
     public let bookingPage: BusinessBookingPage?
+    /// What can be ordered for pickup (Wave D), in place of the Services list; nil while it takes no orders.
+    let storefront: Storefront?
+    /// Its punch card (Phase C1), with how far this person is; nil without one.
+    let loyalty: LoyaltySummaryDTO?
+    /// It sells its own gift cards (Phase C1); nil while they are off for this person.
+    let giftCards: GiftCardOfferDTO?
 
-    public init(
+    init(
         businessId: String,
         header: BusinessProfileHeader,
         stats: [BusinessStatCell],
@@ -431,7 +441,10 @@ public struct BusinessProfileContent: Sendable, Hashable {
         trustCheckedOn: String? = nil,
         viewerOnTeam: Bool = false,
         liveMoments: [BusinessLiveMoment] = [],
-        bookingPage: BusinessBookingPage? = nil
+        bookingPage: BusinessBookingPage? = nil,
+        storefront: Storefront? = nil,
+        loyalty: LoyaltySummaryDTO? = nil,
+        giftCards: GiftCardOfferDTO? = nil
     ) {
         self.businessId = businessId
         self.header = header
@@ -463,6 +476,9 @@ public struct BusinessProfileContent: Sendable, Hashable {
         self.viewerOnTeam = viewerOnTeam || viewerIsOwner
         self.liveMoments = liveMoments
         self.bookingPage = bookingPage
+        self.storefront = storefront
+        self.loyalty = loyalty
+        self.giftCards = giftCards
     }
 }
 

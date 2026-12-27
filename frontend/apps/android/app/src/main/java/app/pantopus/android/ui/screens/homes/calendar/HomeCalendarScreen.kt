@@ -116,7 +116,7 @@ fun HomeCalendarScreen(
                     is HomeCalendarUiState.Loaded ->
                         when (val empty = current.empty) {
                             null -> AgendaList(sections = current.sections, dimmed = offline, onTap = viewModel::openAgendaItem)
-                            AgendaEmpty.FirstRun -> FirstRunEmpty(onAdd = { viewModel.addEvent() })
+                            AgendaEmpty.FirstRun -> FirstRunEmpty(onAdd = { viewModel.addEvent() }.takeIf { viewModel.canAdd })
                             is AgendaEmpty.FilteredMember ->
                                 FilteredEmpty(
                                     name = empty.name,
@@ -129,7 +129,7 @@ fun HomeCalendarScreen(
             }
         }
 
-        val showsFab = !offline && state is HomeCalendarUiState.Loaded
+        val showsFab = !offline && state is HomeCalendarUiState.Loaded && viewModel.canAdd
         if (showsFab) {
             CalendarFab(
                 onClick = { showCreateMenu = true },
@@ -337,14 +337,19 @@ private fun CalendarErrorView(onRetry: () -> Unit) {
 }
 
 @Composable
-private fun FirstRunEmpty(onAdd: () -> Unit) {
+private fun FirstRunEmpty(onAdd: (() -> Unit)?) {
     EmptyState(
         // Design FrameEmpty icon is `calendar` (not `calendar-days`) — iOS
         // renders Icon(.calendar).
         icon = PantopusIcon.Calendar,
         headline = "Nothing scheduled",
-        subcopy = "Add your first event and it shows up here for the whole household.",
-        ctaTitle = "Add an event",
+        subcopy =
+            if (onAdd != null) {
+                "Add your first event and it shows up here for the whole household."
+            } else {
+                "What your household plans shows up here."
+            },
+        ctaTitle = "Add an event".takeIf { onAdd != null },
         onCta = onAdd,
         tint = PantopusColors.homeBg,
         accent = PantopusColors.home,

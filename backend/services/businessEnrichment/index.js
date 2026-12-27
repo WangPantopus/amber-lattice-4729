@@ -92,17 +92,17 @@ function today() {
 }
 
 /** Pages read with a reader that knows each hop's own URL (relative links resolve against the page they're on). */
-async function fetchPage(url, { signal }) {
+async function fetchPage(url, { signal, headers = {}, deadlineMs = PAGE_DEADLINE_MS }) {
   let hopUrl = url;
   const result = await fetchFollowing(url, {
-    signal: anySignal([signal, AbortSignal.timeout(PAGE_DEADLINE_MS)]),
+    signal: anySignal([signal, AbortSignal.timeout(deadlineMs)]),
     makeReader: () => pageReader(hopUrl),
     beforeHop: async (target) => {
       hopUrl = target;
       const verdict = await mayRead(target, { signal });
       if (!verdict.allowed) throw new RobotsRefusal(Boolean(verdict.unreachable), verdict.error);
     },
-    headers: { 'Accept-Language': 'en-US,en;q=0.8' },
+    headers: { 'Accept-Language': 'en-US,en;q=0.8', ...headers },
   });
   return { ...result, page: result.reader.result() };
 }
@@ -328,4 +328,5 @@ async function enrichFromWebsite({ url, userId, signal, ai = true, known = {} } 
   }
 }
 
-module.exports = { enrichFromWebsite };
+// fetchPage, websiteUrl and reasonFor are also the nightly listing check's (jobs/verifyFlaggedListings.js).
+module.exports = { enrichFromWebsite, fetchPage, websiteUrl, reasonFor };

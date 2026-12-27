@@ -5,7 +5,8 @@
 //  A2 "Set up booking" first-run wizard screen. Wraps `WizardShell` with the
 //  owner's identity and switches on `model.step` to render the StepRail + step
 //  body (claim handle · pick type · weekly hours · success hero). Success share
-//  presents a `UIActivityViewController` via `.sheet(item:)`; dismissing it
+//  presents the system share sheet from the shell's Share link button
+//  (`mainButtonShares(item:)`: a popover at it on an iPad); dismissing it
 //  finishes the wizard. Matches `scheduling-setup-frames.jsx`.
 //
 
@@ -28,12 +29,11 @@ struct FirstRunWizardScreen: View {
         WizardShell(model: model, identity: model.theme.identity) {
             content
         }
+        .livePreview { FirstRunLivePreview(model: model) }
+        .mainButtonShares(item: shareBinding) { [$0.url] }
         .navigationBarBackButtonHidden(true)
         .onChange(of: model.isFinished) { _, finished in
             if finished { dismiss() }
-        }
-        .sheet(item: shareBinding) { item in
-            WizardShareSheet(items: [item.url])
         }
     }
 
@@ -118,6 +118,44 @@ struct FirstRunWizardScreen: View {
     }
 }
 
+// MARK: - Live preview
+
+/// The booking page being set up, beside the steps on a big screen. Each answer shows from its own step on.
+private struct FirstRunLivePreview: View {
+    let model: FirstRunWizardModel
+
+    var body: some View {
+        BookingPageLivePreview(
+            accent: model.theme.accent,
+            accentBg: model.theme.accentBg,
+            link: model.isResuming ? nil : model.shareLink,
+            services: showsType ? [meeting] : [],
+            openDays: showsHours ? model.hoursEnabled : nil,
+            hours: model.rangeLabel,
+            placeholder: model.isResuming ? "What you set up before shows here." : "What people can book shows here."
+        )
+    }
+
+    /// Picked up at step 3, the link and the meeting type are the saved ones, which the wizard doesn't have.
+    private var showsType: Bool {
+        !model.isResuming && model.step != .link
+    }
+
+    private var showsHours: Bool {
+        model.step == .hours || model.step == .success
+    }
+
+    /// As `createStarterType` names it.
+    private var meeting: BookingPageLivePreview.Service {
+        .init(
+            id: "starter",
+            name: "\(model.duration)-minute meeting",
+            minutes: model.duration,
+            locationMode: model.locationMode
+        )
+    }
+}
+
 // MARK: - Resume banner (design Frame 6)
 
 /// Shown at the top of step 3 when the wizard is re-entered with steps 1–2
@@ -169,14 +207,4 @@ private struct ShareItem: Identifiable {
     var id: String {
         url.absoluteString
     }
-}
-
-private struct WizardShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context _: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_: UIActivityViewController, context _: Context) {}
 }

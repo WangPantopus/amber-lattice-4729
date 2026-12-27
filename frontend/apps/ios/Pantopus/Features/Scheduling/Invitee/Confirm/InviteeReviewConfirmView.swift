@@ -34,8 +34,7 @@ struct InviteeReviewConfirmView: View {
                 CancellationPolicySheet(policy: viewModel.policyDisplay, accent: viewModel.accent) {
                     viewModel.showPolicySheet = false
                 }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             }
     }
 
@@ -51,41 +50,8 @@ struct InviteeReviewConfirmView: View {
         }
     }
 
-    private var reviewScroll: some View {
-        ScrollView {
-            VStack(spacing: Spacing.s3) {
-                if let banner = viewModel.inlineBanner {
-                    ConfirmBanner(tone: banner.tone, icon: banner.icon, title: banner.title, message: banner.message)
-                }
-                if viewModel.slotTakenActive { slotTakenBanner }
-                Group {
-                    BookingSummaryCard(summary: viewModel.summary, showAnswers: true)
-                    if let host = viewModel.host {
-                        noteLine("With \(host.name)", icon: .userRound)
-                            .accessibilityIdentifier("scheduling.inviteeReviewConfirm.host")
-                    }
-                    if viewModel.creditTitle != nil { creditChoice }
-                    if viewModel.showsPaidSurfaces {
-                        priceSection
-                    } else if !viewModel.usesCredit, let pay = viewModel.eventType?.priceLine {
-                        payLine(pay)
-                    }
-                    if viewModel.asksApproval { approvalLine }
-                    if viewModel.showsPaidSurfaces { refund }
-                    if viewModel.showsPaidSurfaces { securedLine }
-                    if viewModel.needsDetails { needDetailsNote }
-                }
-                .opacity(viewModel.state == .confirming ? 0.85 : 1)
-                .disabled(viewModel.state == .confirming)
-            }
-            .padding(.horizontal, 13)
-            .padding(.vertical, Spacing.s3)
-        }
-        .safeAreaInset(edge: .bottom) { footer }
-    }
-
     private var footer: some View {
-        ConfirmFooter {
+        ConfirmFooter(underTrailingColumn: hasPaymentColumn) {
             if viewModel.state == .confirming {
                 ConfirmShimmerButton(label: viewModel.asksApproval ? "Sending your request" : "Confirming your booking")
             } else {
@@ -245,6 +211,8 @@ struct InviteeReviewConfirmView: View {
                     .foregroundStyle(viewModel.accent)
                 Spacer(minLength: Spacing.s0)
             }
+            .marginRowPointer()
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -282,6 +250,7 @@ struct InviteeReviewConfirmView: View {
                 title: "Add your details to continue",
                 message: "Head back to enter your name and email."
             )
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
     }
@@ -301,8 +270,8 @@ struct InviteeReviewConfirmView: View {
                 dismiss()
             }
         )
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .dismissesOnEscape()
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
     }
 
     private func errorState(_ message: String) -> some View {
@@ -321,18 +290,114 @@ struct InviteeReviewConfirmView: View {
 
     private var loadingScroll: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
-                Shimmer(height: 200, cornerRadius: Radii.xl)
-                Shimmer(height: 80, cornerRadius: Radii.lg)
+            WideColumns {
+                Shimmer(height: 200, cornerRadius: Radii.xl).schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                Shimmer(height: 80, cornerRadius: Radii.lg).schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
             }
-            .padding(.horizontal, 13)
+            .wideColumnsMargins(13)
             .padding(.vertical, Spacing.s3)
         }
+        .wideColumnsScreen()
         .accessibilityLabel("Loading review")
     }
 }
 
 private extension InviteeReviewConfirmView {
+    var reviewScroll: some View {
+        ScrollView {
+            // Where the screen holds two phone-wide columns: the booking on the left, what it costs and how it's paid
+            // on the right; elsewhere one column in this order.
+            WideColumns {
+                if let banner = viewModel.inlineBanner {
+                    ConfirmBanner(tone: banner.tone, icon: banner.icon, title: banner.title, message: banner.message)
+                        .schedulingSection(.leading, order: 0, spacing: Spacing.s3, alignment: .center)
+                }
+                if viewModel.slotTakenActive {
+                    slotTakenBanner
+                        .schedulingSection(
+                            .leading,
+                            order: 1,
+                            spacing: Spacing.s3,
+                            alignment: .center,
+                            isFirst: viewModel.inlineBanner == nil
+                        )
+                }
+                BookingSummaryCard(summary: viewModel.summary, showAnswers: true)
+                    .whileConfirming(confirming)
+                    .schedulingSection(
+                        .leading,
+                        order: 2,
+                        spacing: Spacing.s3,
+                        alignment: .center,
+                        isFirst: !hasBannerAbove
+                    )
+                if let host = viewModel.host {
+                    noteLine("With \(host.name)", icon: .userRound)
+                        .accessibilityIdentifier("scheduling.inviteeReviewConfirm.host")
+                        .whileConfirming(confirming)
+                        .schedulingSection(.leading, order: 3, spacing: Spacing.s3, alignment: .center)
+                }
+                if viewModel.creditTitle != nil {
+                    creditChoice
+                        .whileConfirming(confirming)
+                        .schedulingSection(.trailing, order: 4, spacing: Spacing.s3, alignment: .center)
+                }
+                if viewModel.showsPaidSurfaces {
+                    priceSection
+                        .whileConfirming(confirming)
+                        .schedulingSection(.trailing, order: 5, spacing: Spacing.s3, alignment: .center)
+                } else if !viewModel.usesCredit, let pay = viewModel.eventType?.priceLine {
+                    payLine(pay)
+                        .whileConfirming(confirming)
+                        .schedulingSection(.trailing, order: 5, spacing: Spacing.s3, alignment: .center)
+                }
+                if viewModel.asksApproval {
+                    approvalLine
+                        .whileConfirming(confirming)
+                        .schedulingSection(.trailing, order: 6, spacing: Spacing.s3, alignment: .center)
+                }
+                if viewModel.showsPaidSurfaces {
+                    refund
+                        .whileConfirming(confirming)
+                        .schedulingSection(.trailing, order: 7, spacing: Spacing.s3, alignment: .center)
+                    securedLine
+                        .whileConfirming(confirming)
+                        .schedulingSection(.trailing, order: 8, spacing: Spacing.s3, alignment: .center)
+                }
+                if viewModel.needsDetails {
+                    needDetailsNote
+                        .whileConfirming(confirming)
+                        .schedulingSection(
+                            .trailing,
+                            order: 9,
+                            spacing: Spacing.s3,
+                            alignment: .center
+                        )
+                }
+            }
+            .wideColumnsMargins(13)
+            .padding(.vertical, Spacing.s3)
+        }
+        .safeAreaInset(edge: .bottom) { footer }
+        .wideColumnsScreen()
+    }
+
+    /// Something stands in the right-hand column (what it costs, how it's paid, who approves it); without it the page is
+    /// one centred column, and so is its button.
+    private var hasPaymentColumn: Bool {
+        viewModel.creditTitle != nil || viewModel.showsPaidSurfaces || viewModel.asksApproval || viewModel.needsDetails
+            || (!viewModel.usesCredit && viewModel.eventType?.priceLine != nil)
+    }
+
+    var confirming: Bool {
+        viewModel.state == .confirming
+    }
+
+    /// A banner sits above the booking summary.
+    var hasBannerAbove: Bool {
+        viewModel.inlineBanner != nil || viewModel.slotTakenActive
+    }
+
     /// A package they bought pays for it, unless they would rather pay and keep the session.
     var creditChoice: some View {
         Toggle(isOn: $viewModel.usesCredit) {
@@ -369,3 +434,10 @@ private extension InviteeReviewConfirmView {
     NavigationStack { InviteeReviewConfirmView(viewModel: .previewPaid()) }
 }
 #endif
+
+private extension View {
+    /// Dimmed and not tappable while the booking is being confirmed.
+    func whileConfirming(_ confirming: Bool) -> some View {
+        opacity(confirming ? 0.85 : 1).disabled(confirming)
+    }
+}

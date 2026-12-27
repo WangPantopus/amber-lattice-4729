@@ -595,7 +595,7 @@ private fun ChangedYourMind(
     val until = HolidayCardTimes.parse(card.takeBackUntil)?.atZone(zone)
     val sentence =
         if (card.byEmail || card.byLink || until == null) {
-            "You can take it back until they open it."
+            "You can take it back until they save it to a mailbox."
         } else {
             val day = HolidayCardTimes.shortDay(card.takeBackUntil, zone)
             "It waits for the carrier until ${MailPieceMapper.clock(until)} $day (your clock)."
@@ -872,9 +872,9 @@ private fun linkTrailTitle(
             if (step.done) {
                 "${card.toName?.takeIf { it.isNotBlank() } ?: "Someone"} opened your link and has your card"
             } else {
-                "Someone opens your link"
+                "Someone saves it to a mailbox"
             }
-        "returned" -> "Nobody opened your link in 90 days"
+        "returned" -> "Nobody saved it to a mailbox in 90 days"
         else -> null
     }
 
@@ -896,7 +896,7 @@ private fun sentTrailTitle(
         // Once claimed, Sent names the person instead of the address it went to (as the web says it).
         "emailed" -> "${if (letter) "Sent" else "Emailed"} to $contactTo"
         "joined" -> claimStepTitle(step.done, letter)
-        "returned" -> if (letter) "The claim link expired" else "They didn’t open the email in 90 days"
+        "returned" -> if (letter) "The claim link expired" else "They didn’t save it to a mailbox in 90 days"
         "not_delivered" -> "Couldn’t be delivered"
         else -> step.step
     }

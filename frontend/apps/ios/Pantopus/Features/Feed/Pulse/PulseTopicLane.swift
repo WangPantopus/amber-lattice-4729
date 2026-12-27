@@ -227,6 +227,7 @@ struct PulseTopicChipRow: View {
             .overlay(
                 Capsule().stroke(selected ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.pill)
             .hitArea(vertical: 6)
     }
 }
@@ -292,6 +293,7 @@ struct PulseSportsTopicChip: View {
                     lineWidth: 1
                 )
             )
+            .pointerLift(cornerRadius: Radii.pill)
             .hitArea(vertical: 6)
         }
         .buttonStyle(.plain)
@@ -333,6 +335,7 @@ struct PulseSportsEventModule: View {
                         .background(Theme.Color.appSurface)
                         .clipShape(Capsule())
                         .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("pulseSportsEventSeeThreads")
@@ -348,6 +351,7 @@ struct PulseSportsEventModule: View {
                     .padding(.vertical, 7)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("pulseSportsEventStartThread")
@@ -391,6 +395,7 @@ struct PulseSportsStarterRow: View {
                                 .padding(.vertical, Spacing.s2)
                                 .background(Theme.Color.primary50)
                                 .clipShape(Capsule())
+                                .pointerLift(cornerRadius: Radii.pill)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("pulseSportsStarter_\(starter.id)")

@@ -32,22 +32,17 @@ struct PerEventTypePerformanceView: View {
         VStack(spacing: Spacing.s0) {
             InsightsTopBar(title: model.title, onBack: { dismiss() }, trailing: {
                 InsightsPeriodChip(label: model.filter.chipLabel(), accent: model.accent) { model.openFilter() }
+                    .insightsDatesFilter(isPresented: $model.showFilterSheet, filter: model.filter, accent: model.accent) { applied in
+                        Task { await model.apply(applied) }
+                    }
             })
             content
         }
+        // On the whole screen, loading too, so nothing changes place when the page arrives.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
-        .sheet(isPresented: $model.showFilterSheet) {
-            InsightsPeriodFilterSheet(
-                initial: model.filter,
-                eventTypeOptions: [],
-                memberOptions: [],
-                accent: model.accent
-            ) { applied in Task { await model.apply(applied) } }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
     }
 
@@ -67,15 +62,16 @@ struct PerEventTypePerformanceView: View {
 
     private var loadedBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                headerCard
-                funnelCard
-                tilesGrid
-                trendCard
-                editButton
-                Color.clear.frame(height: Spacing.s6)
+            // Two columns on a window wide enough: the event and its funnel left, the tiles and trend right.
+            WideColumns {
+                headerCard.schedulingSection(.leading, order: 0)
+                funnelCard.schedulingSection(.leading, order: 1)
+                tilesGrid.schedulingSection(.trailing, order: 2)
+                trendCard.schedulingSection(.trailing, order: 3)
+                editButton.schedulingSection(.leading, order: 4)
             }
-            .padding(.horizontal, Spacing.s3)
+            .padding(.bottom, Spacing.s4 + Spacing.s6)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
         }
         .refreshable { await model.refresh() }
@@ -176,6 +172,9 @@ struct PerEventTypePerformanceView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+            .clickTakesAll()
+            .pointerHighlight(cornerRadius: Radii.lg)
+            .hitAreaOnBigScreens(vertical: 3)
         })
         .accessibilityIdentifier("scheduling.insights.editEventType")
     }
@@ -184,7 +183,7 @@ struct PerEventTypePerformanceView: View {
 
     private var emptyBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
+            VStack(spacing: Spacing.s4) {
                 headerCard
                 VStack(spacing: Spacing.s4) {
                     ZStack {
@@ -209,11 +208,15 @@ struct PerEventTypePerformanceView: View {
                             .frame(height: 40)
                             .background(model.accent)
                             .clipShape(Capsule())
+                            .pointerLift(cornerRadius: Radii.pill)
+                            .hitAreaOnBigScreens(vertical: 2)
                     })
                 }
-                .frame(maxWidth: .infinity)
                 .padding(.top, Spacing.s8)
             }
+            // On a big screen a card over the note, not one across the window; half folded, both beside the Duo's fold.
+            .frame(maxWidth: WideLayout.isBigScreen ? 560 : .infinity)
+            .centeredClearOfFold(minHeight: 0)
             .padding(.horizontal, Spacing.s3)
             .padding(.top, Spacing.s3)
         }

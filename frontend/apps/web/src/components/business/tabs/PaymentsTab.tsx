@@ -82,7 +82,7 @@ export default function PaymentsTab({ businessId }: { businessId: string }) {
       <div className="bg-surface rounded-xl border border-app p-6">
         <h3 className="text-lg font-semibold text-app mb-1">Business Payout Account</h3>
         <p className="text-sm text-app-secondary mb-4">
-          Where this business&apos;s invoice payments go
+          Where this business&apos;s payments go.
         </p>
 
         {error ? (
@@ -102,7 +102,7 @@ export default function PaymentsTab({ businessId }: { businessId: string }) {
               <div className="flex-1">
                 <p className="font-medium text-green-800">Stripe account connected</p>
                 <p className="text-sm text-green-600">
-                  Invoice payments go to this account. Its balance and payouts are in Stripe.
+                  Payments reach this account 48 hours after the customer pays, at the earliest. Its balance and payouts are in Stripe.
                 </p>
               </div>
             </div>

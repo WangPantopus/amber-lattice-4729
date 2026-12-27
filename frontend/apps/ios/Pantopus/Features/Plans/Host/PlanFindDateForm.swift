@@ -89,6 +89,7 @@ struct PlanOfferedTimesRows: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
+                    .planRowInCard()
                 }
                 .buttonStyle(.plain)
                 .disabled(options.count >= PlanDateOptionDraft.most)
@@ -116,46 +117,78 @@ private struct PlanAddTimeSheet: View {
 
     @State private var start: Date
     @State private var end: Date
+    /// The time the sheet opened on.
+    @State private var opened: [Date]
     @Environment(\.dismiss) private var dismiss
 
     init(daysAhead: Int, last: PlanDateOptionDraft, onAdd: @escaping (PlanDateOptionDraft) -> Void) {
         self.daysAhead = daysAhead
         self.onAdd = onAdd
         // The day after the last time offered, as long as it.
-        _start = State(initialValue: last.start.addingTimeInterval(86400))
-        _end = State(initialValue: last.end.addingTimeInterval(86400))
+        let next = [last.start.addingTimeInterval(86400), last.end.addingTimeInterval(86400)]
+        _start = State(initialValue: next[0])
+        _end = State(initialValue: next[1])
+        _opened = State(initialValue: next)
+    }
+
+    /// A day or a time is picked that isn't added yet.
+    private var isChanged: Bool {
+        [start, end] != opened
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: "Add a time", leading: .close) { dismiss() }
+            PlanNavBar(title: "Add a time", leading: .close, escapeCloses: !isChanged) { dismiss() }
             ScrollView {
-                PlanFormCard {
-                    PlanDateRow(
-                        label: "Starts",
-                        date: $start,
-                        components: [.date, .hourAndMinute],
-                        range: Date()...Date().addingTimeInterval(TimeInterval(daysAhead) * 86400)
-                    )
-                    Divider().overlay(Theme.Color.appBorder)
-                    PlanDateRow(
-                        label: "Ends",
-                        date: $end,
-                        components: [.hourAndMinute],
-                        range: start.addingTimeInterval(15 * 60)...start.addingTimeInterval(8 * 3600)
-                    )
-                }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s2)
+                PlanAddTimeCard(start: $start, end: $end, daysAhead: daysAhead)
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.top, Spacing.s2)
             }
-            Button("Add this time") { onAdd(PlanDateOptionDraft(start: start, end: end)) }
+            Button("Add this time", action: add)
                 .planButton(.primary)
+                .sendsOnCommandReturn("Add this time", perform: add)
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, Spacing.s3)
                 .accessibilityIdentifier("planFindDateAddThis")
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.medium])
+        .keepsTypedWords(isChanged)
+        .presentationDetentsFittingContentOnIPad([.medium])
         .onChange(of: start) { old, new in end = end.addingTimeInterval(new.timeIntervalSince(old)) }
+    }
+
+    private func add() {
+        onAdd(PlanDateOptionDraft(start: start, end: end))
+    }
+}
+
+/// The day and the times. The month is open where the sheet is a card as tall as what is in it (an iPad): half a phone's
+/// or the Duo's screen has no room for one.
+private struct PlanAddTimeCard: View {
+    @Binding var start: Date
+    @Binding var end: Date
+    let daysAhead: Int
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
+
+    var body: some View {
+        let days = Date()...Date().addingTimeInterval(TimeInterval(daysAhead) * 86400)
+        PlanFormCard {
+            PlanMonthBesideTimes(start: $start, range: days, picksDay: isFittedCard, stacks: true, expectedWidth: 480) { month in
+                PlanDateRow(
+                    label: "Starts",
+                    date: $start,
+                    components: [.date, .hourAndMinute],
+                    range: days,
+                    hasMonth: month.isOpen
+                )
+                Divider().overlay(Theme.Color.appBorder)
+                PlanDateRow(
+                    label: "Ends",
+                    date: $end,
+                    components: [.hourAndMinute],
+                    range: start.addingTimeInterval(15 * 60)...start.addingTimeInterval(8 * 3600)
+                )
+            }
+        }
     }
 }

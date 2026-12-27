@@ -61,6 +61,7 @@ import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.pulse.TogetherRepository
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.feed.pulseReportReasons
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Radii
@@ -337,7 +338,7 @@ private fun RepliesSheet(
                     Switch(
                         checked = shown,
                         onCheckedChange = viewModel::setShown,
-                        modifier = Modifier.testTag("moments.viewer.replies.shown"),
+                        modifier = Modifier.switchName("Show replies under it").testTag("moments.viewer.replies.shown"),
                     )
                 }
             }
@@ -404,7 +405,7 @@ private fun ReplyComposerRow(
             Switch(
                 checked = replyAsBusiness,
                 onCheckedChange = onReplyAsBusinessChange,
-                modifier = Modifier.testTag("moments.viewer.replies.asBusiness"),
+                modifier = Modifier.switchName("Reply as ${moment.author.name ?: "business"}").testTag("moments.viewer.replies.asBusiness"),
             )
         }
     }

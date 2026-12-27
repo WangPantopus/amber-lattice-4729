@@ -120,6 +120,7 @@ struct UploadSlot: View {
                         style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [6, 4])
                     )
             }
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
     }
@@ -303,6 +304,7 @@ struct UploadSlot: View {
                 .frame(width: 28, height: 28)
                 .background(background)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerControl(filled: background != .clear, cornerRadius: Radii.md)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }

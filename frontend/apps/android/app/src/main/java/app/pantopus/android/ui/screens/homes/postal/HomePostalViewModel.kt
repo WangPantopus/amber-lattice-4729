@@ -16,12 +16,17 @@ import app.pantopus.android.ui.screens.homes.claim_review.HomeClaimSessionScopeF
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.IOException
 import javax.inject.Inject
+
+/** The route argument with the Home whose mailed code this is. */
+const val POSTCARD_VERIFICATION_HOME_ID_KEY: String = "homeId"
 
 enum class HomePostalNavigation { Home, Residency, Ownership, AddHome, Document, AddressWrong }
 
@@ -99,7 +104,7 @@ class HomePostalViewModel
         sessions: HomeClaimSessionScopeFactory,
         private val fastVerify: HomeFastVerifyRepository,
     ) : ViewModel() {
-        val homeId = savedStateHandle.get<String>("homeId").orEmpty().lowercase()
+        val homeId = savedStateHandle.get<String>(POSTCARD_VERIFICATION_HOME_ID_KEY).orEmpty().lowercase()
         private val session = sessions.create(viewModelScope)
         private val coordinator = factory.create(session, homeId)
         private var generation = 0L
@@ -315,18 +320,19 @@ class HomePostalViewModel
 
         private suspend fun loadCurrent(revision: Long) {
             clearCurrent()
-            val postal = factory.current(coordinator.scope)
-            session.requireCurrent()
-            check(current(revision))
-            val progress = residency.progress(homeId)
+            // Read together; nothing shows until all three are in and the session is still this one.
+            // Faster home verification (the options): one tap, and the scanned card's QR answers. Null keeps today's screen.
+            val (postal, progress, options) =
+                coroutineScope {
+                    val postalRead = async { factory.current(coordinator.scope) }
+                    val progressRead = async { residency.progress(homeId) }
+                    val optionsRead = async { fastVerify.refresh(homeId) }
+                    Triple(postalRead.await(), progressRead.await(), optionsRead.await())
+                }
             session.requireCurrent()
             check(current(revision) && progress is NetworkResult.Success)
             // A request must repeat the Home's saved address, so an empty form starts from it.
             val saved = postal.mailingAddress?.takeIf { postal.canRequest }
-            // Faster home verification: one tap, and the scanned card's QR answers. Null keeps today's screen.
-            val options = fastVerify.refresh(homeId)
-            session.requireCurrent()
-            check(current(revision))
             val scanned = scannedCode
             _state.update {
                 val address = if (saved != null && it.address.isBlank) HomePostalAddressForm(saved) else it.address

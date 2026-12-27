@@ -29,6 +29,7 @@ public struct FilterSheetShell: View {
     private let applyLabel: String
     private let resetLabel: String
     private let footerAccessory: (@MainActor ([FilterSection]) -> AnyView)?
+    private let lastSection: AnyView?
     private let onApply: @MainActor ([FilterSection]) -> Void
     private let onClose: @MainActor () -> Void
 
@@ -46,6 +47,9 @@ public struct FilterSheetShell: View {
     ///     Reset/Apply buttons. Receives the **live working sections**
     ///     so the accessory can react to unapplied edits (e.g. the Gigs
     ///     "Save this search" enablement). `nil` hides the row.
+    ///   - lastSection: Optional part under the last filter, flowing into
+    ///     the columns as a filter does (the Gigs' saved searches on a big
+    ///     screen). Not a filter: Reset and Apply leave it alone.
     ///   - onApply: Called with the working sections when the user
     ///     taps the primary button. The shell calls `onClose()` after.
     ///   - onClose: Called whenever the shell wants to dismiss. The
@@ -56,6 +60,7 @@ public struct FilterSheetShell: View {
         applyLabel: String = "Apply",
         resetLabel: String = "Reset",
         footerAccessory: (@MainActor ([FilterSection]) -> AnyView)? = nil,
+        lastSection: AnyView? = nil,
         onApply: @escaping @MainActor ([FilterSection]) -> Void,
         onClose: @escaping @MainActor () -> Void
     ) {
@@ -64,33 +69,78 @@ public struct FilterSheetShell: View {
         self.applyLabel = applyLabel
         self.resetLabel = resetLabel
         self.footerAccessory = footerAccessory
+        self.lastSection = lastSection
         self.onApply = onApply
         self.onClose = onClose
         _working = State(initialValue: sections)
     }
 
     public var body: some View {
+        sized
+            .pantopusAnimation(.componentState, value: working)
+            // An iPad's keyboard: Escape is the ✕, Command-Return is Apply.
+            .closesOnEscape { onClose() }
+            .sendsOnCommandReturn(applyLabel) { Task { await apply() } }
+            .accessibilityIdentifier("filterSheet")
+    }
+
+    /// A long set of filters goes in two columns on a big screen, so most or all of it is seen at once. The set a
+    /// host gives doesn't change while its sheet is up.
+    private var isLongSet: Bool {
+        sections.count >= 5 && WideLayout.mayBeBigScreen
+    }
+
+    /// In an iPad window a card sized to its filters, not a half-empty half sheet; phones keep their detents.
+    @ViewBuilder private var sized: some View {
+        let detents: Set<PresentationDetent> = dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large]
+        if isLongSet {
+            sheet.presentationSizingPageFittedOnIPad(detents, dragIndicator: .visible)
+        } else {
+            sheet.presentationDetentsFittingContentOnIPad(detents, dragIndicator: .visible)
+        }
+    }
+
+    private var sheet: some View {
         VStack(spacing: Spacing.s0) {
             header
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s6) {
-                    ForEach(working.indices, id: \.self) { idx in
-                        FilterSectionRow(section: working[idx]) { updated in
-                            update(at: idx, with: updated)
-                        }
-                    }
-                }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s4)
-                .padding(.bottom, Spacing.s5)
+                filters
+                    .padding(.top, Spacing.s4)
+                    .padding(.bottom, Spacing.s5)
             }
             footer
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-        .presentationDragIndicator(.visible)
-        .pantopusAnimation(.componentState, value: working)
-        .accessibilityIdentifier("filterSheet")
+    }
+
+    @ViewBuilder private var filters: some View {
+        if isLongSet {
+            // Each filter carries its side padding, as a form's groups do.
+            FormColumnsStack(spacing: Spacing.s6, minimumColumn: 320) {
+                ForEach(working.indices, id: \.self) { idx in
+                    row(idx)
+                        .padding(.horizontal, Spacing.s4)
+                        .formColumnGroup()
+                }
+                if let lastSection {
+                    lastSection
+                        .padding(.horizontal, Spacing.s4)
+                        .formColumnGroup()
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: Spacing.s6) {
+                ForEach(working.indices, id: \.self) { row($0) }
+                if let lastSection { lastSection }
+            }
+            .padding(.horizontal, Spacing.s4)
+        }
+    }
+
+    private func row(_ index: Int) -> some View {
+        FilterSectionRow(section: working[index]) { updated in
+            update(at: index, with: updated)
+        }
     }
 
     // MARK: - Chrome
@@ -110,6 +160,7 @@ public struct FilterSheetShell: View {
                         .frame(width: 44, height: 44)
                         // A plain button only takes taps on what it draws; the whole square is the target.
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
             )
             .buttonStyle(.plain)

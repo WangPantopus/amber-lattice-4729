@@ -39,6 +39,14 @@ enum BusinessQuoteFilter: String, CaseIterable {
     }
 }
 
+/// What a row of the quotes opens.
+enum BusinessQuotesOpening {
+    /// The customer's conversation, where the quote's card is.
+    case conversation(BusinessQuoteCardDTO)
+    /// A quote request, or a job from one.
+    case request(String)
+}
+
 @Observable
 @MainActor
 public final class BusinessQuotesListViewModel: ListOfRowsDataSource {
@@ -75,22 +83,29 @@ public final class BusinessQuotesListViewModel: ListOfRowsDataSource {
 
     private var filter: BusinessQuoteFilter = .pending
     private var cards: [BusinessQuoteCardDTO] = []
+    /// Private quote requests and jobs from them (Track A dispatch), over the quotes while the switch is on.
+    private var requests = DispatchInviteRows.Lists()
+    /// What each row shown so far opens: one open beside the list stays there when its row is on a page not read again.
+    @ObservationIgnored private var openings: [String: BusinessQuotesOpening] = [:]
     private var cursor: String?
     /// Which read is the latest, so an older one that answers late changes nothing.
     private var readNumber = 0
     private var isOpeningChat = false
-    private let businessId: String
+    let businessId: String
     private let api: APIClient
     private let onOpenChat: @MainActor (InboxConversationDestination) -> Void
+    private let onOpenRequest: @MainActor @Sendable (String) -> Void
 
     init(
         businessId: String,
         api: APIClient = .shared,
-        onOpenChat: @escaping @MainActor (InboxConversationDestination) -> Void
+        onOpenChat: @escaping @MainActor (InboxConversationDestination) -> Void,
+        onOpenRequest: @escaping @MainActor @Sendable (String) -> Void = { _ in }
     ) {
         self.businessId = businessId
         self.api = api
         self.onOpenChat = onOpenChat
+        self.onOpenRequest = onOpenRequest
     }
 
     public func load() async {
@@ -106,6 +121,10 @@ public final class BusinessQuotesListViewModel: ListOfRowsDataSource {
         await read(after: cursor)
     }
 
+    func showPending() {
+        select(.pending)
+    }
+
     private func select(_ picked: BusinessQuoteFilter) {
         guard picked != filter else { return }
         filter = picked
@@ -118,11 +137,15 @@ public final class BusinessQuotesListViewModel: ListOfRowsDataSource {
     private func read(after start: String?) async {
         readNumber += 1
         let number = readNumber
+        let (kept, client, business, status) = (requests, api, businessId, filter.status)
+        async let lists = start == nil ? DispatchInviteRows.load(businessId: business, filter: status, api: client) : kept
         do {
             let answer: BusinessQuotesResponse = try await api.request(
                 BusinessQuotesEndpoints.list(businessId: businessId, status: filter.status, cursor: start)
             )
+            let requests = await lists
             guard number == readNumber else { return }
+            self.requests = requests
             var seen = Set<String>()
             cards = ((start == nil ? [] : cards) + answer.quotes).filter { seen.insert($0.id).inserted }
             cursor = answer.nextCursor
@@ -142,7 +165,22 @@ public final class BusinessQuotesListViewModel: ListOfRowsDataSource {
         }
     }
 
+    /// What a row opens beside the list; nil for one that opens nothing (a customer whose account is gone).
+    func opening(ofRow id: String) -> BusinessQuotesOpening? {
+        openings[id]
+    }
+
     private func show() {
+        openings.merge(DispatchInviteRows.requests(in: requests).mapValues(BusinessQuotesOpening.request)) { $1 }
+        for card in cards where card.customer?.id != nil {
+            openings[card.id] = .conversation(card)
+        }
+        let open = onOpenRequest
+        let mine = DispatchInviteRows.sections(requests) { id in open(id) }
+        guard !cards.isEmpty || mine.isEmpty else {
+            state = .loaded(sections: mine, hasMore: false)
+            return
+        }
         guard !cards.isEmpty else {
             state = .empty(.init(
                 icon: .fileText,
@@ -153,7 +191,7 @@ public final class BusinessQuotesListViewModel: ListOfRowsDataSource {
             ))
             return
         }
-        state = .loaded(sections: [RowSection(id: "quotes", rows: cards.map(row))], hasMore: cursor != nil)
+        state = .loaded(sections: mine + [RowSection(id: "quotes", rows: cards.map(row))], hasMore: cursor != nil)
     }
 
     private func row(_ card: BusinessQuoteCardDTO) -> RowModel {
@@ -183,29 +221,36 @@ public final class BusinessQuotesListViewModel: ListOfRowsDataSource {
         }
     }
 
-    /// The customer's conversation, written as the business: the quote's card and everything it can do are there.
     private func open(_ card: BusinessQuoteCardDTO) async {
-        guard let customer = card.customer, let customerId = customer.id, !isOpeningChat else { return }
+        guard !isOpeningChat else { return }
         isOpeningChat = true
         defer { isOpeningChat = false }
         do {
-            let made: CreateDirectChatResponse = try await api.request(
-                ChatEndpoints.createDirectChat(otherUserId: customerId, asBusinessUserId: businessId)
-            )
-            let name = customer.name ?? "Customer"
-            onOpenChat(InboxConversationDestination(
-                mode: .room(id: made.roomId),
-                displayName: name,
-                initials: String(name.prefix(1)).uppercased(),
-                identityKind: nil,
-                verified: false,
-                asBusinessUserId: businessId
-            ))
+            if let conversation = try await conversation(for: card) { onOpenChat(conversation) }
         } catch {
-            toast = ToastMessage(
-                text: MoneyErrorBody.message(for: error, fallback: "Couldn't open the conversation. Try again."),
-                kind: .error
-            )
+            toast = ToastMessage(text: Self.conversationProblem(error), kind: .error)
         }
+    }
+
+    /// The customer's conversation, written as the business: the quote's card and everything it can do are there. Nil
+    /// when their account is gone.
+    func conversation(for card: BusinessQuoteCardDTO) async throws -> InboxConversationDestination? {
+        guard let customer = card.customer, let customerId = customer.id else { return nil }
+        let made: CreateDirectChatResponse = try await api.request(
+            ChatEndpoints.createDirectChat(otherUserId: customerId, asBusinessUserId: businessId)
+        )
+        let name = customer.name ?? "Customer"
+        return InboxConversationDestination(
+            mode: .room(id: made.roomId),
+            displayName: name,
+            initials: String(name.prefix(1)).uppercased(),
+            identityKind: nil,
+            verified: false,
+            asBusinessUserId: businessId
+        )
+    }
+
+    static func conversationProblem(_ error: any Error) -> String {
+        MoneyErrorBody.message(for: error, fallback: "Couldn't open the conversation. Try again.")
     }
 }

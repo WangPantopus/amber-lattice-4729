@@ -7,7 +7,7 @@
 // Success state shows a full overlay (72px disc + dark toast row) matching
 // the design's Frame 3 (Nudge · Sent).
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   Bell,
   Check,
@@ -29,6 +29,7 @@ import {
   type NudgeAudience,
   audienceCount,
   canSendNudge,
+  inAudience,
   isOverLimit,
 } from "./messageTemplates";
 
@@ -37,7 +38,7 @@ export interface NudgeTarget {
   title: string;
   subtitle?: string;
   inviteeName?: string | null;
-  /** Provided for group events → enables audience chips + counts. */
+  /** A class: each person's own booking (`id`). Enables the audience chips, and a message goes to each. */
   attendees?: BookingAttendee[];
 }
 
@@ -61,6 +62,8 @@ export default function NudgeSheet({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [didSend, setDidSend] = useState(false);
+  // Already sent this message: a retry goes only to the rest.
+  const reached = useRef(new Set<string>());
 
   const attendees = booking?.attendees;
   const isGroup = (attendees?.length ?? 0) > 1;
@@ -86,13 +89,19 @@ export default function NudgeSheet({
     setAudience("all");
     setError(null);
     setDidSend(false);
+    reached.current.clear();
   };
 
   const submit = async () => {
     setSubmitting(true);
     setError(null);
     try {
-      await api.scheduling.nudgeBooking(booking.id, text.trim(), owner);
+      const ids = attendees ? inAudience(isGroup ? audience : "all", attendees).map((a) => a.id) : [booking.id];
+      for (const id of ids) {
+        if (reached.current.has(id)) continue;
+        await api.scheduling.nudgeBooking(id, text.trim(), owner);
+        reached.current.add(id);
+      }
       setDidSend(true);
       onSent?.();
       // Auto-close after 1.5s so user sees the success overlay.

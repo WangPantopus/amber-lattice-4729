@@ -269,9 +269,71 @@ Google. Google's terms forbid us from reading that, so "no listing" means
    (16%) found a listing scoring under 0.5, and 52 one under 0.2. The score is kept as a fact
    and used to rank, and to decide what a stranger may see at step 5. It is
    never used to throw a record away.
-4. **Fold duplicates in the build.** Rows with the same name and phone, or
-   the same name, street and ZIP, become one business that remembers every
-   source id (about 4% of rows).
+4. **One listing per place.** The build folds the rows that are one business
+   at one place into one listing, which remembers every source id. A phone, an
+   EIN or a UBI also ties a company's branches, and one record that fitted
+   them all used to pull them into a single listing: in December 2026 BECU's
+   branches all over Washington were one. So a tie also asks where the two
+   stand. The list at the top of `scripts/business-catalog/lib/tie.cjs` is the
+   rule; in short:
+   - **One address.** Rows with one street address and ZIP whose names agree,
+     or that have the same brand, are one place. So are two listings with one
+     house number whose pins stand within 150 m, however the street is
+     written. "Labcorp at Walgreens" is a shop of its own there, unless the
+     two share a phone.
+   - **One phone.** Two listings are one place within 1 km: a shop that moved,
+     or an address typed wrong. A number at five addresses or more is a
+     chain's or a call centre's, and makes one place only within 150 m or at
+     one house number.
+   - **A record** with a listing's phone, or with another record's EIN or UBI,
+     is the same company. It joins the company's one place. Where the company
+     has several, it joins only the one at its own address.
+   - **Further apart than 1 km,** two listings under one phone of their own
+     stay one when a record ties them: that is more often a shop's old and new
+     address than two shops. Not a chain's, not with a permit at each, and not
+     when a name says it is a branch ("Overlake Eyecare Kirkland").
+   - **What hides one address of a company hides them all:** a contractor's or
+     a person's own licence, or a listing of a kind that works at its
+     customers' (an electrician, a cleaner). Where the county has a home, one
+     record under the company's own number whose address may be a home is
+     enough. Section 8, rule 3 says what can show an address all the same.
+   - Two stores of a chain's own list more than 150 m apart never become one,
+     and nothing is dropped.
+
+   Washington and Oregon, before and after (December 2026):
+
+   | | Before | After |
+   | --- | --- | --- |
+   | Listings | 667,910 | 671,066 |
+   | Listings that show a street | 508,809 | 541,944 |
+   | Most addresses in one listing | 124 | 5 |
+   | Listings holding addresses more than 1 km apart | 5,056 | 3,180 |
+   | Pairs of listings with one name and one house number, within 150 m | 1,036 | 12 |
+   | BECU, branches and machines | 56 | 148 |
+   | Fred Meyer, with its fuel stations and pharmacies | 117 | 172 |
+   | Safeway, the same | 326 | 371 |
+   | Walmarts that show a street | 48 of 161 | 147 of 159 |
+
+   Of 70 listings still holding addresses more than 1 km apart, nearly all
+   were one firm's old and new address. Known and left: a few small chains
+   with three or four shops on one number within 1 km are one listing.
+5. **A listing is named after the place.** Some chains' store lists name a
+   branch only by its town or its street ("Grants Pass" for a KeyBank); it
+   gets the chain's name, and what else the list says goes behind it. An
+   agency, a dealer or a shop listed by its co-op keeps its own name. A
+   branch is named after itself, not after the cash machine in it, and a
+   store not after its pharmacy, its fuel station or its service desk. Those
+   parts also don't tell the place's kind or hours, and don't close it when
+   they close. Another company's cash machine or money desk in a shop doesn't
+   give the shop a brand, a phone or a website either: a nail salon with a
+   BMO machine used to be a BMO (`partsOfPlacesSql`).
+6. **A card reads plainly.** Kinds are words, not codes ("Gas station", not
+   "Fuel": `PLAIN_KINDS`), and a street has one spelling ("10000 SE 82nd
+   Ave", not "Se" and not all capitals). A page about a shop on a money
+   desk's, an ordering service's or a directory's site isn't the shop's own
+   website: another list's comes first, and it never proves who owns the shop
+   (`SHARED_SITES` in `businessClaim/proofs.js`, one list for the claim check,
+   the nightly website check and the build).
 
 ## 4. How each source is fetched, and how often
 
@@ -293,6 +355,13 @@ Rules for every fetch:
 - A fetch that comes back much smaller than the last one (under 90% of its
   rows) is kept aside and not used. A source having a bad day must not mark
   thousands of licences as gone.
+- AllThePlaces is judged one store finder at a time, because its weekly run
+  often loses some: 17 of about 670 in Washington and Oregon on December 5,
+  Dollar Tree's and Goodwill's among them, and many more on December 19. A
+  finder with under half of the rows it had in the last copy keeps that copy's
+  rows, with the date they were read, for up to 60 days (`fillFromLastCopy`).
+  What a build read this way is saved as
+  `raw/alltheplaces/<date>/us.filled.parquet`.
 - The fetch writes the untouched copy to S3 first, then everything else is
   built from that copy. A build can always be repeated from what was saved.
 
@@ -503,6 +572,40 @@ These are the plan's rules, made exact by what the data showed.
    file, and their map point is moved to the middle of the ZIP area. How
    many records this covers was not measured (section 12); for contractors,
    expect most.
+   The build can't run the app's address check, so it goes by the record and
+   by what the business does, and that is a guess: a record's address with no
+   suite, floor or building in it looks run from home, and so does a kind of
+   business that works at its customers'. Two things show that an address is
+   a shop's all the same:
+   - The chain's own store list has a store at that very address. A Walmart
+     keeps its address although "Walmart House Cleaning Services" is listed
+     in it. This doesn't count for an agent's or an adviser's office, for a
+     trade, or where the county has a home.
+   - A permit for a storefront there that passes the five checks of Step 5
+     (business-catalog-v2/02, section 2.4). It counts against a record's
+     address only, not against what the business does.
+
+   A contractor's or a person's own licence hides the address whatever a list
+   or a permit says.
+
+   A listing that is a person's name and nothing else is home-like too, and no
+   permit shows it (the founder's decision, December 22, 2026): no kind of
+   business, brand, phone, opening hours, store page or website of its own, at
+   most a page on Facebook or the like. The street on such a page is often the
+   person's home. A name counts as a person's when many of the licensed people
+   the build reads share its first and its last word
+   (`scripts/business-catalog/lib/storefronts.cjs`, `onlyPeople`).
+   A place whose street line has no number for its building shows no street
+   either, and its point is moved to the middle of its ZIP. On the mainland the
+   number comes first. In Puerto Rico and the other territories (in the listings
+   since December 24, 2026) most lines start with something else, so there the
+   number counts wherever it stands: "Ave. Ponce de León 1250", "Urb. Puerto
+   Nuevo 705 Ave. Andalucía", "Carr. 2 Km 14.7". A road's or a street's own
+   number doesn't count ("PR-311", "Calle 14"), nor does a line that names a
+   mailbox, an apartment or a house ("HC 1 Box 23", "Apt. 4", "Casa #1"). A
+   mall, a plaza or an airport there counts by its name alone ("Mayaguez
+   Mall"), unless the line names a condominium or a housing development. The
+   rule is in `scripts/business-catalog/lib/houseNumber.cjs`.
 4. **A PO box is shown as city and ZIP.** 15.5% of active licences give one.
 5. **A home on Pantopus still blocks a business from listing there**, as
    today.
@@ -542,8 +645,9 @@ large enough, or on any machine with 20 GB free.
   reused. Everything outside the build (a claimed page, a saved search, a
   link) holds the Pantopus id or a source id, never a row number.
 - **`ids.parquet` is the memory.** It lists every source id ever seen
-  (Overture id, licence number, state business number) with its Pantopus id.
-  Each build starts from last month's list.
+  (Overture id, licence number, state business number) with its Pantopus id,
+  and whether it was in the last build itself (a month can have several).
+  Each build starts from the last build's list.
 - **A known source id keeps its Pantopus id.** Measured: 99.96% of
   Washington's Overture ids survived a month.
 - **A source id that disappears is not deleted.** Its business is kept and
@@ -575,9 +679,24 @@ A build is refused, and last month's stays, when any of these is off:
 - Total rows moved by more than 5% from last month (the test saw +2.0%).
 - More than 1% of last month's ids are missing (the test saw 0.04%).
 - Any state lost more than 10% of its rows.
+- Any source has under 90% of the rows it had last month.
 - A sample of 50 new ties and 50 non-ties has not been read by a person and
   written into the report. The plan promised this every release; the hand
   check in section 3.2 is the first one.
+
+When a new rule leaves out rows the last build had (`RULES` in
+`scripts/business-catalog/lib/categories.cjs`), the next build has fewer rows
+on purpose. That one build passes with 70% of a source's rows and with up to
+3% of the ids missing; the limits for the total and for each state stay.
+`RULES` was raised in December 2026 for these:
+
+- Things that aren't businesses: book boxes, parcel drop boxes, single charging
+  posts, parks with their fields and art, trails, bridges, waterfalls, National
+  Register houses, airstrips, Amtrak's stops and bike docks.
+- Fake pages. Overture carries farms of them: one made-up brand over hundreds
+  of "restaurants" and "beauty salons" that are named like people and have no
+  phone and no website, 0.2% to 0.35% of the places in seven areas measured.
+  `fakeBrandsSql` finds the brands by that pattern.
 
 ## 10. What it costs each month
 

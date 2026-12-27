@@ -24,6 +24,8 @@ import app.pantopus.android.data.api.models.posts.PostReactionKind
 import app.pantopus.android.data.api.models.posts.PostReactionSummary
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
+import app.pantopus.android.data.feed.FeedActionsRepository
+import app.pantopus.android.data.feed.FeedModerationStore
 import app.pantopus.android.data.posts.PostsRepository
 import app.pantopus.android.ui.screens.feed.pulse.PulseCardLiveValues
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
@@ -40,6 +42,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -52,7 +56,7 @@ import kotlinx.coroutines.launch
  * post, on your own profile too: every owner action is decided from the post's own author ([pulseCardContent]), never
  * from whose profile this is.
  */
-@Suppress("TooManyFunctions") // One entry per card control, as on the Pulse feed's view-model.
+@Suppress("TooManyFunctions", "LongParameterList") // One entry per card control, as on the Pulse feed's view-model.
 class ProfilePostCards internal constructor(
     private val scope: CoroutineScope,
     private val posts: PostsRepository,
@@ -68,6 +72,8 @@ class ProfilePostCards internal constructor(
     private val onSaveSettled: (String, Boolean) -> Unit = { _, _ -> },
     /** The server answered a card's Repost (post id, reposted): My posts' Reposts tab lets an undone one go. */
     private val onRepostSettled: (String, Boolean) -> Unit = { _, _ -> },
+    /** Hide and mute, in a list that offers them (the new Pulse); null leaves both out. */
+    private val takeOut: ProfilePostTakeOut? = null,
 ) {
     private val _cards = MutableStateFlow<List<PulsePostCardContent>>(emptyList())
 
@@ -100,6 +106,23 @@ class ProfilePostCards internal constructor(
     private val reposting = mutableSetOf<String>()
     private val sharing = mutableSetOf<String>()
     private var toastSerial = 0L
+
+    private val _leftList = MutableStateFlow(0)
+
+    /** How many posts of the last read have left the list since: hidden, or their author muted. */
+    val leftList: StateFlow<Int> = _leftList.asStateFlow()
+
+    private val _mutingPostId = MutableStateFlow<String?>(null)
+
+    /** The post whose author is about to be muted, once confirmed. */
+    val mutingPostId: StateFlow<String?> = _mutingPostId.asStateFlow()
+
+    init {
+        // Hidden or muted anywhere in the app, or taken back: the cards follow, and the other rows stay where they are.
+        takeOut?.moderation?.let { store ->
+            scope.launch { combine(store.hiddenPostIds, store.mutedEntities) { _, _ -> }.drop(1).collect { rebuild() } }
+        }
+    }
 
     /** A tap's value until a later read confirms it. */
     private data class Override(
@@ -390,6 +413,78 @@ class ProfilePostCards internal constructor(
         }
     }
 
+    /** Whether the options offer "Hide this post" on somebody else's post. */
+    fun canHide(card: PulsePostCardContent): Boolean = takeOut != null && card.actions.canReport
+
+    /** Whether they offer "Mute" too. A made-up name is muted as that name: who it is stays unknown. */
+    fun canMute(card: PulsePostCardContent): Boolean = takeOut != null && card.actions.canMuteAuthor
+
+    /** `POST /api/posts/hide/:id`: the card leaves at once and the rows around it stay; "Post hidden." offers Undo. */
+    fun hide(postId: String) {
+        val out = takeOut ?: return
+        _optionsPostId.value = null
+        out.moderation.addHiddenPost(postId)
+        scope.launch {
+            when (out.actions.hidePost(postId)) {
+                is NetworkResult.Success -> {
+                    onToastAction(PulseToastActionFor(PulsePostCopy.HIDDEN, PulseToastAction.UndoHide(postId), ++toastSerial))
+                    onToast(PulsePostCopy.HIDDEN)
+                    out.onHidden()
+                }
+                is NetworkResult.Failure -> {
+                    out.moderation.removeHiddenPost(postId)
+                    onToast(PulsePostCopy.HIDE_FAILED)
+                }
+            }
+        }
+    }
+
+    /** Undo on "Post hidden." (`DELETE /api/posts/hide/:id`): the card is back where it was. */
+    fun undoHide(postId: String) {
+        val out = takeOut ?: return
+        scope.launch {
+            when (out.actions.unhidePost(postId)) {
+                is NetworkResult.Success -> {
+                    out.moderation.removeHiddenPost(postId)
+                    out.onHidden()
+                }
+                is NetworkResult.Failure -> onToast(PulsePostCopy.UNDO_FAILED)
+            }
+        }
+    }
+
+    /** "Mute" in the options: asked first, as in the older Pulse. */
+    fun beginMute(postId: String) {
+        _optionsPostId.value = null
+        _mutingPostId.value = postId
+    }
+
+    fun cancelMute() {
+        _mutingPostId.value = null
+    }
+
+    /** `POST /api/posts/mute` for the post's author, a person or a business; undone in Settings, Blocked users. */
+    fun muteAuthor(postId: String) {
+        _mutingPostId.value = null
+        val out = takeOut ?: return
+        val actions = _cards.value.firstOrNull { it.id == postId }?.actions?.takeIf { it.canMuteAuthor } ?: return
+        val type = actions.muteEntityType ?: return
+        val id = actions.muteEntityId ?: return
+        out.moderation.addMute(type, id)
+        scope.launch {
+            when (out.actions.mute(type, id)) {
+                is NetworkResult.Success -> {
+                    onToast("Muted ${actions.muteEntityName}.")
+                    out.onMuted()
+                }
+                is NetworkResult.Failure -> {
+                    out.moderation.removeMute(type, id)
+                    onToast("Couldn't mute ${actions.muteEntityName}.")
+                }
+            }
+        }
+    }
+
     private fun recordShare(
         postId: String,
         actor: String,
@@ -412,8 +507,10 @@ class ProfilePostCards internal constructor(
 
     private fun rebuild() {
         val viewer = viewerId()
+        val shown = rows.filter { takeOut?.moderation?.isVisible(it.id, it.userId, it.businessAuthorId) != false }
+        _leftList.value = rows.size - shown.size
         _cards.value =
-            rows.map { post ->
+            shown.map { post ->
                 val value = overrides[post.id]
                 val base = PulseCardLiveValues.of(post)
                 pulseCardContent(
@@ -452,8 +549,19 @@ data class ProfilePostCardActions(
     val onOpenQuoted: (String) -> Unit = {},
 )
 
+/** What a list needs to offer "Hide this post" and "Mute": the calls, the app's store of both, and what reads again. */
+class ProfilePostTakeOut(
+    val actions: FeedActionsRepository,
+    val moderation: FeedModerationStore,
+    /** A post was hidden, or shown again: the map reads its pins again. */
+    val onHidden: () -> Unit,
+    /** Somebody was muted: their Moments leave too, with everything read again. */
+    val onMuted: () -> Unit,
+)
+
 /** The card's "Post options": Share… and Report post, worded as in Pulse; Open plan on your own plan's post. */
 @OptIn(ExperimentalMaterial3Api::class)
+@Suppress("LongParameterList") // One per option.
 @Composable
 internal fun ProfilePostOptionsSheet(
     card: PulsePostCardContent,
@@ -462,6 +570,8 @@ internal fun ProfilePostOptionsSheet(
     onDismiss: () -> Unit,
     onToggleProfilePin: () -> Unit = {},
     onOpenPlan: () -> Unit = {},
+    onHide: (() -> Unit)? = null,
+    onMute: (() -> Unit)? = null,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -486,6 +596,10 @@ internal fun ProfilePostOptionsSheet(
                     testTag = "profilePostOptionsProfilePin",
                     onClick = onToggleProfilePin,
                 )
+            }
+            onHide?.let { OptionRow(label = "Hide this post", testTag = "profilePostOptionsHide", onClick = it) }
+            onMute?.let {
+                OptionRow(label = "Mute ${card.actions.muteEntityName}", testTag = "profilePostOptionsMute", onClick = it)
             }
             if (card.actions.canReport) {
                 OptionRow(label = "Report post", testTag = "profilePostOptionsReport", isDestructive = true, onClick = onReport)

@@ -56,7 +56,9 @@ null. `action` and `button` are `{ label, url }`, an https page or an app link s
   hazards) everywhere. The owner's own half (exemptions, tax status, mortgage insurance, documents, anything the
   household said) never rides in a `buyer` answer, not as values and not as counts.
 
-- The open facts are a fixed list: home type, year built, living area, lot size, bedrooms, bathrooms, stories. Nothing
+- The open facts are a fixed list: home type, year built, living area, lot size, bedrooms, bathrooms, stories. Where a
+  record has no living area but a usable area (a size that can count a finished basement), that shows in its place under
+  its own name, "Living or usable area" (founder, December 23, 2026). Nothing
   marked `value` or `owner` in `backend/services/propertyRecords/facts.js` is in a `lookup` or `member` answer.
 - A closed item shows only where the record holds that data for that home, with a name and one line, never a value.
 - No owner names are read, kept or shown. Every block names the office its data came from; area ratings say they are

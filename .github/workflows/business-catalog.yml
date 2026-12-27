@@ -1,8 +1,9 @@
 name: Business Catalog
 
-# The national business catalog (plan Layer A; scripts/business-catalog/build.cjs): every United States place from
-# Overture, AllThePlaces' chain stores with their opening hours, and Foursquare's open places when its token is set,
-# folded into one row per business and written as the search file the API reads (backend/services/businessCatalog).
+# The national business catalog (plan Layer A; scripts/business-catalog/build.cjs): every place in the United States and its
+# territories from Overture, AllThePlaces' chain stores with their opening hours, and Foursquare's open places when its
+# token is set, folded into one row per business and written as the search file the API reads
+# (backend/services/businessCatalog).
 # Monthly, a few days after Overture's release, and by hand.
 #
 # It publishes to the private bucket only from master, and only when the bucket and its key are set
@@ -35,7 +36,10 @@ on:
     paths:
       - scripts/business-catalog/**
       - backend/services/businessCatalog/**
+      - backend/services/businessClaim/proofs.js
       - backend/services/publicRecords/**
+      - backend/services/propertyRecords/addressKey.js
+      - backend/services/propertyRecords/compactKey.js
       - backend/config/publicRecordSources.js
       - backend/utils/poBoxDetect.js
       - backend/utils/businessTieRule.js
@@ -125,7 +129,11 @@ jobs:
     name: Build, check and publish
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    # GitHub ends a job after six hours. The whole country took four on December 22, without the address checks.
+    timeout-minutes: 350
+    # The address registry's settings (PROPERTY_INDEX_*) are in this environment, which only master may use. A rehearsal on
+    # another branch runs without it, so without address checks and permit pins.
+    environment: ${{ github.ref == 'refs/heads/master' && 'property-index' || '' }}
     env:
       # Only master publishes: staging and production servers follow the same bucket.
       BUSINESS_CATALOG_BUCKET: ${{ github.ref == 'refs/heads/master' && (github.event_name == 'schedule' || inputs.publish) && vars.BUSINESS_CATALOG_BUCKET || '' }}
@@ -136,6 +144,14 @@ jobs:
       # Florida's public SFTP login (dos.fl.gov publishes it); read only once the source's terms are cleared.
       FL_SUNBIZ_SFTP_USER: ${{ secrets.FL_SUNBIZ_SFTP_USER }}
       FL_SUNBIZ_SFTP_PASSWORD: ${{ secrets.FL_SUNBIZ_SFTP_PASSWORD }}
+      # The compact Address Registry Parquet for build-time NAD validation (Step 4), which the Address Registry workflow
+      # writes; a state without its file is skipped cleanly.
+      PROPERTY_INDEX_BUCKET: ${{ vars.PROPERTY_INDEX_BUCKET }}
+      PROPERTY_INDEX_REGION: ${{ vars.PROPERTY_INDEX_REGION }}
+      PROPERTY_INDEX_AWS_ACCESS_KEY_ID: ${{ secrets.PROPERTY_INDEX_AWS_ACCESS_KEY_ID }}
+      PROPERTY_INDEX_AWS_SECRET_ACCESS_KEY: ${{ secrets.PROPERTY_INDEX_AWS_SECRET_ACCESS_KEY }}
+      # Optional Web Data Commons schema.org LocalBusiness Parquet for stale-address repair (Step 7a); skips cleanly if unset.
+      WDC_PARQUET_S3_URI: ${{ vars.WDC_PARQUET_S3_URI }}
       # The runner has 16 GB of memory and 4 cores; DuckDB spills past this to the disk.
       BUSINESS_CATALOG_DUCK_MEMORY: 10GB
     steps:
@@ -192,11 +208,14 @@ jobs:
                 ...(cs ? [`Counties (${cs.counties_in_scope}, ${(cs.live_unassigned_county ?? cs.rows_unassigned_county).toLocaleString()} live unassigned): median ${pct(cs.median_per_all)}, min ${cs.min_per_all ? `${cs.min_per_all.name} (${cs.min_per_all.state}) ${pct(cs.min_per_all.per_all)}` : "n/a"}, max ${cs.max_per_all ? `${cs.max_per_all.name} (${cs.max_per_all.state}) ${pct(cs.max_per_all.per_all)}` : "n/a"}.`] : []),
               ] : []),
               `Sources: Overture ${r.sources.overture.release}, AllThePlaces ${r.sources.alltheplaces ? r.sources.alltheplaces.run : "none"}, Foursquare ${r.sources.foursquare ? r.sources.foursquare.date : "none"}, Registries ${Object.keys(r.sources.registries || {}).join(", ") || "none"}.`,
+              ...(Object.entries(r.sources.registries || {}).some(([, s]) => s.kept_because) ? [`Kept from an earlier build: ${Object.entries(r.sources.registries).filter(([, s]) => s.kept_because).map(([key, s]) => `${key} of ${s.date}`).join(", ")}.`] : []),
               `Ids: ${r.ids.new_ids} new, ${r.ids.vanished} of ${r.ids.previous_live} gone, ${r.ids.folded_ids} folded.`,
               `Search files: catalog ${(r.search_file.bytes / 1e9).toFixed(2)} GB (${(r.search_file.gz_bytes / 1e9).toFixed(2)} GB gz)${r.search_file.registries ? `, registries ${(r.search_file.registries.bytes / 1e9).toFixed(2)} GB (${(r.search_file.registries.gz_bytes / 1e9).toFixed(2)} GB gz)` : ""}; built in ${r.seconds} s.`,
               ...(r.coverage && r.coverage.by_state ? ["", "| State | Live | Place listings | Census | Live / Census | Places / Census | Live / customer-serving |", "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
                 ...Object.entries(r.coverage.by_state).sort((a, b) => a[1].per_all - b[1].per_all).map(([st, s]) =>
                   `| ${st} | ${s.live.toLocaleString()} | ${s.live_places.toLocaleString()} | ${s.census_total.toLocaleString()} | ${pct(s.per_all)} | ${pct(s.census_total ? s.live_places / s.census_total : null)} | ${pct(s.per_customer_serving)} |`)] : []),
+              ...(r.coverage && Object.keys(r.coverage.territories || {}).length ? ["", "| Territory (not in the coverage above) | Live | Place listings | Census employers |", "| --- | ---: | ---: | ---: |",
+                ...Object.entries(r.coverage.territories).map(([st, s]) => `| ${st} | ${s.live.toLocaleString()} | ${s.live_places.toLocaleString()} | ${s.employer == null ? "n/a" : s.employer.toLocaleString()} |`)] : []),
               "", r.checks.passed ? "Checks passed." : `**Refused:** ${r.checks.refused.join(" ")}${r.checks.accepted ? " Published anyway (accept_changes)." : ""}`];
             console.log(lines.join("\n"));
           ' "$report" | tee -a "$GITHUB_STEP_SUMMARY"

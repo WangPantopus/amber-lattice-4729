@@ -25,6 +25,7 @@ function ScopedRefundPanel({ actorId, payment, onPaymentChanged }: Props) {
   const key = recoveryKey(actorId, payment.id, initialApi.current);
   const [summary, setSummary] = useState<RefundSummary>(payment);
   const [requests, setRequests] = useState<RefundRequest[]>([]);
+  const [returned, setReturned] = useState(false);
   const [attempt, setAttempt] = useState<RefundAttempt | null>(null);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -95,6 +96,7 @@ function ScopedRefundPanel({ actorId, payment, onPaymentChanged }: Props) {
         remember(exact || stored || pending[0] || null);
       }
       setRequests(result.requests);
+      setReturned(Boolean(result.refund_note));
       setSummary(result.payment);
       setReady(true);
     } catch {
@@ -213,7 +215,7 @@ function ScopedRefundPanel({ actorId, payment, onPaymentChanged }: Props) {
     <section className="rounded-xl border border-app-border bg-app-surface p-4 space-y-3" aria-label="Refunds and hold releases">
       <h4 className="font-semibold text-app-text">Refunds and hold releases</h4>
       {ready && releaseNotice && <p className="text-sm text-app-text-secondary">{releaseNotice}</p>}
-      {requests.map((r) => <p key={r.requestId} className="text-sm text-app-text-secondary">{receiptText(r)}</p>)}
+      {requests.map((r) => <p key={r.requestId} className="text-sm text-app-text-secondary">{receiptText(r, returned)}</p>)}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {attempt && !activeReceipt && <p className="text-sm">This request has not been confirmed yet.</p>}
       {ready && !requests.length && !attempt && <p role="status" className="text-sm text-app-text-secondary">No requests yet.</p>}

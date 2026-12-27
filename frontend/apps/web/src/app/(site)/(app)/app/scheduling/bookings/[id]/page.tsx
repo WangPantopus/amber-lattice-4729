@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bell,
   CalendarClock,
@@ -25,6 +25,7 @@ import {
   Send,
   UserCheck,
   UserX,
+  Users,
   X,
   XCircle,
 } from "lucide-react";
@@ -48,10 +49,12 @@ import FollowUpSheet from "@/components/scheduling/bookings-extras/FollowUpSheet
 import {
   canReassign,
   ownerFromQuery,
+  ownerQueryString,
   ownerToQuery,
   PILLAR_LABEL,
   pillarOfOwner,
 } from "@/components/scheduling/bookings/owners";
+import { schedulingHref } from "@/components/scheduling/schedulingOwner";
 import { isPast } from "@/components/scheduling/bookings/bookingActions";
 import { viewerTz } from "@/components/scheduling/bookings/format";
 import { useBookingNews } from "@/components/scheduling/useBookingNews";
@@ -59,6 +62,7 @@ import { fetchMe } from "@/lib/me";
 import { apiError, requestId } from "@/components/money/money";
 import { payLinkForBookingHref } from "@/components/business/money/payLinkForBooking";
 import { businessAccessQuery } from "@/components/business/useBusinessData";
+import { BOOKING_REQUESTS_KEY } from "@/components/business/home/useBusinessWaiting";
 
 type Sheet = null | "approve" | "reschedule" | "cancel" | "followUp";
 
@@ -144,9 +148,12 @@ export default function BookingDetailPage() {
     };
   }, [load, cancelReads]);
 
+  // After every answer given here. The business's count of requests waiting is read again too, wherever it shows next.
+  const queryClient = useQueryClient();
   const refetch = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: BOOKING_REQUESTS_KEY });
     load();
-  }, [load]);
+  }, [load, queryClient]);
 
   // The other side changed it: the same page with what's new. Never under an open sheet, which would start over.
   const occupied = sheet !== null || busy;
@@ -362,6 +369,14 @@ export default function BookingDetailPage() {
     if (canComplete) {
       menuItems.push({ label: "Mark as done", icon: Check, onClick: () => void complete() });
     }
+    // Several seats: who has one, how many are left, and who waits.
+    if (detail && !detail.participant && (detail.eventType?.seat_cap ?? 1) > 1) {
+      menuItems.push({
+        label: "Seats and waitlist",
+        icon: Users,
+        onClick: () => router.push(`/app/scheduling/bookings/${id}/roster${ownerQueryString(owner)}`),
+      });
+    }
     if (s === "pending" && may("approve", true)) {
       menuItems.push({
         label: "Approve",
@@ -514,7 +529,7 @@ export default function BookingDetailPage() {
       {/* Top bar */}
       <div className="mb-4 flex items-center gap-2">
         <Link
-          href={detail?.participant ? "/app/notifications" : "/app/scheduling/bookings"}
+          href={detail?.participant ? "/app/notifications" : schedulingHref("/app/scheduling/bookings", owner.ownerType === "business" && sp?.get("list") !== "all" ? owner : null)}
           aria-label={detail?.participant ? "Back to notifications" : "Back to bookings"}
           className="flex h-9 w-9 items-center justify-center rounded-lg text-app-text-secondary transition hover:bg-app-hover"
         >

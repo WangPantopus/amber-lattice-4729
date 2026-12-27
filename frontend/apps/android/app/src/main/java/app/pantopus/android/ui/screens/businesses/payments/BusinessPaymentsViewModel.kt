@@ -63,7 +63,7 @@ data class BusinessPaymentsContent(
                 BusinessPayoutStage.SetupIncomplete -> "Stripe needs more information before this business can take payments."
                 BusinessPayoutStage.Verifying -> "Stripe is verifying the business. Usually 1–2 business days."
                 BusinessPayoutStage.Onboarded ->
-                    "Payments reach this account 48 hours after the customer pays. Its balance and payouts are in Stripe."
+                    "Payments reach this account 48 hours after the customer pays, at the earliest. Its balance and payouts are in Stripe."
             }
 }
 
@@ -121,10 +121,12 @@ class BusinessPaymentsViewModel
 
         val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
 
+        /** On every arrival: what is shown stays while it is read again. */
         fun load() {
+            val shown = _state.value as? BusinessPaymentsUiState.Loaded
             viewModelScope.launch {
-                _state.value = BusinessPaymentsUiState.Loading
-                fetch()
+                if (shown == null) _state.value = BusinessPaymentsUiState.Loading
+                fetch(shown)
             }
         }
 
@@ -135,9 +137,9 @@ class BusinessPaymentsViewModel
         /**
          * A 404 / 4xx from `GET /stripe/account` means "no account yet" — the
          * not-connected stage, not a screen failure. Only transport / 5xx
-         * raise the error frame.
+         * raise the error frame, and only over nothing: [shown] stays.
          */
-        private suspend fun fetch() {
+        private suspend fun fetch(shown: BusinessPaymentsUiState.Loaded? = null) {
             when (val result = repository.stripeAccount(businessId)) {
                 is NetworkResult.Success ->
                     _state.value = BusinessPaymentsUiState.Loaded(contentFrom(result.data.account))
@@ -146,7 +148,7 @@ class BusinessPaymentsViewModel
                         when (result.error) {
                             is NetworkError.NotFound, is NetworkError.ClientError ->
                                 BusinessPaymentsUiState.Loaded(contentFrom(null))
-                            else -> BusinessPaymentsUiState.Error(result.error.message)
+                            else -> shown ?: BusinessPaymentsUiState.Error(result.error.message)
                         }
             }
         }

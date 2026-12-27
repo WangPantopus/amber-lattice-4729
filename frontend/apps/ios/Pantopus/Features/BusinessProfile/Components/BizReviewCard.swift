@@ -118,6 +118,7 @@ struct BizReviewCard: View {
                 Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextSecondary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .accessibilityLabel("More about \(card.reviewerName)'s review")
             .accessibilityIdentifier("businessProfile.review.more")

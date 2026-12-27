@@ -216,11 +216,18 @@ public final class TransferOwnershipViewModel {
     public var warningCopy: String {
         var copy = "The new owner must verify ownership before the transfer completes. "
             + "Your owner record is revoked as soon as this is initiated."
-        if otherOwnerCount > 0 {
-            let names = coOwnerNames.isEmpty ? "The other owners" : coOwnerNames
-            copy += " \(names) must approve before it takes effect."
-        }
+        if !approver.isEmpty { copy += " \(approver) must approve before it takes effect." }
         return copy
+    }
+
+    /// Whose yes it takes besides yours: with several other owners, one of them is enough
+    /// (`calculateQuorumRequirement`, two in all).
+    public var approver: String {
+        switch otherOwnerCount {
+        case 0: ""
+        case 1: coOwnerNames.isEmpty ? "The other owner" : coOwnerNames
+        default: "One of the other owners"
+        }
     }
 
     public var ownerSummary: String {

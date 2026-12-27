@@ -5,21 +5,19 @@ import Link from 'next/link';
 import { useEffect, useState, useCallback, useId, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { getInitials } from '@pantopus/ui-utils';
 import type { ConversationTopic } from '@pantopus/types';
 import UserAvatarLink from '@/components/user/UserAvatarLink';
-import { useChatMessages, CONVERSATION_NOT_READY, chatPersonAvatar, chatPersonHandle, chatPersonHref, chatPersonName } from '../../hooks/useChatMessages';
+import { useChatMessages, chatPersonAvatar, chatPersonHandle, chatPersonHref, chatPersonName } from '../../hooks/useChatMessages';
 import ChatMessageList from './ChatMessageList';
 import ChatSearch from './ChatSearch';
 import ChatNotificationPreference from './ChatNotificationPreference';
 import ChatInput from './ChatInput';
-import GigPickerModal from './GigPickerModal';
-import ListingPickerModal from './ListingPickerModal';
-import ImageLightbox from './ImageLightbox';
+import ChatHeaderActions from './ChatHeaderActions';
+import { useChatAttachments } from './attach/useChatAttachments';
 import ListingShareAddressButton from './ListingShareAddressButton';
-import PersonMoney from './PersonMoney';
 import ReportModal from '../ui/ReportModal';
 import ErrorState from '@/components/ui/ErrorState';
 import { confirmStore } from '../ui/confirm-store';
@@ -27,7 +25,7 @@ import { toast } from '../ui/toast-store';
 import { launchFeatures } from '@/lib/featureFlags';
 import { usernameHandle } from '@pantopus/utils';
 import { fetchMe, peekMe } from '@/lib/me';
-import { navigateChatPath } from '@/hooks/useChatOfflineShell';
+import { leaveChat } from '@/lib/chatReturn';
 import { readCachedChatAccountId, type ChatDraftCommit } from './chatStorage';
 import { queryKeys } from '@/lib/query-keys';
 import { NavIcons } from '@/lib/icons';
@@ -46,6 +44,7 @@ export default function ConversationView({
   returnTo = '/app/chat',
   initialMessageId,
   initialText,
+  initialMoney = null,
 }: {
   otherUserId: string;
   initialTopicId?: string;
@@ -53,8 +52,11 @@ export default function ConversationView({
   initialMessageId?: string;
   /** Words for an empty composer, unsent (`?start=`). */
   initialText?: string;
+  /** The money sheet to open once (`?money=`, from Pay & Wallet). */
+  initialMoney?: 'pay' | 'request' | null;
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   // ── Conversation-specific state ───────────────────────
   // This session's profile is usually loaded already (the shell shows it):
@@ -80,10 +82,6 @@ export default function ConversationView({
     return () => document.removeEventListener('keydown', onKey);
   }, [showDrawer]);
 
-  // ── Attachment modals ───────────────────────────────────
-  const [showGigPicker, setShowGigPicker] = useState(false);
-  const [showListingPicker, setShowListingPicker] = useState(false);
-  const [lightboxImage, setLightboxImage] = useState<{ url: string; title?: string; roomId?: string; messageId?: string } | null>(null);
 
   // ── Listing topic owner tracking (for Share Address) ───
   const [listingOwnerMap, setListingOwnerMap] = useState<Record<string, string>>({});
@@ -188,6 +186,34 @@ export default function ConversationView({
     }
   };
 
+  // "Hide this chat" (founder 2026-12-26): out of the list until a new message arrives. The other person isn't told.
+  const [hiding, setHiding] = useState(false);
+  const handleHide = async () => {
+    if (hiding) return;
+    const current = captureSafetyScope();
+    const person = otherUserId;
+    const listChanged = () => void queryClient.invalidateQueries({ queryKey: queryKeys.conversations() });
+    setHiding(true);
+    try {
+      await api.chat.setConversationHidden(person, true);
+      listChanged();
+      toast.success('Chat hidden, not deleted. It comes back with a new message.', undefined, {
+        label: 'Undo',
+        onClick: () => {
+          api.chat.setConversationHidden(person, false).then(listChanged)
+            .catch((error) => toast.error(error instanceof Error ? error.message : 'Could not bring the chat back'));
+        },
+      });
+      if (!current()) return;
+      setShowDrawer(false);
+      router.push(returnTo);
+    } catch (error) {
+      if (current()) toast.error(error instanceof Error ? error.message : 'Could not hide this chat');
+    } finally {
+      if (current()) setHiding(false);
+    }
+  };
+
   const handleReport = async (reason: string, details?: string) => {
     const target = reportTarget;
     if (!target?.current()) throw new Error('Session or conversation changed');
@@ -254,58 +280,6 @@ export default function ConversationView({
     [chat, fetchTopics],
   );
 
-  // ── Attachment action handlers ───────────────────────────
-  const handleAttachAction = useCallback((action: 'gig' | 'listing') => {
-    if (action === 'gig') setShowGigPicker(true);
-    else if (action === 'listing') setShowListingPicker(true);
-  }, []);
-
-  const gigSendMutation = useMutation({
-    mutationFn: async (gig: { id: string; title: string; category: string | null; price: number | null; status: string }) => {
-      return chat.sendSharedMessage({
-        text: gig.title,
-        messageType: 'gig_offer',
-        metadata: { gigId: gig.id, title: gig.title, category: gig.category, price: gig.price, status: gig.status },
-        topicRequest: { topicType: 'task', topicRefId: gig.id, title: gig.title },
-      });
-    },
-  });
-
-  const handleGigSelected = useCallback((gig: { id: string; title: string; category: string | null; price: number | null; status: string }) => {
-    setShowGigPicker(false);
-    if (!chat.resolvedRoomId) {
-      // Keep a reason already on screen (why the conversation couldn't start).
-      chat.setError(chat.error || CONVERSATION_NOT_READY);
-      return;
-    }
-    gigSendMutation.mutate(gig);
-  }, [chat, gigSendMutation]);
-
-  const listingSendMutation = useMutation({
-    mutationFn: async (listing: { id: string; title: string; category: string | null; price: number | null; condition: string | null; status: string; imageUrl: string | null; isFree: boolean }) => {
-      return chat.sendSharedMessage({
-        text: listing.title,
-        messageType: 'listing_offer',
-        metadata: { listingId: listing.id, title: listing.title, category: listing.category, price: listing.price, condition: listing.condition, status: listing.status, imageUrl: listing.imageUrl, isFree: listing.isFree },
-        topicRequest: { topicType: 'listing', topicRefId: listing.id, title: listing.title },
-      });
-    },
-  });
-
-  const handleListingSelected = useCallback((listing: { id: string; title: string; category: string | null; price: number | null; condition: string | null; status: string; imageUrl: string | null; isFree: boolean }) => {
-    setShowListingPicker(false);
-    if (!chat.resolvedRoomId) {
-      // Keep a reason already on screen (why the conversation couldn't start).
-      chat.setError(chat.error || CONVERSATION_NOT_READY);
-      return;
-    }
-    listingSendMutation.mutate(listing);
-  }, [chat, listingSendMutation]);
-
-  const handleImageClick = useCallback((url: string, title?: string, roomId?: string, messageId?: string) => {
-    setLightboxImage({ url, title, roomId, messageId });
-  }, []);
-
   const openMessage = useCallback((messageId: string) => {
     router.push(`/app/chat/conversation/${otherUserId}?message=${encodeURIComponent(messageId)}`);
   }, [otherUserId, router]);
@@ -347,6 +321,7 @@ export default function ConversationView({
   const otherPerson = otherUser as Record<string, any> | null | undefined;
   const chatTitle = chatPersonName(otherPerson) || 'Conversation';
   const avatarUrl = chatPersonAvatar(otherPerson);
+  const attach = useChatAttachments({ chat, roomId: chat.resolvedRoomId, otherName: chatPersonName(otherPerson), topics: true });
   const otherProfileHref = chatPersonHref(otherPerson);
   const otherHandle = chatPersonHandle(otherPerson);
 
@@ -369,10 +344,10 @@ export default function ConversationView({
   return (
     <div className="bg-app-surface-sunken flex flex-col h-full min-h-0 overflow-hidden pb-[var(--fab-lift,0px)]">
       {/* Header */}
-      <div className="bg-surface border-b border-app flex-shrink-0 z-10">
+      <div className="bg-surface border-b border-app flex-shrink-0 z-20">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center h-14 gap-3">
-            <button onClick={() => navigateChatPath(returnTo, router.push)} className="text-app-text-secondary hover:text-app p-1" aria-label="Back">
+          <div className="flex items-center h-14 gap-1.5 sm:gap-3">
+            <button onClick={() => leaveChat(returnTo, router)} className="text-app-text-secondary hover:text-app p-1" aria-label="Back">
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
               </svg>
@@ -398,9 +373,9 @@ export default function ConversationView({
                 )}
               </div>
             </div>
-            {/* Pay a person (money loop): the server says whether this pair may; never for yourself. */}
+            {/* Never for yourself. */}
             {currentUserId && otherUserId !== currentUserId && !loadFailureMessage && (
-              <PersonMoney otherUserId={otherUserId} otherName={chatTitle} onDone={() => { void chat.refresh(); }} />
+              <ChatHeaderActions otherUserId={otherUserId} otherName={chatTitle} onDone={() => { void chat.refresh(); }} openMoney={initialMoney} />
             )}
             <ChatSearch target={{ otherUserId, currentUserId }} />
             <ChatNotificationPreference target={{ otherUserId, currentUserId }} />
@@ -476,7 +451,6 @@ export default function ConversationView({
           onReturnToLatest={initialMessageId ? () => router.replace(`/app/chat/conversation/${otherUserId}`) : undefined}
           isOwnMessage={isOwnMessage}
           renderTopicDivider={renderTopicDivider}
-          onImageClick={handleImageClick}
           onReact={handleReact}
           onRetry={chat.retryMessage}
           onRemovePending={chat.removePendingMessage}
@@ -486,6 +460,7 @@ export default function ConversationView({
           onReply={chat.directChatError || chat.sendRefusal ? undefined : chat.beginReply}
           onRefresh={() => { void chat.refresh(); }}
           onOpenMessage={openMessage}
+          closedText={chat.directChatError ? 'You can’t message this person.' : undefined}
         />
       </div>
 
@@ -503,8 +478,8 @@ export default function ConversationView({
         </div>
       )}
 
-      {/* Input */}
-      <ChatInput
+      {/* Input. A chat that takes no messages and has none says so above, once */}
+      {!(chat.directChatError && chat.messages.length === 0) && <ChatInput
         key={chat.composerDraft.key}
         draft={chat.composerDraft}
         initialText={initialText}
@@ -513,42 +488,19 @@ export default function ConversationView({
         typingPeerCount={chat.typingPeerCount}
         onTypingChange={chat.onTypingChange}
         disabled={!!chat.directChatError}
-        placeholder={chat.directChatError ? "You can't send messages in this conversation." : 'Message'}
-        onAttachAction={handleAttachAction}
+        placeholder={chat.directChatError ? 'You can’t message this person.' : 'Message'}
+        attachments={attach.entries}
         replyingTo={chat.replyingTo}
         onCancelReply={chat.cancelReply}
         editingMessage={chat.editingMessage}
         onCancelEdit={chat.cancelEdit}
         onSaveEdit={chat.saveEdit}
         lockedNote={chat.sendRefusal}
-      />
+      />}
       </>
       )}
 
-      {/* Gig Picker Modal */}
-      <GigPickerModal
-        open={showGigPicker}
-        onClose={() => setShowGigPicker(false)}
-        onSelectGig={handleGigSelected}
-      />
-
-      {/* Listing Picker Modal */}
-      <ListingPickerModal
-        open={showListingPicker}
-        onClose={() => setShowListingPicker(false)}
-        onSelectListing={handleListingSelected}
-        otherUserId={otherUserId}
-      />
-
-      {/* Image Lightbox */}
-      <ImageLightbox
-        currentUserId={currentUserId}
-        roomId={lightboxImage?.roomId}
-        messageId={lightboxImage?.messageId}
-        imageUrl={lightboxImage?.url || null}
-        title={lightboxImage?.title}
-        onClose={() => setLightboxImage(null)}
-      />
+      {attach.dialogs}
 
       {/* Conversation Drawer: rendered into document.body, like the home slide panel, because inside the app's <main>
           (its own stacking context) the app header covered the drawer's top, its title and its close button. */}
@@ -639,6 +591,18 @@ export default function ConversationView({
                   </div>
                 )}
               </div>
+
+              <button
+                onClick={handleHide}
+                disabled={!currentUserId || currentUserId === otherUserId || hiding}
+                aria-busy={hiding}
+                className="mb-6 w-full flex items-start gap-3 px-3 py-2.5 rounded-lg hover-bg-app transition-colors text-left text-sm text-app-text-strong">
+                <span aria-hidden="true">🗂️</span>
+                <span className="min-w-0">
+                  {hiding ? 'Hiding…' : 'Hide this chat'}
+                  <span className="block text-xs text-app-text-secondary">Nothing is deleted. It comes back with a new message, and search still finds it.</span>
+                </span>
+              </button>
 
               {/* Safety section */}
               <div>

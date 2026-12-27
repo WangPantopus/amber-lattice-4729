@@ -14,8 +14,8 @@ import { opensBusinessMap, useBusinessMapOn } from '@/components/businessMap/use
 // `window` as they load).
 const BusinessMapScreen = dynamic(() => import('@/components/businessMap/BusinessMapScreen'), { ssr: false });
 
-// While `business_map` is on for the person, Discover opens on the business map; the top bar's search (words or a scope in
-// the link) keeps today's search. With the switch off, this page is today's exactly.
+// While `business_map` is on for the person, a bare /app/discover is the business map; Order, book & shop's own address
+// (lib/doorway.ts) and the top bar's search (words or a scope in the link) are the list. With the switch off, always the list.
 export default function DiscoverPage() {
   const on = useBusinessMapOn();
   const map = opensBusinessMap(usePathname(), useSearchParams());
@@ -35,6 +35,7 @@ function DiscoverBusinessesPage() {
     homeLoading,
     hasHome,
     noLocation,
+    useMyLocation,
     homeCenter,
     areaLabel,
     gpsCenter,
@@ -42,8 +43,11 @@ function DiscoverBusinessesPage() {
     // Search
     query,
     setQuery,
+    debouncedQuery,
     scope,
     setScope,
+    intent,
+    setIntent,
 
     // Trust Lens
     sort,
@@ -69,6 +73,11 @@ function DiscoverBusinessesPage() {
     // Universal results
     uniResults,
     uniLoading,
+    uniStale,
+    uniError,
+    retryUni,
+    uniItems,
+    uniItemsTotal,
     showUniResults,
     groupedUniResults,
 
@@ -89,6 +98,7 @@ function DiscoverBusinessesPage() {
     setMeasureFrom,
     handleMapBusinessSelect,
     handleMapGigSelect,
+    openBusinessMap,
 
     // Derived
     showBusinessUI,
@@ -103,8 +113,6 @@ function DiscoverBusinessesPage() {
       {/* ── MAP VIEW (full-page, business scope only) ─────────── */}
       {isMapView && showBusinessUI && (
         <DiscoverMapView
-          query={query}
-          setQuery={setQuery}
           scope={scope}
           setScope={setScope}
           viewMode={viewMode}
@@ -124,6 +132,7 @@ function DiscoverBusinessesPage() {
           hasHome={hasHome}
           homeLoading={homeLoading}
           noLocation={noLocation}
+          useMyLocation={useMyLocation}
           homeCenter={homeCenter}
           areaLabel={areaLabel}
           gpsCenter={gpsCenter}
@@ -137,12 +146,16 @@ function DiscoverBusinessesPage() {
       {isListView && (
         <DiscoverListView
           query={query}
+          debouncedQuery={debouncedQuery}
           setQuery={setQuery}
           scope={scope}
           setScope={setScope}
+          intent={intent}
+          setIntent={setIntent}
           isListView={isListView}
           isMapView={isMapView}
           setViewMode={setViewMode}
+          openBusinessMap={openBusinessMap}
           sort={sort}
           setSort={setSort}
           filters={filters}
@@ -160,6 +173,11 @@ function DiscoverBusinessesPage() {
           handleContact={handleContact}
           uniResults={uniResults}
           uniLoading={uniLoading}
+          uniStale={uniStale}
+          uniError={uniError}
+          retryUni={retryUni}
+          uniItems={uniItems}
+          uniItemsTotal={uniItemsTotal}
           showUniResults={showUniResults}
           groupedUniResults={groupedUniResults}
           chatTarget={chatTarget}
@@ -167,6 +185,8 @@ function DiscoverBusinessesPage() {
           showBusinessUI={showBusinessUI}
           showUniversalUI={showUniversalUI}
           noLocation={noLocation}
+          useMyLocation={useMyLocation}
+          center={homeCenter ? { lat: homeCenter[0], lng: homeCenter[1] } : null}
           homeLoading={homeLoading}
           hasHome={hasHome}
           sentinelRef={sentinelRef}

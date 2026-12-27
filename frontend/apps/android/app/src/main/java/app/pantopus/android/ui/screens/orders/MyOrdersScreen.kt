@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -47,6 +48,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.data.api.models.businesses.REFUND_CAME_BACK
 import app.pantopus.android.data.api.models.transactions.TransactionDto
 import app.pantopus.android.data.api.models.transactions.TransactionReceiptDto
 import app.pantopus.android.data.api.net.NetworkResult
@@ -54,11 +56,15 @@ import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.data.transactions.TransactionsRepository
 import app.pantopus.android.ui.components.EmptyState
+import app.pantopus.android.ui.components.RefundNote
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.StatusChip
 import app.pantopus.android.ui.components.StatusChipVariant
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
+import app.pantopus.android.ui.screens.dispatch.HelpingBlock
+import app.pantopus.android.ui.screens.dispatch.YourRequestsBlock
+import app.pantopus.android.ui.screens.dispatch.YourRequestsViewModel
 import app.pantopus.android.ui.screens.pay.ReceiptShareHost
 import app.pantopus.android.ui.screens.pay.ReceiptShareViewModel
 import app.pantopus.android.ui.screens.reviews.BusinessReviewSheetHost
@@ -193,20 +199,44 @@ private fun shownKinds(): String? = if (LaunchFeatures.publicScheduling) null el
 /** The side menu's "Orders & receipts". */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+@Suppress("LongParameterList")
 fun MyOrdersScreen(
     onBack: () -> Unit,
     /** Opens one of the server's own links (`/app/invoice/…`, `/app/chat/…`, `/plans/…`). */
     onOpenLink: (String) -> Unit,
     onOpenBooking: (manageToken: String) -> Unit,
+    /** A "What do you need?" request's page (Track A 2A); null leaves "Your requests" out. */
+    onOpenDispatch: ((String) -> Unit)? = null,
+    /** 2C: an item's own page. */
+    onOpenItem: ((String) -> Unit)? = null,
+    /** Inside "Orders, bookings & rewards" (nav simplification): no top bar of its own; the hub draws it. */
+    embedded: Boolean = false,
+    /** One view of the list only, with no chips (the hub's Active and Receipts segments); null: every chip. */
+    fixedTab: OrdersTab? = null,
+    /** Drawn first in the list, above "Your requests" (the hub's Active segment: pickup orders). */
+    extraTop: (@Composable () -> Unit)? = null,
+    /** Drawn over the list's own rows while it has any (the hub's Active segment: "Waiting for you"). */
+    listTitle: (@Composable () -> Unit)? = null,
+    /** Drawn in place of the empty list's words (the hub's warm first card); null keeps them. */
+    empty: (@Composable () -> Unit)? = null,
+    /** Drawn last in the list (the hub's Active: what is coming up; its Receipts: "Claim a guest receipt"). */
+    footer: (@Composable () -> Unit)? = null,
     viewModel: MyOrdersViewModel = hiltViewModel(),
     review: BusinessReviewViewModel = hiltViewModel(),
     receipts: ReceiptShareViewModel = hiltViewModel(),
 ) {
+    val requests: YourRequestsViewModel = hiltViewModel()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val openRequests by requests.requests.collectAsStateWithLifecycle()
+    val helping by requests.helping.collectAsStateWithLifecycle()
+    val items by requests.items.collectAsStateWithLifecycle()
     val sharing by receipts.ui.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
+    // The hub's Active and Receipts segments show one view of the list.
+    LaunchedEffect(fixedTab) { fixedTab?.let(viewModel::select) }
     LifecycleResumeEffect(Unit) {
         viewModel.refresh()
+        requests.refresh()
         onPauseOrDispose { }
     }
     LaunchedEffect(Unit) { viewModel.bookings.collect(onOpenBooking) }
@@ -220,20 +250,43 @@ fun MyOrdersScreen(
         }
     }
     ReceiptShareHost(receipts)
+    // The hub's Active lists each thing once: a request's quotes are compared on its page, from its row above.
+    val onRequests = if (fixedTab == OrdersTab.ToDo) openRequests.ownQuotes() else emptySet()
     val open: (TransactionDto) -> Unit = { item ->
         if (item.kind == "booking") viewModel.openBooking(item.id) else item.deepLink?.let(onOpenLink)
     }
     Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag("customerHub")) {
         Column(modifier = Modifier.fillMaxSize()) {
-            ContentDetailTopBar(title = "Orders & receipts", onBack = onBack)
-            TabChips(ui, onSelect = viewModel::select)
+            if (!embedded) ContentDetailTopBar(title = "Orders & receipts", onBack = onBack)
+            if (fixedTab == null) TabChips(ui, onSelect = viewModel::select)
             PullToRefreshBox(
                 isRefreshing = ui.refreshing,
-                onRefresh = { viewModel.refresh(pulled = true) },
+                onRefresh = {
+                    viewModel.refresh(pulled = true)
+                    requests.refresh()
+                },
                 modifier = Modifier.fillMaxSize(),
             ) {
                 OrdersList(
                     ui = ui,
+                    onRequests = onRequests,
+                    extraTop = extraTop,
+                    listTitle = listTitle,
+                    empty = empty,
+                    footer = footer,
+                    top =
+                        onOpenDispatch?.takeIf { ui.tab == OrdersTab.All || ui.tab == OrdersTab.ToDo }?.let { open ->
+                            {
+                                YourRequestsBlock(openRequests, onOpen = open, modifier = Modifier.padding(bottom = Spacing.s2))
+                                HelpingBlock(helping, onOpen = open, modifier = Modifier.padding(bottom = Spacing.s2))
+                                HelpingBlock(
+                                    items,
+                                    onOpen = { id -> (onOpenItem ?: open)(id) },
+                                    title = "Your items",
+                                    modifier = Modifier.padding(bottom = Spacing.s2),
+                                )
+                            }
+                        },
                     sharing = sharing.fetching,
                     onOpen = open,
                     onReview = { item ->
@@ -290,8 +343,17 @@ private fun TabChips(
 }
 
 @Composable
+@Suppress("LongParameterList")
 private fun OrdersList(
     ui: OrdersUi,
+    /** The quotes that belong to the requests on top: no rows of their own. */
+    onRequests: Set<String>,
+    /** "What do you need?" requests (Track A 2A), first in the list; it draws nothing when there are none. */
+    top: (@Composable () -> Unit)?,
+    extraTop: (@Composable () -> Unit)? = null,
+    listTitle: (@Composable () -> Unit)? = null,
+    empty: (@Composable () -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
     sharing: String?,
     onOpen: (TransactionDto) -> Unit,
     onReview: (TransactionDto) -> Unit,
@@ -299,14 +361,17 @@ private fun OrdersList(
     onMore: () -> Unit,
     onRetry: () -> Unit,
 ) {
+    val rows = ui.items.filterNot { it.kind == "quote" && it.id in onRequests }
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("customerHub.list"),
         contentPadding = PaddingValues(start = Spacing.s4, end = Spacing.s4, top = Spacing.s2, bottom = Spacing.s10),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
+        extraTop?.let { block -> item(key = "hubTop") { block() } }
+        top?.let { block -> item(key = "requests") { block() } }
         when {
             ui.loading -> items(4) { Shimmer(width = 328.dp, height = 96.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth()) }
-            ui.items.isEmpty() && ui.failed ->
+            rows.isEmpty() && ui.failed ->
                 item {
                     EmptyState(
                         icon = PantopusIcon.AlertCircle,
@@ -316,12 +381,15 @@ private fun OrdersList(
                         onCta = onRetry,
                     )
                 }
-            ui.items.isEmpty() ->
+            rows.isEmpty() && !ui.hasMore && empty != null -> item(key = "empty") { empty() }
+            rows.isEmpty() && !ui.hasMore ->
                 item { EmptyState(icon = PantopusIcon.ReceiptText, headline = ui.tab.emptyTitle, subcopy = ui.tab.emptyText.orEmpty()) }
             else -> {
-                items(ui.items, key = { it.key }) { item -> OrderCard(item, sharing, onOpen, onReview, onShare) }
+                listTitle?.takeIf { rows.isNotEmpty() }?.let { block -> item(key = "listTitle") { block() } }
+                items(rows, key = { it.key }) { item -> OrderCard(item, sharing, onOpen, onReview, onShare) }
                 if (ui.hasMore) {
                     item(key = "more") {
+                        // By what was read, shown or not: a page of hidden quotes alone asks for the next one too.
                         LaunchedEffect(ui.items.size) { onMore() }
                         Box(modifier = Modifier.fillMaxWidth().padding(Spacing.s4), contentAlignment = Alignment.Center) {
                             if (ui.failed) {
@@ -334,6 +402,7 @@ private fun OrdersList(
                 }
             }
         }
+        footer?.takeIf { !ui.loading }?.let { block -> item(key = "hubFooter") { block() } }
     }
 }
 
@@ -345,6 +414,9 @@ private fun OrderCard(
     onReview: (TransactionDto) -> Unit,
     onShare: (path: String, name: String) -> Unit,
 ) {
+    // At the largest text the mark stands under the words: beside them it would break a name in two.
+    val markBelow = LocalDensity.current.fontScale >= LARGE_TEXT
+    val mark: @Composable () -> Unit = { item.chipText?.let { StatusChip(text = it, variant = variantOf(item.status)) } }
     Column(
         modifier =
             Modifier
@@ -370,14 +442,18 @@ private fun OrderCard(
                 )
                 Quiet(listOfNotNull(item.business?.name, item.kindText).distinct().joinToString(" · "))
                 Quiet(item.whenText ?: item.dateText.orEmpty())
-                if (item.whenText != null || item.detailText != item.dateText) Quiet(item.detailText.orEmpty())
+                val detail = item.detailText.takeIf { item.refundNote == null }
+                if (item.whenText != null || detail != item.dateText) Quiet(detail.orEmpty())
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
                 item.amountText?.let { Text(it, color = PantopusColors.appText, fontSize = 14.5.sp, fontWeight = FontWeight.Bold) }
-                item.statusText?.let { StatusChip(text = it, variant = variantOf(item.status)) }
+                if (!markBelow) mark()
             }
         }
-        item.refundedText?.let { Quiet(it) }
+        if (markBelow) mark()
+        item.refundNote?.let { RefundNote(it) }
+        // What reached the person, unless the line above says it already.
+        item.refundedText?.takeIf { item.refundNote != null || item.detailText?.contains(it) != true }?.let { Quiet("$it refunded") }
         OrderActions(item, sharing, onOpen, onReview, onShare)
     }
 }
@@ -419,8 +495,14 @@ private fun papersOf(item: TransactionDto): List<TransactionReceiptDto> {
     return listOf(TransactionReceiptDto(label = if (item.kind == "quote") "Quote (PDF)" else "Invoice (PDF)", url = before))
 }
 
+private const val LARGE_TEXT = 1.5f
+
+/** The server's words for how it stands; short where the bank sent a refund back, because the sentence below says the rest. */
+private val TransactionDto.chipText: String?
+    get() = if (refundNote != null && status in setOf("refunded", "partly_refunded")) REFUND_CAME_BACK else statusText
+
 /** The pill's colour only: its words are the server's, and a status this app doesn't know is plain. */
-private fun variantOf(status: String?): StatusChipVariant =
+internal fun variantOf(status: String?): StatusChipVariant =
     when (status) {
         "paid", "confirmed", "completed", "accepted", "done", "active", "going" -> StatusChipVariant.Success
         "to_pay", "overdue", "open", "new_time", "requested" -> StatusChipVariant.Warning

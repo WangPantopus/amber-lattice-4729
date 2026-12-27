@@ -1,0 +1,21 @@
+/* The rings around a portrait draw themselves once as the page opens: a sweep from January at the top, all years at
+   once. Without motion, or in a browser that can't animate the angle, they are simply there. */
+@property --profile-rings-sweep {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 400deg;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .arrive {
+    -webkit-mask-image: conic-gradient(#000 calc(var(--profile-rings-sweep) - 24deg), transparent var(--profile-rings-sweep));
+    mask-image: conic-gradient(#000 calc(var(--profile-rings-sweep) - 24deg), transparent var(--profile-rings-sweep));
+    animation: ringsArrive 1.25s cubic-bezier(0.35, 0.05, 0.2, 1) 0.15s backwards;
+  }
+}
+@keyframes ringsArrive {
+  from { --profile-rings-sweep: 0deg; }
+  to { --profile-rings-sweep: 400deg; }
+}
+@media print {
+  .arrive { -webkit-mask-image: none; mask-image: none; animation: none; }
+}

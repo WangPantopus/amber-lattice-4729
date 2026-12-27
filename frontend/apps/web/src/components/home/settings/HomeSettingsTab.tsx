@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { ChevronRight } from 'lucide-react';
 import * as api from '@pantopus/api';
 import ErrorState from '@/components/ui/ErrorState';
 import { failureMessage } from '../share/shareFailure';
@@ -419,6 +420,14 @@ export default function HomeSettingsTab({
               <p className="text-sm text-app-text capitalize">{homeType?.replace('_', ' ') || '—'}</p>
             )}
           </div>
+
+          {canEdit && (
+            <Link href={`/app/homes/${homeId}/edit`} data-testid="home-settings-details"
+              className="flex min-h-[44px] items-center justify-between rounded-lg border border-app-border px-3 py-2 text-sm font-medium text-app-text-strong transition hover:bg-app-hover">
+              Rooms, size, year built, location and who can see it
+              <ChevronRight className="h-4 w-4 text-app-text-muted" aria-hidden="true" />
+            </Link>
+          )}
         </div>
       </SettingsSection>
 
@@ -522,7 +531,7 @@ export default function HomeSettingsTab({
             )}
 
             <div>
-              <label className="block text-xs font-medium text-app-text-secondary mb-1">Trash Day</label>
+              <label className="block text-xs font-medium text-app-text-secondary mb-1">Trash day, for guests</label>
               <select
                 value={trashDay}
                 disabled={saving}
@@ -533,6 +542,10 @@ export default function HomeSettingsTab({
                   <option key={d.value} value={d.value}>{d.label}</option>
                 ))}
               </select>
+              <p className="mt-0.5 text-[10px] text-app-text-muted">
+                Only people with a guest pass see this. Your own reminders come from the{' '}
+                <Link href="/app/today#pickup-schedule" className="font-semibold text-primary-600 hover:underline">pickup days on Today</Link>.
+              </p>
             </div>
 
             <div>
@@ -588,6 +601,19 @@ export default function HomeSettingsTab({
           </div>
         </SettingsSection>
       )}
+
+      {/* ===== Leaving: done from My Homes, where every home of theirs has it ===== */}
+      <SettingsSection title="Leaving" icon="🚪">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <div className="text-sm font-medium text-app-text">Leave this home</div>
+            <div className="text-[10px] text-app-text-muted">You lose what the household shares. The home stays for the others.</div>
+          </div>
+          <Link href="/app/homes" className="shrink-0 rounded-lg border border-app-border px-3 py-1.5 text-xs font-medium text-app-text-strong transition hover:bg-app-hover">
+            Open My Homes
+          </Link>
+        </div>
+      </SettingsSection>
 
       {/* ===== Section 5: Data Management (admins only) ===== */}
       {canManageDataDestruction && (

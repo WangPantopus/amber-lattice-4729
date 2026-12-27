@@ -610,4 +610,70 @@ async function inspectVideo(fetchRange, size) {
   return { metadata, location };
 }
 
-module.exports = { UnreadableVideoError, removeVideoMetadata, removeVideoFileMetadata, inspectVideo };
+// ============ SIZE AND LENGTH ============
+
+const MAX_MOOV_BYTES = 32 * 1024 * 1024;
+
+/** An MP4 or MOV track's picture size, turned upright by its display matrix; null when it isn't a picture track. */
+function pictureSize(bytes, trak) {
+  const handler = findBox(bytes, trak, ['mdia', 'hdlr']);
+  if (!handler || bytes.toString('latin1', handler.body + 8, handler.body + 12) !== 'vide') return null;
+  const header = findBox(bytes, trak, ['tkhd']);
+  if (!header) return null;
+  const matrix = header.body + (bytes[header.body] === 1 ? 52 : 40);
+  if (matrix + 44 > header.end) return null;
+  const width = Math.round(bytes.readUInt32BE(matrix + 36) / 65536);
+  const height = Math.round(bytes.readUInt32BE(matrix + 40) / 65536);
+  if (!width || !height) return null;
+  // A phone held upright stores the picture on its side and a quarter turn in the matrix (a and d are zero).
+  const turned = bytes.readInt32BE(matrix) === 0 && bytes.readInt32BE(matrix + 16) === 0;
+  return turned ? { width: height, height: width } : { width, height };
+}
+
+/**
+ * How large an MP4 or MOV is and how long it runs: `{ width, height, duration_ms }`, each only when the file says so.
+ * Reads the movie header alone. Any other container, or a file it can't follow, answers `{}`: this is for drawing a
+ * message at the right shape, never for deciding anything.
+ */
+async function videoFileDetails(filePath) {
+  let file;
+  try {
+    file = await fsp.open(filePath, 'r');
+    const { size } = await file.stat();
+    const read = async (at, length) => {
+      const bytes = Buffer.alloc(Math.min(length, size - at));
+      await file.read(bytes, 0, bytes.length, at);
+      return bytes;
+    };
+    for (let at = 0, boxes = 0; at < size && boxes < 1000; boxes += 1) {
+      const box = readBox(await read(at, 16), 0, size - at);
+      if (!box || !box.end) return {};
+      if (box.type === 'moov') {
+        if (box.end > MAX_MOOV_BYTES) return {};
+        const bytes = await read(at, box.end);
+        const details = {};
+        const header = findBox(bytes, box, ['mvhd']);
+        if (header) {
+          const long = bytes[header.body] === 1;
+          const scale = bytes.readUInt32BE(header.body + (long ? 20 : 12));
+          const length = long ? Number(bytes.readBigUInt64BE(header.body + 24)) : bytes.readUInt32BE(header.body + 16);
+          const ms = Math.round((length / scale) * 1000);
+          if (Number.isSafeInteger(ms) && ms > 0 && ms < 24 * 60 * 60 * 1000) details.duration_ms = ms;
+        }
+        for (const child of childBoxes(bytes, box)) {
+          const picture = child.type === 'trak' ? pictureSize(bytes, child) : null;
+          if (picture) return { ...details, ...picture };
+        }
+        return details;
+      }
+      at += box.end;
+    }
+    return {};
+  } catch {
+    return {};
+  } finally {
+    await file?.close().catch(() => {});
+  }
+}
+
+module.exports = { videoFileDetails, UnreadableVideoError, removeVideoMetadata, removeVideoFileMetadata, inspectVideo };

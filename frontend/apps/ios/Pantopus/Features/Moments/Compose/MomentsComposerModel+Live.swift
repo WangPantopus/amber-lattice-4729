@@ -100,7 +100,7 @@ final class MomentsLiveShot {
 extension MomentsComposerModel {
     /// The camera's photo: the draft, and the shot it was.
     func tookPhoto(_ image: UIImage) {
-        use(photo: image)
+        use(photo: image.cutToTallFrame())
         tookShot()
     }
 
@@ -108,7 +108,26 @@ extension MomentsComposerModel {
     func tookVideo(_ url: URL) async {
         await use(video: url)
         // One that can't be posted is no draft, so nothing reads its file.
-        if draft == .video(url) { tookShot() } else { MomentsDraftFiles.drop(url) }
+        guard draft == .video(url) else { return MomentsDraftFiles.drop(url) }
+        tookShot()
+        await keepToTallFrame(url)
+    }
+
+    /// A video taken on an iPad or the open Duo held sideways is wide, while the camera framed it tall: it fills its
+    /// canvas from the start, as Fill puts it, so what was outside the frame isn't posted. The Studio's Fit shows it all.
+    private func keepToTallFrame(_ url: URL) async {
+        guard WideLayout.mayBeBigScreen, let shown = await MomentsMediaExport.shown(url), shown.size.width > shown.size.height,
+              draft == .video(url), !marking.isOpen, marking.marks.isEmpty, marking.placement == nil else { return }
+        let aspect = shown.size.width / max(shown.size.height, 1)
+        use(marked: url, video: shown, MomentMarks(), placement: .cover(aspect: aspect))
+        framedVideo = url
+    }
+
+    /// The camera's video, still where `keepToTallFrame` put it.
+    var isAsFramed: Bool {
+        guard WideLayout.mayBeBigScreen, case let .video(url) = draft, url == framedVideo,
+              let placement = marking.placement, let shown = marking.video?.size else { return false }
+        return placement.isCover(aspect: shown.width / max(shown.height, 1))
     }
 
     /// The camera made the draft just now: keep when and where, and ask the weather where it isn't home.

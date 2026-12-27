@@ -89,7 +89,7 @@ fun FeedPreferencesSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Pulse Preferences",
+                    text = "What Pulse leaves out",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = PantopusColors.appText,

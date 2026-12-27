@@ -232,6 +232,7 @@ function areaMetadata(area) {
 }
 
 module.exports = {
+  LARGEST_STEP,
   areaPoint,
   knownStepAt,
   pointAt,

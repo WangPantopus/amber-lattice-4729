@@ -252,6 +252,8 @@ fun ToastHost(
     controller: ToastController,
     modifier: Modifier = Modifier,
     autoDismissMillis: Long? = null,
+    /** The button on a message that has one ("View" on "Saved."). */
+    action: (ToastMessage) -> ToastAction? = { null },
 ) {
     val current by controller.current.collectAsStateWithLifecycle()
     val view = LocalView.current
@@ -263,7 +265,9 @@ fun ToastHost(
         // read; `announceForAccessibility` covers TalkBack users who
         // toggle the reader mid-toast.
         view.announceForAccessibility(message.text)
-        val duration = autoDismissMillis ?: toastDurationMillis(message.text)
+        // One with a button stays long enough to reach it.
+        val minimum = if (action(message) != null) ACTION_TOAST_MILLIS else 0L
+        val duration = maxOf(autoDismissMillis ?: toastDurationMillis(message.text), minimum)
         delay(
             accessibilityManager?.calculateRecommendedTimeoutMillis(
                 originalTimeoutMillis = duration,
@@ -289,11 +293,14 @@ fun ToastHost(
                 Toast(
                     message = message,
                     modifier = Modifier.padding(bottom = Spacing.s10),
+                    action = action(message),
                 )
             }
         }
     }
 }
+
+private const val ACTION_TOAST_MILLIS = 6_000L
 
 private fun toastPalette(kind: ToastKind): Pair<Color, Color> {
     // Alpha matches iOS `Toast.swift`:

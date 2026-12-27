@@ -53,7 +53,9 @@ function fromProperty(row, imp, words, subdivisions) {
   const address = streetParts({ number: row.number, pre: row.pre, name: row.street, suffix: row.suffix, unit: realUnit(row.unit) });
   const account = row.partial && row.group ? row.group : row.id;
   if (!address) return null;
-  const [kind, homeType] = useOf(row.state, imp?.type, address.unit);
+  let [kind, homeType] = useOf(row.state, imp?.type, address.unit);
+  // Bedrooms in a building with a value: a home, of a kind the code doesn't say. An area alone can be a clubhouse's or a shed's.
+  if ((kind === 'other' || kind === 'parcel') && positive(row.building) && inRange(imp?.bedrooms, 15)) [kind, homeType] = [address.unit ? 'unit' : 'property', null];
   const facts = { parcel_number: account, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   const line = [row.number, row.pre, row.street, row.suffix].filter(Boolean).join(' ');

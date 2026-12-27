@@ -130,7 +130,7 @@ export default function PublicInvitationPage() {
           </p>
           <button onClick={handleLogin}
             className="px-6 py-2.5 bg-gray-900 text-white rounded-lg text-sm font-semibold">
-            Log In
+            Sign in
           </button>
         </div>
       </div>
@@ -195,6 +195,12 @@ export default function PublicInvitationPage() {
             </div>
           </div>
 
+          {invite.message && (
+            <blockquote className="mb-5 rounded-lg bg-app-surface-raised px-4 py-3 text-sm italic text-app-text whitespace-pre-line break-words">
+              “{invite.message}”
+            </blockquote>
+          )}
+
           {/* Role */}
           <div className="bg-blue-50 rounded-lg px-4 py-3 flex items-center gap-3 mb-5">
             <span className="text-xl">{roleInfo.icon}</span>
@@ -222,9 +228,13 @@ export default function PublicInvitationPage() {
           )}
 
           <div className="space-y-3">
-            <p className="text-sm text-app-text-secondary text-center mb-2">Sign in to review this invitation</p>
-            <button onClick={handleLogin} className="w-full py-3 bg-gray-900 text-white text-sm font-semibold rounded-xl hover:bg-gray-800 transition">Log In to Review</button>
-            <button onClick={handleSignUp} className="w-full py-3 border border-app-border text-app-text-strong text-sm font-medium rounded-xl hover:bg-app-hover transition">Create Account to Review</button>
+            <p className="text-sm text-app-text-secondary text-center mb-2 break-words">
+              {invite.invitee_email
+                ? <>Sent to <strong className="text-app-text">{invite.invitee_email}</strong>. Sign in with that address to answer.</>
+                : 'Sign in to review this invitation'}
+            </p>
+            <button onClick={handleLogin} className="w-full py-3 bg-gray-900 text-white text-sm font-semibold rounded-xl hover:bg-gray-800 transition">Sign in to review</button>
+            <button onClick={handleSignUp} className="w-full py-3 border border-app-border text-app-text-strong text-sm font-medium rounded-xl hover:bg-app-hover transition">Create an account to review</button>
           </div>
         </div>
 

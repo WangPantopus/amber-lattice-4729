@@ -18,10 +18,20 @@ import javax.inject.Inject
 
 data class PulseHomeTargetOption(
     val id: String,
+    /** Its town, which the post goes by. */
     val label: String,
+    /** What the household calls it. */
+    val name: String,
     val latitude: Double,
     val longitude: Double,
 )
+
+/** "my home", "my home in Camas, WA" beside another town's, or the home's name beside another in the same town. */
+internal fun List<PulseHomeTargetOption>.called(id: String?): String {
+    val home = find { it.id == id }?.takeIf { size > 1 } ?: return "my home"
+    val sameTown = any { it.id != home.id && it.label == home.label }
+    return if (sameTown && home.name.isNotEmpty()) home.name else "my home in ${home.label}"
+}
 
 sealed interface PulsePostTargetPickerState {
     data object Loading : PulsePostTargetPickerState
@@ -98,6 +108,7 @@ class PulsePostTargetPickerViewModel
                 PulseHomeTargetOption(
                     id = row.id,
                     label = row.areaLabel(),
+                    name = row.name?.trim().orEmpty(),
                     latitude = loc.latitude,
                     longitude = loc.longitude,
                 )

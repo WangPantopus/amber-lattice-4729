@@ -1,6 +1,7 @@
 // @ts-nocheck
 'use client';
 
+import InsightsLink from '@/components/insights/InsightsLink';
 import { useBusinessGigAccess } from '@/hooks/useBusinessGigAccess';
 import { usePaymentRedirectCleanup } from '@/hooks/usePaymentRedirectCleanup';
 
@@ -28,15 +29,28 @@ import ChangeOrdersSection from '@/components/gig-detail/ChangeOrdersSection';
 import BidPanel from '@/components/gig-detail/BidPanel';
 import InstantAcceptButton from '@/components/gig-detail-v2/InstantAcceptButton';
 import OffersPanel from '@/components/gig-detail/OffersPanel';
+import SetPriceOffer from '@/components/gigs/SetPriceOffer';
+import OfferPicks from '@/components/gigs/OfferPicks';
+import NewPrice from '@/components/gigs/NewPrice';
 import CompletionFlow, { type CompletionFlowHandle } from '@/components/gig-detail/CompletionFlow';
 import GigStopRecoveryEntry from '@/components/gig-detail/GigStopRecoveryEntry';
 import GigHeader from '@/components/gig-detail/GigHeader';
+import { useGigScope } from '@/lib/takenCareOf';
+import JobRows from '@/components/deals/JobRows';
+import PosterCard from '@/components/deals/PosterCard';
+import ScopedBid from '@/components/deals/ScopedBid';
+import ToYourBid from '@/components/deals/ToYourBid';
+import { whenText } from '@/components/deals/times';
+import { bidGigOf } from '@/components/deals/bid';
+import { bidsPath } from '@/components/deals/paths';
 import PaymentSection from '@/components/gig-detail/PaymentSection';
 import { launchFeatures } from '@/lib/featureFlags';
 import { formatTimeAgo as timeAgo } from '@pantopus/ui-utils';
 import type { GigWithDetails, UserProfile } from '@pantopus/types';
 import { chosenUsername } from '@pantopus/utils';
 import { fetchMe } from '@/lib/me';
+import ShareButton from '@/components/chat/send/ShareButton';
+import { buildGigShareUrl } from '@pantopus/utils';
 
 // ─── Lazy Leaflet mini map (SSR-disabled) ───────────────────────────
 // Same pattern as gigs-v2/[id]/page.tsx — dynamically imports react-leaflet only on the client.
@@ -157,6 +171,7 @@ export default function GigDetailsPage() {
   const { socket, connected: socketConnected } = useBadges();
 
   const [gig, setGig] = useState<GigFullRecord | null>(null);
+  const [refundReturned, setRefundReturned] = useState(false);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   // A load that failed for any reason but "not found": the page can't say the task is gone.
@@ -261,6 +276,11 @@ export default function GigDetailsPage() {
   const isMyGig = isPoster || asBusiness;
 
   const budget = gig?.price || gig?.budget_min || 0;
+  const setPrice = gig?.price_style === 'set_price';
+  const newPriceHere = setPrice || gig?.price_style === 'need_now';
+  // What the job includes, a bid's answers and Compare bids (`gig_scope`). A task from before has no list and works as it did.
+  const scope = useGigScope().on;
+  const scoped = scope && Array.isArray(gig?.requirements) && gig?.price_style !== 'need_now';
   const budgetMax = gig?.budget_max;
   const paymentStatusFromGig = String(gig?.payment_status || 'none');
 
@@ -313,7 +333,7 @@ export default function GigDetailsPage() {
 
     socket.emit('gig:join', { gigId });
 
-    const onStatusChange = () => void loadGigDetails();
+    const onStatusChange = () => { void loadGigDetails(); setOffersRefreshKey((k) => k + 1); };
     const onBidUpdate = () => { void loadGigDetails(); setOffersRefreshKey((k) => k + 1); };
     const onBidAccepted = () => { void loadGigDetails(); setOffersRefreshKey((k) => k + 1); };
     const onPaymentUpdate = () => void loadGigDetails();
@@ -503,6 +523,7 @@ export default function GigDetailsPage() {
                     case 'confirm_complete': completionRef.current?.confirmCompletion(); break;
                     case 'cancel': completionRef.current?.openCancelModal(); break;
                     case 'message': handleOpenGigChat(); break;
+                    case 'compare_bids': if (scope) router.push(bidsPath(gigId)); break;
                     case 'leave_review': router.push(`/app/gigs/${gigId}/review`); break;
                   }
                 }}
@@ -512,6 +533,7 @@ export default function GigDetailsPage() {
             <div>
               <div className="flex items-start justify-between gap-4">
                 <h1 className="text-3xl font-bold text-app-text mb-2">{gig.title}</h1>
+                <ShareButton kind="task" id={String(gig.id)} title={gig.title} url={buildGigShareUrl(String(gig.id))} className="mb-2" />
                 <GigHeader
                   gigId={gigId}
                   isOwner={isMyGig}
@@ -519,18 +541,20 @@ export default function GigDetailsPage() {
                   initialSaved={Boolean(gig?.viewer_has_saved)}
                 />
               </div>
+              {launchFeatures.openGigs && (isPoster || iAmWorker) ? <InsightsLink path={isPoster ? `task/${gigId}` : 'tasks?view=did'} /> : null}
               <div className="flex items-center gap-2 text-sm text-app-text-secondary">
                 <span>Posted {gigCreatedAt ? timeAgo(gigCreatedAt) : 'recently'}</span>
                 <span>•</span>
                 <span className="font-medium text-primary-600">{gig.category || 'General'}</span>
               </div>
+              {scoped && !isMyGig && currentUserId && gigStatus === 'open' ? <ToYourBid /> : null}
             </div>
 
             <div className="bg-app-surface rounded-xl p-6 border border-app-border">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm text-app-text-secondary mb-1">
-                    {openToOffers ? 'Open to offers' : 'Budget'}
+                    {openToOffers ? 'Open to offers' : newPriceHere ? 'Price' : 'Budget'}
                   </p>
                   {openToOffers && aiBudgetRange ? (
                     <>
@@ -555,7 +579,7 @@ export default function GigDetailsPage() {
               {paymentStatusFromGig !== 'none' && (
                 <div className="mt-3 pt-3 border-t border-app-border-subtle flex items-center gap-2">
                   <span className="text-xs text-app-text-secondary">Payment:</span>
-                  <PaymentStatusBadge status={paymentStatusFromGig} />
+                  <PaymentStatusBadge status={refundReturned ? 'refund_came_back' : paymentStatusFromGig} />
                 </div>
               )}
             </div>
@@ -563,6 +587,7 @@ export default function GigDetailsPage() {
             <div className="bg-app-surface rounded-xl p-6 border border-app-border">
               <h2 className="text-xl font-semibold text-app-text mb-4">Description</h2>
               <p className="text-app-text-strong whitespace-pre-wrap leading-relaxed">{gig.description}</p>
+              {scope ? <JobRows rows={gig.requirements} className="mt-5 border-t border-app-border-subtle pt-5" /> : null}
             </div>
 
             {/* ─── Media Gallery ─── */}
@@ -708,7 +733,9 @@ export default function GigDetailsPage() {
                   );
                 })()}
 
-                {gig.scheduled_start && (
+                {scope && gig.time_window_end && (gig.time_window_start || gig.scheduled_start) ? (
+                  <DetailRow label="Scheduled for" value={whenText(new Date(gig.time_window_start || gig.scheduled_start), new Date(gig.time_window_end), gig.time_zone)} />
+                ) : gig.scheduled_start && (
                   <DetailRow
                     label="Scheduled for"
                     value={new Date(gig.scheduled_start).toLocaleString('en-US', {
@@ -776,6 +803,7 @@ export default function GigDetailsPage() {
                   currentUserId={currentUserId}
                   paymentId={gig?.payment_id}
                   paymentStatus={gig?.payment_status}
+                  newPriceElsewhere={newPriceHere}
                 />
               </ErrorBoundary>
             )}
@@ -855,12 +883,23 @@ export default function GigDetailsPage() {
                 isOwner={isMyGig}
                 isWorker={iAmWorker}
                 paymentStatusFromGig={paymentStatusFromGig}
+                onRefundReturned={setRefundReturned}
               />
             </ErrorBoundary>
 
             {/* Offers panel (owner only) */}
             {/* Launch cut #4 (Open Gigs): offers, bids and instant-accept are hidden; the lifecycle above stays. */}
-            {launchFeatures.openGigs && <ErrorBoundary>
+            {newPriceHere && <ErrorBoundary>
+              <NewPrice gigId={gigId} price={budget} assigned={gigStatus === 'assigned'} isPoster={isMyGig} isWorker={iAmWorker}
+                currentUserId={currentUserId} onChanged={handleRefresh} refreshKey={offersRefreshKey} />
+            </ErrorBoundary>}
+            {scope && isMyGig && gig?.price_style !== 'need_now' && <ErrorBoundary>
+              <PosterCard gigId={gigId} setPrice={setPrice} category={gig.category} rows={gig.requirements} open={gigStatus === 'open'} />
+            </ErrorBoundary>}
+            {launchFeatures.openGigs && setPrice && isMyGig && <ErrorBoundary>
+              <OfferPicks gigId={gigId} gigStatus={gigStatus} refreshKey={offersRefreshKey} compare={scope} />
+            </ErrorBoundary>}
+            {launchFeatures.openGigs && !setPrice && <ErrorBoundary>
               <OffersPanel
                 actorId={currentUserId}
                 gigId={gigId}
@@ -871,6 +910,7 @@ export default function GigDetailsPage() {
                 onStatusChange={handleRefresh}
                 onOpenChat={handleOpenGigChat}
                 refreshKey={offersRefreshKey}
+                compare={scope}
               />
             </ErrorBoundary>}
 
@@ -878,12 +918,18 @@ export default function GigDetailsPage() {
                 not bid on, as on the apps and gigs-v2: the first helper to accept gets it. */}
             {launchFeatures.openGigs && <ErrorBoundary>
               {gig?.engagement_mode === 'instant_accept' && gigStatus === 'open' && !isMyGig && currentUserId ? (
-                <InstantAcceptButton gigId={gigId} onAccepted={handleRefresh} />
-              ) : (
+                <InstantAcceptButton gigId={gigId} price={budget} onAccepted={handleRefresh} />
+              ) : scoped && !isMyGig ? (
+                <ScopedBid gig={bidGigOf(gig)} currentUserId={currentUserId} onChanged={handleRefresh} onOpenChat={handleOpenGigChat} refreshKey={offersRefreshKey} />
+              ) : setPrice ? (!isMyGig && (
+                <SetPriceOffer gigId={gigId} gigStatus={gigStatus} price={budget} currentUserId={currentUserId}
+                  onChanged={handleRefresh} onOpenChat={handleOpenGigChat} refreshKey={offersRefreshKey} />
+              )) : (
                 <BidPanel
                   gigId={gigId}
                   gigStatus={gigStatus}
                   gigPrice={budget}
+                  quotes={gig?.engagement_mode === 'quotes'}
                   isOwner={isMyGig}
                   currentUserId={currentUserId}
                   onBidChange={handleRefresh}

@@ -16,6 +16,13 @@ import app.pantopus.android.data.api.models.profile.GigReviewDto
 import app.pantopus.android.data.api.models.profile.GigReviewsResponse
 import app.pantopus.android.data.api.models.profile.PublicProfileDto
 import app.pantopus.android.data.api.models.profile.PublicProfileReview
+import app.pantopus.android.data.api.models.rewards.GiftCardOfferDto
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontContent
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontItem
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPlaces
+import app.pantopus.android.ui.screens.business_profile.storefront.asPlace
+import app.pantopus.android.ui.screens.business_profile.storefront.onlyAtWords
+import app.pantopus.android.ui.screens.business_profile.storefront.soldAtSome
 import app.pantopus.android.ui.screens.businesses.MyBusinessesViewModel
 import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory
 import app.pantopus.android.ui.screens.saved_places.PendingSavePlace
@@ -121,6 +128,39 @@ object BusinessProfileMapper {
             viewerOnTeam = !isCustomer(detail),
             liveMoments = publicResponse?.activeMoments.orEmpty(),
             bookingPage = publicResponse?.booking?.takeIf { it.enabled && isCustomer(detail) },
+            storefront = storefront(publicResponse, services),
+            punchCard = publicResponse?.loyaltySummary,
+            giftCards = giftCards(detail, publicResponse),
+        )
+    }
+
+    /** Wave 1: that it sells gift cards, to a customer only. */
+    private fun giftCards(
+        detail: BusinessDetailResponse,
+        response: BusinessPublicResponse?,
+    ): GiftCardOfferDto? = response?.giftCards?.takeIf { it.available && isCustomer(detail) }
+
+    /** Wave D: the page as a place to order from, once the business takes orders and has something to order. */
+    private fun storefront(
+        response: BusinessPublicResponse?,
+        services: List<BusinessServiceRow>,
+    ): StorefrontContent? {
+        val commerce = response?.commerce?.takeIf { it.orderingEnabled } ?: return null
+        if (response.catalog.none { it.isOrderable == true }) return null
+        val everywhere = response.locations.map { it.asPlace() }
+        return StorefrontContent(
+            commerce = commerce,
+            places = StorefrontPlaces.of(response.locations, response.catalog.soldAtSome()),
+            items =
+                response.catalog.zip(services) { item, row ->
+                    StorefrontItem.from(
+                        dto = item,
+                        priceLabel = row.priceLabel,
+                        booking = row.booking,
+                        quotable = row.quotable,
+                        onlyAt = onlyAtWords(item.soldAt, everywhere),
+                    )
+                },
         )
     }
 
@@ -179,7 +219,7 @@ object BusinessProfileMapper {
                 BusinessStatCell(
                     id = "rating",
                     value = String.format(Locale.US, "%.1f", rating),
-                    label = "$reviewCount reviews",
+                    label = if (reviewCount == 1) "1 review" else "$reviewCount reviews",
                     leadingStar = true,
                     tint = BusinessStatTint.Star,
                 )
@@ -193,7 +233,8 @@ object BusinessProfileMapper {
                 )
             }
 
-        val jobsCell = BusinessStatCell(id = "jobs", value = "$jobs", label = "Jobs done")
+        // Most businesses sell or book rather than do posted jobs: "0 Jobs done" on a café says nothing.
+        val jobsCell = if (jobs > 0) BusinessStatCell(id = "jobs", value = "$jobs", label = "Jobs done") else null
 
         val thirdCell =
             if (isNewlyClaimed) {
@@ -202,7 +243,7 @@ object BusinessProfileMapper {
                 BusinessStatCell(id = "followers", value = formatStat(followers), label = "Followers")
             }
 
-        return listOf(ratingCell, jobsCell, thirdCell)
+        return listOfNotNull(ratingCell, jobsCell, thirdCell)
     }
 
     /** The followers stat with the count its own read gives: the profile's number doesn't count business follows. */
@@ -558,6 +599,7 @@ object BusinessProfileMapper {
             icon = PantopusIcon.Tag,
             quotable = canAskForQuote(business) && item.canAskQuote == true,
             booking = if (isCustomer(business)) booking(item, booksHere) else null,
+            imageUrl = item.imageUrl,
         )
 
     /** Nobody books or asks for a quote from a business they work for. */

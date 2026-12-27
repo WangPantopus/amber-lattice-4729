@@ -41,7 +41,7 @@ struct SchedulingInvoiceDetailView: View {
         }
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
-        .overlay(alignment: .top) { sentToast }
+        .overlay(alignment: .top) { sentToast.besideFold() }
         .task { await model.load() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.invoiceDetail")
@@ -64,26 +64,31 @@ struct SchedulingInvoiceDetailView: View {
     private var loaded: some View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s0) {
-                    Text(model.headerLine)
-                        .font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Theme.Color.appTextSecondary)
-                    hero
-                    payerPayee.padding(.top, 14)
-                    lineItemsSection.padding(.top, 16)
-                    timelineSection.padding(.top, 16)
-                    paymentTermsSection.padding(.top, 16)
+                // Where the page holds two phone-wide columns: the invoice on the left, what happened to it and its
+                // terms on the right; elsewhere one column in this order.
+                WideColumns {
+                    VStack(alignment: .leading, spacing: Spacing.s0) {
+                        Text(model.headerLine)
+                            .font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Theme.Color.appTextSecondary)
+                        hero
+                    }
+                    .schedulingSection(.leading, order: 0)
+                    payerPayee.schedulingSection(.leading, order: 1, spacing: 14)
+                    lineItemsSection.schedulingSection(.leading, order: 2, spacing: 16)
+                    timelineSection.schedulingSection(.trailing, order: 3, spacing: 16)
+                    paymentTermsSection.schedulingSection(.trailing, order: 4, spacing: 16)
                     if let sendError = model.sendError {
                         PkgNote(tone: .error, icon: .alertTriangle, text: sendError)
-                            .padding(.top, Spacing.s4)
                             .accessibilityIdentifier("invoiceSendError")
+                            .schedulingSection(.trailing, order: 5, spacing: Spacing.s4)
                     }
-                    Color.clear.frame(height: Spacing.s2)
                 }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s2)
+                .wideColumnsMargins()
+                .padding(.vertical, Spacing.s2)
             }
             dock
         }
+        .wideColumnsScreen()
     }
 
     private var hero: some View {
@@ -149,13 +154,18 @@ struct SchedulingInvoiceDetailView: View {
         }
     }
 
+    /// How wide an amount's column is: a phone's, or on a big screen enough to keep a price in the thousands on its line.
+    private func amountWidth(_ phone: CGFloat, big: CGFloat) -> CGFloat {
+        WideLayout.isBigScreen ? big : phone
+    }
+
     private var table: some View {
         VStack(spacing: Spacing.s0) {
             HStack(spacing: Spacing.s0) {
                 Text("ITEM").frame(maxWidth: .infinity, alignment: .leading)
-                Text("QTY").frame(width: 24, alignment: .center)
-                Text("UNIT").frame(width: 52, alignment: .trailing)
-                Text("TOTAL").frame(width: 56, alignment: .trailing)
+                Text("QTY").frame(width: amountWidth(24, big: 36), alignment: .center)
+                Text("UNIT").frame(width: amountWidth(52, big: 80), alignment: .trailing)
+                Text("TOTAL").frame(width: amountWidth(56, big: 84), alignment: .trailing)
             }
             .font(.system(size: 8.5, weight: .bold))
             .tracking(0.6)
@@ -169,21 +179,22 @@ struct SchedulingInvoiceDetailView: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Theme.Color.appText)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .lineLimit(2)
+                        // The amounts beside it are wider on a big screen, so there a long name takes the lines it needs.
+                        .lineLimit(WideLayout.isBigScreen ? nil : 2)
                     Text(item.quantity.map(String.init) ?? "—")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .frame(width: 24, alignment: .center)
+                        .frame(width: amountWidth(24, big: 36), alignment: .center)
                     Text(model.unitLabel(item))
                         .font(.system(size: 11))
                         .monospacedDigit()
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .frame(width: 52, alignment: .trailing)
+                        .frame(width: amountWidth(52, big: 80), alignment: .trailing)
                     Text(model.lineTotalLabel(item))
                         .font(.system(size: 11, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(Theme.Color.appText)
-                        .frame(width: 56, alignment: .trailing)
+                        .frame(width: amountWidth(56, big: 84), alignment: .trailing)
                 }
                 .padding(.horizontal, 11)
                 .padding(.vertical, 9)
@@ -306,10 +317,16 @@ struct SchedulingInvoiceDetailView: View {
             .frame(maxWidth: .infinity)
             .frame(height: 46)
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
+            .clickTakesAll()
+            .pointerHighlight()
         }
         .accessibilityLabel("Share invoice")
     }
+}
 
+// MARK: - Toast & loading
+
+extension SchedulingInvoiceDetailView {
     private var sentToast: some View {
         Group {
             if model.showSentToast {
@@ -333,16 +350,23 @@ struct SchedulingInvoiceDetailView: View {
 
     private var loadingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(width: 200, height: 10)
-                Shimmer(width: 160, height: 30)
-                HStack(spacing: 8) { Shimmer(height: 64, cornerRadius: Radii.lg)
-                    Shimmer(height: 64, cornerRadius: Radii.lg)
+            // In the columns the invoice comes in.
+            WideColumns {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    Shimmer(width: 200, height: 10)
+                    Shimmer(width: 160, height: 30)
+                    HStack(spacing: 8) { Shimmer(height: 64, cornerRadius: Radii.lg)
+                        Shimmer(height: 64, cornerRadius: Radii.lg)
+                    }
+                    Shimmer(height: 160, cornerRadius: Radii.lg)
                 }
-                Shimmer(height: 160, cornerRadius: Radii.lg)
+                .schedulingSection(.leading, order: 0)
+                SchedulingSplitOnly { Shimmer(height: 220, cornerRadius: Radii.lg) }
+                    .schedulingSection(.trailing, order: 1, isFirst: true)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s4)
         }
+        .wideColumnsScreen()
     }
 }

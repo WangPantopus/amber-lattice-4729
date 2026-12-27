@@ -127,7 +127,7 @@ function SiteNav() {
           </Link>
           <div className="flex items-center gap-3">
             <Link href="/login" className="text-sm font-medium text-app-text-strong hover:text-primary-700 dark:hover:text-primary-300 px-3 py-2 transition">
-              Log in
+              Sign in
             </Link>
             <Link href="/register" className="text-sm font-semibold bg-primary-600 text-white px-4 py-2 rounded-lg hover:bg-primary-700 transition">
               Get started free

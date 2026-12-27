@@ -3,7 +3,7 @@
 //  Pantopus
 //
 //  The cards of a campaign's numbers (Wave E, Surface 3): the budget meter, the funnel, the three headline tiles and
-//  the paper comparison. Every figure is the server's. A withheld count shows "Fewer than N" with an empty bar.
+//  the paper comparison. Every figure is the server's. A withheld count shows "Kept private" with an empty bar.
 //
 
 import SwiftUI
@@ -17,6 +17,17 @@ struct MailDashboardBudgetCard: View {
     private var fraction: Double {
         guard budget.fundedCents > 0 else { return 0 }
         return min(1, max(0, Double(budget.spentCents) / Double(budget.fundedCents)))
+    }
+
+    /// What went back to the card, what is on its way, or what would.
+    private var refundText: String {
+        if let refunded = budget.refundedCents, refunded > 0 {
+            return "\(MailOffersFormat.dollars(cents: refunded)) refunded to your card"
+        }
+        if let pending = budget.refundPendingCents, pending > 0 {
+            return "\(MailOffersFormat.dollars(cents: pending)) on its way back to your card"
+        }
+        return "\(budget.remainingText) refunds automatically if unspent"
     }
 
     var body: some View {
@@ -33,7 +44,14 @@ struct MailDashboardBudgetCard: View {
             }
             MailDashboardBar(fraction: fraction, tint: Theme.Color.primary600)
                 .accessibilityHidden(true)
-            MailOffersNoteLine(icon: .rotateCcw, text: "\(budget.remainingText) refunds automatically if unspent")
+            if let note = budget.refundNote {
+                MailOffersNoteLine(icon: .alertCircle, text: note, color: Theme.Color.warning)
+            } else {
+                MailOffersNoteLine(icon: .rotateCcw, text: refundText)
+            }
+            if let fee = budget.cancellationFeeCents, fee > 0 {
+                MailOffersNoteLine(icon: .info, text: "\(MailOffersFormat.dollars(cents: fee)) fee kept (ended unused)")
+            }
             if budget.releasedReads > 0 {
                 MailOffersNoteLine(
                     icon: .shieldCheck,
@@ -80,12 +98,17 @@ struct MailDashboardFunnelCard: View {
         isNote ? metrics.funnel.filter { $0.key == "delivered" || $0.key == "opened" } : metrics.funnel
     }
 
+    private var title: String {
+        if isNote { return "Delivered and opened" }
+        return steps.contains { $0.key == "redeemed" } ? "From delivered to redeemed" : "From delivered to read"
+    }
+
     private var delivered: Int? {
         metrics.funnel.first { $0.key == "delivered" }?.count
     }
 
     var body: some View {
-        MailOffersCard(title: isNote ? "Delivered and opened" : "From delivered to redeemed", identifier: "mailOffers.dashboard.funnel") {
+        MailOffersCard(title: title, identifier: "mailOffers.dashboard.funnel") {
             ForEach(steps) { step in
                 row(step)
             }
@@ -116,9 +139,9 @@ struct MailDashboardFunnelCard: View {
         .accessibilityIdentifier("mailOffers.dashboard.funnel.\(step.key)")
     }
 
-    /// "392 · 57.6%"; a withheld count is never a number.
+    /// "392 · 57.6%"; a withheld count is never a number (it can be above ten, so the floor isn't named either).
     private func valueText(_ step: MailCampaignMetricsDTO.Step) -> String {
-        guard !step.suppressed, let count = step.count else { return "Fewer than \(metrics.kAnonymityMin)" }
+        guard !step.suppressed, let count = step.count else { return "Kept private" }
         let number = MailOffersFormat.count(count)
         guard let rate = step.rateOfDelivered else { return number }
         return "\(number) \u{00B7} \(String(format: "%.1f", rate))%"
@@ -166,8 +189,11 @@ struct MailDashboardKPIStrip: View {
             ? AnyLayout(VStackLayout(spacing: Spacing.s2))
             : AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s2))
         layout {
-            tile("Attributed sales", salesText, key: "sales", ink: Theme.Color.appText)
-            tile("Return on ad spend", roasText, key: "roas", ink: Theme.Color.success)
+            // Only a coupon brings recorded sales. A postcard still has its comparison with paper.
+            if metrics.sales?.suppressed == false {
+                tile("Attributed sales", salesText, key: "sales", ink: Theme.Color.appText)
+                tile("Return on ad spend", roasText, key: "roas", ink: Theme.Color.success)
+            }
             tile("Saved vs. paper", savedText, key: "saved", ink: Theme.Color.appText)
         }
     }

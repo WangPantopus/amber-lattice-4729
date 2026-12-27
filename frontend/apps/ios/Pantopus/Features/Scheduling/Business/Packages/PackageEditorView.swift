@@ -35,7 +35,7 @@ struct PackageEditorView: View {
             case let .error(message):
                 errored(message)
             case .loading, .ready:
-                form
+                form.ownBarOnly()
             }
         }
         .task { await model.load() }
@@ -62,6 +62,7 @@ struct PackageEditorView: View {
                 }
             }
         )
+        .livePreview { PackageLivePreview(model: model) }
     }
 
     private var cards: some View {
@@ -72,29 +73,34 @@ struct PackageEditorView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .padding(.horizontal, Spacing.s1)
             }
-            detailsCard
-            // Frame 4: when active buyers hold credits, warn and lock
-            // sessions/eligibility tiles — createpackage-frames.jsx:162-163.
-            if model.isLocked {
-                PkgNote(
-                    tone: .warning,
-                    icon: .lock,
-                    // swiftlint:disable:next line_length
-                    text: "\(model.activeBuyerCount) \(model.activeBuyerCount == 1 ? "person owns" : "people own") credits — you can't change sessions or eligibility while credits are active."
-                )
+            // Where the form holds two phone-wide columns, what the package is sits beside its price and terms;
+            // elsewhere one column in this order.
+            WideColumns {
+                detailsCard.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                // Frame 4: when active buyers hold credits, warn and lock
+                // sessions/eligibility tiles — createpackage-frames.jsx:162-163.
+                if model.isLocked {
+                    PkgNote(
+                        tone: .warning,
+                        icon: .lock,
+                        // swiftlint:disable:next line_length
+                        text: "\(model.activeBuyerCount) \(model.activeBuyerCount == 1 ? "person owns" : "people own") credits — you can't change sessions or eligibility while credits are active."
+                    )
+                    .schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                }
+                redeemCard.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                sessionsCard.schedulingSection(.leading, order: 3, spacing: Spacing.s3)
+                priceCard.schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
+                if model.isEditing {
+                    PkgNote(
+                        tone: .info,
+                        icon: .info,
+                        text: "A new price is for new buyers. Those who bought already keep theirs."
+                    )
+                    .schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
+                }
+                activeCard.schedulingSection(.trailing, order: 7, spacing: Spacing.s3)
             }
-            redeemCard
-            sessionsCard
-            priceCard
-            if model.isEditing {
-                PkgNote(
-                    tone: .info,
-                    icon: .info,
-                    text: "Changing the price creates a new Stripe price. Current buyers keep their terms."
-                )
-            }
-            expiryCard
-            activeCard
             // Inline save failure keeps the form (and the user's edits)
             // mounted — a full-screen error here would discard them on Retry.
             if let saveError = model.saveError {
@@ -118,16 +124,11 @@ struct PackageEditorView: View {
                 error: model.nameError,
                 helper: model.nameError ? "Give your package a name" : nil
             )
-            PkgMultilineField(
-                label: "Description",
-                placeholder: "What's included",
-                text: $model.packageDescription
-            )
         }
     }
 
     private var redeemCard: some View {
-        PkgCard(overline: "Redeems against") {
+        PkgCard(overline: "What it's good for") {
             if model.eventTypes.isEmpty {
                 Text("Credits apply to all of your services.")
                     .font(.system(size: 11.5)).foregroundStyle(Theme.Color.appTextSecondary)
@@ -174,7 +175,14 @@ struct PackageEditorView: View {
     private var priceCard: some View {
         PkgCard(overline: "Price") {
             HStack(alignment: .top, spacing: 8) {
-                PkgTextField(placeholder: "$0.00", text: $model.priceText, keyboard: .decimalPad)
+                PkgTextField(
+                    placeholder: "$0.00",
+                    text: $model.priceText,
+                    keyboard: .decimalPad,
+                    error: model.priceError,
+                    helper: model.priceError ? "Enter a price above $0." : nil,
+                    spoken: "Price"
+                )
                 Text("USD")
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundStyle(Theme.Color.appTextStrong)
@@ -186,20 +194,6 @@ struct PackageEditorView: View {
             Text("\(model.perSessionLabel) per session")
                 .font(.system(size: 11.5, weight: .bold))
                 .foregroundStyle(model.accent)
-        }
-    }
-
-    private var expiryCard: some View {
-        // Functional control → product sky (design `Segmented` selects in blue700),
-        // not the pillar accent. View-only until the expiry column lands.
-        PkgCard(overline: "Expiry") {
-            PkgSegmented(
-                options: PackageEditorViewModel.Expiry.allCases.map(\.label),
-                selectedIndex: PackageEditorViewModel.Expiry.allCases.firstIndex(of: model.expiry) ?? 1,
-                accent: Theme.Color.primary700
-            ) { idx in
-                model.expiry = PackageEditorViewModel.Expiry.allCases[idx]
-            }
         }
     }
 
@@ -249,50 +243,6 @@ struct PackageEditorView: View {
     }
 }
 
-// MARK: - Multiline field
-
-/// Multiline counterpart to the shared `PkgTextField`, matching the design's
-/// `TextInput … multiline` (1.5px border, radius 8, 48pt min height). Kept
-/// stream-local because `PkgTextField` is single-line; promote to the shared
-/// kit if another screen needs it.
-private struct PkgMultilineField: View {
-    var label: String?
-    let placeholder: String
-    @Binding var text: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let label {
-                Text(label).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.Color.appTextStrong)
-            }
-            ZStack(alignment: .topLeading) {
-                if text.isEmpty {
-                    Text(placeholder)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 9)
-                        .allowsHitTesting(false)
-                }
-                TextField("", text: $text, axis: .vertical)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(2...5)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 9)
-            }
-            .frame(minHeight: 48, alignment: .topLeading)
-            .typesInFieldOnTap()
-            .background(Theme.Color.appSurface)
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                    .stroke(Theme.Color.appBorder, lineWidth: 1.5)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-        }
-    }
-}
-
 // MARK: - Event tile
 
 private struct EventTile: View {
@@ -335,6 +285,7 @@ private struct EventTile: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .opacity(locked ? 0.6 : 1)
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(locked)

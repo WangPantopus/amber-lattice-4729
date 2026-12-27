@@ -15,6 +15,7 @@ import { apiError, formatCents, requestId } from '@/components/money/money';
 import { fieldClass } from '@/components/plans/PlansWorkspace';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { dropPurchase, keepPurchase, keptPurchase, type GuestPurchase } from '@/lib/guestPurchase';
+import RefundNote from '@/components/money/RefundNote';
 
 const BUTTON =
   'flex h-12 w-full items-center justify-center rounded-xl bg-primary-600 px-4 text-[15px] font-semibold text-white transition hover:bg-primary-700 disabled:opacity-60';
@@ -142,6 +143,7 @@ export default function GuestSpot({ planId, priceText, refundText, kidsWelcome, 
           {spot.status === 'in' && <p className="text-sm leading-5 text-app-text-strong">{spot.place ? [spot.place.name, spot.place.address].filter(Boolean).join(', ') : place}</p>}
           {spot.paid_text && <p className="text-sm font-semibold leading-5 text-app-text">{spot.paid_text}</p>}
           {spot.refunded_cents > 0 && <p className="text-sm leading-5 text-app-text">Refunded {formatCents(spot.refunded_cents)}</p>}
+          <RefundNote note={spot.refund_note} className="text-sm leading-5" />
           {message && <p role="alert" className="text-sm text-red-600">{message}</p>}
           {spot.status === 'in' && spot.leave_text && (
             <button type="button" disabled={busy} onClick={() => void leave()} className="self-start text-sm font-semibold text-app-text-secondary underline disabled:opacity-60">

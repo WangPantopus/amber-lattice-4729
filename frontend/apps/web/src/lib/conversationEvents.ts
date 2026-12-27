@@ -11,7 +11,9 @@ import type { ConversationsReply } from '@/lib/conversation-storage';
 import { compareConversationTime } from '@/lib/conversationOrder';
 
 type InboxMessage = { moment?: ChatMomentQuote | null; id?: string; room_id?: string; message?: string; message_text?: string;
-  created_at?: string; user_id?: string; sender_id?: string; sender?: { id?: string }; preview?: string; unread_for?: number };
+  created_at?: string; user_id?: string; sender_id?: string; sender?: { id?: string }; preview?: string; unread_for?: number;
+  /** A line about the group itself, such as its new name (docs/product/group-chats.md). */
+  metadata?: { group_event?: string; name?: string } | null };
 
 export function keptConversationRows(reply?: ConversationsReply): UnifiedConversationItem[] {
   return [...(reply?.conversations || []),
@@ -50,7 +52,10 @@ export function useConversationEvents(accountId?: string | null) {
         // A duplicate delivered after an HTTP refresh or an older event must
         // not re-increment a count already included in the server snapshot.
         if (row.last_message_at && compareConversationTime(timestamp, row.last_message_at) <= 0) return previous;
+        const event = row._type === 'room' ? message.metadata?.group_event : undefined;
         rows[index] = { ...row, last_message_at: timestamp,
+          ...(event === 'renamed' && message.metadata?.name ? { room_name: message.metadata.name } : {}),
+          ...(event === 'closed' ? { is_active: false } : {}),
           last_message_moment: message.moment ? { ...message.moment, from_me: own } : null,
           last_message_preview: (message.preview || message.message_text || message.message || '[Attachment]').substring(0, 100),
           total_unread: typeof message.unread_for === 'number' ? message.unread_for : Number(row.total_unread || 0) + (own ? 0 : 1) };

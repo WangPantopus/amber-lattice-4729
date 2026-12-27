@@ -70,7 +70,7 @@ test('SMTP readiness authenticates without sending a message', async () => {
   expect(await service.sendGuestReservationConfirmationEmail(guestSlot))
     .toEqual({ success: true, messageId: 'smtp-id' });
   expect(mockSendMail).toHaveBeenLastCalledWith(expect.objectContaining({
-    to: 'test@example.com', subject: "You're signed up to help with a Support Train",
+    to: 'test@example.com', subject: `You're signed up to help with a Support Train on ${guestSlot.slotDate}`,
     html: expect.stringContaining("You're Signed Up!"),
   }));
   // Nothing a person typed is in the signup email, nor in a reminder to an address nobody has confirmed.

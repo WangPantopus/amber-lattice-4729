@@ -54,6 +54,8 @@ data class EditBidSheetTarget(
     val initialMessage: String? = null,
     val initialProposedTime: String? = null,
     val initialTerms: String? = null,
+    /** "bid", or "quote" on a task that asks for quotes. */
+    val word: String = "bid",
 ) {
     val isEditing: Boolean get() = bidId != null
 }
@@ -142,7 +144,7 @@ fun EditBidSheetContent(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             Text(
-                text = if (target.isEditing) "Edit bid" else "Place a bid",
+                text = sheetTitle(target),
                 style = PantopusTextStyle.h3,
                 fontWeight = FontWeight.SemiBold,
                 color = PantopusColors.appText,
@@ -211,7 +213,7 @@ fun EditBidSheetContent(
                 onClick = onCancel,
             )
             FilledPrimaryButton(
-                text = if (target.isEditing) "Save bid" else "Submit bid",
+                text = submitLabel(target),
                 enabled = canSubmit,
                 isLoading = submitting,
                 modifier = Modifier.weight(1f).testTag("edit-bid-submit"),
@@ -242,6 +244,20 @@ fun EditBidSheetContent(
         }
     }
 }
+
+private fun sheetTitle(target: EditBidSheetTarget): String =
+    when {
+        target.isEditing -> "Edit ${target.word}"
+        target.word == "bid" -> "Place a bid"
+        else -> "Send a ${target.word}"
+    }
+
+private fun submitLabel(target: EditBidSheetTarget): String =
+    when {
+        target.isEditing -> "Save ${target.word}"
+        target.word == "bid" -> "Submit bid"
+        else -> "Send a ${target.word}"
+    }
 
 private fun headerCopy(target: EditBidSheetTarget): String =
     if (target.isEditing) {

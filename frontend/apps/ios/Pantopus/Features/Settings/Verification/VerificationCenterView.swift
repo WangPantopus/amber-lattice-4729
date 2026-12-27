@@ -23,6 +23,10 @@ public struct VerificationCenterView: View {
     public var body: some View {
         GroupedListView(dataSource: viewModel, onBack: onBack)
             .accessibilityIdentifier("verificationCenter")
+            .task { await viewModel.loadPhone() }
+            .sheet(item: $viewModel.verifyingPhone) {
+                PhoneVerificationSheet(model: $0, reason: "Order ahead and pay at pickup without verifying a home.")
+            }
     }
 }
 

@@ -277,6 +277,7 @@ async function qrFor({ deliveryId, user }) {
   }
   if (held(redemption)) throw fail(409, 'COUPON_IN_USE', 'This coupon is being used in a checkout right now.', { reserved_until: redemption.reserved_until });
   if (!USABLE.has(redemption.status) && redemption.status !== 'reserved') throw fail(410, 'OFFER_EXPIRED', 'This coupon has expired.');
+  await require('../mailCampaigns/activity').codeShown(loaded);
   const business = deliveries.businessCard(loaded);
   return {
     ...qr.qrPayload(redemption.id),
@@ -317,6 +318,35 @@ async function scanned({ businessId, qrPayload, code }) {
   return { redemption, loaded };
 }
 
+const REFUSAL_OF_CODE = {
+  ALREADY_REDEEMED: 'redeemed', COUPON_EXPIRED: 'expired', OFFER_EXPIRED: 'expired', COUPON_IN_USE: 'in_checkout', COUPON_ONLINE_ONLY: 'online_only',
+  COUPON_MIN_PURCHASE: 'min_purchase', COUPON_NOT_FOUND: 'not_found', COUPON_CODE_INVALID: 'not_found', QR_EXPIRED: 'code_over', COUPON_NOT_VALID: 'cancelled',
+};
+
+/**
+ * Why the counter can't take this coupon, in the words every app shows: { kind, title, body, button }; null for anything
+ * else. `kind` is a coupon's state or an error's code. The times are in the business's own time zone.
+ */
+function counterRefusal(kind, { redeemedAt = null, expiresAt = null, minPurchaseText = null, zone = null } = {}) {
+  const at = (when, format) => new Date(when).toLocaleString('en-US', { ...format, timeZone: validTimezone(zone) || FALLBACK_TIME_ZONE }).replace(/\u202f/g, ' ');
+  const say = (title, body, button = 'Scan another') => ({ kind: REFUSAL_OF_CODE[kind] || kind, title, body, button });
+  switch (REFUSAL_OF_CODE[kind] || kind) {
+    case 'redeemed': {
+      const when = redeemedAt
+        ? `It was used on ${at(redeemedAt, { weekday: 'long', month: 'long', day: 'numeric' })} at ${at(redeemedAt, { hour: 'numeric', minute: '2-digit' }).replace('AM', 'a.m.').replace('PM', 'p.m.')} ` : '';
+      return say('This coupon was already used', `${when}Each home gets one.`);
+    }
+    case 'expired': return say('This coupon has ended', expiresAt ? `Its last day was ${at(expiresAt, { month: 'long', day: 'numeric' })}.` : 'Its last day has passed.');
+    case 'min_purchase': return say('The purchase is too small', minPurchaseText ? `This coupon needs ${minPurchaseText} or more before the discount.` : 'This coupon needs a larger purchase before the discount.', 'Change the amount');
+    case 'in_checkout': return say('It’s being used in an online order', 'Ask the customer to finish that order or cancel it.', 'Try again');
+    case 'online_only': return say('This one is for ordering online', 'The customer uses it when they order from you on Pantopus.');
+    case 'code_over': return say('This code has run out', 'Ask the customer to open the coupon again. A new code shows by itself.');
+    case 'cancelled': return say('This coupon can’t be used', 'It was taken back before it was used.');
+    case 'not_found': return say('This isn’t one of your coupons', 'Check the code, or ask to see the coupon again.');
+    default: return null;
+  }
+}
+
 /** What the cashier's sheet shows before the burn. Never who the customer is or where they live. */
 function scanView({ redemption, loaded }, { subtotalCents = null } = {}) {
   const creative = deliveries.creativeOf(loaded);
@@ -344,6 +374,9 @@ function scanView({ redemption, loaded }, { subtotalCents = null } = {}) {
     },
     redeemed_at: redemption.redeemed_at || null,
     discount: null,
+    refusal: state === 'valid' ? null : counterRefusal(state, {
+      redeemedAt: redemption.redeemed_at, expiresAt: loaded.delivery.expires_at, zone: loaded.creative?.time_zone,
+    }),
   };
   // A free item or a two-for-one names no price, so at the counter only a percentage or an amount off is worked out.
   if (subtotalCents !== null && terms && ['percentage', 'fixed'].includes(terms.discount_type)) {
@@ -351,35 +384,57 @@ function scanView({ redemption, loaded }, { subtotalCents = null } = {}) {
     out.discount = applied.ok
       ? { ok: true, subtotal_cents: subtotalCents, discount_cents: applied.discountCents, discount_text: money(applied.discountCents),
         net_cents: applied.netSaleCents, net_text: money(applied.netSaleCents) }
-      : { ok: false, code: applied.code, text: applied.code === 'COUPON_MIN_PURCHASE'
+      : { ok: false, code: applied.code, refusal: counterRefusal(applied.code, { minPurchaseText: applied.minPurchaseCents ? money(applied.minPurchaseCents) : null }), text: applied.code === 'COUPON_MIN_PURCHASE'
         ? `This coupon needs a purchase of ${money(applied.minPurchaseCents)} or more.` : "This coupon doesn't apply to that amount." };
   }
   return out;
 }
 
 async function verifyForStaff({ businessId, qrPayload = null, code = null, receiptSubtotalCents = null }) {
-  return scanView(await scanned({ businessId, qrPayload, code }), { subtotalCents: receiptSubtotalCents });
+  const found = await scanned({ businessId, qrPayload, code });
+  const view = scanView(found, { subtotalCents: receiptSubtotalCents });
+  return { ...view, usual_amounts_cents: view.state === 'valid' ? await usualAmounts(businessId, view.offer.min_purchase_cents) : [] };
+}
+
+const ROUND_TO = 500;
+
+/**
+ * Three round amounts to tap in place of typing the receipt: what this business usually sells for, before a discount,
+ * to the nearest $5 and never under the coupon's minimum. Empty until it has ten sales to go by. Never throws.
+ */
+async function usualAmounts(businessId, leastCents = 0) {
+  const { data, error } = await supabaseAdmin.rpc('business_usual_sales', { p_business_user_id: businessId });
+  if (error) {
+    logger.warn('coupons.usual_amounts_unread', { businessId, error: error.message });
+    return [];
+  }
+  const floor = Math.ceil(leastCents / ROUND_TO) * ROUND_TO;
+  const amounts = (data || []).map((cents) => Math.max(ROUND_TO, floor, Math.round(cents / ROUND_TO) * ROUND_TO));
+  return [...new Set(amounts)].sort((a, b) => a - b);
 }
 
 /**
  * The burn at the counter: once, whoever scans first. The second scan is answered 409 ALREADY_REDEEMED with when.
  * `receiptSubtotalCents` (optional) is the sale it was used on: the discount is worked out from it and both are kept,
- * so the business sees what its coupons brought in.
+ * so the business sees what its coupons brought in. A free item or a two-for-one names no price, so no discount can be
+ * worked out: the sale is kept as it was typed.
  */
 async function redeemForStaff({ businessId, actorId, qrPayload = null, code = null, receiptSubtotalCents = null }) {
   const found = await scanned({ businessId, qrPayload, code });
   const { redemption, loaded } = found;
   const view = scanView(found, { subtotalCents: receiptSubtotalCents });
-  if (view.state === 'redeemed') throw fail(409, 'ALREADY_REDEEMED', 'This coupon has already been redeemed.', { redeemed_at: redemption.redeemed_at });
-  if (view.state === 'expired') throw fail(410, 'COUPON_EXPIRED', 'This coupon has expired.');
-  if (view.state === 'in_checkout') throw fail(409, 'COUPON_IN_USE', 'This coupon is being used in an online checkout right now.');
-  if (view.state !== 'valid') throw fail(409, 'COUPON_NOT_VALID', view.state_text);
-  if (view.discount && !view.discount.ok) throw fail(422, view.discount.code, view.discount.text, { field: 'receipt_subtotal_cents' });
+  const { refusal } = view;
+  if (view.state === 'redeemed') throw fail(409, 'ALREADY_REDEEMED', 'This coupon has already been redeemed.', { redeemed_at: redemption.redeemed_at, refusal });
+  if (view.state === 'expired') throw fail(410, 'COUPON_EXPIRED', 'This coupon has expired.', { refusal });
+  if (view.state === 'in_checkout') throw fail(409, 'COUPON_IN_USE', 'This coupon is being used in an online checkout right now.', { refusal });
+  if (view.state !== 'valid') throw fail(409, 'COUPON_NOT_VALID', view.state_text, { refusal });
+  if (view.discount && !view.discount.ok) throw fail(422, view.discount.code, view.discount.text, { field: 'receipt_subtotal_cents', refusal: view.discount.refusal });
 
   const discount = view.discount?.ok ? view.discount.discount_cents : null;
+  const saleCents = view.discount?.ok ? view.discount.net_cents : receiptSubtotalCents;
   const burned = await burn({
     redemptionId: redemption.id, paymentId: null, verifiedByUserId: actorId,
-    orderTotalCents: view.discount?.ok ? view.discount.net_cents : null, discountCents: discount,
+    orderTotalCents: saleCents, discountCents: discount,
   });
   if (!burned.ok) {
     if (burned.error === 'already_redeemed') {
@@ -687,6 +742,23 @@ async function giveBackFor(payment) {
 }
 
 /**
+ * What a payment brought in has changed (a refund, whole or in part): the campaign whose coupon it was made with is
+ * counted again. A booking's bill for the rest of its price carries no coupon of its own: its booking says which.
+ */
+async function saleChanged(payment) {
+  let redemptionId = payment?.metadata?.offer_redemption_id || null;
+  if (!redemptionId && payment?.metadata?.invoice_id) {
+    const { data: booking } = await supabaseAdmin.from('Booking').select('id').eq('balance_invoice_id', payment.metadata.invoice_id).maybeSingle();
+    if (!booking) return;
+    const { data: used } = await supabaseAdmin.from('OfferRedemption').select('id').eq('booking_id', booking.id).limit(1);
+    redemptionId = used?.[0]?.id || null;
+  }
+  if (!redemptionId) return;
+  const row = await readRedemption(redemptionId);
+  if (row?.campaign_id) await require('./readSessions').markDirty(row.campaign_id);
+}
+
+/**
  * True when what came back is only the deposit of a booking that is still on: its customer still has the coupon's price
  * (the rest is billed at it), so the coupon is still in use. Throws when the booking can't be read.
  */
@@ -720,6 +792,6 @@ async function tellGivenBack(payment, redemption, loaded) {
 
 module.exports = {
   HOLD_MINUTES, readRedemption, redemptionForDelivery, held, clip, fileCoupon, qrFor, verifyForStaff, redeemForStaff,
-  reserve, release, releaseForResident, burn, burnCaptured, previewForResident, couponForSale, afterBurn, giveBackFor, uuidFrom,
-  dayOf, previewSale, COUPON_GONE,
+  reserve, release, releaseForResident, burn, burnCaptured, previewForResident, couponForSale, afterBurn, giveBackFor, saleChanged, uuidFrom,
+  dayOf, previewSale, COUPON_GONE, counterRefusal,
 };

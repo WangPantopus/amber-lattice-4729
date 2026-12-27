@@ -24,6 +24,8 @@ public struct ExploreMapView: View {
     @State private var showFilterSheet = false
     /// BLOCK 2E — backs the per-row bookmark toggle + the Save-place sheet.
     @State private var savedStore = SavedPlacesStore()
+    /// Counts the taps on pins, so a second tap on the same one is seen.
+    @State private var pinTaps = 0
     private let focus: ExploreMapFocus?
     private let onOpenEntity: @MainActor (ExploreEntity) -> Void
     private let onBack: (@MainActor () -> Void)?
@@ -50,20 +52,33 @@ public struct ExploreMapView: View {
             // The sheet runs under the tab bar to the screen edge; its stops measure the part above it.
             let bottomInset = geo.safeAreaInsets.bottom
             let sheetHeight = max(120, totalHeight * viewModel.sheetStop.heightFraction + dragTranslation) + bottomInset
+            // Where a phone-wide column fits beside the map (as Plans and Pulse do), the list is a panel down the
+            // leading side over the whole map, instead of the sheet from the bottom.
+            let beside = SideBySideColumnWidth.nearby.fitsBeside(in: geo.size.width)
             ZStack(alignment: .top) {
                 mapLayer
+                    // Beside the list panel the map frames its pins (Fit all, its first look) in the part the panel
+                    // leaves, so none sits under it.
+                    .safeAreaPadding(.leading, beside ? SideBySideColumnWidth.nearby.ideal + 14 : 0)
                     .mapFillsPadWindow()
                 // The stack already starts below the status bar; adding the inset again put these
                 // controls a status bar's height lower than designed, over more of the map.
                 floatingPill
                     .padding(.top, 4)
-                typeToggle
-                    .padding(.top, 50)
-                mapControls(bottomInset: sheetHeight + 14)
-                bottomSheet(height: sheetHeight, screenHeight: totalHeight, contentBottomInset: bottomInset)
+                if beside {
+                    mapControls(bottomInset: bottomInset + 14)
+                    sidePanel(bottomInset: bottomInset)
+                } else {
+                    typeToggle
+                        .padding(.top, 50)
+                    mapControls(bottomInset: sheetHeight + 14)
+                    bottomSheet(height: sheetHeight, screenHeight: totalHeight, contentBottomInset: bottomInset)
+                }
             }
             .ignoresSafeArea(edges: .bottom)
         }
+        // From the width where the list panel fits beside the map, the reading column leaves Explore the window.
+        .readableColumnWidens(from: SideBySideColumnWidth.nearby.screenWidthBeside)
         .overlay(alignment: .bottom) { savedAffordanceOverlay }
         .onAppear { focusOnMap(focus) }
         .onChange(of: focus) { _, newValue in focusOnMap(newValue) }
@@ -121,6 +136,7 @@ public struct ExploreMapView: View {
                         Text("Undo")
                             .font(.system(size: 13.5, weight: .bold))
                             .foregroundStyle(Theme.Color.primary300)
+                            .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                 }
@@ -150,75 +166,19 @@ public struct ExploreMapView: View {
     // MARK: - Map
 
     private var mapLayer: some View {
-        Map(position: $cameraPosition, interactionModes: [.pan, .zoom]) {
-            if case let .loaded(loaded) = viewModel.state {
-                ForEach(loaded.markers) { marker in
-                    switch marker {
-                    case let .entity(entity):
-                        Annotation("", coordinate: entity.coordinate, anchor: .center) {
-                            Button {
-                                viewModel.selectEntity(entity.id)
-                                Task { @MainActor in onOpenEntity(entity) }
-                            } label: {
-                                ExploreTypedPin(entity: entity, isActive: loaded.selectedId == entity.id)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("explorePin_\(entity.id)")
-                            .accessibilityLabel("\(entity.kind.singularLabel): \(entity.title)")
-                        }
-                    case let .cluster(cluster):
-                        Annotation("", coordinate: marker.coordinate, anchor: .center) {
-                            Button {
-                                zoomToCluster(cluster)
-                            } label: {
-                                ExploreClusterDot(cluster: cluster)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("exploreCluster_\(cluster.id)")
-                            .accessibilityLabel("Cluster of \(cluster.count) nearby pins")
-                        }
-                    }
-                }
-                if let coord = loaded.userCoordinate {
-                    Annotation(
-                        "",
-                        coordinate: CLLocationCoordinate2D(latitude: coord.latitude, longitude: coord.longitude),
-                        anchor: .center
-                    ) {
-                        ExploreYouAreHereDot()
-                            .accessibilityLabel("You are here")
-                    }
-                }
-                if loaded.isEmpty, let center = viewModel.viewingCenter {
-                    MapCircle(
-                        center: CLLocationCoordinate2D(latitude: center.latitude, longitude: center.longitude),
-                        radius: 800
-                    )
-                    .foregroundStyle(Theme.Color.primaryInk.opacity(0.05))
-                    .stroke(
-                        Theme.Color.primary600.opacity(0.45),
-                        style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])
-                    )
-                }
-            }
+        ExploreMapCanvas(viewModel: viewModel, camera: $cameraPosition) { entity in
+            viewModel.selectEntity(entity.id)
+            pinTaps += 1
+            Task { @MainActor in onOpenEntity(entity) }
         }
-        .mapStyle(.standard(pointsOfInterest: .excludingAll))
         .onChange(of: viewModel.viewingCenter) { _, newCoord in
             recenter(on: newCoord)
         }
-        // Collapse the constantly-changing MapKit a11y subtree to a single
-        // labeled element (same rationale as the Nearby map) — the sheet
-        // list stays the accessible affordance for the entities.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Explore map")
     }
 
     private func recenter(on coord: UserCoordinate?) {
         guard let coord else { return }
-        cameraPosition = .region(MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: coord.latitude, longitude: coord.longitude),
-            span: MKCoordinateSpan(latitudeDelta: 0.024, longitudeDelta: 0.024)
-        ))
+        cameraPosition = .region(ExploreMapCanvas.region(around: coord))
     }
 
     private func focusOnMap(_ target: ExploreMapFocus?) {
@@ -250,19 +210,6 @@ public struct ExploreMapView: View {
         ))
     }
 
-    private func zoomToCluster(_ cluster: ExploreCluster) {
-        let latDelta = max((cluster.maxLatitude - cluster.minLatitude) * 1.4, 0.004)
-        let lonDelta = max((cluster.maxLongitude - cluster.minLongitude) * 1.4, 0.004)
-        cameraPosition = .region(MKCoordinateRegion(
-            center: CLLocationCoordinate2D(
-                latitude: (cluster.minLatitude + cluster.maxLatitude) / 2,
-                longitude: (cluster.minLongitude + cluster.maxLongitude) / 2
-            ),
-            span: MKCoordinateSpan(latitudeDelta: latDelta, longitudeDelta: lonDelta)
-        ))
-        viewModel.setClusterRadius(max(latDelta, lonDelta) * 0.25)
-    }
-
     // MARK: - Floating pill (back · Explore · Filter)
 
     private var floatingPill: some View {
@@ -273,6 +220,7 @@ public struct ExploreMapView: View {
                 Icon(.chevronLeft, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
                     .frame(width: 44, height: 32)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -319,6 +267,7 @@ public struct ExploreMapView: View {
                 .overlay(Capsule().stroke(Theme.Color.primary200, lineWidth: 1))
                 .clipShape(Capsule())
                 .contentShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Saved places")
@@ -353,6 +302,7 @@ public struct ExploreMapView: View {
             .overlay(Capsule().stroke(Theme.Color.primary200, lineWidth: 1))
             .clipShape(Capsule())
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(
@@ -408,6 +358,7 @@ public struct ExploreMapView: View {
             .background(active ? Theme.Color.appText : Color.clear)
             .clipShape(Capsule())
             .contentShape(Capsule())
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("exploreTypeSegment_\(kind?.rawValue ?? "all")")
@@ -441,6 +392,7 @@ public struct ExploreMapView: View {
                 .overlay(Circle().stroke(Theme.Color.appBorder, lineWidth: 1))
                 .clipShape(Circle())
                 .shadow(color: .black.opacity(0.10), radius: 4, x: 0, y: 4)
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -460,7 +412,7 @@ public struct ExploreMapView: View {
                     .padding(.bottom, Spacing.s1)
                     .accessibilityHidden(true)
                 sheetHeader
-                sheetBody
+                sheetBody()
                     .frame(maxHeight: .infinity, alignment: .top)
             }
             // Content stays above the tab bar and home indicator; only the background runs under them.
@@ -485,6 +437,29 @@ public struct ExploreMapView: View {
                     }
             )
         }
+        .accessibilityIdentifier("exploreSheet")
+    }
+
+    /// The list beside the map on a big screen: the kinds, the count and sort, and the whole list, in a phone-wide
+    /// panel down the leading side, from the top pill to a little above the tab bar.
+    private func sidePanel(bottomInset: CGFloat) -> some View {
+        VStack(spacing: Spacing.s0) {
+            typeToggle
+                .padding(.top, Spacing.s3)
+                .padding(.bottom, Spacing.s3)
+            sheetHeader
+            sheetBody(beside: true)
+                .frame(maxHeight: .infinity, alignment: .top)
+        }
+        .frame(width: SideBySideColumnWidth.nearby.ideal)
+        .frame(maxHeight: .infinity)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .shadow(color: .black.opacity(0.12), radius: 10, x: 0, y: 4)
+        .padding(.leading, 14)
+        .padding(.top, 60)
+        .padding(.bottom, bottomInset + Spacing.s2)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityIdentifier("exploreSheet")
     }
 
@@ -536,6 +511,7 @@ public struct ExploreMapView: View {
                         .foregroundStyle(Theme.Color.appTextStrong)
                     Icon(.chevronDown, size: 12, strokeWidth: 2.4, color: Theme.Color.appTextStrong)
                 }
+                .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("exploreSheetSort")
@@ -557,7 +533,8 @@ public struct ExploreMapView: View {
         return label
     }
 
-    @ViewBuilder private var sheetBody: some View {
+    /// `beside`: the panel beside the map, which always shows the whole list.
+    @ViewBuilder private func sheetBody(beside: Bool = false) -> some View {
         switch viewModel.state {
         case .loading:
             ExploreSkeletonRail()
@@ -579,10 +556,10 @@ public struct ExploreMapView: View {
                     emptyBody
                 }
             } else {
-                switch viewModel.sheetStop {
+                switch beside ? ExploreSheetStop.expanded : viewModel.sheetStop {
                 case .collapsed: collapsedBody
                 case .standard: standardBody(loaded)
-                case .expanded: expandedBody(loaded)
+                case .expanded: expandedBody(loaded, beside: beside)
                 }
             }
         }
@@ -630,6 +607,7 @@ public struct ExploreMapView: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("exploreRetry")
@@ -691,7 +669,19 @@ public struct ExploreMapView: View {
         }
     }
 
-    private func expandedBody(_ loaded: ExploreMapLoaded) -> some View {
+    /// `beside`: beside the map, tapping a pin brings its row into view.
+    private func expandedBody(_ loaded: ExploreMapLoaded, beside: Bool) -> some View {
+        ScrollViewReader { proxy in
+            entityList(loaded, beside: beside)
+                // Every tap, not a changed pin: the same pin tapped again brings back a row scrolled away.
+                .onChange(of: pinTaps) { _, _ in
+                    guard beside, let id = loaded.selectedId else { return }
+                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(id) }
+                }
+        }
+    }
+
+    private func entityList(_ loaded: ExploreMapLoaded, beside: Bool) -> some View {
         ScrollView {
             LazyVStack(spacing: Spacing.s0) {
                 ForEach(loaded.entities) { entity in
@@ -703,19 +693,25 @@ public struct ExploreMapView: View {
                             latitude: entity.latitude,
                             longitude: entity.longitude
                         ),
-                        onTap: {
-                            viewModel.selectEntity(entity.id)
-                            onOpenEntity(entity)
-                        },
+                        onTap: { open(entity) },
                         onToggleSave: {
                             savedStore.toggle(pendingPlace(for: entity))
                         }
                     )
+                    .listKeyHighlight(entity.id, cornerRadius: 0)
                 }
-                Spacer(minLength: 80)
+                // Room for the tab bar, which the panel beside the map ends above.
+                Spacer(minLength: beside ? Spacing.s2 : 80)
             }
         }
+        // The keys go on from the pin tapped on the map.
+        .listKeys(loaded.entities, marked: loaded.selectedId, open: open)
         .accessibilityIdentifier("exploreSheetList")
+    }
+
+    private func open(_ entity: ExploreEntity) {
+        viewModel.selectEntity(entity.id)
+        onOpenEntity(entity)
     }
 
     // MARK: - Empty hero (designed empty frame)
@@ -764,6 +760,7 @@ public struct ExploreMapView: View {
                         .frame(height: 44)
                         .background(Theme.Color.primarySolid)
                         .clipShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("exploreClearFilters")
@@ -783,6 +780,7 @@ public struct ExploreMapView: View {
                             .background(Theme.Color.appSurface)
                             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
                             .clipShape(Capsule())
+                            .pointerLift(cornerRadius: Radii.pill)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("exploreWidenArea")
@@ -991,6 +989,7 @@ private struct ExploreEntityCard: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .shadow(color: .black.opacity(0.04), radius: 2, x: 0, y: 2)
+        .pointerCardHover(cornerRadius: 14)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("exploreCard_\(entity.id)")
     }
@@ -1064,6 +1063,7 @@ private struct ExploreEntityRow: View {
                 .frame(height: 1),
             alignment: .bottom
         )
+        .pointerRowHover()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("exploreRow_\(entity.id)")
     }

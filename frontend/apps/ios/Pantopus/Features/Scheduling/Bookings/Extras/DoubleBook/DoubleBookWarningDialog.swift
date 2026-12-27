@@ -121,6 +121,7 @@ struct DoubleBookWarningDialog: View {
                     .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(onViewConflict == nil)
@@ -133,7 +134,7 @@ struct DoubleBookWarningDialog: View {
             Circle().fill(Theme.Color.homeSolid).frame(width: 8, height: 8)
             Text("Conflicts with \(member)'s availability")
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(Theme.Color.homeDark)
+                .foregroundStyle(Theme.Color.home)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Spacing.s3)
@@ -164,6 +165,8 @@ struct DoubleBookWarningDialog: View {
                         // JSX "Pick another member" button is height:44 (line 106),
                         // matching the disabled lock row and the 44pt CTA row.
                         .frame(height: 44)
+                        .clickTakesAll()
+                        .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .disabled(onPickAnotherMember == nil)

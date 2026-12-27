@@ -2,6 +2,7 @@ import { useState } from 'react';
 import * as api from '@pantopus/api';
 import type { BusinessUser, BusinessProfile } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
+import { categoryLabel } from '@/components/discover/constants';
 import Field from '../shared/Field';
 import InfoRow from '../shared/InfoRow';
 import { BUSINESS_TYPE_CHOICES, businessTypeLabel } from '../businessCategories';
@@ -173,7 +174,7 @@ export default function ProfileTab({ business, profile, businessId, onUpdate, ca
             <InfoRow label="Tagline" value={business?.tagline} />
             <InfoRow label="Description" value={profile?.description} />
             <InfoRow label="Type" value={profile?.business_type ? businessTypeLabel(profile.business_type) : null} />
-            <InfoRow label="Categories" value={(profile?.categories || []).join(', ')} />
+            <InfoRow label="Categories" value={(profile?.categories || []).map(categoryLabel).join(', ')} />
             <InfoRow label="Email" value={profile?.public_email} />
             <InfoRow label="Phone" value={profile?.public_phone} />
             <InfoRow label="Website" value={profile?.website} />

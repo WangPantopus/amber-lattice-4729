@@ -1,0 +1,101 @@
+'use client';
+
+import { useState, type ReactNode } from 'react';
+import type { PublicCatalogItem } from '@pantopus/api';
+import BottomSheet from '@/components/ui/BottomSheet';
+import { formatCents } from '@/components/money/money';
+import { optionsOk } from './bag';
+import Stepper from './Stepper';
+
+type Add = (quantity: number, optionIds: string[], note: string) => void;
+
+/** An item on its way into the bag: its options, how many, and a note for the counter. `body` scrolls; `button` stays in view. */
+function useOptions(item: PublicCatalogItem, onAdd: Add): { body: ReactNode; button: ReactNode } {
+  const groups = item.modifiers ?? [];
+  // A group that has to be chosen from, with only one way to choose it, is chosen.
+  const [chosen, setChosen] = useState<string[]>(() => groups.flatMap((group) => (group.required && group.options.length === 1 ? [group.options[0].id] : [])));
+  const [quantity, setQuantity] = useState(1);
+  const [note, setNote] = useState('');
+  const [tried, setTried] = useState(false);
+  const missing = groups.filter((group) => group.required && !group.options.some((option) => chosen.includes(option.id)));
+  const extra = groups.flatMap((group) => group.options).filter((option) => chosen.includes(option.id)).reduce((sum, option) => sum + option.price_delta_cents, 0);
+
+  const pick = (group: (typeof groups)[number], optionId: string) => setChosen((now) => {
+    const here = group.options.map((option) => option.id);
+    const mine = now.filter((id) => here.includes(id));
+    const rest = now.filter((id) => !here.includes(id));
+    if (mine.includes(optionId)) return group.required && mine.length === 1 ? now : [...rest, ...mine.filter((id) => id !== optionId)];
+    if (group.max_select <= 1) return [...rest, optionId];
+    return mine.length >= group.max_select ? now : [...now, optionId];
+  });
+
+  const body = (
+    <div className="space-y-5">
+      {groups.map((group) => {
+        const many = group.max_select > 1;
+        const unmet = tried && missing.includes(group);
+        const full = many && group.options.filter((option) => chosen.includes(option.id)).length >= group.max_select;
+        return (
+          <fieldset key={group.id} id={`options-${group.id}`} role={many ? undefined : 'radiogroup'}>
+            <legend className="mb-2 flex w-full items-center justify-between text-sm font-semibold text-app-text">
+              <span>{group.name}</span>
+              <span className={`text-xs font-medium ${unmet ? 'text-red-600' : 'text-app-text-secondary'}`}>
+                {group.required ? 'Required' : many ? `Up to ${group.max_select}` : 'Optional'}
+              </span>
+            </legend>
+            <div className="space-y-2">
+              {group.options.map((option) => {
+                const on = chosen.includes(option.id);
+                return (
+                  <button key={option.id} type="button" role={many ? 'checkbox' : 'radio'} aria-checked={on} disabled={!on && full} onClick={() => pick(group, option.id)}
+                    className={`flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left text-sm disabled:opacity-50 ${
+                      on ? 'border-violet-600 bg-violet-50 text-app-text' : 'border-app-border text-app-text hover:bg-app-hover'}`}>
+                    <span className="flex items-center gap-2.5">
+                      <span aria-hidden className={`flex h-4 w-4 shrink-0 items-center justify-center border-2 ${many ? 'rounded' : 'rounded-full'} ${on ? 'border-violet-600' : 'border-app-border-strong'}`}>
+                        {on && <span className={`h-2 w-2 bg-violet-600 ${many ? 'rounded-sm' : 'rounded-full'}`} />}
+                      </span>
+                      {option.name}
+                    </span>
+                    <span className="shrink-0 text-app-text-secondary">{option.price_delta_cents ? `+${formatCents(option.price_delta_cents)}` : 'Included'}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {unmet && <p role="alert" className="mt-1 text-xs text-red-600">Choose one to go on.</p>}
+          </fieldset>
+        );
+      })}
+      <div>
+        <label htmlFor="bag-item-note" className="mb-1 block text-sm font-semibold text-app-text">Note <span className="font-normal text-app-text-secondary">(optional)</span></label>
+        <input id="bag-item-note" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="Light ice, please"
+          className="h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm" />
+      </div>
+    </div>
+  );
+  const button = (
+    <div className="flex items-center gap-3">
+      <Stepper value={quantity} onChange={setQuantity} label={item.name} />
+      <button type="button" data-testid="add-to-bag"
+        onClick={() => {
+          if (!optionsOk(groups, chosen)) { setTried(true); document.getElementById(`options-${missing[0]?.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+          onAdd(quantity, chosen, note);
+        }}
+        className="h-12 flex-1 rounded-xl bg-violet-600 px-4 text-sm font-bold text-white hover:bg-violet-700">
+        Add to bag{item.price_cents != null ? ` · ${formatCents((item.price_cents + extra) * quantity)}` : ''}
+      </button>
+    </div>
+  );
+  return { body, button };
+}
+
+/** On a business's page: in a sheet of its own. */
+export default function OptionsSheet({ item, onClose, onAdd }: { item: PublicCatalogItem; onClose: () => void; onAdd: Add }) {
+  const { body, button } = useOptions(item, onAdd);
+  return <BottomSheet open onClose={onClose} title={item.name} subhead={item.description || undefined} footer={button}>{body}</BottomSheet>;
+}
+
+/** Inside something that is a sheet already (a Moment's viewer). */
+export function OptionsForm({ item, onAdd }: { item: PublicCatalogItem; onAdd: Add }) {
+  const { body, button } = useOptions(item, onAdd);
+  return <div className="space-y-5">{body}{button}</div>;
+}

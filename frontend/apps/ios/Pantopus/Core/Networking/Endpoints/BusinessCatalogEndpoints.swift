@@ -68,8 +68,28 @@ public enum BusinessCatalogEndpoints {
     /// `GET /api/businesses/:businessId/catalog/items` decoded with the
     /// owner-editable row shape (`status` / `sort_order` / `category_id`).
     /// Route `backend/routes/businesses.js:2386`.
+    /// Archived items come only when `status` asks for them; without a limit the server answers the first 500.
     public static func items(businessId: String) -> Endpoint {
         Endpoint(method: .get, path: "/api/businesses/\(businessId)/catalog/items")
+    }
+
+    /// One page of the items with this status (`active,draft` or `archived`), in the catalog's own order.
+    public static func items(businessId: String, status: String, limit: Int, offset: Int) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/businesses/\(businessId)/catalog/items",
+            query: ["status": status, "limit": String(limit), "offset": String(offset)]
+        )
+    }
+
+    /// `POST /api/businesses/:businessId/catalog/items/bulk` — one change to these items, all or none. Shown, hidden and
+    /// put back take `catalog.edit`; archived takes `catalog.manage`.
+    public static func setStatus(businessId: String, itemIds: [String], status: String) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/businesses/\(businessId)/catalog/items/bulk",
+            body: BusinessCatalogStatusRequest(itemIds: itemIds, status: status)
+        )
     }
 
     /// `POST /api/businesses/:businessId/catalog/items` — create an item.

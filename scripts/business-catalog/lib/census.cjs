@@ -5,6 +5,8 @@
 // Files (all U.S. Census Bureau public domain, cached under <rawDir>/census/2023/):
 //   cbp23st.zip                 State employer establishments (naics='------', lfo='-')
 //   cbp23co.zip                 County employer establishments (naics='------', fipscty<>'999')
+//   cbp23pr_ia_st.zip           The territories' employer establishments: reported beside the coverage, never in its totals,
+//                               which are the fifty states and DC (nobody counts the territories' nonemployers yearly)
 //   nonemp23st.zip              State nonemployer firms (NAICS='00', LFO='-' total and S/P/Z/C legal forms)
 //   nonemp23co.zip              County nonemployer firms (NAICS='00')
 //   cb_2023_us_county_500k.zip  2023 county polygons (matches CBP/Nonemp 2023 FIPS, including CT's 9 planning regions)
@@ -13,7 +15,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { literal } = require('./duck.cjs');
-const { FIPS_TO_STATE } = require('./states.cjs');
+const { FIPS_TO_STATE, FIPS_TO_TERRITORY, TERRITORIES_SQL } = require('./states.cjs');
 
 const YEAR = 2023;
 const COVERAGE_DEFINITION = 'A business is covered when a person searching its name, phone, or licence/registration '
@@ -26,6 +28,11 @@ const FILES = {
     zip: 'cbp23st.zip',
     entry: 'cbp23st.txt',
     url: 'https://www2.census.gov/programs-surveys/cbp/datasets/2023/cbp23st.zip',
+  },
+  cbp_territories: {
+    zip: 'cbp23pr_ia_st.zip',
+    entry: 'cbp23pr_ia_st.txt',
+    url: 'https://www2.census.gov/programs-surveys/cbp/datasets/2023/cbp23pr_ia_st.zip',
   },
   cbp_co: {
     zip: 'cbp23co.zip',
@@ -118,6 +125,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
     ? `WHERE state IN (${states.map(literal).join(', ')})`
     : '';
   const stateOut = path.join(workDir, 'census-state.ndjson');
+  const territoryOut = path.join(workDir, 'census-territory.ndjson');
   const countyOut = path.join(workDir, 'census-county.ndjson');
   const assignOut = path.join(workDir, 'census-assign.ndjson');
 
@@ -195,6 +203,15 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
       ORDER BY c.state
     ) TO ${literal(stateOut)} (FORMAT JSON);
 
+    COPY (
+      SELECT k.state, k.total, k.live, k.live_places, k.closed, k.not_commercial, k.individual_credentials,
+        CAST(c.est AS BIGINT) AS employer
+      FROM _cat_st k JOIN (VALUES ${Object.entries(FIPS_TO_TERRITORY).map(([fips, code]) => `(${literal(fips)}, ${literal(code)})`).join(', ')}) f(fips, state) USING (state)
+      LEFT JOIN read_csv(${literal(paths.cbp_territories)}, auto_detect=true, types={'fipstate':'VARCHAR','naics':'VARCHAR','lfo':'VARCHAR'}) c
+        ON c.fipstate = f.fips AND c.naics = '------' AND c.lfo = '-'
+      ORDER BY k.state
+    ) TO ${literal(territoryOut)} (FORMAT JSON);
+
     -- 3. Census county polygons + benchmarks (2023).
     -- Explode multipolygons with ST_Dump so antimeridian counties (Aleutians West, AK: [-179, +179]) do not produce
     -- world-wide MBRs, and materialize points before joining ONLY on ST_Within(pt, geom) so DuckDB's R-tree
@@ -227,6 +244,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
         SELECT DISTINCT state, round(coalesce(raw_lat, lat), 2) AS lat2, round(coalesce(raw_lng, lng), 2) AS lng2
         FROM final_classified
         WHERE coalesce(raw_lat, lat) IS NOT NULL AND coalesce(raw_lng, lng) IS NOT NULL
+          AND coalesce(state, '') NOT IN (${TERRITORIES_SQL})
       );
 
     CREATE TABLE _cell_county AS
@@ -249,7 +267,8 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
       LEFT JOIN _cell_county cc
         ON cc.state IS NOT DISTINCT FROM r.state
         AND cc.lat2 = round(coalesce(r.raw_lat, r.lat), 2)
-        AND cc.lng2 = round(coalesce(r.raw_lng, r.lng), 2);
+        AND cc.lng2 = round(coalesce(r.raw_lng, r.lng), 2)
+      WHERE coalesce(r.state, '') NOT IN (${TERRITORIES_SQL});
 
     CREATE TABLE _zip_county AS
       SELECT state, zipcode, first(geoid ORDER BY n DESC, geoid) AS geoid
@@ -325,9 +344,10 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
   `);
 
   const stateRows = readNdjson(stateOut);
+  const territories = Object.fromEntries(readNdjson(territoryOut).map(({ state, ...counts }) => [state, counts]));
   const countyRows = readNdjson(countyOut);
   const assign = readNdjson(assignOut)[0] || { assigned: 0, unassigned: 0 };
-  for (const f of [stateOut, countyOut, assignOut]) fs.rmSync(f, { force: true });
+  for (const f of [stateOut, territoryOut, countyOut, assignOut]) fs.rmSync(f, { force: true });
 
   const byState = {};
   const totals = {
@@ -454,6 +474,7 @@ async function computeCoverage({ run, paths, states, workDir, log }) {
     census: { cbp_year: YEAR, nonemp_year: YEAR, tiger_year: YEAR },
     totals,
     by_state: byState,
+    territories,
     county_summary: countySummary,
     by_county: byCounty,
   };

@@ -101,7 +101,7 @@ async function main() {
     for (const table of ['Home', 'HomeOccupancy', 'HomeOwner', 'HomeRolePermission', 'HomePermissionOverride', 'HomeBill', 'Mail', 'HomeGuestPass', 'HomePackage', 'HomeIssue', 'HomeDocument', 'HomePet', 'HomeAuditLog']) {
       for (const reject of [false, true]) { f.failNextQuery(table, reject); unavailable(await request()); }
     }
-    for (const name of ['home_record_context', 'get_home_records', 'home_delete_eligibility']) {
+    for (const name of ['home_record_context', 'read_home_records', 'home_delete_eligibility']) {
       for (const reject of [false, true]) { f.failNextRpc(name, reject); unavailable(await request()); }
     }
     for (const malformed of [null, -1, '0', Number.NaN]) {
@@ -131,7 +131,7 @@ async function main() {
     }
     for (const table of ['HomeBill', 'Mail', 'HomeGuestPass', 'HomePackage', 'HomeIssue', 'HomeDocument', 'HomeAuditLog', 'HomeSeasonalChecklistItem']) assert(!queried.some(query => query.table === table), table);
     assert(!queried.some(query => query.table === 'HomeOccupancy' && query.columns.includes('jsonb_build_object')));
-    assert(!f.rpcCalls.slice(beforeRpcs).includes('get_home_records'));
+    assert(!f.rpcCalls.slice(beforeRpcs).includes('read_home_records'));
     restore(); permission('sensitive.view', false);
     r = await request(); assert.equal(r.status, 200); assert.equal(r.body.counts.documents, 3); assert.equal(r.body.counts.issues_open, 3); assert.equal(r.body.counts.packages_expected, 4);
     // A member with explicit resource grants still cannot count manager records.

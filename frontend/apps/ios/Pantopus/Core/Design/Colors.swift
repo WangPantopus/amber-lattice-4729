@@ -174,6 +174,9 @@ public extension Theme.Color {
     /// Business identity dark — `#5B21B6`. Tailwind violet-700; the dark stop
     /// for business-tinted ceremonial banners.
     static let businessDark = SwiftUI.Color("Identity/BusinessDark", bundle: Theme.bundle)
+    /// Ink counterpart of `businessDark` for text and glyphs, on `businessBg` or the page: the same `#5B21B6` in light,
+    /// `#A78BFA` in dark, where `businessDark` reads 1.9:1 on its own tint. (`homeDark`'s ink is `home`.)
+    static let businessInk = SwiftUI.Color("Identity/BusinessInk", bundle: Theme.bundle)
 
     /// Warm-amber identity pillar — `#B45309`. The "porch tone" accent
     /// for support-train and other warm-tinted wizards (A12.11). Tailwind
@@ -195,6 +198,9 @@ public extension Theme.Color {
     /// overline, the sparkles disc glyph, and the magic FAB's overlay
     /// dot foreground.
     static let magic = SwiftUI.Color("Identity/Magic", bundle: Theme.bundle)
+    /// Ink counterpart of `magic` for glyphs and text on the page: the same `#6D28D9` in light, `#A78BFA` in dark, where
+    /// `magic` reads 2.4:1 on a dark card and this 6.4:1.
+    static let magicInk = SwiftUI.Color("Identity/MagicInk", bundle: Theme.bundle)
     /// Magic background — `#EDE9FE`. The lavender fill for empty-state
     /// illustration discs and the Magic-Task gradient tile's soft tint.
     static let magicBg = SwiftUI.Color("Identity/MagicBg", bundle: Theme.bundle)

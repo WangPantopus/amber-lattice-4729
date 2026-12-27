@@ -47,6 +47,7 @@ struct ResourceListView: View {
                         .background(Theme.Color.homeSolid)
                         .clipShape(Circle())
                         .shadow(color: Theme.Color.home.opacity(0.3), radius: 8, y: 4)
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .padding(Spacing.s4)
@@ -54,6 +55,7 @@ struct ResourceListView: View {
                 .accessibilityIdentifier("scheduling.resourceList.fab")
             }
         }
+        .cardGridScreen()
         .background(Theme.Color.appBg)
         .navigationTitle("Resources")
         .navigationBarTitleDisplayMode(.inline)
@@ -88,14 +90,16 @@ struct ResourceListView: View {
 
     private var loadedFrame: some View {
         ScrollView {
-            VStack(spacing: 9) {
+            // As many across as fit on a big screen; one under another on phones.
+            SchedulingCardGrid(spacing: 9) {
                 ForEach(viewModel.items) { item in
                     ResourceRow(item: item, dim: isOffline) {
                         viewModel.openDetail(item.id)
                     }
                 }
             }
-            .padding(.horizontal, Spacing.s3)
+            .singleCardColumn(viewModel.items.count == 1)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s16)
         }
@@ -106,22 +110,26 @@ struct ResourceListView: View {
 
     private var emptyFrame: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 9) {
-                explainerCard
-                Text("Templates")
-                    .font(.system(size: 11, weight: .bold))
-                    .tracking(0.6)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .padding(.horizontal, 2)
-                    .padding(.top, Spacing.s1)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(ResourceListViewModel.templates) { template in
-                    TemplateRow(template: template) {
-                        viewModel.openTemplate(template)
+            // What it is for on the left and the templates on the right where the window holds two phone-wide columns.
+            WideColumns {
+                explainerCard.schedulingSection(.leading, order: 0)
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("Templates")
+                        .font(.system(size: 11, weight: .bold))
+                        .tracking(0.6)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .padding(.horizontal, 2)
+                        .padding(.top, Spacing.s1)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(ResourceListViewModel.templates) { template in
+                        TemplateRow(template: template) {
+                            viewModel.openTemplate(template)
+                        }
                     }
                 }
+                .schedulingSection(.trailing, order: 1, spacing: 9)
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s16)
         }
@@ -159,7 +167,7 @@ struct ResourceListView: View {
 
     private var loadingFrame: some View {
         ScrollView {
-            VStack(spacing: 9) {
+            SchedulingCardGrid(spacing: 9) {
                 ForEach(0..<5, id: \.self) { _ in
                     HStack(spacing: 11) {
                         Shimmer(width: 40, height: 40, cornerRadius: 11)
@@ -180,7 +188,7 @@ struct ResourceListView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
         }
         .disabled(true)
@@ -208,7 +216,7 @@ struct ResourceListView: View {
             .frame(maxWidth: 160)
             .padding(.top, Spacing.s2)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s6)
     }
 }
@@ -262,6 +270,7 @@ private struct ResourceRow: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .pointerCardHover(cornerRadius: 14)
             .opacity(dim ? 0.55 : 1)
         }
         .buttonStyle(.plain)
@@ -307,6 +316,7 @@ private struct TemplateRow: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .pointerCardHover(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add \(template.label)")

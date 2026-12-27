@@ -156,6 +156,7 @@ export default function AtlasSearch({
       >
         <Search size={16} aria-hidden="true" />
         <input
+          autoCorrect="off"
           value={text}
           maxLength={100}
           onChange={(e) => {

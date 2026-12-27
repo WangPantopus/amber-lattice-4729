@@ -203,7 +203,9 @@ export interface NeighborhoodPulse {
 
 export type AIDraftType =
   | 'gig' | 'listing' | 'post' | 'mail_summary' | 'support_train' | 'pickup_schedule'
-  | 'moment' | 'letter' | 'christmas_card' | 'action';
+  | 'moment' | 'letter' | 'christmas_card' | 'action'
+  // One idea nearby (`finding_things`), for an app that lists "idea" in `cards`.
+  | 'idea';
 
 /** A Support Train the assistant has the story for; the start flow drafts the rest. */
 export interface SupportTrainChatDraft {
@@ -330,11 +332,108 @@ export interface AIActionCardState {
   done?: { item_id?: string | null; action_id: string; at?: string; link?: string | null }[];
 }
 
+// ─── Finding things (docs/product/autopilot-v2/11-finding-things-contract.md) ───
+
+export type IdeaWant = 'eat' | 'do' | 'done' | 'friends' | 'around' | 'order';
+
+/** Where to look, for this one answer. Never kept, and never put in an address. */
+export type IdeaPlace =
+  /** Rounded to three decimals on the device. */
+  | { kind: 'point'; latitude: number; longitude: number }
+  | { kind: 'typed'; text: string }
+  | { kind: 'picked'; id: string };
+
+/** A button. A client leaves out one whose `kind` it doesn't know. */
+export interface IdeaAction {
+  kind: string;
+  label: string;
+  style: string;
+  link?: string | null;
+  url?: string | null;
+  text?: string | null;
+  name?: string | null;
+  address?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+/** What an order was asked for with (docs/product/autopilot-v2/14-ordering-contract.md, 4.1). Sent back as it came with "Show me something else". */
+export interface OrderAsk {
+  words?: string | null;
+  by?: string | null;
+  most_cents?: number | null;
+  /** What to leave out: "shellfish". */
+  avoid?: string[] | null;
+}
+
+/** One order to look at (contract 14, 4.2). Every price and sentence is the server's; only the shop's checkout can place it. */
+export interface IdeaOrder {
+  business: { id: string; name: string; username: string };
+  /** `address` is null where the shop hides it (somebody's home). */
+  location: { id: string; name: string; address: string | null } | null;
+  items: { name: string; quantity: number }[];
+  total_cents: number;
+  /** "$12.40", or "From $6.25" for something that needs a choice first. */
+  total_text: string;
+  total_note: string | null;
+  ready_line: string | null;
+  /** "We can't tell how long the way takes.", with a time they said they want it by. */
+  by_line?: string | null;
+  pay_line: string | null;
+  answer_line: string | null;
+  cancel_line: string | null;
+  /** "We can't check ingredients…": always there for food. */
+  care_line: string | null;
+  nothing_line: string | null;
+}
+
+export interface Idea {
+  id: string;
+  kind: string;
+  look: string;
+  title: string;
+  line: string;
+  facts: string[];
+  /** Always shown: where it comes from, and the credit its licence asks for. */
+  source: { line: string; credit: string | null; url: string | null } | null;
+  starts_at: string | null;
+  /** From then on it isn't true any more. */
+  hide_after: string | null;
+  link: string | null;
+  actions: IdeaAction[];
+  /** With `kind` "order". */
+  order?: IdeaOrder | null;
+}
+
+export interface IdeaAnswer {
+  as_of: string;
+  time_zone: string;
+  want: string;
+  /** "idea", "where", "which", "nothing", "ask", "sign_in" or "unavailable". */
+  state: string;
+  heading: string;
+  near: { label: string; basis: string } | null;
+  idea: Idea | null;
+  another: boolean;
+  message: { title: string; line: string | null; note: string | null } | null;
+  /** With "nothing": the nearest fit. */
+  nearest: Idea | null;
+  /** With "which". */
+  places: { id: string; label: string }[];
+  /** With "which", under the list: what to do when the right one isn't there. */
+  places_line?: string | null;
+  actions: IdeaAction[];
+  /** With "ask": there is nothing to choose from, so Ask Pantopus opens at once, with `message` above its empty box. */
+  at_once?: boolean;
+  /** With `want` "order": what it was asked for with. */
+  asked?: OrderAsk | null;
+}
+
 export interface AIChatDraft {
   type: AIDraftType;
   draft:
     | GigDraft | ListingDraft | PostDraft | MailSummary | SupportTrainChatDraft | PickupScheduleChatDraft
-    | MomentChatDraft | LetterChatDraft | ChristmasCardChatDraft | AIActionCardDraft;
+    | MomentChatDraft | LetterChatDraft | ChristmasCardChatDraft | AIActionCardDraft | IdeaAnswer;
   valid: boolean;
   /** An action card restored from history: what was done on it (only when the history request lists "state"). */
   state?: AIActionCardState | null;
@@ -689,6 +788,8 @@ export interface UserNotificationPreferences {
   moments_enabled?: boolean;
   /** "How was your visit?" a day after paying a business (absent from older servers). */
   review_reminders_enabled?: boolean;
+  /** Suggestions from Pantopus; null until the person has chosen. */
+  suggestions_enabled?: boolean | null;
   home_reminders_enabled: boolean;
   quiet_hours_start_local: string | null;
   quiet_hours_end_local: string | null;

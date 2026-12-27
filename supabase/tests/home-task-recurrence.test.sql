@@ -95,6 +95,46 @@ BEGIN
 END $$;
 RESET ROLE;
 
+-- A new person or a new day on the first task counts for that task only: the repeat keeps the ones it was started with,
+-- also when that is no one yet. It stops when whom it was for isn't known, or when they may not take it any more.
+SET LOCAL ROLE service_role;
+DO $$ DECLARE h uuid:='ddf20000-0000-4000-8000-000000000100'; o uuid:='ddf20000-0000-4000-8000-000000000001';
+ a uuid:='ddf20000-0000-4000-8000-000000000002'; b uuid:='ddf20000-0000-4000-8000-000000000003';
+ r jsonb; t uuid; s uuid; made uuid; n bigint; first_for uuid; change jsonb; kind text;
+BEGIN
+ FOR kind,first_for,change IN SELECT * FROM (VALUES
+  ('given',a,jsonb_build_object('assigned_to',b)),('taken',NULL::uuid,jsonb_build_object('assigned_to',a)),
+  ('moved',a,jsonb_build_object('due_at',clock_timestamp()+interval '9 days')),('same viewers',a,'{"viewer_user_ids":null}'::jsonb),
+  ('new viewers',a,jsonb_build_object('viewer_user_ids',jsonb_build_array(b))),('budget',a,'{"budget":5}'::jsonb),
+  ('not known',a,'{}'::jsonb),('person gone',b,'{}'::jsonb))v LOOP
+  r:=pg_temp.ok(public.mutate_home_record(h,o,'task','create',NULL,jsonb_build_object('title','Repeat '||kind,'assigned_to',first_for,
+   'due_at',date_trunc('hour',clock_timestamp())-interval '30 hours')));
+  t:=(r->'record'->>'id')::uuid;
+  r:=pg_temp.ok(public.get_home_task_recurrence(h,o,t));
+  r:=pg_temp.ok(public.set_home_task_recurrence(h,o,t,gen_random_uuid(),jsonb_build_object('action','start','expected_revision',0,
+   'expected_task_updated_at',r->>'task_updated_at','frequency','DAILY','interval',1,'timezone','UTC')));
+  PERFORM pg_temp.require(NOT r->'configuration' ? 'notes','the apps were sent a new field');
+  s:=(r->'configuration'->>'id')::uuid;
+  UPDATE public."HomeTaskRecurrence" SET next_due_at=anchor_at+interval '1 day' WHERE id=s;
+  IF change<>'{}'::jsonb THEN PERFORM pg_temp.ok(public.mutate_home_record(h,o,'task','update',t,change)); END IF;
+  IF kind='not known' THEN UPDATE public."HomeTaskRecurrence" SET notes='{}' WHERE id=s; END IF;
+  IF kind='person gone' THEN UPDATE public."HomeOccupancy" SET access_end_at=clock_timestamp()-interval '1 second' WHERE home_id=h AND user_id=b; END IF;
+  SELECT count(*) INTO n FROM public."HomeTask" WHERE home_id=h;
+  r:=public.generate_home_task_recurrence(s,1); made:=(r->>'task_id')::uuid;
+  IF kind IN ('given','taken','moved','same viewers') THEN
+   PERFORM pg_temp.require(r->>'outcome'='generated',kind||' stopped the repeat');
+   PERFORM pg_temp.require((SELECT assigned_to IS NOT DISTINCT FROM first_for AND due_at<=clock_timestamp() FROM public."HomeTask" WHERE id=made),
+    kind||' changed the later ones');
+  ELSE
+   PERFORM pg_temp.require(r->>'outcome'='paused' AND (SELECT count(*)=n FROM public."HomeTask" WHERE home_id=h),kind||' made one more');
+   PERFORM pg_temp.require((SELECT state='needs_review' AND notes->>'untold'=CASE kind WHEN 'person gone' THEN 'person' ELSE 'changed' END
+    FROM public."HomeTaskRecurrence" WHERE id=s),kind||' stopped without a cause to tell');
+  END IF;
+ END LOOP;
+ UPDATE public."HomeOccupancy" SET access_end_at=NULL WHERE home_id=h AND user_id=b;
+END $$;
+RESET ROLE;
+
 -- An error after occurrence creation rolls back the task, receipt, outbox and
 -- schedule advancement. The unchanged schedule remains available for retry.
 CREATE FUNCTION pg_temp.fail_recurrence_progress() RETURNS trigger LANGUAGE plpgsql AS $$

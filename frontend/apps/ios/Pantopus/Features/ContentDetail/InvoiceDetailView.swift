@@ -7,9 +7,9 @@
 //  `GET /api/businesses/invoices/{id}`; the "Pay" CTA runs the real
 //  pay → PaymentSheet → confirm sequence via the view-model. PaymentSheet
 //  (presented by the SDK over the current screen) collects the card + handles
-//  SCA/3-D Secure, and the result drives a success / declined / canceled
-//  toast. On success the VM re-reads the invoice, so the paid frame is
-//  whatever the backend says it is.
+//  SCA/3-D Secure, and the result drives a success / not confirmed yet /
+//  declined / canceled toast. On success the VM re-reads the invoice, so the
+//  paid frame is whatever the backend says it is.
 //
 
 import SwiftUI
@@ -54,6 +54,8 @@ public struct InvoiceDetailView: View {
                 PaidInvoiceReviewSection(offer: viewModel.reviewOffer) { await viewModel.postReview() }
             }
         )
+        // Share, or Decline, is the dock's second button: what it opens points at it.
+        .buttonDialogs(secondary: dockDialogs)
         .task { await viewModel.load() }
         // Marks the surface as checkout-enabled (the Stripe sheet itself is
         // presented by the SDK, not a SwiftUI sheet we own).
@@ -62,25 +64,27 @@ public struct InvoiceDetailView: View {
         .onChange(of: viewModel.paymentStatus) { _, status in
             handle(status)
         }
-        .sheet(item: $shareItem) { item in
-            SystemShareSheet(items: [item.text])
-        }
-        .confirmationDialog("Decline this request?", isPresented: $confirmsDecline, titleVisibility: .visible) {
-            Button("Decline", role: .destructive) {
-                Task {
-                    if let message = await viewModel.decline() {
-                        toast = ToastMessage(text: message, kind: .error)
-                    } else {
-                        toast = ToastMessage(text: "Request declined.", kind: .neutral)
-                    }
-                }
-            }
-            .accessibilityIdentifier("invoiceDetail.decline")
-            Button("Keep it", role: .cancel) {}
-        }
         // An invoice that takes a tip: the server's tip choices before the PaymentSheet.
         .sheet(isPresented: $viewModel.isTipSheetPresented) {
             InvoiceTipSheet(viewModel: viewModel)
+        }
+    }
+
+    private func dockDialogs() -> AnyView {
+        AnyView(
+            Color.clear
+                .modifier(DeclineQuestion(isAsked: $confirmsDecline, decline: decline))
+                .systemShareSheet(item: $shareItem) { [$0.text] }
+        )
+    }
+
+    private func decline() {
+        Task {
+            if let message = await viewModel.decline() {
+                toast = ToastMessage(text: message, kind: .error)
+            } else {
+                toast = ToastMessage(text: "Request declined.", kind: .neutral)
+            }
         }
     }
 
@@ -108,6 +112,9 @@ public struct InvoiceDetailView: View {
         case .paid:
             toast = ToastMessage(text: "Payment complete.", kind: .success)
             viewModel.clearPaymentStatus()
+        case .unconfirmed:
+            toast = ToastMessage(text: Self.unconfirmedText, kind: .neutral)
+            viewModel.clearPaymentStatus()
         case .canceled:
             toast = ToastMessage(text: "Payment canceled.", kind: .neutral)
             viewModel.clearPaymentStatus()
@@ -122,18 +129,21 @@ public struct InvoiceDetailView: View {
             ToastView(message: toast)
                 .padding(.bottom, Spacing.s8)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-                .accessibilityIdentifier(identifier(for: toast.kind))
+                .accessibilityIdentifier(identifier(for: toast))
                 .dismissToast(after: toast, minimum: 2.5) {
                     self.toast = nil
                 }
         }
     }
 
-    private func identifier(for kind: ToastKind) -> String {
-        switch kind {
+    /// The payment may have gone through, so nothing is claimed either way. The same words as Android's.
+    private static let unconfirmedText = "We couldn't confirm this payment yet. Check the invoice before paying again."
+
+    private func identifier(for toast: ToastMessage) -> String {
+        switch toast.kind {
         case .success: "checkout.paySuccess"
         case .error: "checkout.payDeclined"
-        case .neutral: "checkout.cancel"
+        case .neutral: toast.text == Self.unconfirmedText ? "checkout.payUnconfirmed" : "checkout.cancel"
         }
     }
 }
@@ -181,7 +191,25 @@ private struct InvoiceAdultAskCard: View {
     }
 }
 
-private struct ShareTextItem: Identifiable {
+/// "Decline this request?", asked from the Decline button.
+private struct DeclineQuestion: ViewModifier {
+    @Binding var isAsked: Bool
+    let decline: @MainActor () -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Decline this request?",
+            isPresented: $isAsked,
+            titleVisibility: .visible
+        ) {
+            Button("Decline", role: .destructive, action: decline)
+                .accessibilityIdentifier("invoiceDetail.decline")
+            Button("Keep it", role: .cancel) {}
+        }
+    }
+}
+
+struct ShareTextItem: Identifiable {
     let id = UUID()
     let text: String
 }

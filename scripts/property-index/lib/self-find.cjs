@@ -104,4 +104,4 @@ function described({ asked, found, ambiguous, unreadable, no_record: none, other
   return `${found} of ${asked - ambiguous} sampled homes find themselves through the app's reader (unreadable ${unreadable}, no record ${none}, another answer ${other}; ${ambiguous} more share their address)`;
 }
 
-module.exports = { selfFind, described, MIN_SELF_FIND, identityGroups };
+module.exports = { selfFind, described, MIN_SELF_FIND, identityGroups, typed };

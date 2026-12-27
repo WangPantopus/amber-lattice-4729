@@ -68,6 +68,7 @@ struct PlanHostAsSection: View {
             .padding(.vertical, 10)
             .frame(minHeight: 56)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -109,6 +110,7 @@ struct PlanBusinessWhereField: View {
                     avatarUrl: model.hostAs?.avatarUrl,
                     choosable: locations.count > 1
                 )
+                .placeCardHover(opens: locations.count > 1, isCard: true)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("planBusinessLocation")
@@ -183,6 +185,8 @@ struct PlanWhoGetsInField: View {
 
 struct PlanBusinessPreviewCard: View {
     let model: PlanComposerModel
+    /// As in the list of plans; nil on a phone, whose preview has never had it.
+    var dealTag: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -203,10 +207,7 @@ struct PlanBusinessPreviewCard: View {
                 .allowsHitTesting(false)
             }
             VStack(alignment: .leading, spacing: Spacing.s2) {
-                HStack(spacing: Spacing.s2) {
-                    PlanBusinessLabelTag(kind: model.kind, text: model.businessLabelText ?? model.kind.title)
-                    PlanPriceChip(text: model.previewPrice ?? "Free")
-                }
+                tags
                 Text(model.title).planFont(.h3).foregroundStyle(Theme.Color.appText).fixedSize(horizontal: false, vertical: true)
                 Text("\(PlanFormat.when(start: model.start, end: model.end)) · \(model.spots) spots")
                     .planFont(.small)
@@ -236,6 +237,24 @@ struct PlanBusinessPreviewCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("planBusinessPreview")
     }
+
+    @ViewBuilder
+    private var tags: some View {
+        if let dealTag {
+            PlanTagRow {
+                labelAndPrice
+                PlanDealTag(text: dealTag)
+            }
+        } else {
+            HStack(spacing: Spacing.s2) { labelAndPrice }
+        }
+    }
+
+    @ViewBuilder
+    private var labelAndPrice: some View {
+        PlanBusinessLabelTag(kind: model.kind, text: model.businessLabelText ?? model.kind.title)
+        PlanPriceChip(text: model.previewPrice ?? "Free")
+    }
 }
 
 // MARK: - B3: posted
@@ -256,14 +275,21 @@ struct PlanBusinessPostedScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
+                PlanPageSections {
                     PlanBanner(tone: .success, icon: .check, title: postedTitle, message: PlanScreenLines.when(card))
                         .accessibilityIdentifier("planPostedBusiness")
-                    Text.planOverline("What guests see")
-                    guestCard
-                    if card.invites?.canInvite == true || card.shareUrl != nil {
-                        Text.planOverline("Bring your regulars")
-                        regulars
+                        .planPageSection(.leading, order: 0)
+                    Group {
+                        Text.planOverline("What guests see")
+                        guestCard
+                    }
+                    .planPageSection(bringsRegulars ? .leading : .trailing, order: 1)
+                    if bringsRegulars {
+                        Group {
+                            Text.planOverline("Bring your regulars")
+                            regulars
+                        }
+                        .planPageSection(.trailing, order: 2)
                     }
                 }
                 .padding(.horizontal, Spacing.s4)
@@ -274,10 +300,12 @@ struct PlanBusinessPostedScreen: View {
                 Button("Done", action: onDone)
                     .planButton(.primary)
                     .accessibilityIdentifier("planPostedDone")
+                    .padBottomActionWidth()
                 Button("See your plan", action: onSeePlan)
                     .planButton(.text, size: .extraSmall)
                     .accessibilityIdentifier("planPostedSee")
             }
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appSurface)
@@ -292,8 +320,13 @@ struct PlanBusinessPostedScreen: View {
             }
         }
         .sheet(isPresented: $showsInvite) { PlanInviteSheet(card: card) }
+        .closesOnEscape("Done", enabled: !showsInvite, perform: onDone)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planPosted")
+    }
+
+    private var bringsRegulars: Bool {
+        card.invites?.canInvite == true || card.shareUrl != nil
     }
 
     /// "Your clinic is posted".
@@ -371,6 +404,7 @@ struct PlanBusinessPostedScreen: View {
             .padding(.vertical, 10)
             .frame(minHeight: 56)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

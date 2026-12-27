@@ -95,10 +95,21 @@ public struct HomeAccessDTO: Decodable, Sendable, Hashable {
         can("members.manage")
     }
 
+    /// Adding and finishing upkeep, as the server takes it: whoever edits the home, and a manager.
+    public var canManageMaintenance: Bool {
+        can("home.edit") || can("maintenance.manage")
+    }
+
     /// `GET /api/homes/:id/me` returns effective permissions. Recorded roles
     /// and ownership cannot restore a permission omitted from that response.
     public func can(_ permission: String) -> Bool {
-        hasAccess && permissions.contains(permission)
+        hasAccess && Self.holds(permission, in: permissions)
+    }
+
+    /// Emergency information has a right of its own (`emergency.view`). A server from before it knows only
+    /// `sensitive.view`, which opens it too.
+    static func holds(_ permission: String, in permissions: some Collection<String>) -> Bool {
+        permissions.contains(permission) || (permission == "emergency.view" && permissions.contains("sensitive.view"))
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -285,6 +296,40 @@ public struct ConfirmClaimMemberResponse: Decodable, Sendable, Hashable {
         self.replayed = replayed
         self.message = message
     }
+}
+
+// MARK: - "This person moved out"
+
+/// `GET /api/homes/:id/moved-out-reports` — route `backend/routes/homeOwnership.js:1765`.
+public struct MovedOutReportsDTO: Decodable, Sendable, Hashable {
+    /// An open report about the viewer.
+    public struct AboutYou: Decodable, Sendable, Hashable {
+        public let id: String
+        /// They already said they still live here.
+        public let answered: Bool
+    }
+
+    public let aboutYou: AboutYou?
+    /// User ids the viewer reported, still with Pantopus.
+    public let reported: [String]
+    /// User ids the viewer could report now.
+    public let canReport: [String]
+
+    private enum CodingKeys: String, CodingKey {
+        case reported
+        case aboutYou = "about_you"
+        case canReport = "can_report"
+    }
+}
+
+/// `{ reported: true }` — route `backend/routes/homeOwnership.js:1770`.
+public struct MovedOutReportResponse: Decodable, Sendable, Hashable {
+    public let reported: Bool
+}
+
+/// `{ answered: true }` — route `backend/routes/homeOwnership.js:1778`.
+public struct MovedOutAnswerResponse: Decodable, Sendable, Hashable {
+    public let answered: Bool
 }
 
 // MARK: - Household access requests

@@ -69,6 +69,8 @@ public struct MailSentPiece: Decodable, Sendable, Hashable, Identifiable {
     public let byEmail: Bool
     /// By link (`card_table`): `by_email` is true too, for older apps.
     public let byLink: Bool
+    /// It took no digital stamp (a card by link), so none comes back with it.
+    public let noStamp: Bool
     public let arrival: HolidayCardArrival?
     public let status: Status
     public let arrivesAt: String?
@@ -215,6 +217,7 @@ public struct MailSentPiece: Decodable, Sendable, Hashable, Identifiable {
         case toHousehold = "to_household"
         case byEmail = "by_email"
         case byLink = "by_link"
+        case noStamp = "no_stamp"
         case arrivesAt = "arrives_at"
         case arrivesOn = "arrives_on"
         case emailSendAt = "email_send_at"
@@ -235,6 +238,7 @@ public struct MailSentPiece: Decodable, Sendable, Hashable, Identifiable {
         toHousehold = (try? c.decodeIfPresent(Bool.self, forKey: .toHousehold)) ?? false
         byEmail = (try? c.decodeIfPresent(Bool.self, forKey: .byEmail)) ?? false
         byLink = (try? c.decodeIfPresent(Bool.self, forKey: .byLink)) ?? false
+        noStamp = (try? c.decodeIfPresent(Bool.self, forKey: .noStamp)) ?? false
         arrival = (try? c.decodeIfPresent(String.self, forKey: .arrival)).flatMap(HolidayCardArrival.init(rawValue:))
         let status = (try? c.decodeIfPresent(String.self, forKey: .status)).flatMap(Status.init(rawValue:))
         self.status = status ?? .delivered

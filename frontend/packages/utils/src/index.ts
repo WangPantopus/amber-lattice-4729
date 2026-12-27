@@ -586,6 +586,8 @@ export {
   type AttomPayloadLike,
 } from './attomPropertyDisplay';
 
+export { matchesTyped, plainText } from './searchText';
+
 export const US_STATES = [
   { code: 'AL', name: 'Alabama' },
   { code: 'AK', name: 'Alaska' },

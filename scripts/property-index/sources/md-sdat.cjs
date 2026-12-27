@@ -60,6 +60,8 @@ function fromRow(row, fips, county) {
     else [kind, homeType] = ['property', 'house'];
   } else if (code === 'U') [kind, homeType] = ['unit', 'condo'];
   else if (code === 'M') [kind, homeType] = ['building', 'apartment'];
+  // CR and RC are a home and a business together. (Every business has a count of "dwelling units", so that says nothing.)
+  else if (improved && /^(CR|RC)$/.test(code)) kind = 'property';
 
   const address = parts({ number: pick('number'), numberSuffix: pick('numberSuffix'), pre: pick('direction'), name: pick('street'), suffix: pick('streetType'), unit: realUnit(pick('unit')) });
   if (!address || !word(pick('account')) || Number(pick('number')) === 0) return null;

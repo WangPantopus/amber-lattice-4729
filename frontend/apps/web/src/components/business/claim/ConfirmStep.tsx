@@ -396,7 +396,10 @@ export default function ConfirmStep({ mode, businessId, candidate, enrich, enric
 
       {enrich?.official && enrich.official.length > 0 && (
         <>
-          <h2 className="mb-2 mt-6 text-xs font-semibold uppercase tracking-wide text-app-text-secondary">Shown on your page</h2>
+          <h2 className="mb-2 mt-6 text-xs font-semibold uppercase tracking-wide text-app-text-secondary">
+            {/* The public page gets these lines only once a proof links the record: skipped, they wait for it. */}
+            {proof?.result.verified ? 'Shown on your page' : 'Shown once you prove it’s yours'}
+          </h2>
           <TrustLinesList lines={enrich.official} />
         </>
       )}

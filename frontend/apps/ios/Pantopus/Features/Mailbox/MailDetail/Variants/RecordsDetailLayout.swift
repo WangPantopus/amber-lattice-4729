@@ -142,7 +142,7 @@ private struct RecordsHeroCard: View {
                 .lineLimit(2)
                 .padding(.top, 2)
 
-            paperStackPreview
+            RecordsPaperPreview(records: records)
 
             if records.isFiled {
                 filedStamp
@@ -180,39 +180,6 @@ private struct RecordsHeroCard: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.xs))
     }
 
-    private var paperStackPreview: some View {
-        // PaperStack is a fixed 320×384 primitive. `scaleEffect` only
-        // transforms drawing (not layout), so we down-scale it and wrap
-        // in a frame sized to the scaled footprint (320·0.55 × 384·0.55)
-        // — the centered drawing then fills that frame exactly; `clipped`
-        // trims the tilt overflow so it never collides with neighbors.
-        PaperStack {
-            Letterhead(records: records)
-        }
-        .scaleEffect(0.55, anchor: .center)
-        .frame(width: 176, height: 211)
-        .clipped()
-        .overlay(alignment: .topTrailing) { pageCountChip }
-        .frame(maxWidth: .infinity)
-        .padding(.top, Spacing.s2)
-    }
-
-    private var pageCountChip: some View {
-        HStack(spacing: 4) {
-            Icon(.fileText, size: 10, color: Theme.Color.appTextInverse)
-            Text("\(records.pageCount) PAGES · PDF")
-                .font(.system(size: 10, weight: .heavy))
-                .tracking(0.4)
-                .foregroundStyle(Theme.Color.appTextInverse)
-        }
-        .padding(.horizontal, Spacing.s2)
-        .padding(.vertical, 3)
-        .background(Theme.Color.categoryRecordsDeep)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
-        .padding(.top, Spacing.s2)
-        .padding(.trailing, Spacing.s2)
-    }
-
     private var filedStamp: some View {
         HStack(spacing: Spacing.s2) {
             ZStack {
@@ -238,6 +205,47 @@ private struct RecordsHeroCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .padding(.top, Spacing.s1)
         .accessibilityIdentifier("mailDetail_records_filedStamp")
+    }
+}
+
+/// The statement's front page on its stack, with how many pages it has.
+private struct RecordsPaperPreview: View {
+    let records: RecordsDetailDTO
+    @Environment(\.mailItemReadingArea) private var readingArea
+
+    var body: some View {
+        // PaperStack is a fixed 320×384 primitive. `scaleEffect` only
+        // transforms drawing (not layout), so we down-scale it (to
+        // 320·0.55 × 384·0.55 on a phone) and wrap in a frame sized to the
+        // scaled footprint — the centered drawing then fills that frame
+        // exactly; `clipped` trims the tilt overflow so it never collides
+        // with what is beside it.
+        let width = readingArea.pictureWidth(phone: 176, widest: 320)
+        PaperStack {
+            Letterhead(records: records)
+        }
+        .scaleEffect(width / 320, anchor: .center)
+        .frame(width: width, height: (width * 1.2).rounded())
+        .clipped()
+        .overlay(alignment: .topTrailing) { pageCountChip }
+        .frame(maxWidth: .infinity)
+        .padding(.top, Spacing.s2)
+    }
+
+    private var pageCountChip: some View {
+        HStack(spacing: 4) {
+            Icon(.fileText, size: 10, color: Theme.Color.appTextInverse)
+            Text("\(records.pageCount) PAGES · PDF")
+                .font(.system(size: 10, weight: .heavy))
+                .tracking(0.4)
+                .foregroundStyle(Theme.Color.appTextInverse)
+        }
+        .padding(.horizontal, Spacing.s2)
+        .padding(.vertical, 3)
+        .background(Theme.Color.categoryRecordsDeep)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
+        .padding(.top, Spacing.s2)
+        .padding(.trailing, Spacing.s2)
     }
 }
 
@@ -497,6 +505,7 @@ private struct RecordsActions: View {
             .background(Theme.Color.categoryRecordsDeep)
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .opacity(inFlight ? 0.6 : 1)
+            .pointerLift(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .disabled(inFlight)
@@ -544,6 +553,7 @@ private struct RecordsActions: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("mailDetail_records_action_\(id)")

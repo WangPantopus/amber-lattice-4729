@@ -15,6 +15,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const logger = require('../utils/logger');
 const { scoreOffers } = require('../services/offerScoringService');
+const { forPicking, lapseOffers } = require('../services/gigPriceRules');
 const { hasPermission } = require('../utils/businessPermissions');
 const { hydrateListingCreatorIdentities, serializeTaskPerson } = require('../utils/listingCreatorIdentity');
 
@@ -66,18 +67,12 @@ router.get('/gigs/:gigId/offers', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'Only the gig owner can view offers' });
     }
 
-    await supabaseAdmin
-      .from('GigBid')
-      .update({ status: 'expired', updated_at: new Date().toISOString() })
-      .eq('gig_id', gigId)
-      .eq('status', 'pending')
-      .not('expires_at', 'is', null)
-      .lt('expires_at', new Date().toISOString());
+    await lapseOffers({ gigId }).catch((err) => logger.warn('Offers not lapsed', { gigId, error: err.message }));
 
     // 2. Fetch bids/offers for this gig
     const { data: offers, error: offersErr } = await supabaseAdmin
       .from('GigBid')
-      .select('id, gig_id, user_id, bid_amount, message, proposed_time, status, created_at')
+      .select('id, gig_id, user_id, bid_amount, posted_price, message, proposed_time, status, created_at, expires_at')
       .eq('gig_id', gigId)
       .order('created_at', { ascending: false });
 
@@ -147,10 +142,11 @@ router.get('/gigs/:gigId/offers', verifyToken, async (req, res) => {
     });
 
     // 5. Score and rank
-    const scored = scoreOffers(enrichedOffers, gig);
+    // The poster's own order (verified homes, then the posted price); the score decides only among equals.
+    const scored = await forPicking(scoreOffers(enrichedOffers, gig));
 
     // 6. Build response — add trust_capsule to each offer
-    const responseOffers = scored.map((o) => ({
+    const responseOffers = scored.map((o, index) => ({
       id: o.id,
       gig_id: o.gig_id,
       user_id: o.user_id,
@@ -163,8 +159,13 @@ router.get('/gigs/:gigId/offers', verifyToken, async (req, res) => {
       created_at: o.created_at,
       bidder: o.bidder,
       match_score: o.match_score,
-      match_rank: o.match_rank,
-      is_recommended: o.is_recommended,
+      match_rank: index + 1,
+      is_recommended: index === 0,
+      expires_at: o.expires_at,
+      posted_price: o.posted_price,
+      is_suggested_price: o.is_suggested_price,
+      bidder_verified_home: o.bidder_verified_home,
+      bidder_is_new: o.bidder_is_new,
       trust_capsule: {
         verified: o._user_verified,
         average_rating: o.average_rating != null ? Number(o.average_rating) : null,

@@ -13,6 +13,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { hasPermission, canReplyInInbox, inboxRepliers } = require('../utils/businessPermissions');
 const { unpublishedBusinessIds } = require('../utils/visibilityPolicy');
+const { isUuid } = require('../utils/pagingValues');
 
 // A draft or closed business isn't public, so no chat names or reaches it (POST /direct). Nor does it start a
 // conversation or write in a direct one as itself: the person would see neither who wrote nor a way to answer. Its
@@ -30,9 +31,10 @@ const UNPUBLISHED_BUSINESS_RECIPIENT_REFUSAL = {
 
 // The refusal for writing as senderUserId in a direct room with these other active members when the sender or one of
 // them is a draft or closed business; otherwise null. A failed read throws, so callers fail closed.
-async function unpublishedDirectRoomRefusal(senderUserId, otherMemberIds) {
+// `known`: which of them are, when the caller has read it already.
+async function unpublishedDirectRoomRefusal(senderUserId, otherMemberIds, known = null) {
   const others = (otherMemberIds || []).map(String).filter((id) => id !== String(senderUserId));
-  const unpublished = await unpublishedBusinessIds([senderUserId, ...others]);
+  const unpublished = known || await unpublishedBusinessIds([senderUserId, ...others]);
   if (unpublished.has(String(senderUserId))) return UNPUBLISHED_BUSINESS_REFUSAL;
   return others.some((id) => unpublished.has(id)) ? UNPUBLISHED_BUSINESS_RECIPIENT_REFUSAL : null;
 }
@@ -57,6 +59,7 @@ async function isBusinessAccount(userId) {
 async function canReplyAsBusiness(businessUserId, actorUserId) {
   if (!businessUserId || !actorUserId) return false;
   if (String(businessUserId) === String(actorUserId)) return true;
+  if (!isUuid(businessUserId)) return false;
   if (!(await isBusinessAccount(businessUserId))) return false;
   return canReplyInInbox(businessUserId, actorUserId);
 }
@@ -154,16 +157,17 @@ async function actingBusinessInRoom(roomId, actorUserId) {
 // answer the task's worker and askers as the business (services/chatGigRoomAccess counts them on the owner side, and
 // their messages there go out as the business), whether or not the request names it. Null in any other room, for the
 // business itself and for the task's worker.
-async function taskBusinessInRoom(roomId, actorUserId) {
+// `knownRoom`: the room read with its task (chatGigRoomAccess readRoomForWrite), or null when there is no such room.
+async function taskBusinessInRoom(roomId, actorUserId, knownRoom) {
   if (!roomId || !actorUserId) return null;
-  const { data: room, error: roomError } = await supabaseAdmin
+  const { data: room, error: roomError } = knownRoom !== undefined ? { data: knownRoom } : await supabaseAdmin
     .from('ChatRoom')
     .select('type, gig_id')
     .eq('id', roomId)
     .maybeSingle();
   if (roomError) throw chatAccessUnavailable();
   if (room?.type !== 'gig' || !room.gig_id) return null;
-  const { data: gig, error: gigError } = await supabaseAdmin
+  const { data: gig, error: gigError } = room.gig ? { data: room.gig } : await supabaseAdmin
     .from('Gig')
     .select('user_id, accepted_by')
     .eq('id', room.gig_id)

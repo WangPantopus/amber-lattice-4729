@@ -39,6 +39,7 @@ struct ClaimBusinessBanner: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(Theme.Color.business)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

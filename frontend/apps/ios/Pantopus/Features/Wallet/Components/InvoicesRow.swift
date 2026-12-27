@@ -46,6 +46,7 @@ struct InvoicesRow: View {
             .pantopusShadow(.sm)
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg + 2)
         .accessibilityIdentifier("walletInvoicesRow")
         .accessibilityLabel("Invoices: pay or look back at invoices from businesses you hire")
     }

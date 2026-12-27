@@ -306,6 +306,7 @@ struct EventTypeNavRow: View {
                 Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
             }
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)

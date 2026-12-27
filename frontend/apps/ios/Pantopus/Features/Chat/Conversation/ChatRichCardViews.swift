@@ -51,6 +51,7 @@ struct ChatLocationCardView: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.xl)
         .accessibilityLabel("Location: \(card.address)")
     }
 
@@ -122,6 +123,7 @@ struct ChatGigOfferCardView: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.xl)
         .accessibilityLabel("Task: \(card.title)")
     }
 
@@ -217,35 +219,14 @@ struct ChatListingOfferCardView: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.xl)
         .accessibilityLabel("Listing: \(card.title)")
     }
 
-    /// Listing category name for a marketplace category key, from the marketplace contract
-    /// (`packages/ui-utils/src/marketplace-contract.ts`).
+    /// Listing category name for a marketplace category key.
     static func categoryLabel(_ raw: String) -> String {
-        listingCategoryLabels[raw] ?? raw.replacingOccurrences(of: "_", with: " ").capitalized
+        ListingCategory(rawValue: raw)?.label ?? raw.replacingOccurrences(of: "_", with: " ").capitalized
     }
-
-    private static let listingCategoryLabels: [String: String] = [
-        "furniture": "Furniture",
-        "electronics": "Electronics",
-        "clothing": "Clothing",
-        "kids_baby": "Kids & Baby",
-        "tools": "Tools",
-        "home_garden": "Home & Garden",
-        "sports_outdoors": "Sports & Outdoors",
-        "vehicles": "Vehicles",
-        "books_media": "Books & Media",
-        "collectibles": "Collectibles",
-        "appliances": "Appliances",
-        "free_stuff": "Free Stuff",
-        "food_baked_goods": "Food & Baked Goods",
-        "plants_garden": "Plants & Garden",
-        "pet_supplies": "Pet Supplies",
-        "arts_crafts": "Arts & Crafts",
-        "tickets_events": "Tickets & Events",
-        "other": "Other"
-    ]
 
     private static func conditionLabel(_ raw: String) -> String {
         switch raw {

@@ -34,7 +34,6 @@ struct AvailabilityHeaderPill: View {
         .background(Theme.Color.personalBg)
         .clipShape(Capsule())
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Spacing.s3)
         .padding(.top, Spacing.s2)
         .accessibilityIdentifier("scheduling.availability.identityPill")
     }
@@ -75,8 +74,6 @@ struct AvailabilityCard<Content: View>: View {
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
-        // Design `Body` gutter — 12px (`padding:'8px 12px'`), not 16.
-        .padding(.horizontal, Spacing.s3)
     }
 }
 
@@ -125,6 +122,8 @@ struct AvailabilityFieldButton: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .contentShape(Rectangle())
             .opacity(disabled ? 0.7 : 1)
+            .pointerCardHover(cornerRadius: Radii.md)
+            .hitAreaOnBigScreens(vertical: Spacing.s1)
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -166,6 +165,8 @@ struct AvailabilityTimeRangeButton: View {
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .contentShape(Rectangle())
                 .opacity(disabled ? 0.7 : 1)
+                .pointerCardHover(cornerRadius: 9)
+                .hitAreaOnBigScreens(vertical: 5)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(label). Edit time range.")
@@ -174,6 +175,9 @@ struct AvailabilityTimeRangeButton: View {
                 Button(action: onRemove) {
                     Icon(.x, size: 15, color: Theme.Color.appTextMuted)
                         .frame(width: 30, height: 30)
+                        .clickTakesAll()
+                        .pointerHighlight(cornerRadius: Radii.md)
+                        .hitAreaOnBigScreens(horizontal: 7, vertical: 7)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove \(label)")
@@ -235,6 +239,8 @@ struct AvailabilityStepper: View {
             Icon(icon, size: 14, color: disabled ? Theme.Color.appTextMuted : tint)
                 .frame(width: 30, height: 36)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(horizontal: 7, vertical: Spacing.s1)
         }
         .buttonStyle(.plain)
         .disabled(disabled)

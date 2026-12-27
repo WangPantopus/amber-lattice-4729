@@ -269,4 +269,70 @@ async function exploreFor(userId, { latitude = null, longitude = null, cursor: c
   };
 }
 
-module.exports = { exploreFor };
+// ─── Nothing nearby: the newest posts from other towns (founder, 2026-12-25) ──
+
+// The newest posts one read considers, and how many of them ask for their town.
+const NEWEST_READ = 100;
+const NEWEST_ASKED = 30;
+const NEWEST_PER_AUTHOR = 2;
+
+/** A post as somebody in another town meets it here: its town and nothing nearer, so no point, address, venue or pin. */
+function townOnly(post, town) {
+  const { distance_meters: _distance, area: _area, ...shown } = post;
+  const { area: _metaArea, ...metadata } = post.post_metadata || {};
+  return {
+    ...shown,
+    location_name: town,
+    latitude: null,
+    longitude: null,
+    effective_latitude: null,
+    effective_longitude: null,
+    location_address: null,
+    exact_address: null,
+    event_venue: null,
+    target_place_id: null,
+    home_id: null,
+    home: null,
+    post_metadata: metadata,
+  };
+}
+
+/**
+ * Up to `room` of the newest posts for people nearby that `userId`'s own map would show, from towns other than the
+ * reader's, as list entries. For a Pulse with nothing around the reader, and little chosen for Explore. No Moments: one
+ * is shown away from its town only where its author chose Explore. `have`: ids already listed.
+ */
+async function newestElsewhere(userId, { latitude = null, longitude = null, room, have = new Set() }) {
+  if (room <= 0) return [];
+  const placeRead = list.readerPlace(userId, latitude, longitude)
+    .then((place) => (place ? momentGuess.townKeyAt(place.latitude, place.longitude) : null));
+  placeRead.catch(() => {});
+  const { data, error } = await supabaseAdmin.from('Post').select('id')
+    .is('archived_at', null)
+    .eq('moderation_state', 'live')
+    .not('is_story', 'is', true)
+    .not('is_global_pin', 'is', true)
+    .not('latitude', 'is', null)
+    .overlaps('distribution_targets', ['place'])
+    .neq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(NEWEST_READ);
+  if (error) throw new Error(`Failed to load the newest posts: ${error.message}`);
+  const ids = (data || []).map((row) => row.id).filter((id) => !have.has(id));
+  const items = (await feedService.getPlaceMapPostsByIds({ userId, ids }))
+    .filter((post) => String(post.user_id) !== String(userId) && post.latitude != null && post.longitude != null)
+    .map((post) => ({ id: post.id, authorKey: String(post.identity_context_id || post.user_id), post, at: Date.parse(post.created_at) }))
+    .sort(newestFirst);
+  // A few people who write a lot don't fill it, unless nobody else has written.
+  const first = byAuthorCap(items, NEWEST_PER_AUTHOR);
+  const asked = [...first, ...items.filter((item) => !first.includes(item))].slice(0, NEWEST_ASKED);
+  const readerTown = await placeRead;
+  const placed = await Promise.all(asked.map(async (item) => {
+    const townKey = await momentGuess.townKeyAt(item.post.latitude, item.post.longitude);
+    return { ...item, townKey, town: townKey.startsWith('t:') ? townKey.slice(2) : null };
+  }));
+  return withVariety(placed.filter((item) => item.townKey !== readerTown).slice(0, room))
+    .map((item) => ({ type: 'post', id: item.id, post: townOnly(item.post, item.town) }));
+}
+
+module.exports = { exploreFor, newestElsewhere };

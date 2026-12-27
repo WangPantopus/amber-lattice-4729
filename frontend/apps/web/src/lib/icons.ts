@@ -7,6 +7,7 @@ import {
   Activity,
   LayoutDashboard,
   Newspaper,
+  Gift,
   Search,
   Send,
   Store,
@@ -131,6 +132,10 @@ export const NavIcons = {
   payments: CreditCard,
   /** "To pay": invoices and requests a person owes (money loop, December 2026). */
   toPay: Receipt,
+  /** "My orders": what a person ordered from businesses' pages (Wave D). */
+  myOrders: ShoppingBag,
+  /** "Rewards": a person's punch cards and gift cards at businesses (Phase C1). */
+  rewards: Gift,
   settings: Settings,
   myHomes: Home,
   myBusinesses: Building2,

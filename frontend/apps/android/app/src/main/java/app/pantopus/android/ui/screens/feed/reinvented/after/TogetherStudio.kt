@@ -263,12 +263,16 @@ class TogetherStudioViewModel
  * a Moment made with them drops the choices. Route `backend/routes/moments.js` (create).
  */
 object TogetherCreate {
+    /** The keys the Studio adds to today's request; none outside it. */
+    fun fields(state: MomentsComposeUiState): Map<String, Any> =
+        TogetherStudio.fields(state) + app.pantopus.android.ui.screens.moments.deck.StudioDeck.fields(state)
+
     suspend fun create(
         body: CreateMomentBody,
         state: MomentsComposeUiState,
     ): NetworkResult<MomentDto>? {
         val owner = TogetherStudio.owner ?: return null
-        val fields = TogetherStudio.fields(state) + app.pantopus.android.ui.screens.moments.deck.StudioDeck.fields(state)
+        val fields = fields(state)
         if (fields.isEmpty()) return null
         @Suppress("UNCHECKED_CAST")
         val base = owner.moshi.adapter(CreateMomentBody::class.java).toJsonValue(body) as? Map<String, Any?> ?: return null

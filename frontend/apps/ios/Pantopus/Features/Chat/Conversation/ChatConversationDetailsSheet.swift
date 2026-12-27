@@ -18,12 +18,15 @@ struct ChatConversationDetailsSheet: View {
     /// Called after a successful block — the host dismisses the drawer
     /// and pops the thread.
     let onBlocked: @MainActor () -> Void
+    /// Called once the chat is hidden: the host closes the details and goes back to the list, which says so.
+    let onHidden: @MainActor () -> Void
     /// "Send a Christmas card" with this person chosen; nil leaves the row out.
     var onSendCard: (@MainActor () -> Void)?
 
-    @Environment(\.dismiss) private var dismiss
     @State private var blockConfirmPresented = false
     @State private var blockFailedPresented = false
+    @State private var hideFailedPresented = false
+    @Environment(\.isInPanel) private var isInPanel
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -32,6 +35,7 @@ struct ChatConversationDetailsSheet: View {
                 VStack(alignment: .leading, spacing: Spacing.s5) {
                     if let onSendCard { sendCardRow(onSendCard) }
                     topicsSection
+                    hideRow
                     safetySection
                 }
                 .padding(.top, Spacing.s2)
@@ -60,14 +64,22 @@ struct ChatConversationDetailsSheet: View {
         } message: {
             Text("Please try again.")
         }
+        .alert("Couldn't hide this chat", isPresented: $hideFailedPresented) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Please try again.")
+        }
         // The thread keeps the form open, with its reason and details, while a fold rebuilds the screens.
         .sheet(isPresented: Binding(
             get: { viewModel.isShowingReportForm },
             set: { viewModel.isShowingReportForm = $0 }
         )) {
             ChatReportUserSheet(viewModel: viewModel, firstName: firstName)
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
         }
+        // A block on its way keeps the details: only they say when that failed.
+        .closesOnEscape(enabled: !isInPanel && !viewModel.isBlocking, perform: close)
+        .interactiveDismissDisabled(viewModel.isBlocking)
         .accessibilityIdentifier("chatConversationDetails")
     }
 
@@ -76,16 +88,25 @@ struct ChatConversationDetailsSheet: View {
             Text("Conversation details")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
+                .titlesPanel()
             Spacer(minLength: Spacing.s0)
-            Button { dismiss() } label: {
+            Button { close() } label: {
                 Icon(.x, size: 16, strokeWidth: 2.5, color: Theme.Color.appTextSecondary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
+            .disabled(viewModel.isBlocking)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("chatDetailsClose")
         }
+    }
+
+    /// Closes the details: the sheet on a phone, the panel beside the conversation on an iPad (its Esc is the
+    /// conversation's, `ChatEscape`).
+    private func close() {
+        viewModel.isShowingDetails = false
     }
 
     // MARK: - Christmas card
@@ -93,7 +114,7 @@ struct ChatConversationDetailsSheet: View {
     /// The card flow, in the Mail tab, with this person already chosen.
     private func sendCardRow(_ action: @escaping @MainActor () -> Void) -> some View {
         Button {
-            dismiss()
+            close()
             action()
         } label: {
             HStack(spacing: Spacing.s3) {
@@ -111,6 +132,9 @@ struct ChatConversationDetailsSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHoverPastEdges()
+        // It closes the details, which a block on its way still needs.
+        .disabled(viewModel.isBlocking)
         .accessibilityIdentifier("chat.menu.sendCard")
     }
 
@@ -164,6 +188,40 @@ struct ChatConversationDetailsSheet: View {
         .accessibilityIdentifier("chatDetailsTopic_\(topic.id)")
     }
 
+    // MARK: - Hide
+
+    private var hideRow: some View {
+        Button {
+            Task {
+                if await viewModel.hideChat() { onHidden() } else { hideFailedPresented = true }
+            }
+        } label: {
+            HStack(spacing: Spacing.s3) {
+                Icon(.archive, size: 14, strokeWidth: 2.4, color: Theme.Color.appTextSecondary)
+                    .frame(width: 30, height: 30)
+                    .background(Theme.Color.appSurfaceSunken)
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Hide this chat")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appText)
+                    Text("Nothing is deleted. It comes back with a new message, and search still finds it.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: Spacing.s0)
+                if viewModel.isHidingChat { ProgressView() }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerRowHoverPastEdges()
+        .disabled(viewModel.isBlocking || viewModel.isHidingChat)
+        .accessibilityIdentifier("chatDetailsHide")
+    }
+
     // MARK: - Safety
 
     private var safetySection: some View {
@@ -185,6 +243,9 @@ struct ChatConversationDetailsSheet: View {
                 .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerRowHoverPastEdges()
+            // The report's form would lie over the words that say a block failed.
+            .disabled(viewModel.isBlocking)
             .accessibilityIdentifier("chatDetailsReport")
             Button {
                 blockConfirmPresented = true
@@ -205,6 +266,7 @@ struct ChatConversationDetailsSheet: View {
                 .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerRowHoverPastEdges()
             .disabled(viewModel.isBlocking)
             .accessibilityIdentifier("chatDetailsBlock")
         }
@@ -279,6 +341,13 @@ struct ChatReportUserSheet: View {
         } message: {
             Text("Something went wrong on our end. Please try again.")
         }
+        .sendsOnCommandReturn("Submit report", enabled: !submitted && selectedReason != nil, isSending: viewModel.isReporting) {
+            Task { await submit() }
+        }
+        // The thread keeps what was typed, so closing drops nothing. A report on its way keeps the form: only it says
+        // when that failed.
+        .mailClosesOnEscape(dropsWords: viewModel.isReporting) { dismiss() }
+        .keepsTypedWords(false, isBusy: viewModel.isReporting)
         .accessibilityIdentifier("chatReportUserSheet")
     }
 
@@ -294,6 +363,8 @@ struct ChatReportUserSheet: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
+            .disabled(viewModel.isReporting)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("chatReportClose")
         }
@@ -360,6 +431,7 @@ struct ChatReportUserSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHoverPastEdges()
         .accessibilityAddTraits(selectedReason == code ? .isSelected : [])
         .accessibilityIdentifier("chatReportReason_\(code)")
     }
@@ -382,6 +454,7 @@ struct ChatReportUserSheet: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg)
         .disabled(selectedReason == nil || viewModel.isReporting)
         .accessibilityIdentifier("chatReportSubmit")
     }

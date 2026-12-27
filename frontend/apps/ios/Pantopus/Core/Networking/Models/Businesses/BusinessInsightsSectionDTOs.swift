@@ -20,6 +20,15 @@ public struct BusinessInsightsServicesDTO: Decodable, Sendable, Hashable {
     public let medianResponseMinutes: Int?
     public let bookingsCompleted: Int
     public let bookingsCancelled: Int
+    /// Storefront orders picked up (Wave D).
+    public let ordersCompleted: Int
+    /// The server's whole percent of orders accepted; nil when none came.
+    public let orderAcceptanceRate: Int?
+
+    /// The storefront took orders in these days.
+    public var hasOrders: Bool {
+        ordersCompleted > 0 || orderAcceptanceRate != nil
+    }
 
     private enum CodingKeys: String, CodingKey {
         case quoteRequests = "quote_requests"
@@ -29,6 +38,8 @@ public struct BusinessInsightsServicesDTO: Decodable, Sendable, Hashable {
         case medianResponseMinutes = "median_response_minutes"
         case bookingsCompleted = "bookings_completed"
         case bookingsCancelled = "bookings_cancelled"
+        case ordersCompleted = "orders_completed"
+        case orderAcceptanceRate = "order_acceptance_rate"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -40,6 +51,8 @@ public struct BusinessInsightsServicesDTO: Decodable, Sendable, Hashable {
         medianResponseMinutes = container.lenientCount(forKey: .medianResponseMinutes)
         bookingsCompleted = container.lenientCount(forKey: .bookingsCompleted) ?? 0
         bookingsCancelled = container.lenientCount(forKey: .bookingsCancelled) ?? 0
+        ordersCompleted = container.lenientCount(forKey: .ordersCompleted) ?? 0
+        orderAcceptanceRate = container.lenientCount(forKey: .orderAcceptanceRate)
     }
 }
 
@@ -104,6 +117,10 @@ public struct BusinessInsightsRevenueDTO: Decodable, Sendable, Hashable {
     public let avgOrderCents: Int?
     public let trend: Int?
     public let byBasis: ByBasis?
+    /// Everything customers paid, at pickup too; `salesCount` also counts the orders a gift card paid for. Nil from an older server.
+    public let salesCents: Int?
+    public let salesCount: Int?
+    public let salesTrend: Int?
 
     public struct ByBasis: Decodable, Sendable, Hashable {
         public let pantopusCents: Int
@@ -131,10 +148,16 @@ public struct BusinessInsightsRevenueDTO: Decodable, Sendable, Hashable {
         case paidTransactions = "paid_transactions"
         case avgOrderCents = "avg_order_cents"
         case byBasis = "by_basis"
+        case salesCents = "sales_cents"
+        case salesCount = "sales_count"
+        case salesTrend = "sales_trend"
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        salesCents = container.lenientCount(forKey: .salesCents)
+        salesCount = container.lenientCount(forKey: .salesCount)
+        salesTrend = container.lenientCount(forKey: .salesTrend)
         // Without the gross there is no revenue figure to show: the whole block reads as absent.
         guard let gross = container.lenientCount(forKey: .grossCents) else {
             throw DecodingError.dataCorruptedError(forKey: .grossCents, in: container, debugDescription: "No gross")
@@ -252,8 +275,11 @@ public struct BusinessActionQueueDTO: Decodable, Sendable, Hashable {
     public let matchedPulseAsks: Int
     public let unrepliedReviews: Int
     public let liveMoments: Int
+    /// Storefront orders waiting to be accepted (Wave D).
+    public let pendingOrders: Int
 
     private enum CodingKeys: String, CodingKey {
+        case pendingOrders = "pending_orders"
         case unreadMessages = "unread_messages"
         case pendingQuotes = "pending_quotes"
         case matchedPulseAsks = "matched_pulse_asks"
@@ -268,6 +294,7 @@ public struct BusinessActionQueueDTO: Decodable, Sendable, Hashable {
         matchedPulseAsks = container.lenientCount(forKey: .matchedPulseAsks) ?? 0
         unrepliedReviews = container.lenientCount(forKey: .unrepliedReviews) ?? 0
         liveMoments = container.lenientCount(forKey: .liveMoments) ?? 0
+        pendingOrders = container.lenientCount(forKey: .pendingOrders) ?? 0
     }
 }
 
@@ -293,6 +320,13 @@ public enum BusinessPageSource: String, Sendable, Hashable {
     case pulseReply = "pulse_reply"
     case search
     case mailCoupon = "mail_coupon"
+    /// An opened Local Offer, and a customer note. For counting only: an order from either is the business's own page's.
+    case mailOffer = "mail_offer"
+    case mailNote = "mail_note"
+    /// An item found in the app's own search (Phase C1).
+    case globalSearch = "global_search"
+    /// A link an AI assistant put together (Phase C1).
+    case mcpAgent = "mcp_agent"
     /// A page opened from anywhere else (page views only).
     case directLink = "direct_link"
 }

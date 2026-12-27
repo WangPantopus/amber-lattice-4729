@@ -31,7 +31,7 @@ const { computeUtilityScore } = require('../utils/feedRanking');
 const { reactionNotice, normalizePostReaction, shownReaction, normalizePostSignal, shownSignal } = require('../utils/postReaction');
 const s3 = require('../services/s3Service');
 const feedService = require('../services/feedService');
-const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
+const { loadChatPeople, chatPersonRow, nameFor } = require('../services/chatPeople');
 const marketplaceService = require('../services/marketplace/marketplaceService');
 const { generateNeighborhoodFacts } = require('../services/ai/neighborhoodFactService');
 const { encodeGeohash6: _encodeGeohash6 } = require('../utils/geohash');
@@ -244,7 +244,7 @@ const {
   audienceCanReadPost,
 } = require('../services/pulse/readAccess');
 const { scopeAccessForHomes } = require('../services/pulse/readScopes');
-const { previewAudience, PREVIEW_VIEWER_ID } = require('../utils/profilePreview');
+const { previewAudience, PREVIEW_VIEWER_ID, namesAsPreviewed } = require('../utils/profilePreview');
 
 const TOPIC_VALUES = PULSE_TOPICS;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -777,13 +777,15 @@ async function serializeCommentsForViewer(comments, post, viewerUserId, prepared
     return serializeCommentForViewer(comment,
       authors ? authors.get(comment.user_id) || { id: '', displayName: 'Fan', href: null } : null,
       viewerUserId, people?.get(String(comment.user_id)));
-  });
+  // Who marked a reply helpful and what a moderator noted are not for its readers.
+  }).map(({ helpful_by: _by, moderation_rule: _rule, moderation_note: _note, ...shown }) => shown);
 }
 
 function serializeLikeForViewer(like) {
   if (!like) return null;
   const { user: rawUser, ...safe } = like;
-  const identity = serializeUserIdentityForViewer(rawUser);
+  // Named by the route, for this reader.
+  const identity = serializeUserIdentityForViewer(rawUser, { asGiven: true });
   return {
     ...safe,
     user: identity,
@@ -942,8 +944,9 @@ async function requireVisiblePost({ postId, userId, res, select = POST_VISIBILIT
 
 // A like, comment, reply or repost notice names the person who acted as their comments do: a person by their Local
 // Profile's name, a business (or anyone without a Local Profile) by the account. The metadata keeps the account id.
-async function getUserDisplayName(userId) {
-  return (await loadChatPeople([userId])).get(String(userId))?.displayName || 'Someone';
+// `reader`: the one the notice goes to, by whom the name is whole or "Lena H." (utils/shownNames.js).
+function getUserDisplayName(userId, reader) {
+  return nameFor(reader, userId);
 }
 
 // ============ POST ROUTES ============
@@ -1281,6 +1284,10 @@ router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (
     const requestedVisibility = postAs !== 'persona' && visibility === 'followers'
       ? 'connections'
       : visibility;
+    // The author's choice limits who sees the post: one for their connections goes to them, never to the people around a
+    // place or to everyone, whatever audience or targets came with it.
+    const connectionsOnly = requestedVisibility === 'connections';
+    if (connectionsOnly && [...LOCAL_AUDIENCES, 'public'].includes(requestedAudience)) requestedAudience = 'connections';
     if (postAs === 'persona' && !isPersonaEnabled()) {
       return res.status(404).json({ error: 'Beacons are not enabled.' });
     }
@@ -1486,7 +1493,7 @@ router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (
 
     // ── v1.1: Place posting eligibility gate ──
     const placeAudiences = ['nearby', 'neighborhood', 'saved_place', 'target_area'];
-    const isPlacePost = postAs !== 'persona' && (
+    const isPlacePost = postAs !== 'persona' && !connectionsOnly && (
       placeAudiences.includes(requestedAudience) ||
       (distributionTargets && distributionTargets.includes('place'))
     );
@@ -1641,6 +1648,8 @@ router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (
       if (!original || original.archived_at || !(await canViewPost(original, userId).catch(() => false))) {
         return res.status(404).json({ error: "This post isn't available anymore.", code: 'QUOTED_POST_UNAVAILABLE' });
       }
+      const refused = await penName.gate.repostRefusal(userId, original, quotedPostId);
+      if (refused) return res.status(refused.status).json({ error: refused.message, code: refused.code });
       quotedPost = original;
     }
 
@@ -1745,7 +1754,7 @@ router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (
     }
 
     // v1.1: Compute distribution_targets from audience + cross-post toggles
-    if (distributionTargets && distributionTargets.length > 0) {
+    if (distributionTargets && distributionTargets.length > 0 && !connectionsOnly) {
       // Explicit distribution_targets from client takes precedence
       postData.distribution_targets = distributionTargets;
     } else {
@@ -2245,8 +2254,8 @@ router.get('/feed', verifyToken, async (req, res) => {
             {
               id: transitionId,
               type: 'transition',
-              title: 'Pulse Is Coming Alive Near You!',
-              body: `${realPostCount} people near you have posted recently. Real conversations are happening \u2014 join in!`,
+              title: 'People near you are posting',
+              body: `${realPostCount} people near you posted lately. Say hello, or ask something.`,
               source: 'Community',
               post_type: 'neighborhood_win',
               cta: 'Say hello to people near you',
@@ -2549,7 +2558,12 @@ router.get('/saved', verifyToken, async (req, res) => {
     // The viewer's like/save/repost state, as every feed lane returns it (the cards draw it).
     // Enrichment also applies location privacy, once, so pins match the post page.
     const serializedPosts = await enrichFeedPosts(
-      validSaves.map(s => ({ ...s.post, savedAt: s.created_at })),
+      // The fields every list sends, never the stored row; the address only on the viewer's own.
+      validSaves.map(s => ({
+        ...normalizeFeedPostRow(s.post, new Set(), new Set()),
+        ...(s.post.user_id === userId && s.post.location_address ? { location_address: s.post.location_address } : {}),
+        savedAt: s.created_at,
+      })),
       userId
     );
 
@@ -3693,6 +3707,8 @@ router.delete('/:id', verifyToken, async (req, res) => {
         return res.status(503).json({ error: 'Post media could not be removed. Please retry.' });
       }
     }
+    // Whoever saved it keeps a line that it isn't available any more; its writer doesn't need one.
+    await supabaseAdmin.from('PostSave').delete().eq('post_id', id).eq('user_id', userId);
     const { error } = await supabaseAdmin.from('Post').delete().eq('id', id).eq('user_id', existing.user_id);
     if (error) { logger.error('Error deleting post', { error: error.message, postId: id }); return res.status(500).json({ error: 'Failed to delete post' }); }
     // The record of who wrote a made-up-name post goes with it.
@@ -3992,9 +4008,10 @@ router.post('/:id/like', verifyToken, async (req, res) => {
     // on a repeated request), in the words the apps use ("Ben reacted ❤️ to your post", "Ben is going to your event").
     const started = setsReaction ? data.added === true : data.liked && data.changed !== false;
     if (started && post.user_id !== userId) {
-      getUserDisplayName(userId).then(name => {
+      // An author whose switch is off sees emoji on the post, so the notice says the emoji too.
+      Promise.all([getUserDisplayName(userId, post.user_id), reinventedFor(post.user_id).catch(() => false)]).then(([name, signals]) => {
         const { link, extraMeta } = postEngagementNotificationLink(post, id);
-        const { title, icon } = reactionNotice(post.post_type, name, reaction);
+        const { title, icon } = reactionNotice(post.post_type, name, reaction, { signals });
         notificationService.createNotification({
           userId: post.user_id,
           type: 'post_liked',
@@ -4330,9 +4347,9 @@ router.post('/:id/comments', verifyToken, validate(createCommentSchema), async (
       return res.status(429).json({ error: 'You are commenting too quickly. Please wait a moment before posting again.' });
     }
 
-    const commenterName = () => pen ? Promise.resolve(pen.name) : audienceAuthors
+    const commenterName = (reader) => pen ? Promise.resolve(pen.name) : audienceAuthors
       ? Promise.resolve(audienceAuthors.get(userId)?.displayName || 'Fan')
-      : getUserDisplayName(userId);
+      : getUserDisplayName(userId, reader);
     // What a notice says about who replied: the made-up name's id, never the account, when the reply carries one.
     const actorMetadata = pen ? { pen_name_id: pen.id }
       : audienceAuthors ? { persona_id: post.identity_context_id } : { user_id: userId };
@@ -4368,9 +4385,9 @@ router.post('/:id/comments', verifyToken, validate(createCommentSchema), async (
     const aroundYouThread = require('../services/aroundYou/threadNotices');
     const aroundYouStory = aroundYouThread.isAroundYouPost(post);
     if (aroundYouStory) {
-      commenterName().then((name) => aroundYouThread.replyCreated({
-        post, reply: newComment, replierName: name, skipUserIds: [parent?.user_id],
-      })).catch(err => {
+      aroundYouThread.replyCreated({
+        post, reply: newComment, replierName: commenterName, skipUserIds: [parent?.user_id],
+      }).catch(err => {
         logger.warn('Around you thread notice failed (non-blocking)', { error: err.message, postId });
       });
     }
@@ -4379,7 +4396,7 @@ router.post('/:id/comments', verifyToken, validate(createCommentSchema), async (
     // addressed to the system account it is stored under; notificationService sends it to its writer, or to nobody
     // (services/penName/notices.js), which is why the acting account rides in the metadata below for that case only.
     if (post.user_id !== userId && !aroundYouStory) {
-      blockService.isBlocked(userId, post.user_id).then(blocked => blocked ? null : commenterName().then(name => {
+      blockService.isBlocked(userId, post.user_id).then(blocked => blocked ? null : commenterName(post.user_id).then(name => {
         notificationService.createNotification({
           userId: post.user_id,
           type: 'post_commented',
@@ -4403,7 +4420,7 @@ router.post('/:id/comments', verifyToken, validate(createCommentSchema), async (
     // (Every made-up-name row is stored under one account, so two of them never tell their writers apart here: the
     // notice goes out and penName/notices.js drops it when the post's notice above already reaches the same person.)
     if (parent && parent.user_id !== userId && (penName.isPenNameRow(parent) || parent.user_id !== post.user_id)) {
-      commenterName().then(name => {
+      commenterName(parent.user_id).then(name => {
         const previewBody = normalizedComment.length > 100 ? normalizedComment.substring(0, 100) + '…' : normalizedComment;
         if (businessPulseReplies.isBusinessCommentRow(parent)) {
           return notifyBusinessTeam(parent.user_id, {
@@ -4478,7 +4495,7 @@ router.get('/:id/comments', verifyToken, async (req, res) => {
 // writer's connections reaches only those).
 function notifyQuote(original, quote, userId) {
   if (original.user_id === userId) return;
-  Promise.all([getUserDisplayName(userId), canViewPost(quote, original.user_id)]).then(([name, readable]) => {
+  Promise.all([getUserDisplayName(userId, original.user_id), canViewPost(quote, original.user_id)]).then(([name, readable]) => {
     if (!readable) return null;
     return notificationService.createNotification({
       userId: original.user_id,
@@ -4496,7 +4513,7 @@ function notifyQuote(original, quote, userId) {
 }
 
 function notifyRepost(post, postId, userId) {
-  getUserDisplayName(userId).then(name => {
+  getUserDisplayName(userId, post.user_id).then(name => {
     const { link, extraMeta } = postEngagementNotificationLink(post, postId);
     notificationService.createNotification({
       userId: post.user_id,
@@ -4538,6 +4555,8 @@ router.post('/:id/share', verifyToken, validate(sharePostSchema), async (req, re
     }
 
     if (shareType === 'repost' && typeof req.body.reposted === 'boolean') {
+      const refused = req.body.reposted ? await penName.gate.repostRefusal(userId, post, postId) : null;
+      if (refused) return res.status(refused.status).json({ error: refused.message, code: refused.code });
       // The repost state the client wants: a repeated request changes nothing and notifies no one.
       const { data, error } = await supabaseAdmin.rpc('set_post_repost', {
         p_post_id: postId, p_user_id: userId, p_reposted: req.body.reposted,
@@ -4575,6 +4594,8 @@ router.post('/:id/share', verifyToken, validate(sharePostSchema), async (req, re
           return res.status(500).json({ error: 'Failed to remove repost' });
         }
       } else {
+        const refused = await penName.gate.repostRefusal(userId, post, postId);
+        if (refused) return res.status(refused.status).json({ error: refused.message, code: refused.code });
         const { error: insertErr } = await supabaseAdmin
           .from('PostShare')
           .insert({ post_id: postId, user_id: userId, share_type: 'repost' });
@@ -5062,8 +5083,8 @@ async function sendProfilePosts(req, res, { pinned = false } = {}) {
   }
 }
 
-router.get('/user/:userId', verifyToken, (req, res) => sendProfilePosts(req, res));
-router.get('/user/:userId/pinned', verifyToken, (req, res) => sendProfilePosts(req, res, { pinned: true }));
+router.get('/user/:userId', verifyToken, namesAsPreviewed, (req, res) => sendProfilePosts(req, res));
+router.get('/user/:userId/pinned', verifyToken, namesAsPreviewed, (req, res) => sendProfilePosts(req, res, { pinned: true }));
 
 // ============ REPORT ============
 

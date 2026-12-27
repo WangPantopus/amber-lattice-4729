@@ -29,6 +29,8 @@ public struct EditPersonaView: View {
 
     @State private var avatarSelection: PhotosPickerItem?
     @State private var bannerSelection: PhotosPickerItem?
+    @State private var isAddingAvatar = false
+    @State private var isAddingBanner = false
     @State private var showsSavedPrompt = false
 
     /// Not `public`: the default `EditPersonaViewModel()` argument reaches an
@@ -88,10 +90,12 @@ public struct EditPersonaView: View {
         }
     }
 
+    /// Each section is the form's own, so they flow into two columns on a big screen.
     private var editor: some View {
-        VStack(alignment: .leading, spacing: Spacing.s5) {
+        Group {
             if viewModel.isCreate {
                 EditPersonaCreateHero()
+                    .padding(.horizontal, Spacing.s4)
             }
             mediaSection
             identitySection
@@ -102,7 +106,6 @@ public struct EditPersonaView: View {
                 shareSection
             }
         }
-        .padding(.horizontal, Spacing.s4)
         .accessibilityIdentifier("editPersonaContent")
     }
 
@@ -137,12 +140,20 @@ public struct EditPersonaView: View {
                     selection: $bannerSelection,
                     hasPick: viewModel.form.bannerPick != nil
                 ) { viewModel.removeBannerPick() }
+                    .addsDroppedPhotos(limit: 1, enabled: !viewModel.isSaving, isAdding: $isAddingBanner) { photos, someFailed in
+                        photos.first.map { viewModel.attachBanner(Self.pick($0.data, mimeType: $0.mimeType)) }
+                        if someFailed { viewModel.photoWasUnreadable() }
+                    }
                 PersonaAvatarPicker(
                     imageData: viewModel.form.avatarPick?.data,
                     remoteURL: viewModel.form.avatarURL,
                     selection: $avatarSelection,
                     hasPick: viewModel.form.avatarPick != nil
                 ) { viewModel.removeAvatarPick() }
+                    .addsDroppedPhotos(limit: 1, enabled: !viewModel.isSaving, isAdding: $isAddingAvatar) { photos, someFailed in
+                        photos.first.map { viewModel.attachAvatar(Self.pick($0.data, mimeType: $0.mimeType)) }
+                        if someFailed { viewModel.photoWasUnreadable() }
+                    }
             }
         }
     }
@@ -292,14 +303,23 @@ public struct EditPersonaView: View {
         PersonaStickyBar(
             label: viewModel.saveButtonLabel,
             isSaving: viewModel.isSaving,
-            isEnabled: viewModel.isValid && !viewModel.isSaving,
+            isEnabled: canSave,
             statusMessage: viewModel.statusMessage,
             errorMessage: viewModel.saveError,
-            onDiscard: onClose
-        ) {
-            Task {
-                if await viewModel.save() != nil { showsSavedPrompt = true }
-            }
+            onDiscard: onClose,
+            onSave: save
+        )
+        .sendsOnCommandReturn(viewModel.saveButtonLabel, enabled: canSave, isSending: viewModel.isSaving, perform: save)
+    }
+
+    /// A photo dropped in goes with it: Save waits for it.
+    private var canSave: Bool {
+        viewModel.isValid && !viewModel.isSaving && !isAddingBanner && !isAddingAvatar
+    }
+
+    private func save() {
+        Task {
+            if await viewModel.save() != nil { showsSavedPrompt = true }
         }
     }
 
@@ -309,20 +329,15 @@ public struct EditPersonaView: View {
         guard let item else { return }
         Task {
             guard let data = try? await item.loadTransferable(type: Data.self) else { return }
-            let mime = item.supportedContentTypes.first?.preferredMIMEType ?? "image/jpeg"
-            let ext = mime == "image/png" ? "png" : "jpg"
-            await MainActor.run {
-                // Randomised filename — the picker's `IMG_xxxx` never reaches
-                // S3 / access logs. Mirrors RN's persona media firewall.
-                assign(
-                    PersonaImagePick(
-                        data: data,
-                        fileName: "beacon-\(UUID().uuidString.prefix(8)).\(ext)",
-                        mimeType: mime
-                    )
-                )
-            }
+            assign(Self.pick(data, mimeType: item.supportedContentTypes.first?.preferredMIMEType))
         }
+    }
+
+    /// Randomised filename — the picker's `IMG_xxxx` never reaches S3 / access logs. Mirrors RN's persona media firewall.
+    private static func pick(_ data: Data, mimeType: String?) -> PersonaImagePick {
+        let mime = mimeType ?? "image/jpeg"
+        let ext = mime == "image/png" ? "png" : "jpg"
+        return PersonaImagePick(data: data, fileName: "beacon-\(UUID().uuidString.prefix(8)).\(ext)", mimeType: mime)
     }
 }
 
@@ -330,13 +345,14 @@ public struct EditPersonaView: View {
 
 private struct EditPersonaLoadingBody: View {
     var body: some View {
-        VStack(spacing: Spacing.s5) {
+        Group {
             Shimmer(height: 120, cornerRadius: Radii.lg)
             Shimmer(height: 160, cornerRadius: Radii.lg)
             Shimmer(height: 200, cornerRadius: Radii.lg)
             Shimmer(height: 120, cornerRadius: Radii.lg)
         }
         .padding(.horizontal, Spacing.s4)
+        .formColumnGroup()
         .accessibilityIdentifier("editPersonaLoading")
     }
 }
@@ -366,6 +382,7 @@ private struct EditPersonaErrorBody: View {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("editPersonaRetry")
         }
         .frame(maxWidth: .infinity)
@@ -429,6 +446,8 @@ private struct PersonaSection<Content: View>: View {
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Spacing.s4)
+        .formColumnGroup()
     }
 }
 
@@ -502,6 +521,7 @@ private struct PersonaBannerPicker: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .pointerCardHover(cornerRadius: Radii.lg)
                 .accessibilityLabel("Choose banner image")
                 .accessibilityIdentifier("editPersonaBannerPicker")
 
@@ -553,6 +573,7 @@ private struct PersonaAvatarPicker: View {
                     .overlay(Circle().stroke(Theme.Color.appBorder, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.pill)
                 .accessibilityLabel("Choose avatar image")
                 .accessibilityIdentifier("editPersonaAvatarPicker")
 
@@ -586,6 +607,7 @@ private struct RemovePickButton: View {
                 .clipShape(Circle())
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.pill)
         .padding(Spacing.s1)
         .accessibilityLabel("Remove picked image")
         .accessibilityIdentifier(identifier)
@@ -706,6 +728,7 @@ private struct PersonaChoiceChip: View {
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.pill)
         .disabled(isDisabled)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier(identifier)
@@ -761,6 +784,7 @@ private struct PersonaModeRow: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.md)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("editPersonaAudienceMode_\(option.rawValue)")
     }
@@ -819,6 +843,7 @@ private struct PersonaLinkRow: View {
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Remove link \(link.label)")
             .accessibilityIdentifier("editPersonaRemoveLink")
         }
@@ -855,6 +880,7 @@ private struct PersonaAddLinkRow: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerHighlight(cornerRadius: Radii.lg)
         .disabled(disabled)
         .accessibilityLabel("Add link, up to 8")
         .accessibilityIdentifier("editPersonaAddLink")
@@ -939,6 +965,7 @@ private struct PersonaShareCardView: View {
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+        .pointerLift(cornerRadius: Radii.sm)
     }
 }
 
@@ -971,6 +998,7 @@ private struct PersonaStickyBar: View {
                             .padding(.horizontal, Spacing.s3)
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("editPersonaDiscard")
 
                     Spacer(minLength: Spacing.s0)
@@ -992,6 +1020,7 @@ private struct PersonaStickyBar: View {
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .pointerLift(cornerRadius: Radii.lg)
                     .disabled(!isEnabled)
                     .accessibilityLabel(label)
                     .accessibilityIdentifier("editPersonaSave")

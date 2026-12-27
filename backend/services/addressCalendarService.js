@@ -112,7 +112,7 @@ function taxDateGuidance(state) {
 // 8 s; Today and the Place page wait for this calendar, so it stops waiting a
 // little before Place's 3.5 s section budget. The lookup keeps running and
 // caches the county, so its rules show from the next load.
-const COUNTY_WAIT_MS = 3000;
+const COUNTY_WAIT_MS = 2500;
 // County rules are public seed rows that only migrations write (a household's
 // pickup rules are home rows, read through the authorized RPC), and a migration
 // ships with a deploy that restarts this process. Today and the Place page read
@@ -233,7 +233,7 @@ function weekendTaxShift(rule, day) {
   return day.getUTCDay() === 6 ? 2 : day.getUTCDay() === 0 ? 1 : 0;
 }
 
-function expandRule(rule, fromDay, toDay, { holidays = [], moved = new Map() } = {}) {
+function expandRule(rule, fromDay, toDay, { holidays = [], moved = new Map(), used = new Set() } = {}) {
   let options;
   try {
     options = RRule.parseString(rule.rrule);
@@ -276,6 +276,7 @@ function expandRule(rule, fromDay, toDay, { holidays = [], moved = new Map() } =
     if (actual < from || actual > to) continue;
     const day = isoDate(actual);
     days.add(day);
+    if (holiday) used.add(holiday.id);
     if (holiday) moved.set(day, { moved_from: isoDate(original), holiday: holiday.params.holiday, shift_days: holiday.params.shift_days });
     if (taxShift) moved.set(day, {
       moved_from: isoDate(original),
@@ -307,11 +308,11 @@ function pickupScheduleVersion(rules, homeId) {
  * The address calendar for a home.
  * @returns {Promise<{upcoming: object[], next: object|null, needs_pickup_day: boolean, pickup_version: string, window_days: number, rule_count: number}>}
  */
-async function composeForHome(home, { now = new Date(), windowDays = WINDOW_DAYS, rules: suppliedRules = null, countyReads = null } = {}) {
+async function composeForHome(home, { now = new Date(), windowDays = WINDOW_DAYS, rules: suppliedRules = null, countyReads = null, county: withCounty = true } = {}) {
   const today = localToday(home, now);
   const end = isoDate(new Date(noonUtc(today).getTime() + windowDays * 86400000));
   // The home's own rules and its county rules don't depend on each other.
-  const [base, county] = await Promise.all([suppliedRules || loadRules(home), countyRulesFor(home, countyReads)]);
+  const [base, county] = await Promise.all([suppliedRules || loadRules(home), withCounty ? countyRulesFor(home, countyReads) : []]);
   const baseIds = new Set(base.map((r) => r.id));
   const loaded = [...base, ...county.filter((r) => !baseIds.has(r.id))];
   const hasHouseholdPickup = loaded.some((r) => r.scope_type === 'home' && PICKUP_KINDS.has(r.kind));
@@ -326,9 +327,10 @@ async function composeForHome(home, { now = new Date(), windowDays = WINDOW_DAYS
   const holidays = rules.filter((r) => r.kind === 'pickup_holiday');
 
   const upcoming = [];
+  const used = new Set(); // the holidays that move a pickup shown here
   for (const rule of rules) {
     const moved = new Map();
-    for (const day of expandRule(rule, today, end, { holidays, moved })) {
+    for (const day of expandRule(rule, today, end, { holidays, moved, used })) {
       upcoming.push({
         rule_id: rule.id,
         kind: rule.kind,
@@ -348,6 +350,11 @@ async function composeForHome(home, { now = new Date(), windowDays = WINDOW_DAYS
       });
     }
   }
+  // A home that set its own days hears of a holiday only when it moves one of them: "Friday garbage moves to Monday" says
+  // nothing to a home collected on Monday.
+  const said = hasHouseholdPickup ? upcoming.filter((e) => e.kind !== 'pickup_holiday' || e.confidence !== 'official' || used.has(String(e.rule_id))) : upcoming.slice();
+  upcoming.length = 0;
+  upcoming.push(...said);
   upcoming.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : SCOPE_RANK[a.scope] - SCOPE_RANK[b.scope]));
   // Belt and braces under migration 198's unique index: two rules that say
   // the same thing on the same day are one line on the card, never two.
@@ -405,6 +412,28 @@ function generalPickupWords(entry) {
 async function composeForHomeId(homeId, { userId, ...options } = {}) {
   const { home, rules } = await getPickupContext(homeId, userId);
   return composeForHome(home, { ...options, rules });
+}
+
+/**
+ * The next pickup days the household set itself, holiday moves included: { date, kinds, days_until } each, the next one
+ * as `pickup` (null when none comes within `windowDays`, or the household set no days). A city's or county's general schedule never counts, so the
+ * county isn't looked up. Reads as the person: a home that refuses them throws (403 or 404), as composeForHomeId does.
+ * @returns {Promise<{ pickup: object|null, days: { date: string, kinds: string[], days_until: number }[], timeZone: string, set: boolean }>}
+ */
+async function nextHouseholdPickup(homeId, { userId, now = new Date(), windowDays = 35 }) {
+  const { home, rules } = await getPickupContext(homeId, userId);
+  const calendar = await composeForHome(home, { now, windowDays, rules, county: false });
+  const events = calendar.upcoming.filter((event) => event.scope === 'home' && PICKUP_KINDS.has(event.kind) && event.days_until >= 1);
+  const days = [...new Set(events.map((event) => event.date))].map((date) => ({
+    date, days_until: events.find((event) => event.date === date).days_until,
+    kinds: [...PICKUP_KINDS].filter((kind) => events.some((event) => event.date === date && event.kind === kind)),
+  }));
+  return {
+    pickup: days[0] || null,
+    days,
+    timeZone: resolveHomeTimezone(home),
+    set: calendar.needs_pickup_day === false,
+  };
 }
 
 // ── Resident override: "my pickup day is Thursday" ──────────
@@ -597,7 +626,7 @@ async function clearPickupDay(home, userId, expectedVersion = null) {
 module.exports = {
   composeForHome,
   getPickupContext,
-  composeForHomeId,
+  composeForHomeId, nextHouseholdPickup,
   setPickupDay,
   setPickupSchedule,
   clearPickupDay,

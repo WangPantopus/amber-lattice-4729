@@ -34,8 +34,7 @@ struct VariablePickerSheet: View {
             }
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityIdentifier("scheduling.templates.variablePicker")
     }
 
@@ -103,6 +102,7 @@ struct VariablePickerSheet: View {
             .padding(.vertical, 11)
             .frame(minHeight: 48)
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("variableRow_\(variable.key)")
@@ -124,7 +124,7 @@ struct VariablePickerSheet: View {
                 .frame(maxWidth: 230)
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
     }
 }

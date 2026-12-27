@@ -45,6 +45,7 @@ import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.homes.invite_owner.ToastPayload
 import app.pantopus.android.ui.screens.shared.form.FormFieldGroup
@@ -665,6 +666,7 @@ private fun ScheduleSection(
                             uncheckedThumbColor = PantopusColors.appTextInverse,
                             uncheckedTrackColor = PantopusColors.appBorderStrong,
                         ),
+                    modifier = Modifier.switchName("Anonymous voting"),
                 )
             }
 

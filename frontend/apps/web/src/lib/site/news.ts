@@ -12,6 +12,7 @@ import { API_BASE_URL, US_STATES, buildPostAppUrl } from '@pantopus/utils';
 import { buildShareMetadata, summarizeText, type PublicFetchResult } from '@/lib/publicShare';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from './jsonLd';
+import { publicReadLimit } from '@/lib/publicReadLimit';
 
 const API = API_BASE_URL.replace(/\/+$/, '');
 
@@ -143,7 +144,7 @@ function newsReadHeaders(): Record<string, string> {
 
 async function fetchNewsJson<T>(path: string, revalidate = 60): Promise<PublicFetchResult<T>> {
   try {
-    const response = await fetch(`${API}${path}`, { next: { revalidate }, headers: newsReadHeaders() });
+    const response = await fetch(`${API}${path}`, { next: { revalidate }, signal: publicReadLimit(), headers: newsReadHeaders() });
     if (!response.ok) return { data: null, status: response.status };
     return { data: (await response.json()) as T, status: response.status };
   } catch {

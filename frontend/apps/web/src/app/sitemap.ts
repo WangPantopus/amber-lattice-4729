@@ -1,7 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { API_BASE_URL } from '@pantopus/utils';
-import { isLaunchCutPath } from '@/lib/featureFlags';
-import { fetchPublicCardDesigns, openThankYou, publicShelvesOn } from '@/lib/publicShare';
+import { isLaunchCutPath, launchFeatures } from '@/lib/featureFlags';
+import { fetchPublicCardDesigns, openOccasions, openThankYou, publicShelvesOn } from '@/lib/publicShare';
 import { businessPath, fetchBusinessSitemap } from '@/lib/site/business';
 import { EXPLORE_PATH, fetchDirectoryPlaces, placePath } from '@/lib/site/directory';
 import { GUIDE_PAGES } from '@/lib/site/guidePages';
@@ -15,6 +15,7 @@ import {
   newsStoryWhereOf,
 } from '@/lib/site/news';
 import { PILLAR_PAGES } from '@/lib/site/pillarPages';
+import { publicReadLimit } from '@/lib/publicReadLimit';
 
 // The pages search engines may read, at the address every page's canonical link uses. robots.ts points to this file
 // in production only; staging and local builds tell search engines to stay out, whatever is listed here.
@@ -27,7 +28,7 @@ const SITE_URL = 'https://pantopus.com';
 
 // Public pages anyone can read, signed in or not (robots.ts keeps the private paths out).
 const PUBLIC_PAGES = [
-  '/', '/start', '/tax-check', '/cards', '/news', '/businesses', '/businesses/explore', '/list-your-business', '/download', '/pricing', '/help', '/register', '/login',
+  '/', '/start', '/tax-check', '/cards', '/news', '/businesses', '/businesses/explore', '/list-your-business', '/crew-day', '/download', '/pricing', '/help', '/register', '/login',
   '/verify-claim', '/verify-residency',
   '/about', '/about/data-sources', '/contact', '/privacy', '/terms', '/child-safety', '/delete-account',
 ];
@@ -51,6 +52,7 @@ async function countyPages(): Promise<string[]> {
       : { Accept: 'application/json' };
     const res = await fetch(`${API_BASE_URL.replace(/\/+$/, '')}/api/public/county-guide`, {
       next: { revalidate: 3600 },
+      signal: publicReadLimit(),
       headers,
     });
     if (!res.ok) return [];
@@ -67,7 +69,7 @@ async function countyPages(): Promise<string[]> {
   }
 }
 
-// Every Christmas card's page and, with the shelves on, each collection's page: from the one answer /cards itself
+// Every Christmas card's page, the page of all of them and, with the shelves on, each collection's: from the one answer /cards itself
 // reads (cached a minute), never a call per card. The backend answers 404 while Christmas cards are off.
 // A card's entry names its picture too, so the card can be found in a picture search.
 async function cardPages(): Promise<{ paths: string[]; pictures: Map<string, string> }> {
@@ -80,9 +82,14 @@ async function cardPages(): Promise<{ paths: string[]; pictures: Map<string, str
     ...thanks.collections.map((c) => `/cards/collection/${c.slug}`),
   ];
   const cards = [...data.designs, ...thanks.designs].filter((d) => d.slug);
+  // Another day's cards (New Year's) are made on one page, there while they can be sent.
+  const occasions = launchFeatures.cardTable ? openOccasions(data) : [];
   return {
-    paths: [...cards.map((d) => `/cards/${d.slug}`), ...collections],
-    pictures: new Map(cards.map((d) => [`/cards/${d.slug}`, `${SITE_URL}/holiday-cards/${d.id}.jpg`])),
+    paths: ['/cards/christmas', ...occasions.map((o) => `/cards/${o.slug}`), ...cards.map((d) => `/cards/${d.slug}`), ...collections],
+    pictures: new Map([
+      ...occasions.map((o): [string, string] => [`/cards/${o.slug}`, `${SITE_URL}/holiday-cards/${o.designs[0].id}.jpg`]),
+      ...cards.map((d): [string, string] => [`/cards/${d.slug}`, `${SITE_URL}/holiday-cards/${d.id}.jpg`]),
+    ]),
   };
 }
 

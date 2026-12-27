@@ -130,7 +130,7 @@ enum ConvergenceEndpoints {
     }
 }
 
-/// The piece open, from Pulse's list (`fromList`) or from the viewer, one at a time.
+/// The piece open from Pulse's list; the viewer has its own (`MomentsViewerSheets`).
 @Observable
 @MainActor
 final class ConvergencePrompt {
@@ -141,9 +141,6 @@ final class ConvergencePrompt {
     }
 
     var fromList: Open?
-    var inViewer: Open?
-    /// The viewer `inViewer` was opened over (I-H11, `MomentTogetherSheets`).
-    @ObservationIgnored var viewer: ObjectIdentifier?
 
     /// A Moment of a piece opens the piece (switch on); anything else opens as before.
     func opens(_ moment: MomentDTO) -> Bool {
@@ -156,12 +153,12 @@ final class ConvergencePrompt {
 /// Pulse's list opens a piece here (`ReinventedPulseView`).
 struct MomentConvergenceListSheet: ViewModifier {
     @State private var prompt = ConvergencePrompt.shared
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
-        content.sheet(item: $prompt.fromList) { open in
+        content.sheet(item: AppScenes.shared.oneWindow($prompt.fromList, "moments.sky.list", in: sceneID)) { open in
             MomentConvergenceView(id: open.id)
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+                .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         }
     }
 }
@@ -209,21 +206,24 @@ struct MomentConvergenceView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Spacing.s4)
         }
+        // As a card on an iPad it is as tall as this; not a sliver first, while it loads.
+        .frame(idealHeight: piece == nil ? 460 : nil)
         .background(Theme.Color.appBg)
         .task(id: id) { await read() }
         .sheet(item: $shown) { item in
             switch item {
             case let .scene(open):
                 MomentCrowdView(id: open.id)
-                    .presentationDetents([.large])
+                    .presentationSizingPageOnIPad()
                     .presentationDragIndicator(.visible)
             case let .profile(profile):
                 MomentsProfilePage(profile: profile) { shown = nil }
-                    .presentationDetents([.large])
+                    .presentationSizingPageOnIPad()
                     .presentationDragIndicator(.visible)
                     .presentationBackground(Theme.Color.appBg)
             }
         }
+        .dismissesOnEscape()
         .accessibilityIdentifier("together.convergence")
     }
 
@@ -262,12 +262,11 @@ struct MomentConvergenceView: View {
     }
 
     private func photos(_ moments: [MomentDTO]) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.s2), GridItem(.flexible(), spacing: Spacing.s2)], spacing: Spacing.s2) {
+        // Two across on every iPhone; as many as fit at 164 pt in the page-sized sheet on an iPad and on the open Duo.
+        LazyVGrid(columns: WideLayout.gridColumns(phone: 2, minimum: 164, spacing: Spacing.s2), spacing: Spacing.s2) {
             ForEach(moments) { moment in
                 VStack(alignment: .leading, spacing: 4) {
-                    Color.clear
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 180)
+                    TogetherTile(standing: WideLayout.isBigScreen) { Color.clear }
                         .overlay {
                             AsyncImage(url: moment.kind == .video ? moment.poster : moment.media) { image in
                                 image.resizable().scaledToFill()
@@ -277,6 +276,7 @@ struct MomentConvergenceView: View {
                         }
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md))
                         .contentShape(Rectangle())
+                        .pointerCardHover(cornerRadius: Radii.md)
                         .onTapGesture { shown = .scene(CrowdOpen(id: moment.id)) }
                         .accessibilityElement()
                         .accessibilityLabel(moment.caption ?? "\(moment.author.name)’s photo")
@@ -297,7 +297,10 @@ struct MomentConvergenceView: View {
             .lineLimit(1)
         if let open = MomentsViewerProfile(moment.author) {
             Button { shown = .profile(open) } label: {
-                name.frame(minHeight: 28, alignment: .leading).contentShape(Rectangle())
+                name
+                    .frame(minHeight: 28, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(moment.author.name)'s profile")
@@ -380,14 +383,10 @@ enum SkyBand {
 /// In the viewer's chip row: "Tonight’s sky", opening the piece over the viewer.
 struct MomentConvergenceChip: View {
     let model: MomentsViewerModel
-    @State private var prompt = ConvergencePrompt.shared
 
     var body: some View {
         if PulseReinventedFlags.shared.isOn, let sky = model.moment?.together.convergence {
-            Button {
-                prompt.viewer = ObjectIdentifier(model)
-                prompt.inViewer = .init(id: sky.id)
-            } label: {
+            Button { model.over = .sky(sky.id) } label: {
                 HStack(spacing: 6) {
                     Icon(sky.kind == "first_snow" ? .snowflake : .sunset, size: 15, strokeWidth: 2.2, color: .white)
                     Text(sky.tag)
@@ -399,42 +398,47 @@ struct MomentConvergenceChip: View {
                 .background(Capsule().fill(Color.black.opacity(0.45)))
                 .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1))
                 .contentShape(Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens every photo of this sky")
             .accessibilityIdentifier("moments.viewer.convergence")
-            .sheet(item: $prompt.inViewer) { open in
-                MomentConvergenceView(id: open.id)
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
-            }
         }
     }
 }
 
-/// A Retake, a sky piece or a pinboard opened over a viewer holds that viewer still (I-H11). When the viewer went away
-/// under its sheet (the switch went off, a sign-out, its cover closed), the sheet's "open" stayed set, and every Moment
-/// played after that stood still. Each is closed with the viewer it was opened over, and only that one: a pinboard
-/// plays its pieces in a viewer of their own over the board, and that viewer closing leaves the board open.
 @MainActor
 enum MomentTogetherSheets {
-    static func viewerGone(_ model: MomentsViewerModel) {
-        let gone = ObjectIdentifier(model)
-        if RetakePrompt.shared.viewer == gone { (RetakePrompt.shared.inViewer, RetakePrompt.shared.viewer) = (nil, nil) }
-        if ConvergencePrompt.shared.viewer == gone {
-            (ConvergencePrompt.shared.inViewer, ConvergencePrompt.shared.viewer) = (nil, nil)
+    /// A viewer goes from the Moment `momentId` to `showing`, or closes (nil): what is open over it and what is typed there,
+    /// a pin's card, a pin being dropped, a dot and an item's answers close with the Moment they are on. With several
+    /// windows, another viewer's stay open.
+    static func left(_ momentId: String?, for showing: String?, by model: MomentsViewerModel) {
+        if showing == nil || showing != momentId {
+            if model.over != nil { model.over = nil }
+            model.written.clear()
         }
-        if PinboardPrompt.shared.viewer == gone { (PinboardPrompt.shared.inViewer, PinboardPrompt.shared.viewer) = (nil, nil) }
-        // The replies and the guess sheet are open over one viewer at a time and hold every viewer still while set:
-        // they close with the viewer that goes.
-        MomentRepliesPrompt.shared.open = nil
-        MomentGuessPrompt.shared.open = nil
+        let others = AppScenes.windowScenes.count > 1
+        let pins = MomentPinsStore.shared
+        if !others || pins.cardOn == nil || pins.cardOn == momentId { pins.closeCard() }
+        if !others || MomentDotPrompt.shared.isOn(momentId) { MomentDotPrompt.shared.closeOthers(than: showing) }
+        if showing == nil, !others || MomentPlayStore.shared.answersOf?.moment == momentId { MomentPlayStore.shared.answersOf = nil }
     }
 }
 
-extension MomentsViewerModel {
-    /// The viewer holds still while a piece is open over it.
-    var convergenceOpen: Bool {
-        ConvergencePrompt.shared.inViewer != nil
+/// A photo's tile in a pinboard or a sky piece: as wide as its column and 180 pt tall on a phone; `standing` (a big screen,
+/// where the columns are wider) a 4:5 of its own width, so a standing photo isn't cut to a strip. One view either way, so
+/// a fold doesn't load the pictures again.
+struct TogetherTile: Layout {
+    let standing: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews _: Subviews, cache _: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 180, height: 180)).width
+        return CGSize(width: width, height: standing && width.isFinite ? width * 5 / 4 : 180)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        for subview in subviews {
+            subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        }
     }
 }

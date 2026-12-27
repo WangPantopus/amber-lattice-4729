@@ -109,6 +109,47 @@ enum QuoteTime {
         return formatter
     }
 
+    /// "Thu, Dec 10, 9:00 AM to 1:00 PM" where the business is, as the server words it on the quote's card.
+    static func words(_ start: Date, minutes: Int?, in zone: TimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let clock = Date.FormatStyle(locale: Locale(identifier: "en_US"), calendar: calendar, timeZone: zone).hour().minute()
+        let from = "\(dayWords(start, in: zone)), \(start.formatted(clock))"
+        guard let minutes else { return from }
+        let end = start.addingTimeInterval(TimeInterval(minutes * 60))
+        let day = calendar.isDate(end, inSameDayAs: start) ? "" : "\(dayWords(end, in: zone)), "
+        return "\(from) to \(day)\(end.formatted(clock))"
+    }
+
+    /// "9:00 AM to 1:00 PM" where the business is; a time that isn't on this day says its own: "Mon, Dec 21, 10:00 PM to
+    /// 2:00 AM".
+    static func clockWords(_ start: Date, to end: Date, on day: Date, in zone: TimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let clock = Date.FormatStyle(locale: Locale(identifier: "en_US"), calendar: calendar, timeZone: zone).hour().minute()
+        func words(_ time: Date) -> String {
+            let hour = time.formatted(clock)
+            return calendar.isDate(time, inSameDayAs: day) ? hour : "\(dayWords(time, in: zone)), \(hour)"
+        }
+        return end > start ? "\(words(start)) to \(words(end))" : words(start)
+    }
+
+    /// "Thu, Dec 10" where the business is; "Mon, Jan 4, 2027" in another year.
+    static func dayWords(_ date: Date, in zone: TimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let day = Date.FormatStyle(locale: Locale(identifier: "en_US"), calendar: calendar, timeZone: zone)
+            .weekday(.abbreviated)
+            .month(.abbreviated)
+            .day()
+        return date.formatted(calendar.isDate(date, equalTo: Date(), toGranularity: .year) ? day : day.year())
+    }
+
+    /// "Dec 22" where the business is, as "Good until" on the quote's card has it.
+    static func lastDayWords(_ date: Date, in zone: TimeZone) -> String {
+        date.formatted(Date.FormatStyle(locale: Locale(identifier: "en_US"), timeZone: zone).month(.abbreviated).day())
+    }
+
     /// The usual lengths a job takes, with this one among them.
     static func durations(with duration: Int?) -> [Int] {
         let usual = [30, 60, 90, 120, 180, 240, 360, 480]

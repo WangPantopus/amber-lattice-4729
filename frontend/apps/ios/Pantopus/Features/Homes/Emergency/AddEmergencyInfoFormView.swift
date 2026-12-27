@@ -56,10 +56,13 @@ public struct AddEmergencyInfoFormView: View {
                     ProgressView("Checking edit permission…")
                 } else {
                     Text("Editing is unavailable. Check your access and try again.")
-                    Button("Retry") { Task { await refreshPermission() } }
+                    Button { Task { await refreshPermission() } } label: {
+                        Text("Retry").pointerHighlight(outset: Spacing.s2)
+                    }
                 }
             }
         )
+        .livePreview { AddEmergencyInfoPreview(viewModel: viewModel, example: titlePlaceholder, isShown: canManage) }
         .background(Theme.Color.appBg)
         .disabled(viewModel.isSaving)
         .interactiveDismissDisabled(viewModel.isSaving || viewModel.isDirty)
@@ -118,7 +121,7 @@ public struct AddEmergencyInfoFormView: View {
                     showsMemberPicker = false
                 }
             )
-            .presentationDetents([.medium, .large])
+            .presentationDetentsFittingContentOnIPad([.medium, .large])
         }
     }
 
@@ -240,6 +243,7 @@ public struct AddEmergencyInfoFormView: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 )
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("field_verifiedBy")
@@ -330,6 +334,7 @@ private struct CategoryTile: View {
                         lineWidth: isSelected ? 2 : 1
                     )
             )
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("categoryTile_\(category.rawValue)")
@@ -365,6 +370,7 @@ private struct SeverityChipButton: View {
                         lineWidth: isSelected ? 2 : 0
                     )
             )
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("severityChip_\(severity.rawValue)")
@@ -390,7 +396,7 @@ private struct MemberPickerSheet: View {
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Close") { dismiss() }
+                Button { dismiss() } label: { Text("Close").pointerHighlight(outset: Spacing.s2) }
                     .foregroundStyle(Theme.Color.primaryInk)
                     .accessibilityIdentifier("memberPicker_close")
             }
@@ -408,6 +414,8 @@ private struct MemberPickerSheet: View {
                                 Spacer()
                             }
                             .padding(Spacing.s4)
+                            .pointerClickArea()
+                            .pointerRowHover()
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("memberPicker_clear")
@@ -446,6 +454,8 @@ private struct MemberPickerSheet: View {
                                     }
                                 }
                                 .padding(Spacing.s4)
+                                .contentShape(Rectangle())
+                                .pointerRowHover()
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("memberPicker_member_\(member.userId)")
@@ -455,6 +465,7 @@ private struct MemberPickerSheet: View {
             }
         }
         .background(Theme.Color.appSurface)
+        .closesOnEscape { dismiss() }
     }
 }
 

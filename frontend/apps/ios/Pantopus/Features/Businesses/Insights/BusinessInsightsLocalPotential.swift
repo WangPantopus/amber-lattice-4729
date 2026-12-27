@@ -11,18 +11,16 @@
 import SwiftUI
 
 @MainActor
-struct BizInsightsLocalPotentialCard: View {
+struct BizInsightsNearbyHomes: View {
     let potential: BusinessLocalPotentialDTO?
     @Binding var radiusMiles: Int?
+    /// May send mail, not only look at Mail & Offers.
+    var canSend = true
     /// Opens Wave E's mailer; nil (this build has none) keeps the card's "Coming soon".
     var onSendMailer: (@MainActor () -> Void)?
 
     var body: some View {
-        BizInsightsCard(
-            title: "Verified homes nearby",
-            caption: "Rounded down into ranges, never single homes.",
-            identifier: "insights.card.localPotential"
-        ) {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
             if let potential, let radius = potential.radius(chosen: radiusMiles) {
                 if potential.radii.count > 1 { radiusSwitch(potential) }
                 band(radius)
@@ -77,6 +75,7 @@ struct BizInsightsLocalPotentialCard: View {
                         .background(isOn ? Theme.Color.businessSolid : Theme.Color.appSurface)
                         .clipShape(Capsule())
                         .overlay(Capsule().stroke(isOn ? Theme.Color.businessSolid : Theme.Color.appBorderStrong, lineWidth: 1))
+                        .pointerLift(cornerRadius: Radii.pill)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -137,9 +136,8 @@ struct BizInsightsLocalPotentialCard: View {
             if mail.available {
                 // Only for a member who may open Mail & Offers.
                 if let onSendMailer {
-                    BizInsightsCardButton(
-                        title: "Send a Digital Mailer",
-                        icon: .send,
+                    BizInsightsWideButton(
+                        title: canSend ? "Send local mail" : "Open Mail & Offers",
                         identifier: "insights.sendMailer",
                         action: onSendMailer
                     )

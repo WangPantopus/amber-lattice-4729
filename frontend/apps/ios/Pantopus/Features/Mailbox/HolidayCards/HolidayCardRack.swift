@@ -101,6 +101,7 @@ struct HolidayCardRack: View {
         }
         .background(MailPaper.tableNight.ignoresSafeArea())
         .environment(\.colorScheme, .dark)
+        .closesOnEscape("Back to the pictures", perform: close)
         .statusBarHidden(false)
         .task { art = await CardTableArt.load() }
         .task(id: shownId) { loadNeighboursAhead() }

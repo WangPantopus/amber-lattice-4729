@@ -106,16 +106,31 @@ private struct MailPieceBackKey: EnvironmentKey {
     }
 }
 
+private struct MailHingeMarginKey: EnvironmentKey {
+    static var defaultValue: CGFloat {
+        0
+    }
+}
+
 extension EnvironmentValues {
+    /// How far the Duo's hinge reaches into the half beside the Mailbox, for what the Mailbox itself pushes there (an
+    /// offer, the Earn page): such a page pads its leading edge by it, as the split does for the pages it shows. 0 where
+    /// Mail has no hinge between two halves.
+    var mailHingeMargin: CGFloat {
+        get { self[MailHingeMarginKey.self] }
+        set { self[MailHingeMarginKey.self] = newValue }
+    }
+
     /// The piece open beside the Mailbox, outlined in its list; nil while the Mailbox stands alone.
     var openMailPieceId: String? {
         get { self[OpenMailPieceIdKey.self] }
         set { self[OpenMailPieceIdKey.self] = newValue }
     }
 
-    /// Whether a piece's page shows Back. Not where it's the page beside the Mailbox: the list is the way back.
+    /// Whether a piece's page shows Back. Not where it's the page beside the Mailbox or beside the Vault's list: the list
+    /// is the way back.
     var mailPieceShowsBack: Bool {
-        get { self[MailPieceShowsBackKey.self] }
+        get { self[MailPieceShowsBackKey.self] && !isOpenedBesideList }
         set { self[MailPieceShowsBackKey.self] = newValue }
     }
 
@@ -151,7 +166,8 @@ extension MailTopBarConfig {
             trust: trust,
             onBack: nil,
             trailingAction: trailingAction,
-            overflowItems: overflowItems
+            overflowItems: overflowItems,
+            title: title
         )
     }
 }
@@ -199,137 +215,6 @@ private struct MailOpenSelection: ViewModifier {
     }
 }
 
-/// Each layout of the Mail tab (one column, two halves) draws its own Mailbox: a new one opens at the piece open
-/// beside it, or where the last one was scrolled to. Only the open Duo changes layouts, and it runs iOS 27.
-struct MailboxPlaceKeeper: ViewModifier {
-    let model: MailboxRootViewModel
-    let openPieceId: String?
-    let proxy: ScrollViewProxy
-
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            content.modifier(MailboxScrollPlace(model: model, openPieceId: openPieceId, proxy: proxy))
-        } else {
-            content
-        }
-    }
-}
-
-@available(iOS 18.0, *)
-private struct MailboxScrollPlace: ViewModifier {
-    let model: MailboxRootViewModel
-    let openPieceId: String?
-    let proxy: ScrollViewProxy
-
-    func body(content: Content) -> some View {
-        content.modifier(KeptScrollOffset(
-            offset: model.keptScrollOffset,
-            onChange: { model.keptScrollOffset = $0 },
-            place: {
-                guard let openPieceId else { return false }
-                proxy.scrollTo(openPieceId, anchor: .center)
-                return true
-            }
-        ))
-    }
-}
-
-/// A piece's page draws again when the Mail tab's layout changes (folding, turning the open Duo): it opens where the
-/// last one was scrolled to. Its only scroll view is the page's own.
-struct MailPageScrollPlace: ViewModifier {
-    let offset: CGFloat
-    let onChange: (CGFloat) -> Void
-
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            content.modifier(KeptScrollOffset(offset: offset, onChange: onChange))
-        } else {
-            content
-        }
-    }
-}
-
-/// Keeps the scroll offset of the scroll view within, outside it, and scrolls a new one there (or wherever `place`
-/// puts it).
-@available(iOS 18.0, *)
-private struct KeptScrollOffset: ViewModifier {
-    let offset: CGFloat
-    let onChange: (CGFloat) -> Void
-    var place: () -> Bool = { false }
-    @State private var position = ScrollPosition(edge: .top)
-    @State private var placed = false
-
-    func body(content: Content) -> some View {
-        content
-            .scrollPosition($position)
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                geometry.contentOffset.y + geometry.contentInsets.top
-            } action: { _, offset in
-                if placed { onChange(offset) }
-            }
-            .task {
-                guard !placed else { return }
-                if !place(), offset > 0 { position.scrollTo(y: offset) }
-                placed = true
-            }
-    }
-}
-
-/// The right half before a piece is picked. It never opens one by itself: opening a piece marks it read. With no
-/// mail yet, the Mailbox beside it says so.
-struct MailPiecePlaceholder: View {
-    let mailbox: MailboxRootViewModel
-
-    var body: some View {
-        if mailbox.cardsLieInPane {
-            MailCardsPane(mailbox: mailbox)
-        } else {
-            nothingOpen
-        }
-    }
-
-    private var nothingOpen: some View {
-        VStack(spacing: 14) {
-            Icon(.mail, size: 30, strokeWidth: 1.8, color: Theme.Color.primaryInk)
-                .frame(width: 72, height: 72)
-                .background(Theme.Color.primary50)
-                .clipShape(Circle())
-            if let title {
-                Text(title)
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(Theme.Color.appText)
-                    .multilineTextAlignment(.center)
-            }
-            Text(line)
-                .font(.system(size: 13.5))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 260)
-        }
-        .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.Color.appBg)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("mailPiecePlaceholder")
-    }
-
-    /// No mail at all yet: nothing on the left to pick.
-    private var isEmpty: Bool {
-        guard !mailbox.showsSent, mailbox.currentTab == .incoming, case .empty = mailbox.state else { return false }
-        return true
-    }
-
-    private var title: String? {
-        if isEmpty { return nil }
-        return mailbox.showsSent ? "Pick something you sent" : "Pick a piece of mail"
-    }
-
-    private var line: String {
-        if isEmpty { return "When mail comes, it opens here." }
-        return mailbox.showsSent ? "Choose one on the left to see it here." : "Choose one on the left to open it here."
-    }
-}
-
 /// The Mail tab's two halves: the Mailbox (or mail search, in its place) on the left, the route stack's screens on
 /// the right.
 struct MailSplitView<Mailbox: View, Placeholder: View, Destination: View>: View {
@@ -346,12 +231,17 @@ struct MailSplitView<Mailbox: View, Placeholder: View, Destination: View>: View 
             leadingColumn
                 .environment(\.openMailPieceId, path.openMailPieceId)
                 .environment(\.mailPaneIsEmpty, (path.searchingMail ? path.routes.dropFirst().first : path.routes.first) == nil)
+                .environment(\.mailListTakesKeys, path.onlyMailBesideMailbox)
+                .environment(\.mailHingeMargin, layout.hingeMargin)
                 .safeAreaPadding(.trailing, layout.hingeMargin)
         } detail: {
             RouteColumn(path: $path, skipping: path.searchingMail ? 1 : 0) { first in
                 Group {
                     if let first {
                         destination(first)
+                            // Another task, offer or package opened in this one's place is another page. Without a name of its
+                            // own it kept showing the first.
+                            .id(first)
                             .readableColumn()
                             .environment(\.mailPieceShowsBack, false)
                             .environment(\.mailBookletLayOpen, first.mailId.map { id in
@@ -376,6 +266,7 @@ struct MailSplitView<Mailbox: View, Placeholder: View, Destination: View>: View 
                 .opacity(path.searchingMail ? 0 : 1)
                 .allowsHitTesting(!path.searchingMail)
                 .accessibilityHidden(path.searchingMail)
+                .environment(\.mailListTakesKeys, path.onlyMailBesideMailbox && !path.searchingMail)
             if path.searchingMail {
                 destination(.mailboxSearch)
             }
@@ -420,6 +311,11 @@ extension RouteStack where Route == HubRoute {
         routes.dropFirst(searchingMail ? 1 : 0).first?.mailId
     }
 
+    /// Nothing beside the Mailbox but mail: another piece can take its place, and nothing being filled in is lost.
+    var onlyMailBesideMailbox: Bool {
+        routes.dropFirst(searchingMail ? 1 : 0).allSatisfy { $0.mailId != nil }
+    }
+
     /// A screen the Mailbox opens: on top of the stack, or beside the Mailbox in the place of what was open there, a
     /// search in the Mailbox's place kept.
     mutating func openBesideMailbox(_ route: HubRoute, sideBySide: Bool) {
@@ -430,10 +326,10 @@ extension RouteStack where Route == HubRoute {
         replace(with: (searchingMail ? [.mailboxSearch] : []) + [route])
     }
 
-    /// Mail search: on top of the stack, or in the Mailbox's place, what's open beside it kept.
+    /// Mail search: on top of the stack (once: ⌘F can ask again), or in the Mailbox's place, what's open beside it kept.
     mutating func openMailSearch(sideBySide: Bool) {
         guard sideBySide else {
-            append(.mailboxSearch)
+            if last != .mailboxSearch { append(.mailboxSearch) }
             return
         }
         guard !searchingMail else { return }

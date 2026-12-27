@@ -196,15 +196,31 @@ async function getAvailableActionTypes(businessUserId) {
   if (payLinksOn) types.splice(1, 0, 'pay_link');
   if (isLaunchFeatureEnabled('public_scheduling')) types.push('booking');
   if (couponsOn) types.push('coupon');
+  if (await takesOrders(businessUserId)) types.push('order_item');
   return types;
 }
+
+// What an order chip reads of its item (Wave D). How many are left is never read: a chip says in stock or sold out.
+const ORDER_ITEM_COLUMNS = 'id, business_user_id, name, price_cents, status, image_url, is_orderable, in_stock, modifiers';
+
+/** True while the business takes storefront orders (its own setting). A read that fails answers no. */
+async function takesOrders(businessUserId) {
+  try {
+    return (await require('../storefrontItems').orderingOn([String(businessUserId)])).has(String(businessUserId));
+  } catch (err) {
+    logger.warn('businessMoments.ordering_unread', { error: err.message });
+    return false;
+  }
+}
+
+const orderItemLabel = (item) => (item.price_cents != null ? `${item.name} · ${money(item.price_cents)}` : item.name);
 
 /**
  * Selectable active items for the Business Moment composer's Action Chip picker.
  */
 async function getActionChoices(businessUserId, availableTypes) {
   const hasType = (t) => availableTypes.includes(t);
-  const [plansRes, payLinksRes, catalogRes, bookingsRes, couponsRes] = await Promise.all([
+  const [plansRes, payLinksRes, catalogRes, bookingsRes, couponsRes, orderItemsRes] = await Promise.all([
     hasType('plan')
       ? supabaseAdmin
         .from('Plan')
@@ -261,6 +277,16 @@ async function getActionChoices(businessUserId, availableTypes) {
         .order('created_at', { ascending: false })
         .limit(10)
       : Promise.resolve({ data: [] }),
+    hasType('order_item')
+      ? supabaseAdmin
+        .from('BusinessCatalogItem')
+        .select('id, name, price_cents, in_stock')
+        .eq('business_user_id', businessUserId)
+        .eq('status', 'active')
+        .eq('is_orderable', true)
+        .order('sort_order', { ascending: true })
+        .limit(20)
+      : Promise.resolve({ data: [] }),
   ]);
 
   const planIds = (plansRes.data || []).map((p) => p.post_id).filter(Boolean);
@@ -294,6 +320,12 @@ async function getActionChoices(businessUserId, availableTypes) {
       label: `${et.name} (${et.default_duration} min)`,
     })),
     coupons: (couponsRes.data || []).filter(couponIsLive).map((c) => ({ id: c.id, label: couponLabel(c), ends_at: c.ends_at })),
+    // Only while the business takes orders: the key is absent otherwise, and the payload is as it was.
+    ...(hasType('order_item') ? {
+      order_items: (orderItemsRes.data || []).map((item) => ({
+        id: item.id, name: item.name, price_cents: item.price_cents, label: orderItemLabel(item), in_stock: item.in_stock !== false,
+      })),
+    } : {}),
   };
 }
 
@@ -477,6 +509,23 @@ async function validateMomentAction(businessUserId, action) {
     if (error) throw new Error(`Failed to verify coupon action: ${error.message}`);
     if (!couponIsLive(campaign)) throw fail(400, 'ACTION_INVALID', 'That coupon is no longer running.');
     return { type: 'coupon', id: campaign.id };
+  }
+  if (type === 'order_item') {
+    if (!(await takesOrders(businessUserId))) {
+      throw fail(400, 'ACTION_TYPE_UNAVAILABLE', 'Turn on ordering for this business to add an order button.');
+    }
+    const id = String(action.id || '').trim();
+    if (!UUID_RE.test(id)) throw fail(400, 'MOMENT_INVALID', 'Choose a valid item for the order button.');
+    const { data: item, error } = await supabaseAdmin
+      .from('BusinessCatalogItem')
+      .select('id, status, is_orderable, in_stock')
+      .eq('id', id)
+      .eq('business_user_id', businessUserId)
+      .maybeSingle();
+    if (error) throw new Error(`Failed to verify order action: ${error.message}`);
+    if (!item || item.status !== 'active' || item.is_orderable !== true) throw fail(400, 'ACTION_INVALID', "That item can't be ordered right now.");
+    if (item.in_stock === false) throw fail(400, 'ACTION_INVALID', 'That item is sold out.');
+    return { type: 'order_item', id: item.id };
   }
 
   throw fail(400, 'MOMENT_INVALID', 'Unsupported Business Moment action type.');
@@ -668,6 +717,7 @@ async function hydrateBusinessMoments(rows) {
   const catalogIds = [];
   const bookingIds = [];
   const couponIds = [];
+  const orderItemIds = [];
 
   for (const r of bizRows) {
     const act = r.post_metadata?.moment?.business?.action;
@@ -677,9 +727,10 @@ async function hydrateBusinessMoments(rows) {
     if (act.type === 'catalog_item' && UUID_RE.test(String(act.id || ''))) catalogIds.push(String(act.id));
     if (act.type === 'booking' && UUID_RE.test(String(act.id || ''))) bookingIds.push(String(act.id));
     if (act.type === 'coupon' && UUID_RE.test(String(act.id || ''))) couponIds.push(String(act.id));
+    if (act.type === 'order_item' && UUID_RE.test(String(act.id || ''))) orderItemIds.push(String(act.id));
   }
 
-  const [bizUsersRes, plansRes, planPostsRes, payLinksRes, catalogRes, bookingsRes, couponsRes] = await Promise.all([
+  const [bizUsersRes, plansRes, planPostsRes, payLinksRes, catalogRes, bookingsRes, couponsRes, orderItemsRes, orderingBusinesses] = await Promise.all([
     supabaseAdmin.from('User').select('id, name, username').in('id', businessIds),
     planIds.length
       ? supabaseAdmin.from('Plan').select('post_id, business_user_id, status, place_name').in('post_id', [...new Set(planIds)])
@@ -699,6 +750,13 @@ async function hydrateBusinessMoments(rows) {
     couponIds.length
       ? supabaseAdmin.from('AdCampaign').select(COUPON_COLUMNS).in('id', [...new Set(couponIds)])
       : Promise.resolve({ data: [] }),
+    orderItemIds.length
+      ? supabaseAdmin.from('BusinessCatalogItem').select(ORDER_ITEM_COLUMNS).in('id', [...new Set(orderItemIds)])
+      : Promise.resolve({ data: [] }),
+    // Which of them take orders now. Unread, none is said to: the chip reads "Ended" rather than opening a closed bag.
+    orderItemIds.length
+      ? require('../storefrontItems').orderingOn(businessIds).catch(() => new Set())
+      : Promise.resolve(new Set()),
   ]);
 
   const userMap = new Map((bizUsersRes.data || []).map((u) => [String(u.id), u]));
@@ -708,6 +766,7 @@ async function hydrateBusinessMoments(rows) {
   const catalogMap = new Map((catalogRes.data || []).map((i) => [String(i.id), i]));
   const bookingMap = new Map((bookingsRes.data || []).map((e) => [String(e.id), e]));
   const couponMap = new Map((couponsRes.data || []).map((c) => [String(c.id), c]));
+  const orderItemMap = new Map((orderItemsRes.data || []).map((i) => [String(i.id), i]));
   const schedulingOn = isLaunchFeatureEnabled('public_scheduling');
   // A coupon is opened where each person's own offers are; the business's page while the mailbox is off.
   const offersHref = isLaunchFeatureEnabled('mailbox') ? '/app/mailbox/home' : null;
@@ -796,6 +855,33 @@ async function hydrateBusinessMoments(rows) {
           cta: active ? 'See offer' : 'Ended',
           status: active ? 'active' : 'ended',
           href: active ? offersHref || bizHref : null,
+        };
+      } else if (rawAct.type === 'order_item') {
+        // Sold out when the shop marked it so, its stock ran out, or it was archived; ended when it can no longer be
+        // ordered at all (the item's own switch, or the business turned ordering off).
+        const found = orderItemMap.get(String(rawAct.id || ''));
+        const item = found && String(found.business_user_id) === bizId ? found : null;
+        const soldOut = Boolean(item) && (item.status === 'archived' || (item.status === 'active' && item.is_orderable === true && item.in_stock === false));
+        const active = Boolean(item) && !soldOut && item.status === 'active' && item.is_orderable === true && orderingBusinesses.has(bizId) && Boolean(bizHref);
+        const shown = item && (active || soldOut);
+        hydratedAction = {
+          type: 'order_item',
+          id: rawAct.id,
+          label: item ? orderItemLabel(item) : 'Item',
+          cta: active ? 'Order' : soldOut ? 'Sold out' : 'Ended',
+          status: active ? 'active' : soldOut ? 'sold_out' : 'ended',
+          href: active ? `${bizHref}?item=${encodeURIComponent(item.id)}&order=1` : null,
+          item: shown ? {
+            id: item.id,
+            name: item.name,
+            price_cents: item.price_cents ?? null,
+            price_text: item.price_cents != null ? money(item.price_cents) : null,
+            image_url: item.image_url || null,
+            has_modifiers: Array.isArray(item.modifiers) && item.modifiers.length > 0,
+            in_stock: active,
+            business_id: bizId,
+            business_username: bizUsername,
+          } : null,
         };
       }
     }

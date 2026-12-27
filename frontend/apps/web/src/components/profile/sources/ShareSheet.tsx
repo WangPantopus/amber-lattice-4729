@@ -255,7 +255,7 @@ export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings,
               <p className="text-xs leading-4 text-app-muted">Anyone with this link can open it. No account needed.</p>
             </div>
           </div>
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] gap-2">
+          <div className="flex flex-wrap gap-2 [&>button]:flex-1 [&>button]:basis-auto [&>button]:whitespace-nowrap [&_svg]:shrink-0">
             <button type="button" onClick={() => void copy()} className="min-h-[2.75rem] px-3 rounded-xl bg-primary-600 text-white text-[0.9375rem] font-semibold hover:bg-primary-700 inline-flex items-center justify-center gap-1.5">
               <Copy aria-hidden="true" className="w-4 h-4" />Copy link
             </button>
@@ -291,7 +291,7 @@ export default function ShareSheet({ open, onClose, name, seed, photoUrl, rings,
             <section key={group.title} className={`${card} overflow-hidden`} aria-label={group.title}>
               <h3 className={`${overline} px-4 pt-3.5 pb-0.5`}>{group.title}</h3>
               <div className="divide-y divide-app">
-                {group.title === 'About you' ? <Row label="Portrait, name and rings" detail="Always shown" /> : null}
+                {group.title === 'About you' ? <Row label="Portrait, name, rings and picture at the top" detail="Always shown" /> : null}
                 {rows.map((p) => {
                   const part = byKey.get(p.key)!;
                   const on = part.setting === 'anyone';

@@ -105,13 +105,26 @@ extension MomentsComposerModel {
         studioWholeOntoCanvas()
         guard studioShownPlacement != nil else { return }
         if wasTaken { marking.studio?.canvasForText = true }
-        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        let window = AppScenes.currentWindow
         let screen = window?.bounds.size ?? CGSize(width: 402, height: 874)
-        let frame = CGSize(width: screen.width, height: max(screen.height - 68, 200))
+        marking.labelBounds = Self.canvasShown(in: CGSize(width: screen.width, height: max(screen.height - 68, 200)))
+    }
+
+    /// The part of the 9:16 canvas that shows where it fills a frame of this size, in shares of the canvas.
+    static func canvasShown(in frame: CGSize) -> CGRect {
         let scale = max(frame.width / 9, frame.height / 16)
+        guard scale > 0 else { return CGRect(x: 0, y: 0, width: 1, height: 1) }
         let across = min(1, frame.width / (9 * scale))
         let down = min(1, frame.height / (16 * scale))
-        marking.labelBounds = CGRect(x: (1 - across) / 2, y: (1 - down) / 2, width: across, height: down)
+        return CGRect(x: (1 - across) / 2, y: (1 - down) / 2, width: across, height: down)
+    }
+
+    /// On an iPad or the open Duo the editor's frame is a card, not the window's width: Text goes anywhere the canvas
+    /// shows in that card, and again after a turn. Nothing to do where Text has no bounds of its own.
+    func studioTextFrame(is frame: CGSize) {
+        guard marking.labelBounds != nil else { return }
+        let shown = Self.canvasShown(in: frame)
+        if marking.labelBounds != shown { marking.labelBounds = shown }
     }
 
     /// Text's wider bounds end when its editor closes. Going back to today's composer (the switch went off), with the

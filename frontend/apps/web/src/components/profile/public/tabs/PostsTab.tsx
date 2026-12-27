@@ -235,7 +235,7 @@ export default function PostsTab({
           {justJoined ? `${firstName || 'This person'} just joined` : 'No posts yet'}
         </h3>
         <p className="mt-1.5 max-w-[17rem] text-[0.9375rem] leading-5 text-app-muted">
-          {justJoined ? 'No posts yet. A quick hello goes a long way.' : `When ${firstName || 'they'} post${firstName ? 's' : ''}, it shows up here.`}
+          {justJoined && onSayHi ? 'No posts yet. A quick hello goes a long way.' : `When ${firstName || 'they'} post${firstName ? 's' : ''}, it shows up here.`}
         </p>
         {onSayHi && (
           <button type="button" onClick={onSayHi} className={pillButton}>

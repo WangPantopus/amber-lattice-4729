@@ -8,6 +8,7 @@ import type { ApiRequestConfig } from '../client';
 export * from './gigStop';
 import { submitGigStopRequest } from './gigStop';
 import type { GigStopCommand, GigStopProgress } from './gigStop';
+import type { BidScope } from './deals';
 import type {
   Gig,
   GigSchema,
@@ -289,6 +290,12 @@ export async function placeBid(data: {
   bid_amount?: number; // Alias for amount
   proposed_timeline?: string;
   message?: string;
+  /** A yes to the price on the screen: refused if the price has moved since. */
+  at_posted_price?: boolean;
+  /** When, and what it includes (`gig_scope`). */
+  starts_at?: string | null;
+  ends_at?: string | null;
+  scope?: BidScope;
 }): Promise<{ bid: GigBid }> {
   const { gig_id, amount, bid_amount, ...rest } = data;
   const bidAmount = amount || bid_amount;
@@ -310,12 +317,17 @@ export async function updateBid(
     bid_amount?: number;
     message?: string | null;
     proposed_time?: string | null;
+    /** When, and what it includes (`gig_scope`). */
+    starts_at?: string | null;
+    ends_at?: string | null;
+    scope?: BidScope;
   }
 ): Promise<{ bid: GigBid }> {
   const payload = {
     bid_amount: data.amount ?? data.bid_amount,
     message: data.message ?? null,
-    proposed_time: data.proposed_time ?? null,
+    // With a scope the server writes this line from the bid's own time.
+    ...(data.scope ? { scope: data.scope, starts_at: data.starts_at ?? null, ends_at: data.ends_at ?? null } : { proposed_time: data.proposed_time ?? null }),
   };
   return put<{ bid: GigBid }>(`/api/gigs/${gigId}/bids/${bidId}`, payload);
 }
@@ -354,8 +366,9 @@ export interface AcceptBidResponse {
   roomId?: string | null;
 }
 
-export async function acceptBid(gigId: string, bidId: string): Promise<AcceptBidResponse> {
-  return post<AcceptBidResponse>(`/api/gigs/${gigId}/bids/${bidId}/accept`);
+/** `expected`: the bid as it was read. When it has moved since, nothing begins (409 BID_CHANGED). */
+export async function acceptBid(gigId: string, bidId: string, expected?: { amount_cents: number; updated_at: string }): Promise<AcceptBidResponse> {
+  return post<AcceptBidResponse>(`/api/gigs/${gigId}/bids/${bidId}/accept`, ...(expected ? [{ expected }] : []));
 }
 
 /**
@@ -475,16 +488,16 @@ export async function cancelBid(gigId: string, bidId: string, reason?: string) {
 export async function counterBid(
   gigId: string,
   bidId: string,
-  data: { amount: number; message?: string }
+  data: { amount: number; message?: string; /** Rows of the task it also asks for (`gig_scope`). */ include?: string[] }
 ): Promise<{ bid: GigBid }> {
   return post<{ bid: GigBid }>(`/api/gigs/${gigId}/bids/${bidId}/counter`, data);
 }
 
 /**
- * Accept a counter-offer (bidder only)
+ * Accept a counter-offer (bidder only). `include`: the work it also asked for, as it was shown.
  */
-export async function acceptCounter(gigId: string, bidId: string): Promise<{ bid: GigBid }> {
-  return post<{ bid: GigBid }>(`/api/gigs/${gigId}/bids/${bidId}/counter/accept`);
+export async function acceptCounter(gigId: string, bidId: string, include?: string[]): Promise<{ bid: GigBid }> {
+  return post<{ bid: GigBid }>(`/api/gigs/${gigId}/bids/${bidId}/counter/accept`, ...(include?.length ? [{ include }] : []));
 }
 
 /**
@@ -737,6 +750,42 @@ export async function autocompleteGigs(
   categories: string[];
 }> {
   return get<{ titles: string[]; categories: string[] }>('/api/gigs/autocomplete', { q, limit });
+}
+
+// ── Saved task searches ─────────────────────────────────────
+
+/** A search for tasks a person saved: what it looks for, around which point, and whether it tells of new ones. */
+export interface SavedTaskSearch {
+  id: string;
+  /** What an app named it; the web gives none. */
+  name: string | null;
+  category: string | null;
+  search: string | null;
+  min_price: number | null;
+  max_price: number | null;
+  schedule_type: 'asap' | 'today' | 'scheduled' | 'flexible' | null;
+  pay_type: 'fixed' | 'hourly' | 'offers' | null;
+  latitude: number;
+  longitude: number;
+  radius_miles: number;
+  notify: boolean;
+  created_at: string;
+  last_notified_at: string | null;
+}
+
+export async function getSavedTaskSearches(): Promise<{ searches: SavedTaskSearch[] }> {
+  return get('/api/gigs/saved-searches');
+}
+
+/** The same words and filters again change that search's area, distance and alerts (`deduped`). */
+export async function saveTaskSearch(
+  params: Pick<SavedTaskSearch, 'search' | 'category' | 'min_price' | 'max_price' | 'latitude' | 'longitude' | 'radius_miles' | 'notify'>,
+): Promise<{ search: SavedTaskSearch; deduped?: boolean }> {
+  return post('/api/gigs/saved-searches', params);
+}
+
+export async function deleteSavedTaskSearch(id: string): Promise<{ message: string }> {
+  return del(`/api/gigs/saved-searches/${id}`);
 }
 
 /**
@@ -1077,8 +1126,14 @@ export async function createChangeOrder(
 export async function approveChangeOrder(
   gigId: string,
   orderId: string
-): Promise<{ change_order: ChangeOrder }> {
-  return post<{ change_order: ChangeOrder }>(`/api/gigs/${gigId}/change-orders/${orderId}/approve`);
+): Promise<{
+  change_order: ChangeOrder;
+  /** After a new price: the helper's offer, waiting to be accepted at it. */
+  next?: { action: 'accept_offer'; bid_id: string; amount: number };
+  /** HOLD_RELEASING while the first amount is still being let go: ask again. */
+  code?: string;
+}> {
+  return post(`/api/gigs/${gigId}/change-orders/${orderId}/approve`);
 }
 
 /**
@@ -1115,6 +1170,8 @@ export interface InstantAcceptResponse {
   gig: Gig;
   message: string;
   paymentRequired?: boolean;
+  /** The money is held on the poster's saved card already. */
+  paymentHeld?: boolean;
   requiresPaymentSetup?: boolean;
   isSetupIntent?: boolean;
   payment?: {
@@ -1271,6 +1328,21 @@ export interface PriceBenchmark {
   basis: string;
   comparable_count: number;
   category: string;
+  /** With a job length: what neighbors paid nearby, or our own starting estimate. */
+  source?: 'local' | 'estimate';
+  duration_hours?: number;
+  /** With a job length: up to three whole-dollar amounts to show as buttons. */
+  suggested?: number[];
+}
+
+/** The typical price for a job of this kind and length (30 minutes, 1, 2 or 4 hours), or null when there is none. */
+export async function getTypicalGigPrice(
+  category: string,
+  hours: number,
+  lat?: number | null,
+  lng?: number | null,
+): Promise<{ benchmark: PriceBenchmark | null }> {
+  return get('/api/gigs/price-benchmark', { category, duration_hours: hours, ...(lat != null && lng != null ? { lat, lng } : {}) });
 }
 
 /**

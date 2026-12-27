@@ -13,8 +13,13 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import clsx from "clsx";
 import { CalendarRange, ChevronDown, SlidersHorizontal } from "lucide-react";
 import type { SchedulingOwnerRef } from "@pantopus/types";
-import { SchedulingOwnerProvider } from "@/components/scheduling/SchedulingOwnerProvider";
 import {
+  SchedulingOwnerProvider,
+  useSchedulingOwner,
+} from "@/components/scheduling/SchedulingOwnerProvider";
+import { ownerToQuery } from "@/components/scheduling/bookings/owners";
+import {
+  pillarForOwner,
   pillarTokens,
   type Pillar,
 } from "@/components/scheduling/pillarTokens";
@@ -56,7 +61,10 @@ export default function InsightsShell({
   const { filters, setFilters } = useInsightsFilters();
   const [sheetOpen, setSheetOpen] = useState(false);
 
-  const requested = (searchParams?.get("owner") ?? "personal") as Pillar;
+  // `owner` names a pillar (older links); the section's own links name the owner itself (?ot=business&oid=…).
+  const addressOwner = useSchedulingOwner();
+  const requested = (searchParams?.get("owner") ??
+    pillarForOwner(addressOwner.ownerType)) as Pillar;
   const wanted: Pillar = VALID_PILLAR.has(requested) ? requested : "personal";
   // Fall back to personal until/unless the requested pillar resolves an owner.
   const pillar: Pillar = owners[wanted].owner ? wanted : "personal";
@@ -67,8 +75,9 @@ export default function InsightsShell({
 
   const setPillar = (p: Pillar) => {
     const sp = new URLSearchParams(searchParams?.toString() ?? "");
-    if (p === "personal") sp.delete("owner");
-    else sp.set("owner", p);
+    for (const key of ["owner", "ot", "oid"]) sp.delete(key);
+    for (const [key, value] of Object.entries(ownerToQuery(owners[p].owner)))
+      sp.set(key, value);
     const base = pathname ?? "";
     const s = sp.toString();
     router.replace(s ? `${base}?${s}` : base, { scroll: false });

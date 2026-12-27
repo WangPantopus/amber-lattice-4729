@@ -25,7 +25,6 @@
 //  Parity twin of Android's `TodayAroundYou.kt`.
 //
 
-import SafariServices
 import SwiftUI
 
 /// The Around you page: under each section's name, its headlines as Pulse
@@ -36,12 +35,15 @@ struct TodayAroundYouPage: View {
     /// The open post shows beside this page (the open iPhone Duo held sideways), where everywhere else it is
     /// pushed over it.
     var postBeside = false
+    /// One good idea for this moment (`finding_things`), over the news or below its first section.
+    var pick: AroundPick?
     let onRefresh: () async -> Void
     @State private var opened: OpenedStory?
     /// The post whose page is pushed on Today's stack: the open post, where it isn't beside the page.
     @State private var pushedPost: OpenedPost?
     /// A fold or a turn is under way (`TodayScreenSpace.isMoving`): the open post moves when it is over.
     @Environment(\.todayScreenSpace) private var screenSpace
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -63,6 +65,7 @@ struct TodayAroundYouPage: View {
                         }
                     }
                     if model.list == AroundYouListDTO.all {
+                        if let pick, pick.place == .over { AroundPickCard(pick: pick) }
                         ForEach(page.sections) { section in
                             if page.hasPosts {
                                 postSection(section)
@@ -70,6 +73,7 @@ struct TodayAroundYouPage: View {
                                 sectionCard(section)
                                     .padding(.horizontal, Spacing.s4)
                             }
+                            if let pick, pick.place == .below, section.id == page.sections.first?.id { AroundPickCard(pick: pick) }
                         }
                     }
                     // The list behind the first page: the earlier stories under All, or the chosen chip's own.
@@ -92,7 +96,8 @@ struct TodayAroundYouPage: View {
             }
         }
         .sheet(item: $opened) { story in
-            StoryBrowser(url: story.url).ignoresSafeArea()
+            // A web page: page-sized on an iPad, not a narrow form.
+            SafariPage(url: story.url).ignoresSafeArea().presentationSizingPageOnIPad()
         }
         // "Repost with your words" opens the composer over Today, once for the page's cards.
         .modifier(ProfilePostQuoteComposer(model: model.cards))
@@ -190,7 +195,7 @@ struct TodayAroundYouPage: View {
         guard had else { return }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(1300))
-            model.giveKeyboardAgainIfLost()
+            model.giveKeyboardAgainIfLost(in: sceneID)
         }
     }
 
@@ -354,6 +359,7 @@ private extension TodayAroundYouPage {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, Spacing.s3)
                 .contentShape(Rectangle())
+                .pointerRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the story at \(item.source ?? "its outlet").")
@@ -393,15 +399,4 @@ private extension TodayAroundYouPage {
             url.absoluteString
         }
     }
-}
-
-/// The story at its outlet, in the app's own browser sheet (as a link in a post opens).
-private struct StoryBrowser: UIViewControllerRepresentable {
-    let url: URL
-
-    func makeUIViewController(context _: Context) -> SFSafariViewController {
-        SFSafariViewController(url: url)
-    }
-
-    func updateUIViewController(_: SFSafariViewController, context _: Context) {}
 }

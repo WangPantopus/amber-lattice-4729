@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.businesses.BusinessStatementDto
 import app.pantopus.android.data.api.models.businesses.StatementCampaignDto
 import app.pantopus.android.data.api.models.businesses.StatementChannelDto
+import app.pantopus.android.data.api.models.businesses.StatementGiftCardOrdersDto
 import app.pantopus.android.data.api.models.businesses.StatementMailSpendDto
 import app.pantopus.android.data.api.models.businesses.StatementTotalsDto
 import app.pantopus.android.ui.components.EmptyState
@@ -226,6 +227,8 @@ private fun StatementBody(
 
         AddsUp(totals)
 
+        statement.giftCardOrders?.takeIf { it.orders > 0 }?.let { GiftCardOrders(it) }
+
         Payouts(statement)
 
         // A month with no sales can still have had a campaign.
@@ -316,6 +319,22 @@ private fun AddsUp(totals: StatementTotalsDto) {
             if (totals.taxCents > 0) MoneyValueRow("Sales tax", MoneyText.money(totals.taxCents), sub = "Passed through to you")
         }
     }
+}
+
+/** Orders gift cards paid for: what they came to, and the tax and tips in it, which the totals above don't hold. */
+@Composable
+private fun GiftCardOrders(orders: StatementGiftCardOrdersDto) {
+    MoneySectionHeader(title = "Paid with your gift cards")
+    MoneyCard(modifier = Modifier.testTag("businessStatement.giftCardOrders")) {
+        MoneyValueRow(if (orders.orders == 1) "1 order" else "${orders.orders} orders", MoneyText.money(orders.paidCents))
+        if (orders.taxCents > 0) MoneyValueRow("Sales tax in it", MoneyText.money(orders.taxCents))
+        if (orders.tipsCents > 0) MoneyValueRow("Tips in it", MoneyText.money(orders.tipsCents))
+    }
+    Text(
+        "Not in the totals above: you were paid when the gift cards were sold.",
+        color = PantopusColors.appTextSecondary,
+        fontSize = 13.sp,
+    )
 }
 
 @Composable

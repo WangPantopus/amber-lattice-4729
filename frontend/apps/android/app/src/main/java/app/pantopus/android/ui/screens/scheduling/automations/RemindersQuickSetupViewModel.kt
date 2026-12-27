@@ -82,19 +82,10 @@ class RemindersQuickSetupViewModel
             viewModelScope.launch {
                 when (val result = repo.getBookingPage(owner)) {
                     is NetworkResult.Success -> {
-                        val saved = result.data.page.reminderMinutes
-                        if (saved.isEmpty()) {
-                            lastSaved = emptyList()
-                            _state.value =
-                                RemindersUiState.Loaded(
-                                    reminderMinutes = ReminderPreset.smartDefault.sortedDescending(),
-                                    firstOpen = true,
-                                )
-                        } else {
-                            val sorted = saved.sortedDescending()
-                            lastSaved = sorted
-                            _state.value = RemindersUiState.Loaded(reminderMinutes = sorted, firstOpen = false)
-                        }
+                        // An empty list is an answer too: this person wants no reminders. The server gives everyone two to begin with.
+                        val sorted = result.data.page.reminderMinutes.sortedDescending()
+                        lastSaved = sorted
+                        _state.value = RemindersUiState.Loaded(reminderMinutes = sorted, firstOpen = false)
                     }
                     is NetworkResult.Failure ->
                         _state.value = RemindersUiState.Error(errors.decode(result.error).reminderMessage())

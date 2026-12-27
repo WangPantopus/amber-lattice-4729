@@ -6,6 +6,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.scheduling.CreateMessageTemplateRequest
 import app.pantopus.android.data.api.models.scheduling.MessageTemplateDto
 import app.pantopus.android.data.api.net.NetworkResult
@@ -69,26 +70,14 @@ class TemplateLibraryViewModel
         private val _isRefreshing = MutableStateFlow(false)
         val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
-        private val needle: String get() = _query.value.trim().lowercase()
-
         val visibleStarters: List<StarterTemplate>
-            get() =
-                if (needle.isEmpty()) {
-                    starters
-                } else {
-                    starters.filter { it.name.lowercase().contains(needle) || it.body.lowercase().contains(needle) }
-                }
+            get() = TypedWords(_query.value).let { typed -> starters.filter { typed.foundIn(it.name, it.body) } }
 
         val visibleTemplates: List<MessageTemplateDto>
             get() {
                 val templates = (_state.value as? TemplateLibraryUiState.Loaded)?.templates ?: emptyList()
-                return if (needle.isEmpty()) {
-                    templates
-                } else {
-                    templates.filter {
-                        it.name.lowercase().contains(needle) || (it.body ?: "").lowercase().contains(needle)
-                    }
-                }
+                val typed = TypedWords(_query.value)
+                return templates.filter { typed.foundIn(it.name, it.body) }
             }
 
         fun load() {

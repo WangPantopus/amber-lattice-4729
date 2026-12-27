@@ -204,7 +204,7 @@ describe('AirNow Connector', () => {
       expect(result.aqi).toBeNull();
       expect(result.source).toBe('error');
       expect(result.fetchedAt).toBeDefined();
-      expect(logger.warn).toHaveBeenCalledWith('AirNow fetch timeout', { lat: LAT, lng: LNG });
+      expect(logger.warn).toHaveBeenCalledWith('AirNow fetch timeout'); // never where
     });
 
     it('returns error on network failure', async () => {

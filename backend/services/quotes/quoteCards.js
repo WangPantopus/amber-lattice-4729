@@ -14,6 +14,7 @@
 
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const returnedRefunds = require('../returnedRefunds');
 const logger = require('../../utils/logger');
 const { chatPeopleFrom } = require('../chatPeople');
 const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
@@ -26,6 +27,9 @@ const OPEN_INVOICE = new Set(['sent', 'viewed', 'overdue']);
 
 const same = (a, b) => Boolean(a) && Boolean(b) && String(a).toLowerCase() === String(b).toLowerCase();
 
+/** A quote's two sides: the business reads its customer's whole name (utils/shownNames.js), as the customer does. */
+const peopleOf = (row) => chatPeopleFrom(row.users || [], row.profiles || [], { because: 'madeWithABusiness' });
+
 /** Everything these quotes' cards show: Map quote id → row (business_quote_cards). Throws on a read error. */
 async function readRows(quoteIds, actorUserId) {
   const ids = [...new Set((quoteIds || []).filter((id) => UUID.test(String(id || ''))).map((id) => String(id).toLowerCase()))];
@@ -35,9 +39,27 @@ async function readRows(quoteIds, actorUserId) {
     if (error) throw error;
     for (const row of data || []) out.set(String(row.quote.id).toLowerCase(), row);
   }
-  await followVisits([...out.values()]);
+  await Promise.all([followVisits([...out.values()]), followRefunds([...out.values()])]);
   return out;
 }
+
+/** A deposit whose refund the customer's bank sent back: `deposit.returned`, how it stands. Read only when one was refunded. */
+async function followRefunds(rows) {
+  const refunded = rows.filter((row) => row.deposit?.id && (Number(row.deposit.refunded_cents || 0) > 0 || (row.deposit.status === 'void' && row.deposit.paid_at)));
+  if (!refunded.length) return;
+  try {
+    const { readByIds } = require('../businessMoney/shared');
+    const invoices = await readByIds(refunded.map((row) => row.deposit.id), (some) => supabaseAdmin.from('BusinessInvoice').select('id, payment_id').in('id', some));
+    const returned = await returnedRefunds.shownFor(invoices.map((one) => one.payment_id));
+    const paymentOf = new Map(invoices.map((one) => [one.id, one.payment_id]));
+    for (const row of refunded) row.deposit.returned = returned.get(paymentOf.get(row.deposit.id)) || null;
+  } catch (err) {
+    logger.warn('quoteCards.refunds_unread', { error: err.message });
+  }
+}
+
+/** What the customer reads of a refunded deposit: { cents, note }. */
+const depositReads = (row, all) => returnedRefunds.payerReads(all ? row.deposit.total_cents || row.quote.deposit_cents : Number(row.deposit.refunded_cents || 0), row.deposit.returned);
 
 /** A quote whose visit is booked shows the visit's time, which may have been moved since; none once that is cancelled. */
 async function followVisits(rows) {
@@ -111,7 +133,7 @@ function cancelTextFor(row, role) {
   const left = heldCents(row);
   if (left <= 0) return null;
   if (role === 'customer') return `You get ${money(left)} back.`;
-  const people = chatPeopleFrom(row.users || [], row.profiles || []);
+  const people = peopleOf(row);
   const accounts = new Map((row.users || []).map((user) => [String(user.id), user]));
   const first = String(moneyCards.partyOf(row.quote.customer_user_id, people, accounts).name || '').trim().split(/\s+/)[0];
   return `${first || 'The customer'} gets ${money(left)} back.`;
@@ -199,9 +221,14 @@ function wordsFor(row, role, state, zone) {
   if (balanceStateOf(row, state) === 'billed') {
     return { label: 'Accepted', detail: role === 'customer' ? `Final bill: ${money(left)} to pay` : `Final bill sent: ${money(left)}, not paid yet` };
   }
-  if (deposit === 'refunded') return { label: 'Accepted', detail: 'Deposit refunded' };
+  if (deposit === 'refunded') {
+    const back = role === 'customer' ? depositReads(row, true) : { note: null };
+    return { label: 'Accepted', detail: !back.note ? 'Deposit refunded' : back.cents > 0 ? `${money(back.cents)} of the deposit refunded. ${back.note}` : back.note };
+  }
   if (deposit === 'paid') {
-    const back = Number(row.deposit.refunded_cents || 0);
+    const reads = role === 'customer' ? depositReads(row, false) : { cents: Number(row.deposit.refunded_cents || 0), note: null };
+    const back = reads.cents;
+    if (reads.note) return { label: 'Accepted', detail: [back > 0 ? `${money(back)} of the deposit refunded` : null, reads.note, left > 0 ? `${money(left)} left to pay` : null].filter(Boolean).join('. ') };
     const paid = back > 0 ? `${money(back)} of the deposit refunded` : `${money(quote.deposit_cents)} ${left > 0 ? 'deposit ' : ''}paid`;
     return { label: 'Accepted', detail: left > 0 ? `${paid}, ${money(left)} left to pay` : paid };
   }
@@ -215,7 +242,7 @@ function visitTextFor(row, role, zone) {
   const day = dayText(deadline, zone);
   const held = money(heldCents(row));
   if (role === 'customer') return `Your visit was unscheduled. The job is still on. If no new time is booked by ${day}, your ${held} deposit will automatically be refunded.`;
-  const people = chatPeopleFrom(row.users || [], row.profiles || []);
+  const people = peopleOf(row);
   const accounts = new Map((row.users || []).map((user) => [String(user.id), user]));
   const first = String(moneyCards.partyOf(row.quote.customer_user_id, people, accounts).name || '').trim().split(/\s+/)[0] || 'the customer';
   return `No new time is booked yet. Pick a new visit by ${day}, or ${first}'s ${held} deposit will automatically be refunded.`;
@@ -230,7 +257,7 @@ function cardFromRow(row, role, now = Date.now()) {
   const left = leftOf(row, state);
   const balanceState = balanceStateOf(row, state);
   const words = wordsFor(row, role, state, zone);
-  const people = chatPeopleFrom(row.users || [], row.profiles || []);
+  const people = peopleOf(row);
   const accounts = new Map((row.users || []).map((user) => [String(user.id), user]));
   const business = moneyCards.partyOf(quote.business_user_id, people, accounts);
   const customer = moneyCards.partyOf(quote.customer_user_id, people, accounts);

@@ -105,7 +105,7 @@ enum BusinessMoneyFormat {
     }
 
     /// How a customer first found the business, after "Pantopus · " or
-    /// "You · " (mirrors the web's `WAY_WORDS`).
+    /// "You brought them · " (mirrors the web's `WAY_WORDS`).
     static func wayWords(_ wayIn: String?) -> String? {
         guard let wayIn else { return nil }
         return [
@@ -118,12 +118,14 @@ enum BusinessMoneyFormat {
         ][wayIn]
     }
 
-    /// "Pantopus · the map" / "You · your invoice": the server's `way_text`,
-    /// else the shared words for its `way_in`.
+    /// "Pantopus · the map" / "You brought them · your invoice": the server's
+    /// `way_text`, else the shared words for its `way_in`; with no way known,
+    /// who brought them alone. (A bare "You" read as if the customer were the
+    /// owner.)
     static func broughtByBadge(broughtBy: String?, wayIn: String?, wayText: String? = nil) -> String {
-        let who = broughtBy == "pantopus" ? "Pantopus" : "You"
-        guard let way = wayText ?? wayWords(wayIn) else { return who }
-        return "\(who) · \(way)"
+        [broughtBy == "pantopus" ? "Pantopus" : "You brought them", wayText ?? wayWords(wayIn)]
+            .compactMap { $0 }
+            .joined(separator: " · ")
     }
 
     // MARK: - Dates

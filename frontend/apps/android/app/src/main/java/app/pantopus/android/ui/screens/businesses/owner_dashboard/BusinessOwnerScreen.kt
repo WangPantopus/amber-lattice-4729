@@ -65,6 +65,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.ui.components.BizStatusBadge
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.IdentityPillar
+import app.pantopus.android.ui.components.LocalHostedTop
 import app.pantopus.android.ui.components.MapPreview
 import app.pantopus.android.ui.components.RatingDistribution
 import app.pantopus.android.ui.components.Shimmer
@@ -89,6 +90,7 @@ import app.pantopus.android.ui.screens.businesses.claim.BusinessClaimEntries
 import app.pantopus.android.ui.screens.businesses.inbox.BusinessInboxScreen
 import app.pantopus.android.ui.screens.businesses.inbox.BusinessInboxSection
 import app.pantopus.android.ui.screens.businesses.insights.BusinessInsightsScreen
+import app.pantopus.android.ui.screens.businesses.loyalty.PunchCardEntryViewModel
 import app.pantopus.android.ui.screens.businesses.mail_offers.MailOffersEntryViewModel
 import app.pantopus.android.ui.screens.businesses.mail_offers.ScanCouponSheet
 import app.pantopus.android.ui.screens.businesses.mail_offers.ScanCouponViewModel
@@ -153,13 +155,24 @@ fun BusinessOwnerScreen(
     onOpenCustomers: (() -> Unit)? = null,
     /** Wave F — Insights' "Monthly Statement" link to the Money hub's statement. */
     onOpenStatement: () -> Unit = {},
-    /** Wave E: "Mail & Offers" (the business's name goes along for the composer's ticket preview). */
-    onOpenMailOffers: (businessName: String) -> Unit = {},
+    /**
+     * Wave E: "Mail & Offers" (the business's name goes along for the composer's ticket preview).
+     * `starts`: a new mailer of that kind opens there (`coupon`, `customer_note`).
+     */
+    onOpenMailOffers: (businessName: String, starts: String?) -> Unit = { _, _ -> },
+    /** A catalog item's editor (Insights' "Update … stock"). */
+    onOpenCatalogItem: (itemId: String?) -> Unit = {},
+    /** Business Mode's Reviews tab; null: the dashboard's own reviews. */
+    onOpenReviewsTab: (() -> Unit)? = null,
     /** Its bookings and how it is booked, while online booking is on; null hides them. */
     onOpenBookings: (() -> Unit)? = null,
     onOpenBookingSetup: () -> Unit = {},
     /** Its locations, with their weekly and holiday hours. */
     onOpenLocations: () -> Unit = {},
+    /** Wave D: its live order queue. */
+    onOpenOrders: () -> Unit = {},
+    /** Wave 1: the business's punch card. */
+    onOpenPunchCard: () -> Unit = {},
     /** Opens on one of its sections ([OwnerSection]), from the side menu or a link; Back there leaves the business. */
     section: OwnerSection? = null,
     viewModel: BusinessOwnerViewModel = hiltViewModel(),
@@ -176,6 +189,8 @@ fun BusinessOwnerScreen(
     // Saved, so returning from a customer conversation lands back in the inbox it was opened from.
     var mode by rememberSaveable { mutableStateOf(section?.mode ?: OwnerViewMode.Owner) }
     val leaveSection = { if (section?.mode == mode) onBack() else mode = OwnerViewMode.Owner }
+    // The dashboard's "Import your menu and services" opened the catalog: its importer comes up with the website filled in.
+    var importsCatalog by rememberSaveable { mutableStateOf(false) }
     var opensReviews by rememberSaveable { mutableStateOf(section == OwnerSection.Reviews) }
     // Which inbox section a queue pill or Insights' "nearby asks" opened; null keeps the inbox's own choice.
     var inboxSection by rememberSaveable { mutableStateOf<BusinessInboxSection?>(null) }
@@ -195,7 +210,13 @@ fun BusinessOwnerScreen(
         mailOffers.refresh()
         onPauseOrDispose { viewModel.pause() }
     }
-    if (scanningCoupon) ScanCouponSheet(viewModel = couponScanner, onDismiss = { scanningCoupon = false })
+    if (scanningCoupon) {
+        ScanCouponSheet(
+            viewModel = couponScanner,
+            businessName = lastLoaded?.publicProfile?.header?.displayName.orEmpty(),
+            onDismiss = { scanningCoupon = false },
+        )
+    }
 
     Box(
         modifier =
@@ -218,8 +239,10 @@ fun BusinessOwnerScreen(
                         BusinessCatalogScreen(
                             onBack = {
                                 mode = OwnerViewMode.Owner
+                                importsCatalog = false
                                 viewModel.refresh()
                             },
+                            importUrl = lastLoaded?.publicProfile?.websiteUrl.orEmpty().takeIf { importsCatalog },
                             onFixBooking = { fix -> if (fix == "payouts") onOpenPayments() else onOpenLocations() },
                         )
                     OwnerViewMode.Inbox ->
@@ -241,19 +264,33 @@ fun BusinessOwnerScreen(
                         }
                         BusinessInsightsScreen(
                             onBack = leaveSection,
-                            onOpenCustomers = onOpenCustomers,
-                            // Only where `GET /money` opens the statement to this person (finance.view and its switch).
-                            onOpenStatement = onOpenStatement.takeIf { loaded?.money?.showsStatement == true },
-                            onShareMoment =
-                                ({ onShareMoment(loaded?.businessId.orEmpty()) }).takeIf {
-                                    loaded != null && storefronts.isNotEmpty()
-                                },
-                            onOpenAsks =
-                                ({ openInbox(BusinessInboxSection.Mentions) }).takeIf {
-                                    loaded?.allows(BusinessPermission.MAIL_VIEW) == true
-                                },
+                            // The server already left out what this person's role can't do.
+                            run = { action, itemId ->
+                                val name = loaded?.publicProfile?.header?.displayName.orEmpty()
+                                when (action) {
+                                    "customers" -> onOpenCustomers
+                                    "money" -> onOpenMoney
+                                    // Only where `GET /money` opens the statement to this person (finance.view and its switch).
+                                    "statement" -> onOpenStatement.takeIf { loaded?.money?.showsStatement == true }
+                                    "reviews" ->
+                                        onOpenReviewsTab ?: {
+                                            mode = OwnerViewMode.Owner
+                                            opensReviews = true
+                                        }
+                                    "asks" -> ({ openInbox(BusinessInboxSection.Mentions) })
+                                    "share_moment" ->
+                                        ({ onShareMoment(loaded?.businessId.orEmpty()) }).takeIf {
+                                            loaded != null && storefronts.isNotEmpty()
+                                        }
+                                    "item" -> ({ onOpenCatalogItem(itemId) })
+                                    "offer" -> ({ onOpenMailOffers(name, "coupon") }).takeIf { mailOffersOn }
+                                    "note" -> ({ onOpenMailOffers(name, "customer_note") }).takeIf { mailOffersOn }
+                                    "booking" -> onOpenBookingSetup.takeIf { onOpenBookings != null }
+                                    else -> null
+                                }
+                            },
                             onOpenMailCampaigns =
-                                ({ onOpenMailOffers(loaded?.publicProfile?.header?.displayName.orEmpty()) }).takeIf {
+                                ({ onOpenMailOffers(loaded?.publicProfile?.header?.displayName.orEmpty(), null) }).takeIf {
                                     mailOffersOn && loaded?.allows(MAIL_ADS_VIEW) == true
                                 },
                         )
@@ -300,13 +337,23 @@ fun BusinessOwnerScreen(
                                             onOpenBookings = onOpenBookings,
                                             onOpenBookingSetup = onOpenBookingSetup,
                                             onOpenLocations = onOpenLocations,
+                                            onOpenOrders = onOpenOrders.takeIf { current.content.showsOrders },
                                             opensReviews = opensReviews,
                                             onReviewsOpened = { opensReviews = false },
                                             onPreview = { mode = OwnerViewMode.Preview },
                                             onManageCatalog = { mode = OwnerViewMode.Catalog },
+                                            onImportCatalog = {
+                                                importsCatalog = true
+                                                mode = OwnerViewMode.Catalog
+                                            },
                                             onOpenInbox = { openInbox(null) },
                                             onOpenInboxSection = { openInbox(it) },
                                             onOpenCustomers = onOpenCustomers?.takeIf { current.content.showsInsightsScreen },
+                                            punchCardEntry = {
+                                                if (PUNCH_CARD_PERMISSIONS.any(current.content::allows)) {
+                                                    OwnerPunchCardEntry(current.content.businessId, onOpen = onOpenPunchCard)
+                                                }
+                                            },
                                             momentEntry = { OwnerMomentEntry(onShare = { onShareMoment(current.content.businessId) }) },
                                             onSubmitReply = { id, text -> viewModel.submitReply(id, text) },
                                             onClaimFounding = viewModel::claimFoundingOffer,
@@ -324,7 +371,9 @@ fun BusinessOwnerScreen(
                                                         title = "Mail & Offers",
                                                         subtitle = "Send coupons and postcards to verified homes nearby",
                                                         testTagValue = "businessOwner.mailOffersRow",
-                                                        onOpen = { onOpenMailOffers(current.content.publicProfile.header.displayName) },
+                                                        onOpen = {
+                                                            onOpenMailOffers(current.content.publicProfile.header.displayName, null)
+                                                        },
                                                     )
                                                 }
                                             },
@@ -436,11 +485,15 @@ internal fun OwnerEditFrame(
     onOpenBookings: (() -> Unit)? = null,
     onOpenBookingSetup: () -> Unit = {},
     onOpenLocations: () -> Unit = {},
+    /** Wave D: the live order queue; null hides its row and its pill. */
+    onOpenOrders: (() -> Unit)? = null,
     /** Opened for its reviews: the page goes down to them once they are drawn. */
     opensReviews: Boolean = false,
     onReviewsOpened: () -> Unit = {},
     /** C2 — opens the catalog manager frame ("Manage" / "Add a service"). */
     onManageCatalog: () -> Unit = {},
+    /** Wave D: opens the catalog on its importer, from a business with nothing in its catalog yet. */
+    onImportCatalog: () -> Unit = {},
     /** Opens the business inbox frame (Messages + Mentions). */
     onOpenInbox: () -> Unit = {},
     /** Wave F — a queue pill's inbox section (unread messages and quotes: Messages; nearby asks: Mentions). */
@@ -449,6 +502,7 @@ internal fun OwnerEditFrame(
     onOpenCustomers: (() -> Unit)? = null,
     /** Wave B — "Share a Business Moment", where the business may share one ([OwnerMomentEntry]). */
     momentEntry: @Composable () -> Unit = {},
+    punchCardEntry: @Composable () -> Unit = {},
     /** Founding-business offer banner actions. */
     onClaimFounding: () -> Unit = {},
     onDismissFounding: () -> Unit = {},
@@ -474,6 +528,8 @@ internal fun OwnerEditFrame(
             Column(
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             ) {
+                // Business Mode's Home (nav simplification): its command center scrolls in with the dashboard.
+                LocalHostedTop.current?.invoke()
                 OwnerHeaderBanner(
                     name = profile.header.displayName,
                     handle = profile.header.handle?.let { "@$it" } ?: "",
@@ -507,13 +563,16 @@ internal fun OwnerEditFrame(
                         onOpenBookings = onOpenBookings,
                         onOpenBookingSetup = onOpenBookingSetup,
                         onOpenLocations = onOpenLocations,
+                        onOpenOrders = onOpenOrders,
                         opensReviews = opensReviews,
                         onReviewsOpened = onReviewsOpened,
                         onManageCatalog = onManageCatalog,
+                        onImportCatalog = onImportCatalog,
                         onOpenInbox = onOpenInbox,
                         onOpenInboxSection = onOpenInboxSection,
                         onOpenCustomers = onOpenCustomers,
                         momentEntry = momentEntry,
+                        punchCardEntry = punchCardEntry,
                         mailOffersEntry = mailOffersEntry,
                         onSubmitReply = onSubmitReply,
                         onClaimFounding = onClaimFounding,
@@ -537,6 +596,13 @@ private fun bannerStatus(status: BusinessOpenState?): BizStatusBadge? =
         if (it.isOpen) BizStatusBadge.open(it.chipLabel) else BizStatusBadge.closed(it.chipLabel)
     }
 
+private fun ordersSubtitle(pending: Int): String =
+    when (pending) {
+        0 -> "Accept, prepare and hand over pickup orders"
+        1 -> "1 new order to accept"
+        else -> "$pending new orders to accept"
+    }
+
 @OptIn(ExperimentalFoundationApi::class) // BringIntoViewRequester: the queue's review pill scrolls to Reviews.
 @Composable
 private fun OwnerSections(
@@ -554,13 +620,16 @@ private fun OwnerSections(
     onOpenBookings: (() -> Unit)?,
     onOpenBookingSetup: () -> Unit,
     onOpenLocations: () -> Unit,
+    onOpenOrders: (() -> Unit)?,
     opensReviews: Boolean,
     onReviewsOpened: () -> Unit,
     onManageCatalog: () -> Unit,
+    onImportCatalog: () -> Unit,
     onOpenInbox: () -> Unit,
     onOpenInboxSection: (BusinessInboxSection) -> Unit,
     onOpenCustomers: (() -> Unit)?,
     momentEntry: @Composable () -> Unit,
+    punchCardEntry: @Composable () -> Unit,
     mailOffersEntry: @Composable () -> Unit,
     onSubmitReply: (String, String) -> Unit,
     onClaimFounding: () -> Unit,
@@ -593,27 +662,44 @@ private fun OwnerSections(
     val canEditLocation = content.allows(BusinessPermission.LOCATIONS_EDIT)
     val canAddServices = content.allows(BusinessPermission.CATALOG_EDIT)
     val canRespond = content.allows(BusinessPermission.REVIEWS_RESPOND)
+    // Wave F: what waits on the business, only counts above zero, so an empty queue draws nothing at all.
+    val waiting = content.waiting
+    waiting?.let { queue ->
+        val openReviews: () -> Unit = { scope.launch { reviewsRequester.bringIntoView(REVIEWS_TOP) } }
+        OwnerActionQueuePills(
+            queue = queue,
+            onOpenInbox = onOpenInboxSection.takeIf { content.allows(BusinessPermission.MAIL_VIEW) },
+            onOpenReviews = openReviews.takeIf { content.allows(BusinessPermission.REVIEWS_VIEW) },
+            modifier = Modifier.padding(top = 14.dp),
+            // Business Mode's Home already says what waits in the queue, first on the page.
+            onOpenOrders = onOpenOrders.takeIf { LocalHostedTop.current == null },
+        )
+    }
     if (content.allows(BusinessPermission.INSIGHTS_VIEW)) {
-        // Wave F: what waits on the business, only counts above zero, so an empty queue draws nothing at all.
-        content.actionQueue?.takeIf { content.insightsV2 && it.hasPending }?.let { queue ->
-            val openReviews: () -> Unit = { scope.launch { reviewsRequester.bringIntoView(REVIEWS_TOP) } }
-            OwnerActionQueuePills(
-                queue = queue,
-                onOpenInbox = onOpenInboxSection.takeIf { content.allows(BusinessPermission.MAIL_VIEW) },
-                onOpenReviews = openReviews.takeIf { content.allows(BusinessPermission.REVIEWS_VIEW) },
-                modifier = Modifier.padding(top = 14.dp),
-            )
-        }
         InsightTiles(
             insights = content.insights,
+            week = content.week,
             onOpenInsights = onOpenInsights,
-            modifier = Modifier.padding(top = if (content.actionQueue?.hasPending == true && content.insightsV2) Spacing.s2 else 14.dp),
+            modifier = Modifier.padding(top = if (waiting != null) Spacing.s2 else 14.dp),
             title = if (content.insightsV2) "Last 7 days" else "This week",
         )
     }
+    // Wave D: the counter's queue, one tap from the top of the dashboard.
+    if (onOpenOrders != null) {
+        OwnerSectionHeader(title = "Orders", actionLabel = "Open", actionIcon = PantopusIcon.ShoppingBag, onAction = onOpenOrders)
+        OwnerNavRow(
+            icon = PantopusIcon.ShoppingBag,
+            title = "Orders",
+            subtitle = ordersSubtitle(content.pendingOrders),
+            testTagValue = "businessOwner.ordersRow",
+            onOpen = onOpenOrders,
+        )
+    }
+    punchCardEntry()
     if (canEditProfile) {
         ProfileStrengthCard(
             strength = content.profileStrength,
+            businessId = content.businessId,
             onAddStep = { onEditPage() },
             modifier = Modifier.padding(top = Spacing.s3),
         )
@@ -697,6 +783,16 @@ private fun OwnerSections(
         actionIcon = PantopusIcon.SlidersHorizontal,
         onAction = onManageCatalog,
     )
+    if (profile.services.isEmpty() && canAddServices && content.takesOrders) {
+        OwnerNavRow(
+            icon = PantopusIcon.Sparkles,
+            title = "Import your menu and services",
+            subtitle = if (profile.websiteUrl != null) "From your website, in about a minute" else "From photos, your POS or a file",
+            testTagValue = "businessOwner.importRow",
+            onOpen = onImportCatalog,
+            modifier = Modifier.padding(bottom = Spacing.s2),
+        )
+    }
     if (profile.services.isEmpty() && !canAddServices) {
         EmptyBlock(
             icon = PantopusIcon.Tag,
@@ -979,6 +1075,31 @@ private fun OwnerMomentEntry(
             },
         testTagValue = "businessOwner.shareMomentRow",
         onOpen = onShare,
+    )
+}
+
+/** Who may see the punch card, as the server lists them. */
+private val PUNCH_CARD_PERMISSIONS = listOf(BusinessPermission.CATALOG_VIEW, BusinessPermission.ORDERS_MANAGE)
+
+/** "Punch card" (Wave 1): drawn once the server says it has them. */
+@Composable
+private fun OwnerPunchCardEntry(
+    businessId: String,
+    onOpen: () -> Unit,
+    viewModel: PunchCardEntryViewModel = hiltViewModel(),
+) {
+    val line by viewModel.line.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(businessId) {
+        viewModel.read(businessId)
+        onPauseOrDispose { }
+    }
+    OwnerNavRow(
+        icon = PantopusIcon.Gift,
+        title = "Punch card",
+        subtitle = line ?: return,
+        testTagValue = "businessOwner.punchCardRow",
+        onOpen = onOpen,
+        modifier = Modifier.padding(top = Spacing.s2),
     )
 }
 

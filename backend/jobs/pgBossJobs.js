@@ -9,6 +9,7 @@ const recomputeUtilityScores = require('./recomputeUtilityScores');
 const organicMatch = require('./organicMatch');
 const refreshDiscoveryCache = require('./refreshDiscoveryCache');
 const expirePendingPaymentBids = require('./expirePendingPaymentBids');
+const lapseGigOffers = require('./lapseGigOffers');
 const deliverGigAcceptance = require('./deliverGigAcceptance');
 const deliverWalletSettlement = require('./deliverWalletSettlement');
 const reconcileGigAuthorizationExpiry = require('./reconcileGigAuthorizationExpiry');
@@ -66,6 +67,7 @@ const JOBS = [
   { name: 'organic-match',                cron: '*/2 * * * *',  fn: organicMatch },
   { name: 'refresh-discovery-cache',      cron: '*/2 * * * *',  fn: refreshDiscoveryCache },
   { name: 'expire-pending-payment-bids',  cron: '*/2 * * * *',  fn: expirePendingPaymentBids },
+  { name: 'lapse-gig-offers',             cron: '*/10 * * * *', fn: lapseGigOffers },
   { name: 'compute-reputation',           cron: '7,37 * * * *', fn: computeReputation },
   { name: 'earn-risk-review',             cron: '*/15 * * * *', fn: earnRiskReview },
   { name: 'process-claim-windows',        cron: '7,17,27,37,47,57 * * * *', fn: processClaimWindows },

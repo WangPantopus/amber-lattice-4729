@@ -140,7 +140,8 @@ function readFields(fd) {
       const flags = section[p + 1];
       nullable = (flags & 1) !== 0;
       p += 2;
-      if (flags & 4) p += 1 + section[p];
+      // The default value's length follows, on a required column (a shape's length and area) too: a zero there can't start the next name.
+      if (flags & 4 || section[p] === 0) p += 1 + section[p];
     }
     fields.push({ name, type, nullable, grid });
   }
@@ -170,12 +171,16 @@ function* readRows(base, columns, { optional = [] } = {}) {
     const rowCount = head.readUInt32LE(8);
     const offsetSize = head.readUInt32LE(12);
     if (blocks === 0) return;
+    // The index leaves out a block of 1,024 rows that are all deleted, and ends in a map of the blocks it has: past them there are no rows. An object ID is
+    // a row's place among all of them, so a table with a block missing can't give one.
+    const held = Math.min(rowCount, blocks * 1024);
+    if (held < rowCount && fields.some(({ name, type }) => type === TYPE.OBJECTID && wanted.has(name))) throw new Error('A geodatabase table with deleted blocks can\'t give its object IDs');
     const chunkRows = 65536;
     const offsets = Buffer.alloc(chunkRows * offsetSize);
     let row = Buffer.alloc(1 << 20);
     const lengthBuffer = Buffer.alloc(4);
-    for (let start = 0; start < rowCount; start += chunkRows) {
-      const size = Math.min(chunkRows, rowCount - start);
+    for (let start = 0; start < held; start += chunkRows) {
+      const size = Math.min(chunkRows, held - start);
       fs.readSync(index, offsets, 0, size * offsetSize, 16 + start * offsetSize);
       for (let i = 0; i < size; i += 1) {
         const at = offsets.readUIntLE(i * offsetSize, offsetSize);

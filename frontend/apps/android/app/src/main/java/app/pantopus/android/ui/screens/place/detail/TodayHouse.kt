@@ -48,41 +48,48 @@ data class TodayHouse(
     /** Today's "Needs you" list, as its card gets it. */
     val needsYou: List<AINeedsYouItemDto>?,
     val onOpenLink: (String) -> Unit,
+    /**
+     * The note on the door while Needs you shows one thing at a time (`taken_care_of`): the item that leads and how it
+     * opens, in place of the first of [needsYou]; null inside: nothing leads, so there is no note.
+     */
+    val leadNote: LeadNote? = null,
     /** The first of Today's Plans cards' plans: its title and how it opens; null with no card. */
     val plan: Pair<String, () -> Unit>?,
     /** The "Needs you" card under the picture (the Today tab draws it, with the rows only the page knows). */
     val card: @Composable (TodayHouseCard) -> Unit,
 )
 
+/** The door's note for the item that leads; without one there is no note. */
+data class LeadNote(
+    val lead: Pair<String, (() -> Unit)?>?,
+)
+
 /** What the page adds to the card under the picture. */
 data class TodayHouseCard(
-    /** Tasks "Coming up at home" lists on the same screen: they show in one place only. */
-    val agendaTaskIds: Set<String>,
     /** A pickup evening: "Garbage and recycling", and the way to the pickup schedule, as the bins. Null on other days. */
     val pickup: Pair<String, () -> Unit>?,
-    /** The person has a home here: with nothing to list the card says so instead of hiding. */
-    val hasHome: Boolean,
+    /** The person has a home here: with nothing to list the card says so instead of hiding, once that is known. */
+    val saysQuiet: Boolean,
 )
 
 /** Tasks "Coming up at home" may also list (AI assistant phase 3 brief section 3, decision 2). */
 private val AGENDA_TASK_TYPES = setOf("task_overdue", "task_assigned")
 
-/** The "Needs you" rows that show: a task the agenda lists on the same screen is left out. */
-fun needsYouShown(
-    items: List<AINeedsYouItemDto>?,
-    agendaTaskIds: Set<String>,
-): List<AINeedsYouItemDto> = items.orEmpty().filterNot { it.type in AGENDA_TASK_TYPES && it.subject?.id in agendaTaskIds }
+/** The household tasks "Needs you" has: what is the person's own stands there, and "Coming up at home" leaves it out. */
+fun needsYouTaskIds(items: List<AINeedsYouItemDto>?): Set<String> =
+    items.orEmpty().filter { it.type in AGENDA_TASK_TYPES }.mapNotNull { it.subject?.id }.toSet()
 
 /** What the picture shows, from the same facts the card under it lists. */
-internal fun TodayHouse.sky(agendaTaskIds: Set<String>): SkyHouse {
-    val first = needsYouShown(needsYou, agendaTaskIds).firstOrNull()
+internal fun TodayHouse.sky(): SkyHouse {
+    val first = needsYou?.firstOrNull()
     return SkyHouse(
         mailbox = mailbox,
         onMail = onOpenMail.takeIf { mailbox && unopenedMail > 0 },
-        note = first?.title,
-        onNote = first?.link?.let { link -> { onOpenLink(link) } },
+        note = if (leadNote != null) leadNote.lead?.first else first?.title,
+        onNote = if (leadNote != null) leadNote.lead?.second else first?.link?.let { link -> { onOpenLink(link) } },
         lantern = plan?.first,
         onLantern = plan?.second,
+        low = leadNote != null,
     )
 }
 

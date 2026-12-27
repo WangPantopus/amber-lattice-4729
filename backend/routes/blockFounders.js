@@ -39,11 +39,12 @@ async function gatedHome(req, res) {
     }));
     return null;
   }
-  const { data: home } = await supabaseAdmin
+  const { data: home, error: homeError } = await supabaseAdmin
     .from('Home')
     .select('id, address, map_center_lat, map_center_lng')
     .eq('id', id)
     .maybeSingle();
+  if (homeError) throw homeError;
   if (!home) {
     res.status(404).json({ error: 'Home not found.' });
     return null;

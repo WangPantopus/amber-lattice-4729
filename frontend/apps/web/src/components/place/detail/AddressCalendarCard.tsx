@@ -35,6 +35,7 @@ import type { PlaceAddressCalendarData, PlaceCalendarEvent, PlaceCalendarKind, P
 import { queryKeys } from '@/lib/query-keys';
 import { toast } from '@/components/ui/toast-store';
 import { IconTile } from '@/components/archetypes/place';
+import { HIT_AREA } from '@/components/archetypes/place/hitArea';
 import {
   PICKUP_EDITOR_HASH, PICKUP_KINDS, eventKey, nextDateOn, nextPickup, pickupSavedTitle, startingCollections, takePickupLight,
 } from './pickupSaved';
@@ -135,7 +136,7 @@ function EventRow({ e, onOpen, hintId, lit = false, rowRef }: EventRowProps) {
       <IconTile icon={Icon} tone={soon || lit ? 'home' : 'muted'} size={32} />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-3">
-          <span className="text-[14.5px] font-semibold text-app-text truncate">{e.title}</span>
+          <span className="text-[14.5px] leading-5 font-semibold text-app-text line-clamp-3">{e.title}</span>
           <span className={`shrink-0 text-[12.5px] font-semibold tabular-nums ${soon || lit ? 'text-app-home' : 'text-app-text-secondary'}`}>{whenLabel(e)}</span>
         </div>
         {e.detail ? <p className="text-[12.5px] leading-[17px] text-app-text-secondary mt-0.5">{e.detail}</p> : null}
@@ -423,7 +424,7 @@ function HouseholdCalendar({ homeId, data, onToday = false, onSeeInToday, ask = 
             setOpenedVersion(calendar.pickup_version);
             setError(null);
             setPicking((p) => !p);
-          }} className="text-[12.5px] font-semibold text-primary-600 hover:text-primary-700 dark:text-primary-400">
+          }} className={`text-[12.5px] font-semibold text-primary-600 hover:text-primary-700 dark:text-primary-400 ${HIT_AREA.text}`}>
             {picking ? 'Cancel' : 'Pickup schedule'}
           </button>
         ) : null}
@@ -437,7 +438,7 @@ function HouseholdCalendar({ homeId, data, onToday = false, onSeeInToday, ask = 
             const label = { garbage: 'Garbage', recycling: 'Recycling', yard_waste: 'Yard waste', bulk_pickup: 'Bulk collection' }[kind];
             const pattern = row?.frequency === 'weekly' ? `weekly-${row.interval}` : row?.frequency === 'monthly' ? `monthly-${row.monthly_mode ?? 'day_of_month'}` : 'once';
             return <fieldset key={kind} className="mb-3 border-b border-app-border pb-3" disabled={saving}>
-              <label className="flex gap-2 items-center text-[13px] font-semibold">
+              <label className={`flex gap-2 items-center text-[13px] font-semibold ${HIT_AREA.text}`}>
                 <input type="checkbox" checked={!!row} onChange={e => setCollections(rows => e.target.checked
                   ? [...rows, { kind, frequency: 'weekly', interval: 1, weekdays: [], anchor_date: '', monthly_mode: 'day_of_month' }]
                   : rows.filter(item => item.kind !== kind))} />{label}
@@ -450,7 +451,7 @@ function HouseholdCalendar({ homeId, data, onToday = false, onSeeInToday, ask = 
                     update(kind, value.startsWith('weekly-') ? { frequency: 'weekly', interval: Number(value.slice(7)), ...takeBack }
                       : value.startsWith('monthly-') ? { frequency: 'monthly', interval: row.frequency === 'monthly' ? row.interval : 1, monthly_mode: value.slice(8) as PickupCollection['monthly_mode'], ...takeBack }
                       : { frequency: 'once', interval: 1, until_date: null, ...takeBack });
-                  }} className="mt-1 w-full rounded-lg border border-app-border bg-app-surface p-2">
+                  }} className="mt-1 w-full rounded-lg border border-app-border bg-app-surface p-2 text-[16px] md:text-[13px]">
                     {[1, 2, 3, 4].map(n => <option key={n} value={`weekly-${n}`}>{n === 1 ? 'Every week' : `Every ${n} weeks`}</option>)}
                     <option value="monthly-day_of_month">Monthly on this date</option>
                     <option value="monthly-weekday">Monthly on this weekday (e.g. second Tuesday)</option>
@@ -459,7 +460,7 @@ function HouseholdCalendar({ homeId, data, onToday = false, onSeeInToday, ask = 
                 </label>
                 {row.frequency === 'monthly' && <label className="block text-[13px]">{label} month interval
                   <select aria-label={`${label} month interval`} value={row.interval} onChange={e => update(kind, { interval: Number(e.target.value) })}
-                    className="mt-1 w-full rounded-lg border border-app-border bg-app-surface p-2">
+                    className="mt-1 w-full rounded-lg border border-app-border bg-app-surface p-2 text-[16px] md:text-[13px]">
                     {Array.from({ length: 12 }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n === 1 ? 'Every month' : `Every ${n} months`}</option>)}
                   </select>
                 </label>}
@@ -475,16 +476,16 @@ function HouseholdCalendar({ homeId, data, onToday = false, onSeeInToday, ask = 
                       if (first) filledStart.current.add(kind); else filledStart.current.delete(kind);
                       update(kind, first ? { weekdays, anchor_date: first } : { weekdays });
                     }}
-                    className="px-3 py-1.5 rounded-lg border border-app-border bg-app-surface text-[13px]">{day.label}{row.weekdays.includes(day.id) ? ' ✓' : ''}</button>)}
+                    className={`px-3 py-1.5 rounded-lg border border-app-border bg-app-surface text-[13px] ${HIT_AREA.chip}`}>{day.label}{row.weekdays.includes(day.id) ? ' ✓' : ''}</button>)}
                 </div>}
                 <label className="block text-[13px]">{row.frequency === 'once' ? `${label} collection date` : `${label} first collection date`}
                   <input aria-label={`${label} collection date`} type="date" value={row.anchor_date} onChange={e => { filledStart.current.delete(kind); moveStart(row, e.target.value); }}
                     onFocus={() => { untilAtFocus.current = { kind, until: row.until_date ?? null }; }} onBlur={() => { untilAtFocus.current = null; }}
-                    className="mt-1 w-full rounded-lg border border-app-border bg-app-surface p-2" />
+                    className="mt-1 w-full rounded-lg border border-app-border bg-app-surface p-2 text-[16px] md:text-[13px]" />
                 </label>
                 {row.frequency !== 'once' && <label className="block text-[13px]">{label} end date (optional)
                   <input type="date" value={row.until_date ?? ''} min={row.anchor_date} onChange={e => update(kind, { until_date: e.target.value || null })}
-                    className="mt-1 w-full rounded-lg border border-app-border bg-app-surface p-2" />
+                    className="mt-1 w-full rounded-lg border border-app-border bg-app-surface p-2 text-[16px] md:text-[13px]" />
                 </label>}
                 {row.frequency === 'weekly' && row.interval > 1 && <p className="text-[12px] text-app-text-secondary">The start date anchors the collection week. Weeks begin Monday.</p>}
                 {row.frequency === 'weekly' && row.interval > 1 && startOffDays(row) ? <p role="status" className="text-[12.5px] font-medium text-app-warning">{startOffDays(row)}</p> : null}
@@ -496,7 +497,7 @@ function HouseholdCalendar({ homeId, data, onToday = false, onSeeInToday, ask = 
           {error ? <p role="alert" className="text-[13px] text-red-600 mt-2">{error}</p> : null}
           <div className="flex flex-wrap gap-3 mt-3">
             <button type="button" disabled={saving || !valid} onClick={() => save()} className="rounded-lg bg-primary-600 px-3 py-2 text-white text-[13px] font-semibold disabled:opacity-60">{saving ? 'Saving…' : 'Save schedule'}</button>
-            {calendar.pickup_schedule ? <button type="button" disabled={saving} onClick={() => save(true)} className="text-[13px] text-app-text-secondary">Clear household schedule</button> : null}
+            {calendar.pickup_schedule ? <button type="button" disabled={saving} onClick={() => save(true)} className={`text-[13px] text-app-text-secondary ${HIT_AREA.text}`}>Clear household schedule</button> : null}
           </div>
         </div>
       ) : null}

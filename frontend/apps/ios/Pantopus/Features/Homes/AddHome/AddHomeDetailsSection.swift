@@ -265,6 +265,7 @@ struct AddHomeDetailsSection: View {
                             lineWidth: 1
                         )
                 }
+                .pointerControl(filled: isSelected, cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)

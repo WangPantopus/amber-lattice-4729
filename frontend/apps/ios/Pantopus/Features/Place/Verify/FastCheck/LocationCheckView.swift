@@ -41,19 +41,28 @@ struct LocationCheckView: View {
                     kind: .location,
                     address: viewModel.address,
                     isRenter: isRenter,
+                    waitsForNight: viewModel.waitsForNight,
                     onMailCode: HomeVerifyOptionsStore.shared.cached(homeId: viewModel.homeId)?.offers(.mail) == true ? onMailCode : nil,
                     onGoToPlace: onGoToPlace
                 )
+            } else if viewModel.stage == .noMatch {
+                VStack(spacing: 0) {
+                    FastCheckTopBar(title: "Location check", onBack: viewModel.tryAgain)
+                    HomeCheckNoMatchView(rows: otherRows, onStart: onStart, onNotNow: onBack)
+                }
             } else {
                 VStack(spacing: 0) {
                     FastCheckTopBar(title: "Location check", onBack: onBack)
                     ScrollView {
-                        VStack(alignment: .leading, spacing: Spacing.s4) {
-                            intro
-                            if case let .missed(words) = viewModel.stage { missed(words) }
-                            if showsOtherWays { otherWays }
+                        // What is checked and the picture on the left, how it works, a miss and the other ways on the
+                        // right on an iPad window that holds two columns; one column in this order everywhere else.
+                        WideColumns {
+                            intro.placeColumn(.leading, order: 0)
+                            points.placeSection(.trailing, order: 1)
+                            if case let .missed(words) = viewModel.stage { missed(words).placeSection(.trailing, order: 2) }
+                            if showsOtherWays { otherWays.placeSection(.trailing, order: 3) }
                         }
-                        .padding(.horizontal, Spacing.s4)
+                        .placeWideSections()
                         .padding(.top, Spacing.s3)
                         .padding(.bottom, Spacing.s5)
                     }
@@ -64,6 +73,7 @@ struct LocationCheckView: View {
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
+        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("locationCheck")
     }
 
@@ -80,14 +90,18 @@ struct LocationCheckView: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             LocationCheckPicture()
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                point("Works when you're inside your home, in the \(DeviceWords.isPad ? "iPhone, iPad" : "iPhone") and Android apps.")
-                point("We keep match or no match and the date. Never where you were.")
-                point(
-                    "We check once more on another day when you open Pantopus at home.",
-                    detail: "If that doesn't happen within 14 days, the Verified mark comes off until it does."
-                )
-            }
+        }
+    }
+
+    private var points: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            point("Works when you're inside your home, in the \(DeviceWords.isPad ? "iPhone, iPad" : "iPhone") and Android apps.")
+            point("We keep match or no match and the date. Never where you were.")
+            point(
+                viewModel.isV2 ? HomeVerifyWords.nightReading
+                    : "We check once more on another day when you open Pantopus at home.",
+                detail: "If that doesn't happen within 14 days, the Verified mark comes off until it does."
+            )
         }
     }
 
@@ -131,6 +145,7 @@ struct LocationCheckView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("locationCheck.settings")
@@ -141,12 +156,15 @@ struct LocationCheckView: View {
         .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.warningBg))
     }
 
+    private var otherRows: [PlaceVerifySheet.FastRow] {
+        PlaceVerifySheet.otherWays(HomeVerifyOptionsStore.shared.cached(homeId: viewModel.homeId), excluding: .location)
+    }
+
     private var otherWays: some View {
-        let rows = PlaceVerifySheet.otherWays(HomeVerifyOptionsStore.shared.cached(homeId: viewModel.homeId), excluding: .location)
-        return VStack(alignment: .leading, spacing: Spacing.s2) {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
             Text("Try another way", style: .overline)
                 .foregroundStyle(Theme.Color.appTextSecondary)
-            FastCheckRowList(rows: rows, onStart: onStart)
+            FastCheckRowList(rows: otherRows, onStart: onStart)
         }
     }
 
@@ -160,11 +178,12 @@ struct LocationCheckView: View {
             Button {
                 showsOtherWays.toggle()
             } label: {
-                Text("Verify another way")
+                Text(viewModel.isV2 ? HomeVerifyWords.otherWays : "Verify another way")
                     .scaledFont(16, weight: .semibold)
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerRowHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("locationCheck.otherWays")

@@ -10,11 +10,13 @@ import { mailCampaigns, mailCoupons } from '@pantopus/api';
 import QRCode from '@/components/ui/QRCode';
 import { toast } from '@/components/ui/toast-store';
 import { apiError, formatCents } from '@/components/money/money';
+import { businessPagePath } from '@/components/business/public/publicEvents';
 import { mailboxKeys } from '@/lib/mailbox-queries';
 import useMailAddressee from '@/components/mailbox/useMailAddressee';
 import CouponTicket, { BusinessMark, RatingText } from './CouponTicket';
 import { milesText } from './LocalOffersShelf';
 import OfferSettingsSheet from './OfferSettingsSheet';
+import { savingsKey } from './SavingsPage';
 import useOfferRead from './useOfferRead';
 import styles from './offers.module.css';
 
@@ -95,7 +97,7 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
   const read = useOfferRead(deliveryId, setOffer);
   const { homes } = useMailAddressee();
 
-  const [busy, setBusy] = useState<'order' | 'qr' | 'save' | 'stop' | 'release' | null>(null);
+  const [busy, setBusy] = useState<'order' | 'qr' | 'save' | 'share' | 'say' | 'stop' | 'release' | null>(null);
   const [qr, setQr] = useState<mailCoupons.OfferQr | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
   const [qrProblem, setQrProblem] = useState('');
@@ -140,6 +142,7 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
     if (!redeemed) return;
     setQrOpen(false);
     refreshLists();
+    void queryClient.invalidateQueries({ queryKey: savingsKey });
     void queryClient.invalidateQueries({ queryKey: mailboxKeys.vaultFolders() });
   }, [redeemed, refreshLists, queryClient]);
 
@@ -248,8 +251,13 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
   // What "Order" opens: a service booked and paid online, or the business's counter checkout.
   const target = c.order_target;
   const booking = target && target.kind !== 'business_page' ? target.booking ?? null : null;
+  // Wave D: the business's storefront, whole or at one item, with the coupon already in the bag.
+  const storefront = target?.storefront && target.available !== false ? target.storefront : null;
   const counterUsername = target?.username || offer.business.username;
-  const orderClosed = canOrder && (target?.available === false || (!booking && !counterUsername));
+  const orderClosed = canOrder && (target?.available === false || (!booking && !storefront && !counterUsername));
+
+  // What was tapped, for the business's totals: never waited for, and never an error here.
+  const tapped = (what: mailCoupons.OfferTap) => { mailCoupons.offerTapped(deliveryId, what).catch(() => {}); };
 
   const clip = async (saveToVault: boolean) => {
     const answer = await mailCoupons.clipOffer(deliveryId, saveToVault ? { save_to_vault: true } : {});
@@ -260,11 +268,14 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
 
   const order = async () => {
     setBusy('order');
+    tapped('order');
     try {
       const held = redemption ?? (await clip(false)).redemption;
       const query = `coupon=${encodeURIComponent(held.id)}&offer=${encodeURIComponent(deliveryId)}`;
-      // The service the business chose (booked and paid with the coupon taken off); otherwise its counter checkout.
-      if (booking) router.push(`/book/${encodeURIComponent(booking.page_slug)}/${encodeURIComponent(booking.event_type_slug)}?${query}`);
+      // The storefront, or the service, the business chose (paid with the coupon taken off); otherwise its counter checkout.
+      if (storefront) {
+        router.push(businessPagePath(storefront.username, 'mail_coupon', { order: '1', offer_delivery_id: deliveryId, ...(storefront.item_id ? { item: storefront.item_id } : {}) }));
+      } else if (booking) router.push(`/book/${encodeURIComponent(booking.page_slug)}/${encodeURIComponent(booking.event_type_slug)}?${query}`);
       else if (counterUsername) router.push(`/pay/b/${encodeURIComponent(counterUsername)}?${query}`);
       else toast.error("This business isn't taking orders on Pantopus right now.");
     } catch (error) {
@@ -315,14 +326,30 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
     }
   };
 
+  // Tells the others at home, once for each offer; the answer says who heard.
   const share = async () => {
-    const url = `${window.location.origin}/app/mailbox/home/offers/${deliveryId}`;
-    const title = `${businessName}: ${c.discount_label || c.headline || 'a local offer'}`;
+    setBusy('share');
     try {
-      if (navigator.share) { await navigator.share({ title, url }); return; }
-      await navigator.clipboard.writeText(url);
-      toast.success('Link copied. Only people in your household can open it.');
-    } catch { /* the share sheet was closed */ }
+      toast.success((await mailCoupons.shareOffer(deliveryId)).text);
+    } catch (error) {
+      toast.error(apiError(error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const say = async (what: mailCoupons.OfferSay) => {
+    setBusy('say');
+    try {
+      const answer = await mailCoupons.sayAboutOffer(deliveryId, what);
+      toast.success(answer.text);
+      if (answer.removed) { refreshLists(); router.replace(`/app/mailbox/${drawer}`); return; }
+      setOffer((was) => (was ? { ...was, feedback: answer.feedback } : was));
+      setBusy(null);
+    } catch (error) {
+      toast.error(apiError(error).message);
+      setBusy(null);
+    }
   };
 
   const stop = async () => {
@@ -440,15 +467,16 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
           ) : null}
         </div>
       ) : null}
-      {live && canOrder && (booking || orderClosed) ? (
+      {live && canOrder && (booking || storefront || orderClosed) ? (
         <p className="-mt-1.5 text-xs text-app-text-secondary" data-testid="offer-order-target">
           {orderClosed
             ? `${businessName} isn't taking orders on Pantopus right now.${canQr ? ' You can still show the QR in store.' : ''}`
+            : storefront ? `Opens ${storefront.item_id && target?.label ? target.label : `${businessName}'s menu`} with your coupon in the bag.`
             : `Opens ${target?.label || 'the booking'}${booking?.price_cents ? ` · ${formatCents(booking.price_cents)} before your coupon` : ''}. You pick a time, then pay.`}
         </p>
       ) : null}
       {live && !isCoupon && c.cta_url && c.cta_label ? (
-        <a href={c.cta_url} target="_blank" rel="noopener noreferrer"
+        <a href={c.cta_url} target="_blank" rel="noopener noreferrer" onClick={() => tapped('website')}
           className="inline-flex min-h-[48px] w-full items-center justify-center rounded-xl bg-primary-600 px-4 text-sm font-bold text-white hover:bg-primary-700">
           {c.cta_label}
         </a>
@@ -501,7 +529,7 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
 
       {/* From */}
       {offer.business.username ? (
-        <Link href={`/b/${offer.business.username}`} className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-4 py-3 hover:bg-app-hover">
+        <Link href={businessPagePath(offer.business.username, c.format === 'customer_note' ? 'mail_note' : 'mail_offer')} onClick={() => tapped('profile')} className="flex items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-4 py-3 hover:bg-app-hover">
           <BusinessMark name={businessName} logoUrl={offer.business.logo_url} size={40} />
           <span className="min-w-0 flex-1">
             <span className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-app-text-secondary">From</span>
@@ -558,16 +586,36 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
           )
         ) : null}
         {directions ? (
-          <a href={directions} target="_blank" rel="noopener noreferrer" className={chip}>
+          <a href={directions} target="_blank" rel="noopener noreferrer" onClick={() => tapped('directions')} className={chip}>
             <MapPin className="h-4 w-4" aria-hidden="true" /> Directions
           </a>
         ) : null}
-        {offer.creative.format !== 'customer_note' ? (
-          <button type="button" onClick={() => void share()} className={chip}>
-            <Share2 className="h-4 w-4" aria-hidden="true" /> Share with household
+        {offer.creative.format !== 'customer_note' && live ? (
+          <button type="button" onClick={() => void share()} disabled={busy !== null} className={chip}>
+            <Share2 className="h-4 w-4" aria-hidden="true" /> {busy === 'share' ? 'Sharing…' : 'Share with household'}
           </button>
         ) : null}
       </div>
+
+      {offer.why ? (
+        <section className="space-y-2 rounded-2xl border border-app-border bg-app-surface p-4" aria-labelledby="offer-why" data-testid="offer-why">
+          <h2 id="offer-why" className="text-[11px] font-bold uppercase tracking-[0.06em] text-app-text-secondary">Why am I seeing this?</h2>
+          <p className="text-sm leading-6 text-app-text">{offer.why.text}</p>
+          <p className="text-sm leading-6 text-app-text-secondary">{offer.why.privacy}</p>
+        </section>
+      ) : null}
+      {offer.feedback_choices?.length ? (
+        <section className="space-y-2.5 rounded-2xl border border-app-border bg-app-surface p-4" aria-labelledby="offer-useful" data-testid="offer-useful">
+          <h2 id="offer-useful" className="text-[11px] font-bold uppercase tracking-[0.06em] text-app-text-secondary">Is this useful?</h2>
+          <div className="flex flex-wrap gap-2" role="group" aria-labelledby="offer-useful">
+            {offer.feedback_choices.map((choice) => (
+              <button key={choice.key} type="button" onClick={() => void say(choice.key)} disabled={busy !== null} aria-pressed={offer.feedback === choice.key}
+                className={`min-h-[40px] rounded-full border px-3.5 text-sm font-semibold disabled:opacity-50 ${offer.feedback === choice.key ? 'border-primary-600 bg-primary-600 text-white' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`}>{choice.label}</button>
+            ))}
+          </div>
+          <p className="text-xs text-app-text-secondary">{businessName} never sees this.</p>
+        </section>
+      ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-app-border pt-3 text-sm">
         <button type="button" onClick={() => void stop()} disabled={busy !== null} className="min-h-[40px] text-app-text-secondary hover:text-red-600 disabled:opacity-50">

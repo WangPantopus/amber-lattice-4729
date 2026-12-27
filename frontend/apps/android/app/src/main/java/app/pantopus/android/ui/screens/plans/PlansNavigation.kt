@@ -46,6 +46,11 @@ object PlansRoutes {
     const val AGAIN_KEY = "again"
     const val VIA_KEY = "via"
     const val PRIVATE_KEY = "private"
+    const val AGREED_KEY = "agreed"
+
+    /** The change screen filled in: a better time, or its list of places (contract 15, section 4.1). */
+    const val STARTS_KEY = "startsAt"
+    const val PLACE_KEY = "place"
 
     /** Opened from a business's page (B6): a join from there tells the server `via: business_page`. */
     const val VIA_BUSINESS_PAGE = "business_page"
@@ -63,7 +68,7 @@ object PlansRoutes {
     const val REQUESTS = "plans/{$PLAN_ID_KEY}/requests"
 
     /** Change the time or place (H11). */
-    const val CHANGE = "plans/{$PLAN_ID_KEY}/change"
+    const val CHANGE = "plans/{$PLAN_ID_KEY}/change?$STARTS_KEY={$STARTS_KEY}&$PLACE_KEY={$PLACE_KEY}"
 
     /** Who's coming (Plans for the holidays, A5): the host's answers. */
     const val GUESTS = "plans/{$PLAN_ID_KEY}/guests"
@@ -79,10 +84,12 @@ object PlansRoutes {
 
     /**
      * Host a plan (H1 to H8); `kind` skips the type step, `game` fills a watch party, `again` copies a plan, and
-     * `private` starts "Who can see this" on "Only people I invite" (the empty state's "Plan with people you know").
+     * `private` starts "Who can see this" on "Only people I invite" (the empty state's "Plan with people you know");
+     * `agreed` is the message a time two people agreed on stands in ("Make it a plan").
      */
     const val HOST =
-        "plans-host?$KIND_KEY={$KIND_KEY}&$GAME_KEY={$GAME_KEY}&$AGAIN_KEY={$AGAIN_KEY}&$PRIVATE_KEY={$PRIVATE_KEY}"
+        "plans-host?$KIND_KEY={$KIND_KEY}&$GAME_KEY={$GAME_KEY}&$AGAIN_KEY={$AGAIN_KEY}&$PRIVATE_KEY={$PRIVATE_KEY}" +
+            "&$AGREED_KEY={$AGREED_KEY}"
 
     fun plan(
         id: String,
@@ -99,7 +106,11 @@ object PlansRoutes {
 
     fun requests(id: String): String = "plans/${Uri.encode(id)}/requests"
 
-    fun change(id: String): String = "plans/${Uri.encode(id)}/change"
+    fun change(
+        id: String,
+        startsAt: String? = null,
+        place: Boolean = false,
+    ): String = "plans/${Uri.encode(id)}/change?$PLACE_KEY=$place" + startsAt?.let { "&$STARTS_KEY=${Uri.encode(it)}" }.orEmpty()
 
     fun guests(id: String): String = "plans/${Uri.encode(id)}/guests"
 
@@ -114,10 +125,12 @@ object PlansRoutes {
         game: String? = null,
         again: String? = null,
         startPrivate: Boolean = false,
+        agreed: String? = null,
     ): String =
         "plans-host?$KIND_KEY=${Uri.encode(
             kind.orEmpty(),
-        )}&$GAME_KEY=${Uri.encode(game.orEmpty())}&$AGAIN_KEY=${Uri.encode(again.orEmpty())}&$PRIVATE_KEY=$startPrivate"
+        )}&$GAME_KEY=${Uri.encode(game.orEmpty())}&$AGAIN_KEY=${Uri.encode(again.orEmpty())}&$PRIVATE_KEY=$startPrivate" +
+            "&$AGREED_KEY=${Uri.encode(agreed.orEmpty())}"
 }
 
 /** Where Plans hands off to the rest of the app. */
@@ -138,6 +151,8 @@ data class PlansExternalRoutes(
     val openBusiness: ((businessUserId: String) -> Unit)? = null,
     /** The shipped conversation with a person or a business (business track B5: "Something's wrong with this payment"). */
     val openMessage: ((userId: String, name: String) -> Unit)? = null,
+    /** A table asked for at a café, by its request (`table_requests`). */
+    val openTable: (requestId: String) -> Unit = {},
 )
 
 /** Opens a person's profile from the Plans pages; null leaves people plain. */
@@ -235,6 +250,7 @@ fun NavGraphBuilder.plansRoutes(
                 onOpenBring = { id -> nav.navigate(PlansRoutes.bring(id)) },
                 onOpenCheck = { id -> nav.navigate(PlansRoutes.check(id)) },
                 onOpenChecks = { id -> nav.navigate(PlansRoutes.checks(id)) },
+                onOpenTable = external.openTable,
                 onChange = { id -> nav.navigate(PlansRoutes.change(id)) },
                 onHost = { kind, again -> nav.navigate(PlansRoutes.host(kind = kind, again = again)) },
                 onOpenChat = external.openChat,
@@ -286,7 +302,19 @@ fun NavGraphBuilder.plansRoutes(
     }
     composable(
         route = PlansRoutes.CHANGE,
-        arguments = listOf(navArgument(PlansRoutes.PLAN_ID_KEY) { type = NavType.StringType }),
+        arguments =
+            listOf(
+                navArgument(PlansRoutes.PLAN_ID_KEY) { type = NavType.StringType },
+                navArgument(PlansRoutes.STARTS_KEY) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument(PlansRoutes.PLACE_KEY) {
+                    type = NavType.BoolType
+                    defaultValue = false
+                },
+            ),
     ) {
         PlanChangeScreen(onDone = { nav.popBackStack() })
     }
@@ -309,6 +337,10 @@ fun NavGraphBuilder.plansRoutes(
                 navArgument(PlansRoutes.PRIVATE_KEY) {
                     type = NavType.BoolType
                     defaultValue = false
+                },
+                navArgument(PlansRoutes.AGREED_KEY) {
+                    type = NavType.StringType
+                    defaultValue = ""
                 },
             ),
     ) {

@@ -12,7 +12,25 @@
 import SwiftUI
 
 extension MomentsPostSheet {
-    func placeFinder(anchor: MediaCaptureLocation) -> some View {
+    /// The short list of names, or the place picker it can open. On an iPad the names are a card, and the picker is as
+    /// wide as a page, for its map beside the list. Lists have no height of their own, so both are given one there (phones
+    /// keep their detents).
+    var placeSheet: some View {
+        Group {
+            if model.findsPlace, let anchor = model.placePickerAnchor {
+                placeFinder(anchor: anchor)
+                    .frame(idealHeight: 620)
+                    .presentationSizingPageFittedOnIPad([.large])
+            } else {
+                MomentsPlacePicker(model: model) { model.picksPlace = false }
+                    .frame(idealHeight: MomentsSheetHeight.list)
+                    .presentationDetentsFittingContentOnIPad([.medium])
+            }
+        }
+        .presentationBackground(Theme.Color.appSurface)
+    }
+
+    private func placeFinder(anchor: MediaCaptureLocation) -> some View {
         let reach = model.pickWithinM
         return PlacePickerSheet(
             currentTag: model.pickedVenue.map {
@@ -94,7 +112,7 @@ extension MomentsPostSheet {
         } else {
             Button {
                 if model.placeChoices.isEmpty { model.findsPlace = true } else { model.picksPlace = true }
-            } label: { placeLine(canChange: true).contentShape(Rectangle()) }
+            } label: { placeLine(canChange: true).contentShape(Rectangle()).pointerTextRowHover() }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
                 .accessibilityHint("Picks another place for this Moment")
@@ -249,6 +267,7 @@ extension MomentsPostSheet {
             .frame(height: 34)
             .background(Capsule().fill(selected ? tint : Theme.Color.appSurfaceSunken))
             .overlay(Capsule().stroke(selected ? tint : Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
@@ -296,6 +315,7 @@ extension MomentsPostSheet {
                                         .background(
                                             Capsule().fill(picked ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken)
                                         )
+                                        .pointerLift(cornerRadius: Radii.pill)
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
@@ -341,6 +361,13 @@ extension MomentsPostSheet {
                         if preview.availableActionTypes.contains("message") {
                             let ref = MomentBusinessActionRefBody(type: "message")
                             actionPill(title: "Message business", selected: model.selectedBusinessAction == ref) {
+                                model.selectedBusinessAction = ref
+                            }
+                        }
+                        // What can be ordered for pickup, bought from the Moment itself (Wave D).
+                        ForEach(choices.orderItems) { item in
+                            let ref = MomentBusinessActionRefBody(type: "order_item", id: item.id)
+                            actionPill(title: "Order: \(item.label)", selected: model.selectedBusinessAction == ref) {
                                 model.selectedBusinessAction = ref
                             }
                         }
@@ -390,6 +417,7 @@ extension MomentsPostSheet {
                 .frame(height: 32)
                 .background(Capsule().fill(selected ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken))
                 .overlay(Capsule().stroke(selected ? Theme.Color.businessSolid : Theme.Color.appBorder, lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

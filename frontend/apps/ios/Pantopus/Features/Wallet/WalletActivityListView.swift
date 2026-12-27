@@ -47,6 +47,7 @@ public struct WalletActivityListView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Back")
             Spacer(minLength: Spacing.s0)
             Text(viewModel.title)
@@ -66,13 +67,19 @@ public struct WalletActivityListView: View {
         .topBarSpansWindow()
     }
 
+    private func loadMore(after item: WalletActivityItem) {
+        Task { await viewModel.loadMoreIfNeeded(currentItemId: item.id) }
+    }
+
     @ViewBuilder
     private var content: some View {
         switch viewModel.state {
         case .loading:
             ScrollView {
-                VStack(spacing: Spacing.s3) {
-                    ForEach(0..<6, id: \.self) { _ in FeedSkeletonCard() }
+                WideCardColumns { columns in
+                    LazyVGrid(columns: columns ?? [GridItem(.flexible())], spacing: Spacing.s3) {
+                        ForEach(0..<6, id: \.self) { _ in FeedSkeletonCard() }
+                    }
                 }
                 .padding(Spacing.s4)
             }
@@ -93,12 +100,73 @@ public struct WalletActivityListView: View {
             .frame(maxHeight: .infinity)
         case let .loaded(items):
             ScrollView {
-                WalletActivityGroupedList(items: items) { item in
-                    Task { await viewModel.loadMoreIfNeeded(currentItemId: item.id) }
+                Group {
+                    if WideLayout.mayBeBigScreen {
+                        WideCardColumns { columns in
+                            WalletActivityGrid(items: items, columns: columns, onAppearLast: loadMore)
+                        }
+                    } else {
+                        WalletActivityGroupedList(items: items, onAppearLast: loadMore)
+                    }
                 }
                 .padding(Spacing.s4)
             }
         }
+    }
+}
+
+/// A big screen's list: a card for each payment, its day on it, running on across as many columns as fit (most days have
+/// one payment, so a row for each day would leave the other columns blank). Where one column fits (and on the closed Duo)
+/// it is the phone's one card of rows under their days, in the same grid, so folding or turning keeps the place.
+private struct WalletActivityGrid: View {
+    let items: [WalletActivityItem]
+    let columns: [GridItem]?
+    let onAppearLast: (WalletActivityItem) -> Void
+
+    var body: some View {
+        let cards = columns != nil
+        let card = RoundedRectangle(cornerRadius: Radii.lg + 2, style: .continuous)
+        LazyVGrid(
+            columns: columns ?? [GridItem(.flexible(), spacing: Spacing.s0)],
+            alignment: .leading,
+            spacing: cards ? Spacing.s3 : Spacing.s0
+        ) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                VStack(alignment: .leading, spacing: Spacing.s0) {
+                    if cards || index == 0 || items[index - 1].day != item.day {
+                        WalletActivityDay(title: item.day, isFirst: cards || index == 0)
+                    }
+                    WalletActivityRow(item: item, isLast: cards || index == items.count - 1)
+                }
+                .background(cards ? Theme.Color.appSurface : Color.clear, in: card)
+                .overlay(card.stroke(cards ? Theme.Color.appBorder : Color.clear, lineWidth: 1))
+                .onAppear {
+                    if index == items.count - 1 { onAppearLast(item) }
+                }
+            }
+        }
+        .background(cards ? Color.clear : Theme.Color.appSurface)
+        .overlay(card.stroke(cards ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: cards ? Radii.sm : Radii.lg + 2, style: .continuous))
+        .pantopusShadow(.sm)
+    }
+}
+
+/// The day over its payments.
+private struct WalletActivityDay: View {
+    let title: String
+    let isFirst: Bool
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 9.5, weight: .bold))
+            .tracking(0.7)
+            .textCase(.uppercase)
+            .foregroundStyle(Theme.Color.appTextMuted)
+            .padding(.horizontal, 14)
+            .padding(.top, isFirst ? Spacing.s2 : Spacing.s3)
+            .padding(.bottom, Spacing.s1)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -113,14 +181,7 @@ private struct WalletActivityGroupedList: View {
         LazyVStack(alignment: .leading, spacing: Spacing.s0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 if index == 0 || items[index - 1].day != item.day {
-                    Text(item.day)
-                        .font(.system(size: 9.5, weight: .bold))
-                        .tracking(0.7)
-                        .textCase(.uppercase)
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                        .padding(.horizontal, 14)
-                        .padding(.top, index == 0 ? Spacing.s2 : Spacing.s3)
-                        .padding(.bottom, Spacing.s1)
+                    WalletActivityDay(title: item.day, isFirst: index == 0)
                 }
                 WalletActivityRow(item: item, isLast: index == items.count - 1)
                     .onAppear {

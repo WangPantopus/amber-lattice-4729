@@ -273,6 +273,8 @@ async function close({ deliveryId, sessionId, nonce, userId, userRole = null, ac
       .eq('id', row.campaign_id).in('status', ['active', 'dispatching']);
     if (spentError) logger.warn('coupons.budget_exhausted_not_marked', { campaignId: row.campaign_id, error: spentError.message });
   }
+  // A paid read marks its campaign in the database, before any budget slot is held. A customer note has no budget there.
+  if (row.verified_read === true && !row.home_id && row.campaign_id) await markDirty(row.campaign_id);
   return closeResult(row);
 }
 

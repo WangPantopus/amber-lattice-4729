@@ -109,19 +109,23 @@ public struct MailTopBarConfig: Sendable {
     public let trailingAction: MailTopBarTrailingAction?
     /// Items rendered in the overflow menu. Empty = no menu button.
     public let overflowItems: [MailOverflowItem]
+    /// Whose piece it is, in the middle of the bar where there is no eyebrow. Shown on big screens only.
+    public let title: String?
 
     public init(
         eyebrow: String?,
         trust: MailDetailTrust,
         onBack: (@Sendable () -> Void)? = nil,
         trailingAction: MailTopBarTrailingAction? = nil,
-        overflowItems: [MailOverflowItem] = []
+        overflowItems: [MailOverflowItem] = [],
+        title: String? = nil
     ) {
         self.eyebrow = eyebrow
         self.trust = trust
         self.onBack = onBack
         self.trailingAction = trailingAction
         self.overflowItems = overflowItems
+        self.title = title
     }
 }
 

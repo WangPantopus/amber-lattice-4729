@@ -20,8 +20,8 @@ import SwiftUI
 struct ReviewReplyComposer: View {
     let review: OwnerReviewItem
     let businessName: String
-    /// Submit the reply text for `review.id`. Host applies it to local state.
-    let onSubmit: @MainActor (String) -> Void
+    /// Submit the reply text for `review.id`. Host applies it to local state. Nil for someone who may only read them.
+    let onSubmit: (@MainActor (String) -> Void)?
 
     @State private var isComposing = false
     @State private var draft = ""
@@ -50,6 +50,9 @@ struct ReviewReplyComposer: View {
         )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("businessOwner.review.\(review.id)")
+        // On a big screen the menu is one tap away: it asks before a reply being typed is dropped, or one that couldn't
+        // be sent (its words are kept for another try).
+        .swipeBackDisabled(WideLayout.isBigScreen && review.reply == nil && !trimmedDraft.isEmpty)
     }
 
     private var headerRow: some View {
@@ -86,10 +89,8 @@ struct ReviewReplyComposer: View {
     @ViewBuilder private var footer: some View {
         if let reply = review.reply {
             ReviewReplyBox(title: "\(businessName) replied", reply: reply)
-        } else if isComposing {
-            composer
-        } else {
-            replyButton
+        } else if onSubmit != nil {
+            if isComposing { composer } else { replyButton }
         }
     }
 
@@ -112,6 +113,7 @@ struct ReviewReplyComposer: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .padding(.top, 3)
@@ -140,10 +142,12 @@ struct ReviewReplyComposer: View {
                 )
                 .accessibilityIdentifier("businessOwner.review.\(review.id).field")
             HStack(spacing: Spacing.s2) {
-                Button("Cancel") {
+                Button {
                     isComposing = false
                     draft = ""
                     fieldFocused = false
+                } label: {
+                    Text("Cancel").pointerHighlight(outset: Spacing.s1)
                 }
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -161,9 +165,10 @@ struct ReviewReplyComposer: View {
                     .padding(.horizontal, Spacing.s3)
                     .padding(.vertical, 6)
                     .background(
-                        trimmedDraft.isEmpty ? Theme.Color.appTextMuted : Theme.Color.business,
+                        trimmedDraft.isEmpty ? Theme.Color.appTextMuted : sendFill,
                         in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     )
+                    .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .disabled(trimmedDraft.isEmpty)
@@ -171,6 +176,13 @@ struct ReviewReplyComposer: View {
             }
         }
         .padding(.top, 3)
+        // Several cards can have a reply open: the key is the one's being typed in.
+        .sendsOnCommandReturn(enabled: fieldFocused && !trimmedDraft.isEmpty, perform: submit)
+    }
+
+    /// White words read on this one in the dark too.
+    private var sendFill: Color {
+        WideLayout.isBigScreen ? Theme.Color.businessSolid : Theme.Color.business
     }
 
     private var trimmedDraft: String {
@@ -182,7 +194,7 @@ struct ReviewReplyComposer: View {
         guard !text.isEmpty else { return }
         fieldFocused = false
         isComposing = false
-        onSubmit(text)
+        onSubmit?(text)
     }
 }
 

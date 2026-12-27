@@ -7,9 +7,16 @@ const probe = name => new Promise((resolve, reject) => {
   const child = spawn(process.execPath, [`/app/scripts/${name}.js`], { stdio: 'inherit' });
   child.on('error', reject); child.on('exit', resolve);
 });
+// A dependency is checked by its root entry, except one that names a root entry it doesn't ship: that one is checked
+// by every entry point the backend loads instead, so it is held to no less than the others.
+const ENTRY_POINTS = {
+  // Its package.json points "." at dist/cjs/index.js, a file no published version contains (seen in 1.20.0 to 1.32.3).
+  '@modelcontextprotocol/sdk': ['server/index.js', 'server/streamableHttp.js', 'types.js'], // backend/mcp
+};
 (async () => {
   for (const name of Object.keys(require('/app/package.json').dependencies)) {
-    require.resolve(name, { paths: ['/app'] });
+    const entries = ENTRY_POINTS[name] ? ENTRY_POINTS[name].map((entry) => `${name}/${entry}`) : [name];
+    for (const entry of entries) require.resolve(entry, { paths: ['/app'] });
   }
   assert.ok(require('/app/node_modules/sharp').versions.vips);
   let databaseStatus = 503;

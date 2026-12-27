@@ -86,11 +86,16 @@ struct PlanExtraSwitchRow: View {
         Group {
             if let onTapRow {
                 HStack(spacing: Spacing.s3) {
-                    Button(action: onTapRow) { words.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(title)
-                        .accessibilityValue(subtitle)
-                        .accessibilityHint("Opens it")
+                    Button(action: onTapRow) {
+                        words
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .planRowInCard()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(title)
+                    .accessibilityValue(subtitle)
+                    .accessibilityHint("Opens it")
                     Toggle(title, isOn: $isOn)
                         .labelsHidden()
                         .tint(Theme.Color.successSolid)

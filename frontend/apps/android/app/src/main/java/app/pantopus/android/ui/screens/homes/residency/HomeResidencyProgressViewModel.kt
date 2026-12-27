@@ -113,7 +113,10 @@ class HomeResidencyProgressViewModel
                 HomeResidencyNavigation.Mail -> {
                     val addressSubmitted = progress.nextStep == "address_verification" && !progress.needsResidencyRequest
                     progress.mailAvailable &&
-                        (addressSubmitted || progress.nextStep == "ownership_verification" || progress.verifiesOnProbation)
+                        (
+                            addressSubmitted || progress.nextStep == "ownership_verification" ||
+                                progress.verifiesOnProbation || progress.canProveAfterDecline
+                        )
                 }
                 HomeResidencyNavigation.Ownership -> progress.nextStep == "ownership_verification"
                 HomeResidencyNavigation.AddHome -> progress.nextStep == "resubmit" || progress.needsResidencyRequest

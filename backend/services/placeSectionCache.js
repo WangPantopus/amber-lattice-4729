@@ -24,6 +24,14 @@
  *   5. A provider that timed out is left alone for TIMEOUT_COOLDOWN_MS:
  *      steps 2–4 answer at once (stale row, or the error) instead of
  *      waiting out the timeout again on every Place load while it's down.
+ *   6. With an expired row at hand, a provider gets STALE_WAIT_MS to answer;
+ *      then the row is served (`stale: true`) and the fetch goes on to refresh
+ *      it. Without this a slow provider ran past the section's time budget and
+ *      the card read "Couldn't load this" with a good copy in the table.
+ *
+ * Public facts (SHARED_KEY) are also kept in this process for MEMORY_MS, since
+ * each table read is a round trip and one Place load makes about fourteen; and
+ * requests that miss the same row together share one provider call.
  *
  * A null or empty fetch result is treated as "provider had nothing"
  * and is NOT cached, so a transient empty answer can't mask data for a
@@ -36,6 +44,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
+const { GeoCache } = require('../utils/geoCache');
 const { hasData } = require('./external/cacheHelper');
 
 const TABLE = 'PlaceSectionCache';
@@ -50,6 +59,32 @@ let warnedMissingTable = false;
 // failures don't start a cooldown; the first request after it tries again.
 const TIMEOUT_COOLDOWN_MS = 2 * 60 * 1000;
 const timedOutUntil = new Map(); // sectionId → epoch ms
+
+// How long an expired row waits for its provider before it's served as it is.
+const STALE_WAIT_MS = 1200;
+
+// ── This process's copy of fresh public rows ──
+// Only keys that name an area or a public body, never a home or an address record, which can change under
+// another process's hand. Kept as JSON, so a caller may edit what it gets. Off under Jest, which mocks the rows.
+const SHARED_KEY = /^(geo|geo9|point|zip|county|state|tract|pws|cpsc|us)(:|$)/;
+const MEMORY_MS = 5 * 60 * 1000;
+const MEMORY_MAX_CHARS = 256 * 1024;
+const memory = new GeoCache(3000);
+
+const isShared = (cacheKey) => SHARED_KEY.test(cacheKey) && process.env.NODE_ENV !== 'test';
+const rowId = (cacheKey, sectionId) => `${sectionId}|${cacheKey}`;
+
+function remember(cacheKey, sectionId, payload, fetchedAt, expiresAtMs) {
+  if (!isShared(cacheKey)) return;
+  const json = JSON.stringify({ payload, fetchedAt });
+  if (json.length > MEMORY_MAX_CHARS) return;
+  memory.set(rowId(cacheKey, sectionId), json, Math.min(expiresAtMs - Date.now(), MEMORY_MS));
+}
+
+function recall(cacheKey, sectionId) {
+  const kept = memory.get(rowId(cacheKey, sectionId));
+  return kept ? JSON.parse(kept) : null;
+}
 
 function isTimeout(err) {
   return Boolean(err) && (err.name === 'AbortError' || err.name === 'TimeoutError');
@@ -95,7 +130,20 @@ async function readRow(cacheKey, sectionId) {
   return data || null;
 }
 
+/**
+ * readRow through this process's copy, for a reader that takes a stored public row whatever its age (NFIP).
+ * Only a payload `keep` accepts is remembered, so a marker another process will replace is read again.
+ */
+async function readKeptRow(cacheKey, sectionId, keep) {
+  const kept = recall(cacheKey, sectionId);
+  if (kept) return { payload: kept.payload, fetched_at: kept.fetchedAt };
+  const row = await readRow(cacheKey, sectionId);
+  if (row && keep(row.payload)) remember(cacheKey, sectionId, row.payload, row.fetched_at, Infinity);
+  return row;
+}
+
 async function writeRow(cacheKey, sectionId, payload, ttlMs, fetchedAtIso, retain = false) {
+  memory.delete(rowId(cacheKey, sectionId));
   const { error } = await supabaseAdmin.from(TABLE).upsert(
     {
       cache_key: cacheKey,
@@ -136,6 +184,9 @@ async function readThrough({ cacheKey, sectionId, ttlMs, fetch, allowStale = tru
     throw new Error('placeSectionCache.readThrough: cacheKey, sectionId, ttlMs and fetch are required');
   }
 
+  const kept = recall(cacheKey, sectionId);
+  if (kept && isUsable(kept.payload)) return { ...kept, hit: true, stale: false };
+
   const storedRow = await readRow(cacheKey, sectionId);
   const row = storedRow && isUsable(storedRow.payload) ? storedRow : null;
   const now = Date.now();
@@ -144,30 +195,64 @@ async function readThrough({ cacheKey, sectionId, ttlMs, fetch, allowStale = tru
     if (reuseStored && row.expires_at !== 'infinity') {
       await writeRow(cacheKey, sectionId, row.payload, ttlMs, row.fetched_at, true);
     }
+    remember(cacheKey, sectionId, row.payload, row.fetched_at, reuseStored ? Infinity : Date.parse(row.expires_at));
     return { payload: row.payload, fetchedAt: row.fetched_at, hit: true, stale: false };
   }
 
   // Past maxStaleMs an expired row is never served, whether the provider just
-  // failed or is cooling down after a timeout.
+  // failed, is slow or is cooling down after a timeout.
   const staleAgeOk = !Number.isFinite(maxStaleMs)
     || (row && now - Date.parse(row.fetched_at) <= maxStaleMs);
+  const staleRow = row && allowStale && staleAgeOk
+    ? { payload: row.payload, fetchedAt: row.fetched_at, hit: true, stale: true } : null;
 
   const coolingUntil = timedOutUntil.get(sectionId);
   if (coolingUntil > now) {
-    if (row && allowStale && staleAgeOk) {
-      return { payload: row.payload, fetchedAt: row.fetched_at, hit: true, stale: true };
-    }
+    if (staleRow) return staleRow;
     throw new Error(`provider timed out; next try after ${new Date(coolingUntil).toISOString()}`);
   }
 
+  const refreshing = refresh({ cacheKey, sectionId, ttlMs, fetch, isUsable, reuseStored });
+  if (!staleRow) return refreshing;
+  let timer = null;
+  const patience = new Promise((resolve) => { timer = setTimeout(() => resolve(staleRow), STALE_WAIT_MS); });
+  const answer = refreshing.catch((err) => {
+    logger.warn('placeSectionCache: fetch failed — serving stale', {
+      cacheKey: logKey(cacheKey),
+      sectionId,
+      error: err.message,
+    });
+    return staleRow;
+  });
+  return Promise.race([answer, patience]).finally(() => clearTimeout(timer));
+}
+
+// Provider calls under way: requests that miss the same public row together share one, each with its own copy.
+// A private key's caller always runs its own `fetch`, which may tell it more than the payload does. A call that
+// hasn't ended after SHARE_MS is stuck, and nobody else joins it.
+const SHARE_MS = 10 * 1000;
+const refreshes = new Map(); // row id → { call, startedAt }
+
+function refresh(request) {
+  if (!isShared(request.cacheKey)) return fetchAndStore(request);
+  const id = rowId(request.cacheKey, request.sectionId);
+  const running = refreshes.get(id);
+  if (running && Date.now() - running.startedAt < SHARE_MS) return running.call.then((result) => structuredClone(result));
+  const mine = { startedAt: Date.now() };
+  mine.call = fetchAndStore(request).finally(() => { if (refreshes.get(id) === mine) refreshes.delete(id); });
+  refreshes.set(id, mine);
+  return mine.call;
+}
+
+async function fetchAndStore({ cacheKey, sectionId, ttlMs, fetch, isUsable, reuseStored }) {
+  const now = Date.now();
   try {
     const payload = await fetch();
-    if (!isUsable(payload)) {
-      // "Nothing there" is a valid provider answer — surfaced, not cached.
-      return { payload: null, fetchedAt: null, hit: false, stale: false };
-    }
+    // "Nothing there" is a valid provider answer — surfaced, not cached.
+    if (!isUsable(payload)) return { payload: null, fetchedAt: null, hit: false, stale: false };
     const fetchedAtIso = new Date(now).toISOString();
     await writeRow(cacheKey, sectionId, payload, ttlMs, fetchedAtIso, reuseStored);
+    remember(cacheKey, sectionId, payload, fetchedAtIso, reuseStored ? Infinity : now + ttlMs);
     return { payload, fetchedAt: fetchedAtIso, hit: false, stale: false };
   } catch (err) {
     if (isTimeout(err)) {
@@ -176,14 +261,6 @@ async function readThrough({ cacheKey, sectionId, ttlMs, fetch, allowStale = tru
         sectionId,
         cooldown_ms: TIMEOUT_COOLDOWN_MS,
       });
-    }
-    if (row && allowStale && staleAgeOk) {
-      logger.warn('placeSectionCache: fetch failed — serving stale', {
-        cacheKey: logKey(cacheKey),
-        sectionId,
-        error: err.message,
-      });
-      return { payload: row.payload, fetchedAt: row.fetched_at, hit: true, stale: true };
     }
     throw err;
   }
@@ -236,6 +313,7 @@ module.exports = {
   // provider is too slow for the request path, so a background job owns
   // the fetch and the composer only ever reads/marks rows).
   readRow,
+  readKeptRow,
   writeRow,
   // Exported for testing/janitor use.
   _internals: { isMissingTableError },

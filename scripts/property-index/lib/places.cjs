@@ -7,12 +7,11 @@
 // too close to a boundary to be sure, a point the registry placed by interpolation, and an address whose registry points
 // disagree say nothing. Prints counts only.
 
-const fs = require('node:fs');
 const path = require('node:path');
-const zlib = require('node:zlib');
 const { execFileSync } = require('node:child_process');
 const { download } = require('./tables.cjs');
 const { readDbf, readShp, inRings } = require('./counties.cjs');
+const { registryRecords } = require('./address-places.cjs');
 const { log } = require('./log.cjs');
 
 const YEAR = 2026;
@@ -226,35 +225,20 @@ function locator(work, state, countyName, countyFips) {
 
 /** The registry's points for the addresses these records name, by sort key: [pre, suffix, post, zip, lng, lat]. */
 function registryPoints(work, fips, state, wanted) {
-  const bucket = process.env.PROPERTY_INDEX_BUCKET;
-  if (!bucket) return null;
-  const dir = path.join(work, 'registry', fips);
-  fs.mkdirSync(dir, { recursive: true });
-  const cp = (key, file) => execFileSync('aws', ['s3', 'cp', `s3://${bucket}/index/registry/${key}`, file, '--only-show-errors'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let records;
   try {
-    const stateFile = path.join(dir, `${state}.json`);
-    cp(`states/${state}.json`, stateFile);
-    const entry = JSON.parse(fs.readFileSync(stateFile, 'utf8')).jurisdictions?.[fips];
-    if (!entry?.release || entry.status === 'withdrawn') return null;
-    cp(`releases/${fips}/${entry.release}/manifest.json.gz`, path.join(dir, 'manifest.json.gz'));
-    cp(`releases/${fips}/${entry.release}/data.bin`, path.join(dir, 'data.bin'));
+    records = registryRecords(work, { fips, state });
   } catch {
     return null;
   }
-  const manifest = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(dir, 'manifest.json.gz'))).toString('utf8'));
-  const data = fs.readFileSync(path.join(dir, 'data.bin'));
+  if (!records) return null;
   const points = new Map();
-  let at = 0;
-  for (const length of manifest.lengths) {
-    for (const record of JSON.parse(zlib.gunzipSync(data.subarray(at, at + length)).toString('utf8'))) {
-      if (!record.point || NOT_ON_THE_HOME.has(record.q) || !wanted.has(record.key)) continue;
-      const a = record.address;
-      if (!points.has(record.key)) points.set(record.key, []);
-      points.get(record.key).push([a.pre || '', a.suffix || '', a.post || '', a.zip || '', record.point[0], record.point[1]]);
-    }
-    at += length;
+  for (const record of records) {
+    if (!record.point || NOT_ON_THE_HOME.has(record.q) || !wanted.has(record.key)) continue;
+    const a = record.address;
+    if (!points.has(record.key)) points.set(record.key, []);
+    points.get(record.key).push([a.pre || '', a.suffix || '', a.post || '', a.zip || '', record.point[0], record.point[1]]);
   }
-  fs.rmSync(dir, { recursive: true, force: true });
   return points;
 }
 

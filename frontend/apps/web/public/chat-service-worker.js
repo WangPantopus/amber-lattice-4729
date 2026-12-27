@@ -11,8 +11,11 @@ const CHAT_PATH = new RegExp(`^/app/chat(?:/(?:conversation/)?${UUID})?/?$`, 'i'
 let preparing;
 
 // Parentheses: Next's route groups, as in chunks/app/(site)/chat-offline/page-<hash>.js.
+// ?dpl=<deployment>: Vercel can add it to a build file's address (skew protection; on Next 15, to all of them),
+// so a page gets the files of its own deployment. Files are fetched with it and saved by path alone: their names
+// come from their content, so a name is the same file in every deployment, and a new one downloads only what changed.
 function publicAsset(url) {
-  return url.origin === self.location.origin && !url.search
+  return url.origin === self.location.origin && /^(?:\?dpl=[\w-]+)?$/.test(url.search)
     && /^\/_next\/static\/[a-zA-Z0-9_./%()-]+\.(?:m?js|css|woff2?)$/.test(url.pathname);
 }
 
@@ -53,9 +56,10 @@ function prepareShell() {
       || !response.headers.get('content-type')?.startsWith('text/html')) throw new Error('Anonymous shell unavailable');
     const html = await response.text();
     if (html.length > 1024 * 1024) throw new Error('Shell too large');
-    const assets = [...new Set([...html.matchAll(/(?:src|href)="([^"\s]+)"/g)]
+    const addresses = new Map([...html.matchAll(/(?:src|href)="([^"\s]+)"/g)]
       .map((match) => new URL(match[1].replaceAll('&amp;', '&'), self.location.origin))
-      .filter(publicAsset).map((url) => url.pathname))];
+      .filter(publicAsset).map((url) => [url.pathname, url.href]));
+    const assets = [...addresses.keys()];
     if (!assets.some((url) => url.endsWith('.js')) || assets.length > MAX_CACHE_FILES) throw new Error('Shell assets unavailable');
     const cache = await caches.open(ASSET_CACHE);
     let index = 0;
@@ -64,7 +68,7 @@ function prepareShell() {
       while (index < assets.length) {
         const asset = assets[index++];
         if (!await cache.match(asset)) await retainAsset(cache, asset,
-          await fetch(asset, { credentials: 'omit', redirect: 'error' }));
+          await fetch(addresses.get(asset), { credentials: 'omit', redirect: 'error' }));
         shellBytes += Number((await cache.match(asset))?.headers.get('X-Pantopus-Asset-Bytes') || 0);
         if (shellBytes > MAX_CACHE_BYTES) throw new Error('Shell assets too large');
       }
@@ -103,12 +107,12 @@ self.addEventListener('fetch', (event) => {
   if (!publicAsset(url)) return;
   event.respondWith((async () => {
     const cache = await caches.open(ASSET_CACHE);
-    const saved = await cache.match(url.href);
+    const saved = await cache.match(url.pathname);
     if (saved) return saved;
     const response = await fetch(request);
     const client = event.clientId ? await self.clients.get(event.clientId) : null;
     if (client && (CHAT_PATH.test(new URL(client.url).pathname) || new URL(client.url).pathname === SHELL_PATH)) {
-      event.waitUntil(retainAsset(cache, url.href, response.clone()).then(trimAssets).catch(() => {}));
+      event.waitUntil(retainAsset(cache, url.pathname, response.clone()).then(trimAssets).catch(() => {}));
     }
     return response;
   })());

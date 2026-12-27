@@ -86,7 +86,7 @@ struct MomentsStudioTray: View {
                 }
             }
             // Phase 2's playable items (`MomentsStudioPlayMaker`).
-            MomentsStudioPlayMaker(model: model, onDone: onDone)
+            MomentsStudioPlayMaker(model: model, draft: Bindable(model.marking).begun.play, onDone: onDone)
         }
     }
 
@@ -112,6 +112,7 @@ struct MomentsStudioTray: View {
             .frame(height: 28)
             .background(Capsule().fill(placed ? Theme.Color.primarySolid : Theme.Color.appSurfaceRaised))
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: placed ? 0 : 1))
+            .pointerLift(cornerRadius: Radii.pill)
             // One step smaller to the eye (PHASE-6 C), 44 pt to the finger.
             .frame(minHeight: 44)
             .contentShape(Rectangle())

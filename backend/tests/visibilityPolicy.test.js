@@ -88,7 +88,7 @@ describe('isBlocked', () => {
 describe('isHomeMember', () => {
   test('returns true for active occupancy with null end_at', async () => {
     seedTable('HomeOccupancy', [{
-      id: 'occ-1', user_id: 'u1', home_id: 'h1', is_active: true, end_at: null,
+      id: 'occ-1', user_id: 'u1', home_id: 'h1', is_active: true, verification_status: 'verified', verification_source: 'address', end_at: null,
     }]);
     expect(await isHomeMember('u1', 'h1')).toBe(true);
   });
@@ -110,16 +110,16 @@ describe('isHomeMember', () => {
 describe('shareHome', () => {
   test('returns true when two users share an active home', async () => {
     seedTable('HomeOccupancy', [
-      { id: 'occ-1', user_id: 'a', home_id: 'h1', is_active: true, end_at: null },
-      { id: 'occ-2', user_id: 'b', home_id: 'h1', is_active: true, end_at: null },
+      { id: 'occ-1', user_id: 'a', home_id: 'h1', is_active: true, verification_status: 'verified', verification_source: 'address', end_at: null },
+      { id: 'occ-2', user_id: 'b', home_id: 'h1', is_active: true, verification_status: 'verified', verification_source: 'address', end_at: null },
     ]);
     expect(await shareHome('a', 'b')).toBe(true);
   });
 
   test('returns false when users are in different homes', async () => {
     seedTable('HomeOccupancy', [
-      { id: 'occ-1', user_id: 'a', home_id: 'h1', is_active: true, end_at: null },
-      { id: 'occ-2', user_id: 'b', home_id: 'h2', is_active: true, end_at: null },
+      { id: 'occ-1', user_id: 'a', home_id: 'h1', is_active: true, verification_status: 'verified', verification_source: 'address', end_at: null },
+      { id: 'occ-2', user_id: 'b', home_id: 'h2', is_active: true, verification_status: 'verified', verification_source: 'address', end_at: null },
     ]);
     expect(await shareHome('a', 'b')).toBe(false);
   });
@@ -189,7 +189,7 @@ describe('canViewContent', () => {
 
   test('home content visible only to home members', async () => {
     seedTable('HomeOccupancy', [
-      { id: 'occ-1', user_id: 'b', home_id: 'h1', is_active: true, end_at: null },
+      { id: 'occ-1', user_id: 'b', home_id: 'h1', is_active: true, verification_status: 'verified', verification_source: 'address', end_at: null },
     ]);
     const post = { user_id: 'a', visibility: 'home', home_id: 'h1' };
     expect(await canViewContent('b', post)).toBe(true);
@@ -218,8 +218,8 @@ describe('getProfileVisibility', () => {
   test('housemate = full', async () => {
     seedTable('Relationship', []);
     seedTable('HomeOccupancy', [
-      { id: 'occ-1', user_id: 'a', home_id: 'h1', is_active: true, end_at: null },
-      { id: 'occ-2', user_id: 'b', home_id: 'h1', is_active: true, end_at: null },
+      { id: 'occ-1', user_id: 'a', home_id: 'h1', is_active: true, verification_status: 'verified', verification_source: 'address', end_at: null },
+      { id: 'occ-2', user_id: 'b', home_id: 'h1', is_active: true, verification_status: 'verified', verification_source: 'address', end_at: null },
     ]);
     expect(await getProfileVisibility('a', 'b')).toBe('full');
   });
@@ -252,8 +252,8 @@ describe('canMessageUser', () => {
   test('housemates can message', async () => {
     seedTable('Relationship', []);
     seedTable('HomeOccupancy', [
-      { id: 'occ-1', user_id: 'a', home_id: 'h1', is_active: true, end_at: null },
-      { id: 'occ-2', user_id: 'b', home_id: 'h1', is_active: true, end_at: null },
+      { id: 'occ-1', user_id: 'a', home_id: 'h1', is_active: true, verification_status: 'verified', verification_source: 'address', end_at: null },
+      { id: 'occ-2', user_id: 'b', home_id: 'h1', is_active: true, verification_status: 'verified', verification_source: 'address', end_at: null },
     ]);
     expect(await canMessageUser('a', 'b')).toBe(true);
   });

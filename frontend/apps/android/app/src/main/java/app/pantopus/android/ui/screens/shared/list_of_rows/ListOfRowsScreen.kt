@@ -106,13 +106,16 @@ import app.pantopus.android.ui.components.BidderStack
 import app.pantopus.android.ui.components.CompactButton
 import app.pantopus.android.ui.components.CompactButtonSize
 import app.pantopus.android.ui.components.EmptyState
+import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.components.NavigationMenuButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.RefreshFailedLine
 import app.pantopus.android.ui.components.RefreshNotice
+import app.pantopus.android.ui.components.RefundNote
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.StatusChip
 import app.pantopus.android.ui.components.VerifiedBadge
+import app.pantopus.android.ui.components.actionAccent
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.screens.moments.components.momentsRing
@@ -222,8 +225,23 @@ fun ListOfRowsScreen(
     ) { padding ->
         // The rows run under the bar, which slides away while they scroll down and comes back near the top (founder
         // request 2026-11-07, as on iPhone).
+        val hosted = LocalHostedInTab.current
         ScrollAwayHeaderLayout(
             header = {
+                // Inside a Business Mode tab: only the list's own actions; the tab has the title and the menu.
+                if (hosted) {
+                    if (topBarAction != null || extraTopBarAction != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().background(PantopusColors.appSurface).padding(horizontal = Spacing.s2),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (topBarAction != null) TopBarActionButton(action = topBarAction)
+                            extraTopBarAction?.invoke()
+                        }
+                    }
+                    return@ScrollAwayHeaderLayout
+                }
                 CenterAlignedTopAppBar(
                     // The root tab Scaffold already pads the status bar; without this the
                     // bar sits a second inset lower (Mailbox title floating mid-screen).
@@ -491,11 +509,12 @@ private fun ChipStripRow(config: ChipStripConfig) {
                 .padding(horizontal = Spacing.s4, vertical = Spacing.s2),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
+        val lit = actionAccent()
         config.chips.forEach { chip ->
             val active = chip.id == config.selectedId
-            val bg = if (active) PantopusColors.primary600 else PantopusColors.appSurface
+            val bg = if (active) lit else PantopusColors.appSurface
             val fg = if (active) PantopusColors.appTextInverse else PantopusColors.appTextStrong
-            val border = if (active) PantopusColors.primary600 else PantopusColors.appBorder
+            val border = if (active) lit else PantopusColors.appBorder
             Row(
                 modifier =
                     Modifier
@@ -1303,6 +1322,7 @@ internal fun RowView(
                 rowTitle = row.accessibleName(),
             )
         }
+        row.statement?.let { RefundNote(it) }
         if (row.note != null) {
             NoteBlock(row.note)
         }
@@ -1421,7 +1441,7 @@ private fun ContentColumn(
         }
         if (row.body != null) {
             Spacer(Modifier.height(Spacing.s1))
-            BodyLine(text = row.body, icon = row.bodyIcon, emphasis = row.bodyEmphasis)
+            BodyLine(text = row.body, icon = row.bodyIcon, emphasis = row.bodyEmphasis, maxLines = row.bodyMaxLines)
         }
         if (!row.chips.isNullOrEmpty() || row.bidderStack != null || row.splitWith != null) {
             Spacer(Modifier.height(Spacing.s1))
@@ -1462,9 +1482,10 @@ private fun BodyLine(
     text: String,
     icon: PantopusIcon?,
     emphasis: RowBodyEmphasis,
+    maxLines: Int,
 ) {
     when (emphasis) {
-        RowBodyEmphasis.Secondary -> MetaLine(text = text, icon = icon)
+        RowBodyEmphasis.Secondary -> MetaLine(text = text, icon = icon, maxLines = maxLines)
         RowBodyEmphasis.Primary ->
             Row(
                 verticalAlignment = Alignment.Top,
@@ -1482,7 +1503,7 @@ private fun BodyLine(
                     text = text,
                     style = PantopusTextStyle.small,
                     color = PantopusColors.appText,
-                    maxLines = 2,
+                    maxLines = maxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -1493,6 +1514,7 @@ private fun BodyLine(
 private fun MetaLine(
     text: String,
     icon: PantopusIcon?,
+    maxLines: Int = 2,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1510,7 +1532,7 @@ private fun MetaLine(
             text = text,
             style = PantopusTextStyle.caption,
             color = PantopusColors.appTextSecondary,
-            maxLines = 2,
+            maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -1743,10 +1765,15 @@ private fun ThumbnailView(leading: RowLeading.Thumbnail) {
             size = (size.value * 0.42f).dp,
             tint = PantopusColors.appTextInverse,
         )
-        // Remote photo overlay deferred to feature PRs that wire Coil
-        // through the design tokens; this fallback renders the icon-on-
-        // gradient placeholder which the design accepts when no photo
-        // is available.
+        // The photo covers the icon once it is here; the icon stays for one that can't be read.
+        if (image is ThumbnailImage.Remote) {
+            AsyncImage(
+                model = image.url,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 

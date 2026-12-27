@@ -53,6 +53,8 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
     public let tipCents: Int
     public let taxCents: Int
     public let refundedCents: Int
+    /// What became of a refund that this person's bank sent back; shown under the amount.
+    public let refundNote: String?
     public let tipsOn: Bool
     /// The payment behind the invoice; set once a payment was started, so
     /// only a `paid` row has a payment to open.
@@ -91,6 +93,7 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
         case tipCents = "tip_cents"
         case taxCents = "tax_cents"
         case refundedCents = "refunded_cents"
+        case refundNote = "refund_note"
         case tipsOn = "tips_on"
         case paymentId = "payment_id"
         case customerLabel = "customer_label"
@@ -122,6 +125,7 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
         tipCents = (try? container.decodeIfPresent(Int.self, forKey: .tipCents)) ?? 0
         taxCents = (try? container.decodeIfPresent(Int.self, forKey: .taxCents)) ?? 0
         refundedCents = (try? container.decodeIfPresent(Int.self, forKey: .refundedCents)) ?? 0
+        refundNote = try? container.decodeIfPresent(String.self, forKey: .refundNote)
         tipsOn = (try? container.decodeIfPresent(Bool.self, forKey: .tipsOn)) ?? false
         paymentId = try? container.decodeIfPresent(String.self, forKey: .paymentId)
         customerLabel = try? container.decodeIfPresent(String.self, forKey: .customerLabel)
@@ -154,6 +158,7 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
         tipCents: Int = 0,
         taxCents: Int = 0,
         refundedCents: Int = 0,
+        refundNote: String? = nil,
         tipsOn: Bool = false,
         paymentId: String? = nil,
         customerLabel: String? = nil,
@@ -184,6 +189,7 @@ public struct BusinessInvoiceDTO: Decodable, Sendable, Hashable, Identifiable {
         self.tipCents = tipCents
         self.taxCents = taxCents
         self.refundedCents = refundedCents
+        self.refundNote = refundNote
         self.tipsOn = tipsOn
         self.paymentId = paymentId
         self.customerLabel = customerLabel

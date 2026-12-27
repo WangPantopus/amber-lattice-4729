@@ -24,11 +24,15 @@ import SwiftUI
 final class ReinventedPostWindowModel {
     /// 700 pt wide or more: what is opened shows in the window. Set by the window's host from the screen's width.
     fileprivate(set) var wide = false
+    /// The window's hosts on screen now: none while another page of the tab covers Pulse, or another tab shows.
+    @ObservationIgnored fileprivate var hosts = 0
     private(set) var watching: MomentsWatchSession?
     private(set) var post: String?
     /// The post showing, read here too, so the window knows its pictures before it draws them beside the post.
     private(set) var postModel: PulsePostDetailViewModel?
     private(set) var kept: MomentDTO?
+    /// The kept Moment is one's own, opened from this Atlas: it can be deleted for good.
+    private(set) var atlas: ReinventedAtlasModel?
     /// A pinboard (its first Moment's id): its pieces play in the window and close back to it.
     private(set) var board: String?
     /// What a Moment playing in the window was opened from inside it (a face in a post, a board's piece): its close
@@ -55,21 +59,24 @@ final class ReinventedPostWindowModel {
         guard wide else { return false }
         clear()
         post = id
-        postModel = PulsePostDetailViewModel(postId: id, currentUserId: ReinventedPostWindowHost.viewerId)
+        postModel = UnsentReplies.shared.page(postId: id, viewerId: ReinventedPostWindowHost.viewerId)
         return true
     }
 
-    /// Someone's kept Moment that has ended (`ReinventedKeptItem`), in the window when the screen is wide.
-    func open(kept moment: MomentDTO) -> Bool {
+    /// A kept Moment that has ended, in the window when the screen is wide: someone's (`ReinventedKeptItem`), or one's own
+    /// from My Atlas (`ReinventedAtlasItem`).
+    func open(kept moment: MomentDTO, in atlas: ReinventedAtlasModel? = nil) -> Bool {
         guard wide else { return false }
         clear()
         kept = moment
+        self.atlas = atlas
         return true
     }
 
-    /// A pinboard in the window when the screen is wide (`PinboardPrompt.opens`); false on the phone's shape (its sheet).
+    /// A pinboard in the window when the screen is wide (`PinboardPrompt.opens`); false on the phone's shape, and while
+    /// another page covers Pulse (a link can come then, and the window is out of sight): its sheet.
     func open(board startId: String) -> Bool {
-        guard wide else { return false }
+        guard wide, hosts > 0 else { return false }
         clear()
         board = startId
         return true
@@ -106,6 +113,15 @@ final class ReinventedPostWindowModel {
         return kept.map { "kept-\($0.id)" }
     }
 
+    /// The list's row of what shows here, marked beside the window on a big screen: a post's, a kept Moment's, or the
+    /// Moment's playing now (one opened from inside a post keeps that post's). None for a pinboard.
+    var openRow: String? {
+        guard WideLayout.isBigScreen else { return nil }
+        if let post = post ?? back?.post?.postId { return "post-\(post)" }
+        // By its place in the run, known before it has loaded: the mark goes straight from one Moment to the next.
+        return (kept?.id ?? watching?.model.brief?.id ?? watching?.model.moment?.id).map { "moment-\($0)" }
+    }
+
     /// What showed goes; the window stays where it was put.
     private func clear() {
         openedAt = Date()
@@ -114,6 +130,7 @@ final class ReinventedPostWindowModel {
         post = nil
         postModel = nil
         kept = nil
+        atlas = nil
         board = nil
         back = nil
     }
@@ -143,15 +160,16 @@ final class ReinventedPostWindowModel {
     }
 
     /// The screen turned narrow with the window open: the full-screen viewer takes the same watching, where it was; a
-    /// post or a kept Moment closes (a tap opens it again on the phone's shape).
-    fileprivate func became(wide: Bool) {
+    /// post, a board or a kept Moment goes on in its own page or sheet (`ReinventedPostWindowHost.became`).
+    func became(wide: Bool) {
         self.wide = wide
         guard !wide, isOpen else { return }
         let watching = watching
         self.watching = nil
-        close()
-        // The phone's full-screen viewer keeps today's end: past the last Moment it closes.
-        watching?.model.restsAtEnd = false
+        // With what the Moment was opened from, whose row stayed marked.
+        clear()
+        moved = .zero
+        // It still rests at the last Moment, as it did in the window: one that had rested there closed as the Duo turned.
         if let watching { ReinventedViewerPresenter.shared.watching = watching }
     }
 }
@@ -167,6 +185,8 @@ struct ReinventedPostWindowHost: View {
     /// profile goes by its link and Edit by the post's own screen.
     let onRoute: ((PulseRoute) -> Void)?
     let onOpenPost: (String) -> Void
+    /// A kept Moment (true: one's own, from My Atlas) in its sheet, as a narrower screen shows it.
+    let onKept: (MomentDTO, Bool) -> Void
     /// The map behind: it reads again when the window closes (what was watched is seen now), and flies to a Moment's
     /// pin when its place is tapped in the window.
     let map: ReinventedMapModel
@@ -193,7 +213,7 @@ struct ReinventedPostWindowHost: View {
     static let rail: CGFloat = 56
     /// The column of words, signals and replies (`ReinventedPostWindowColumn`).
     static let column: CGFloat = 360
-    /// A post with words only, a plan, a Heads-up, a kept card: a window this wide (PHASE-6 §8 O).
+    /// A post with words only, a plan, a Heads-up: a window this wide (PHASE-6 §8 O).
     static let postWidth: CGFloat = 520
     /// The narrowest phone today's viewer is drawn for: its card in the window is at least this wide.
     static let phone: CGFloat = 375
@@ -217,10 +237,9 @@ struct ReinventedPostWindowHost: View {
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.86), value: model.showing)
         .readsMomentsDuoScreen($duo)
-        .onChange(of: wide, initial: true) { _, wide in model.became(wide: wide) }
-        // A pinboard opened from the list, and its pieces, show in this window while it is on screen.
-        .onAppear { PinboardPrompt.shared.window = model }
-        .onDisappear { if PinboardPrompt.shared.window === model { PinboardPrompt.shared.window = nil } }
+        .onChange(of: wide, initial: true) { _, wide in became(wide: wide) }
+        .onAppear { model.hosts += 1 }
+        .onDisappear { model.hosts -= 1 }
         .onChange(of: model.showing) { old, new in
             if old != nil, new == nil { map.reread() }
         }
@@ -230,27 +249,23 @@ struct ReinventedPostWindowHost: View {
 
     private func window(_ session: MomentsWatchSession, size frame: CGSize) -> some View {
         let laid = layout
+        // One layout in both cases: turned, the Moment goes on with what is open over it and the words typed under it.
+        let parts = laid.beside ? AnyLayout(HStackLayout(spacing: Spacing.s0)) : AnyLayout(VStackLayout(spacing: Spacing.s0))
         return VStack(spacing: Spacing.s0) {
             topBar(width: frame.width)
-            if laid.beside {
-                HStack(spacing: Spacing.s0) {
-                    viewer(session, card: laid.card)
-                    column(session)
-                        .frame(width: Self.column, height: laid.card.height)
-                }
-            } else {
-                // Upright, or on one screen of the open Duo: the column under the picture, in the same window.
+            parts {
                 viewer(session, card: laid.card)
-                    .frame(width: frame.width)
-                column(session)
-                    .frame(width: frame.width, height: laid.column)
+                    .environment(\.momentWordsBeside, laid.card.width < Self.column)
+                    .frame(width: laid.beside ? laid.card.width : frame.width)
+                // Upright, or on one screen of the open Duo, the column stands under the picture, in the same window.
+                MomentBesideColumn(session: session)
+                    .frame(width: laid.beside ? Self.column : frame.width, height: laid.beside ? laid.card.height : laid.column)
             }
         }
         .modifier(chrome(size: frame))
-        .background { keys(session) }
     }
 
-    /// A post in today's post screen (unedited), or a kept Moment's card, in a window 520 pt wide.
+    /// A post in today's post screen (unedited), a pinboard or a kept Moment (`shownSize`).
     private func pageWindow(size frame: CGSize) -> some View {
         VStack(spacing: Spacing.s0) {
             topBar(width: frame.width)
@@ -277,23 +292,22 @@ struct ReinventedPostWindowHost: View {
                             .id(post)
                             // A ringed face in it plays its Moments here, not over the whole screen.
                             .reinventedPostWindowRings(model)
-                            let travel = pulse.travel(of: post)
-                            ReinventedPostWindowActions(postId: post, cards: pulse.cards, travel: travel, viewer: pulse.viewer)
+                            ReinventedPostWindowActions(postId: post, pulse: pulse)
                         }
                     }
                 } else if let board = model.board {
-                    MomentPinboardView(id: board) { opened in leave { PinboardPrompt.shared.addPiece(to: opened) } }
+                    MomentPinboardView(id: board, window: model) { opened in leave { PinboardPrompt.shared.addPiece(to: opened) } }
                         .id(board)
                 } else if let kept = model.kept {
-                    ReinventedKeptItem(moment: kept, onClose: { model.close() }, onAuthor: keptAuthor(kept))
-                        .id(kept.id)
+                    keptCard(kept).id(kept.id)
                 }
             }
             .frame(width: frame.width, height: frame.height - Self.bar)
             .background(Theme.Color.appBg)
         }
         .modifier(chrome(size: frame))
-        .background { closeKey }
+        // Escape (an iPad with a keyboard) closes a post's window; a playing Moment's keys are the viewer's (`MomentsViewerKeys`).
+        .closesOnEscape { model.close() }
     }
 
     /// The window's shape, shadow, top bar handle and name.
@@ -331,21 +345,10 @@ struct ReinventedPostWindowHost: View {
         return nil
     }
 
-    /// The column, or on your own Moment "Seen by" in its place while it is open: in its card form the viewer leaves Seen
-    /// by to whoever shows it (as the Moments tab shows it beside its card, board O6).
-    @ViewBuilder
-    private func column(_ session: MomentsWatchSession) -> some View {
-        if session.showsSeenBy, session.model.isMine {
-            MomentsSeenBySheet(model: session.model, topPadding: Spacing.s4) { session.showsSeenBy = false }
-                .background(Theme.Color.appSurface)
-        } else {
-            ReinventedPostWindowColumn(session: session)
-        }
-    }
-
     private func viewer(_ session: MomentsWatchSession, card: CGSize) -> some View {
         ReinventedPostWindowViewer(session: session, scheme: colorScheme, onShowPlace: showPlace) { model.closeMoment() }
             .equatable()
+            .environment(\.momentAnswersBeside, true)
             .frame(width: card.width, height: card.height)
     }
 
@@ -434,26 +437,21 @@ struct ReinventedPostWindowHost: View {
         )
     }
 
-    /// A post's or a kept card's window: 520 pt wide (less on a narrow room), as tall as a Moment's.
-    private var pageSize: CGSize {
-        let room = halves.window
-        let height = max(min(room.height - 2 * Self.margin, Self.tallest), 320)
-        return CGSize(width: min(Self.postWidth, room.width - 2 * Self.gap), height: height)
-    }
-
     /// The open Duo's fold in this view's own points (the screen's, less the safe area's corner), nil on other screens.
-    private var fold: CGRect? {
+    var fold: CGRect? {
         guard duo.pose.isOpen, let fold = duo.fold else { return nil }
         return fold.offsetBy(dx: -duo.insets.leading, dy: -duo.insets.top)
     }
 
-    /// Where the window may open: on the open Duo the screen half away from the list (held wide the right one, clear of
-    /// the rail at its right edge; held tall the upper one), else the whole screen.
-    private var halves: (window: CGRect, whole: CGRect) {
+    /// Where the window may open: on the open Duo the screen half away from the list (held wide the right one; held tall
+    /// the upper one), else the whole screen. The right one is clear of the rail at its right edge only where that leaves
+    /// the window its 360 pt: at 291 a post's title and the word of its kind were cut.
+    var halves: (window: CGRect, whole: CGRect) {
         let whole = CGRect(origin: .zero, size: size)
         guard let fold else { return (whole, whole) }
         if fold.height > fold.width {
-            let width = max(size.width - fold.maxX - Self.rail, 0)
+            let half = max(size.width - fold.maxX, 0), clear = half - Self.rail
+            let width = clear - 2 * Self.gap >= Self.column ? clear : half
             return (CGRect(x: fold.maxX, y: 0, width: width, height: size.height), whole)
         }
         return (CGRect(x: 0, y: 0, width: size.width, height: max(fold.minY, 0)), whole)
@@ -480,7 +478,7 @@ struct ReinventedPostWindowHost: View {
     /// under the tab bar or off an edge);
     /// on the open Duo a window dropped across the fold settles on the nearer screen.
     private func place(moved: CGSize) -> CGRect {
-        let window = model.watching == nil && model.postModel?.windowMedia == nil ? pageSize : layout.size
+        let window = shownSize
         let start = home(window).origin
         var x = start.x + moved.width
         var y = start.y + moved.height

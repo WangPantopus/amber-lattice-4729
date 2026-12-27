@@ -15,6 +15,7 @@ import UIKit
 /// Single row in the chat list.
 public struct ConversationRow: View {
     @Environment(\.selectedConversationRowId) private var selectedRowId
+    @Environment(\.chatOpensBesideList) private var opensBeside
     private let content: ConversationRowContent
     private let onTap: @MainActor () -> Void
 
@@ -32,9 +33,10 @@ public struct ConversationRow: View {
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s4)
+            .listRowEffects(id: content.id)
             .background(rowBackground)
             .overlay(alignment: .leading) {
-                if content.pinned {
+                if showsPinned {
                     Rectangle()
                         .fill(Theme.Color.primary600)
                         .frame(width: 3)
@@ -54,6 +56,7 @@ public struct ConversationRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .opensInOwnWindow(content.windowRoomId.map { .chat(roomID: $0, title: content.displayName) })
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
@@ -65,11 +68,16 @@ public struct ConversationRow: View {
         selectedRowId == content.id
     }
 
+    /// The pinned row's rail and tint. Beside an open chat they would read as the open row's, so there the star says it.
+    private var showsPinned: Bool {
+        content.pinned && !opensBeside
+    }
+
     private var rowBackground: some View {
         Group {
             if isSelected {
                 Theme.Color.primary100
-            } else if content.pinned {
+            } else if showsPinned {
                 Theme.Color.primary50.opacity(0.5)
             } else {
                 Theme.Color.appSurface
@@ -82,11 +90,17 @@ public struct ConversationRow: View {
         switch content.variant {
         case .dm:
             // A one-to-one row's id is the other person's: their circle wears the Moments ring and plays them.
-            DMAvatarView(content: content)
-                .momentsRing(of: content.id, lineWidth: 2.5)
+            let isBig = WideLayout.isBigScreen
+            DMAvatarView(content: content, size: isBig ? 36 : 52)
+                .momentsRing(of: content.id, lineWidth: isBig ? 2 : 2.5)
+                // Beside a chat the list is 340 pt: every picture there takes a group's 44, its ring in it, so all names
+                // start on one line and none is cut for the ring's sake.
+                .frame(width: isBig ? 44 : nil, height: isBig ? 44 : nil)
         case .aiAssistant:
             ChatAIAvatar(size: 44)
-        case let .group(extras, extraCount):
+        case .group(_, _, startedByPeople: true):
+            GroupMark(size: 44)
+        case let .group(extras, extraCount, _):
             GroupAvatarView(content: content, extras: extras, extraCount: extraCount)
         }
     }
@@ -219,15 +233,20 @@ public struct ConversationRow: View {
 
 private struct DMAvatarView: View {
     let content: ConversationRowContent
+    let size: CGFloat
+
+    private var badge: CGFloat {
+        size < 44 ? 14 : 16
+    }
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             // The person's photo over their initials, which show while it loads and when they have none.
-            initialsCircle(size: 52, color: Theme.Color.personalBg, initials: content.initials, fg: Theme.Color.primary600)
+            initialsCircle(size: size, color: Theme.Color.personalBg, initials: content.initials, fg: Theme.Color.primary600)
                 .overlay { AvatarPhoto(url: content.avatarURL.flatMap(URL.init(string:))) }
             if content.verified {
-                Icon(.check, size: 9, strokeWidth: 3.5, color: Theme.Color.appTextInverse)
-                    .frame(width: 16, height: 16)
+                Icon(.check, size: size < 44 ? 8 : 9, strokeWidth: 3.5, color: Theme.Color.appTextInverse)
+                    .frame(width: badge, height: badge)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Circle())
                     .overlay(Circle().stroke(Theme.Color.appSurface, lineWidth: 2))
@@ -235,7 +254,7 @@ private struct DMAvatarView: View {
                     .accessibilityLabel("Verified")
             }
         }
-        .frame(width: 52, height: 52)
+        .frame(width: size, height: size)
     }
 }
 
@@ -447,6 +466,7 @@ public struct SwipeableConversationRow: View {
             .background(tint)
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: 0)
         .accessibilityIdentifier(id)
     }
 

@@ -38,6 +38,10 @@ struct PlanWhoRow: Identifiable, Hashable {
     var answersAsk = false
     /// Chip in (08-extras section 3): whether this person who is in marked it, and the key "Mark paid" sends.
     var chipIn: PlanPersonChipInDTO?
+    /// The account behind the row, for its profile; a guest without one has none.
+    var userId: String?
+    /// What they wrote with their answer ("I'll bring bread"), for someone who is in.
+    var note: String?
 }
 
 struct PlanWhoSection: Identifiable, Hashable {
@@ -198,6 +202,7 @@ final class PlanWhosComingModel {
             case .cantMakeIt, .left: cant.append(row(invite))
             }
         }
+        coming += othersComing(besides: rows)
         if let unopened = list?.unopenedLinks, unopened > 0 {
             notYet.append(PlanWhoRow(
                 id: "unopened",
@@ -244,8 +249,43 @@ final class PlanWhosComingModel {
             canRemove: invite.canCancel || (invite.state == .isIn && person?.requestId != nil),
             opensRequests: invite.state == .asked && !linkAsk,
             answersAsk: linkAsk,
-            chipIn: chipIn
+            chipIn: chipIn,
+            userId: invite.person?.userId,
+            note: person?.note
         )
+    }
+
+    /// What someone who came without an invitation loses, as the plan's page says it (`PlanFooter`).
+    func removingLoses(_ row: PlanWhoRow) -> String {
+        guard isAtHome || card?.isOnline == true else {
+            return "They lose the plan, the exact place, the note and the chat from now on."
+        }
+        return "\(PlanCardLines.firstName(row.name)) has already seen the \(card?.isOnline == true ? "link" : "address"). "
+            + "They lose the plan, the note and the chat from now on."
+    }
+
+    /// Who is in without an invitation: someone who asked, or a friend's friend. (Guests without an account are always in
+    /// the list by theirs.)
+    private func othersComing(besides invited: [PlanInviteRowDTO]) -> [PlanWhoRow] {
+        let shown = Set(invited.filter { $0.state == .isIn || $0.state == .waitlisted }.compactMap { $0.person?.userId })
+        return (plan?.people ?? []).filter { !$0.isHost && !$0.isGuest && !shown.contains($0.userId) }.map { person in
+            let kids = kidsWelcome ? person.kidsCount ?? 0 : 0
+            let numbers = PlanHeadcountCopy.people(adults: person.partySize, kids: kids, kidsWelcome: kidsWelcome)
+            return PlanWhoRow(
+                id: "person-\(person.userId)",
+                name: person.displayName,
+                line: numbers + (person.chipIn?.paid == true ? " · paid" : ""),
+                leading: .person(name: person.displayName, avatarUrl: person.avatarUrl),
+                inviteId: nil,
+                requestId: person.requestId,
+                canLetIn: false,
+                canRemove: person.requestId != nil,
+                opensRequests: false,
+                chipIn: person.chipIn,
+                userId: person.userId,
+                note: person.note
+            )
+        }
     }
 
     /// The line under a name: the numbers and how they answered, or where an invitation stands.

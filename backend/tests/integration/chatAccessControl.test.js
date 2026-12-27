@@ -297,7 +297,7 @@ describe('Blocked user enforcement', () => {
       .send({ otherUserId: U3 });
 
     expect(res.status).toBe(403);
-    expect(res.body.error).toMatch(/unable to message/i);
+    expect(res.body.error).toMatch(/can't message this person/i);
   });
 
   test('blocked user CANNOT send messages in direct chat', async () => {
@@ -319,7 +319,7 @@ describe('Blocked user enforcement', () => {
       });
 
     expect(res.status).toBe(403);
-    expect(res.body.error).toMatch(/unable to message/i);
+    expect(res.body.error).toMatch(/can't message this person/i);
   });
 });
 
@@ -705,7 +705,7 @@ describe('Message retry scope', () => {
     db.from.mockImplementation(table => {
       const query = previous(table);
       if (table === 'ChatMessage') query.insert = payload => {
-        saved({ ...payload, actor_user_id: null });
+        saved({ ...payload, id: MSG_1, actor_user_id: null });
         return { select: () => ({ single: async () => ({ data: null, error: { code: '23505', message: 'idx_chat_message_client_id' } }) }) };
       };
       return query;
@@ -759,7 +759,9 @@ describe('Direct send denied at the persistence boundary', () => {
     });
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    // The previous test's message is delivered after its reply: let that finish before this test's socket listens.
+    await new Promise((resolve) => setTimeout(resolve, 25));
     const service = require('../../services/blockService');
     for (const a of [U1, U2, U_BIZ]) for (const b of [U1, U2, U_BIZ]) service.invalidateBlockCache(a, b);
     seedTable('UserBlock', []);
@@ -780,7 +782,7 @@ describe('Direct send denied at the persistence boundary', () => {
     const response = await send(app);
 
     expect(response.status).toBe(403);
-    expect(response.body.error).toMatch(/unable to message/i);
+    expect(response.body.error).toMatch(/can't message this person/i);
     expect(getTable('ChatMessage')).toHaveLength(before);
     expect(mockIo.emit).not.toHaveBeenCalled();
     expect(notifications.createNotification).not.toHaveBeenCalled();

@@ -9,6 +9,24 @@
 import MapKit
 import SwiftUI
 
+/// What the business map opens on when the door that opened it asked for something ("Order, book & shop", the search
+/// across everything, a link).
+public enum BusinessMapOpening: Hashable, Sendable {
+    /// One place: its card in the sheet, the map at its pin (around where the list looked, for one that only serves an
+    /// area).
+    case place(BusinessMapSearchListing, around: UserCoordinate?)
+    /// One place by its id, from a link to it (`/app/discover?view=map&place=`), which says no name and maybe not where
+    /// it is: its card reads both, and the map goes there then.
+    case link(id: String, lat: Double?, lng: Double?)
+    /// Around where the list looked (`around`), else the person's home, else the phone, looking for `words` when there
+    /// are some, with these chips on.
+    case nearby(
+        words: String?,
+        filters: BusinessMapEndpoints.Filters = BusinessMapEndpoints.Filters(),
+        around: UserCoordinate?
+    )
+}
+
 /// What a card asks of the screen around the map.
 struct BusinessMapActions {
     /// A business's own page.
@@ -25,6 +43,8 @@ struct BusinessMapCardButton: Identifiable {
     let title: String
     let icon: PantopusIcon
     let spoken: String
+    /// What the button shares, for one whose `action` opens the share sheet: it opens from the button itself.
+    var shares: (isOpen: Binding<Bool>, words: String)?
     let action: () -> Void
 }
 
@@ -52,7 +72,17 @@ struct BusinessMapButtonRow: View {
         }
     }
 
+    @ViewBuilder
     private func cell(_ button: BusinessMapCardButton, filled: Bool) -> some View {
+        if let shares = button.shares {
+            face(button, filled: filled)
+                .systemShareSheet(isPresented: shares.isOpen, detents: [.medium, .large]) { [shares.words] }
+        } else {
+            face(button, filled: filled)
+        }
+    }
+
+    private func face(_ button: BusinessMapCardButton, filled: Bool) -> some View {
         Button(action: button.action) {
             Text(button.title)
                 .pulseFont(sized: 14, weight: .semibold)
@@ -70,6 +100,7 @@ struct BusinessMapButtonRow: View {
                         .stroke(filled ? Color.clear : Theme.Color.appBorderStrong, lineWidth: 1)
                 )
                 .contentShape(Rectangle())
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(button.spoken)

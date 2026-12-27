@@ -108,6 +108,12 @@ public enum BusinessClaimEndpoints {
             body: BusinessFileActionRequest(key: key, action: action, value: value)
         )
     }
+
+    /// `POST /api/businesses/:businessId/file/website-check` — reads the business's own website and answers what it
+    /// says differently from the page. Nothing is saved.
+    public static func websiteCheck(businessId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/\(businessId)/file/website-check")
+    }
 }
 
 /// The path segment of a claim route.

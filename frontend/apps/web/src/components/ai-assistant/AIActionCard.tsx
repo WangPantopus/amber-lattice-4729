@@ -15,6 +15,7 @@ import {
   Home,
   ListChecks,
   MessageSquare,
+  MessageSquareQuote,
   Repeat,
   Sparkles,
   Users,
@@ -63,6 +64,8 @@ const CARD_LABELS: Record<string, string> = {
 };
 
 function cardLabel(card: string): string {
+  // "What do you need?" (Track A): every dispatch card, whatever its kind.
+  if (!CARD_LABELS[card] && card.startsWith('dispatch')) return 'Find help';
   return CARD_LABELS[card] ?? (card.startsWith('home_') ? 'Home' : 'Pantopus');
 }
 
@@ -80,6 +83,7 @@ function CardIcon({ card }: { card: string }) {
   if (card === 'memory_save') return <Bookmark className={cls} />;
   if (card.startsWith('follow_up')) return <CalendarClock className={cls} />;
   if (card.startsWith('rule_')) return <Repeat className={cls} />;
+  if (card.startsWith('dispatch')) return <MessageSquareQuote className={cls} />;
   return <Sparkles className={cls} />;
 }
 

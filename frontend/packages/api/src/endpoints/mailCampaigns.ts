@@ -7,6 +7,7 @@
 // ============================================================
 
 import { get, patch, post } from '../client';
+import type { ResultsAction, ResultsAsk, ResultsRow, ResultsTile } from './mailCampaignMoney';
 
 // ---- shared ----
 
@@ -22,11 +23,12 @@ export type CampaignStatus =
 
 /**
  * What "Order on Pantopus" opens, as a draft stores it: the counter page ('business_page', no id), a catalog service
- * booked and paid online ('catalog_item', its id) or a booking type that is not a catalog service ('event_type').
+ * booked and paid online ('catalog_item', its id), a booking type that is not a catalog service ('event_type') or an
+ * order from the business's page with the coupon in the bag ('storefront_order', Wave D, no id).
  * Choose from GET …/mail-campaigns/order-targets: anything else is refused (400 CAMPAIGN_INVALID, field
  * 'offer.order_target').
  */
-export type CampaignOrderTargetType = 'business_page' | 'catalog_item' | 'event_type';
+export type CampaignOrderTargetType = 'business_page' | 'catalog_item' | 'event_type' | 'storefront_order';
 export interface CampaignOrderTarget {
   type: CampaignOrderTargetType;
   id?: string | null;
@@ -42,6 +44,8 @@ export interface OrderTargetBooking {
   pay_now_cents: number | null;
   duration_min: number | null;
 }
+
+export interface OrderTargetStorefront { business_id: string; username: string; item_id: string | null }
 
 /** One checkout the composer can choose (GET …/mail-campaigns/order-targets), the counter first. */
 export interface CampaignOrderTargetOption {
@@ -59,6 +63,8 @@ export interface CampaignOrderTargetOption {
   /** The business's username, for the counter. */
   username: string | null;
   booking: OrderTargetBooking | null;
+  /** Ordered from the business's page (Wave D): the whole storefront, or one item. */
+  storefront?: OrderTargetStorefront | null;
 }
 
 /** GET /api/businesses/:businessId/mail-campaigns/order-targets (ads.view) */
@@ -80,6 +86,7 @@ export interface OfferOrderTarget {
   available?: boolean;
   price_cents?: number | null;
   booking?: OrderTargetBooking | null;
+  storefront?: OrderTargetStorefront | null;
 }
 
 /** A coupon's offer as the composer sends it. */
@@ -166,6 +173,11 @@ export interface NeighborhoodReach {
     /** What it costs if every home reads it. */
     max_budget_cents: number;
     max_budget_text: string;
+    /** The least a campaign to this area can be funded with. Absent from a server from before December 26, 2026. */
+    min_budget_cents?: number;
+    min_budget_text?: string;
+    /** The budgets to offer for this area, smallest first. */
+    budget_choices_cents?: number[];
     /** The budget compared: the one sent, else max_budget_cents. */
     budget_cents: number;
     budget_reads: number;
@@ -198,8 +210,12 @@ export async function estimateReach(businessId: string, input: EstimateReachInpu
 
 // ---- drafts ----
 
+/** What the business wants from a mailing; it chooses what the composer offers first. */
+export type CampaignGoal = 'new_customers' | 'bring_back' | 'sell_item' | 'fill_bookings' | 'announce' | 'update_customers';
+
 export interface MailCampaignInput {
   name?: string;
+  goal?: CampaignGoal | null;
   format: CampaignFormat;
   /** 'own_customers' goes with 'customer_note', and only with it. */
   audience_mode: CampaignAudienceMode;
@@ -225,8 +241,19 @@ export type MailCampaignPatch = Partial<Omit<MailCampaignInput, 'creative' | 'of
   offer?: Partial<CampaignOfferInput>;
 };
 
+/** A campaign's line in the list, in the server's words; null for a draft. */
+export interface MailCampaignLine {
+  status: string;
+  /** "$18.80 of $36.00"; null before it arrives and for a free note. */
+  money: string | null;
+  /** "62% opened · 14 used"; null before it arrives. */
+  result: string | null;
+}
+
 export interface MailCampaign {
   id: string;
+  /** Only in the list. Absent from a server from before this. */
+  results?: MailCampaignLine | null;
   name: string;
   status: CampaignStatus;
   /** True only for a draft. */
@@ -273,6 +300,8 @@ export interface MailCampaign {
 /** `composer` on a campaign: what the composer was told, null where nothing was chosen. */
 export interface MailCampaignComposer {
   name: string | null;
+  /** Absent from a server from before goals. */
+  goal?: CampaignGoal | null;
   format: CampaignFormat;
   audience_mode: CampaignAudienceMode;
   audience_segment: CampaignAudienceSegment;
@@ -331,8 +360,96 @@ export interface MailCampaignPhoto {
 }
 
 /** GET /api/businesses/:businessId/mail-campaigns (ads.view), newest first */
+/** The last 90 days, on top of Mail & Offers. */
+export interface MailSummaryCard {
+  label: string;
+  text: string;
+  tiles: ResultsTile[];
+  note: string | null;
+  button: string;
+}
+
+export interface MailTotalsCard {
+  /** 'people', 'returned', 'pattern', 'when'; one a newer server adds is drawn the same way. */
+  key: string;
+  title: string;
+  text: string | null;
+  /** A bar under the sentence, 0 to 1. */
+  fraction: number | null;
+  tiles: ResultsTile[];
+  lines: string[];
+  rows: ResultsRow[];
+  note: { icon: string; text: string } | null;
+  /** `new_draft`: a coupon of the kind `change` names. */
+  action: ResultsAction | null;
+}
+
+export interface MailTotalsPage {
+  version: number;
+  title: string;
+  periods: Array<{ key: '90' | 'all'; label: string; chosen: boolean }>;
+  happened: { text: string; note: string | null; tiles: ResultsTile[] };
+  cards: MailTotalsCard[];
+  footer: { icon: string; text: string } | null;
+}
+
+/** GET /api/businesses/:businessId/mail-campaigns/totals (ads.view) */
+export async function getMailTotals(businessId: string, period: '90' | 'all'): Promise<{ page: MailTotalsPage }> {
+  return get(`/api/businesses/${businessId}/mail-campaigns/totals`, { period });
+}
+
+/** PATCH /api/businesses/:businessId/mail-campaigns/margin (ads.manage): what it keeps of a $100 full-price sale; null forgets it. */
+export async function saveMailMargin(businessId: string, marginPct: number | null): Promise<{ margin_pct: number | null }> {
+  return patch(`/api/businesses/${businessId}/mail-campaigns/margin`, { margin_pct: marginPct });
+}
+
+/** POST /api/businesses/:businessId/mail-campaigns/:campaignId/remind (ads.manage): a reminder in 3 weeks, instead of sending again now. */
+export async function remindAboutMailing(businessId: string, campaignId: string): Promise<{ remind_at: string; text: string }> {
+  return post(`/api/businesses/${businessId}/mail-campaigns/${campaignId}/remind`, {});
+}
+
+// ---- the composer's help ----
+
+/** A check before paying, in the server's words. `ok` false: something to know, never a stop. */
+export interface CampaignCheck {
+  ok: boolean;
+  title: string;
+  body: string | null;
+  /** `ordering_settings`, or `change_day` with the morning it suggests. */
+  action: { kind: string; label: string; change?: string } | null;
+}
+
+export interface CampaignForecast {
+  /** Null for a free note, or an area too small to send to. */
+  expect: {
+    rows: ResultsRow[];
+    /** "About 5 extra sales would cover it." */
+    cover: { text: string; sub: string; tone: 'success' | 'warning' | (string & {}) } | null;
+    ask: ResultsAsk | null;
+  } | null;
+  checks: CampaignCheck[];
+}
+
+/** GET /api/businesses/:businessId/mail-campaigns/:campaignId/forecast (ads.view): of a saved draft, as it stands. */
+export async function getCampaignForecast(businessId: string, campaignId: string): Promise<CampaignForecast> {
+  return get(`/api/businesses/${businessId}/mail-campaigns/${campaignId}/forecast`);
+}
+
+export interface ComposerHelp {
+  goals: Array<{ key: CampaignGoal; label: string; format: CampaignFormat; segment: CampaignAudienceSegment | null }>;
+  /** Words to start a postcard or a note from; what is in [brackets] is for the business to fill in. */
+  notices: Array<{ key: string; label: string; headline: string; body: string; cta: { label: string; url: string } | null }>;
+  /** Where a button can lead: only what is open now. */
+  links: Array<{ key: 'page' | 'order' | 'book' | 'website' | (string & {}); label: string; words: string; url: string }>;
+}
+
+/** GET /api/businesses/:businessId/mail-campaigns/composer-help (ads.view) */
+export async function getComposerHelp(businessId: string): Promise<ComposerHelp> {
+  return get(`/api/businesses/${businessId}/mail-campaigns/composer-help`);
+}
+
 export async function listMailCampaigns(businessId: string, params?: { limit?: number; offset?: number }):
-Promise<{ campaigns: MailCampaign[]; total: number }> {
+Promise<{ campaigns: MailCampaign[]; total: number; card?: MailSummaryCard | null }> {
   return get(`/api/businesses/${businessId}/mail-campaigns`, params);
 }
 
@@ -345,6 +462,19 @@ export async function createMailCampaign(businessId: string, input: MailCampaign
 export async function updateMailCampaign(businessId: string, campaignId: string, changes: MailCampaignPatch):
 Promise<{ campaign: MailCampaign }> {
   return patch(`/api/businesses/${businessId}/mail-campaigns/${campaignId}`, changes);
+}
+
+/** Which of the composer's steps a draft made from a results page opens on. */
+export type CampaignDraftStep = 'offer' | 'audience';
+
+/**
+ * POST /api/businesses/:businessId/mail-campaigns/:campaignId/draft-again (ads.manage): a new draft from a campaign that
+ * went out, with one thing changed (`change`, as the results page's button names it). Nothing is sent. Asked twice, the
+ * draft that is already there is answered again. `said` is what is different from the first one, or what there is to change.
+ */
+export async function draftCampaignAgain(businessId: string, campaignId: string, change: string):
+Promise<{ campaign: MailCampaign; step: CampaignDraftStep; said: string }> {
+  return post(`/api/businesses/${businessId}/mail-campaigns/${campaignId}/draft-again`, { change });
 }
 
 /**

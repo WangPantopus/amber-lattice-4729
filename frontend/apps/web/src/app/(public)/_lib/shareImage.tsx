@@ -10,6 +10,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ImageResponse } from 'next/og';
+import { cardFonts } from '../../api/og/_font';
 import { markDataUri } from '../../api/og/_mark';
 
 export const SHARE_SIZE = { width: 1200, height: 630 };
@@ -51,6 +52,7 @@ export async function shareImage({ eyebrow, lines, note }: ShareCard): Promise<I
         </div>
       </div>
     ),
-    SHARE_SIZE,
+    // Kept for a year, as the pages' addresses for it change with the picture. Next 16's own default is not at all.
+    { ...SHARE_SIZE, fonts: await cardFonts(), headers: { 'Cache-Control': 'public, immutable, no-transform, max-age=31536000' } },
   );
 }

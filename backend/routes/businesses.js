@@ -45,7 +45,9 @@
  *   GET    /:businessId/pages/:pageId/revisions       — List revisions
  *   POST   /:businessId/pages/:pageId/revisions/:rev/restore — Restore revision to draft
  *
+ *   GET    /:businessId/catalog/items/:itemId         — One catalog item, archived or not
  *   POST   /:businessId/catalog/items/reorder         — Bulk reorder catalog items
+ *   POST   /:businessId/catalog/items/bulk            — One change to many catalog items
  *
  *   GET    /:businessId/private                       — Get sensitive business data (owner)
  *   PATCH  /:businessId/private                       — Update sensitive business data (owner)
@@ -63,8 +65,10 @@ const optionalAuth = require('../middleware/optionalAuth');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
-const { escapeIlike } = require('../utils/escapeIlike');
+const { inWords } = require('../utils/inWords');
 const { geocodeAddress } = require('../utils/geocoding');
+const { businessesByText } = require('../services/businessDiscovery/textSearch');
+const { businessMapOn } = require('../services/businessMap/on');
 const { timezoneFromCoordinates, validTimezone } = require('../utils/timezone');
 const {
   validateBusinessAddress, verifiedNameTakenAtOwnLocations, PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation,
@@ -88,7 +92,7 @@ const {
   writeAuditLog,
   BUSINESS_ROLE_RANK,
 } = require('../utils/businessPermissions');
-const { RESERVED_USERNAMES, ENTITY_TYPES, VERIFICATION_STATUSES } = require('../utils/businessConstants');
+const { RESERVED_USERNAMES, ENTITY_TYPES, VERIFICATION_STATUSES, pointOf } = require('../utils/businessConstants');
 const { applyEntityTypeSideEffects } = require('../services/businessEntityService');
 const stripeService = require('../stripe/stripeService');
 const { calculateAndStoreCompleteness, calculateProfileCompleteness } = require('../utils/businessCompleteness');
@@ -102,7 +106,7 @@ const {
 } = require('../services/businessClaim/internalEmail');
 const { trustFor } = require('../services/businessClaim/trust');
 const askForQuote = require('../services/quotes/askForQuote');
-const { withoutServerKeys, keepServerKeys } = require('../services/businessClaim/attributes');
+const { withoutServerKeys, teamAttributes, keepServerKeys } = require('../services/businessClaim/attributes');
 const businessReviews = require('../services/businessReviews');
 const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
 const { loadChatPeople, chatPersonRow, reviewerRow } = require('../services/chatPeople');
@@ -112,8 +116,11 @@ const { businessCardExtras } = require('../services/businessMap/live');
 const { schedulingOn } = require('../services/scheduling/schedulingShared');
 const businessInsights = require('../services/businessInsights');
 const { clientIpKey } = require('../utils/clientIpKey');
+const { readerKeyOf } = require('../utils/readerKey');
 const { publicServiceArea } = require('../utils/publicServiceArea');
 const insightSources = require('../services/businessInsights/sources');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
+const ownerLetter = require('../services/businessInsights/ownerLetter');
 
 
 // ============ CONSTANTS ============
@@ -128,6 +135,14 @@ const MAX_BLOCKS_PER_PAGE = 50;
 
 const CATALOG_ITEM_KINDS = ['service', 'product', 'menu_item', 'class', 'rental', 'membership', 'donation', 'event', 'other'];
 const CATALOG_ITEM_STATUSES = ['active', 'draft', 'archived'];
+const PUBLIC_PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, price_max_cents, price_unit, duration_minutes, currency, image_url, image_file_id, is_featured, tags';
+// Storefront ordering (Wave D): the catalog's ordering fields, and the dashboard's keys.
+const storefrontPage = require('../services/businessCommerce/storefront');
+const soldAt = require('../services/businessCommerce/soldAt');
+// Pickup times are worked out from the opening hours: a change to them is not answered from the list kept before it.
+const { forget: forgetPickupSlots } = require('../services/businessCommerce/pickupSlots');
+const { pageExtras } = require('../services/businessCommerce/pageExtras');
+const catalogItems = require('../services/businessCatalogItems');
 
 const BUSINESS_LOCATION_TYPES = ['storefront', 'office', 'warehouse', 'home_based_private', 'service_area_only', 'mailing_only', 'unknown'];
 const LOCATION_INTENTS = ['CUSTOMER_FACING', 'OFFICE_NOT_PUBLIC', 'WAREHOUSE', 'HOME_BASED_PRIVATE', 'SERVICE_AREA_ONLY', 'MAILING_ONLY'];
@@ -192,12 +207,6 @@ const addressValidationLimiter = rateLimit({
   message: { error: 'Too many address validation requests. Please try again later.' },
 });
 
-
-// A value placed in an .or() filter goes in double quotes with `\` and `"` escaped, so a comma, parenthesis, quote or
-// period in what someone typed stays part of the value instead of ending the filter.
-function quotedFilterValue(value) {
-  return `"${String(value).replace(/[\\"]/g, (ch) => `\\${ch}`)}"`;
-}
 
 // ============ VALIDATION SCHEMAS ============
 
@@ -385,23 +394,25 @@ const createCatalogItemSchema = Joi.object({
   name: Joi.string().min(1).max(200).required(),
   description: Joi.string().max(5000).optional().allow('', null),
   kind: Joi.string().valid(...CATALOG_ITEM_KINDS).optional(),
-  price_cents: Joi.number().integer().min(0).optional().allow(null),
-  price_max_cents: Joi.number().integer().min(0).optional().allow(null),
+  price_cents: Joi.number().integer().min(0).max(catalogItems.MAX_PRICE_CENTS).optional().allow(null),
+  price_max_cents: Joi.number().integer().min(0).max(catalogItems.MAX_PRICE_CENTS).optional().allow(null),
   price_unit: Joi.string().max(30).optional().allow('', null),
   currency: Joi.string().max(5).optional(),
-  duration_minutes: Joi.number().integer().min(0).optional().allow(null),
+  duration_minutes: Joi.number().integer().min(0).max(catalogItems.MAX_PRICE_CENTS).optional().allow(null),
   image_file_id: Joi.string().uuid().optional().allow(null),
   image_url: Joi.string().uri().optional().allow('', null),
   gallery_file_ids: Joi.array().items(Joi.string().uuid()).max(20).optional(),
   status: Joi.string().valid(...CATALOG_ITEM_STATUSES).optional(),
   is_featured: Joi.boolean().optional(),
-  available_at_location_ids: Joi.array().items(Joi.string().uuid()).optional(),
+  available_at_location_ids: Joi.array().items(Joi.string().uuid()).unique().max(soldAt.MAX_LOCATIONS).optional(),
   tags: Joi.array().items(Joi.string().max(50)).max(20).optional(),
   details: Joi.object().optional(),
   sort_order: Joi.number().integer().min(0).optional(),
   suggested_amounts: Joi.array().items(Joi.number().integer().min(100)).max(6).optional().allow(null),
   tax_deductible: Joi.boolean().optional(),
   suggested_description: Joi.string().max(200).optional().allow('', null),
+  // Ordering for pickup (Wave D): whether people can order it, its options, and its stock.
+  ...storefrontPage.itemKeys,
 });
 
 const updateCatalogItemSchema = createCatalogItemSchema.fork(
@@ -573,6 +584,11 @@ async function bootstrapOwnerSeat(businessUserId, actorId) {
   }
 }
 
+/** What the address check proved of a location: nothing while its house number, or all but its town, is unknown. */
+function provedTier(verdict) {
+  return verdict.decision.status === 'ok' && !(verdict.decision.reasons || []).includes('HOUSE_NUMBER_NOT_FOUND') ? 'bl1_deliverable' : 'bl0_none';
+}
+
 // The create wizard saves its address without coordinates. Looking the address up once gives the location its time
 // zone, so the profile and Discover read its hours where it is. The coordinates aren't saved: the wizard's location
 // has never had a map pin, and giving it one is a visible change of its own.
@@ -588,6 +604,14 @@ async function fillLocationTimezone(locationId, { address, city, state, zipcode,
   if (error) throw error;
 }
 
+/** The wizard's suite or unit: the create function takes the street alone. A failure is logged; Locations can add it. */
+async function saveWizardSuite(businessUserId, locationId, { address, address2, city, state, zipcode, country }) {
+  const { error } = await supabaseAdmin.from('BusinessLocation')
+    .update({ address2, address_hash: computeAddressHash(address, address2, city, state || '', zipcode || '', country || 'US') })
+    .eq('id', locationId);
+  if (error) logger.error('Suite not saved after create', { businessUserId, locationId, error: error.message });
+}
+
 // What the create wizard is told when its address fails the checks the locations route runs. The phone wizards show
 // the sentence under Create; nothing has been created, so the owner can change the address or skip it.
 const WIZARD_ADDRESS_IN_USE = 'This address is already used by a home or business on Pantopus. '
@@ -601,14 +625,19 @@ const WIZARD_ADDRESS_REJECTIONS = {
   cmra_detected: 'A mailbox store address can\'t be a business location. '
     + 'Go back and enter the street address, or tap Skip location for now.',
   undeliverable: 'We couldn\'t find this address. Go back and check it, or tap Skip location for now.',
-  // The wizard has no suite field.
+  // An app from before the wizard had a suite line sends none (wizardAddressRefusal tells the two apart).
   need_suite: 'This building needs a suite number, which this step can\'t take yet. '
     + 'Tap Skip location for now and add the address from your business\'s Locations page.',
   service_error: WIZARD_ADDRESS_UNCHECKED,
 };
 
-function wizardAddressRefusal(verdict) {
+const WIZARD_SUITE_NEEDED = 'This address has several businesses in it. Go back and add your suite or unit.';
+
+function wizardAddressRefusal(verdict, location) {
   const status = verdict?.decision?.status;
+  if (status === 'need_suite' && location?.address2 !== undefined) {
+    return { status: 422, code: 'ADDRESS_REJECTED', error: WIZARD_SUITE_NEEDED };
+  }
   if (status === 'conflict') {
     // A table that couldn't be read counts as a conflict (fail closed); the owner hears the check didn't run.
     const error = {
@@ -852,7 +881,11 @@ router.post('/', verifyToken, validate(createBusinessSchema), async (req, res) =
  * Used by the refactored creation wizard.
  */
 const createBusinessFullSchema = Joi.object({
-  username: Joi.string().min(3).max(40).regex(/^[a-z0-9_]+$/).required(),
+  // The account's column holds 30. A longer one (an app builds it from the business's name) is cut, and ends in a mark of
+  // the whole so two long names stay two and the same one is the same again.
+  username: Joi.string().min(3).max(40).regex(/^[a-z0-9_]+$/).required()
+    .custom((name) => (name.length <= 30 ? name
+      : `${name.slice(0, 23).replace(/_+$/, '')}_${createHash('sha256').update(name).digest('hex').slice(0, 6)}`)),
   name: Joi.string().min(1).max(100).required(),
   email: Joi.string().email().required(),
   business_type: Joi.string().valid(...Array.from(ENTITY_TYPES)).optional(),
@@ -865,6 +898,7 @@ const createBusinessFullSchema = Joi.object({
   location: Joi.object({
     label: Joi.string().max(100).optional(),
     address: Joi.string().max(200).required(),
+    address2: Joi.string().max(255).allow('', null).optional(),
     city: Joi.string().max(100).required(),
     state: Joi.string().max(100).allow('', null).optional(),
     zipcode: Joi.string().max(20).allow('', null).optional(),
@@ -945,6 +979,7 @@ router.post('/create-full', verifyToken, validate(createBusinessFullSchema), asy
     if (location) {
       const verdict = await validateBusinessAddress({
         address: location.address,
+        address2: location.address2 || '',
         city: location.city,
         state: location.state || '',
         zipcode: location.zipcode || '',
@@ -954,7 +989,7 @@ router.post('/create-full', verifyToken, validate(createBusinessFullSchema), asy
         business_user_id: null,
         business_name: name,
       });
-      const refusal = wizardAddressRefusal(verdict);
+      const refusal = wizardAddressRefusal(verdict, location);
       if (refusal) return res.status(refusal.status).json({ error: refusal.error, code: refusal.code });
     }
 
@@ -1013,6 +1048,8 @@ router.post('/create-full', verifyToken, validate(createBusinessFullSchema), asy
     calculateAndStoreCompleteness(businessUserId).catch((err) => {
       logger.error('Post-creation completeness calculation failed', { businessUserId, error: err.message });
     });
+
+    if (data.location_id && location?.address2) await saveWizardSuite(businessUserId, data.location_id, location);
 
     if (data.location_id) {
       fillLocationTimezone(data.location_id, location).catch((err) => {
@@ -1136,7 +1173,7 @@ router.get('/my-businesses', verifyToken, async (req, res) => {
     }
 
     // ── Per-business signals for the My businesses cards ────────────────
-    //   team             → active seat count + up to 3 member chips
+    //   team             → how many are on it (nobody who is only invited so far) + up to 3 member chips
     //   stats.open_chats → the business's own unread, active conversations
     //   stats.bookings_this_week → bookings made in the last 7 days, called-off ones left out
     const initialsFrom = (name) => {
@@ -1155,7 +1192,7 @@ router.get('/my-businesses', verifyToken, async (req, res) => {
       const [seatRows, chatRows] = await Promise.all([
         supabaseAdmin
           .from('BusinessSeat')
-          .select('business_user_id, display_name, display_avatar_file_id')
+          .select('business_user_id, display_name, display_avatar_file_id, invite_status')
           .in('business_user_id', businessIds)
           .eq('is_active', true)
           .order('created_at', { ascending: true }),
@@ -1182,6 +1219,7 @@ router.get('/my-businesses', verifyToken, async (req, res) => {
       ]);
 
       for (const seat of (seatRows.data || [])) {
+        if (seat.invite_status === 'pending') continue;
         const team = teamMap[seat.business_user_id]
           || (teamMap[seat.business_user_id] = { count: 0, members: [] });
         team.count += 1;
@@ -1221,6 +1259,15 @@ router.get('/my-businesses', verifyToken, async (req, res) => {
   }
 });
 
+/** What a business that names no kind is, from its legal type; the plain ones say nothing. */
+const LEGAL_TYPE_IN_WORDS = {
+  home_service: 'Home service',
+  nonprofit_501c3: 'Nonprofit',
+  religious_org: 'Religious organization',
+  community_group: 'Community group',
+  pop_up_temporary: 'Pop-up',
+};
+
 /**
  * GET /discover — Search published businesses for discovery
  * Query:
@@ -1232,10 +1279,7 @@ router.get('/discover', verifyToken, async (req, res) => {
   try {
     const { q = '', limit = 20, offset = 0 } = req.query;
     const viewerId = req.user.id;
-    const queryText = String(q || '').trim();
-    const normalizedQuery = queryText.toLowerCase();
-    const tokens = normalizedQuery.split(/\s+/).filter(Boolean).slice(0, 6);
-    const primaryToken = tokens[0] || normalizedQuery;
+    const queryText = require('../services/businessMap/searchWords').typedText(q);
     const safeLimit = Math.min(parseInt(limit) || 20, 50);
     const safeOffset = Math.max(parseInt(offset) || 0, 0);
 
@@ -1243,123 +1287,83 @@ router.get('/discover', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Query must be at least 2 characters' });
     }
 
-    const fullSearchTerm = quotedFilterValue(`%${escapeIlike(queryText)}%`);
-    const broadSearchTerm = quotedFilterValue(`%${escapeIlike(primaryToken)}%`);
-    const candidateLimit = Math.min(Math.max((safeOffset + safeLimit) * 8, 80), 400);
-
-    // 1) Candidate business users
-    const { data: businesses, error: bizErr } = await supabaseAdmin
-      .from('User')
-      .select('id, username, name, profile_picture_url, city, state, average_rating, review_count')
-      .eq('account_type', 'business')
-      .or(
-        `username.ilike.${fullSearchTerm},name.ilike.${fullSearchTerm},city.ilike.${fullSearchTerm},state.ilike.${fullSearchTerm},username.ilike.${broadSearchTerm},name.ilike.${broadSearchTerm},city.ilike.${broadSearchTerm},state.ilike.${broadSearchTerm}`
-      )
-      .order('review_count', { ascending: false })
-      .range(0, candidateLimit - 1);
-
-    if (bizErr) {
-      logger.error('Business discover search error', { error: bizErr.message });
-      return res.status(500).json({ error: 'Failed to search businesses' });
-    }
-
-    const rows = businesses || [];
-    if (rows.length === 0) {
-      return res.json({ businesses: [] });
-    }
-
-    const businessIds = rows.map((b) => b.id);
-
-    // 2) Profiles + primary location for published businesses
-    const [{ data: profiles }, { data: primaryLocations }, { data: follows }] = await Promise.all([
-      supabaseAdmin
-        .from('BusinessProfile')
-        .select('business_user_id, business_type, categories, description, public_phone, website, is_published')
-        .in('business_user_id', businessIds)
-        .eq('is_published', true),
-      supabaseAdmin
-        .from('BusinessLocation')
-        .select('business_user_id, city, state')
-        .in('business_user_id', businessIds)
-        .eq('is_primary', true),
-      supabaseAdmin
-        .from('BusinessFollow')
-        .select('business_user_id')
+    // Where the person is, or their home: nearer businesses come first.
+    let lat = parseFloat(req.query.lat) || parseFloat(req.query.latitude) || null;
+    let lng = parseFloat(req.query.lng) || parseFloat(req.query.lon) || parseFloat(req.query.longitude) || null;
+    if (lat == null || lng == null) {
+      const { data: occ } = await supabaseAdmin
+        .from('HomeOccupancy')
+        .select('home_id')
         .eq('user_id', viewerId)
-        .in('business_user_id', businessIds),
-    ]);
+        .eq('is_active', true).or(notEndedYet())
+        .order('created_at', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      if (occ?.home_id) {
+        const { data: h } = await supabaseAdmin
+          .from('Home')
+          .select('location, map_center_lat, map_center_lng')
+          .eq('id', occ.home_id)
+          .maybeSingle();
+        const pt = h ? parsePostGISPoint(h.location) : null;
+        lat = pt?.latitude ?? (h?.map_center_lat != null ? Number(h.map_center_lat) : null);
+        lng = pt?.longitude ?? (h?.map_center_lng != null ? Number(h.map_center_lng) : null);
+      }
+    }
+    const center = Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
 
-    const profileMap = new Map((profiles || []).map((p) => [p.business_user_id, p]));
-    const locationMap = new Map((primaryLocations || []).map((l) => [l.business_user_id, l]));
+    // 1) The published businesses that hold what was typed: in their name, kind, items, description or town, wherever
+    // they are (services/businessDiscovery/textSearch.js).
+    let rows = [];
+    let unread = false;
+    try {
+      rows = await businessesByText({ q: queryText, center, towns: true, limit: safeOffset + safeLimit });
+    } catch (searchErr) {
+      logger.error('Business discover search error', { error: searchErr.message });
+      unread = true;
+    }
+    const pageRows = rows.slice(safeOffset, safeOffset + safeLimit);
+
+    // 2) Which of them the person follows
+    const { data: follows } = pageRows.length ? await supabaseAdmin
+      .from('BusinessFollow')
+      .select('business_user_id')
+      .eq('user_id', viewerId)
+      .in('business_user_id', pageRows.map((b) => b.business_user_id)) : { data: [] };
     const followingSet = new Set((follows || []).map((f) => f.business_user_id));
 
-    const ranked = rows
-      .filter((b) => profileMap.has(b.id))
-      .map((b) => {
-        const p = profileMap.get(b.id);
-        const loc = locationMap.get(b.id);
-        const city = loc?.city || b.city || null;
-        const state = loc?.state || b.state || null;
-        const businessType = p?.business_type || null;
-        const categories = p?.categories || [];
-        const description = p?.description || null;
-        const searchable = [
-          b.username,
-          b.name,
-          city,
-          state,
-          businessType,
-          categories.join(' '),
-          description,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
+    const result = pageRows.map((b) => ({
+      id: b.business_user_id,
+      username: b.username,
+      name: b.name,
+      profile_picture_url: b.profile_picture_url,
+      city: b.primary_city || null,
+      state: b.primary_state || null,
+      average_rating: b.average_rating || 0,
+      review_count: b.review_count || 0,
+      // The apps print this under the name as it is, so it is the kind of business in words, not the legal type's key.
+      business_type: inWords(b.categories?.[0]) || LEGAL_TYPE_IN_WORDS[b.business_type] || null,
+      categories: b.categories || [],
+      description: b.description || null,
+      public_phone: b.public_phone || null,
+      website: b.website || null,
+      following: followingSet.has(b.business_user_id),
+    }));
 
-        let score = 4;
-        const usernameLc = String(b.username || '').toLowerCase();
-        const nameLc = String(b.name || '').toLowerCase();
-        if (usernameLc === normalizedQuery || nameLc === normalizedQuery) {
-          score = 0;
-        } else if (usernameLc.startsWith(normalizedQuery) || nameLc.startsWith(normalizedQuery)) {
-          score = 1;
-        } else if (searchable.includes(normalizedQuery)) {
-          score = 2;
-        } else if (tokens.every((token) => searchable.includes(token))) {
-          score = 3;
-        }
+    // Optional catalog listings for Universal Search (when `include_listings=1` and `business_map` is on).
+    let listings;
+    if (req.query.include_listings === '1' && safeOffset === 0 && await businessMapOn(req.user)) {
+      try {
+        const { listingsFor } = require('../services/businessMap/suggest');
+        listings = await listingsFor({ q: queryText, center, businesses: rows, limit: safeLimit });
+      } catch (listErr) {
+        logger.warn('Business discover catalog listings failed (non-critical)', { error: listErr.message });
+      }
+    }
 
-        return {
-          id: b.id,
-          username: b.username,
-          name: b.name,
-          profile_picture_url: b.profile_picture_url,
-          city,
-          state,
-          average_rating: b.average_rating || 0,
-          review_count: b.review_count || 0,
-          business_type: businessType,
-          categories,
-          description,
-          public_phone: p?.public_phone || null,
-          website: p?.website || null,
-          following: followingSet.has(b.id),
-          _searchable: searchable,
-          _score: score,
-        };
-      })
-      .filter((b) => tokens.every((token) => b._searchable.includes(token)))
-      .sort((a, b) => {
-        if (a._score !== b._score) return a._score - b._score;
-        if (a.review_count !== b.review_count) return b.review_count - a.review_count;
-        return String(a.username || '').localeCompare(String(b.username || ''));
-      });
-
-    const result = ranked
-      .slice(safeOffset, safeOffset + safeLimit)
-      .map(({ _searchable, _score, ...rest }) => rest);
-
-    res.json({ businesses: result });
+    // Without the businesses on Pantopus the listings still answer; with neither, the apps offer to try again.
+    if (unread && !listings?.length) return res.status(500).json({ error: 'Failed to search businesses' });
+    res.json(listings !== undefined ? { businesses: result, listings } : { businesses: result });
   } catch (err) {
     logger.error('Business discover error', { error: err.message });
     res.status(500).json({ error: 'Failed to search businesses' });
@@ -1367,13 +1371,17 @@ router.get('/discover', verifyToken, async (req, res) => {
 });
 
 
+const BUSINESS_UNREAD = "This business couldn't be loaded right now. Please try again.";
+
 // What anyone outside a business may see of its account row and profile (GET /:businessId). The account
 // row's email and phone appear only when its own show_email / show_phone say so.
 const PUBLIC_BUSINESS_USER_FIELDS = ['id', 'username', 'name', 'profile_picture_url', 'cover_photo_url', 'bio',
   'tagline', 'social_links', 'account_type', 'verified', 'city', 'state', 'average_rating', 'review_count',
   'followers_count', 'gigs_completed', 'created_at'];
-const PRIVATE_PROFILE_FIELDS = ['personal_user_id', 'mailing_address_id', 'fee_override_pct', 'verified_by',
-  'reminder_count', 'avg_response_calc_at', 'founding_benefit_expires_at'];
+// What only the server uses of a profile row: the business's own team doesn't get it either.
+const INTERNAL_PROFILE_FIELDS = ['personal_user_id', 'mailing_address_id', 'fee_override_pct', 'verified_by',
+  'reminder_count', 'avg_response_calc_at', 'founding_benefit_expires_at', 'default_margin_pct'];
+const PRIVATE_PROFILE_FIELDS = [...INTERNAL_PROFILE_FIELDS, 'commerce_settings'];
 
 function publicBusinessUser(user) {
   const out = {};
@@ -1383,11 +1391,25 @@ function publicBusinessUser(user) {
   return out;
 }
 
+// The profile row for its team, without what only the server uses. The number its missed-order texts go to is only for
+// those who may change the ordering settings, as in businessCommerce/settings.js teamView.
+function teamProfile(profile, mayChangeSettings) {
+  if (!profile) return profile;
+  const out = { ...profile };
+  for (const field of INTERNAL_PROFILE_FIELDS) delete out[field];
+  if (out.attributes) out.attributes = teamAttributes(out.attributes);
+  if (!mayChangeSettings && out.commerce_settings) {
+    const { sms_alert_phone_e164: _number, ...settings } = out.commerce_settings;
+    out.commerce_settings = settings;
+  }
+  return out;
+}
+
 /**
  * GET /:businessId — Get business details (admin or public)
  *
- * Team members get the full rows. Anyone else gets the public view in the same shape, because the apps
- * render a crew page from it.
+ * Team members get the full rows (the profile as teamProfile has it). Anyone else gets the public view in the same
+ * shape, because the apps render a crew page from it.
  */
 router.get('/:businessId', verifyToken, async (req, res) => {
   try {
@@ -1403,26 +1425,30 @@ router.get('/:businessId', verifyToken, async (req, res) => {
       .select('*')
       .eq('id', businessId)
       .eq('account_type', 'business')
-      .single();
+      .maybeSingle();
 
-    if (userErr || !bizUser) {
+    // An id that isn't one names no business; any other failed read is one to retry.
+    if (userErr && userErr.code !== '22P02') return res.status(503).json({ error: BUSINESS_UNREAD });
+    if (!bizUser) {
       return res.status(404).json({ error: 'Business not found' });
     }
 
     // Get profile
-    const { data: profile } = await supabaseAdmin
+    const { data: profile, error: profileErr } = await supabaseAdmin
       .from('BusinessProfile')
       .select('*')
       .eq('business_user_id', businessId)
-      .single();
+      .maybeSingle();
 
     // Get locations
-    const { data: locations } = await supabaseAdmin
+    const { data: locations, error: locationsErr } = await supabaseAdmin
       .from('BusinessLocation')
       .select('*')
       .eq('business_user_id', businessId)
       .eq('is_active', true)
       .order('sort_order');
+    // Without them a published business would read as not published, or as one with no address.
+    if (profileErr || locationsErr) return res.status(503).json({ error: BUSINESS_UNREAD });
 
     if (!access.hasAccess) {
       // A business that isn't published is not there for outsiders, as on the public page.
@@ -1474,10 +1500,15 @@ router.get('/:businessId', verifyToken, async (req, res) => {
 
     // A business made with its owner's own email shows that email, not its internal account address.
     if (isInternalBusinessEmail(bizUser.email)) bizUser.email = businessContactEmail(bizUser.email, profile?.public_email);
+    // What stands for a proven phone number, the payment company's number for the account and how it is secured never leave the server.
+    for (const field of ['phone_e164_hash', 'stripe_customer_id', 'security_prefs', 'sessions_valid_after', 'date_of_birth']) delete bizUser[field];
+
+    // A check that fails answers false: the number stays out then too.
+    const mayChangeSettings = access.isOwner || await hasPermission(businessId, userId, 'catalog.manage');
 
     res.json({
       business: bizUser,
-      profile: profile || null,
+      profile: teamProfile(profile, mayChangeSettings) || null,
       locations: locations || [],
       access: {
         hasAccess: access.hasAccess,
@@ -1516,7 +1547,7 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
         id, display_name, display_avatar_file_id, role_base, contact_method,
         is_active, invite_status, created_at
       `).eq('business_user_id', businessId).eq('is_active', true).order('created_at'),
-      supabaseAdmin.from('BusinessCatalogItem').select('id, name, kind, status, is_featured, price_cents, sort_order').eq('business_user_id', businessId).neq('status', 'archived').order('sort_order').limit(50),
+      supabaseAdmin.from('BusinessCatalogItem').select('id, name, kind, status, is_featured, price_cents, price_max_cents, price_unit, currency, sort_order', { count: 'exact' }).eq('business_user_id', businessId).neq('status', 'archived').order('sort_order').order('id').limit(50),
       supabaseAdmin.from('BusinessPage').select('id, slug, title, is_default, published_revision, draft_revision').eq('business_user_id', businessId).order('nav_order'),
     ]);
     // Missing reads must not become empty collections or an incomplete setup checklist.
@@ -1524,7 +1555,7 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
       return res.status(503).json({ error: DASHBOARD_UNAVAILABLE });
     }
     const [{ data: bizUser }, { data: profile }, { data: locations }, { data: teamMembers },
-      { data: catalogItems }, { data: pages }] = results;
+      { data: catalogItems, count: catalogTotal }, { data: pages }] = results;
     // A business without a profile row still loads as before (profile null), so its team keeps the other tabs.
     if (!bizUser) return res.status(404).json({ error: 'Business not found' });
 
@@ -1572,16 +1603,39 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
     // The business's Wave F switch (business_insights_v2, evaluated for the business as every Wave F route does), so the
     // apps' navigation (Customers, Insights) can decide before Insights loads.
     const insightsV2 = await businessInsights.v2On(businessId).catch(() => false);
+    // Storefront ordering (Wave D): the ordering settings as this member may see them, and, for those who run the
+    // order queue, how many orders wait to be accepted. Left out when they can't be read; the rest still loads.
+    const can = (permission) => access.isOwner || (access.permissions || []).includes(permission);
+    const commerce = await require('../services/businessCommerce/orders').dashboardKeys(businessId, {
+      orders: can('orders.manage'),
+      bookings: can('bookings.manage'),
+      settings: { manage: can('catalog.manage'), money: can('finance.manage'), pause: can('orders.manage') },
+    }).catch((err) => {
+      logger.warn('Business dashboard: ordering keys unread', { businessId, error: err.message });
+      return {};
+    });
+    // POS live sync (Wave D): the providers this business has connected, for those who may edit its catalog. Left
+    // out when it can't be read.
+    const posSummary = can('catalog.edit')
+      ? await require('../services/posSync').summaryFor(businessId).catch((err) => {
+        logger.warn('Business dashboard: POS connections unread', { businessId, error: err.message });
+        return null;
+      })
+      : null;
 
     res.json({
       business: bizUser,
-      profile,
+      profile: teamProfile(profile, can('catalog.manage')),
       locations: locations || [],
       team: teamMembers || [],
       catalog: catalogItems || [],
+      // How many there are: `catalog` is the first 50.
+      catalog_total: catalogTotal ?? (catalogItems || []).length,
       pages: pages || [],
       verification_status: profile?.verification_status || 'unverified',
       features: { insights_v2: insightsV2 === true },
+      ...commerce,
+      ...(posSummary ? { pos_connections_summary: posSummary } : {}),
       access: {
         hasAccess: access.hasAccess,
         isOwner: access.isOwner,
@@ -1669,8 +1723,15 @@ router.patch('/:businessId', verifyToken, validate(updateBusinessSchema), async 
     // map-pinned location that the create wizard's location never has and this route can't set, so the web
     // dashboard's Publish button stopped a business the wizard published fine. The requirements stay as guidance
     // (the draft reminder, profile completeness).
+    // Saying "published" again of a page that is live isn't publishing it: the day it went live stays.
     if (profileFields.is_published === true) {
-      profileFields.published_at = new Date().toISOString();
+      const { data: live, error: liveError } = await supabaseAdmin.from('BusinessProfile')
+        .select('is_published').eq('business_user_id', businessId).maybeSingle();
+      if (liveError) {
+        logger.error('Error reading whether the business is published', { error: liveError.message });
+        return res.status(500).json({ error: 'Failed to update profile' });
+      }
+      if (live?.is_published !== true) profileFields.published_at = new Date().toISOString();
     }
 
     // Update User
@@ -1773,6 +1834,7 @@ router.post('/:businessId/publish', verifyToken, async (req, res) => {
     }
 
     const now = new Date().toISOString();
+    // One already live is left as it is (a second tap, a retry): the day it went live stays.
     const { error } = await supabaseAdmin
       .from('BusinessProfile')
       .update({
@@ -1780,7 +1842,8 @@ router.post('/:businessId/publish', verifyToken, async (req, res) => {
         published_at: now,
         updated_at: now,
       })
-      .eq('business_user_id', businessId);
+      .eq('business_user_id', businessId)
+      .not('is_published', 'is', true);
 
     if (error) {
       logger.error('Publish business error', { error: error.message, businessId, userId });
@@ -2032,7 +2095,7 @@ router.post('/:businessId/locations', verifyToken, validate(createLocationSchema
       decision_reasons: verdict.decision.reasons || [],
       capabilities: verdict.decision.allowed_capabilities || { map_pin: false, show_in_nearby: false, receive_mail: true, enable_payouts: false },
       required_verification: verdict.decision.required_verification || [],
-      location_verification_tier: status === 'ok' ? 'bl1_deliverable' : 'bl0_none',
+      location_verification_tier: provedTier(verdict),
       service_area: body.service_area || null,
       show_exact_location: body.show_exact_location === true,
     };
@@ -2042,16 +2105,16 @@ router.post('/:businessId/locations', verifyToken, validate(createLocationSchema
     let resolvedAccuracy = body.geocode_accuracy || 'address';
     if (verdict.coordinates) {
       locationData.location = formatLocationForDB(verdict.coordinates.lat, verdict.coordinates.lng);
-      resolvedProvider = verdict.validation_provider || 'google_validation';
-      resolvedAccuracy = verdict.geocode_accuracy || 'rooftop';
+      resolvedProvider = verdict.validation_provider || 'mapbox';
+      resolvedAccuracy = verdict.geocode_accuracy || 'address';
     } else if (body.latitude != null && body.longitude != null) {
       locationData.location = formatLocationForDB(body.latitude, body.longitude);
     } else {
-      const geo = await geocodeAddress(body.address, body.city, body.state, body.zipcode, body.country);
+      const geo = verdict.town_coordinates ? null : pointOf(await geocodeAddress(body.address, body.city, body.state, body.zipcode, body.country));
       if (geo) {
         locationData.location = formatLocationForDB(geo.latitude, geo.longitude);
         resolvedProvider = 'mapbox';
-        resolvedAccuracy = 'address';
+        resolvedAccuracy = geo.granularity || 'address';
         logger.info('Server-side geocoding succeeded for new location', { businessId, lat: geo.latitude, lon: geo.longitude });
       } else {
         logger.warn('Geocoding returned no result — location will be invisible in map discovery', { businessId, address: body.address, city: body.city });
@@ -2060,7 +2123,8 @@ router.post('/:businessId/locations', verifyToken, validate(createLocationSchema
 
     // Hours are read in the location's own time zone (Discover's open state, the apps' profile).
     const coords = parsePostGISPoint(locationData.location);
-    locationData.timezone = timezoneFromCoordinates(coords?.latitude, coords?.longitude, validTimezone(body.timezone));
+    const town = verdict.town_coordinates;
+    locationData.timezone = timezoneFromCoordinates(coords?.latitude ?? town?.lat, coords?.longitude ?? town?.lng, validTimezone(body.timezone));
 
     // Geocode provenance
     locationData.geocode_provider = resolvedProvider;
@@ -2217,7 +2281,7 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
       // What was proved about the old address says nothing about the new one.
       updateData.address_id = verdict.canonical_address_id || null;
       updateData.address_hash = computeAddressHash(full.address, full.address2, full.city, full.state, full.zipcode, country);
-      updateData.location_verification_tier = verdict.decision.status === 'ok' ? 'bl1_deliverable' : 'bl0_none';
+      updateData.location_verification_tier = provedTier(verdict);
       updateData.verified_at = null;
     }
     if (newType) {
@@ -2247,9 +2311,14 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
     // A place that moved and wasn't found by the check is looked up; one that has no point yet gets one when its address
     // is sent again as it is.
     if (!moved && (elsewhere || !existingLoc.location) && ['address', 'city', 'state', 'zipcode'].some((f) => body[f])) {
-      moved = await geocodeAddress(full.address, full.city, full.state, full.zipcode, country);
+      moved = verdict?.town_coordinates ? null : pointOf(await geocodeAddress(full.address, full.city, full.state, full.zipcode, country));
     }
     let locationChanging = false;
+    // Only its town was found: where the old address was says nothing about the new one, so it has no point for now.
+    const pointless = !moved && elsewhere && Boolean(existingLoc.location);
+    if (pointless) {
+      Object.assign(updateData, { location: null, display_location: null, geocode_accuracy: verdict?.geocode_accuracy || null });
+    }
     if (moved) {
       const block = elsewhere ? { blocked: false } : shouldBlockCoordinateOverwrite(existingLoc, { geocode_mode: 'permanent' }, 'PATCH /api/businesses/:id/locations/:locationId');
       if (block.blocked) {
@@ -2265,7 +2334,7 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
         updateData.geocode_created_at = new Date().toISOString();
       }
     }
-    const point = locationChanging ? moved : parsePostGISPoint(existingLoc.location);
+    const point = locationChanging ? moved : pointless ? null : parsePostGISPoint(existingLoc.location);
 
     // The nearby point a place with a hidden address is found at: a new one only when it moved or has none, since
     // several points around one home would give the home away.
@@ -2302,6 +2371,11 @@ router.patch('/:businessId/locations/:locationId', verifyToken, validate(updateL
 
     if (location?.location) {
       location.location = parsePostGISPoint(location.location);
+    }
+
+    // Customers with a booking there hear the new address; the answer doesn't wait for it.
+    if (['address', 'address2', 'city', 'state', 'zipcode'].some((field) => field in body)) {
+      void require('../services/scheduling/bookingPlace').tellOfNewAddress(businessId, existingLoc, location);
     }
 
     // Which fields changed, never what they say.
@@ -2353,7 +2427,12 @@ router.delete('/:businessId/locations/:locationId', verifyToken, async (req, res
       logger.error('Post-location-delete completeness calculation failed', { businessId, error: err.message });
     });
     await writeAuditLog(businessId, userId, 'delete_location', 'BusinessLocation', locationId, { label: removed.label });
-    res.json({ message: 'Location deleted' });
+    // What was sold only there is sold nowhere now: the owner is told, and chooses. The location is gone either way.
+    const unsold = await soldAt.leftWithout(businessId, locationId).catch((err) => {
+      logger.warn('Items of a deleted location unread', { businessId, error: err.message });
+      return 0;
+    });
+    res.json({ message: 'Location deleted', items_sold_nowhere: unsold });
   } catch (err) {
     logger.error('Delete location error', { error: err.message });
     res.status(500).json({ error: 'Failed to delete location' });
@@ -2407,13 +2486,8 @@ router.post('/:businessId/mailing-address', verifyToken, validate(createMailingA
       is_primary: true,
     };
 
-    // Deactivate any existing primary mailing address for this business
-    await supabaseAdmin
-      .from('BusinessMailingAddress')
-      .update({ is_primary: false, updated_at: new Date().toISOString() })
-      .eq('business_user_id', businessId)
-      .eq('is_primary', true);
-
+    // The new one goes in before the old one goes: a save that fails leaves the business the address it had. Until the
+    // old one is unmarked the newest is the one in use (GET reads it that way).
     const { data: mailingAddress, error } = await supabaseAdmin
       .from('BusinessMailingAddress')
       .insert(mailingData)
@@ -2425,11 +2499,21 @@ router.post('/:businessId/mailing-address', verifyToken, validate(createMailingA
       return res.status(500).json({ error: 'Failed to create mailing address' });
     }
 
-    // Link to BusinessProfile
-    await supabaseAdmin
-      .from('BusinessProfile')
-      .update({ mailing_address_id: mailingAddress.id, updated_at: new Date().toISOString() })
-      .eq('business_user_id', businessId);
+    const [{ error: oldError }, { error: linkError }] = await Promise.all([
+      supabaseAdmin
+        .from('BusinessMailingAddress')
+        .update({ is_primary: false, updated_at: new Date().toISOString() })
+        .eq('business_user_id', businessId)
+        .eq('is_primary', true)
+        .neq('id', mailingAddress.id),
+      supabaseAdmin
+        .from('BusinessProfile')
+        .update({ mailing_address_id: mailingAddress.id, updated_at: new Date().toISOString() })
+        .eq('business_user_id', businessId),
+    ]);
+    if (oldError || linkError) {
+      logger.error('Mailing address saved but not settled', { businessId, error: (oldError || linkError).message });
+    }
 
     await writeAuditLog(businessId, userId, 'create_mailing_address', 'BusinessMailingAddress', mailingAddress.id, {
       is_cmra: mailingData.is_cmra,
@@ -2523,6 +2607,7 @@ router.put('/:businessId/locations/:locationId/hours', verifyToken, validate(wee
       logger.error('Post-hours-update completeness calculation failed', { businessId, error: err.message });
     });
 
+    forgetPickupSlots(req.params.businessId);
     res.json({ hours: hours || [] });
   } catch (err) {
     logger.error('Set hours error', { error: err.message });
@@ -2639,6 +2724,7 @@ router.post('/:businessId/locations/:locationId/special-hours', verifyToken, val
     await writeAuditLog(businessId, req.user.id, 'create_special_hours', 'BusinessLocation', locationId, {
       from: dates[0], to: dates[dates.length - 1], label: body.label || null, is_closed: body.is_closed,
     });
+    forgetPickupSlots(req.params.businessId);
     res.status(201).json({ specialHour: specialHours[0], specialHours });
   } catch (err) {
     logger.error('Create special hours error', { error: err.message });
@@ -2674,6 +2760,7 @@ router.patch('/:businessId/locations/:locationId/special-hours/:shId', verifyTok
     if (!specialHour) return res.status(404).json({ error: 'Special hours not found' });
 
     await writeAuditLog(businessId, req.user.id, 'update_special_hours', 'BusinessLocation', locationId, { date, label: specialHour.label });
+    forgetPickupSlots(req.params.businessId);
     res.json({ specialHour });
   } catch (err) {
     logger.error('Update special hours error', { error: err.message });
@@ -2722,6 +2809,7 @@ router.delete('/:businessId/locations/:locationId/special-hours/:shId', verifyTo
       return res.status(500).json({ error: 'Failed to delete special hours' });
     }
 
+    forgetPickupSlots(req.params.businessId);
     res.json({ message: 'Special hours deleted' });
   } catch (err) {
     logger.error('Delete special hours error', { error: err.message });
@@ -2733,6 +2821,9 @@ router.delete('/:businessId/locations/:locationId/special-hours/:shId', verifyTo
 // ================================================================
 //  CATALOG
 // ================================================================
+
+const ITEM_GONE = "That item isn't in this catalog any more.";
+const CATEGORY_GONE = "That category isn't in this catalog any more.";
 
 // --- Categories ---
 
@@ -2840,12 +2931,13 @@ router.patch('/:businessId/catalog/categories/:catId', verifyToken, validate(upd
       .eq('id', catId)
       .eq('business_user_id', businessId)
       .select()
-      .single();
+      .maybeSingle();
 
     if (error) {
       logger.error('Error updating category', { error: error.message });
       return res.status(500).json({ error: 'Failed to update category' });
     }
+    if (!category) return res.status(404).json({ error: CATEGORY_GONE });
 
     res.json({ category });
   } catch (err) {
@@ -2907,8 +2999,15 @@ router.post('/:businessId/catalog/items', verifyToken, validate(createCatalogIte
     if (req.body.image_url && !isPublicStorageUrl(req.body.image_url)) {
       return res.status(400).json({ error: CATALOG_OUTSIDE_IMAGE_ERROR });
     }
+    const pricesProblem = catalogItems.priceProblem(req.body);
+    if (pricesProblem) return res.status(400).json({ error: pricesProblem, code: 'VALIDATION', field: 'price_max_cents' });
+    const orderingProblem = storefrontPage.checkItem(req.body) || await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
+    if (orderingProblem) return res.status(400).json(orderingProblem);
 
-    const { client_request_id: requestId, ...fields } = req.body;
+    const { client_request_id: requestId, ...sent } = req.body;
+    const fields = { ...sent, ...storefrontPage.itemWrites(sent) };
+    // A new item goes last. The phones don't say where, and the column's own 0 put it among the first.
+    if (fields.sort_order === undefined) fields.sort_order = await catalogItems.nextPlace(businessId);
     let created;
     try {
       const id = catalogRequestId('catalog-item', businessId, userId, requestId);
@@ -2942,7 +3041,7 @@ router.post('/:businessId/catalog/items', verifyToken, validate(createCatalogIte
       if (item.name !== fields.name || !['kind', 'price_cents'].every(same) || !sameCategory) {
         return res.status(409).json({ error: 'This request was already used for a different item.', code: 'CATALOG_REQUEST_REUSED' });
       }
-      return res.status(201).json({ item });
+      return res.status(201).json({ item: storefrontPage.teamItem(item) });
     }
 
     await writeAuditLog(businessId, userId, 'create_catalog_item', 'BusinessCatalogItem', item.id, { name: fields.name });
@@ -2952,7 +3051,7 @@ router.post('/:businessId/catalog/items', verifyToken, validate(createCatalogIte
       logger.error('Post-catalog-create completeness calculation failed', { businessId, error: err.message });
     });
 
-    res.status(201).json({ item });
+    res.status(201).json({ item: storefrontPage.teamItem(item) });
   } catch (err) {
     logger.error('Create catalog item error', { error: err.message });
     res.status(500).json({ error: 'Failed to create item' });
@@ -2970,33 +3069,25 @@ router.get('/:businessId/catalog/items', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'No access' });
     }
 
-    const { kind, category_id, status, is_featured, limit = 100, offset = 0 } = req.query;
-
-    let query = supabaseAdmin
-      .from('BusinessCatalogItem')
-      .select('*, category:category_id (id, name, slug)')
-      .eq('business_user_id', businessId)
-      .order('sort_order')
-      // Items never put in order share a place: without a second key a page could repeat one and miss another.
-      .order('id')
-      .range(Number(offset), Number(offset) + Number(limit) - 1);
-
-    if (kind) query = query.eq('kind', kind);
-    if (category_id) query = query.eq('category_id', category_id);
-    if (status) query = query.eq('status', status);
-    if (is_featured === 'true') query = query.eq('is_featured', true);
-
-    const { data: items, error } = await query;
-
-    if (error) {
-      logger.error('Error fetching catalog items', { error: error.message });
-      return res.status(500).json({ error: 'Failed to fetch items' });
-    }
-
-    res.json({ items: await serviceBooking.attachOwnerBooking(items || []) });
+    res.json(await catalogItems.listItems(businessId, req.query));
   } catch (err) {
     logger.error('Get catalog items error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch items' });
+  }
+});
+
+
+router.get('/:businessId/catalog/items/:itemId', verifyToken, async (req, res) => {
+  try {
+    const { businessId, itemId } = req.params;
+    const access = await checkBusinessPermission(businessId, req.user.id, 'catalog.view');
+    if (!access.hasAccess) return res.status(403).json({ error: 'No access' });
+    const item = Joi.string().uuid().validate(itemId).error ? null : await catalogItems.readItem(businessId, itemId);
+    if (!item) return res.status(404).json({ error: ITEM_GONE });
+    res.json({ item });
+  } catch (err) {
+    logger.error('Get catalog item error', { error: err.message });
+    res.status(500).json({ error: 'Failed to fetch item' });
   }
 });
 
@@ -3030,14 +3121,31 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
         return res.status(400).json({ error: CATALOG_OUTSIDE_IMAGE_ERROR });
       }
     }
+    // Ordering for pickup (Wave D) is checked against the item as it will stand: its kind, price and stock count.
+    if (storefrontPage.KEYS.some((key) => req.body[key] !== undefined) || ['kind', 'price_cents', 'price_max_cents'].some((key) => req.body[key] !== undefined)) {
+      const { data: stored, error: storedError } = await supabaseAdmin
+        .from('BusinessCatalogItem')
+        .select('kind, price_cents, price_max_cents, is_orderable, track_inventory, stock_quantity')
+        .eq('id', itemId)
+        .eq('business_user_id', businessId)
+        .maybeSingle();
+      if (storedError) return res.status(503).json({ error: 'Could not check the item. Please try again.' });
+      if (!stored) return res.status(404).json({ error: ITEM_GONE });
+      const pricesProblem = catalogItems.priceProblem(req.body, stored);
+      if (pricesProblem) return res.status(400).json({ error: pricesProblem, code: 'VALIDATION', field: 'price_max_cents' });
+      const orderingProblem = storefrontPage.checkItem(req.body, stored);
+      if (orderingProblem) return res.status(400).json(orderingProblem);
+    }
+    const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
+    if (placesProblem) return res.status(400).json(placesProblem);
 
     const { data: item, error } = await supabaseAdmin
       .from('BusinessCatalogItem')
-      .update({ ...req.body, updated_at: new Date().toISOString() })
+      .update({ ...req.body, ...storefrontPage.itemWrites(req.body), updated_at: new Date().toISOString() })
       .eq('id', itemId)
       .eq('business_user_id', businessId)
       .select()
-      .single();
+      .maybeSingle();
 
     if (error) {
       if (error.code === '23514' && error.message === 'CATALOG_CATEGORY_UNAVAILABLE') {
@@ -3046,15 +3154,18 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       logger.error('Error updating catalog item', { error: error.message });
       return res.status(500).json({ error: 'Failed to update item' });
     }
+    if (!item) return res.status(404).json({ error: ITEM_GONE });
     // What customers book follows the service. A failure is an edit that didn't finish: saving again finishes it.
     await serviceBooking.syncServiceBooking(item);
+    // The team's activity list has always had a line for this. Which fields were sent, never what they say.
+    await writeAuditLog(businessId, userId, 'update_catalog_item', 'BusinessCatalogItem', itemId, { name: item.name, fields: Object.keys(req.body) });
 
     // Recalculate profile completeness after catalog mutation
     calculateAndStoreCompleteness(businessId).catch((err) => {
       logger.error('Post-catalog-update completeness calculation failed', { businessId, error: err.message });
     });
 
-    res.json({ item });
+    res.json({ item: storefrontPage.teamItem(item) });
   } catch (err) {
     logger.error('Update catalog item error', { error: err.message });
     res.status(500).json({ error: 'Failed to update item' });
@@ -3085,9 +3196,13 @@ router.delete('/:businessId/catalog/items/:itemId', verifyToken, async (req, res
       logger.error('Error deleting catalog item', { error: error.message });
       return res.status(500).json({ error: 'Failed to delete item' });
     }
-    if (archived) await serviceBooking.syncServiceBooking(archived); // no longer bookable online
+    if (!archived) return res.status(404).json({ error: ITEM_GONE });
+    await serviceBooking.syncServiceBooking(archived); // no longer bookable online
 
-    await writeAuditLog(businessId, userId, 'delete_catalog_item', 'BusinessCatalogItem', itemId, {});
+    await writeAuditLog(businessId, userId, 'delete_catalog_item', 'BusinessCatalogItem', itemId, { name: archived.name });
+    calculateAndStoreCompleteness(businessId).catch((err) => {
+      logger.error('Post-catalog-archive completeness calculation failed', { businessId, error: err.message });
+    });
     res.json({ message: 'Item archived' });
   } catch (err) {
     logger.error('Delete catalog item error', { error: err.message });
@@ -3142,43 +3257,57 @@ router.post('/:businessId/catalog/items/:itemId/booking', verifyToken, validate(
 
 
 /**
- * POST /:businessId/catalog/items/reorder — Bulk update sort_order
+ * POST /:businessId/catalog/items/reorder — Bulk update sort_order, all or none
  * Body: { items: [{ id, sort_order }] }
  */
-router.post('/:businessId/catalog/items/reorder', verifyToken, async (req, res) => {
+router.post('/:businessId/catalog/items/reorder', verifyToken, validate(catalogItems.reorderSchema), async (req, res) => {
   try {
     const { businessId } = req.params;
     const userId = req.user.id;
-    const { items } = req.body;
-
-    if (!Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({ error: 'items array is required' });
-    }
-
     const access = await checkBusinessPermission(businessId, userId, 'catalog.edit');
     if (!access.hasAccess) {
       return res.status(403).json({ error: 'No permission to edit catalog' });
     }
 
-    // Update each item's sort_order
-    const updates = items.map(({ id, sort_order }) =>
-      supabaseAdmin
-        .from('BusinessCatalogItem')
-        .update({ sort_order, updated_at: new Date().toISOString() })
-        .eq('id', id)
-        .eq('business_user_id', businessId)
-    );
-
-    await Promise.all(updates);
-
-    await writeAuditLog(businessId, userId, 'reorder_catalog', 'BusinessCatalogItem', null, {
-      count: items.length,
-    });
-
-    res.json({ message: 'Reorder saved', count: items.length });
+    const count = await catalogItems.reorderItems(businessId, req.body.items);
+    await writeAuditLog(businessId, userId, 'reorder_catalog', 'BusinessCatalogItem', null, { count });
+    res.json({ message: 'Reorder saved', count });
   } catch (err) {
     logger.error('Reorder catalog items error', { error: err.message });
     res.status(500).json({ error: 'Failed to reorder items' });
+  }
+});
+
+/**
+ * POST /:businessId/catalog/items/bulk — one change to many items, all or none.
+ * Body: { item_ids, and any of status, category_id (null: none), is_featured, price_percent (with price_round_cents),
+ * available_at_location_ids (empty: every location) }.
+ * Archiving needs catalog.manage, as archiving one does.
+ */
+router.post('/:businessId/catalog/items/bulk', verifyToken, validate(catalogItems.bulkSchema), async (req, res) => {
+  try {
+    const { businessId } = req.params;
+    const userId = req.user.id;
+    const access = await checkBusinessPermission(businessId, userId, req.body.status === 'archived' ? 'catalog.manage' : 'catalog.edit');
+    if (!access.hasAccess) {
+      return res.status(403).json({ error: 'No permission to edit catalog' });
+    }
+
+    const placesProblem = await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
+    if (placesProblem) return res.status(400).json(placesProblem);
+    const result = await catalogItems.changeItems(businessId, req.body);
+    const { item_ids: _ids, ...changes } = req.body;
+    await writeAuditLog(businessId, userId, 'bulk_update_catalog', 'BusinessCatalogItem', null, { count: result.updated, changes });
+    calculateAndStoreCompleteness(businessId).catch((err) => {
+      logger.error('Post-catalog-bulk completeness calculation failed', { businessId, error: err.message });
+    });
+    res.json(result);
+  } catch (err) {
+    if (err.code === '23514' && err.message === 'CATALOG_CATEGORY_UNAVAILABLE') {
+      return res.status(400).json({ error: 'Choose an active category from this business.', code: 'CATALOG_CATEGORY_UNAVAILABLE' });
+    }
+    logger.error('Bulk catalog change error', { error: err.message });
+    res.status(500).json({ error: "That didn't go through. Nothing was changed. Please try again." });
   }
 });
 
@@ -3364,7 +3493,7 @@ router.post('/:businessId/catalog/:itemId/request', verifyToken, catalogRequestL
     if (req.user.accountType === 'curator') return res.status(403).json({ error: 'This account cannot send messages' });
     if (await isUnpublishedBusiness(businessId)) return res.status(404).json({ error: 'Catalog item not found' });
     if (await require('../services/blockService').isBlocked(actorUserId, businessId)) {
-      return res.status(403).json({ error: 'Unable to message this user' });
+      return res.status(403).json({ error: "You can't message this person." });
     }
     // The business's own team doesn't request its services: its page offers them no button (can_ask_quote), and the
     // request would be a message, with a push, to their own inbox.
@@ -3410,7 +3539,7 @@ router.post('/:businessId/catalog/:itemId/request', verifyToken, catalogRequestL
     });
   } catch (err) {
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
-    if (err.blocked) return res.status(403).json({ error: 'Unable to message this user' });
+    if (err.blocked) return res.status(403).json({ error: "You can't message this person." });
     logger.error('Catalog booking request error', { error: err.message });
     res.status(500).json({ error: 'Failed to create booking request' });
   }
@@ -4079,11 +4208,11 @@ router.post('/:businessId/pages/:pageId/revisions/:rev/restore', verifyToken, as
 
 /**
  * One page view from an app's open (never who viewed: F-INV-2), unless the reader is on the business's team or opened
- * the same page from the same place a few seconds ago (counted once; `readerKey` is held in memory only).
+ * the same page from the same place a little while ago (one visit; `readerKey` is held in memory only).
  */
 async function logPublicView(businessId, viewerId, source, readerKey) {
   try {
-    if (require('../services/businessInsights/funnel').seenRecently(`view|${readerKey}|${businessId}|${source}`)) return;
+    if (require('../services/businessInsights/funnel').sameVisit(readerKey, businessId, source)) return;
     if (viewerId && await require('../services/businessMoney/shared').isBusinessInsider(businessId, viewerId)) return;
     const { error } = await supabaseAdmin.from('BusinessProfileView').insert({ business_user_id: businessId, viewer_user_id: null, source });
     if (error) throw error;
@@ -4105,9 +4234,11 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
       .select('id, username, name, email, show_email, profile_picture_url, cover_photo_url, bio, tagline, average_rating, review_count, account_type')
       .eq('username', username)
       .eq('account_type', 'business')
-      .single();
+      .maybeSingle();
 
-    if (userErr || !bizUser) {
+    // A read that failed isn't "no such business": the apps offer to try again.
+    if (userErr) return res.status(503).json({ error: BUSINESS_UNREAD });
+    if (!bizUser) {
       return res.status(404).json({ error: 'Business not found' });
     }
     // The account email is public only when the business says so; public_email is the contact address.
@@ -4115,13 +4246,14 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
     delete bizUser.show_email;
 
     // Get published profile
-    const { data: profile } = await supabaseAdmin
+    const { data: profile, error: profileErr } = await supabaseAdmin
       .from('BusinessProfile')
       .select('business_type, categories, description, logo_file_id, banner_file_id, public_email, public_phone, website, social_links, founded_year, employee_count, service_area, theme, attributes, founding_badge, active_from, active_until')
       .eq('business_user_id', bizUser.id)
       .eq('is_published', true)
-      .single();
+      .maybeSingle();
 
+    if (profileErr) return res.status(503).json({ error: BUSINESS_UNREAD });
     if (!profile) {
       return res.status(404).json({ error: 'Business profile not published' });
     }
@@ -4131,8 +4263,7 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
     // An app opening the page says where from (?source=, allowlisted): that open is a page view (Wave F). Without a
     // source nothing is counted, as before; the business's own team never is.
     if (insightSources.VIEW_SOURCES.includes(String(req.query.source || ''))) {
-      void logPublicView(bizUser.id, req.user?.id || null, req.query.source,
-        req.user?.id ? `u:${req.user.id}` : `a:${clientIpKey(req)}:${req.get('user-agent') || ''}`);
+      void logPublicView(bizUser.id, req.user?.id || null, req.query.source, readerKeyOf(req));
     }
 
     // Get active locations, as anyone outside the business may see them
@@ -4175,19 +4306,14 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
       });
     }
 
-    // Get featured catalog items
-    const { data: featuredItems } = await supabaseAdmin
-      .from('BusinessCatalogItem')
-      .select('id, name, description, kind, price_cents, price_max_cents, price_unit, currency, image_url, image_file_id, is_featured, tags')
-      .eq('business_user_id', bizUser.id)
-      .eq('status', 'active')
-      .order('sort_order')
-      .limit(20);
+    // The featured catalog items, with storefront ordering (Wave D): each item's ordering fields and the page's
+    // `commerce` object, read in one go. Never throws.
+    const storefront = await storefrontPage.forPage({ businessUserId: bizUser.id, columns: PUBLIC_PAGE_ITEM_COLUMNS, featuredFirst: true, locations });
     // "Ask for a quote" (never throws); checked while the rest of the page is read.
-    const asking = askForQuote.canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: featuredItems || [], viewerId: req.user?.id });
+    const asking = askForQuote.canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: storefront.items, viewerId: req.user?.id });
 
     // Which of them can be booked online (never throws); read while the rest of the page is.
-    const catalog = serviceBooking.attachBooking(featuredItems || [], { businessId: bizUser.id, viewerId: req.user?.id });
+    const catalog = serviceBooking.attachBooking(storefront.items, { businessId: bizUser.id, viewerId: req.user?.id });
 
     // Get founding slot number if this is a founding business
     let foundingSlot = null;
@@ -4208,6 +4334,8 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
     // page and live Business Moments (business-discovery-map CONTRACT §11).
     const [trust, canAsk, booking, live] = await Promise.all([
       trustFor(bizUser.id, req.user || null), asking, ...businessCardExtras(bizUser.id, req.user?.id)]);
+    // The business's punch card, and whether this viewer can buy its gift cards (Phase C1; never throws).
+    const extras = await pageExtras({ businessUserId: bizUser.id, viewer: req.user || null, commerce: storefront.commerce || null });
 
     res.json({
       business: bizUser,
@@ -4221,6 +4349,9 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
         blocks: defaultBlocks,
       } : null,
       catalog: askForQuote.withAskQuote(await catalog, canAsk),
+      catalog_total: storefront.total,
+      ...(storefront.commerce ? { commerce: storefront.commerce } : {}),
+      ...extras,
       can_ask_quote: canAsk,
       booking,
       active_moments: live,
@@ -4676,8 +4807,7 @@ router.post('/:businessId/views', optionalAuth, profileViewLimiter, async (req, 
     if (!(await funnel.isCountableBusiness(businessId).catch(() => false))) {
       return res.json({ logged: false });
     }
-    const readerKey = userId || clientIpKey(req);
-    if (funnel.seenRecently(`view|${readerKey}|${businessId}|${source}`)) {
+    if (funnel.sameVisit(readerKeyOf(req), businessId, source)) {
       return res.json({ logged: false });
     }
 
@@ -4764,7 +4894,7 @@ router.post('/:businessId/inbox/start', verifyToken, inboxStartLimiter, async (r
 
     const { isBlocked } = require('../services/blockService');
     if (await isBlocked(userId, businessId)) {
-      return res.status(403).json({ error: 'Unable to message this user' });
+      return res.status(403).json({ error: "You can't message this person." });
     }
 
     // The conversation of exactly these two, found or made under the pair lock (get_or_create_direct_chat): inquiries
@@ -4997,6 +5127,38 @@ router.get('/:businessId/local-potential', verifyToken, async (req, res) => {
 });
 
 /**
+ * GET and PATCH /:businessId/owner-letter — how often the letter about the business's week comes to its owner's Mail:
+ * { owner_letter: 'weekly' | 'monthly' | 'off', yours }. Anyone who may see Insights reads it; only the owner it comes to
+ * changes it.
+ */
+router.get('/:businessId/owner-letter', verifyToken, async (req, res) => {
+  try {
+    const businessId = String(req.params.businessId).toLowerCase();
+    if (!(await businessInsights.v2On(businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    const access = await checkBusinessPermission(businessId, req.user.id, 'insights.view');
+    if (!access.hasAccess) return res.status(403).json({ error: 'You do not have permission to view insights' });
+    return res.json(await ownerLetter.settingOf(businessId, req.user.id));
+  } catch (err) {
+    logger.error('Owner letter setting unread', { error: err.message });
+    return res.status(500).json({ error: "We couldn't load this right now. Please try again." });
+  }
+});
+
+router.patch('/:businessId/owner-letter', verifyToken, validate(Joi.object({ owner_letter: Joi.string().valid(...ownerLetter.CHOICES).required() })), async (req, res) => {
+  try {
+    const businessId = String(req.params.businessId).toLowerCase();
+    if (!(await businessInsights.v2On(businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    const { yours } = await ownerLetter.settingOf(businessId, req.user.id);
+    if (!yours) return res.status(403).json({ error: 'Only the owner this letter comes to can change it.' });
+    await ownerLetter.setLetter(businessId, req.body.owner_letter);
+    return res.json({ owner_letter: req.body.owner_letter, yours: true });
+  } catch (err) {
+    logger.error('Owner letter setting not saved', { error: err.message });
+    return res.status(500).json({ error: "We couldn't save this right now. Please try again." });
+  }
+});
+
+/**
  * Rate limiter for public events: 60 a minute per network address and signed-in person (they are fire-and-forget
  * taps; a real person never needs more).
  */
@@ -5027,7 +5189,7 @@ router.post('/:businessId/public-events', optionalAuth, publicEventLimiter, vali
   try {
     if (!(await businessInsights.v2On(businessId))) return;
     // Who tapped, only to tell a repeated tap apart, and only in this process's memory.
-    const viewerKey = req.user?.id ? `u:${req.user.id}` : `a:${clientIpKey(req)}:${req.get('user-agent') || ''}`;
+    const viewerKey = readerKeyOf(req);
     await require('../services/businessInsights/funnel').recordPublicEvent({
       businessId, event: req.body.event, source: req.body.source, viewerId: req.user?.id || null, viewerKey,
     });

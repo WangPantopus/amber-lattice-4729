@@ -41,6 +41,15 @@ struct MailComposerCTACard: View {
             )
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
+            if let links = viewModel.help?.links, !links.isEmpty {
+                MailOffersChoice(
+                    options: links.map { .init(id: $0.key, label: $0.label) },
+                    selection: links.first { $0.url == viewModel.ctaURL }?.key ?? "",
+                    identifier: "mailOffers.composer.cta.link"
+                ) { key in
+                    if let link = links.first(where: { $0.key == key }) { viewModel.pickLink(link) }
+                }
+            }
             if let problem = viewModel.ctaLinkProblem {
                 MailOffersNoteLine(icon: .alertCircle, text: problem, color: Theme.Color.error)
                     .accessibilityIdentifier("mailOffers.composer.cta.hint")
@@ -146,6 +155,7 @@ struct MailComposerOrderTargetList: View {
             .padding(Spacing.s3)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .background(isOn ? Theme.Color.businessBg : Theme.Color.appSurface)

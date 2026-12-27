@@ -43,6 +43,7 @@ const ALL_PERMS = [
   'plans.post', 'plans.manage',
   'pulse.reply', 'moments.post', 'inbox.reply',
   'quotes.manage', 'bookings.manage',
+  'orders.manage',
 ];
 
 // A failed read can't show that someone is off the team, holds a lower role or has no explicit deny, so a check
@@ -358,6 +359,19 @@ async function getBusinessIdsWithPermissions(userId, permissions) {
   return result;
 }
 
+/** Of these people, the ones on more than one business's team: a notice names the business only for them. */
+async function onSeveralTeams(userIds) {
+  if (!userIds.length) return new Set();
+  const { data, error } = await supabaseAdmin.from('BusinessTeam').select('user_id, business_user_id').in('user_id', userIds).eq('is_active', true);
+  if (error) {
+    logger.warn('onSeveralTeams: team read failed', { error: error.message });
+    return new Set();
+  }
+  const teams = new Map();
+  for (const row of data || []) teams.set(String(row.user_id), (teams.get(String(row.user_id)) || new Set()).add(String(row.business_user_id)));
+  return new Set([...teams].filter(([, of]) => of.size > 1).map(([id]) => id));
+}
+
 /**
  * For a business, find all team member user IDs who have ANY of the
  * specified permissions. Uses exactly 2 DB queries regardless of team size.
@@ -645,6 +659,7 @@ module.exports = {
   checkBusinessPermission,
   getBusinessIdsWithPermissions,
   getTeamMembersWithPermissions,
+  onSeveralTeams,
   getActiveMembership,
   getRoleRank,
   assertCanMutateTarget,

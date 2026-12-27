@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.theme.PantopusColors
@@ -52,6 +53,10 @@ fun LocationCheckScreen(
     viewModel: LocationCheckViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(Unit) {
+        viewModel.returned()
+        onPauseOrDispose { }
+    }
     val address = state.address.ifBlank { "this address" }
     val permission =
         if (LocalActivityResultRegistryOwner.current != null) {
@@ -71,7 +76,13 @@ fun LocationCheckScreen(
     }
     when (state.stage) {
         LocationCheckStage.INTRO, LocationCheckStage.CHECKING ->
-            LocationIntroPage(address, checking = state.stage == LocationCheckStage.CHECKING, onCheck = startCheck, onBack = onBack)
+            LocationIntroPage(
+                address,
+                checking = state.stage == LocationCheckStage.CHECKING,
+                atNight = state.confirmsWithoutDocuments,
+                onCheck = startCheck,
+                onBack = onBack,
+            )
         LocationCheckStage.VERIFIED ->
             FastVerifiedPage(
                 FastCheckKind.LOCATION,
@@ -79,6 +90,7 @@ fun LocationCheckScreen(
                 state.renter,
                 onMailCode = onMailCode.takeIf { state.options?.available("mail") != null },
                 onDone = onDone,
+                note = NIGHT_READING.takeIf { state.confirmsWithoutDocuments && state.options?.nightCheck != null },
             )
         LocationCheckStage.MISS ->
             LocationMissPage(state, address, onRetry = viewModel::again, onDone = onDone, onOpenMethod = onOpenMethod)
@@ -89,6 +101,7 @@ fun LocationCheckScreen(
 private fun LocationIntroPage(
     address: String,
     checking: Boolean,
+    atNight: Boolean,
     onCheck: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -113,13 +126,22 @@ private fun LocationIntroPage(
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             CheckLine("Works when you're inside your home, in the iPhone and Android apps.")
             CheckLine("We keep match or no match and the date. Never where you were.")
-            CheckLine(
-                "We check once more on another day when you open Pantopus at home.",
-                sub = "If that doesn't happen within 14 days, the Verified mark comes off until it does.",
-            )
+            if (atNight) {
+                CheckLine(NIGHT_READING)
+            } else {
+                CheckLine(
+                    "We check once more on another day when you open Pantopus at home.",
+                    sub = "If that doesn't happen within 14 days, the Verified mark comes off until it does.",
+                )
+            }
         }
     }
 }
+
+/** The second reading, with the switch on (SPEC-2 section 4). */
+private const val NIGHT_READING =
+    "We'll check once more on another night, when you open Pantopus at home between 9 PM and 6 AM. If that doesn't happen " +
+        "within 14 days, the Verified mark comes off until it does."
 
 /** A row of three lots on a street, the home's lot outlined with its house and a dot: the reading lands inside it. */
 @Composable
@@ -196,6 +218,20 @@ private fun LocationMissPage(
     onOpenMethod: (PlaceVerifyMethod) -> Unit,
 ) {
     val context = LocalContext.current
+    if (state.confirmsWithoutDocuments && (state.miss == LocationMiss.NO_MATCH || state.miss == LocationMiss.NOT_COUNTED)) {
+        NotConfirmedPage(
+            title = "Location check",
+            options = state.options,
+            except = PlaceVerifyMethod.LOCATION,
+            onDone = onDone,
+            onOpenMethod = onOpenMethod,
+            modifier = Modifier.testTag("locationCheck.miss"),
+            retry = {
+                PrimaryButton(title = "Try again", onClick = onRetry, modifier = Modifier.fillMaxWidth().testTag("locationCheck.again"))
+            },
+        )
+        return
+    }
     val ways = otherWays(available = { id -> state.options?.available(id) != null }, except = PlaceVerifyMethod.LOCATION)
     val noMatch = "We couldn't place your phone at $address. Step inside and try again, or verify another way."
     val words =
@@ -219,13 +255,17 @@ private fun LocationMissPage(
                     },
                     modifier = Modifier.fillMaxWidth().testTag("locationCheck.settings"),
                 )
-            } else if (state.miss != LocationMiss.ERROR) {
+            } else if (state.miss != LocationMiss.ERROR || state.canResend) {
                 PrimaryButton(title = "Try again", onClick = onRetry, modifier = Modifier.fillMaxWidth().testTag("locationCheck.again"))
             }
             FastCheckTextButton("Not now", "locationCheck.notNow", onDone)
         },
     ) {
         FastCheckBody(words, address)
-        OtherWaysCard(ways, onOpenMethod)
+        if (state.confirmsWithoutDocuments) {
+            ConfirmWaysCard(state.options, PlaceVerifyMethod.LOCATION, onOpenMethod)
+        } else {
+            OtherWaysCard(ways, onOpenMethod)
+        }
     }
 }

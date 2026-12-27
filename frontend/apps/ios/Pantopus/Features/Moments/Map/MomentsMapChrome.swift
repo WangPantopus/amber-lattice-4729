@@ -78,6 +78,7 @@ struct MomentsMapTopBar: View {
             .frame(height: 48)
             .momentsGlass(Capsule())
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Area: \(areaName). Change the area")
@@ -100,6 +101,7 @@ struct MomentsMapTopBar: View {
             .frame(height: 48)
             .momentsGlass(Capsule())
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Back to \(areaName)")
@@ -194,6 +196,7 @@ enum MomentsRoundButton {
                 .frame(width: Spacing.s12, height: Spacing.s12)
                 .momentsGlass(Circle())
                 .contentShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Show my location")
@@ -207,6 +210,7 @@ enum MomentsRoundButton {
                 .background(Circle().fill(Theme.Color.primarySolid))
                 .shadow(color: Theme.Color.primarySolid.opacity(0.45), radius: 7, x: 0, y: 4)
                 .contentShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add a Moment")
@@ -228,9 +232,32 @@ struct MomentsStrip: View {
     /// The posting whose circle was tapped (its id: the dialog reads how it stands now).
     @State private var askedPosting: String?
 
+    /// What to do with the tapped posting, from its own circle.
+    private func postingDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
+            asked.map { Self.didFail($0) ? "Your Moment didn't post" : "Your Moment is posting" } ?? "",
+            isPresented: place.isPresented(asked?.id) { askedPosting = nil },
+            titleVisibility: .visible,
+            presenting: asked
+        ) { posting in
+            // One that is still going up can be let go too: nothing else on the screen stops it.
+            if Self.didFail(posting) {
+                Button("Try again") { onRetry(posting.id) }
+            }
+            Button("Discard", role: .destructive) { onDiscard(posting.id) }
+            Button(Self.didFail(posting) ? "Cancel" : "Keep posting", role: .cancel) {}
+        } message: { posting in
+            if case let .failed(message) = posting.phase {
+                Text(message)
+            } else {
+                Text("It keeps posting while you use Pantopus.")
+            }
+        }
+    }
+
     var body: some View {
         let rings = viewModel.stripRings
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             header(rings)
                 .frame(height: 44)
             ScrollView(.horizontal, showsIndicators: false) {
@@ -239,10 +266,12 @@ struct MomentsStrip: View {
                     if viewModel.focus == nil { MomentsScheduledCells() }
                     // One face per person: someone at three spots is one face, not three.
                     ForEach(viewModel.rowPeople) { person in
-                        Button { actions.watch(viewModel.watchQueue(from: person), 0, false) } label: { MomentStripFace(ring: person.face) }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(MomentsSpeech.label(for: person))
-                            .accessibilityIdentifier("moments.strip.ring.\(person.face.id)")
+                        Button { actions.watch(viewModel.watchQueue(from: person), 0, false) } label: {
+                            MomentStripFace(ring: person.face).pointerCardHover(cornerRadius: Radii.md)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(MomentsSpeech.label(for: person))
+                        .accessibilityIdentifier("moments.strip.ring.\(person.face.id)")
                     }
                 }
                 .padding(.horizontal, Spacing.s2)
@@ -255,28 +284,6 @@ struct MomentsStrip: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(viewModel.focus.map { "Moments at \($0.title)" } ?? title)
         .accessibilityIdentifier("moments.strip")
-        .confirmationDialog(
-            asked.map { Self.didFail($0) ? "Your Moment didn't post" : "Your Moment is posting" } ?? "",
-            isPresented: Binding(get: { asked != nil }, set: { if !$0 { askedPosting = nil } }),
-            titleVisibility: .visible,
-            presenting: asked
-        ) { posting in
-            // One that is still going up can be let go too: nothing else on the screen stops it.
-            if Self.didFail(posting) {
-                Button("Try again") { onRetry(posting.id) }
-                Button("Discard", role: .destructive) { onDiscard(posting.id) }
-                Button("Cancel", role: .cancel) {}
-            } else {
-                Button("Discard", role: .destructive) { onDiscard(posting.id) }
-                Button("Keep posting", role: .cancel) {}
-            }
-        } message: { posting in
-            if case let .failed(message) = posting.phase {
-                Text(message)
-            } else {
-                Text("It keeps posting while you use Pantopus.")
-            }
-        }
     }
 
     /// The tapped posting as it is now; none once it's live or gone.
@@ -332,6 +339,7 @@ struct MomentsStrip: View {
                     .padding(.horizontal, 10)
                     .frame(height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("moments.playAll")
@@ -366,12 +374,14 @@ struct MomentsStrip: View {
                     .lineLimit(1)
             }
             .frame(width: 62)
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(isLive)
         .accessibilityLabel(failed ? "Your Moment didn't post. Try again" : (isLive ? "Your Moment is live" : "Your Moment is posting"))
         .accessibilityHint(failed ? "Try again or discard" : (isLive ? "" : "Discard"))
         .accessibilityIdentifier("moments.strip.posting")
+        .dialogsOpenHere { postingDialog($0, at: .button(posting.id)) }
     }
 }
 
@@ -393,24 +403,6 @@ struct MomentsEmptyCard: View {
             action: onAdd
         )
         .accessibilityIdentifier("moments.empty")
-    }
-}
-
-/// The first read of the rings failed (offline, the server busy).
-struct MomentsLoadFailedCard: View {
-    let onRetry: @MainActor () -> Void
-
-    var body: some View {
-        MomentsMapCard(
-            icon: .wifiOff,
-            title: "Couldn't load Moments",
-            line: "Check your connection and try again.",
-            button: "Try again",
-            buttonIcon: nil,
-            buttonId: "moments.retry",
-            action: onRetry
-        )
-        .accessibilityIdentifier("moments.loadFailed")
     }
 }
 
@@ -471,6 +463,7 @@ struct MomentsMapCard: View {
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(Capsule().fill(Theme.Color.primarySolid))
                 .contentShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier(buttonId)

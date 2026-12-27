@@ -57,6 +57,8 @@ function renderWithClient(ui: React.ReactElement) {
 }
 
 beforeEach(() => {
+  // The home picked in the switcher is kept on the device.
+  localStorage.clear();
   jest.clearAllMocks();
   apiMock.getAuthToken.mockReturnValue('test-token');
   apiMock.homes.getPrimaryHome.mockResolvedValue({ home: { id: 'home-1' } });

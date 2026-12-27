@@ -35,6 +35,8 @@ extension MomentsViewer {
     private var moreAnchor: some View {
         let buttonWidth: CGFloat = model.moment?.kind == .video ? 40 : 44
         return menuDialogs(on: Color.clear.frame(width: buttonWidth, height: 44), active: true)
+            // Their bubble is drawn light or dark as the app is, not in the viewer's dark: so are its words.
+            .environment(\.colorScheme, systemScheme)
             .padding(.top, 12 + 3 + 9 + 2)
             .padding(.trailing, Spacing.s1 + buttonWidth)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)

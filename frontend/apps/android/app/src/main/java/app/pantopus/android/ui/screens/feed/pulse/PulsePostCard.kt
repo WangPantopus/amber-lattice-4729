@@ -162,6 +162,8 @@ data class PulsePostCardContent(
     val actions: PulsePostActions = PulsePostActions(),
     /** The chip's word; a found Lost & Found post says "Found" ([PulseIntent.chipLabelFor]). */
     val chipLabel: String = intent.cardChipLabel,
+    /** What the post is by its own type: the new Pulse's name for it and its card's one line. */
+    val kind: PulsePostKind = PulsePostKind(intent.postType),
     /** Posted far from the author's homes; the meta line says Visitor (web shows a Visitor badge). */
     val isVisitor: Boolean = false,
     /** Curator attribution comes from `origin`, never the cold-start fact flag. */
@@ -189,6 +191,9 @@ data class PulsePostCardContent(
     val madeUp: PulseMadeUpAuthor? = null,
 ) {
     val isCurator: Boolean get() = origin == "curator"
+
+    /** Not the reader's own post under a made-up name: a repost would put their real name on it. One made before can be undone. */
+    val canRepost: Boolean get() = madeUp?.isYou != true || actions.isReposted
 
     /** The author's name as the card shows it: the writer's own made-up name says "(you)". */
     val madeUpByline: String get() = if (madeUp?.isYou == true) PenNameCopy.you(authorName) else authorName
@@ -291,6 +296,8 @@ fun PulsePostCard(
     onReply: (() -> Unit)? = null,
     /** The small card's Report under a made-up name: the post's own report. `null` leaves it out of the card. */
     onReport: (() -> Unit)? = null,
+    /** The kind's chip, and its word in what TalkBack reads. The new Pulse's lists say the kind on a line of their own. */
+    showsKind: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     // A made-up name opens its small card here, wherever the card is drawn.
@@ -310,7 +317,7 @@ fun PulsePostCard(
                 .then(if (onTap != null) Modifier.clickable(onClick = onTap) else Modifier)
                 .padding(top = Spacing.s4)
                 .semantics(mergeDescendants = true) {
-                    contentDescription = buildA11yLabel(content)
+                    contentDescription = buildA11yLabel(content, kind = content.chipLabel.takeIf { showsKind })
                 }
                 .testTag("pulsePostCard_${content.id}"),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
@@ -319,6 +326,7 @@ fun PulsePostCard(
             content.repostedBy?.let { RepostedByLine(text = it, postId = content.id) }
             CardHeader(
                 content = content,
+                showsKind = showsKind,
                 onOverflow = onOverflow,
                 onDismissSeeded = onDismissSeeded,
                 onOpenAuthor = if (content.madeUp != null) ({ showsPenNameCard = true }) else onOpenAuthor,
@@ -388,6 +396,7 @@ fun PulsePostCard(
 @OptIn(ExperimentalLayoutApi::class)
 private fun CardHeader(
     content: PulsePostCardContent,
+    showsKind: Boolean,
     onOverflow: (() -> Unit)?,
     onDismissSeeded: (() -> Unit)?,
     onOpenAuthor: (() -> Unit)?,
@@ -467,7 +476,7 @@ private fun CardHeader(
                 }
             }
         }
-        PulseIntentChip(intent = content.intent, label = content.chipLabel)
+        if (showsKind) PulseIntentChip(intent = content.intent, label = content.chipLabel)
         HeaderTrailingControl(
             content = content,
             onOverflow = onOverflow,
@@ -882,7 +891,7 @@ private fun ReactionStrip(
                 )
             }
         }
-        if (onToggleRepost != null) {
+        if (onToggleRepost != null && content.canRepost) {
             val repostTint =
                 if (content.actions.isReposted) PantopusColors.success else PantopusColors.appTextSecondary
             Row(
@@ -1160,12 +1169,16 @@ private fun quotedA11yPart(quoted: PulseQuotedCard): String =
         PulseQuotedCard.Unavailable -> PulsePostCopy.QUOTED_UNAVAILABLE
     }
 
-private fun buildA11yLabel(content: PulsePostCardContent): String {
+/** What TalkBack reads for the card; [kind] is its chip's word, null where the card has no chip. */
+private fun buildA11yLabel(
+    content: PulsePostCardContent,
+    kind: String?,
+): String {
     val parts = mutableListOf<String>()
     content.repostedBy?.let { parts.add(it) }
     parts.add(content.bylineName)
     if (content.likePending || content.savePending) parts.add("Pending")
-    if (content.chipLabel.isNotEmpty()) parts.add(content.chipLabel)
+    if (!kind.isNullOrEmpty()) parts.add(kind)
     if (content.isCurator) parts.add("Pantopus curator")
     if (content.isVisitor) parts.add("Visitor")
     content.title?.takeIf { it.isNotEmpty() }?.let { parts.add(it) }

@@ -43,6 +43,7 @@ struct PackageCardRow: View {
                             .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                     )
             )
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

@@ -47,7 +47,7 @@ sealed interface OfferReadMark {
 }
 
 /** Which button is working. */
-enum class OfferAction { Save, Order, Qr, Stop }
+enum class OfferAction { Save, Order, Qr, Share, Say, Stop }
 
 data class LocalOfferContent(
     val offer: LocalOfferDto,
@@ -89,13 +89,23 @@ sealed interface LocalOfferEvent {
         val businessId: String,
     ) : LocalOfferEvent
 
+    /** The business's page with the coupon on the bag, on one item when the business chose one (Wave D). */
+    data class OpenStorefront(
+        val businessId: String,
+        val itemId: String?,
+        val deliveryId: String,
+    ) : LocalOfferEvent
+
     /** The app's booking flow for a service, the coupon already held for it. */
     data class OpenBooking(
         val pageSlug: String,
         val eventTypeSlug: String,
     ) : LocalOfferEvent
 
-    /** The business's checkout by its address: its counter, which the app opens itself, or a booking page while booking is not in this build. */
+    /**
+     * The business's checkout by its address: its counter, which the app opens itself, or a booking page while booking is
+     * not in this build.
+     */
     data class OpenWeb(
         val url: String,
     ) : LocalOfferEvent
@@ -105,7 +115,7 @@ sealed interface LocalOfferEvent {
         val isError: Boolean = false,
     ) : LocalOfferEvent
 
-    /** Offers from the business were stopped: the page closes. */
+    /** Offers from the business were stopped, or this one was not for them: the page closes. */
     data class Stopped(
         val text: String,
     ) : LocalOfferEvent
@@ -338,6 +348,7 @@ class LocalOfferViewModel
          */
         fun order() {
             val offer = content()?.offer ?: return
+            offers.noteTap(deliveryId, "order")
             act(OfferAction.Order) {
                 val redemptionId =
                     offer.redemption?.id
@@ -364,6 +375,10 @@ class LocalOfferViewModel
             redemptionId: String,
         ) {
             val target = offer.creative.orderTarget
+            val storefront = target?.storefront?.takeIf { target.available }
+            if (storefront != null) {
+                return _events.emit(LocalOfferEvent.OpenStorefront(storefront.businessId, storefront.itemId, deliveryId))
+            }
             val booking = target?.booking?.takeIf { it.pageSlug.isNotBlank() && it.eventTypeSlug.isNotBlank() }
             if (booking != null && LaunchFeatures.publicScheduling && schedulingFlags.paidSchedulingEnabled) {
                 offers.holdBookingCoupon(booking.pageSlug, booking.eventTypeSlug, deliveryId)
@@ -470,7 +485,9 @@ class LocalOfferViewModel
 
         private suspend fun refreshOffer() {
             val fresh = (offers.offer(deliveryId) as? NetworkResult.Success)?.data ?: return
+            val justUsed = fresh.isRedeemed && content()?.offer?.isRedeemed == false
             updateContent { it.copy(offer = fresh) }
+            if (justUsed) offers.noteOfferUsed()
         }
 
         /** "Stop offers from <business>": one tap. Its other unopened pieces leave the shelf at once. */
@@ -488,12 +505,34 @@ class LocalOfferViewModel
             }
         }
 
-        /** What "Share with household" sends: the offer in words, never the coupon's code. */
-        fun shareText(): String? {
-            val offer = content()?.offer ?: return null
-            val what = offer.creative.discountLabel ?: offer.creative.headline ?: "an offer"
-            return "${offer.business.name} sent our home $what. It's in Pantopus, under Mail, Home, Local Offers."
+        /** "Share with household": the others who get this home's mail are told, once for each offer; the answer says who. */
+        fun share() {
+            act(OfferAction.Share) {
+                when (val result = offers.share(deliveryId)) {
+                    is NetworkResult.Success -> _events.emit(LocalOfferEvent.Toast(result.data.text, isError = false))
+                    is NetworkResult.Failure -> refuse(result.error, "Couldn't share this just now. Try again in a moment.")
+                }
+            }
         }
+
+        /** "Is this useful?": what this home thinks of it, which the business never sees. "Not for me" takes it off the shelf. */
+        fun say(what: String) {
+            act(OfferAction.Say) {
+                when (val result = offers.sayAboutOffer(deliveryId, what)) {
+                    is NetworkResult.Success ->
+                        if (result.data.removed) {
+                            _events.emit(LocalOfferEvent.Stopped(result.data.text))
+                        } else {
+                            updateContent { it.copy(offer = it.offer.copy(feedback = result.data.feedback)) }
+                            _events.emit(LocalOfferEvent.Toast(result.data.text))
+                        }
+                    is NetworkResult.Failure -> refuse(result.error, "Couldn't save that just now. Please try again.")
+                }
+            }
+        }
+
+        /** Notes what was tapped, for the business's totals (never who): `directions`, `profile` or `website`. */
+        fun tapped(what: String) = offers.noteTap(deliveryId, what)
 
         private fun act(
             action: OfferAction,

@@ -20,6 +20,8 @@ import app.pantopus.android.data.postsmap.PostsMapLayer
 import app.pantopus.android.data.postsmap.PostsMapRepository
 import app.pantopus.android.data.store.StoreKind
 import app.pantopus.android.ui.components.RefreshNotice
+import app.pantopus.android.ui.screens.gigs.offerCount
+import app.pantopus.android.ui.screens.marketplace.LookedFor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -441,7 +443,15 @@ class ExploreMapViewModel
                             metaLead = priceLabel(gig.price) ?: "Open",
                             distanceLabel = distanceLabel(miles),
                             distanceMiles = miles,
-                            badge = if (bids > 0) ExploreBadge("$bids bids", ExploreBadgeTone.Bids) else null,
+                            badge =
+                                if (bids > 0) {
+                                    ExploreBadge(
+                                        offerCount(gig.priceStyle, bids, gig.category),
+                                        ExploreBadgeTone.Bids,
+                                    )
+                                } else {
+                                    null
+                                },
                             city = gig.approxLocation?.label,
                             sourceId = gig.id,
                             verified = false,
@@ -460,7 +470,7 @@ class ExploreMapViewModel
                             latitude = coord.first,
                             longitude = coord.second,
                             title = listing.title ?: "Listing",
-                            metaLead = priceLabel(listing.price) ?: "Free",
+                            metaLead = LookedFor.onMap(listing) ?: priceLabel(listing.price) ?: "Free",
                             distanceLabel = distanceLabel(miles),
                             distanceMiles = miles,
                             badge = null,

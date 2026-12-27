@@ -2,17 +2,18 @@
 //  ClaimProveStep.swift
 //  Pantopus
 //
-//  K3 Prove it: the code went to the phone on record (masked), to an address
-//  at the business's domain, or by post; six boxes that take the phone's
-//  one-time-code autofill, "Send it again" with its wait, "Call me
-//  instead", "Try another way". For a website check: the line to add, with
-//  Copy. Every refusal (K5) is said in place, under the boxes.
+//  K3 Prove it: the code went to the phone on record (masked), to an address at the business's domain, or by
+//  post; six boxes that take the phone's one-time-code autofill, "Send it again" with its wait, "Call me instead",
+//  "Try another way". For a website check: the line to add, with Copy. Every refusal (K5) is said in place, under
+//  the boxes.
 //
 
 import SwiftUI
 import UIKit
 
 struct ClaimProveStep: View {
+    static let resendRowID = "businessClaim.resendRow"
+    static let refusalID = "businessClaim.refusalAnchor"
     @Bindable var model: BusinessClaimModel
 
     var body: some View {
@@ -48,6 +49,7 @@ struct ClaimProveStep: View {
             .autocorrectionDisabled()
             if let refusal = model.refusal {
                 ClaimRefusalNotice(refusal: refusal, model: model)
+                    .id(Self.refusalID)
             }
             otherWaysCard(includeResend: false)
         }
@@ -68,11 +70,7 @@ struct ClaimProveStep: View {
             }
             .accessibilityIdentifier("businessClaim.codeBoxes")
             underTheBoxes
-            if model.proof != .mailCode {
-                otherWaysCard(includeResend: true)
-            } else {
-                otherWaysCard(includeResend: false)
-            }
+            otherWaysCard(includeResend: model.proof != .mailCode)
             // Only a record's number is masked; a listing's is public.
             if model.proof == .registryPhone {
                 HStack(alignment: .top, spacing: Spacing.s2) {
@@ -149,6 +147,7 @@ struct ClaimProveStep: View {
     @ViewBuilder private var underTheBoxes: some View {
         if let refusal = model.refusal {
             ClaimRefusalNotice(refusal: refusal, model: model)
+                .id(Self.refusalID)
         } else if model.start != nil {
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 if model.proof != .mailCode {
@@ -156,7 +155,7 @@ struct ClaimProveStep: View {
                         .scaledFont(13)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
-                Text("5 tries. Nothing is claimed until the code matches.")
+                Text(ClaimWait.triesLine(left: model.triesLeft))
                     .scaledFont(13)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -169,9 +168,10 @@ struct ClaimProveStep: View {
     private func otherWaysCard(includeResend: Bool) -> some View {
         VStack(spacing: Spacing.s0) {
             if includeResend, model.start != nil {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
+                TimelineView(ClaimCountdownSchedule(until: model.resendAvailableAt())) { context in
                     resendRow(now: context.date)
                 }
+                .id(Self.resendRowID)
                 Divider()
             }
             if model.canCallInstead {
@@ -218,6 +218,7 @@ struct ClaimProveStep: View {
             .padding(Spacing.s4)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .disabled(wait > 0 || outOfCodes)
@@ -249,6 +250,7 @@ struct ClaimLinkRow: View {
             .padding(Spacing.s4)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -305,7 +307,7 @@ struct ClaimRefusalNotice: View {
     }
 
     private var wrongCodeSentence: String {
-        guard let left = refusal.triesLeft else { return refusal.message }
+        guard let left = refusal.triesLeft ?? model.triesLeft else { return refusal.message }
         return "That code doesn't match. \(left == 1 ? "1 try" : "\(left) tries") left."
     }
 }
@@ -328,84 +330,10 @@ struct ClaimOutlineButton: View {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                 )
+                .pointerLift()
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-}
-
-/// Six digit boxes over one hidden field: the keyboard offers the code from the text, a paste fills all six, and
-/// the boxes go red when the code didn't match.
-struct ClaimCodeBoxes: View {
-    @Binding var code: String
-    var isError = false
-    var isDisabled = false
-    var onComplete: ((String) -> Void)?
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        ZStack {
-            HStack(spacing: Spacing.s2) {
-                ForEach(0..<6, id: \.self) { index in
-                    box(index)
-                }
-            }
-            .allowsHitTesting(false)
-            TextField("", text: Binding(get: { code }, set: apply))
-                .textContentType(.oneTimeCode)
-                .keyboardType(.numberPad)
-                .focused($focused)
-                .opacity(0.02)
-                .frame(width: 1, height: 1)
-                .disabled(isDisabled)
-                .accessibilityIdentifier("businessClaim.codeField")
-        }
-        .frame(maxWidth: .infinity)
-        .contentShape(Rectangle())
-        .onTapGesture { if !isDisabled { focused = true } }
-        .opacity(isDisabled ? 0.6 : 1)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Six-digit code")
-        .accessibilityValue(code.isEmpty ? "Empty" : code.map(String.init).joined(separator: " "))
-        .accessibilityHint(isDisabled ? "" : "Double-tap to type the code")
-        .accessibilityAction { if !isDisabled { focused = true } }
-        .task(id: isDisabled) {
-            guard !isDisabled, code.isEmpty else { return }
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            focused = true
-        }
-    }
-
-    private func apply(_ raw: String) {
-        // After a wrong code the next digit starts a new code, instead of six backspaces first.
-        if isError, raw.count > code.count, let typed = raw.last, typed.isNumber {
-            code = String(typed)
-            return
-        }
-        let digits = String(raw.filter(\.isNumber).prefix(6))
-        let wasComplete = code.count == 6
-        code = digits
-        if digits.count == 6, !wasComplete { onComplete?(digits) }
-    }
-
-    private func box(_ index: Int) -> some View {
-        let chars = Array(code)
-        let char = index < chars.count ? String(chars[index]) : ""
-        let isCaret = focused && !isDisabled && index == min(code.count, 5) && code.count < 6
-        let border: Color = isError ? Theme.Color.error : isCaret ? Theme.Color.business : Theme.Color.appBorder
-        return RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-            .fill(Theme.Color.appSurface)
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
-                    .strokeBorder(border, lineWidth: isError || isCaret ? 2 : 1)
-            )
-            .overlay(
-                Text(char)
-                    .font(.system(size: 26, weight: .bold, design: .rounded))
-                    .foregroundStyle(Theme.Color.appText)
-            )
-            .frame(maxWidth: 56)
-            .frame(height: 60)
     }
 }
 
@@ -435,8 +363,10 @@ struct ClaimWebsiteCheck: View {
                         tone: .warning,
                         text: "We didn't find it yet. DNS changes can take a few minutes; try again shortly."
                     )
+                    .id(ClaimProveStep.refusalID)
                 } else {
                     ClaimRefusalNotice(refusal: refusal, model: model)
+                        .id(ClaimProveStep.refusalID)
                 }
             }
             ClaimLinkRow(icon: .arrowRightLeft, title: "Try another way", identifier: "businessClaim.tryAnother") {
@@ -472,6 +402,7 @@ struct ClaimWebsiteCheck: View {
                         .foregroundStyle(Theme.Color.business)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(copied == id ? "Copied" : "Copy \(title)")

@@ -7,19 +7,51 @@
  *   2024 Gazetteer, ZIP areas:  https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2024_Gazetteer/2024_Gaz_zcta_national.zip
  *   2020 ZIP area to place:     https://www2.census.gov/geo/docs/maps-data/data/rel2020/zcta520/tab20_zcta520_place20_natl.txt
  *
+ *   People in each place:       https://www2.census.gov/programs-surveys/acs/summary_file/2023/table-based-SF/data/5YRData/acsdt5y2023-b01003.dat
+ *                               (American Community Survey 2019 to 2023, table B01003, total population; public domain)
+ *
  * usage: node scripts/build-travel-towns.js <folder with 2024_Gaz_place_national.txt, 2024_Gaz_zcta_national.txt and
- *        tab20_zcta520_place20_natl.txt (or zcta_place.txt)>
+ *        tab20_zcta520_place20_natl.txt (or zcta_place.txt)> [the people file]
+ *        node scripts/build-travel-towns.js --people <the people file>   adds or renews only that, in the file as it is
  *
  * A place is a town in the 50 states or DC: its name without the Census kind ("Vancouver city" is "Vancouver"), its
  * state and its centre (the Census internal point). A ZIP code is the place its area overlaps most, or, when it overlaps
- * none, the nearest place in its state (the state of most ZIP codes sharing its first three digits). `rank` is how many ZIP codes are a place's, a stand-in for its size, so a search lists the
- * bigger town first.
+ * none, the nearest place in its state (the state of most ZIP codes sharing its first three digits). `rank` is how many ZIP codes are a place's, a stand-in for its size.
+ * `people` is how many live there, in the order of `places` (null where the Census has no number): a search lists the bigger town first.
  */
 const fs = require('fs');
 const path = require('path');
 
+const file = path.join(__dirname, '../data/travelTowns.json');
+const write = (out) => fs.writeFileSync(file, `${JSON.stringify(out)}\n`);
+const PEOPLE = 'U.S. Census Bureau, American Community Survey 2019 to 2023 (5-year), table B01003; public domain';
+
+// Towns whose code changed between the two lists: the 2024 Gazetteer's, then the survey's.
+const CODE_BEFORE = {
+  2501185: '2501260', 2519365: '2519370', 2540675: '2540710', 2573405: '2573440', // Amesbury, Easthampton, Methuen and Watertown, MA
+  2767130: '2743270', // Minnetonka Beach, MN
+};
+
+/** People per place, in the order of `places`: the table's rows for places are "1600000US" and the place's own number. */
+function withPeople(out, from) {
+  const count = new Map();
+  for (const line of fs.readFileSync(from, 'utf8').split(/\r?\n/)) {
+    const [id, people] = line.split('|');
+    if (/^1600000US\d{7}$/.test(id) && /^\d+$/.test(people)) count.set(id.slice(9), Number(people));
+  }
+  const people = out.places.map(([geoid]) => count.get(geoid) ?? count.get(CODE_BEFORE[geoid]) ?? null);
+  const known = people.filter((n) => n !== null).length;
+  if (known < out.places.length * 0.9) throw new Error(`Only ${known} of ${out.places.length} places have a number: is this table B01003?`);
+  console.log(`people: ${known} of ${out.places.length} places`);
+  return { ...out, people_source: PEOPLE, people };
+}
+
 const dir = process.argv[2];
-if (!dir) { console.error('usage: node scripts/build-travel-towns.js <folder>'); process.exit(2); }
+if (!dir) { console.error('usage: node scripts/build-travel-towns.js <folder> [people file] | --people <people file>'); process.exit(2); }
+if (dir === '--people') {
+  write(withPeople(JSON.parse(fs.readFileSync(file, 'utf8')), process.argv[3]));
+  process.exit(0);
+}
 const read = (name) => fs.readFileSync(path.join(dir, name), 'utf8').replace(/^﻿/, '');
 const STATES = new Set(['AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'DC', 'FL', 'GA', 'HI', 'ID', 'IL', 'IN', 'IA', 'KS',
   'KY', 'LA', 'ME', 'MD', 'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ', 'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR',
@@ -134,6 +166,5 @@ const out = {
   // ZIP code -> index in places
   zips: Object.fromEntries(Object.entries(zips).sort(([a], [b]) => a.localeCompare(b)).map(([zip, p]) => [zip, index.get(p)])),
 };
-const file = path.join(__dirname, '../data/travelTowns.json');
-fs.writeFileSync(file, `${JSON.stringify(out)}\n`);
+write(process.argv[3] ? withPeople(out, process.argv[3]) : out);
 console.log(`travelTowns.json: ${places.length} places, ${Object.keys(zips).length} ZIP codes (${near} by nearest place), ${(fs.statSync(file).size / 1024).toFixed(0)} KB`);

@@ -9,6 +9,7 @@ import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import SearchInput from '@/components/SearchInput';
+import { matchesTyped } from '@/lib/searchText';
 import { GIG_STATUS, statusClasses, statusLabel } from '@/components/statusColors';
 import { Inbox } from 'lucide-react';
 import ErrorState from '@/components/ui/ErrorState';
@@ -31,7 +32,7 @@ function listStatus(gig: GigListItem) {
 }
 
 const ENGAGEMENT_CONFIG: Record<string, { label: string; cls: string }> = {
-  instant_accept: { label: '⚡ Instant', cls: 'bg-amber-50 text-amber-700 border border-amber-200' },
+  instant_accept: { label: '⚡ Need now', cls: 'bg-amber-50 text-amber-700 border border-amber-200' },
   curated_offers: { label: '📋 Offers', cls: 'bg-blue-50 text-blue-700 border border-blue-200' },
   quotes: { label: '💼 Quotes', cls: 'bg-purple-50 text-purple-700 border border-purple-200' },
 };
@@ -189,14 +190,7 @@ export default function MyGigsV2Page() {
 
   const filteredGigs = gigs.filter(gig => {
     if (filter !== 'all' && listStatus(gig) !== filter) return false;
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      const title = (gig.title || '').toLowerCase();
-      const desc = (gig.description || '').toLowerCase();
-      const cat = (gig.category || '').toLowerCase();
-      if (!title.includes(q) && !desc.includes(q) && !cat.includes(q)) return false;
-    }
-    return true;
+    return matchesTyped(search, gig.title, gig.description, gig.category);
   });
 
   const stats = {

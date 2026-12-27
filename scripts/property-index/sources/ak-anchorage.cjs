@@ -44,7 +44,7 @@ const inRange = (value, most) => {
 
 // The Appraisal Division's land uses, in its own words. A condominium with no dwelling in the residential file and a class that isn't
 // residential (an industrial or office unit) isn't a home.
-function useOf(landUse, unit, dwelling, propertyClass) {
+function useOf(landUse, unit, dwelling, propertyClass, worth) {
   const use = String(landUse || '').trim().toUpperCase();
   if (use === 'CONDO (FEE SIMPLE)' && !dwelling && !/^RESIDENTIAL/i.test(String(propertyClass || '').trim())) return ['other', null];
   if (use === 'RESIDENTIAL 1 FAMILY' || use === 'SINGLE FAMILY RESID. WITH ADU') return unit ? ['unit', 'condo'] : ['property', 'house'];
@@ -53,6 +53,8 @@ function useOf(landUse, unit, dwelling, propertyClass) {
   if (use === 'RESIDENTIAL 2 FAMILY' || use === 'RESIDENTIAL 3 FAMILY' || use === '4 LIVING UNIT MIX' || use === 'FOURPLEX') return ['building', 'multi_unit'];
   if (/^APARTMENTS\b/.test(use)) return ['building', 'apartment'];
   if (use === 'RESI STRUCTURE ON COMMERCIAL LAND' && dwelling) return ['property', null];
+  // Bedrooms in a building with a value, or a use that says homes are there ("Mixed Resi/Comm"): a home, of a kind it doesn't say.
+  if (worth && (positive(dwelling?.Bedrooms) || /^(MIXED RESI|RESI STRUCTURE)\b/.test(use))) return [unit ? 'unit' : 'property', null];
   if (use === 'RESIDENTIAL VACANT LAND') return ['parcel', null];
   return ['other', null];
 }
@@ -69,7 +71,7 @@ function fromRow(row, dwelling) {
   const address = siteOf(row);
   const parcel = word(row.ParcelId);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.LandUseCodeDesc, address.unit, dwelling, row.ClassCodeDesc);
+  const [kind, homeType] = useOf(row.LandUseCodeDesc, address.unit, dwelling, row.ClassCodeDesc, positive(row.CurrentBuildingValue));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(row.ParcelAddress, word(row.CondoUnitNumber) || ''));

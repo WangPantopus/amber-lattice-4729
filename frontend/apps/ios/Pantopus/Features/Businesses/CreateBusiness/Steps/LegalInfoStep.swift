@@ -15,7 +15,7 @@ struct LegalInfoStep: View {
         BusinessIdentityChip()
         HeadlineBlock(
             "Basic info",
-            subtitle: "Tell us about your business. Username must be unique."
+            subtitle: "Tell us about your business. Its username is its address here, like pantopus.com/b/joespizza."
         )
         FormFieldsBlock {
             PantopusTextField(

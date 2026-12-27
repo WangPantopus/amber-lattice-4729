@@ -118,7 +118,7 @@ internal fun ReinventedReachDial(
             DialOption(
                 key = ReinventedPulseViewModel.CLOSE,
                 on = reach == ReinventedPulseViewModel.CLOSE,
-                title = "Close circle",
+                title = "Connections",
                 icon = PantopusIcon.Users,
                 line = "The people you're connected with. Newest first.",
             ) { onPick(ReinventedPulseViewModel.CLOSE, shownMiles) }

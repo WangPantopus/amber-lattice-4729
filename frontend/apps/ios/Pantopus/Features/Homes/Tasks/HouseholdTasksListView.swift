@@ -15,6 +15,7 @@ import SwiftUI
 struct HouseholdTasksListView: View {
     @State private var viewModel: HouseholdTasksListViewModel
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openBeside) private var openBeside
     @State private var deleteTarget: DeleteTarget?
     @State private var isVisible = false
     private let isActive: Bool
@@ -26,6 +27,8 @@ struct HouseholdTasksListView: View {
 
     var body: some View {
         ListOfRowsView(dataSource: viewModel)
+            .opensTasks(beside: openBeside, of: viewModel)
+            .rowDialogs { row in AnyView(deleteQuestion(ofTask: row.id)) }
             .accessibilityIdentifier("householdTasksList")
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .onAppear { isVisible = true
@@ -56,24 +59,6 @@ struct HouseholdTasksListView: View {
             .onChange(of: viewModel.pendingEvent) { _, event in
                 handle(event)
             }
-            .confirmationDialog(
-                "Delete task",
-                isPresented: Binding(
-                    get: { deleteTarget != nil },
-                    set: { if !$0 { deleteTarget = nil } }
-                ),
-                titleVisibility: .visible,
-                presenting: deleteTarget
-            ) { target in
-                Button("Delete", role: .destructive) {
-                    Task { await viewModel.deleteTask(taskId: target.taskId) }
-                    deleteTarget = nil
-                }
-                .accessibilityIdentifier("householdTasksList_deleteConfirm")
-                Button("Cancel", role: .cancel) { deleteTarget = nil }
-            } message: { target in
-                Text("Delete “\(target.title)”? This can’t be undone.")
-            }
             .alert(
                 "Task action unavailable",
                 isPresented: Binding(
@@ -85,6 +70,25 @@ struct HouseholdTasksListView: View {
             } message: {
                 Text(viewModel.actionError ?? "")
             }
+    }
+
+    /// Asked at the task's own buttons.
+    private func deleteQuestion(ofTask taskId: String) -> some View {
+        Color.clear.confirmationDialog(
+            "Delete task",
+            isPresented: DialogPlace.button(taskId).isPresented($deleteTarget),
+            titleVisibility: .visible,
+            presenting: deleteTarget
+        ) { target in
+            Button("Delete", role: .destructive) {
+                Task { await viewModel.deleteTask(taskId: target.taskId) }
+                deleteTarget = nil
+            }
+            .accessibilityIdentifier("householdTasksList_deleteConfirm")
+            Button("Cancel", role: .cancel) { deleteTarget = nil }
+        } message: { target in
+            Text("Delete “\(target.title)”? This can’t be undone.")
+        }
     }
 
     private func resumeCurrentScreen() {
@@ -116,5 +120,23 @@ struct HouseholdTasksListView: View {
 #Preview {
     NavigationStack {
         HouseholdTasksListView(viewModel: HouseholdTasksListViewModel(homeId: "preview"))
+    }
+}
+
+private extension ListOfRowsView {
+    /// On a big screen a task opens beside the list, told its row's status: the row's checkbox changes it too.
+    func opensTasks(beside openBeside: OpenBeside?, of viewModel: HouseholdTasksListViewModel) -> Self {
+        guard let openBeside else { return self }
+        return opensBeside(placeholder: "Pick a task to see it here.", icon: .listChecks) { row in
+            guard let screen = openBeside(
+                HubRoute.householdTaskDetail(homeId: viewModel.homeId, taskId: row.id),
+                YouRoute.householdTaskDetail(homeId: viewModel.homeId, taskId: row.id)
+            ) else { return nil }
+            return AnyView(
+                screen
+                    .environment(\.householdTaskRowStatus, viewModel.status(ofTask: row.id))
+                    .environment(\.householdTaskIsGone, viewModel.isGone(task: row.id))
+            )
+        }
     }
 }

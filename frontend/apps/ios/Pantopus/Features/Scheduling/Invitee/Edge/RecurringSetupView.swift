@@ -63,16 +63,20 @@ struct RecurringSetupView: View {
     }
 
     private var loading: some View {
-        VStack(spacing: Spacing.s3) {
+        WideColumns {
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                 .fill(Theme.Color.appSurfaceSunken)
                 .frame(height: 180)
+                .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                 .fill(Theme.Color.appSurfaceSunken)
                 .frame(height: 120)
+                .schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
         }
-        .padding(Spacing.s4)
+        .wideColumnsMargins()
+        .padding(.vertical, Spacing.s4)
         .frame(maxHeight: .infinity, alignment: .top)
+        .wideColumnsScreen()
         .accessibilityLabel("Loading")
     }
 
@@ -80,27 +84,36 @@ struct RecurringSetupView: View {
 
     private var configuring: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            // Where the screen holds two phone-wide columns: the weekday, time and count on the left, the dates
+            // they make on the right; elsewhere one column in this order.
+            WideColumns {
                 Text("Book the whole series in one go. We'll find the same time each week and flag any that's taken.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
 
                 if viewModel.conflictHint {
-                    conflictBanner
+                    conflictBanner.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
                 }
-                controlsCard
-                seriesStrip
-                EdgeOverline(text: viewModel.occurrenceOverline)
-                ForEach(viewModel.occurrences, id: \.index) { occurrence in
-                    occurrenceRow(occurrence)
+                controlsCard.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                seriesStrip.schedulingSection(.leading, order: 3, spacing: Spacing.s3)
+                EdgeOverline(text: viewModel.occurrenceOverline).schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
+                // Two across in a wide column, so a long series is in sight at once.
+                SchedulingCardGrid(spacing: Spacing.s3, minimum: 300) {
+                    ForEach(viewModel.occurrences, id: \.index) { occurrence in
+                        occurrenceRow(occurrence)
+                    }
                 }
-                summaryChip
+                .schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
+                summaryChip.schedulingSection(.trailing, order: 6, spacing: Spacing.s3)
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
+        .wideColumnsScreen()
         .safeAreaInset(edge: .bottom) {
-            EdgeDock {
+            EdgeDock(underTrailingColumn: true) {
                 PrimaryButton(title: "Review \(viewModel.count) bookings") {
                     viewModel.review()
                 }
@@ -112,15 +125,18 @@ struct RecurringSetupView: View {
 
     private var recap: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                recapHeader
-                recapCard
-                recapTotalRow
+            // Where the screen holds two phone-wide columns: the series on the left, the totals on the right.
+            WideColumns {
+                recapHeader.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                recapCard.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                recapTotalRow.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
+        .wideColumnsScreen()
         .safeAreaInset(edge: .bottom) {
-            EdgeDock {
+            EdgeDock(underTrailingColumn: true) {
                 PrimaryButton(
                     title: "Confirm \(viewModel.bookableCount) bookings",
                     isLoading: viewModel.state == .confirming
@@ -184,6 +200,8 @@ struct RecurringSetupView: View {
                         .background(Theme.Color.appSurfaceSunken)
                         .clipShape(Circle())
                         .contentShape(Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
+                        .hitAreaOnBigScreens(horizontal: 9, vertical: 9)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove \(weekdayDateLabel(occurrence.date))")
@@ -297,6 +315,8 @@ struct RecurringSetupView: View {
                                 .stroke(isSelected ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerCardHover(cornerRadius: Radii.md)
+                        .hitAreaOnBigScreens(vertical: 6)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Calendar(identifier: .gregorian).weekdaySymbols[index])
@@ -348,6 +368,8 @@ struct RecurringSetupView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
                         .contentShape(Rectangle())
+                        .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
                 }
                 .buttonStyle(.plain)
                 Spacer()
@@ -390,6 +412,8 @@ struct RecurringSetupView: View {
                             .background(isActive ? viewModel.accentBg : Color.clear)
                             .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                             .contentShape(Rectangle())
+                            .pointerCardHover(cornerRadius: Radii.sm)
+                            .hitAreaOnBigScreens(vertical: 7)
                     }
                     .buttonStyle(.plain)
                 }
@@ -420,6 +444,8 @@ struct RecurringSetupView: View {
                                 )
                                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                                 .contentShape(Rectangle())
+                                .pointerCardHover(cornerRadius: Radii.md)
+                                .hitAreaOnBigScreens(vertical: 5)
                         }
                         .buttonStyle(.plain)
                     }
@@ -442,6 +468,8 @@ struct RecurringSetupView: View {
             Icon(icon, size: 14, color: enabled ? (accented ? viewModel.accent : Theme.Color.appTextStrong) : Theme.Color.appTextMuted)
                 .frame(width: 34, height: 34)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(horizontal: 5, vertical: 5)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -655,6 +683,7 @@ struct RecurringSetupView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Spacing.s5)
+        .centeredClearOfFold()
         .safeAreaInset(edge: .bottom) {
             EdgeDock { PrimaryButton(title: "Done") { dismiss() } }
         }

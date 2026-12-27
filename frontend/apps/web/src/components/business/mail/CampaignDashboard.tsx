@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, EyeOff, Pause, Play, Square } from 'lucide-react';
-import { mailCampaignMoney } from '@pantopus/api';
+import { mailCampaignMoney, mailCampaigns } from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { apiError, formatCents } from '@/components/money/money';
+import CampaignResults from './CampaignResults';
 
 type Metrics = mailCampaignMoney.MailCampaignMetrics;
 type Status = mailCampaignMoney.MailCampaignStatus;
@@ -45,35 +46,103 @@ const BAR_TONES: Record<string, string> = {
   delivered: 'bg-violet-600', opened: 'bg-violet-500', verified_read: 'bg-violet-400', clipped: 'bg-amber-500', redeemed: 'bg-emerald-600',
 };
 
-/** A count the server withheld (fewer than `k` homes behind it): said calmly, never as a zero or an error. */
+/**
+ * A count the server withheld: it, or one you could work out from it, covers fewer than `k` homes. So it can be more than
+ * `k` itself. Said calmly, never as a zero or an error.
+ */
 function Withheld({ k }: { k: number }) {
   return (
-    <span className="inline-flex items-center gap-1 text-xs font-medium text-app-text-secondary" title={`Shown once at least ${k} homes are behind it, so no single household can be told apart.`}>
-      <EyeOff className="h-3 w-3" aria-hidden="true" /> Fewer than {k} · kept private
+    <span className="inline-flex items-center gap-1 text-xs font-medium text-app-text-secondary" title={`This number, or one you could work out from it, covers fewer than ${k} homes.`}>
+      <EyeOff className="h-3 w-3" aria-hidden="true" /> Kept private
     </span>
   );
 }
 
 /**
- * One campaign's results (Wave E, surface 3): the budget meter, its status with pause, resume and end, the funnel
- * from delivered to redeemed, the sales it brought and the comparison with paper. Every figure is the server's
- * aggregate; there is no per-home data to show, and small counts are withheld.
+ * One campaign's results: the page the server writes for every app (`page`, drawn by CampaignResults), with its pause,
+ * resume and end. A campaign that isn't paid for yet has none and shows what follows here: its budget, its status and the
+ * counts. Every figure is the server's aggregate; there is no per-home data to show, and small counts are withheld.
  */
-export default function CampaignDashboard({ businessId, campaignId, canManage, onBack }: {
+export default function CampaignDashboard({ businessId, campaignId, canManage, onBack, onDraft, onScan, onOrderingSettings, onTotals, onPunchCard }: {
   businessId: string; campaignId: string; canManage: boolean; onBack: () => void;
+  /** Opens a draft in the composer, on one of its steps. */
+  onDraft: (draftId: string, step: mailCampaigns.CampaignDraftStep, said: string) => void;
+  /** Opens Scan coupon; null for someone who can't. */
+  onScan: (() => void) | null;
+  /** Opens the ordering settings; null for someone who can't. */
+  onOrderingSettings: (() => void) | null;
+  /** Opens the 90-day totals. */
+  onTotals: () => void;
+  /** Opens the punch card; null for someone who can't set one up. */
+  onPunchCard: (() => void) | null;
 }) {
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<'pause' | 'resume' | 'end' | null>(null);
+  const [comparing, setComparing] = useState(false);
+  const [acting, setActing] = useState(false);
+  // The earlier campaigns the owner chose to compare with; until then, the server's own pick.
+  const chosen = useRef<string[] | null>(null);
+  const [readAt, setReadAt] = useState<number | null>(null);
+  // Only the newest read counts: one that left before a choice was made never puts the old comparison back.
+  const turn = useRef(0);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<boolean> => {
+    const mine = ++turn.current;
     try {
-      setMetrics(await mailCampaignMoney.getMailCampaignMetrics(businessId, campaignId));
+      const answer = await mailCampaignMoney.getMailCampaignMetrics(businessId, campaignId, chosen.current);
+      if (mine !== turn.current) return true;
+      setMetrics(answer);
+      setReadAt(Date.now());
       setError('');
+      return true;
     } catch (e) {
-      setError(apiError(e).message);
+      if (mine === turn.current) setError(apiError(e).message);
+      return false;
     }
   }, [businessId, campaignId]);
+
+  const compareWith = async (ids: string[]): Promise<boolean> => {
+    const before = chosen.current;
+    chosen.current = ids;
+    setComparing(true);
+    const worked = await load();
+    setComparing(false);
+    if (!worked) { chosen.current = before; toast.error("Couldn't compare those just now. Try again."); }
+    return worked;
+  };
+
+  // A suggestion's button opens a draft, a setting or the scanner. It never sends anything.
+  const canAct = (action: mailCampaignMoney.ResultsAction) => (action.kind === 'draft' ? canManage && Boolean(action.change)
+    : action.kind === 'scan_coupon' ? Boolean(onScan) : action.kind === 'ordering_settings' ? Boolean(onOrderingSettings)
+      : action.kind === 'totals' ? true : action.kind === 'remind' ? canManage : action.kind === 'punch_card' ? canManage && Boolean(onPunchCard) : false);
+  const suggested = async (action: mailCampaignMoney.ResultsAction) => {
+    if (action.kind === 'scan_coupon') { onScan?.(); return; }
+    if (action.kind === 'ordering_settings') { onOrderingSettings?.(); return; }
+    if (action.kind === 'totals') { onTotals(); return; }
+    if (action.kind === 'punch_card') { onPunchCard?.(); return; }
+    if (action.kind === 'remind') {
+      setActing(true);
+      try {
+        toast.success((await mailCampaigns.remindAboutMailing(businessId, campaignId)).text);
+        await load();
+      } catch (e) {
+        toast.error(apiError(e).message);
+      } finally {
+        setActing(false);
+      }
+      return;
+    }
+    if (action.kind !== 'draft' || !action.change) return;
+    setActing(true);
+    try {
+      const { campaign: draft, step, said } = await mailCampaigns.draftCampaignAgain(businessId, campaignId, action.change);
+      onDraft(draft.id, step, said);
+    } catch (e) {
+      toast.error(apiError(e).message);
+      setActing(false);
+    }
+  };
 
   useEffect(() => {
     void load();
@@ -92,12 +161,9 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
 
   const act = async (what: 'pause' | 'resume' | 'end') => {
     if (what === 'end') {
-      const refundable = metrics?.budget ? formatCents(metrics.budget.refundable_cents) : null;
-      const yes = await confirmStore.open({
-        title: 'End this campaign now?',
-        description: `Residents who clipped the coupon keep it until its last day. ${refundable ? `About ${refundable} of unused budget goes back to your card 48 hours after it ends.` : 'Unused budget goes back to your card 48 hours after it ends.'} This can't be undone.`,
-        confirmLabel: 'End and refund unused', cancelLabel: 'Keep it running', variant: 'destructive',
-      });
+      // The server's words: what homes keep, and what really goes back to the card.
+      const asked = metrics?.page?.head.end_question ?? { title: 'End this campaign?', body: 'This can’t be undone.', confirm: 'End', keep: 'Don’t end it' };
+      const yes = await confirmStore.open({ title: asked.title, description: asked.body, confirmLabel: asked.confirm, cancelLabel: asked.keep, variant: 'destructive' });
       if (!yes) return;
     }
     setBusy(what);
@@ -119,18 +185,48 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
       <div className="space-y-4">
         <BackBar onBack={onBack} title="Campaign" />
         {error ? <p role="alert" className="text-sm text-app-text-secondary">{error} <button type="button" onClick={() => void load()} className="font-semibold text-violet-600 hover:underline">Try again</button></p>
-          : <div className="h-64 animate-pulse rounded-2xl bg-app-surface-sunken" role="status" aria-label="Loading the campaign" />}
+          : <LoadingResults />}
       </div>
     );
   }
 
   const { campaign, budget, funnel, k_anonymity_min: k } = metrics;
   const note = campaign.format === 'customer_note';
+  // The last answer stays while a newer one can't be read, and says so.
+  const stale = error ? (
+    <p role="status" className="text-sm text-app-text-secondary" data-testid="results-stale">
+      Couldn&apos;t refresh this. {readAt ? `What you see is from ${new Date(readAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}. ` : ''}
+      <button type="button" onClick={() => void load()} className="font-semibold text-violet-600 hover:underline">Try again</button>
+    </p>
+  ) : null;
+
+  if (metrics.page) {
+    return (
+      <div className="space-y-3" data-testid="campaign-dashboard">
+        {stale}
+        <CampaignResults
+          businessId={businessId} page={metrics.page} title={note ? 'Note' : 'Campaign'} onMargin={canManage ? () => void load() : null}
+          back={<BackButton onBack={onBack} />}
+          controls={{
+            busy, endLabel: metrics.page.head.end_label,
+            onPause: canManage && campaign.can_pause ? () => void act('pause') : null,
+            onResume: canManage && campaign.can_resume ? () => void act('resume') : null,
+            onEnd: canManage && campaign.can_end ? () => void act('end') : null,
+          }}
+          onAction={(action) => void suggested(action)} actionBusy={acting} canAct={canAct}
+          onCompare={compareWith} comparing={comparing}
+        />
+      </div>
+    );
+  }
+  // Only a coupon brings recorded sales. A postcard still has its comparison with paper.
+  const coupon = !note && !metrics.sales.suppressed;
   const delivered = funnel.find((f) => f.key === 'delivered');
   const spentPct = budget && budget.funded_cents > 0 ? Math.min(100, Math.round((budget.spent_cents / budget.funded_cents) * 100)) : 0;
 
   return (
     <div className="space-y-5" data-testid="campaign-dashboard">
+      {stale}
       <BackBar onBack={onBack} title={campaign.name || 'Campaign'} sub="Totals only. No home, name or address is ever shown here." />
 
       {/* Status and its controls */}
@@ -145,7 +241,7 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
               <button type="button" onClick={() => void act('resume')} disabled={busy !== null} className={control}><Play className="h-4 w-4" aria-hidden="true" /> {busy === 'resume' ? 'Resuming…' : 'Resume'}</button>
             ) : null}
             {campaign.can_end ? (
-              <button type="button" onClick={() => void act('end')} disabled={busy !== null} className={control}><Square className="h-4 w-4" aria-hidden="true" /> {busy === 'end' ? 'Ending…' : 'End & refund unused'}</button>
+              <button type="button" onClick={() => void act('end')} disabled={busy !== null} className={control}><Square className="h-4 w-4" aria-hidden="true" /> {busy === 'end' ? 'Ending…' : note ? 'End note' : 'End & refund unused'}</button>
             ) : null}
           </div>
         ) : null}
@@ -215,14 +311,16 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
 
       {/* What it brought */}
       {!note ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Kpi label="Attributed sales" value={metrics.sales.suppressed ? null : metrics.sales.attributed_text} k={k} sub="Orders and scans that used the coupon" />
-          <Kpi label="Return on ad spend" value={metrics.sales.suppressed || metrics.sales.roas == null ? (metrics.sales.suppressed ? null : '—') : `${metrics.sales.roas}x`} k={k} tone="good"
-            sub={metrics.sales.cost_per_customer_cents != null ? `${formatCents(metrics.sales.cost_per_customer_cents)} for each customer` : 'Sales for each dollar spent'} />
+        <div className={`grid grid-cols-1 gap-3 ${coupon ? 'sm:grid-cols-3' : ''}`}>
+          {coupon ? <Kpi label="Attributed sales" value={metrics.sales.attributed_text ?? '—'} k={k} sub="Orders and scans that used the coupon" /> : null}
+          {coupon ? <Kpi label="Return on ad spend" value={metrics.sales.roas == null ? '—' : `${metrics.sales.roas}x`} k={k} tone="good"
+            sub={metrics.sales.cost_per_customer_cents != null ? `${formatCents(metrics.sales.cost_per_customer_cents)} for each customer` : 'Sales for each dollar spent'} /> : null}
           <Kpi label="Saved vs. paper" value={metrics.paper_comparison.suppressed ? null : metrics.paper_comparison.saved_text} k={k} tone="accent"
             sub={metrics.paper_comparison.paper_cost_text ? `Paper would cost about ${metrics.paper_comparison.paper_cost_text}` : `${formatCents(metrics.paper_comparison.per_home_cents)} a home by post`} />
         </div>
       ) : null}
+
+      {coupon && metrics.sales.note ? <p className="text-sm text-app-text-secondary" data-testid="sales-note">{metrics.sales.note}</p> : null}
 
       {!note && !metrics.paper_comparison.suppressed && metrics.paper_comparison.paper_cost_text && delivered?.count ? (
         <p className="rounded-xl border border-app-border bg-app-surface-sunken p-4 text-sm leading-6 text-app-text" data-testid="paper-callout">
@@ -239,7 +337,7 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
 
       <p className="text-xs text-app-text-secondary">
         {metrics.updated_at ? `Counted ${new Date(metrics.updated_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}. ` : ''}
-        Counts under {k} are kept private so no household can be told apart.
+        {metrics.privacy_note ?? `Counts under ${k} are kept private so no household can be told apart.`}
       </p>
     </div>
   );
@@ -247,12 +345,30 @@ export default function CampaignDashboard({ businessId, campaignId, canManage, o
 
 const control = 'inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-app-border bg-app-surface px-3 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50';
 
+export function BackButton({ onBack }: { onBack: () => void }) {
+  return (
+    <button type="button" onClick={onBack} aria-label="Back to Mail & Offers" className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg text-app-text-secondary hover:bg-app-hover hover:text-app-text">
+      <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+    </button>
+  );
+}
+
+/** The page's own shape in gray: the three answers, the budget, then the sections. */
+function LoadingResults() {
+  const block = 'animate-pulse rounded-xl bg-app-surface-sunken motion-reduce:animate-none';
+  return (
+    <div className="space-y-4" role="status" aria-label="Loading the campaign">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3"><div className={`h-36 ${block}`} /><div className={`h-36 ${block}`} /><div className={`h-36 ${block} hidden xl:block`} /></div>
+      <div className={`h-20 ${block}`} />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3"><div className={`h-16 lg:h-80 ${block}`} /><div className={`h-16 lg:h-64 ${block}`} /><div className={`h-16 lg:h-72 ${block}`} /></div>
+    </div>
+  );
+}
+
 function BackBar({ onBack, title, sub }: { onBack: () => void; title: string; sub?: string }) {
   return (
     <div className="flex items-center gap-3">
-      <button type="button" onClick={onBack} aria-label="Back to Mail & Offers" className="rounded-lg p-2 text-app-text-secondary hover:bg-app-hover hover:text-app-text">
-        <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-      </button>
+      <BackButton onBack={onBack} />
       <div className="min-w-0">
         <h2 className="truncate text-base font-bold text-app-text">{title}</h2>
         {sub ? <p className="text-xs text-app-text-secondary">{sub}</p> : null}

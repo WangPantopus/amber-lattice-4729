@@ -32,6 +32,13 @@ const businessReviews = require('../services/businessReviews');
 const { canViewProfessionalProfile, isBlocked, isScopedBlocked, canViewProfileField } = require('../utils/visibilityPolicy');
 const { hasBlocked } = require('../services/blockService');
 const { loadChatPeople, reviewerRow } = require('../services/chatPeople');
+const { professionalParts, reviewsShownToEveryone } = require('../services/profilePage');
+
+// What this page sends of a piece, named so a column added later isn't sent by itself. The job or plan it came from, its
+// city, who sees it and how its links are proven are the profile page's to show, under its own rules.
+const PORTFOLIO_COLUMNS = 'id, user_id, title, description, portfolio_type, media_urls, thumbnail_url, file_ids, tags, '
+  + 'skills_used, external_url, github_url, demo_url, completed_at, display_order, is_featured, is_visible, view_count, '
+  + 'like_count, created_at, updated_at';
 
 // Where a professional lives (the account's city and state) shows as on their profile (routes/users.js
 // canSeeProfileArea): to the people their Neighborhood privacy setting names, to themselves, and always for a business.
@@ -282,7 +289,7 @@ router.delete('/profile/me', verifyToken, async (req, res) => {
  * GET /discover - Discover professionals (search/map)
  * IMPORTANT: Must be registered before /:username to avoid route collision.
  */
-router.get('/discover', async (req, res) => {
+router.get('/discover', optionalAuth, async (req, res) => {
   try {
     const { category, city, state, limit = 20, offset = 0 } = req.query;
 
@@ -310,17 +317,26 @@ router.get('/discover', async (req, res) => {
       return res.status(500).json({ error: 'Failed to discover professionals' });
     }
 
-    // A person's own city and state only where their privacy setting shows them to everyone (this list is public).
+    // This list is public: a person's own city and state only where their privacy setting shows them to everyone, and
+    // their rating only where their Reviews show to everyone (otherwise null, as for someone with no reviews).
     const rows = profiles || [];
-    const [areaShown, people] = await Promise.all([
+    const ids = rows.map((p) => p.user?.id);
+    const [areaShown, ratingShown, people] = await Promise.all([
       areasShownToEveryone(rows.map((p) => p.user)),
-      loadChatPeople(rows.map((p) => p.user?.id)),
+      reviewsShownToEveryone(ids),
+      loadChatPeople(ids),
     ]);
-    const withAreas = rows.map((p) => (p.user && !areaShown.has(String(p.user.id))
-      ? { ...p, user: { ...p.user, city: null, state: null } } : p));
+    const listed = rows.map((p) => (p.user ? {
+      ...p,
+      user: {
+        ...p.user,
+        ...(areaShown.has(String(p.user.id)) ? {} : { city: null, state: null }),
+        ...(ratingShown.has(String(p.user.id)) ? {} : { average_rating: null }),
+      },
+    } : p));
 
     // Filter by city/state at app level (for flexibility)
-    let filtered = withAreas;
+    let filtered = listed;
     if (city) {
       filtered = filtered.filter(p =>
         p.user?.city?.toLowerCase().includes(city.toLowerCase()) ||
@@ -483,25 +499,30 @@ router.get('/:username', optionalAuth, async (req, res) => {
       return res.status(403).json({ error: 'Cannot view this profile' });
     }
 
-    // Get portfolio items
-    const { data: portfolio } = await supabaseAdmin
-      .from('UserPortfolio')
-      .select('*')
-      .eq('user_id', user.id)
-      .eq('is_visible', true)
+    // Their finished pieces, only those that open for this viewer on their profile page: never a draft, a hidden one,
+    // or one kept to connections or to people signed in. Their skills go with Work and their review numbers with Reviews,
+    // once they have chosen who sees those.
+    const open = await professionalParts(viewerId, user.id);
+    // No list of ids (a business or a curator account, which has no personal page): every shown, finished piece.
+    const pieces = () => {
+      const read = supabaseAdmin.from('UserPortfolio').select(PORTFOLIO_COLUMNS).eq('user_id', user.id);
+      return open.pieceIds ? read.in('id', open.pieceIds) : read.eq('is_visible', true).not('is_draft', 'is', true);
+    };
+    const { data: portfolio } = open.pieceIds?.length === 0 ? { data: [] } : await pieces()
       .order('display_order', { ascending: true })
       .limit(12);
 
     // Get skills
-    const { data: skills } = await supabaseAdmin
+    const { data: skills } = !open.skills ? { data: [] } : await supabaseAdmin
       .from('UserSkill')
       .select('skill_name')
       .eq('user_id', user.id);
 
     // Review stats, counted in the database (services/businessReviews.js); none when they can't be read.
-    const numbers = await businessReviews.summary(user.id).catch((err) => {
+    const noNumbers = { review_count: 0, average_rating: 0 };
+    const numbers = !open.reviews ? noNumbers : await businessReviews.summary(user.id).catch((err) => {
       logger.warn('Professional profile: review stats unread', { userId: user.id, error: err.message });
-      return { review_count: 0, average_rating: 0 };
+      return noNumbers;
     });
 
     // Named by the Local Profile, as in discovery.

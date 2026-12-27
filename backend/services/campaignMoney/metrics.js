@@ -8,73 +8,58 @@
  * count columns, so the campaign row is never locked by a read.
  *
  * `metricsFor` is what the business sees. It is aggregate only: no home, person, address or timestamp of any one
- * read ever leaves here, and a funnel cell smaller than 10 is withheld (`null`, `suppressed: true`). The budget
- * figures are the business's own bill, so they are exact.
+ * read ever leaves here, and what fewer than 10 homes did is withheld (`null`, `suppressed: true`), as is a count another
+ * one would give away (cellsOf). The bill and the coupons the business took are its own records, so they are exact.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const shared = require('./shared');
 const { slotsOf } = require('./funding');
+const { customerLines } = require('../returnedRefunds');
+const resultsPage = require('./resultsPage');
 
 const { must, money, K_ANON_MIN } = shared;
-const PAGE = 1000;
-
-async function count(query, what) {
-  const { count: n, error } = await query;
-  if (error) throw Object.assign(new Error(`${what}: ${error.message}`), { statusCode: 503, code: 'CAMPAIGN_MONEY_UNAVAILABLE' });
-  return n || 0;
-}
-
-const deliveries = (campaignId) => supabaseAdmin.from('CampaignDelivery')
-  .select('id', { count: 'exact', head: true }).eq('campaign_id', campaignId);
 
 /**
- * A campaign's used coupons, added up a page at a time: one read answers at most 1,000 rows (the API's own cap), so a
- * bigger campaign would otherwise lose the sales past the first page.
+ * Adds one campaign up into its count columns, in one read of the database (mail_campaign_counts): how many homes it was
+ * delivered to (a later opt-out never lowers it), what they did, and what the coupons' sales brought in so far.
  */
-async function redemptionTotals(campaignId) {
-  const totals = { online: 0, inStore: 0, salesCents: 0 };
-  let after = null;
-  for (;;) {
-    let query = supabaseAdmin.from('OfferRedemption').select('id, verified_by_user_id, order_total_cents')
-      .eq('campaign_id', campaignId).eq('status', 'redeemed').order('id', { ascending: true }).limit(PAGE);
-    if (after) query = query.gt('id', after);
-    const rows = must(await query, 'rollup.redemptions') || [];
-    for (const row of rows) {
-      if (row.verified_by_user_id) totals.inStore += 1; else totals.online += 1;
-      totals.salesCents += Number(row.order_total_cents) || 0;
-    }
-    if (rows.length < PAGE) return totals;
-    after = rows[rows.length - 1].id;
-  }
-}
-
-/** Adds one campaign's deliveries and redemptions up into its count columns. */
 async function rollupCampaign(campaignId) {
-  const nowIso = new Date().toISOString();
   // The mark comes off first: a read that lands while this is counting marks the campaign again for the next run.
   must(await supabaseAdmin.from('AdCampaign').update({ metrics_dirty: false }).eq('id', campaignId), 'rollup.unmark');
-  const [delivered, opened, read, clipped, optOut, redeemed] = await Promise.all([
-    count(deliveries(campaignId).lte('deliver_at', nowIso).neq('status', 'suppressed'), 'delivered'),
-    count(deliveries(campaignId).not('opened_at', 'is', null), 'opened'),
-    count(deliveries(campaignId).not('verified_read_at', 'is', null), 'read'),
-    count(deliveries(campaignId).not('clipped_at', 'is', null), 'clipped'),
-    count(deliveries(campaignId).in('status', ['dismissed', 'suppressed']), 'opt_out'),
-    redemptionTotals(campaignId),
-  ]);
+  const counted = must(await supabaseAdmin.rpc('mail_campaign_counts', { p_campaign_id: campaignId }), 'rollup.counts');
+  const n = (key) => Number(counted?.[key]) || 0;
   const fields = {
-    delivered_count: delivered,
-    viewed_count: opened, // "Opened": the table had this column before Wave E; the spec adds no opened_count.
-    verified_read_count: read,
-    clipped_count: clipped,
-    redeemed_online_count: redeemed.online,
-    redeemed_instore_count: redeemed.inStore,
-    attributed_sales_cents: redeemed.salesCents,
-    opt_out_count: optOut,
+    delivered_count: n('delivered'),
+    viewed_count: n('opened'), // "Opened": the table had this column before Wave E; the spec adds no opened_count.
+    verified_read_count: n('verified_read'),
+    clipped_count: n('clipped'),
+    redeemed_online_count: n('redeemed_online'),
+    redeemed_instore_count: n('redeemed_in_store'),
+    attributed_sales_cents: n('sales_cents'),
+    missing_amount_count: n('missing_amounts'),
+    booked_open_cents: n('booked_open_cents'),
+    refunded_sales_cents: n('refunded_cents'),
+    dismissed_count: n('dismissed'),
+    opt_out_count: n('stopped'),
+    // Everything else the results page is written from (resultsPage.js), exact and for the server alone.
+    results_counts: counted || {},
   };
   must(await supabaseAdmin.from('AdCampaign').update(fields).eq('id', campaignId), 'rollup.write');
   return fields;
+}
+
+// A booking made with a coupon is paid off, cancelled or billed later, by steps that know nothing of the campaign: a
+// campaign with money still to come is counted again this often.
+const BOOKED_AGAIN_MS = 10 * 60 * 1000;
+let bookedReadAt = 0;
+
+async function withMoneyToCome() {
+  if (Date.now() - bookedReadAt < BOOKED_AGAIN_MS) return [];
+  bookedReadAt = Date.now();
+  return must(await supabaseAdmin.from('AdCampaign').select('id').gt('booked_open_cents', 0).eq('metrics_dirty', false)
+    .or(shared.OURS).limit(200), 'rollup.booked') || [];
 }
 
 /** The 60-second job: every campaign marked dirty (funded campaigns and free customer notes alike). */
@@ -85,7 +70,7 @@ async function rollupDirty() {
   const arrived = must(await supabaseAdmin.from('AdCampaign').select('id').eq('delivered_count', 0).eq('metrics_dirty', false)
     .not('dispatch_completed_at', 'is', null).lte('starts_at', new Date().toISOString())
     .gte('starts_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).or(shared.OURS).limit(200), 'rollup.arrived') || [];
-  const rows = [...dirty, ...arrived];
+  const rows = [...dirty, ...arrived, ...await withMoneyToCome()];
   let failed = 0;
   for (const row of rows) {
     try { await rollupCampaign(row.id); } catch (err) {
@@ -99,21 +84,31 @@ async function rollupDirty() {
 
 // ─── What the business sees ────────────────────────────────────────────────
 
-/** A count as the business may see it: withheld under the k-anonymity floor. */
-function cell(n) {
-  const value = Number(n) || 0;
-  return value >= K_ANON_MIN ? { count: value, suppressed: false } : { count: null, suppressed: true };
-}
+const shownCell = (n) => ({ count: n, suppressed: false });
+const withheld = () => ({ count: null, suppressed: true });
+const small = (n) => n > 0 && n < K_ANON_MIN;
 
 /**
- * Where the coupons were used, next to their total. The total is shown, so one withheld side could be worked out from
- * the other: both show or neither does. A side nobody used says nothing about anyone and is shown as 0.
+ * The counts as the business may see them. Its bill (paid reads) and the coupons it took are exact: they are its own
+ * records. What homes did with the mail is shown from ten homes up, and only while no other number shown, the exact ones
+ * included, leaves a group of one to nine when one is taken from the other: 15 opened beside 12 paid reads would say that
+ * three homes opened it and didn't read it. Nobody at all (0) says nothing about anyone and is shown.
+ *
+ * Delivered beside the paid reads is the one pair left alone: both are what the business bought.
  */
-function splitCells(online, inStore) {
-  const hidden = { count: null, suppressed: true };
-  const small = (n) => n > 0 && n < K_ANON_MIN;
-  if (online + inStore < K_ANON_MIN || small(online) || small(inStore)) return { online: hidden, in_store: { ...hidden } };
-  return { online: { count: online, suppressed: false }, in_store: { count: inStore, suppressed: false } };
+function cellsOf({ delivered, opened, read, clipped, redeemed }, { paid, coupon }) {
+  const show = (n, ...others) => (small(n) || others.some((other) => other !== null && small(Math.abs(n - other))) ? withheld() : shownCell(n));
+  const bill = paid ? read : null;
+  const uses = coupon ? redeemed : null;
+  const deliveredCell = show(delivered);
+  const openedCell = show(opened, deliveredCell.count, bill, uses);
+  return {
+    delivered: deliveredCell,
+    opened: openedCell,
+    read: paid ? shownCell(read) : show(read, deliveredCell.count, openedCell.count),
+    clipped: show(clipped, deliveredCell.count, openedCell.count, uses),
+    redeemed: shownCell(redeemed),
+  };
 }
 
 function rate(part, whole) {
@@ -126,7 +121,7 @@ async function budgetOf(campaign) {
   const [shards, fundedRows, refundRows, reserved, settled, released] = await Promise.all([
     shared.shardTotals(campaign.id),
     shared.ledgerRows(campaign.id, ['funded']),
-    shared.ledgerRows(campaign.id, ['unspent_refund_pending', 'unspent_refunded']),
+    shared.ledgerRows(campaign.id, ['unspent_refund_pending', 'unspent_refunded', 'refund_returned', 'refund_repaid']),
     shared.ledgerCount(campaign.id, 'read_reserved'),
     shared.ledgerCount(campaign.id, 'read_settled'),
     shared.ledgerCount(campaign.id, 'read_released_fraud'),
@@ -135,6 +130,8 @@ async function budgetOf(campaign) {
   const sumOf = (type) => refundRows.filter((row) => row.entry_type === type).reduce((sum, row) => sum + Number(row.amount_cents), 0);
   const refundOwed = sumOf('unspent_refund_pending');
   const refundSent = sumOf('unspent_refunded');
+  // What the business's bank sent back, less what was refunded in its place (settlement.noteReturned): owed to them again.
+  const back = Math.max(0, sumOf('refund_returned') - sumOf('refund_repaid'));
   const fee = refundRows.filter((row) => row.entry_type === 'unspent_refunded')
     .reduce((sum, row) => sum + (Number(row.metadata?.cancellation_fee_cents) || 0), 0);
   const billedReads = reserved - released;
@@ -154,8 +151,11 @@ async function budgetOf(campaign) {
     remaining_reads: shards.remaining_slots,
     reserved_pending_cents: pending,
     settled_cents: settled * price,
-    refunded_cents: refundSent,
-    refund_pending_cents: Math.max(0, refundOwed - refundSent - fee),
+    /** What reached the card. */
+    refunded_cents: Math.max(0, refundSent - back),
+    refund_pending_cents: Math.max(0, refundOwed - refundSent - fee) + back,
+    /** Shown in place of the line about the refund: "Your bank sent $12.00 back, and Pantopus has to look at it." */
+    refund_note: back > 0 ? customerLines({ owed: back, again: 0, settled: 0 }, 0).note : null,
     /** Kept from the refund of a campaign ended within an hour of funding with nothing spent ($1.00; one free per 30 days). */
     cancellation_fee_cents: fee,
     /** What goes back to the card if the campaign ended now. */
@@ -164,25 +164,166 @@ async function budgetOf(campaign) {
   };
 }
 
+const PRIVACY = `Your bill, orders, and coupon scans are always exact. Mailbox activity, taps, and repeat rates stay private below ${K_ANON_MIN} homes.`;
+const NOTE_PRIVACY = `Totals only, never who. Counts under ${K_ANON_MIN} people stay private.`;
+
+function salesNote(campaign) {
+  const missing = Number(campaign.missing_amount_count) || 0;
+  const open = Number(campaign.booked_open_cents) || 0;
+  const back = Number(campaign.refunded_sales_cents) || 0;
+  const lines = [
+    missing > 0 ? `${missing} ${missing === 1 ? 'use' : 'uses'} in store had no amount typed in, so real sales are higher.` : null,
+    open > 0 ? `${money(open)} more is booked and not collected yet.` : null,
+    back > 0 ? `${money(back)} was refunded.` : null,
+  ].filter(Boolean);
+  return lines.length ? lines.join(' ') : null;
+}
+
+const COMPARED = 2;
+const CHOICES = 12;
+
+/**
+ * The earlier coupons this one can be put beside, and the ones it is: `chosen` ids, or the two just before it. Only
+ * coupons of the same business that have arrived.
+ */
+async function comparedWith(campaign, chosen = null) {
+  if (campaign.format !== 'coupon' || !campaign.starts_at) return null;
+  const rows = must(await supabaseAdmin.from('AdCampaign').select('*').eq('business_user_id', campaign.business_user_id)
+    .eq('format', 'coupon').neq('id', campaign.id).not('funded_at', 'is', null).not('dispatch_completed_at', 'is', null)
+    .lt('starts_at', campaign.starts_at).gt('delivered_count', 0).order('starts_at', { ascending: false }).limit(CHOICES), 'compare.read') || [];
+  const picked = (chosen ? rows.filter((row) => chosen.includes(row.id)) : rows).slice(0, COMPARED);
+  const zone = campaign.creative_payload?.time_zone || 'America/Los_Angeles';
+  return {
+    others: await Promise.all(picked.map(async (row) => ({ campaign: row, budget: await budgetOf(row) }))),
+    choices: rows.map((row) => {
+      const uses = (Number(row.redeemed_online_count) || 0) + (Number(row.redeemed_instore_count) || 0);
+      const on = new Date(row.starts_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: zone });
+      return { id: row.id, name: row.name, line: `Coupon · ${on} · ${uses.toLocaleString('en-US')} used`, chosen: picked.includes(row) };
+    }),
+  };
+}
+
+/** What is left of this month's free notes, for a note's page: { notesLeft, notesAgainOn }. */
+async function notesLeftFor(campaign) {
+  const { NOTE_SENDS_PER_WINDOW, NOTE_WINDOW_DAYS } = require('../mailCampaigns/constants');
+  const since = new Date(Date.now() - NOTE_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const sent = must(await supabaseAdmin.from('AdCampaign').select('starts_at').eq('business_user_id', campaign.business_user_id)
+    .eq('audience_mode', 'own_customers').not('status', 'in', '(draft,cancelled)').gte('starts_at', since)
+    .order('starts_at', { ascending: true }).limit(NOTE_SENDS_PER_WINDOW + 5), 'notes.read') || [];
+  // The oldest one leaves the window first, and a send comes back with it.
+  const back = sent.length ? new Date(new Date(sent[0].starts_at).getTime() + NOTE_WINDOW_DAYS * 24 * 60 * 60 * 1000) : null;
+  return {
+    notesLeft: Math.max(0, NOTE_SENDS_PER_WINDOW - sent.length),
+    notesAgainOn: back ? back.toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: campaign.creative_payload?.time_zone || 'America/Los_Angeles' }) : null,
+  };
+}
+
+/** What a ring is drawn around, before the mail arrives: the location's own name, or its street. Null when it can't be read. */
+async function aroundOf(campaign) {
+  if (!campaign.business_location_id) return null;
+  const { data } = await supabaseAdmin.from('BusinessLocation').select('label, address').eq('id', campaign.business_location_id).maybeSingle();
+  const street = String(data?.address || '').split(',')[0].replace(/^\d+\S*\s+/, '').trim();
+  return street || data?.label || null;
+}
+
+/** What Pantopus would keep of the refund if it were ended right now: $1.00, or nothing (settlement.untouchedRefundTerms). */
+async function feeIfEndedNow(campaign, budget) {
+  const { untouchedRefundTerms } = require('./settlement');
+  const terms = await untouchedRefundTerms({ ...campaign, ends_at: new Date().toISOString() }, budget.refundable_cents, 'campaign_closed');
+  return terms.fee_cents;
+}
+
+/** When the first coupon went out after this postcard; null when none has. */
+async function couponAfter(campaign) {
+  const { data } = await supabaseAdmin.from('AdCampaign').select('starts_at').eq('business_user_id', campaign.business_user_id).eq('format', 'coupon')
+    .not('dispatch_completed_at', 'is', null).gt('starts_at', campaign.starts_at).order('starts_at', { ascending: true }).limit(1);
+  return data?.[0]?.starts_at || null;
+}
+
+/** What the business keeps of a $100 full-price sale before ads; null until it has said. */
+async function marginOf(businessId) {
+  const { data } = await supabaseAdmin.from('BusinessProfile').select('default_margin_pct').eq('business_user_id', businessId).maybeSingle();
+  return Number(data?.default_margin_pct) || null;
+}
+
+const SAME_HOMES_DAYS = 90;
+const placeOf = (row) => JSON.stringify([row.audience_mode, row.audience_segment || 'all', row.business_location_id || null, row.creative_payload?.radius_miles ?? null,
+  [...(row.target_zipcodes || [])].sort()]);
+const usesOf = (row) => (Number(row.redeemed_online_count) || 0) + (Number(row.redeemed_instore_count) || 0);
+
+const salesOf = (row) => Number(row.attributed_sales_cents) || 0;
+
+/**
+ * The third coupon or more to the same homes in 90 days, over, and with no more uses or sales than the one before:
+ * { times, days, reminded }, or null. One still running, or with uses that had no amount, can't be said to have sold no more.
+ */
+async function sameHomesAs(campaign) {
+  if (!['settling', 'completed'].includes(campaign.status) || Number(campaign.missing_amount_count) > 0) return null;
+  const from = new Date(new Date(campaign.starts_at).getTime() - SAME_HOMES_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const rows = must(await supabaseAdmin.from('AdCampaign').select('id, audience_mode, audience_segment, business_location_id, target_zipcodes, creative_payload, starts_at, redeemed_online_count, redeemed_instore_count, attributed_sales_cents')
+    .eq('business_user_id', campaign.business_user_id).eq('format', 'coupon').not('dispatch_completed_at', 'is', null).neq('id', campaign.id)
+    .gte('starts_at', from).lt('starts_at', campaign.starts_at).order('starts_at', { ascending: false }).limit(50), 'same_homes.read') || [];
+  const before = rows.filter((row) => placeOf(row) === placeOf(campaign));
+  if (before.length < 2 || usesOf(campaign) > usesOf(before[0]) || salesOf(campaign) > salesOf(before[0])) return null;
+  const first = before[before.length - 1];
+  return {
+    times: before.length + 1, days: Math.max(1, Math.round((new Date(campaign.starts_at) - new Date(first.starts_at)) / (24 * 60 * 60 * 1000))),
+    reminded: Boolean(campaign.creative_payload?.remind_at),
+  };
+}
+
+/** What a suggestion needs beyond this campaign's own numbers: totals only, and only for a coupon homes have had two days with. */
+async function adviceFor(campaign) {
+  if (campaign.format !== 'coupon' || !campaign.dispatch_completed_at || !campaign.starts_at) return {};
+  const since = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
+  const [{ data: people }, { data: card, error: noCard }, sameHomes] = await Promise.all([
+    supabaseAdmin.rpc('business_mail_people', { p_business_user_id: campaign.business_user_id, p_since: since }),
+    supabaseAdmin.from('BusinessLoyaltyProgram').select('is_active').eq('business_user_id', campaign.business_user_id).maybeSingle(),
+    sameHomesAs(campaign),
+  ]);
+  return { people: people || null, punchCard: noCard ? null : card?.is_active === true, sameHomes };
+}
+
+/** The page every app draws (resultsPage.js); null when it can't be written, and the numbers below still answer. */
+async function pageOf(campaign, budget, compare) {
+  try {
+    const own = campaign.audience_mode === 'own_customers';
+    return resultsPage.pageFor(campaign, budget, {
+      compare: own || !budget ? null : await comparedWith(campaign, compare), notes: own ? await notesLeftFor(campaign) : null,
+      around: budget && !campaign.dispatch_completed_at ? await aroundOf(campaign) : null,
+      couponSince: campaign.format === 'postcard' && campaign.starts_at ? await couponAfter(campaign) : null,
+      endFee: budget ? await feeIfEndedNow(campaign, budget) : 0,
+      margin: own ? null : await marginOf(campaign.business_user_id), advice: own ? {} : await adviceFor(campaign),
+    });
+  } catch (err) {
+    logger.error('campaignMoney.results_page_failed', { campaignId: campaign.id, error: err.message });
+    return null;
+  }
+}
+
 /**
  * GET /mail-campaigns/:campaignId/metrics. Reads the rolled-up columns (at most a minute old), never a delivery row.
+ * `withPage` adds `page`: the whole results page, written for the apps to draw. The rest is what apps from before it read.
  */
-async function metricsFor(campaign) {
+async function metricsFor(campaign, { withPage = false, compare = null } = {}) {
   const budget = campaign.funded_at ? await budgetOf(campaign) : null;
   // A customer note says how many it was sent to, before their own opt-outs (mailCampaigns/campaigns.js).
   const note = campaign.audience_mode === 'own_customers';
-  const delivered = cell(note ? campaign.creative_payload?.sent_to : campaign.delivered_count);
-  const opened = cell(campaign.viewed_count);
-  const read = cell(campaign.verified_read_count);
-  const clipped = cell(campaign.clipped_count);
+  // Only a coupon is clipped, used or brings recorded sales: a postcard's page and a note's never have those lines.
+  const coupon = campaign.format === 'coupon' || (!campaign.format && Boolean(campaign.offer_id));
   const online = Number(campaign.redeemed_online_count) || 0;
   const inStore = Number(campaign.redeemed_instore_count) || 0;
-  const redeemed = cell(online + inStore);
+  const { delivered, opened, read, clipped, redeemed } = cellsOf({
+    delivered: Number(note ? campaign.creative_payload?.sent_to : campaign.delivered_count) || 0,
+    opened: Number(campaign.viewed_count) || 0,
+    // The bill's own count: a read credited back after review is no paid read.
+    read: budget ? budget.billed_reads : Number(campaign.verified_read_count) || 0,
+    clipped: Number(campaign.clipped_count) || 0,
+    redeemed: online + inStore,
+  }, { paid: Boolean(budget), coupon });
   const step = (key, label, value) => ({ key, label, ...value, rate_of_delivered: key === 'delivered' ? null : rate(value, delivered) });
 
-  // Sales and what they are divided by show only when the redemptions behind them are not a small cell.
-  const salesShown = !redeemed.suppressed;
-  const sales = salesShown ? Number(campaign.attributed_sales_cents) || 0 : null;
+  const sales = coupon ? Number(campaign.attributed_sales_cents) || 0 : null;
   const spent = budget ? budget.spent_cents : 0;
   const paper = delivered.count != null ? delivered.count * shared.PAPER_COST_PER_HOME_CENTS : null;
 
@@ -196,7 +337,8 @@ async function metricsFor(campaign) {
       ends_at: campaign.ends_at || null,
       funded_at: campaign.funded_at || null,
       settled_at: ['completed', 'cancelled'].includes(campaign.status) ? campaign.settled_at || null : null,
-      can_pause: campaign.status === 'active',
+      // A note is free and nothing about it can be paused: it is there, or it is ended.
+      can_pause: campaign.status === 'active' && !note,
       can_resume: campaign.status === 'paused' && (!campaign.ends_at || new Date(campaign.ends_at) > new Date()),
       can_end: ['funded', 'scheduled', 'dispatching', 'active', 'paused', 'budget_exhausted'].includes(campaign.status),
     },
@@ -204,18 +346,26 @@ async function metricsFor(campaign) {
     funnel: [
       step('delivered', note ? 'Sent to up to' : 'Delivered', delivered),
       step('opened', 'Opened', opened),
-      step('verified_read', 'Read 8 seconds or more', read),
-      step('clipped', 'Clipped', clipped),
-      step('redeemed', 'Redeemed', redeemed),
+      ...(note ? [] : [step('verified_read', 'Read 8 seconds or more', read)]),
+      ...(coupon ? [step('clipped', 'Clipped', clipped), step('redeemed', 'Redeemed', redeemed)] : []),
     ],
-    redeemed: splitCells(online, inStore),
+    redeemed: coupon ? { online: shownCell(online), in_store: shownCell(inStore) } : { online: withheld(), in_store: withheld() },
     sales: {
       attributed_cents: sales,
       attributed_text: sales != null ? money(sales) : null,
       roas: sales != null && spent > 0 ? Math.round((sales / spent) * 10) / 10 : null,
-      cost_per_customer_cents: salesShown && redeemed.count ? Math.round(spent / redeemed.count) : null,
-      suppressed: !salesShown,
+      cost_per_customer_cents: coupon && redeemed.count ? Math.round(spent / redeemed.count) : null,
+      suppressed: !coupon,
+      /** Uses in store with no amount typed in: the real sales are higher. */
+      uses_without_amount: coupon ? Number(campaign.missing_amount_count) || 0 : 0,
+      /** Booked with the coupon and not collected yet. */
+      booked_open_cents: coupon ? Number(campaign.booked_open_cents) || 0 : 0,
+      refunded_cents: coupon ? Number(campaign.refunded_sales_cents) || 0 : 0,
+      /** What those three say, in the order they matter; null when there is nothing to add. */
+      note: coupon ? salesNote(campaign) : null,
     },
+    /** Under the numbers, on every app and in the closing letter. */
+    privacy_note: note ? NOTE_PRIVACY : PRIVACY,
     budget,
     paper_comparison: {
       per_home_cents: shared.PAPER_COST_PER_HOME_CENTS,
@@ -226,7 +376,8 @@ async function metricsFor(campaign) {
       suppressed: paper == null,
     },
     updated_at: campaign.updated_at || null,
+    ...(withPage ? { page: await pageOf(campaign, budget, compare) } : {}),
   };
 }
 
-module.exports = { rollupCampaign, rollupDirty, metricsFor, budgetOf, cell };
+module.exports = { rollupCampaign, rollupDirty, metricsFor, budgetOf, cellsOf };

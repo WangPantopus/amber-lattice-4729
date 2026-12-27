@@ -39,10 +39,10 @@ BEGIN
  IF pg_temp.refund_reserve(p,r,payer,'payer',300)->>'reused' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Retry duplicated'; END IF;
  IF pg_temp.refund_reserve(p,r,payer,'payer',400)->>'error' IS DISTINCT FROM 'REQUEST_CONFLICT' THEN RAISE EXCEPTION 'Changed retry accepted'; END IF;
  IF pg_temp.refund_reserve(p,'aaf10000-0000-4000-8000-000000000402',payer,'payer',200)->>'error' IS DISTINCT FROM 'REFUND_ACTIVE' THEN RAISE EXCEPTION 'Concurrent refund admitted'; END IF;
- BEGIN UPDATE public."Payment" SET amount_total=1200 WHERE id=p; RAISE EXCEPTION 'Frozen amount changed'; EXCEPTION WHEN serialization_failure THEN NULL; END;
- BEGIN UPDATE public."Payment" SET payment_status='transferred' WHERE id=p; RAISE EXCEPTION 'Stale webhook replaced pending refund'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ BEGIN UPDATE public."Payment" SET amount_total=1200 WHERE id=p; RAISE EXCEPTION 'Frozen amount changed'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+ BEGIN UPDATE public."Payment" SET payment_status='transferred' WHERE id=p; RAISE EXCEPTION 'Stale webhook replaced pending refund'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
  BEGIN PERFORM public.wallet_credit(worker,850,'gig_income',NULL,p,'aaf10000-0000-4000-8000-000000000101',payer,NULL,'refundblocked');
- RAISE EXCEPTION 'Refund allowed wallet release'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ RAISE EXCEPTION 'Refund allowed wallet release'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
  PERFORM pg_temp.refund_record(p,r,300,'pending','re_contract1');
  IF (SELECT refunded_amount FROM public."Payment" WHERE id=p)<>0 THEN RAISE EXCEPTION 'Pending refund counted as returned'; END IF;
  PERFORM pg_temp.refund_record(p,r,300,'requires_action','re_contract1');
@@ -56,7 +56,7 @@ BEGIN
  IF (SELECT refunded_amount FROM public."Payment" WHERE id=p)<>1000 OR (SELECT payment_status FROM public."Gig" WHERE payment_id=p)<>'refunded_full' THEN RAISE EXCEPTION 'Full refund accounting wrong'; END IF;
  IF pg_temp.refund_reserve(p,r,payer,'payer',300)->>'reused' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Terminal retry lost receipt'; END IF;
  BEGIN PERFORM pg_temp.refund_record('aaf10000-0000-4000-8000-000000000302',NULL,300,'succeeded','re_contract1');
- RAISE EXCEPTION 'Receipt moved between payments'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ RAISE EXCEPTION 'Receipt moved between payments'; EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
 END $$;
 -- Wallet income is recovered exactly once; payer loses self-service entitlement
 -- as soon as credit commits, even before the asynchronous status update.

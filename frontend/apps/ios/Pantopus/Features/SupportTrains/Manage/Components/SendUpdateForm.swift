@@ -306,6 +306,8 @@ struct FlowingChipsRow: View {
                 Capsule(style: .continuous)
                     .stroke(isSelected ? Theme.Color.primary100 : Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.pill)
+            .mailTapReach(vertical: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("manageTrainAudienceChip.\(chip.id)")

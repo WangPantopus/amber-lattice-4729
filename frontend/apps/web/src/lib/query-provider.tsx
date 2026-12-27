@@ -6,6 +6,7 @@ import { clearMomentUploads } from '@/components/moments/momentOutbox';
 import { purgeExpiredPlacePreviews } from '@/components/place/pendingPlace';
 import { subscribeConnectivity } from '@/lib/connectivity';
 import { clearCachedMapTiles } from '@/utils/tilePrefetch';
+import * as api from '@pantopus/api';
 import { AUTH_SESSION_CHANGE_KEY, getAuthToken, onTokenChange } from '@pantopus/api/client';
 import { setActiveQueryClient } from '@/lib/active-query-client';
 // Chat's session state and device clears only: the encrypted store and the outbox
@@ -16,6 +17,7 @@ import { clearChatDevice, deleteRetiredChatSnapshots, establishVerifiedChatSessi
 import { setChatShell } from '@/lib/chatShell';
 import type { ConversationsReply } from '@/lib/conversation-storage';
 import { queryKeys } from '@/lib/query-keys';
+import { forgetAnswers } from '@/components/findingThings/keptAnswers';
 
 // Queries pause while offline. React Query's own detection believes the
 // browser's offline event, which can be wrong while requests still work.
@@ -181,9 +183,11 @@ export default function QueryProvider({ children }: { children: React.ReactNode 
 
   useEffect(() => {
     const retire = () => {
+      api.users?.resetDispatchGate?.();
       suspendChatSession();
       if (getAuthToken() === null) void clearChatDevice().catch(() => {});
       try { window.sessionStorage.removeItem('pantopus_pending_withdrawal'); } catch {}
+      forgetAnswers();
       // Retire both cached queries and component-local state belonging to the
       // previous account. A fresh client cannot accept an old pending result.
       queryClient.clear();

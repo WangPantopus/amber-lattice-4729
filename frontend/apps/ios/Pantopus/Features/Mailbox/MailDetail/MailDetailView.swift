@@ -24,6 +24,8 @@ public struct MailDetailView: View {
 
     /// A laid-open booklet's Back puts the Mailbox back beside it instead of closing it.
     @Environment(\.mailPieceBack) private var backOverride
+    /// The list the piece is open beside (the Vault's); nil in the Mail tab and on a page of its own.
+    @Environment(\.besideList) private var besideList
     private let mailId: String
     private let onBack: () -> Void
     private let onOpenSenderProfile: (@MainActor (String) -> Void)?
@@ -45,7 +47,9 @@ public struct MailDetailView: View {
     /// A17.12 — opens the Mail-tasks screen in its create frame for this
     /// mail (`POST /api/mailbox/v2/p3/tasks/from-mail`). Mirrors RN's
     /// "Create Task" affordance in `src/app/mailbox/detail.tsx:221-227`.
-    private let onCreateTask: (@MainActor @Sendable () -> Void)?
+    /// On a big screen it is handed what the mail is called and whom it is
+    /// from, for the new task's page to show; nil on phones.
+    private let onCreateTask: (@MainActor @Sendable (_ mailSubject: String?, _ mailSender: String?) -> Void)?
     /// A17.14 — opens the Unboxing flow for this package. Mirrors RN's
     /// "Virtual Unboxing" CTA in `src/app/mailbox/package.tsx:183`.
     private let onOpenUnboxing: (@MainActor @Sendable () -> Void)?
@@ -75,7 +79,7 @@ public struct MailDetailView: View {
         onTranslate: (@MainActor @Sendable () -> Void)? = nil,
         onOpenExtractedTask: (@MainActor (String) -> Void)? = nil,
         onOpenCeremonialMail: (@MainActor (String) -> Void)? = nil,
-        onCreateTask: (@MainActor @Sendable () -> Void)? = nil,
+        onCreateTask: (@MainActor @Sendable (_ mailSubject: String?, _ mailSender: String?) -> Void)? = nil,
         onOpenUnboxing: (@MainActor @Sendable () -> Void)? = nil,
         onAskNeighbor: (@MainActor @Sendable (_ isPreDelivery: Bool) -> Void)? = nil,
         onPay: (@MainActor (String) -> Void)? = nil,
@@ -113,9 +117,15 @@ public struct MailDetailView: View {
                     MailPaper.tableNight.ignoresSafeArea()
                 } else {
                     loaded(content)
+                        .mailReadingPlace(viewModel.readingPlace)
+                        // Taken out of the Vault, filed elsewhere or shredded here: the list beside it reads its rows again.
+                        .onReceive(NotificationCenter.default.publisher(for: .mailboxMailLeftList)) { note in
+                            if note.object as? String == mailId { besideList?.itemChanged() }
+                        }
                 }
             case let .error(message):
                 errorLayout(message)
+                    .readsWaysToVerify(homeId: viewModel.needsProof && onVerifyHome != nil ? viewModel.proofHomeId : nil)
             }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -159,8 +169,8 @@ public struct MailDetailView: View {
         )) {
             if case let .loaded(content) = viewModel.state, let letter = content.letter {
                 MailSenderSheet(letter: letter, senderLink: senderLink(content))
-                    // On an iPad, a card fitted to the envelope instead of a half-empty sheet.
-                    .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+                    // On an iPad, a page-wide card as tall as the envelope and who sent it, with its trail beside them.
+                    .presentationSizingPageFittedOnIPad([.medium, .large], dragIndicator: .visible)
             }
         }
         .modifier(MailVaultFolderPickers(viewModel: viewModel, isShown: !coversPage))
@@ -336,7 +346,8 @@ public struct MailDetailView: View {
                 },
                 onDownloadProof: { Task { await viewModel.downloadCertifiedProof() } },
                 proofSaved: viewModel.certifiedProofSaved,
-                proofInFlight: viewModel.certifiedProofInFlight
+                proofInFlight: viewModel.certifiedProofInFlight,
+                keptOpen: viewModel.certifiedOpen
             )
         } else {
             generic(content)
@@ -566,6 +577,18 @@ public struct MailDetailView: View {
         }
     }
 
+    /// "Create task" for this mail. Beside the Mailbox the new task takes the mail's place, so on a big screen it shows
+    /// which mail it is for and begins with what that is called; a phone's page stays as it is.
+    private func createTask(_ content: MailDetailContent) -> (@MainActor @Sendable () -> Void)? {
+        guard let onCreateTask else { return nil }
+        let subject = content.title
+        let sender = content.senderDisplayName
+        return {
+            let showsMail = WideLayout.isBigScreen
+            onCreateTask(showsMail ? subject : nil, showsMail ? sender : nil)
+        }
+    }
+
     private func generic(_ content: MailDetailContent) -> some View {
         GenericMailDetailLayout(
             content: content,
@@ -576,14 +599,14 @@ public struct MailDetailView: View {
             onSaveToVault: { Task { await viewModel.openSaveToVaultPicker() } },
             onArchive: { Task { await viewModel.archive() } },
             onTranslate: onTranslate,
-            onCreateTask: onCreateTask,
+            onCreateTask: createTask(content),
             onLetterMenuAction: letterMenuAction,
             categoryActions: viewModel.categoryActions.filter { $0 != .createTask || onCreateTask != nil },
             categoryActionInFlight: viewModel.categoryActionInFlight,
             onCategoryAction: { action in
                 // Create Task runs the real create-task flow; the rest post the item action.
                 if action == .createTask {
-                    onCreateTask?()
+                    createTask(content)?()
                 } else {
                     Task { await viewModel.tapCategoryAction(action) }
                 }
@@ -608,13 +631,37 @@ private struct LoadingLayout: View {
                     onBack: showsBack ? { @Sendable in Task { @MainActor in onBack() } } : nil
                 )
             )
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(height: 100, cornerRadius: Radii.lg)
-                Shimmer(height: 80, cornerRadius: Radii.lg)
-                Shimmer(height: 160, cornerRadius: Radii.lg)
+            // On a big-screen page wide enough the letter opens in its main column beside a side panel: the skeleton
+            // keeps that shape, so the page doesn't jump from one column to two when it loads.
+            MailPadPanelPage { panel in
+                if let panel {
+                    HStack(alignment: .top, spacing: panel.gap) {
+                        VStack(alignment: .leading, spacing: Spacing.s3) {
+                            Shimmer(height: 100, cornerRadius: Radii.lg)
+                            Shimmer(height: 260, cornerRadius: Radii.lg)
+                        }
+                        .frame(maxWidth: .infinity)
+                        VStack(alignment: .leading, spacing: Spacing.s3) {
+                            Shimmer(height: 80, cornerRadius: Radii.lg)
+                            Shimmer(height: 120, cornerRadius: Radii.lg)
+                        }
+                        .frame(width: panel.width)
+                    }
+                    .padding(.horizontal, panel.margin)
+                    .padding(.vertical, Spacing.s4)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                } else {
+                    VStack(spacing: Spacing.s0) {
+                        VStack(alignment: .leading, spacing: Spacing.s3) {
+                            Shimmer(height: 100, cornerRadius: Radii.lg)
+                            Shimmer(height: 80, cornerRadius: Radii.lg)
+                            Shimmer(height: 160, cornerRadius: Radii.lg)
+                        }
+                        .padding(Spacing.s4)
+                        Spacer()
+                    }
+                }
             }
-            .padding(Spacing.s4)
-            Spacer()
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("mailDetail_loading")
@@ -697,8 +744,7 @@ struct MailVaultFolderPickers: ViewModifier {
                 set: { if !$0 { closePickers() } }
             )) {
                 accessiblePicker
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
+                    .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
             }
     }
 
@@ -735,6 +781,10 @@ struct MailVaultFolderPickers: ViewModifier {
                 }
             }
         }
+        // A navigation stack doesn't pass its list's height on: as a card sized to its content on an iPad it says how
+        // tall its rows are (the largest text, about 80 pt each), with the title bar and the header.
+        .frame(idealHeight: CGFloat(folders.count) * 80 + 200)
+        .closesOnEscape("Cancel", perform: closePickers)
     }
 
     private func closePickers() {
@@ -756,6 +806,8 @@ private struct ToastBanner: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
             // Dark under white words in dark mode too (appText is near white there).
             .environment(\.colorScheme, .light)
+            // Half folded like a book, the Duo shows it beside the fold rather than across it.
+            .besideFoldKeepingSize()
             .accessibilityLabel(message)
     }
 }

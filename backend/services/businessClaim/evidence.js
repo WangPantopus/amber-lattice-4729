@@ -88,7 +88,8 @@ async function supersede(businessUserId, evidenceType, keepId) {
  * the cooldown after the last send of the same kind.
  */
 async function sendBudget(businessUserId, evidenceType, cooldownS, { channel = null } = {}) {
-  const since = new Date(Date.now() - DAY_MS).toISOString();
+  // A postcard's wait is days long: what was sent before today counts for it too.
+  const since = new Date(Date.now() - Math.max(DAY_MS, (cooldownS || 0) * 1000)).toISOString();
   const { data, error } = await supabaseAdmin.from('BusinessVerificationEvidence')
     .select('evidence_type, created_at, metadata')
     .eq('business_user_id', businessUserId)
@@ -98,9 +99,10 @@ async function sendBudget(businessUserId, evidenceType, cooldownS, { channel = n
   if (error) throw error;
   const sent = (data || []).filter((row) => row.metadata?.sent_at);
   const now = Date.now();
+  const today = sent.filter((row) => now - new Date(row.created_at).getTime() < DAY_MS);
   let retryAfterS = 0;
-  if (sent.length >= SENDS_PER_DAY) {
-    retryAfterS = Math.ceil((new Date(sent[sent.length - SENDS_PER_DAY].created_at).getTime() + DAY_MS - now) / 1000);
+  if (today.length >= SENDS_PER_DAY) {
+    retryAfterS = Math.ceil((new Date(today[today.length - SENDS_PER_DAY].created_at).getTime() + DAY_MS - now) / 1000);
   }
   // The wait between sends is per channel: "Call me instead" right after a text goes at once (it still counts).
   const lastSame = [...sent].reverse().find((row) => row.evidence_type === evidenceType
@@ -109,7 +111,7 @@ async function sendBudget(businessUserId, evidenceType, cooldownS, { channel = n
     const wait = Math.ceil((new Date(lastSame.metadata.sent_at).getTime() + cooldownS * 1000 - now) / 1000);
     retryAfterS = Math.max(retryAfterS, wait);
   }
-  return { sentToday: sent.length, sendsLeft: Math.max(0, SENDS_PER_DAY - sent.length), retryAfterS };
+  return { sentToday: today.length, sendsLeft: Math.max(0, SENDS_PER_DAY - today.length), retryAfterS };
 }
 
 /** This business's claim rows still waiting for a code or a token, newest first. */

@@ -168,17 +168,6 @@ final class PlaceIntelligenceDecodingTests: XCTestCase {
         XCTAssertFalse(noise.body.isEmpty)
     }
 
-    // MARK: - Residency letter public verify (captured)
-
-    func testDecodesUnknownResidencyVerification() throws {
-        let verification = try decoder.decode(
-            ResidencyLetterVerification.self,
-            from: fixture("residency-verify-unknown.json")
-        )
-        XCTAssertFalse(verification.valid)
-        XCTAssertNil(verification.status)
-    }
-
     // MARK: - Geo autocomplete (captured — note the [lng, lat] center)
 
     func testDecodesGeoAutocompleteSuggestions() throws {

@@ -44,8 +44,9 @@ struct InviteeIntakeFormView: View {
                     onSelect: { viewModel.changeTimezone($0) },
                     onDone: { showTimezoneSheet = false }
                 )
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                // A steady card on iPad: the search's results would otherwise grow and shrink it.
+                .frame(idealHeight: 560)
+                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             }
     }
 
@@ -57,7 +58,7 @@ struct InviteeIntakeFormView: View {
         case .ready:
             formScroll
         case let .unavailable(title, message):
-            unavailableScroll(title: title, message: message)
+            unavailable(title: title, message: message)
         case let .error(message):
             errorState(message)
         }
@@ -67,9 +68,14 @@ struct InviteeIntakeFormView: View {
 
     private var formScroll: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
-                summaryHeader
-                if viewModel.isPrefilled { bookingAsChip } else { yourInfoSection }
+            // Where the screen holds two phone-wide columns: what they're booking on the left, their details on the
+            // right; elsewhere one column in this order.
+            WideColumns {
+                summaryHeader.schedulingSection(.leading, order: 0, spacing: Spacing.s3, alignment: .center)
+                Group {
+                    if viewModel.isPrefilled { bookingAsChip } else { yourInfoSection }
+                }
+                .schedulingSection(.trailing, order: 1, spacing: Spacing.s3, alignment: .center)
                 if viewModel.needsAddress {
                     IntakeField(
                         label: "Your address",
@@ -81,18 +87,20 @@ struct InviteeIntakeFormView: View {
                         textContentType: .fullStreetAddress
                     )
                     .accessibilityIdentifier("scheduling.inviteeIntakeForm.address")
+                    .schedulingSection(.trailing, order: 2, spacing: Spacing.s3, alignment: .center)
                 }
-                questionsSection
-                addGuestsSection
+                questionsSection.schedulingSection(.trailing, order: 3, spacing: Spacing.s3, alignment: .center)
+                addGuestsSection.schedulingSection(.trailing, order: 4, spacing: Spacing.s3, alignment: .center)
             }
-            .padding(.horizontal, 13)
+            .wideColumnsMargins(13)
             .padding(.vertical, Spacing.s3)
         }
         .safeAreaInset(edge: .bottom) { footer }
+        .wideColumnsScreen()
     }
 
     private var footer: some View {
-        ConfirmFooter {
+        ConfirmFooter(underTrailingColumn: true) {
             ConfirmPrimaryButton(
                 label: "Review booking",
                 icon: nil,
@@ -123,6 +131,8 @@ struct InviteeIntakeFormView: View {
                         Text("Edit")
                             .font(.system(size: 11.5, weight: .bold))
                             .foregroundStyle(viewModel.accent)
+                            .pointerHighlightsWords()
+                            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Edit time")
@@ -155,6 +165,8 @@ struct InviteeIntakeFormView: View {
             .padding(.vertical, 5)
             .background(Theme.Color.primary100)
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+            .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: 11)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Change timezone, currently \(viewModel.tzChipLabel)")
@@ -259,6 +271,8 @@ struct InviteeIntakeFormView: View {
                         Text("Not you?")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(viewModel.accent)
+                            .pointerHighlightsWords()
+                            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                     }
                     .buttonStyle(.plain)
                 }
@@ -385,6 +399,8 @@ struct InviteeIntakeFormView: View {
                                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                                 )
+                                .pointerLift(cornerRadius: Radii.md)
+                                .hitAreaOnBigScreens(horizontal: 6, vertical: 6)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Remove guest")
@@ -398,6 +414,10 @@ struct InviteeIntakeFormView: View {
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(viewModel.accent)
                         }
+                        // Right under the last guest's field: some of its height is its own, so a tap on the field types.
+                        .frame(minHeight: WideLayout.isBigScreen ? 28 : nil)
+                        .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
                     }
                     .buttonStyle(.plain)
                     .disabled(viewModel.guests.count >= 5)
@@ -435,6 +455,7 @@ struct InviteeIntakeFormView: View {
                                 .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                         )
                 )
+                .pointerCardHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
         }
@@ -442,11 +463,21 @@ struct InviteeIntakeFormView: View {
 
     // MARK: - Banners / calm states
 
-    private func unavailableScroll(title: String, message: String) -> some View {
-        ScrollView {
-            DiscoveryNotice(icon: .pause, title: title, message: message)
-                .padding(.horizontal, 13)
-                .padding(.top, Spacing.s5)
+    @ViewBuilder
+    private func unavailable(title: String, message: String) -> some View {
+        let notice = DiscoveryNotice(icon: .pause, title: title, message: message)
+        if WideLayout.isBigScreen {
+            // The page has nothing else: a card in its middle, clear of the half-folded Duo's crease.
+            notice
+                .frame(maxWidth: 480)
+                .padding(Spacing.s4)
+                .centeredClearOfFold()
+        } else {
+            ScrollView {
+                notice
+                    .padding(.horizontal, 13)
+                    .padding(.top, Spacing.s5)
+            }
         }
     }
 
@@ -466,14 +497,18 @@ struct InviteeIntakeFormView: View {
 
     private var loadingScroll: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(height: 120, cornerRadius: Radii.xl)
-                Shimmer(width: 200, height: 12)
-                ForEach(0..<3, id: \.self) { _ in Shimmer(height: 44, cornerRadius: Radii.md) }
+            WideColumns {
+                Shimmer(height: 120, cornerRadius: Radii.xl).schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                Shimmer(width: 200, height: 12).schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
+                ForEach(2..<5, id: \.self) { order in
+                    Shimmer(height: 44, cornerRadius: Radii.md)
+                        .schedulingSection(.trailing, order: order, spacing: Spacing.s3)
+                }
             }
-            .padding(.horizontal, 13)
+            .wideColumnsMargins(13)
             .padding(.vertical, Spacing.s3)
         }
+        .wideColumnsScreen()
         .accessibilityLabel("Loading booking form")
     }
 
@@ -634,6 +669,7 @@ private struct IntakeSelect: View {
                             lineWidth: error != nil ? 1.5 : 1
                         )
                 )
+                .pointerCardHover(cornerRadius: Radii.md)
             }
             FieldFootnote(error: error, helper: nil)
         }
@@ -673,6 +709,8 @@ private struct IntakeMultiSelect: View {
                             RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                                 .strokeBorder(on ? accent : Theme.Color.appBorder, lineWidth: on ? 1.5 : 1)
                         )
+                        .pointerCardHover(cornerRadius: Radii.md)
+                        .hitAreaOnBigScreens(vertical: 3)
                     }
                     .buttonStyle(.plain)
                 }
@@ -709,6 +747,8 @@ private struct IntakeCheckbox: View {
                             lineWidth: error != nil ? 1.5 : 1
                         )
                 )
+                .pointerCardHover(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(vertical: 1)
             }
             .buttonStyle(.plain)
             FieldFootnote(error: error, helper: nil)

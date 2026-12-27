@@ -48,7 +48,7 @@ enum AddressVerificationError: String, CaseIterable {
         case .stepUpRequired:
             "This building has both homes and businesses, so we need to confirm you live here."
         case .unavailable:
-            "Address verification is temporarily unavailable."
+            "We can't check addresses right now."
         }
     }
 
@@ -69,7 +69,7 @@ enum AddressVerificationError: String, CaseIterable {
         case .stepUpRequired:
             "We'll send a code to this address to confirm."
         case .unavailable:
-            "This one is on us — please try again in a few minutes."
+            "This is on our side, not your address. Please try again later."
         }
     }
 

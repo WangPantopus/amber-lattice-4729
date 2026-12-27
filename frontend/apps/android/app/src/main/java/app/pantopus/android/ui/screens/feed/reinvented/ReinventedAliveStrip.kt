@@ -42,6 +42,7 @@ import app.pantopus.android.ui.screens.feed.reinvented.window.LocalWindowOrigin
 import app.pantopus.android.ui.screens.feed.reinvented.window.openFrom
 import app.pantopus.android.ui.screens.feed.reinvented.window.windowOriginFocus
 import app.pantopus.android.ui.screens.moments.components.MomentStripFace
+import app.pantopus.android.ui.screens.moments.map.MomentsScheduledCell
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -50,14 +51,16 @@ import app.pantopus.android.ui.theme.Spacing
 /**
  * "Pulse, reinvented" phase 1, Alive right now (PHASE-1 §2 piece 6; CONTRACT 6c): over the list, a strip of tall
  * previews: Moments live from here with their weather, plans starting soon, and rings for people you know. A tap opens
- * the Moment in today's viewer, the plan in Plans, or the person's Moments. Nothing is drawn when the strip is empty.
+ * the Moment in today's viewer, the plan in Plans, or the person's Moments. The person's own Moments that share later
+ * wait here too, with their time and Delete. Nothing is drawn when the strip is empty.
  */
 @Composable
 internal fun ReinventedAliveStrip(
     strip: ReinventedStripResponse,
+    waiting: List<MomentDto>,
     actions: ReinventedStripActions,
 ) {
-    if (strip.isEmpty) return
+    if (strip.isEmpty && waiting.isEmpty()) return
     Column(modifier = Modifier.fillMaxWidth().testTag("reinventedPulse.alive"), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         Text(
             "Alive right now",
@@ -70,6 +73,8 @@ internal fun ReinventedAliveStrip(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.s4),
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
+            // Your own that share later: they say when, and can be deleted before.
+            waiting.forEach { moment -> MomentsScheduledCell(moment, actions.onDeleteScheduled) }
             strip.liveHere.forEach { live -> LiveTile(live.moment) { actions.onOpenMoment(live.moment) } }
             strip.plansSoon.forEach { plan -> PlanTile(plan) { actions.onOpenPlan(plan.id) } }
             strip.people.forEach { ring -> PersonTile(ring) { actions.onOpenRing(ring) } }
@@ -142,7 +147,8 @@ private fun PlanTile(
     onClick: () -> Unit,
 ) {
     val title = plan.title.orEmpty()
-    Tile("Plan starting soon: $title", "reinventedPulse.alive.plan.${plan.id}", onClick) {
+    val begun = plan.state == "live"
+    Tile(if (begun) "Plan happening now: $title" else "Plan starting soon: $title", "reinventedPulse.alive.plan.${plan.id}", onClick) {
         Column(
             modifier = Modifier.fillMaxSize().background(PantopusColors.primary600).padding(Spacing.s2),
             verticalArrangement = Arrangement.spacedBy(Spacing.s2),
@@ -154,7 +160,12 @@ private fun PlanTile(
                 strokeWidth = 2.2f,
                 tint = Color.White,
             )
-            Text("Starting soon", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.85f))
+            Text(
+                if (begun) "Happening now" else "Starting soon",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White.copy(alpha = 0.85f),
+            )
             Text(title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 4, overflow = TextOverflow.Ellipsis)
         }
     }

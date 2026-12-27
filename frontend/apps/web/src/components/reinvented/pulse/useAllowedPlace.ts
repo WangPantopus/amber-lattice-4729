@@ -13,10 +13,11 @@ const WAIT_MS = 1500;
  *
  * `waiting` is true only when `hold` is given, a browser that can tell is there, and it is not yet known whether a
  * position is coming: until the browser says it does not share one (a few milliseconds), the position arrives, or 1.5 s
- * have passed. A position that arrives after that is still given.
+ * have passed. A position that arrives after that is still given, and `coming` is true until it is here or fails.
  */
-export function useAllowedPlace(hold: boolean): { here: Point | null; waiting: boolean } {
+export function useAllowedPlace(hold: boolean): { here: Point | null; waiting: boolean; coming: boolean } {
   const [here, setHere] = useState<Point | null>(null);
+  const [coming, setComing] = useState(false);
   const [waiting, setWaiting] = useState(
     () => hold && typeof navigator !== 'undefined' && !!navigator.geolocation && typeof navigator.permissions?.query === 'function',
   );
@@ -32,13 +33,18 @@ export function useAllowedPlace(hold: boolean): { here: Point | null; waiting: b
       .then((permission) => {
         if (gone) return;
         if (permission.state !== 'granted') return done();
+        setComing(true);
         navigator.geolocation.getCurrentPosition(
           (pos) => {
             if (gone) return;
             setHere({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
             setWaiting(false);
+            setComing(false);
           },
-          done,
+          () => {
+            done();
+            if (!gone) setComing(false);
+          },
           { maximumAge: 5 * 60_000, timeout: 6_000 },
         );
       })
@@ -48,5 +54,5 @@ export function useAllowedPlace(hold: boolean): { here: Point | null; waiting: b
       window.clearTimeout(limit);
     };
   }, []);
-  return { here, waiting };
+  return { here, waiting, coming };
 }

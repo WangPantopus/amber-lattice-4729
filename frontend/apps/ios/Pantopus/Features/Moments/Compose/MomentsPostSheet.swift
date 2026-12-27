@@ -38,6 +38,7 @@ struct MomentsPostStage: View {
             case .table: tableStage
             }
         }
+        .mailClosesOnEscape(model.retakeWord, dropsWords: model.retakeDropsPictures) { model.askRetake() }
         // A fold can take the stage away and bring it back: the looping video carries on.
         .onAppear { player?.play() }
         .onDisappear { player?.pause() }
@@ -227,15 +228,7 @@ struct MomentsPostSheet: View {
         // One sheet for both: the short list of names (when more than one fits) and the place picker it can open,
         // which is the Pulse composer's around the pin, with only venues within reach of it.
         .sheet(isPresented: Binding(get: { model.picksPlace || model.findsPlace }, set: { if !$0 { model.closePlaceSheets() } })) {
-            Group {
-                if model.findsPlace, let anchor = model.placePickerAnchor {
-                    placeFinder(anchor: anchor)
-                } else {
-                    MomentsPlacePicker(model: model) { model.picksPlace = false }
-                }
-            }
-            .presentationDetents(model.findsPlace ? [.large] : [.medium])
-            .presentationBackground(Theme.Color.appSurface)
+            placeSheet
         }
     }
 
@@ -409,6 +402,7 @@ struct MomentsPostSheet: View {
                                 .stroke(selected ? Theme.Color.primarySolid : Theme.Color.appBorder, lineWidth: 1)
                         )
                         .contentShape(Rectangle())
+                        .pointerLift(cornerRadius: 12)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(hours == 1 ? "1 hour" : "\(hours) hours")
@@ -442,6 +436,7 @@ struct MomentsPostSheet: View {
                         .shadow(color: .black.opacity(selected ? 0.12 : 0), radius: 1.5, x: 0, y: 1)
                 )
                 .contentShape(Rectangle())
+                .pointerLift(cornerRadius: 9)
         }
         .buttonStyle(.plain)
         .disabled(!usable)
@@ -471,13 +466,13 @@ struct MomentsPostSheet: View {
 }
 
 private extension MomentsPostSheet {
+    func submit() {
+        Keyboard.close()
+        Task { if await model.post() { onPosted() } }
+    }
+
     var postButton: some View {
-        Button {
-            Keyboard.close()
-            Task {
-                if await model.post() { onPosted() }
-            }
-        } label: {
+        Button(action: submit) {
             ZStack {
                 Text(model.postLabel)
                     .font(.system(size: 16, weight: .bold))
@@ -489,9 +484,11 @@ private extension MomentsPostSheet {
             .background(Capsule().fill(Theme.Color.primarySolid))
             .opacity(model.canPost ? 1 : 0.5)
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(!model.canPost)
+        .sendsOnCommandReturn("Post", enabled: model.canPost, isSending: model.isPosting, perform: submit)
         .accessibilityIdentifier("moments.post.submit")
     }
 }

@@ -1,0 +1,394 @@
+//
+//  StorefrontCheckoutSheet.swift
+//  Pantopus
+//
+//  "Your bag" (Wave D): where and when to pick up, the items, a coupon, how to pay, a tip, the server's lines and the
+//  one button. Once the order is in, the same sheet shows it (`OrderTrackerView`). `StorefrontCheckoutModel` does the
+//  work.
+//
+
+import SwiftUI
+
+/// What opens the bag of a business.
+struct StorefrontCheckoutTarget: Identifiable, Hashable {
+    let businessId: String
+    let businessName: String
+    var places: [Storefront.Place] = []
+    /// The locations of each item that isn't sold at all of them.
+    var soldAt: [String: [String]] = [:]
+    var takesCards = true
+    var takesSchedule = false
+    /// The pickup time a link asked for.
+    var pickupAt: Date?
+    /// What of a suggestion couldn't go in the bag.
+    var missing: String?
+
+    var id: String {
+        businessId
+    }
+}
+
+extension StorefrontCheckoutTarget {
+    /// The bag at the business whose page this is; nil while it takes no orders.
+    /// `menu`: the page's, with things from further down it.
+    init?(_ page: BusinessProfileContent, menu: Storefront? = nil, pickupAt: Date? = nil) {
+        guard let storefront = menu ?? page.storefront else { return nil }
+        self.init(
+            businessId: page.businessId,
+            businessName: page.header.displayName,
+            places: storefront.places,
+            soldAt: Dictionary(storefront.items.compactMap { item in item.soldAt.map { (item.id, $0) } }) { first, _ in first },
+            takesCards: storefront.commerce.prepaidAvailable,
+            takesSchedule: storefront.takesSchedule,
+            pickupAt: pickupAt
+        )
+    }
+}
+
+@MainActor
+struct StorefrontCheckoutSheet: View {
+    @State var model: StorefrontCheckoutModel
+    @State private var note = ""
+    @State var typesCode = false
+    @State var code = ""
+    @State var typesTip = false
+    @State var tipText = ""
+    /// "Verify your phone", over the bag.
+    @State var verifying: PhoneVerificationModel?
+    /// The pickup times, over the bag.
+    @State var picksTime = false
+    @State var typesGiftCode = false
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The sheet's width, for the bag in two columns on a wide sheet.
+    @State private var width: CGFloat = 0
+    let missing: String?
+    private let onClose: (@MainActor () -> Void)?
+
+    init(target: StorefrontCheckoutTarget, onClose: (@MainActor () -> Void)? = nil) {
+        _model = State(initialValue: StorefrontCheckoutModel(
+            businessId: target.businessId,
+            businessName: target.businessName,
+            places: target.places,
+            soldAt: target.soldAt,
+            startsWith: target.takesCards ? .prepaid : .payAtPickup,
+            takesSchedule: target.takesSchedule,
+            pickupAt: target.pickupAt
+        ))
+        missing = target.missing
+        self.onClose = onClose
+    }
+
+    var body: some View {
+        Group {
+            if let order = model.placed {
+                OrderTrackerView(orderId: order.id, seed: order, justPlaced: true, onBack: close) { again in
+                    model.orderAgain(again)
+                }
+            } else {
+                form
+            }
+        }
+        .keepsTypedWords(model.placed == nil && isTyping, isBusy: model.isPlacing)
+        .presentationDragIndicator(.visible)
+        // A long form: a page-sized sheet on an iPad, where the bag lays out in two columns; phones keep their sheet.
+        .presentationSizingPageOnIPad()
+        // A sheet isn't in the screen's reading column: the placed order's bar stays inside the sheet.
+        .environment(\.readableColumnInsets, .zero)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .dismissesKeyboardOnTapOutside()
+        // The bag and its note are kept; a code or a tip being typed isn't. No key places an order: only the button does.
+        .closesOnEscape(enabled: !model.isPlacing && (model.placed != nil || !isTyping), perform: close)
+    }
+
+    private var isTyping: Bool {
+        (typesCode && !code.isEmpty) || (typesTip && !tipText.isEmpty) || typesGiftCode
+    }
+
+    func close() {
+        if let onClose { onClose() } else { dismiss() }
+    }
+
+    /// A sheet wide enough for two columns (the shared rule).
+    private var isWide: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+    }
+
+    private var form: some View {
+        NavigationStack {
+            Group {
+                if let bag = model.bag {
+                    ScrollView {
+                        // On a wide sheet: where and what (pickup, time, the lines, reward, coupon) in one column, how
+                        // to pay and the total beside them. Elsewhere one column, in this order, as on a phone.
+                        WideColumns {
+                            VStack(alignment: .leading, spacing: Spacing.s4) {
+                                pickup()
+                                if model.takesSchedule { pickupTime(bag) }
+                                priceChanged
+                                lines(bag)
+                                reward(bag)
+                                coupon(bag)
+                            }
+                            .placeColumn(.leading, order: 0)
+                            VStack(alignment: .leading, spacing: Spacing.s4) {
+                                payment
+                                giftCard(bag)
+                                if model.mode == .prepaid { tips }
+                                messages
+                                summary
+                                punchCardLine
+                            }
+                            // In one column the gap is the stack's own; beside the other column it is left out.
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                        }
+                        .padding(Spacing.s4)
+                        .frame(maxWidth: isWide ? .infinity : 640)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
+                } else {
+                    EmptyState(
+                        icon: .shoppingBag,
+                        headline: "Your bag is empty",
+                        subcopy: "Add something from \(model.businessName) and it shows up here.",
+                        cta: EmptyState.CTA(title: "Back to the menu") { close() },
+                        tint: Theme.Color.businessBg,
+                        accent: Theme.Color.business
+                    )
+                    .frame(maxHeight: .infinity)
+                    .accessibilityIdentifier("checkout.empty")
+                }
+            }
+            .background(Theme.Color.appBg)
+            .navigationTitle("Your bag")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { close() }
+                        .disabled(model.isPlacing)
+                        .accessibilityIdentifier("checkout.close")
+                }
+            }
+        }
+        .task {
+            note = model.bag?.note ?? ""
+            await model.open()
+        }
+        .onChange(of: model.codeRefused) { _, refused in if refused { typesCode = true } }
+        .sheet(isPresented: $picksTime) {
+            PickupTimeSheet(
+                businessName: model.businessName,
+                times: model.times,
+                picked: model.bag?.pickup,
+                onRead: { await model.readTimes() },
+                onPick: { model.pick($0) }
+            )
+        }
+        .sheet(item: $verifying) { verifying in
+            PhoneVerificationSheet(
+                model: verifying,
+                reason: "With a verified phone you can pay \(model.businessName) at the counter when you pick up."
+            )
+        }
+        .accessibilityIdentifier("checkout")
+    }
+}
+
+// MARK: - Pickup and items
+
+extension StorefrontCheckoutSheet {
+    func card(@ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s3, content: content)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+    }
+
+    func title(_ text: String) -> some View {
+        Text(text)
+            .scaledFont(14, weight: .bold)
+            .foregroundStyle(Theme.Color.appText)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    func pickup() -> some View {
+        card {
+            HStack(alignment: .top, spacing: Spacing.s3) {
+                Icon(.store, size: 18, color: Theme.Color.business)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Pick up at \(model.businessName)")
+                        .scaledFont(15, weight: .bold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if model.places.count > 1, let place = model.pickupPlace {
+                        Text(place.name)
+                            .scaledFont(14, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("checkout.placeName")
+                    }
+                    if let address = model.pickupPlace?.address {
+                        Text(address)
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
+                    if let preview = model.preview, !model.isScheduling {
+                        let ready = preview.estimatedPrepMinutes.map { "Ready in about \($0) min" }
+                        Text([preview.storeOpenNow ? "Open now" : nil, ready].compactMap { $0 }.joined(separator: " \u{00B7} "))
+                            .scaledFont(13, weight: .semibold)
+                            .foregroundStyle(Theme.Color.success)
+                    }
+                    if let words = model.preview?.pickupInstructions, !words.isEmpty {
+                        Text(words)
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: Spacing.s0)
+            }
+            if model.places.count > 1 {
+                Menu {
+                    Picker("Pick up at", selection: Binding(get: { model.pickupPlace?.id }, set: { model.setPlace($0) })) {
+                        ForEach(model.places) { Text($0.name).tag(Optional($0.id)) }
+                    }
+                } label: {
+                    HStack(spacing: Spacing.s1) {
+                        Text("Change where")
+                            .scaledFont(13, weight: .semibold)
+                        Icon(.chevronDown, size: 13, color: Theme.Color.business)
+                    }
+                    .foregroundStyle(Theme.Color.business)
+                    .pointerHighlight(outset: 6)
+                    .hitArea(horizontal: 6, vertical: 12)
+                }
+                .accessibilityIdentifier("checkout.place")
+            }
+        }
+    }
+
+    /// As soon as possible, or a time they choose (Phase C1).
+    func pickupTime(_ bag: StorefrontBag) -> some View {
+        card {
+            title("Pickup time")
+            Picker("Pickup time", selection: Binding(get: { model.isScheduling }, set: { model.schedule($0) })) {
+                Text("As soon as possible").tag(false)
+                Text("Schedule").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("checkout.when")
+            if model.isScheduling {
+                Button { picksTime = true } label: {
+                    HStack(spacing: Spacing.s2) {
+                        Icon(.calendarClock, size: 16, color: Theme.Color.business)
+                        Text(bag.pickup?.words ?? "Choose a day and time")
+                            .scaledFont(14, weight: .semibold)
+                            .foregroundStyle(bag.pickup == nil ? Theme.Color.business : Theme.Color.appText)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: Spacing.s2)
+                        Icon(.chevronRight, size: 15, color: Theme.Color.appTextMuted)
+                    }
+                    .padding(.horizontal, Spacing.s3)
+                    .frame(minHeight: 46)
+                    .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerCardHover()
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the pickup times")
+                .accessibilityIdentifier("checkout.when.pick")
+                if let lost = model.timeLost {
+                    Text(lost)
+                        .scaledFont(13, weight: .semibold)
+                        .foregroundStyle(Theme.Color.warningStrong)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("checkout.when.lost")
+                } else if model.preview?.storeOpenNow == false {
+                    Text("\(model.pickupPlaceName) is closed right now. They see your order and answer when they open.")
+                        .scaledFont(13)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .disabled(model.isPlacing)
+    }
+
+    func lines(_ bag: StorefrontBag) -> some View {
+        card {
+            ForEach(bag.lines) { line in
+                lineRow(line)
+                Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+            }
+            PantopusTextField(
+                "A note for your order (optional)",
+                text: $note,
+                placeholder: "Will be there in 15 min",
+                identifier: "checkout.note"
+            )
+            .onChange(of: note) { _, new in
+                if new.count > 300 { note = String(new.prefix(300)) }
+                model.setNote(note)
+            }
+        }
+    }
+
+    func lineRow(_ line: StorefrontBagLine) -> some View {
+        let left = model.problem?.short[line.itemId]
+        return HStack(alignment: .center, spacing: Spacing.s3) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(line.name)
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let made = [line.optionsText, line.note].compactMap({ $0 }).nilIfEmpty {
+                    Text(made.joined(separator: " \u{00B7} "))
+                        .scaledFont(12.5)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let notHere = model.notHereWords(line) {
+                    Text(notHere)
+                        .scaledFont(12.5, weight: .semibold)
+                        .foregroundStyle(Theme.Color.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("checkout.line.notHere")
+                } else if let left {
+                    Text(left > 0 ? "Only \(left) left" : "Sold out")
+                        .scaledFont(12.5, weight: .semibold)
+                        .foregroundStyle(Theme.Color.error)
+                } else if let price = priced(line) {
+                    Text(price)
+                        .scaledFont(13, weight: .semibold)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+            }
+            Spacer(minLength: Spacing.s2)
+            StorefrontQuantity(quantity: line.quantity, name: line.name) { model.setQuantity($0, of: line) }
+                .disabled(model.isPlacing)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("checkout.line")
+    }
+
+    /// The server's price for this line; nothing while it hasn't priced it.
+    func priced(_ line: StorefrontBagLine) -> String? {
+        let made = Set(line.options.map(\.id))
+        return model.preview?.items.first {
+            $0.catalogItemId == line.itemId && $0.quantity == line.quantity && Set($0.modifiers.map(\.optionId)) == made
+        }?.lineTotalText
+    }
+}
+
+private extension Array {
+    var nilIfEmpty: Self? {
+        isEmpty ? nil : self
+    }
+}

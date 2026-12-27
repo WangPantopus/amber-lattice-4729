@@ -97,7 +97,7 @@ export function useStudioWrite({
   /** The photo to read, or null (a video or a text card). */
   photo: File | null;
   audience: 'nearby' | 'connections';
-  /** The place the words may name: a venue or where it was taken; at home only the town. Never a street address. */
+  /** The place the words may name: a venue or where it was taken; at home or on a plain street only the town. Never a street address. */
   place: string | null;
   fields: StudioWriteFields;
   busy: boolean;

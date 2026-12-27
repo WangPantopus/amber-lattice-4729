@@ -179,6 +179,7 @@ struct PulseConversationStrip: View {
                 .padding(.top, Spacing.s2)
             }
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)

@@ -13,6 +13,7 @@ import SwiftUI
 /// newly-created or -updated pet (or nil on dismiss without submit).
 public struct AddPetWizardView: View {
     @State private var viewModel: AddPetWizardViewModel
+    private let existing: PetDTO?
     private let onClose: (PetDTO?) -> Void
 
     public init(
@@ -24,6 +25,7 @@ public struct AddPetWizardView: View {
             homeId: homeId,
             existing: existing
         ))
+        self.existing = existing
         self.onClose = onClose
     }
 
@@ -34,6 +36,7 @@ public struct AddPetWizardView: View {
                 AddPetErrorBanner(message: error)
             }
         }
+        .livePreview { AddPetPreview(form: viewModel.form, existing: existing) }
         .onChange(of: viewModel.pendingEvent) { _, event in
             handle(event)
         }
@@ -76,16 +79,17 @@ public struct AddPetWizardView: View {
 
 private struct SpeciesStep: View {
     @Bindable var viewModel: AddPetWizardViewModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         HeadlineBlock(AddPetStep.species.title)
         SubcopyBlock(AddPetStep.species.subcopy)
         // Two-column grid feels right at phone widths and lets every
-        // canonical species be tappable without scrolling.
-        let columns = [
-            GridItem(.flexible(), spacing: Spacing.s2),
-            GridItem(.flexible(), spacing: Spacing.s2)
-        ]
+        // canonical species be tappable without scrolling; as many as fit on a big screen, and two again at the
+        // accessibility text sizes.
+        let columns = dynamicTypeSize.isAccessibilitySize
+            ? Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 2)
+            : WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s2)
         LazyVGrid(columns: columns, spacing: Spacing.s2) {
             ForEach(PetSpecies.allCases, id: \.self) { species in
                 SpeciesTile(
@@ -103,6 +107,7 @@ private struct SpeciesTile: View {
     let species: PetSpecies
     let isSelected: Bool
     let onTap: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let palette = species.palette
@@ -123,6 +128,9 @@ private struct SpeciesTile: View {
                 Text(species.label)
                     .pantopusTextStyle(.body)
                     .foregroundStyle(Theme.Color.appText)
+                    // Four across on the open Duo upright, "Hamster" broke before its last letter.
+                    .lineLimit(WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize ? 1 : nil)
+                    .minimumScaleFactor(WideLayout.isBigScreen ? 0.85 : 1)
                 Spacer()
             }
             .padding(Spacing.s3)
@@ -135,6 +143,7 @@ private struct SpeciesTile: View {
                     )
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("addPet_species_\(species.rawValue)")

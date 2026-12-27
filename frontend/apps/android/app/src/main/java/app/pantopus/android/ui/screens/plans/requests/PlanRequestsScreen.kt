@@ -47,6 +47,7 @@ import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.plans.LocalPlanOpenProfile
 import app.pantopus.android.ui.screens.plans.components.PlanAvatar
 import app.pantopus.android.ui.screens.plans.components.PlanOverline
@@ -219,6 +220,7 @@ private fun RequestsHeader(
                 checked = on,
                 onCheckedChange = onHostedBefore,
                 colors = SwitchDefaults.colors(checkedTrackColor = PantopusColors.primary600),
+                modifier = Modifier.switchName("Let in people you've hosted"),
             )
         }
     }

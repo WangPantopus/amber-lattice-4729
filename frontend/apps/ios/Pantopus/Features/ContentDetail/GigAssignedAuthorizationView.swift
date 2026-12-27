@@ -23,20 +23,24 @@ struct GigAssignedAuthorizationView: View {
                     }
                 }
             }
+            .tellsCardItsHeight()
             .navigationTitle("Payment authorization")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") {
-                        model.retire()
-                        dismiss()
-                    }
-                    .disabled(model.busy)
+                    Button("Close", action: close)
+                        .disabled(model.busy)
                 }
             }
             .interactiveDismissDisabled(model.busy)
             .task { await model.checkStatus() }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         }
+        .closesOnEscape(enabled: !model.busy, perform: close)
+    }
+
+    private func close() {
+        model.retire()
+        dismiss()
     }
 }

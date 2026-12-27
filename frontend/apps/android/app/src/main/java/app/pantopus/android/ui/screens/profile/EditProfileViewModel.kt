@@ -32,11 +32,12 @@ import app.pantopus.android.ui.screens.auth.AuthValidation
 import app.pantopus.android.ui.screens.shared.form.FormAggregate
 import app.pantopus.android.ui.screens.shared.form.FormFieldState
 import app.pantopus.android.ui.screens.shared.form.FormValidator
+import app.pantopus.android.ui.screens.shared.form.PhoneAsTyped
 import app.pantopus.android.ui.screens.shared.form.all
-import app.pantopus.android.ui.screens.shared.form.e164Phone
 import app.pantopus.android.ui.screens.shared.form.isoDateOrEmpty
 import app.pantopus.android.ui.screens.shared.form.maxLength
 import app.pantopus.android.ui.screens.shared.form.optionalLength
+import app.pantopus.android.ui.screens.shared.form.phone
 import app.pantopus.android.ui.screens.shared.form.required
 import app.pantopus.android.ui.screens.shared.form.urlOrEmpty
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -905,7 +906,7 @@ class EditProfileViewModel
                 firstName = trimmed(EditProfileField.FirstName),
                 middleName = trimmed(EditProfileField.MiddleName),
                 lastName = trimmed(EditProfileField.LastName),
-                phoneNumber = trimmed(EditProfileField.PhoneNumber),
+                phoneNumber = trimmed(EditProfileField.PhoneNumber)?.let { PhoneAsTyped.stored(it) ?: it },
                 address = trimmed(EditProfileField.Address),
                 city = trimmed(EditProfileField.City),
                 state = trimmed(EditProfileField.State),
@@ -993,7 +994,7 @@ class EditProfileViewModel
                         FormValidator.optionalLength("Middle name", min = 1, max = 255),
                     EditProfileField.Bio to FormValidator.maxLength(2000),
                     EditProfileField.Tagline to FormValidator.maxLength(255),
-                    EditProfileField.PhoneNumber to FormValidator.e164Phone(),
+                    EditProfileField.PhoneNumber to FormValidator.phone(),
                     EditProfileField.DateOfBirth to FormValidator.isoDateOrEmpty(),
                     EditProfileField.Address to FormValidator.optionalLength("Address", min = 5, max = 255),
                     EditProfileField.City to FormValidator.optionalLength("City", min = 2, max = 100),

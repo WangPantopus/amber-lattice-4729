@@ -11,7 +11,7 @@
 //  (`backend/routes/chats.js:1837`).
 //
 
-import Foundation
+import UIKit
 
 /// Registry of room ids visible in currently-mounted conversation
 /// screens. Entries are keyed per owner (the VM instance) because
@@ -24,6 +24,8 @@ public final class ActiveChatThreadTracker {
 
     private var roomIdsByOwner: [ObjectIdentifier: Set<String>] = [:]
     private var topicIdsByOwner: [ObjectIdentifier: String] = [:]
+    /// The window (`\.appSceneID`) an owner's screen is in, once known.
+    private var sceneIdsByOwner: [ObjectIdentifier: String] = [:]
 
     public init() {}
 
@@ -33,16 +35,30 @@ public final class ActiveChatThreadTracker {
         topicIdsByOwner[owner] = topicId
     }
 
+    /// The window an owner's screen is in: a chat in a window that was put away or closed isn't being read.
+    public func setWindow(_ sceneId: String, owner: ObjectIdentifier) {
+        sceneIdsByOwner[owner] = sceneId
+    }
+
     /// Withdraw an owner's registration (conversation screen torn down).
     public func clear(owner: ObjectIdentifier) {
         roomIdsByOwner[owner] = nil
         topicIdsByOwner[owner] = nil
+        sceneIdsByOwner[owner] = nil
     }
 
     /// Whether any mounted conversation screen is showing this room.
     public func isViewingRoom(_ roomId: String, topicId: String? = nil) -> Bool {
         roomIdsByOwner.contains { owner, rooms in
-            rooms.contains(roomId) && (topicIdsByOwner[owner] == nil || topicIdsByOwner[owner] == topicId)
+            rooms.contains(roomId) && (topicIdsByOwner[owner] == nil || topicIdsByOwner[owner] == topicId) && !isPutAway(owner)
         }
+    }
+
+    /// The app is in use in another window, and this owner's is in the background or closed. With one window a push is
+    /// shown in the app only while that window is up, so the answer stays as it was.
+    private func isPutAway(_ owner: ObjectIdentifier) -> Bool {
+        guard let sceneId = sceneIdsByOwner[owner] else { return false }
+        guard let scene = AppScenes.scene(withID: sceneId) else { return true }
+        return scene.activationState == .background || scene.activationState == .unattached
     }
 }

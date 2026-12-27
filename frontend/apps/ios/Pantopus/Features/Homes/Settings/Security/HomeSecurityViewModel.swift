@@ -36,6 +36,9 @@ public final class HomeSecurityViewModel: GroupedListDataSource {
 
     public private(set) var state: GroupedListState = .loading
 
+    /// Access control is the page's only group (`groups()`).
+    public let loadsOneGroup = true
+
     public let homeId: String
     /// Snapshot of every toggle's current value. Indexed by row id
     /// so the projection + helper logic stay in lockstep.

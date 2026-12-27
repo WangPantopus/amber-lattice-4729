@@ -11,6 +11,9 @@
  *   POST /:token/confirm        the sheet closed: paid once Stripe says so; answers the paid screen
  *   Without an account (services/guestCheckout.js), /pay also takes { guest_email, guest_name?, client_request_id } and
  *   answers a guest_receipt_token, which /confirm then takes. Neither sent and no session: 401, as ever.
+ *   A Crew Day's link (services/businessMoney/crewDayLinks) has the same address and answers, but every house on the
+ *   street pays it, each in a row of its own: /pay also takes { house } and, from an account paying for another house,
+ *   a new client_request_id. Nobody holds it, so it has no /claim.
  *   POST /:token/stop-emails    "Don't send me payment requests" (the email's link and one-click header)
  *   GET  /b/:username           the counter page: the business and whether it takes payments here now
  *
@@ -29,6 +32,7 @@ const logger = require('../utils/logger');
 const { financialWriteLimiter, couponCodeLimiter } = require('../middleware/rateLimiter');
 const { isFeatureEnabled } = require('../services/featureFlagService');
 const payLinks = require('../services/businessMoney/payLinks');
+const crewDayLinks = require('../services/businessMoney/crewDayLinks');
 const invoicePayments = require('../services/businessMoney/invoicePayments');
 const { isStripeFault } = require('../services/businessMoney/shared');
 const guestCheckout = require('../services/guestCheckout');
@@ -88,7 +92,7 @@ router.get('/:token', optionalAuth, async (req, res) => {
   try {
     const invoice = await payLinks.byToken(req.params.token);
     if (!invoice) return res.status(404).json(UNAVAILABLE);
-    const view = await payLinks.preview(invoice, req.user || null);
+    const view = await (crewDayLinks.isLink(invoice) ? crewDayLinks : payLinks).preview(invoice, req.user || null);
     if (!view) return res.status(404).json(UNAVAILABLE);
     if (view.status === 'open' && !(await isFeatureEnabled('business_pay_links', String(invoice.business_user_id)))) {
       view.status = 'unavailable';
@@ -125,6 +129,8 @@ const guestFields = {
   guest_name: Joi.string().trim().max(200).allow('', null),
   client_request_id: Joi.string().max(64),
 };
+/** On a Crew Day's link: which house it is for, as the crew will know it. */
+const houseField = { house: Joi.string().trim().max(60).allow('', null) };
 const guestToken = Joi.object({ guest_receipt_token: Joi.string().max(100) });
 
 /** A guest's paid purchase: its paid screen, and the token that saves it to an account. */
@@ -147,19 +153,24 @@ router.post('/:token/quote', optionalAuth, couponCodeLimiter, validate(tipSchema
   }
 });
 
-router.post('/:token/pay', payerOrGuest, financialWriteLimiter, couponCodeLimiter, guestStartLimiter, validate(tipSchema.keys(guestFields)), async (req, res) => {
+router.post('/:token/pay', payerOrGuest, financialWriteLimiter, couponCodeLimiter, guestStartLimiter, validate(tipSchema.keys({ ...guestFields, ...houseField })), async (req, res) => {
   try {
     const invoice = await payableLink(req, res);
     if (!invoice) return;
     const guest = req.user ? null : guestCheckout.guestFrom(req.body);
     const receipt = guest ? await guestCheckout.receiptTokenFor('invoice', invoice.id, guest.requestId) : null;
     const viewer = guest ? guestCheckout.guestPayer(guest, receipt) : { id: req.user.id };
-    // The viewer's hold, made or refreshed now, so it outlasts making the payment.
-    const held = await payLinks.claim(invoice.id, viewer);
-    const sheet = await invoicePayments.startPayment(held, viewer, {
+    const payment = {
       tipCents: req.body.tip_cents || 0, expectedTotalCents: req.body.expected_total_cents ?? null,
       offerRedemptionId: guest ? null : await couponFrom(req.body, { businessUserId: invoice.business_user_id, buyerId: req.user.id }),
-    });
+    };
+    if (crewDayLinks.isLink(invoice)) {
+      const own = await crewDayLinks.start(invoice, viewer, { ...payment, house: req.body.house, requestId: req.body.client_request_id });
+      return res.json(receipt ? { ...own, guest_receipt_token: receipt.token } : own);
+    }
+    // The viewer's hold, made or refreshed now, so it outlasts making the payment.
+    const held = await payLinks.claim(invoice.id, viewer);
+    const sheet = await invoicePayments.startPayment(held, viewer, payment);
     res.json(receipt ? { ...sheet, guest_receipt_token: receipt.token, hold_until: held.checkout_hold_until } : sheet);
   } catch (err) {
     sendError(res, err, 'Failed to start this payment', 'Pay-link pay error');
@@ -168,9 +179,14 @@ router.post('/:token/pay', payerOrGuest, financialWriteLimiter, couponCodeLimite
 
 router.post('/:token/confirm', payerOrGuest, confirmLimiter, async (req, res) => {
   try {
-    const invoice = await payLinks.byToken(req.params.token);
+    let invoice = await payLinks.byToken(req.params.token);
     if (!invoice) return res.status(404).json(UNAVAILABLE);
-    if (!req.user) return await confirmGuest(invoice, req, res);
+    if (crewDayLinks.isLink(invoice)) {
+      invoice = await crewDayLinks.rowToConfirm(invoice, req.user, req.body?.guest_receipt_token);
+      if (!invoice) return res.status(400).json({ error: 'No payment was started for this link.', code: 'NO_PAYMENT' });
+    }
+    // A house that paid without an account stays a guest's until it is saved to one, whoever has signed in since.
+    if (!req.user || (invoice.crew_day_link_id && !invoice.recipient_user_id)) return await confirmGuest(invoice, req, res);
     const viewerId = req.user.id;
     // Refunded in full since, it is still their payment: the paid screen says so.
     if (invoicePayments.wasPaid(invoice) && invoice.recipient_user_id === viewerId) return res.json({ paid_screen: await payLinks.paidScreen(invoice) });

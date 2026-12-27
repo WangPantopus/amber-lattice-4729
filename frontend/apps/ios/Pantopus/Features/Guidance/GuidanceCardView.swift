@@ -134,6 +134,7 @@ struct GuidanceCardView: View {
             Icon(.x, size: closeSize, strokeWidth: 2, color: Theme.Color.appText)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .padding(.top, 18)
@@ -175,6 +176,7 @@ struct GuidanceCardView: View {
                 .frame(maxWidth: .infinity, minHeight: 54)
                 .background(Theme.Color.primarySolid, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .pointerLift(cornerRadius: 16)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("guidance.card.\(card.id.rawValue).primary")

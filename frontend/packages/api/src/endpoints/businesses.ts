@@ -4,7 +4,11 @@
 // ============================================================
 
 import { get, post, put, del, patch, getApiBaseUrl, fetchAuthHeaders } from '../client';
+import type { GiftCardOffer } from './giftCards';
+import type { LoyaltySummary } from './loyalty';
 import type { BusinessMomentAction } from './moments';
+import type { PosConnectionSummary } from './posSync';
+import type { CommerceSettings, FulfillmentMode, ModifierGroup, StorefrontCommerce } from './storefrontOrders';
 import type {
   ValidateBusinessAddressRequest,
   BusinessAddressVerdict,
@@ -134,6 +138,18 @@ export interface CatalogItem {
   details?: Record<string, any>;
   sort_order: number;
   category?: { id: string; name: string; slug?: string };
+  // ── Ordering (Wave D): absent from an older server. ──
+  is_orderable?: boolean;
+  fulfillment_modes?: FulfillmentMode[];
+  modifiers?: ModifierGroup[] | null;
+  track_inventory?: boolean;
+  /** The business's own reads only: a public page says `in_stock` and `low_stock`. */
+  stock_quantity?: number | null;
+  in_stock?: boolean;
+  prep_minutes?: number | null;
+  /** The register it is kept in step with. */
+  external_provider?: 'square' | 'shopify' | 'stripe_products' | (string & {}) | null;
+  last_synced_at?: string | null;
 }
 
 export interface BusinessPage {
@@ -260,6 +276,15 @@ export interface BusinessDashboardResponse {
   onboarding: OnboardingStatus;
   /** Switches decided for this business (Wave F: insights_v2); absent from older servers. */
   features?: { insights_v2?: boolean } | null;
+  // ── Ordering (Wave D): absent from an older server. ──
+  commerce_settings?: CommerceSettings | null;
+  /** New orders waiting for an answer (orders.manage). */
+  pending_orders_count?: number;
+  /** Tables asked for and not answered yet; absent when there are none, or this person may not answer them. */
+  table_requests?: { count: number; line: string; request_id: string | null } | null;
+  /** Customers who ask for their money back and wait; absent when there are none, or this person may not refund. */
+  refund_asks?: { count: number; line: string; order_id: string | null } | null;
+  pos_connections_summary?: PosConnectionSummary[];
 }
 
 // ---- Username Check ----
@@ -442,7 +467,8 @@ export async function updateLocation(businessId: string, locationId: string, dat
   return patch(`/api/businesses/${businessId}/locations/${locationId}`, data);
 }
 
-export async function deleteLocation(businessId: string, locationId: string): Promise<{ message: string }> {
+/** `items_sold_nowhere`: how many items were sold only there. Absent from an older server. */
+export async function deleteLocation(businessId: string, locationId: string): Promise<{ message: string; items_sold_nowhere?: number }> {
   return del(`/api/businesses/${businessId}/locations/${locationId}`);
 }
 
@@ -590,6 +616,13 @@ export async function createCatalogItem(businessId: string, data: {
   tags?: string[];
   details?: Record<string, any>;
   sort_order?: number;
+  // Ordering (Wave D): `is_orderable` needs one price of at least $0.50, and a product or a menu item.
+  is_orderable?: boolean;
+  in_stock?: boolean;
+  track_inventory?: boolean;
+  stock_quantity?: number | null;
+  prep_minutes?: number | null;
+  modifiers?: ModifierGroup[];
   /** One id per intended item, reused on a retry, so a lost reply can't add it twice. */
   client_request_id?: string;
 }): Promise<{ item: CatalogItem }> {
@@ -603,8 +636,34 @@ export async function getCatalogItems(businessId: string, params?: {
   is_featured?: string;
   limit?: number;
   offset?: number;
-}): Promise<{ items: CatalogItem[] }> {
+}): Promise<{ items: CatalogItem[]; total?: number }> {
   return get(`/api/businesses/${businessId}/catalog/items`, params);
+}
+
+/** One item, archived or not. */
+export async function getCatalogItem(businessId: string, itemId: string): Promise<{ item: CatalogItem }> {
+  return get(`/api/businesses/${businessId}/catalog/items/${itemId}`);
+}
+
+/** One change to many items, all or none; `prices_kept` counts the ones whose price stayed (a register's, or none). */
+export async function changeCatalogItems(businessId: string, itemIds: string[], changes: {
+  status?: 'active' | 'draft' | 'archived';
+  /** null takes them out of their category. */
+  category_id?: string | null;
+  is_featured?: boolean;
+  /** 10 raises prices by 10%, -10 lowers them. */
+  price_percent?: number;
+  /** 1 (the cent), 5, 10, 25, 50 or 100 (the dollar). */
+  price_round_cents?: number;
+  /** Where they are sold; empty is every location. */
+  available_at_location_ids?: string[];
+}): Promise<{ updated: number; prices_kept: number }> {
+  return post(`/api/businesses/${businessId}/catalog/items/bulk`, { item_ids: itemIds, ...changes });
+}
+
+/** More of a public catalog too long for its page (the page carries the first 300 and `catalog_total`), 100 at a time; or, with `ids`, only those items. */
+export async function getPublicCatalogItems(username: string, offset: number, ids?: string[]): Promise<{ items: PublicCatalogItem[]; total: number }> {
+  return get(`/api/b/${encodeURIComponent(username)}/catalog/items`, ids ? { ids: ids.join(',') } : { offset });
 }
 
 export async function updateCatalogItem(businessId: string, itemId: string, data: Partial<{
@@ -619,8 +678,9 @@ export async function updateCatalogItem(businessId: string, itemId: string, data
   price_unit: string;
   currency: string;
   duration_minutes: number | null;
-  image_file_id: string;
-  image_url: string;
+  /** Both null: the photo is taken off. */
+  image_file_id: string | null;
+  image_url: string | null;
   gallery_file_ids: string[];
   status: string;
   is_featured: boolean;
@@ -628,6 +688,13 @@ export async function updateCatalogItem(businessId: string, itemId: string, data
   tags: string[];
   details: Record<string, any>;
   sort_order: number;
+  // Ordering (Wave D): `is_orderable` needs one price of at least $0.50, and a product or a menu item.
+  is_orderable: boolean;
+  in_stock: boolean;
+  track_inventory: boolean;
+  stock_quantity: number | null;
+  prep_minutes: number | null;
+  modifiers: ModifierGroup[];
 }>): Promise<{ item: CatalogItem }> {
   return patch(`/api/businesses/${businessId}/catalog/items/${itemId}`, data);
 }
@@ -730,6 +797,11 @@ export interface PublicCatalogItem extends CatalogItem {
   can_ask_quote?: boolean;
   book_url?: string | null;
   booking?: { page_slug: string; event_type_slug: string; duration_min?: number | null; pay_now_cents?: number | null; pay_text?: string | null } | null;
+  category_name?: string | null;
+  /** Three or fewer are left. */
+  low_stock?: boolean;
+  /** The locations it is sold at; null (or absent, from an older server) is all of them. */
+  sold_at_location_ids?: string[] | null;
 }
 
 /** The business's booking page, while customers can book it (business-discovery-map CONTRACT §11). */
@@ -778,6 +850,8 @@ export async function getPublicBusinessProfile(username: string, options?: Publi
   pages: BusinessPage[];
   defaultPage: (BusinessPage & { blocks: PageBlock[] }) | null;
   catalog: PublicCatalogItem[];
+  /** How many active items there are; the page carries the first 300 (absent from an older server). */
+  catalog_total?: number;
   founding_slot?: { slot_number: number } | null;
   /** "Ask for a quote" for this viewer (Wave C). */
   can_ask_quote?: boolean;
@@ -785,6 +859,8 @@ export async function getPublicBusinessProfile(username: string, options?: Publi
   booking?: PublicBusinessBooking | null;
   /** Its newest live Business Moments this viewer may see, at most two (CONTRACT §11). */
   active_moments?: BusinessLiveMoment[];
+  /** Ordering here (Wave D); absent from an older server. */
+  commerce?: StorefrontCommerce | null;
 }> {
   return get(`/api/businesses/public/${username}`, publicReadParams(options));
 }
@@ -796,7 +872,10 @@ export async function discoverBusinesses(params: {
   q: string;
   limit?: number;
   offset?: number;
-}): Promise<{ businesses: BusinessDiscoverItem[] }> {
+  include_listings?: 1;
+  lat?: number;
+  lon?: number;
+}): Promise<{ businesses: BusinessDiscoverItem[]; listings?: SearchListing[] }> {
   return get('/api/businesses/discover', params);
 }
 
@@ -810,6 +889,19 @@ export interface CatalogPreviewItem {
   price_unit?: string;
   currency: string;
   kind: string;
+}
+
+/** A catalog item the words searched for matched (Wave D; at most three, and only with words). */
+export interface MatchedItem {
+  id: string;
+  name: string;
+  kind: string;
+  price_cents: number | null;
+  price_text: string | null;
+  image_url?: string | null;
+  is_orderable: boolean;
+  in_stock: boolean;
+  bookable: boolean;
 }
 
 export interface DiscoverySearchResult {
@@ -839,6 +931,13 @@ export interface DiscoverySearchResult {
   founding_badge: boolean;
   address_verified: boolean;
   catalog_preview: CatalogPreviewItem[];
+  /** People can order from it: it takes orders and something on its page can be ordered. Absent from an older server, or when it couldn't be read: then nothing promises "Order". */
+  takes_orders?: boolean;
+  /** Its live booking page (`/book/:slug`), with something to book on it; null without one, absent from an older server. */
+  booking_slug?: string | null;
+  /** Its page has "Ask for a quote". Absent from an older server, or when it couldn't be read. */
+  can_ask_quote?: boolean;
+  matched_items?: MatchedItem[];
 }
 
 export interface DiscoverySearchResponse {
@@ -889,7 +988,11 @@ export async function searchNearbyBusinesses(params: {
   viewer_home_id?: string;
   page?: number;
   page_size?: number;
-}): Promise<DiscoverySearchResponse> {
+  /** 1: catalog listings beside the results (CONTRACT §7; ignored while `business_map` is off). */
+  listings?: 1;
+  /** The listings' own page (1 first). */
+  listings_page?: number;
+}): Promise<BusinessMapSearchResponse> {
   return get('/api/businesses/search', params);
 }
 
@@ -922,6 +1025,7 @@ export interface MapBusinessMarker {
   active_moment_count?: number;
   /** The business map: the newest of them, or null. */
   latest_moment?: MapLatestMoment | null;
+  matched_items?: MatchedItem[];
 }
 
 /** The newest live Business Moment on a map marker (CONTRACT §11). */
@@ -949,6 +1053,8 @@ export interface MapBusinessesResponse {
   /** Everything in view after the filters; `listings` holds at most 400 of them, the best first. */
   listings_total?: number;
   listings_truncated?: boolean;
+  /** The first look at a place: some of its shops are still being read. Ask again in a moment. */
+  listings_pending?: boolean;
   release?: string;
   attribution?: string;
 }
@@ -1050,18 +1156,66 @@ export async function getBusinessesForMap(params: {
   groups?: string;
   on_pantopus?: boolean;
   verified?: boolean;
+  /** Words searched for: markers then say which of their items match (Wave D). */
+  q?: string;
 }, options?: { signal?: AbortSignal }): Promise<MapBusinessesResponse> {
   return get('/api/businesses/map', params, options);
 }
 
+/** Where a listing is, when that is known: a map-only storefront (`osm:…`) is found again by it (CONTRACT §6). */
+export interface ListingPoint {
+  lat: number;
+  lng: number;
+}
+
 /** One catalog listing's card (signed in; 404 while `business_map` is off, and for a row the map never answers). */
-export async function getBusinessListing(id: string): Promise<{ listing: BusinessListing; attribution?: string }> {
-  return get(`/api/businesses/listings/${encodeURIComponent(id)}`);
+export async function getBusinessListing(id: string, at?: ListingPoint | null): Promise<{ listing: BusinessListing; attribution?: string }> {
+  return get(`/api/businesses/listings/${encodeURIComponent(id)}`, at ? { lat: at.lat, lng: at.lng } : undefined);
 }
 
 /** A person's report of a listing: 201 when new, 200 when that person already has it open. */
-export async function reportBusinessListing(id: string, body: { kind: ListingReportKind; note?: string }): Promise<{ report?: { id: string; status: string } }> {
-  return post(`/api/businesses/listings/${encodeURIComponent(id)}/reports`, body);
+export async function reportBusinessListing(id: string, body: { kind: ListingReportKind; note?: string }, at?: ListingPoint | null): Promise<{ report?: { id: string; status: string } }> {
+  return post(`/api/businesses/listings/${encodeURIComponent(id)}/reports${at ? `?lat=${at.lat}&lng=${at.lng}` : ''}`, body);
+}
+
+export interface BusinessListingSubmissionBody {
+  name: string;
+  category_group: BusinessMapGroup;
+  category?: string;
+  street: string;
+  city: string;
+  state: string;
+  zipcode: string;
+  phone?: string;
+  website?: string;
+  note?: string;
+}
+
+export interface BusinessListingSubmissionResponse {
+  submission: {
+    id: string;
+    pantopus_id: string;
+    status: string;
+    created_at: string;
+  };
+}
+
+/** Suggest a missing physical commercial storefront for admin review (business-catalog-v2 Step 6a). */
+export async function submitMissingBusiness(body: BusinessListingSubmissionBody): Promise<BusinessListingSubmissionResponse> {
+  return post('/api/businesses/listings/submissions', body);
+}
+
+export interface BusinessOwnerPromptResponse {
+  has_business: boolean;
+  received_person_payments: number;
+  completed_gigs_as_worker: number;
+  show_gig_prompt: boolean;
+  show_wallet_prompt: boolean;
+}
+
+/** Wave 4 sole-proprietor prompt eligibility (post-Gig 60-second card & 2+ Pay-a-person upgrade card). */
+export async function getBusinessOwnerPrompt(): Promise<BusinessOwnerPromptResponse> {
+  return get('/api/businesses/owner-prompt');
 }
 
 /** The business map's list: the search answer with `listings=1` (CONTRACT §7). */
@@ -1070,6 +1224,58 @@ export interface BusinessMapSearchResponse extends DiscoverySearchResponse {
   listings_total?: number;
   listings_page?: number;
   listings_has_more?: boolean;
+  /** The first look at a place, as on the map: some of its shops are still being read. Ask again in a moment. */
+  listings_pending?: boolean;
+  /** Nothing where they looked holds the words, on Pantopus or not: these are the closest that do, nearest first. */
+  expanded_search?: boolean;
+  /** The nearest one's town, and its point (null when it keeps its address private or serves an area). */
+  expanded_near?: { city: string | null; state: string | null; lat: number | null; lng: number | null } | null;
+}
+
+export type BusinessSuggestKind = 'business' | 'listing' | 'category' | 'address' | 'place';
+
+export interface BusinessSuggestion {
+  id: string;
+  kind: BusinessSuggestKind;
+  title: string;
+  subtitle: string | null;
+  category: string | null;
+  group: BusinessMapGroup | null;
+  query_text?: string | null;
+  lat: number | null;
+  lng: number | null;
+  distance_m: number | null;
+  serves_area: boolean;
+  open_now: boolean | null;
+  on_pantopus: boolean;
+  verified: boolean;
+  business_user_id: string | null;
+  username: string | null;
+  listing_id: string | null;
+  place_id: string | null;
+}
+
+export interface BusinessSuggestResponse {
+  query: string;
+  suggestions: BusinessSuggestion[];
+}
+
+export async function suggestBusinesses(params: {
+  q: string;
+  lat?: number;
+  lng?: number;
+  south?: number;
+  west?: number;
+  north?: number;
+  east?: number;
+  groups?: string;
+  open_now?: boolean;
+  on_pantopus?: boolean;
+  verified?: boolean;
+  include_addresses?: 1;
+  limit?: number;
+}, options?: { signal?: AbortSignal }): Promise<BusinessSuggestResponse> {
+  return get('/api/businesses/suggest', params, options);
 }
 
 export async function searchBusinessMap(params: {
@@ -1094,6 +1300,50 @@ export async function searchBusinessMap(params: {
   page_size?: number;
 }, options?: { signal?: AbortSignal }): Promise<BusinessMapSearchResponse> {
   return get('/api/businesses/search', params, options);
+}
+
+// ---- Things to buy or book nearby (Wave D: GET /api/businesses/items/search) ----
+
+export interface ItemSearchResult {
+  id: string;
+  name: string;
+  description: string | null;
+  kind: string;
+  price_cents: number | null;
+  price_text: string | null;
+  image_url: string | null;
+  is_orderable: boolean;
+  in_stock: boolean;
+  bookable: boolean;
+  can_ask_quote: boolean;
+  business: {
+    id: string;
+    name: string;
+    username: string;
+    logo_url: string | null;
+    verified: boolean;
+    average_rating: number | null;
+    review_count: number;
+    distance_miles: number | null;
+    open_now: boolean | null;
+    ordering_enabled: boolean;
+  };
+}
+
+export async function searchItemsNearby(params: {
+  /** 2 to 80 characters. */
+  q: string;
+  lat?: number;
+  lon?: number;
+  /** 10 when left out, 30 at most. */
+  radius_miles?: number;
+  orderable_only?: boolean;
+  /** Comma-separated kinds. */
+  kind?: string;
+  page?: number;
+  page_size?: number;
+}, options?: { signal?: AbortSignal }): Promise<{ items: ItemSearchResult[]; total: number; page: number; page_size: number; has_more?: boolean }> {
+  return get('/api/businesses/items/search', params, options);
 }
 
 /**
@@ -1182,7 +1432,9 @@ export async function getPublicBusinessPage(username: string, options?: PublicRe
   profile: BusinessProfile & { avg_response_minutes?: number };
   locations: BusinessLocation[];
   hours: BusinessHours[];
-  catalog: CatalogItem[];
+  catalog: PublicCatalogItem[];
+  /** How many active items there are; the page carries the first 300 (absent from an older server). */
+  catalog_total?: number;
   review_summary: {
     average_rating: number | null;
     review_count: number;
@@ -1196,6 +1448,12 @@ export async function getPublicBusinessPage(username: string, options?: PublicRe
   };
   pages: BusinessPage[];
   defaultPage: (BusinessPage & { blocks: PageBlock[] }) | null;
+  /** Ordering here (Wave D); absent from an older server. */
+  commerce?: StorefrontCommerce | null;
+  /** Its loyalty card (Phase C1), with the viewer's own progress; absent when it has none running. */
+  loyalty_summary?: LoyaltySummary | null;
+  /** Gift cards can be bought here; absent while they are off for the viewer. */
+  gift_cards?: GiftCardOffer | null;
 }> {
   return get(`/api/b/${encodeURIComponent(username)}`, publicReadParams(options));
 }
@@ -1208,7 +1466,9 @@ export async function getPublicBusinessPageBySlug(username: string, slug: string
   profile: BusinessProfile & { avg_response_minutes?: number };
   locations: BusinessLocation[];
   hours: BusinessHours[];
-  catalog: CatalogItem[];
+  catalog: PublicCatalogItem[];
+  /** How many active items there are; the page carries the first 300 (absent from an older server). */
+  catalog_total?: number;
   review_summary: {
     average_rating: number | null;
     review_count: number;
@@ -1223,6 +1483,9 @@ export async function getPublicBusinessPageBySlug(username: string, slug: string
   pages: BusinessPage[];
   defaultPage: BusinessPage | null;
   currentPage: (BusinessPage & { blocks: PageBlock[] }) | null;
+  commerce?: StorefrontCommerce | null;
+  loyalty_summary?: LoyaltySummary | null;
+  gift_cards?: GiftCardOffer | null;
 }> {
   return get(`/api/b/${encodeURIComponent(username)}/${encodeURIComponent(slug)}`, publicReadParams(options));
 }
@@ -1396,6 +1659,9 @@ export interface InsightsServices {
   median_response_minutes: number | null;
   bookings_completed: number;
   bookings_cancelled: number;
+  /** Storefront orders (Wave D); the rate is a whole percent, null when none were answered. */
+  orders_completed?: number;
+  order_acceptance_rate?: number | null;
 }
 
 export interface InsightsCustomers {
@@ -1424,6 +1690,15 @@ export interface InsightsRevenue {
   avg_order_cents: number | null;
   trend?: InsightsTrend;
   by_basis?: { pantopus_cents: number; own_cents: number } | null;
+  /** Orders paid at the counter: the business took this money itself, so it is in no payout figure above. */
+  pickup_cents?: number;
+  pickup_orders?: number;
+  /** Orders a gift card or a reward paid for in full: sales, but no new money (the card was sold before). */
+  covered_orders?: number;
+  /** Everything customers paid: gross + pickup. The Revenue tile. */
+  sales_cents?: number;
+  sales_count?: number;
+  sales_trend?: InsightsTrend;
 }
 
 export type LocalPotentialTier = 'forming' | 'ready';
@@ -1450,9 +1725,38 @@ export interface InsightsActionQueue {
   matched_pulse_asks?: number;
   unreplied_reviews?: number;
   live_moments?: number;
+  /** New orders waiting for an answer (Wave D). */
+  pending_orders?: number;
 }
 
+/**
+ * The Insights page as the server wrote it for this reader: every card once, words and numbers, the same on the website and
+ * the apps (docs/product/insights-2026-12-25/insights-page-build.md). Draw it as it is; pass over a block or an action this
+ * app doesn't know.
+ */
+export type InsightsTone = 'success' | 'neutral' | (string & {});
+export interface InsightsRow { label: string; value: string; sub: string | null; private: boolean; trend?: { text: string; tone: InsightsTone } | null }
+export type InsightsAction = 'customers' | 'money' | 'statement' | 'reviews' | 'asks' | 'share_moment' | 'share_page' | 'item' | 'offer' | 'note' | 'booking';
+export type InsightsBlock =
+  | { kind: 'rows'; rows: InsightsRow[] }
+  | { kind: 'table'; columns: string[]; wide?: boolean; rows: Array<{ label: string; values: Array<{ text: string; private: boolean }> }> }
+  | { kind: 'chips'; title: string; chips: Array<{ label: string; value: string }> }
+  | { kind: 'bars'; tone: string; top: string; from: string; to: string; points: Array<{ label: string; text: string; fraction: number }> }
+  /** Weekdays by parts of the day, from 0 (quiet) to 4 (busy); null is closed. */
+  | { kind: 'grid'; columns: string[]; legend: [string, string]; rows: Array<{ label: string; levels: Array<number | null>; spoken: string }> }
+  | { kind: 'quote'; title: string; text: string; sub: string }
+  | { kind: 'say' | 'note' | 'heading'; text: string }
+  | { kind: 'button' | 'link'; label: string; action: InsightsAction; item_id?: string }
+  | { kind: 'rule' }
+  /** The app's own pieces: page views by day, and verified homes nearby. */
+  | { kind: 'views' | 'homes'; /** `homes`: whether this person may send mail, or only look at Mail & Offers. */ can_send?: boolean };
+export interface InsightsCard { key: string; title: string; wide: number; side: 'leading' | 'trailing'; unavailable: boolean; blocks: InsightsBlock[] }
+export interface InsightsTile { key: string; label: string; value: string; sub: string | null; trend: { text: string; tone: InsightsTone } | null; opens: InsightsAction | null }
+export interface InsightsPage { version: number; intro: string | null; tiles: InsightsTile[]; cards: InsightsCard[]; foot: string | null }
+
 export interface BusinessInsights {
+  /** What to draw; null from an older server, or if it couldn't be written. */
+  page?: InsightsPage | null;
   period: string;
   days: number;
   generated_at?: string;
@@ -1513,6 +1817,18 @@ export async function getBusinessInsights(
   return get(`/api/businesses/${businessId}/insights`, Object.keys(params).length ? params : undefined);
 }
 
+/** How often the letter about the business's week comes to its owner's Mail; `yours` is true for that owner, who may change it. */
+export type OwnerLetterChoice = 'weekly' | 'monthly' | 'off';
+export interface OwnerLetterSetting { owner_letter: OwnerLetterChoice; yours: boolean }
+
+export async function getOwnerLetter(businessId: string): Promise<OwnerLetterSetting> {
+  return get<OwnerLetterSetting>(`/api/businesses/${businessId}/owner-letter`);
+}
+
+export async function setOwnerLetter(businessId: string, choice: OwnerLetterChoice): Promise<OwnerLetterSetting> {
+  return patch<OwnerLetterSetting>(`/api/businesses/${businessId}/owner-letter`, { owner_letter: choice });
+}
+
 /** The business's banded verified-home reach on its own (insights.view; cached five minutes on the server). */
 export async function getLocalPotential(businessId: string): Promise<LocalPotential> {
   const res = await get<LocalPotential | { local_potential: LocalPotential }>(`/api/businesses/${businessId}/local-potential`);
@@ -1530,13 +1846,17 @@ export type BusinessPublicEvent =
   | 'cta_quote'
   | 'cta_book';
 
-export type BusinessPublicEventSource = 'business_map' | 'business_page' | 'business_moment' | 'pulse_reply' | 'search' | 'mail_coupon';
+export type BusinessPublicEventSource = 'business_map' | 'business_page' | 'business_moment' | 'pulse_reply' | 'search' | 'global_search' | 'plan' | 'mail_coupon' | 'mail_offer' | 'mail_note' | 'mcp_agent';
 
-/** Where a visit to a business's page came from (BusinessProfileView.source; the server's allowlist). */
-export type BusinessPageSource = 'business_map' | 'business_moment' | 'pulse_reply' | 'search' | 'plan' | 'mail_coupon' | 'direct_link';
+/**
+ * Where a visit to a business's page came from (BusinessProfileView.source; the server's allowlist). `mail_offer` (an opened
+ * Local Offer) and `mail_note` (a customer note) are for counting only: an order says 'business_page' for them.
+ */
+export type BusinessPageSource = 'business_map' | 'business_moment' | 'pulse_reply' | 'search' | 'global_search' | 'plan' | 'mail_coupon' | 'mail_offer' | 'mail_note' | 'mcp_agent' | 'direct_link';
 
 export const BUSINESS_PAGE_SOURCES: readonly BusinessPageSource[] = [
-  'business_map', 'business_moment', 'pulse_reply', 'search', 'plan', 'mail_coupon', 'direct_link',
+  'business_map', 'business_moment', 'pulse_reply', 'search', 'global_search', 'plan', 'mail_coupon', 'mail_offer', 'mail_note',
+  'mcp_agent', 'direct_link',
 ];
 
 export function isBusinessPageSource(value: unknown): value is BusinessPageSource {

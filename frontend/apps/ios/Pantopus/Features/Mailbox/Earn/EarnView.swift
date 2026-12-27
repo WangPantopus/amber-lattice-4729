@@ -24,7 +24,6 @@ public struct EarnView: View {
     /// Backs the `Offers` tab — the paid-offer wall. Held here (not in
     /// `EarnOffersTab`) so a running dwell timer survives a tab switch.
     @State private var offersViewModel: EarnOffersViewModel
-    @State private var selectedTab: EarnTab = .offers
     private let onBack: () -> Void
     private let onHelp: () -> Void
     private let onCashOut: () -> Void
@@ -64,10 +63,10 @@ public struct EarnView: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             EarnTopBar(onBack: onBack, onHelp: onHelp)
-            EarnTabStrip(selected: $selectedTab)
+            EarnTabStrip(selected: $viewModel.selectedTab)
                 // Under the top bar, across an iPad window as it is.
                 .topBarSpansWindow()
-            switch selectedTab {
+            switch viewModel.selectedTab {
             case .offers:
                 EarnOffersTab(viewModel: offersViewModel)
             case .earnings:
@@ -75,17 +74,15 @@ public struct EarnView: View {
             }
         }
         .background(Theme.Color.appBg)
-        // The earnings dashboard lays its sections in two columns across an iPad window wide enough; the offers
-        // keep the reading column.
-        .readableColumnWidens(
-            from: WideLayout.isPad && selectedTab == .earnings ? WideLayout.minimumScreenWidth : .infinity
-        )
+        // The earnings dashboard lays its sections in two columns across an iPad window wide enough, and the offers
+        // as many cards across as fit (three at most).
+        .wideColumnsScreen()
         .accessibilityIdentifier("earn")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         // The earnings dashboard only pays for its fetch once the user
         // asks for it — the Offers tab is what opens by default.
-        .task(id: selectedTab) {
-            guard selectedTab == .earnings, case .loading = viewModel.state else { return }
+        .task(id: viewModel.selectedTab) {
+            guard viewModel.selectedTab == .earnings, case .loading = viewModel.state else { return }
             await viewModel.load()
         }
         .onDisappear { offersViewModel.cancelDwellTimers() }
@@ -124,7 +121,7 @@ public struct EarnView: View {
 
     @ViewBuilder
     private func populatedScroll(_ content: EarnContent) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             populatedColumns(content)
         } else {
             populatedList(content)
@@ -268,7 +265,7 @@ public struct EarnView: View {
 
     @ViewBuilder
     private func emptyScroll(_ waysToEarn: [EarnWayToEarn]) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             emptyColumns(waysToEarn)
         } else {
             emptyList(waysToEarn)
@@ -413,6 +410,7 @@ public struct EarnView: View {
                         Text(action)
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(Theme.Color.primaryInk)
+                            .mailWordHighlight(vertical: 4)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("earnSectionAction-\(overline)")
@@ -443,6 +441,8 @@ public struct EarnView: View {
             content()
                 // Not stretched across an iPad window.
                 .mailPadBarWidth()
+                // Half folded like a book, the iPhone Duo keeps it on the larger page beside the fold.
+                .besideFold()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.bottom, Spacing.s5)
                 .padding(.top, Spacing.s2)
@@ -454,13 +454,14 @@ public struct EarnView: View {
 
     private var loadingShell: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
+            MailLoadingColumns {
                 Shimmer(height: 188, cornerRadius: Radii.xl + 2)
                 Shimmer(height: 92, cornerRadius: Radii.xl)
                 Shimmer(height: 150, cornerRadius: Radii.xl)
+            } trailing: {
                 Shimmer(height: 180, cornerRadius: Radii.xl)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s8)
         }
@@ -488,6 +489,7 @@ private struct EarnTopBar: View {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -507,6 +509,7 @@ private struct EarnTopBar: View {
                 Icon(.helpCircle, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Earn help")
@@ -551,6 +554,7 @@ private struct CashOutCTA: View {
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg + 2, style: .continuous))
             .pantopusShadow(.primary)
+            .pointerLift(cornerRadius: Radii.lg + 2)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Cash out $\(amount)")
@@ -576,6 +580,7 @@ private struct BrowseCTA: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg + 2, style: .continuous))
                 .pantopusShadow(.primary)
+                .pointerLift(cornerRadius: Radii.lg + 2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("earnBrowseTasksButton")

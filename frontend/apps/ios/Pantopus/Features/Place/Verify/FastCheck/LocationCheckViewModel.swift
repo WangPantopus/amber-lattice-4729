@@ -20,6 +20,8 @@ final class LocationCheckViewModel {
         case verified
         /// A miss or a refusal, in the SPEC's words, with the ways on.
         case missed(String)
+        /// VERIFY2: "We couldn't confirm this automatically", with the ways left.
+        case noMatch
     }
 
     let homeId: String
@@ -30,12 +32,17 @@ final class LocationCheckViewModel {
     private(set) var stage: Stage = .ready
     /// Location is off for Pantopus: the way to Settings is offered.
     private(set) var locationDenied = false
+    /// The newer screens (VERIFY2), decided as the page opens: a pass forgets the answer it was read from.
+    let isV2: Bool
+    /// VERIFY2: matched, and one more reading at night confirms it.
+    private(set) var waitsForNight = false
 
     init(homeId: String, address: String, api: APIClient = .shared, reader: FastCheckLocationReader? = nil) {
         self.homeId = homeId
         self.address = address
         self.api = api
         self.reader = reader ?? FastCheckLocationReader()
+        isV2 = HomeVerifyOptionsStore.shared.cached(homeId: homeId)?.isV2 == true
     }
 
     func check() async {
@@ -72,8 +79,13 @@ final class LocationCheckViewModel {
             ))
             switch response.result {
             case "verified", "confirmed":
-                HomeVerifyOptionsStore.shared.forget(homeId: homeId)
+                HomeVerifyOptionsStore.shared.changed(homeId: homeId)
+                waitsForNight = isV2 && response.result == "verified" && response.recheckDueAt != nil
                 stage = .verified
+            case "no_match" where isV2:
+                // The ways left, as the server lists them after this try.
+                await HomeVerifyOptionsStore.shared.load(homeId: homeId)
+                stage = .noMatch
             case "too_rough":
                 stage = .missed(Self.tooRough)
             case "no_match":

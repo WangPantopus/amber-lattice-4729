@@ -398,6 +398,8 @@ public struct BusinessProfileDetailDTO: Decodable, Sendable, Hashable {
     /// null or non-string member must not fail the whole decode. Callers
     /// coerce with `EditBusinessPageMapper.stringMap`.
     public let socialLinks: [String: JSONValue]?
+    /// How it takes orders for pickup (Wave D), on its own team's read; nil from a server without storefronts.
+    public let commerceSettings: CommerceSettingsDTO?
 
     private enum CodingKeys: String, CodingKey {
         case businessUserId = "business_user_id"
@@ -419,6 +421,7 @@ public struct BusinessProfileDetailDTO: Decodable, Sendable, Hashable {
         case primaryLocation = "primary_location"
         case attributes
         case socialLinks = "social_links"
+        case commerceSettings = "commerce_settings"
     }
 }
 
@@ -570,6 +573,8 @@ public struct BusinessCatalogItemDTO: Decodable, Sendable, Hashable, Identifiabl
 /// owner/staff catalog read. Route `backend/routes/businesses.js:2386`.
 public struct BusinessCatalogItemsResponse: Decodable, Sendable, Hashable {
     public let items: [BusinessCatalogItemDTO]
+    /// What each item says about being ordered for pickup, by its id (Wave D).
+    public let storefrontItems: [String: StorefrontItemFieldsDTO]
 
     private enum CodingKeys: String, CodingKey {
         case items
@@ -578,6 +583,8 @@ public struct BusinessCatalogItemsResponse: Decodable, Sendable, Hashable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         items = try c.decodeIfPresent([BusinessCatalogItemDTO].self, forKey: .items) ?? []
+        let rows = c.lossyList(BusinessPublicResponse.StorefrontItem.self, forKey: .items)
+        storefrontItems = Dictionary(rows.map { ($0.id, $0.fields) }) { first, _ in first }
     }
 }
 
@@ -606,19 +613,43 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
     public let booking: BusinessBookingPage?
     /// Its newest live Business Moments the reader may see, at most two (contract §11).
     public let activeMoments: [BusinessLiveMoment]
+    /// Ordering from it (Wave D); nil from a server without storefronts.
+    public let commerce: StorefrontCommerceDTO?
+    /// What each catalog item says about being bought, by its id (Wave D).
+    public let storefrontItems: [String: StorefrontItemFieldsDTO]
+    /// Its punch card while it has one that is on (Phase C1).
+    public let loyalty: LoyaltySummaryDTO?
+    /// It sells its own gift cards to this person (Phase C1).
+    public let giftCards: GiftCardOfferDTO?
 
     private enum CodingKeys: String, CodingKey {
-        case business, hours, catalog, booking, locations
+        case business, hours, catalog, booking, locations, commerce
         case specialHours = "special_hours"
         case canAskQuote = "can_ask_quote"
         case trustLines = "trust_lines"
         case trustSource = "trust_source"
         case trustCheckedOn = "trust_checked_on"
         case activeMoments = "active_moments"
+        case loyalty = "loyalty_summary"
+        case giftCards = "gift_cards"
     }
 
     private enum BusinessKeys: String, CodingKey {
         case id
+    }
+
+    fileprivate struct StorefrontItem: Decodable {
+        let id: String
+        let fields: StorefrontItemFieldsDTO
+
+        private enum CodingKeys: String, CodingKey {
+            case id
+        }
+
+        init(from decoder: any Decoder) throws {
+            id = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .id)
+            fields = try StorefrontItemFieldsDTO(from: decoder)
+        }
     }
 
     private struct OpenLocation: Decodable {
@@ -647,6 +678,11 @@ public struct BusinessPublicResponse: Decodable, Sendable, Hashable {
         canAskQuote = c.lenient(Bool.self, forKey: .canAskQuote) ?? false
         booking = c.lenient(BusinessBookingPage.self, forKey: .booking)
         activeMoments = c.lossyList(BusinessLiveMoment.self, forKey: .activeMoments)
+        commerce = c.lenient(StorefrontCommerceDTO.self, forKey: .commerce)
+        let items = commerce == nil ? [] : c.lossyList(StorefrontItem.self, forKey: .catalog)
+        storefrontItems = Dictionary(items.map { ($0.id, $0.fields) }) { first, _ in first }
+        loyalty = c.lenient(LoyaltySummaryDTO.self, forKey: .loyalty)
+        giftCards = c.lenient(GiftCardOfferDTO.self, forKey: .giftCards)
     }
 }
 
@@ -705,9 +741,45 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
     public let access: BusinessAccessDTO?
     /// The business's switches (Wave F): nil from a server that doesn't say.
     public let features: BusinessDashboardFeaturesDTO?
+    /// How its storefront takes orders (Wave D); nil from a server without storefronts.
+    public let commerceSettings: CommerceSettingsDTO?
+    /// Orders waiting to be accepted, for a member with `orders.manage`; nil for anyone else.
+    public let pendingOrders: Int?
+    /// Refunds customers asked for and nobody answered yet (`order_help`); nil while there are none.
+    public let refundAsks: RefundAsks?
+    /// Tables people asked for and nobody answered yet (`table_requests`); nil while there are none.
+    public let tableRequests: TableRequests?
+
+    public struct TableRequests: Decodable, Sendable, Hashable {
+        /// "A table for 7 on Saturday?", or "3 table requests".
+        public let line: String
+        /// The only one.
+        public let requestId: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case line
+            case requestId = "request_id"
+        }
+    }
+
+    public struct RefundAsks: Decodable, Sendable, Hashable {
+        /// "1 refund asked for".
+        public let line: String
+        /// Where only one waits; for several the line opens them all.
+        public let orderId: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case line
+            case orderId = "order_id"
+        }
+    }
 
     private enum CodingKeys: String, CodingKey {
         case profile, onboarding, access, features
+        case refundAsks = "refund_asks"
+        case tableRequests = "table_requests"
+        case commerceSettings = "commerce_settings"
+        case pendingOrders = "pending_orders_count"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -716,6 +788,10 @@ public struct BusinessDashboardResponse: Decodable, Sendable, Hashable {
         onboarding = try container.decodeIfPresent(BusinessOnboardingDTO.self, forKey: .onboarding)
         access = try container.decodeIfPresent(BusinessAccessDTO.self, forKey: .access)
         features = container.lenient(BusinessDashboardFeaturesDTO.self, forKey: .features)
+        commerceSettings = container.lenient(CommerceSettingsDTO.self, forKey: .commerceSettings)
+        pendingOrders = container.lenientCount(forKey: .pendingOrders)
+        refundAsks = container.lenient(RefundAsks.self, forKey: .refundAsks)
+        tableRequests = container.lenient(TableRequests.self, forKey: .tableRequests)
     }
 }
 
@@ -763,6 +839,23 @@ public struct BusinessOwnerReviewDTO: Decodable, Sendable, Hashable, Identifiabl
 public struct BusinessOwnerReviewsResponse: Decodable, Sendable, Hashable {
     public let reviews: [BusinessOwnerReviewDTO]
     public let total: Int?
+    /// Of all of them, not only this page's.
+    public let averageRating: Double?
+    /// How many gave each number of stars, "1" to "5".
+    public let distribution: [String: Int]?
+
+    private enum CodingKeys: String, CodingKey {
+        case reviews, total, distribution
+        case averageRating = "average_rating"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        reviews = try container.decode([BusinessOwnerReviewDTO].self, forKey: .reviews)
+        total = try container.decodeIfPresent(Int.self, forKey: .total)
+        averageRating = container.lenient(Double.self, forKey: .averageRating)
+        distribution = container.lenient([String: Int].self, forKey: .distribution)
+    }
 }
 
 /// `POST` and `DELETE /api/businesses/:businessId/follow` response.
@@ -839,6 +932,8 @@ public struct UsernameAvailabilityDTO: Decodable, Sendable, Hashable {
 /// Route `backend/routes/businesses.js:554`.
 public struct CreateBusinessLocationPayload: Encodable, Sendable, Hashable {
     public let address: String
+    /// Its suite or unit; "" says the screen asked and there is none, nil that it didn't ask.
+    public let address2: String?
     public let city: String
     public let state: String?
     public let zipcode: String?
@@ -846,12 +941,14 @@ public struct CreateBusinessLocationPayload: Encodable, Sendable, Hashable {
 
     public init(
         address: String,
+        address2: String? = nil,
         city: String,
         state: String? = nil,
         zipcode: String? = nil,
         country: String = "US"
     ) {
         self.address = address
+        self.address2 = address2
         self.city = city
         self.state = state
         self.zipcode = zipcode
@@ -861,6 +958,7 @@ public struct CreateBusinessLocationPayload: Encodable, Sendable, Hashable {
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(address, forKey: .address)
+        try c.encodeIfPresent(address2, forKey: .address2)
         try c.encode(city, forKey: .city)
         try c.encodeIfPresent(state, forKey: .state)
         try c.encodeIfPresent(zipcode, forKey: .zipcode)
@@ -868,7 +966,7 @@ public struct CreateBusinessLocationPayload: Encodable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case address, city, state, zipcode, country
+        case address, address2, city, state, zipcode, country
     }
 }
 
@@ -1046,7 +1144,7 @@ public struct BusinessMutationMessageResponse: Decodable, Sendable, Hashable {
 
 /// One day row for `PUT …/hours` — `weeklyHoursSchema`
 /// (`backend/routes/businesses.js:207`).
-public struct SetBusinessHoursDayRequest: Encodable, Sendable, Hashable {
+public struct SetBusinessHoursDayRequest: Codable, Sendable, Hashable {
     public let dayOfWeek: Int
     public let openTime: String?
     public let closeTime: String?

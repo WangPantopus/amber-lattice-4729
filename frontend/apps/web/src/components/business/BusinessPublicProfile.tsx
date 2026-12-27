@@ -16,14 +16,17 @@ import { detailPath, planTime } from '@/components/plans/PlansWorkspace';
  *   - Tab content with published blocks rendered
  */
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import AskForTable from '@/components/tableRequests/AskForTable';
 import { usePathname, useRouter } from 'next/navigation';
+import { chatFromHere } from '@/lib/chatReturn';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import type { BusinessUser, BusinessProfile, BusinessLocation, BusinessHours, BusinessPage, CatalogItem, PageBlock } from '@pantopus/types';
 import { compareHoursRows, formatHoursInterval, PublicBlock } from './PublicBlockRenderer';
 import { EndorsementSummary, EndorsementButton } from '@/components/endorsement';
-import { CATEGORY_MAP } from '@/components/discover/constants';
+import { categoryLabel } from '@/components/discover/constants';
+import { priceLine } from '@/components/businessMap/format';
 import { toast } from '@/components/ui/toast-store';
 import { authPageHref } from '@/lib/auth-utils';
 import ErrorState from '@/components/ui/ErrorState';
@@ -32,10 +35,24 @@ import HolidayHours, { HolidayHoursList, type SpecialDay } from './public/Holida
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { ShieldCheck } from 'lucide-react';
 import TrustLinesList from './claim/TrustLines';
+import BusinessCrewDays from '@/components/crew-day/BusinessCrewDays';
 import { AskForQuoteButton, ServiceAction, businessBookPath } from './public/AskForQuote';
 import BusinessReviews from './reviews/BusinessReviews';
 import type { TrustLine } from './claim/claimApi';
-import { ctaEventOf, takePageSource, trackBusinessTap } from './public/publicEvents';
+import { ctaEventOf, takePageSource, tapSourceOf, trackBusinessTap } from './public/publicEvents';
+import StorefrontProvider, { useStorefront } from '@/components/storefront/Storefront';
+import { queryKeys } from '@/lib/query-keys';
+import MenuFilters, { useMenu } from '@/components/storefront/MenuFilters';
+import OrderButton from '@/components/storefront/OrderButton';
+import SaveProductButton, { SavedProductsProvider } from '@/components/saved/SaveProduct';
+import OnlyAt from './shared/OnlyAt';
+import { storeLine } from '@/components/storefront/storeWords';
+import type { StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
+import StoreLoyalty from '@/components/loyalty/StoreLoyalty';
+import StoreGiftCards from '@/components/giftCards/StoreGiftCards';
+import type { LoyaltySummary } from '@pantopus/api/endpoints/loyalty';
+import type { GiftCardOffer } from '@pantopus/api/endpoints/giftCards';
+import ShareButton from '@/components/chat/send/ShareButton';
 
 interface BusinessPublicProfileProps {
   username: string;
@@ -67,6 +84,19 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const [pages, setPages] = useState<BusinessPage[]>(() => (seeded ? initialData.pages || [] : []));
   const [defaultPage, setDefaultPage] = useState<BusinessPage | null>(() => (seeded ? initialData.defaultPage || null : null));
   const [catalog, setCatalog] = useState<CatalogItem[]>(() => (seeded ? initialData.catalog || [] : []));
+  // How many items there are: the page carries the first 300, and "Show more" reads on.
+  const [catalogTotal, setCatalogTotal] = useState<number>(() => (seeded ? initialData.catalog_total || 0 : 0));
+  const readMore = useCallback(async () => {
+    const { items, total } = await api.businesses.getPublicCatalogItems(username, catalog.length);
+    setCatalog((now) => [...now, ...items.filter((item) => !now.some((row) => row.id === item.id))]);
+    // Nothing new came: there is no more to offer, whatever was counted.
+    setCatalogTotal(items.length ? total : 0);
+  }, [username, catalog.length]);
+  // Ordering here (Wave D): nothing from an older server, and then the page is as it always was.
+  const [commerce, setCommerce] = useState<StorefrontCommerce | null>(() => (seeded ? initialData.commerce || null : null));
+  // Its loyalty card and its gift cards (Phase C1), where the server says it has them.
+  const [loyaltySummary, setLoyaltySummary] = useState<LoyaltySummary | null>(() => (seeded ? initialData.loyalty_summary || null : null));
+  const [giftCardOffer, setGiftCardOffer] = useState<GiftCardOffer | null>(() => (seeded ? initialData.gift_cards || null : null));
   // P1: licence, bond and insurance from records a proof linked (absent unless business_claim is on for the viewer).
   const [trustLines, setTrustLines] = useState<TrustLine[]>(() => (
     seeded && Array.isArray(initialData.trust_lines) ? (initialData.trust_lines as TrustLine[]) : []
@@ -87,19 +117,30 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       ? `page:${initialSlug}`
       : 'overview'
   ));
-  // "View item" on a business's reply or Moment links here with ?item=: its tab opens at that item, once.
+  // "View item" on a business's reply or Moment, and a saved item, link here with ?item=: its tab opens at that item, once.
   const [linkedItemId, setLinkedItemId] = useState<string | null>(null);
+  // One from further down a catalog too long for its page.
+  const [linkedItem, setLinkedItem] = useState<CatalogItem | null>(null);
+  const shownCatalog = useMemo(() => (linkedItem && !catalog.some((item) => item.id === linkedItem.id) ? [...catalog, linkedItem] : catalog), [catalog, linkedItem]);
   const itemLinkRead = useRef(false);
   useEffect(() => {
     if (itemLinkRead.current || catalog.length === 0) return;
     itemLinkRead.current = true;
     const itemId = new URLSearchParams(window.location.search).get('item');
-    if (!itemId || !catalog.some((item) => item.id === itemId)) return;
-    setLinkedItemId(itemId);
-    setActiveTab('catalog');
-  }, [catalog]);
+    if (!itemId) return;
+    const open = () => { setLinkedItemId(itemId); setActiveTab('catalog'); };
+    if (catalog.some((item) => item.id === itemId)) { open(); return; }
+    if (catalogTotal <= catalog.length) return;
+    api.businesses.getPublicCatalogItems(username, 0, [itemId]).then(({ items }) => {
+      if (!items[0]) return;
+      setLinkedItem(items[0]);
+      open();
+    }).catch(() => { /* The page opens at its top; "Show more" has it. */ });
+  }, [catalog, catalogTotal, username]);
   // "How was your visit?" notices link here with ?review=1: the Reviews tab opens, with the sheet when there's something to review.
   const [reviewAsked, setReviewAsked] = useState(false);
+  // A link that asks to order (a Moment's chip, a mail coupon, a search) opens on the menu.
+  const showMenu = useCallback(() => setActiveTab('catalog'), []);
   // Asked once: after the sheet has shown, coming back to the Reviews tab doesn't open it again.
   const reviewShown = useCallback(() => setReviewAsked(false), []);
   // "The business replied to your review" links here with ?reviews=1: the same tab, with nothing to write.
@@ -126,6 +167,17 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     staleTime: 60_000,
   });
   const canPayHere = counter.data?.open === true && !counter.data.checkout && currentUser?.id !== business?.id;
+
+  // The business's own team can't order from it, so its page doesn't offer to. Asked only where there is ordering, and kept
+  // with the side menu's copy of the same list.
+  const myTeams = useQuery({
+    queryKey: queryKeys.myBusinesses(),
+    queryFn: () => api.businesses.getMyBusinesses(),
+    enabled: !!currentUser?.id && commerce?.ordering_enabled === true,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const isTeam = !!business?.id && (currentUser?.id === business.id || !!myTeams.data?.businesses?.some((team) => team.business_user_id === business.id));
 
   // Where this visit came from (?source=, Wave F; a direct link when the address doesn't say), sent with the one read
   // that counts the visit. Every later read of this page (a refresh, a retry) says it isn't a new visit.
@@ -163,6 +215,10 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       setPages(res.pages || []);
       setDefaultPage(res.defaultPage || null);
       setCatalog(res.catalog || []);
+      setCatalogTotal(res.catalog_total || 0);
+      setCommerce(res.commerce || null);
+      setLoyaltySummary(res.loyalty_summary || null);
+      setGiftCardOffer(res.gift_cards || null);
       const official = (res as { trust_lines?: unknown }).trust_lines;
       setTrustLines(Array.isArray(official) ? (official as TrustLine[]) : []);
       setTrustKeysSent(Array.isArray(official));
@@ -298,6 +354,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
   const primaryLocation = locations.find((l) => l.is_primary) || locations[0];
   const bookPage = businessBookPath(catalog);
+  const ordering = commerce?.ordering_enabled === true && catalog.some((item) => item.is_orderable);
   const displayRating = business.average_rating || 0;
   const displayReviewCount = business.review_count || 0;
   const handleOpenInquiry = async () => {
@@ -307,7 +364,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     try {
       const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`, inquirySource()) as Record<string, any>;
       if (!resp?.roomId) throw new Error('Chat room was not created');
-      router.push(`/app/chat/${resp.roomId}`);
+      router.push(chatFromHere(`/app/chat/${resp.roomId}`));
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : 'Failed to open chat');
     } finally {
@@ -322,7 +379,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       const resp = await api.businesses.startBusinessInquiry(String(business.id), `Inquiry for @${username}`, inquirySource()) as Record<string, any>;
       if (!resp?.roomId) throw new Error('Chat room was not created');
       await api.chat.sendMessage({ roomId: resp.roomId, messageText: text, messageType: 'text' });
-      router.push(`/app/chat/${resp.roomId}`);
+      router.push(chatFromHere(`/app/chat/${resp.roomId}`));
       return true;
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : 'Failed to send message');
@@ -338,13 +395,9 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     tabs.push({ key: 'locations', label: 'Locations & Hours' });
   }
   if (catalog.length > 0) {
-    const catalogLabel = catalog.some((c) => c.kind === 'menu_item')
-      ? 'Menu'
-      : catalog.some((c) => c.kind === 'service')
-      ? 'Services'
-      : 'Catalog';
-    tabs.push({ key: 'catalog', label: catalogLabel });
+    tabs.push({ key: 'catalog', label: catalogLabel(catalog) });
   }
+  const catalogTab = tabs.find((tab) => tab.key === 'catalog');
   // Add custom published pages (non-default)
   for (const page of pages) {
     if (!page.is_default && page.show_in_nav) {
@@ -383,13 +436,16 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const socials = socialLinksOf(profile.social_links);
 
   return (
+    <SavedProductsProvider businessId={String(business.id)} viewerId={currentUser?.id ? String(currentUser.id) : undefined}>
+    <StorefrontProvider business={{ id: String(business.id), name: business.name }} username={username} commerce={commerce} catalog={shownCatalog} catalogTotal={catalogTotal}
+      locations={locations} signedIn={!!currentUser} isTeam={isTeam} getSource={pageOrigin} onOrderLink={showMenu}>
     <div
       className="bg-app-surface-raised min-h-screen"
       // Wave F: a tap on Call, Directions, Website, Message, Ask for a quote or Book is counted for the business
       // (never who tapped), on its way to where the button goes. Its own team's taps aren't counted.
       onClickCapture={(e) => {
         const event = ctaEventOf(e.target);
-        if (event && currentUser?.id !== business.id) trackBusinessTap(String(business.id), event, 'business_page');
+        if (event && currentUser?.id !== business.id) trackBusinessTap(String(business.id), event, tapSourceOf(pageOrigin()));
       }}
     >
       {/* ===== Business Header ===== */}
@@ -433,7 +489,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
                       key={i}
                       className="inline-flex items-center rounded-full bg-violet-50 px-2.5 py-0.5 text-xs font-medium text-violet-700 border border-violet-200"
                     >
-                      {CATEGORY_MAP[cat] || cat}
+                      {categoryLabel(cat)}
                     </span>
                   ))}
                 </div>
@@ -465,23 +521,33 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
                 </div>
               )}
 
+              {ordering && <OrderingLine commerce={commerce} />}
+              {ordering && isTeam && <p className="mt-1 text-xs text-app-text-secondary" data-testid="ordering-team-note">Customers see an Order button here. You can’t order from your own business.</p>}
+
               {/* Tagline */}
               {business.tagline && (
                 <p className="mt-2 text-sm text-app-text-secondary italic">{business.tagline}</p>
               )}
+              <BusinessCrewDays businessId={String(business.id)} canAsk={canAskQuote && !isTeam} />
             </div>
 
             {/* CTAs */}
             <div className="flex flex-wrap sm:flex-col sm:flex-nowrap gap-2 flex-shrink-0">
-              {/* The main button: Book where a service books online, otherwise Ask for a quote (as on Android). */}
+              {/* The main button: the menu where people order, Book where a service books online, otherwise Ask for a quote (as on Android). */}
+              {ordering && !isTeam && (
+                <button type="button" onClick={showMenu} data-testid="business-order"
+                  className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition text-center">
+                  Order for pickup
+                </button>
+              )}
               {bookPage ? (
                 <Link href={bookPage} data-testid="business-book"
-                  className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition text-center">
+                  className={`w-full px-4 py-2 rounded-lg text-sm font-semibold transition text-center ${ordering ? SECOND_BUTTON : 'bg-violet-600 text-white hover:bg-violet-700'}`}>
                   Book
                 </Link>
               ) : canAskQuote && (
                 <AskForQuoteButton businessId={String(business.id)} signedIn={!!currentUser} confirm={confirmCanAsk} getSource={inquirySource}
-                  className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition disabled:opacity-60" />
+                  className={`w-full px-4 py-2 rounded-lg text-sm font-semibold transition disabled:opacity-60 ${ordering ? SECOND_BUTTON : 'bg-violet-600 text-white hover:bg-violet-700'}`} />
               )}
               {canPayHere && (
                 <Link href={`/pay/b/${encodeURIComponent(username)}`} data-testid="business-pay"
@@ -502,6 +568,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
                   {followLoading ? '...' : following ? 'Following' : 'Follow'}
                 </button>
               )}
+              <ShareButton kind="business" id={String(business.id)} title={business.name} url={`https://www.pantopus.com/b/${encodeURIComponent(username)}`} className="!rounded-lg !border-app-border" />
               {profile.public_phone && (
                 <a
                   href={`tel:${profile.public_phone}`}
@@ -514,8 +581,8 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
                 onClick={handleOpenInquiry}
                 disabled={openingChat}
                 data-cta="cta_message"
-                // One filled button: Book or Ask for a quote where there is one, otherwise Message.
-                className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${bookPage || canAskQuote ? 'border border-app-border text-app-text-strong hover:bg-app-hover' : 'bg-violet-600 text-white hover:bg-violet-700'}`}
+                // One filled button: Order, Book or Ask for a quote where there is one, otherwise Message.
+                className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${ordering || bookPage || canAskQuote ? 'border border-app-border text-app-text-strong hover:bg-app-hover' : 'bg-violet-600 text-white hover:bg-violet-700'}`}
               >
                 {openingChat ? 'Opening…' : 'Message'}
               </button>
@@ -537,6 +604,10 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
                 >
                   Directions
                 </a>
+              )}
+              {/* Asking for a table (contract 15): read for this person by itself, and nothing here while they can't. */}
+              {currentUser && !isTeam && (
+                <AskForTable businessId={String(business.id)} name={business.name} className="px-4 py-2 rounded-lg border border-app-border text-sm font-semibold text-app-text-strong hover:bg-app-hover transition text-center" />
               )}
             </div>
           </div>
@@ -564,12 +635,21 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
       {/* ===== Tab Content ===== */}
       <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6">
+        {activeTab === 'catalog' && loyaltySummary && (
+          <div className="mb-4"><StoreLoyalty summary={loyaltySummary} username={username} signedIn={!!currentUser} brief /></div>
+        )}
+        {activeTab === 'overview' && (loyaltySummary || (giftCardOffer?.available && !isTeam)) && (
+          <div className="mb-4 space-y-4">
+            {loyaltySummary && <StoreLoyalty summary={loyaltySummary} username={username} signedIn={!!currentUser} />}
+            {giftCardOffer?.available && !isTeam && <StoreGiftCards businessId={String(business.id)} businessName={business.name} username={username} offer={giftCardOffer} getSource={pageOrigin} />}
+          </div>
+        )}
         {/* Overview (published blocks) */}
         {activeTab === 'overview' && (
           <div className="space-y-4">
             {trustLines.length > 0 && (
               <section aria-labelledby="business-trust-heading" data-testid="business-trust-card">
-                <h2 id="business-trust-heading" className="mb-2 text-xs font-semibold uppercase tracking-wide text-app-text-secondary">Licence, bond and insurance</h2>
+                <h2 id="business-trust-heading" className="mb-2 text-xs font-semibold uppercase tracking-wide text-app-text-secondary">License, bond and insurance</h2>
                 <TrustLinesList lines={trustLines} testId="business-trust-lines" />
               </section>
             )}
@@ -589,7 +669,9 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
             {(!defaultPage?.blocks || defaultPage.blocks.length === 0) && !profile.description && (
               <div className="rounded-xl border border-app-border bg-app-surface p-8 text-center text-app-text-muted">
                 <div className="text-3xl mb-2">🏢</div>
-                <p className="text-sm">This business hasn&apos;t added content yet.</p>
+                {catalogTab ? (
+                  <button type="button" onClick={() => setActiveTab('catalog')} className="text-sm font-semibold text-violet-700 hover:underline">See the {catalogTab.label.toLowerCase()}</button>
+                ) : <p className="text-sm">This business hasn&apos;t added content yet.</p>}
               </div>
             )}
 
@@ -669,7 +751,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
         {/* Catalog */}
         {activeTab === 'catalog' && (
-          <CatalogTab catalog={catalog} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} confirmCanAsk={confirmCanAsk} getSource={inquirySource} />
+          <CatalogTab catalog={shownCatalog} locations={locations} left={Math.max(0, catalogTotal - catalog.length)} onMore={readMore} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} confirmCanAsk={confirmCanAsk} getSource={inquirySource} />
         )}
 
         {/* Reviews */}
@@ -693,7 +775,29 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
         )}
       </div>
     </div>
+    </StorefrontProvider>
+    </SavedProductsProvider>
   );
+}
+
+
+// The header keeps one filled button: where people order, Book and Ask for a quote are drawn like the others.
+const SECOND_BUTTON = 'border border-app-border text-app-text-strong hover:bg-app-hover';
+
+/** "Open for orders · Ready in about 15 min", or why not. */
+function OrderingLine({ commerce }: { commerce: StorefrontCommerce }) {
+  const now = useStorefront()?.commerce ?? commerce;
+  const line = storeLine(now);
+  return <p className={`mt-2 text-sm font-medium ${line.open ? 'text-green-700' : 'text-app-text-secondary'}`} data-testid="ordering-line">{line.text}</p>;
+}
+
+
+/** What the tab of everything it sells is called: one service among a shop's products doesn't make them "Services". */
+function catalogLabel(catalog: CatalogItem[]): string {
+  const kinds = new Set<string>(catalog.map((item) => item.kind));
+  if (kinds.has('menu_item')) return 'Menu';
+  if (!kinds.has('product')) return kinds.has('service') ? 'Services' : 'Catalog';
+  return kinds.size === 1 ? 'Products' : 'Products & services';
 }
 
 
@@ -801,15 +905,31 @@ function LocationsHoursTab({ locations, hours, specialHours }: { locations: Busi
 
 /* ─── Catalog Tab ──────────────────────────── */
 
-function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAskQuote, confirmCanAsk, getSource }: { catalog: CatalogItem[]; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean; confirmCanAsk: () => Promise<boolean>; getSource?: () => api.InquirySource }) {
+function CatalogTab({ catalog, locations, left = 0, onMore, linkedItemId = null, businessId, signedIn, canAskQuote, confirmCanAsk, getSource }: { catalog: PublicCatalogItem[]; locations: BusinessLocation[]; left?: number; onMore?: () => Promise<void>; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean; confirmCanAsk: () => Promise<boolean>; getSource?: () => api.InquirySource }) {
   const linkedItem = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     linkedItem.current?.scrollIntoView({ block: 'center' });
   }, [linkedItemId]);
-  // Group by kind
+  // What is sold out is read again while the page is open; until then, and where nobody orders, it is the page's own.
+  const store = useStorefront();
+  const menu = useMenu(store?.catalog ?? catalog);
+  const [reading, setReading] = useState(false);
+  const more = async () => {
+    if (!onMore) return;
+    setReading(true);
+    try {
+      await onMore();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'We couldn’t load more items. Please try again.');
+    } finally {
+      setReading(false);
+    }
+  };
+  // By the business's own groups (Breads, Coffee…) when it has them, otherwise by kind.
+  const byCategory = menu.categories.length > 0;
   const grouped: Record<string, CatalogItem[]> = {};
-  for (const item of catalog) {
-    const k = item.kind || 'other';
+  for (const item of menu.shown) {
+    const k = byCategory ? item.category_name?.trim() || 'other' : item.kind || 'other';
     if (!grouped[k]) grouped[k] = [];
     grouped[k].push(item);
   }
@@ -821,27 +941,33 @@ function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAsk
     class: 'Classes',
     rental: 'Rentals',
     membership: 'Memberships',
+    event: 'Events',
+    donation: 'Donations',
     other: 'Other',
   };
 
   return (
     <div className="space-y-6">
-      {Object.entries(grouped).map(([kind, items]) => (
-        <div key={kind}>
-          <h3 className="text-lg font-semibold text-app-text mb-3">{kindLabels[kind] || kind}</h3>
+      <MenuFilters menu={menu} />
+      {menu.shown.length === 0 && <p role="status" className="py-8 text-center text-sm text-app-text-secondary">Nothing here matches “{menu.words.trim()}”.</p>}
+      {/* What has no group of its own comes after those that have one. */}
+      {Object.entries(grouped).sort(([a], [b]) => (byCategory ? Number(a === 'other') - Number(b === 'other') : 0)).map(([group, items]) => (
+        <div key={group}>
+          <h3 className="text-lg font-semibold text-app-text mb-3">{kindLabels[group] || group}</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {items.map((item: CatalogItem) => (
               <div
                 key={item.id}
                 ref={item.id === linkedItemId ? linkedItem : undefined}
-                className={`rounded-xl border bg-app-surface overflow-hidden hover:shadow-md transition ${item.id === linkedItemId ? 'border-violet-500 ring-2 ring-violet-500/40' : 'border-app-border'}`}
+                className={`relative rounded-xl border bg-app-surface overflow-hidden hover:shadow-md transition ${item.id === linkedItemId ? 'border-violet-500 ring-2 ring-violet-500/40' : 'border-app-border'}`}
               >
+                <SaveProductButton item={item} />
                 {item.image_url ? (
                   <Image src={item.image_url} alt={item.name} className="w-full h-36 object-cover" width={400} height={144} sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw" quality={80} />
                 ) : (
                   <div className="w-full h-20 bg-app-surface-sunken flex items-center justify-center">
                     <span className="text-2xl">
-                      {kind === 'menu_item' ? '🍽️' : kind === 'product' ? '📦' : kind === 'service' ? '⚡' : '📋'}
+                      {item.kind === 'menu_item' ? '🍽️' : item.kind === 'product' ? '📦' : item.kind === 'service' ? '⚡' : '📋'}
                     </span>
                   </div>
                 )}
@@ -850,7 +976,7 @@ function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAsk
                     <h4 className="text-sm font-semibold text-app-text">{item.name}</h4>
                     {item.price_cents != null && (
                       <span className="text-sm font-bold text-app-text whitespace-nowrap">
-                        ${(item.price_cents / 100).toFixed(2)}
+                        {priceLine(item.price_cents, item.price_max_cents, item.price_unit, item.currency)}
                       </span>
                     )}
                   </div>
@@ -860,6 +986,8 @@ function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAsk
                   {item.duration_minutes && (
                     <span className="text-[10px] text-app-text-muted mt-1 inline-block">{item.duration_minutes} min</span>
                   )}
+                  <OnlyAt ids={item.sold_at_location_ids} locations={locations} />
+                  <OrderButton item={item} />
                   <ServiceAction item={item} businessId={businessId} signedIn={signedIn} canAskQuote={canAskQuote} confirm={confirmCanAsk} getSource={getSource} />
                 </div>
               </div>
@@ -867,6 +995,12 @@ function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAsk
           </div>
         </div>
       ))}
+      {left > 0 && (
+        <button type="button" onClick={() => void more()} disabled={reading} data-testid="catalog-more"
+          className="w-full rounded-xl border border-app-border bg-app-surface py-3 text-sm font-semibold text-violet-600 hover:bg-app-hover disabled:opacity-60">
+          {reading ? 'Loading…' : `Show more (${left} left)`}
+        </button>
+      )}
     </div>
   );
 }

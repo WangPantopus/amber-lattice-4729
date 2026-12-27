@@ -24,10 +24,14 @@ export default function ChatNotificationPreference({ target }: { target: ChatSea
   },
     onSuccess: ({ saved, marker, scope: savedScope, key: savedKey }) => {
       if (marker !== api.authSessionMarker() || activeScope.current !== savedScope) return;
-      client.setQueryData(savedKey, saved); void client.invalidateQueries({ queryKey: queryKeys.conversations() });
+      client.setQueryData(savedKey, saved);
+      toast.success(saved.notificationsEnabled === false
+        ? 'Muted until you turn it back on. New messages still come in, without an alert.' : 'Alerts for this chat are on again.'); void client.invalidateQueries({ queryKey: queryKeys.conversations() });
     },
     onError: () => { if (activeScope.current === scope) toast.error('Could not save notification settings. Try again.'); } });
   const muted = query.data?.notificationsEnabled === false;
+  // Nothing was written yet: there is no chat to mute until the first message.
+  if ((query.error as { statusCode?: number } | null)?.statusCode === 404) return null;
   return <button className="p-1 text-app-muted hover:text-app disabled:opacity-50" disabled={query.isPending || mutation.isPending}
     aria-label={query.isError ? 'Retry notification settings' : muted ? 'Unmute conversation' : 'Mute conversation'}
     title={query.isError ? 'Notification settings unavailable. Retry.' : muted ? 'Unmute conversation' : 'Mute conversation'}

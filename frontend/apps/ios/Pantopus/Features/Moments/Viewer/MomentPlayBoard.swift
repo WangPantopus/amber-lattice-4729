@@ -32,9 +32,12 @@ struct MomentBoardCard: View {
     let moment: MomentDTO
     let item: MomentPlayItem
     @State private var dragged: CGPoint?
-    @State private var note = ""
-    @State private var problem: String?
-    @State private var writing = false
+    @State private var own = MomentWritten()
+    @Environment(\.momentsViewer) private var viewer
+
+    private var written: MomentWritten {
+        viewer?.written ?? own
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -45,27 +48,7 @@ struct MomentBoardCard: View {
                 MomentPlayNote(words: "Drag your face to where you stand.")
             }
             if item.open, item.mine != nil || dragged != nil {
-                // The note is written in a sheet of its own, above the keyboard.
-                MomentPlayWriteField(
-                    words: note.isEmpty ? item.mine?.note ?? "" : note,
-                    placeholder: "A note (optional)",
-                    id: "moments.play.board.note"
-                ) {
-                    if note.isEmpty { note = item.mine?.note ?? "" }
-                    writing = true
-                }
-                .onChange(of: writing) { _, open in MomentPlayStore.shared.writingOn = open ? moment.id : nil }
-                .sheet(isPresented: $writing) {
-                    MomentPlayWriteSheet(
-                        title: item.question ?? "",
-                        placeholder: "A note (optional)",
-                        limit: 60,
-                        text: $note,
-                        sendWords: "Save",
-                        send: { await send() },
-                        onDone: { writing = false }
-                    )
-                }
+                MomentPlayWriting(moment: moment, item: item, written: written)
             }
             if item.open == false, item.mine == nil, MomentPlayAuthor.isMine(moment) {
                 // The author: the notes people left, each can be removed.
@@ -74,13 +57,16 @@ struct MomentBoardCard: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.white)
                         .underline()
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("moments.play.board.notes")
             }
             if let count = item.results?.count { MomentPlayNote(words: "\(count) \(count == 1 ? "person stands" : "people stand") here") }
-            if let problem { MomentPlayNote(words: problem) }
+            if let problem = written[item, on: moment].problem { MomentPlayNote(words: problem) }
         }
+        // The face is where the server has it, after a move and after a note alike.
+        .onChange(of: written[item, on: moment].sent) { _, _ in dragged = nil }
     }
 
     private var board: some View {
@@ -135,22 +121,14 @@ struct MomentBoardCard: View {
             .accessibilityIdentifier("moments.play.board.mine")
     }
 
-    @discardableResult
-    private func send(in size: CGSize? = nil) async -> String? {
-        var body = MomentPlayAnswerBody()
-        if let dragged, let size {
-            body.x = (Double(dragged.x / max(size.width, 1)) * 100).rounded() / 100
-            body.y = (Double(1 - dragged.y / max(size.height, 1)) * 100).rounded() / 100
-        } else if let mine = item.mine, let x = mine.x, let y = mine.y {
-            (body.x, body.y) = (x, y)
-        } else {
-            return nil
+    private func send(in size: CGSize) async {
+        let place = dragged.map { point in
+            CGPoint(
+                x: ((point.x / max(size.width, 1)) * 100).rounded() / 100,
+                y: ((1 - point.y / max(size.height, 1)) * 100).rounded() / 100
+            )
         }
-        let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        body.note = words.isEmpty ? nil : words
-        problem = await MomentPlayStore.shared.answer(body, item: item, on: moment.id)
-        if problem == nil { dragged = nil }
-        return problem
+        _ = await written.send(item, on: moment, at: place)
     }
 }
 
@@ -245,6 +223,7 @@ struct MomentSwatchLayer: View {
                             .fill(color)
                             .frame(width: 28, height: 28)
                             .overlay(Circle().stroke(Color.white, lineWidth: tried == index ? 3 : 1.5))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Try colour \(index + 1)")
@@ -321,5 +300,12 @@ enum MomentPlayAuthor {
     static func isMine(_ moment: MomentDTO) -> Bool {
         // Or its views count came with it: only its writer is sent that, under a made-up name too.
         moment.viewerCount != nil || MomentsComposerModel.account == moment.author.id
+    }
+}
+
+extension MomentPlayStore {
+    /// Whether the author's list of answers is open over this Moment.
+    func answers(to id: String, beside: Bool) -> Binding<Bool> {
+        Binding(get: { !beside && self.answersOf?.moment == id }, set: { if !$0, !beside { self.answersOf = nil } })
     }
 }

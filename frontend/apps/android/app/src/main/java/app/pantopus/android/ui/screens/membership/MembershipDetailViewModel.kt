@@ -396,8 +396,8 @@ internal object MembershipProjection {
 
     private fun tierForRank(rank: Int?): MembershipTier =
         when (rank ?: 1) {
-            2 -> MembershipTier.Silver
-            in 3..Int.MAX_VALUE -> MembershipTier.Gold
+            3 -> MembershipTier.Silver
+            in 4..Int.MAX_VALUE -> MembershipTier.Gold
             else -> MembershipTier.Bronze
         }
 

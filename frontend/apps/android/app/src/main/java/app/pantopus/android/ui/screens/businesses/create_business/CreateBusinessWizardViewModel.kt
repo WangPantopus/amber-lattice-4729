@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.text.Normalizer
 import javax.inject.Inject
 
 /**
@@ -76,6 +77,8 @@ data class CreateBusinessUiState(
     val usernameStatus: UsernameCheckStatus = UsernameCheckStatus.Idle,
     // Location + hours
     val address: String = "",
+    /** Suite or unit: a building with several businesses in it needs one. */
+    val suite: String = "",
     val city: String = "",
     val state: String = "",
     val zip: String = "",
@@ -210,6 +213,9 @@ open class CreateBusinessWizardViewModel
 
         private var usernameCheckJob: Job? = null
 
+        /** The page name made from the business's; the field follows it while it still holds this. */
+        private var suggestedUsername = ""
+
         // MARK: - WizardModel
 
         override val chrome: WizardChrome
@@ -328,7 +334,26 @@ open class CreateBusinessWizardViewModel
             _state.update {
                 it.copy(businessName = value.take(MAX_BUSINESS_NAME_LENGTH), submitError = null)
             }
+            // The page's name follows the business's until the owner types one, as on the website.
+            val current = _state.value.username
+            if (current.isNotEmpty() && current != suggestedUsername) return
+            suggestedUsername = pageNameFrom(value)
+            _state.update { it.copy(username = suggestedUsername) }
+            scheduleUsernameCheck(suggestedUsername)
         }
+
+        /** "Joe's Pizza" -> "joes_pizza" (the website's `pageNameFrom`); empty when too little of it is letters and digits. */
+        private fun pageNameFrom(name: String): String =
+            Normalizer
+                .normalize(name, Normalizer.Form.NFKD)
+                .replace(Regex("[\\u0300-\\u036f'’]"), "")
+                .lowercase()
+                .replace(Regex("[^a-z0-9]+"), "_")
+                .trim('_')
+                .take(MAX_BUSINESS_USERNAME_LENGTH)
+                .trimEnd('_')
+                .takeIf { it.length >= MIN_BUSINESS_USERNAME_LENGTH }
+                .orEmpty()
 
         fun setUsername(value: String) {
             val cleaned =
@@ -354,6 +379,10 @@ open class CreateBusinessWizardViewModel
 
         fun setAddress(value: String) {
             _state.update { it.copy(address = value, submitError = null) }
+        }
+
+        fun setSuite(value: String) {
+            _state.update { it.copy(suite = value, submitError = null) }
         }
 
         fun setCity(value: String) {
@@ -527,6 +556,7 @@ open class CreateBusinessWizardViewModel
                     if (state.hasLocation) {
                         CreateBusinessLocationPayload(
                             address = state.address.trim(),
+                            address2 = state.suite.trim(),
                             city = state.city.trim(),
                             state = state.state.trim().ifEmpty { null },
                             zipcode = state.zip.trim().ifEmpty { null },

@@ -2,9 +2,10 @@
 //  MailComposerOfferStep.swift
 //  Pantopus
 //
-//  The composer's first two steps (Wave E, Surface 1): the three formats, then the words and the offer under a live
-//  ticket preview, with fine print written in plain words from the choices. The photo, a postcard's button, the last
-//  day and the order targets are drawn by `MailComposerPhotoCard` and `MailComposerOfferExtras`.
+//  The composer's first two steps (Wave E, Surface 1): the three formats, with the chosen one drawn on a big screen,
+//  then the words and the offer under a live ticket preview, with fine print written in plain words from the choices.
+//  The photo, a postcard's button, the last day and the order targets are drawn by `MailComposerPhotoCard` and
+//  `MailComposerOfferExtras`.
 //
 
 import SwiftUI
@@ -14,31 +15,46 @@ import SwiftUI
 @MainActor
 struct MailComposerFormatStep: View {
     @Bindable var viewModel: MailCampaignComposerViewModel
+    /// The chosen format drawn under the three: on a big screen too narrow to have it beside them.
+    var showsSample = false
 
     var body: some View {
         VStack(spacing: Spacing.s3) {
+            MailComposerGoals(viewModel: viewModel)
             card(
                 "coupon",
                 icon: .ticket,
                 title: "Coupon ticket",
                 detail: "A perforated coupon with a QR, redeemable on Pantopus or in store",
-                badge: "Recommended"
+                badge: badge("coupon")
             )
             card(
                 "postcard",
                 icon: .image,
                 title: "Local postcard",
                 detail: "A headline and a message: grand opening, seasonal menu",
-                badge: nil
+                badge: badge("postcard")
             )
             card(
                 "customer_note",
                 icon: .users,
                 title: "Customer note",
                 detail: "Free \u{00B7} to your own customers and followers",
-                badge: "Free"
+                badge: badge("customer_note")
             )
+            MailComposerNotices(viewModel: viewModel)
         }
+        if showsSample {
+            MailComposerFormatSample(viewModel: viewModel)
+                .padding(.top, Spacing.s3)
+        }
+    }
+
+    /// "Recommended" is on what suits the goal they picked; on a coupon until they pick one.
+    private func badge(_ format: String) -> String? {
+        let suits = viewModel.help?.goals.first { $0.key == viewModel.goal }?.format ?? "coupon"
+        // One word: two are cut off on a phone, and the note says it is free under its name too.
+        return suits == format ? "Recommended" : format == "customer_note" ? "Free" : nil
     }
 
     private func card(_ format: String, icon: PantopusIcon, title: String, detail: String, badge: String?) -> some View {
@@ -71,6 +87,7 @@ struct MailComposerFormatStep: View {
             .padding(Spacing.s4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .background(Theme.Color.appSurface)
@@ -85,19 +102,46 @@ struct MailComposerFormatStep: View {
     }
 }
 
+/// The chosen format as people get it: with sample words until the business has written its own.
+@MainActor
+struct MailComposerFormatSample: View {
+    let viewModel: MailCampaignComposerViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            Text("What people get", style: .overline)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .accessibilityAddTraits(.isHeader)
+            LocalOfferTicket(model: viewModel.sampleTicket)
+                .accessibilityIdentifier("mailOffers.composer.sample")
+            if !viewModel.hasWords {
+                Text("These are sample words. You write yours in the next step.")
+                    .scaledFont(12.5)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 // MARK: - Step 2: the words and the offer
 
 @MainActor
 struct MailComposerOfferStep: View {
     @Bindable var viewModel: MailCampaignComposerViewModel
+    /// False where the sheet draws the ticket beside the fields (a wide sheet on an iPad).
+    var showsPreview = true
 
     var body: some View {
-        LocalOfferTicket(model: viewModel.previewTicket)
-            .accessibilityIdentifier("mailOffers.composer.preview")
+        if showsPreview {
+            LocalOfferTicket(model: viewModel.previewTicket)
+                .accessibilityIdentifier("mailOffers.composer.preview")
+        }
         if viewModel.isCoupon { offerCard }
         wordsCard
         MailComposerPhotoCard(viewModel: viewModel)
-        if viewModel.format == "postcard" { MailComposerCTACard(viewModel: viewModel) }
+        if !viewModel.isCoupon { MailComposerCTACard(viewModel: viewModel) }
         if viewModel.isCoupon {
             rulesCard
             finePrintCard

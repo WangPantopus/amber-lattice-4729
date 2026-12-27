@@ -20,26 +20,42 @@ struct HomeVerificationFrame: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: Spacing.s5) {
+            // Where the window holds two columns: where the home stands on the left, the ways to verify it on the
+            // right. One column (phones, narrow windows) keeps this order, centering and spacing.
+            WideColumns {
                 HaloCircle(
                     tone: content.halo.tone,
                     icon: content.halo.icon,
                     isPulsing: content.halo.isPulsing
                 )
                 .padding(.top, Spacing.s2)
-                headlineBlock
+                .frame(maxWidth: .infinity)
+                .placeColumn(.leading, order: 0)
+                section(headlineBlock, .leading, order: 1)
                 if let countdown = content.countdown {
-                    countdownCard(countdown)
+                    section(countdownCard(countdown), .leading, order: 2)
                 }
-                actionStack
-                doneButton
-                Spacer(minLength: Spacing.s4)
+                section(actionStack, .trailing, order: 3)
+                section(doneButton, .leading, order: 4)
             }
-            .padding(.horizontal, Spacing.s5)
-            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins(Spacing.s5)
+            .padding(.top, Spacing.s4)
+            // The stack's last spacing and its closing spacer.
+            .padding(.bottom, Spacing.s4 + Spacing.s5 + Spacing.s4)
             .frame(maxWidth: .infinity)
         }
+        // On a window that holds both columns the page takes the window's whole width.
+        .wideColumnsScreen()
         .accessibilityIdentifier("waitingRoomVerification")
+    }
+
+    /// A section after the first, `Spacing.s5` below the one before it, filling its column and centered in it as the
+    /// stack did; the first in the trailing column starts level with the halo.
+    private func section(_ view: some View, _ column: PlaceColumn, order: Int) -> some View {
+        view
+            .frame(maxWidth: .infinity)
+            .padding(.top, Spacing.s5)
+            .placeColumn(column, order: order, trimsTop: column == .trailing ? Spacing.s5 : 0)
     }
 
     // MARK: - Slots
@@ -92,6 +108,7 @@ struct HomeVerificationFrame: View {
             ForEach(content.actions) { action in
                 Button { onAction(action) } label: {
                     actionCard(action)
+                        .pointerCardHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("verificationAction_\(action.id)")
@@ -140,6 +157,8 @@ struct HomeVerificationFrame: View {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                         .stroke(Theme.Color.appBorderStrong, lineWidth: 1)
                 )
+                .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("verificationDone")

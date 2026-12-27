@@ -132,7 +132,7 @@ class HomeTaskGigController(
         val area = addressSearchArea
         runAction { revision ->
             current(revision)
-            val result = safeApiCall { geo.autocomplete(query, lat = area?.first, lng = area?.second) }.gigValue()
+            val result = safeApiCall { geo.autocomplete(query, lat = area?.first, lng = area?.second, kind = "address") }.gigValue()
             current(revision)
             mutable.value =
                 state.value.copy(

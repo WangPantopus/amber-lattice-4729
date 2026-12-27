@@ -3,7 +3,9 @@
 // register allows, one release per county, from sources/address/. .github/workflows/address-registry.yml runs it and
 // publishes the result to private storage (publish.cjs --prefix index/registry).
 //
-//   node scripts/property-index/build-registry.cjs --out <dir> --work <dir> [--sources nad,overture] [--states WA,OR] [--phase split|merge]
+//   node scripts/property-index/build-registry.cjs --out <dir> --work <dir> [--sources nad,overture] [--states WA,OR] [--phase split|merge] [--compact]
+//
+// --compact sets each state's rows aside for the business catalog's own file of them (lib/exportCompact.cjs writes it after).
 //
 // The repository is public, so its job logs are too: this prints counts only. No packages but the DuckDB command-line
 // tool for Overture's Parquet files.
@@ -18,6 +20,7 @@ const { registryId } = require('../../backend/services/propertyRecords/registryF
 const { writeRelease } = require('./lib/release.cjs');
 const { loadCounties } = require('./lib/counties.cjs');
 const { mergeCounty } = require('./lib/registry.cjs');
+const { createCompactStateCollector } = require('./lib/exportCompact.cjs');
 const { download } = require('./lib/tables.cjs');
 const { log } = require('./lib/log.cjs');
 
@@ -34,13 +37,14 @@ const NOT_GIVEN = /^(0+|N\/?A|NONE|NULL)$/i;
 const US = (lng, lat) => (lat > 17 && lat < 72 && lng > -180 && lng < -64) || (lat > -15 && lat < 21 && (lng > 144 || lng < -168));
 
 function parseArgs(argv) {
-  const opts = { sources: ALL_SOURCES, states: null, phase: 'all' };
+  const opts = { sources: ALL_SOURCES, states: null, phase: 'all', compact: false };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--out') opts.out = argv[++i];
     else if (argv[i] === '--work') opts.work = argv[++i];
     else if (argv[i] === '--sources') opts.sources = argv[++i].split(',');
     else if (argv[i] === '--states') opts.states = new Set(argv[++i].split(','));
     else if (argv[i] === '--phase') opts.phase = argv[++i];
+    else if (argv[i] === '--compact') opts.compact = true;
     else throw new Error('Unknown argument: see the top of build-registry.cjs');
   }
   if (!opts.out || !opts.work) throw new Error('usage: see the top of build-registry.cjs');
@@ -176,6 +180,7 @@ async function merge(opts) {
   const files = fs.readdirSync(dir).filter((name) => name.endsWith('.jsonl.gz')).sort();
   fs.mkdirSync(path.join(opts.out, 'counties'), { recursive: true });
   const coverage = [];
+  const compactByState = opts.compact ? new Map() : null;
   const census = zipsOfCounties(opts.work);
   for (const name of files) {
     const fips = name.slice(0, 5);
@@ -233,6 +238,18 @@ async function merge(opts) {
     // A sample of its IDs, for the next release's retention check (publish.cjs). All of them would cost more than the addresses.
     const sample = records.map((record) => registryId(fips, record.kind, record.address)).filter((id) => id.endsWith('a')).sort();
     fs.writeFileSync(path.join(opts.out, 'releases', fips, release, 'ids.json.gz'), zlib.gzipSync(JSON.stringify(sample)));
+    if (compactByState) {
+      if (!compactByState.has(state)) compactByState.set(state, createCompactStateCollector(state, opts.work));
+      const collector = compactByState.get(state);
+      try {
+        if (collector) collector.addRecords(records);
+      } catch (err) {
+        // The catalog does without this state's file; the registry goes on.
+        log(`compact ${state}: stopped at ${fips} (${err.code || err.name})`);
+        collector.stop();
+        compactByState.set(state, null);
+      }
+    }
     coverage.push({ fips, state, name: entry.name, records: report.records, bytes: report.bytes, ...counts, sources: Object.keys(sources).length });
   }
   fs.writeFileSync(path.join(opts.out, 'coverage.json'), JSON.stringify(coverage));

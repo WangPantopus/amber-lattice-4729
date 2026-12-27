@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
+import { chatFromHere } from '@/lib/chatReturn';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { ProfileCard, ProfileCardSheet, ProfileDoorSetting, ProfileLeaveCard } from '@pantopus/api';
@@ -13,6 +14,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import Screen from './Screen';
 import { CircleFace } from './CircleView';
 import { card, overline } from './blocks';
+import { askBeforeLeaving, useBackAsks } from '@/components/takenCareOf/useSettling';
 
 /** "November 24" (or "November 24, 2025" another year) from a YYYY-MM-DD day. */
 export function dayText(value: string | null | undefined): string {
@@ -35,7 +37,7 @@ export function useOpenConversation() {
     busy.current = true;
     try {
       await api.chat.createDirectChat(userId);
-      router.push(`/app/chat/conversation/${encodeURIComponent(userId)}${start ? `?start=${encodeURIComponent(start)}` : ''}`);
+      router.push(chatFromHere(`/app/chat/conversation/${encodeURIComponent(userId)}${start ? `?start=${encodeURIComponent(start)}` : ''}`));
     } catch (err) {
       toast.error(extractApiError(err, 'Couldn’t open the conversation. Try again.'));
     } finally {
@@ -266,11 +268,14 @@ export function CardsForYou({ title, cards, onChanged }: { title: string; cards:
             <li key={c.id} className={`${card} px-5 py-4 flex flex-col gap-3`}>
               <div className="flex items-center gap-3">
                 <CircleFace person={{ name: c.from?.name ?? null, user_id: c.from?.user_id ?? null, portrait_url: c.from?.portrait_url ?? null, did: null, ink: 'seen' }} size={44} />
-                <div className="min-w-0 flex-1">
-                  <p className="text-[1rem] leading-5 font-semibold text-app [overflow-wrap:anywhere]">{name}</p>
-                  {c.from?.seen_as ? <p className="text-[0.8125rem] leading-[1.125rem] text-app-secondary [overflow-wrap:anywhere]">{c.from.seen_as}</p> : null}
+                {/* The day goes under the name where large text leaves no room beside it. */}
+                <div className="min-w-0 flex-1 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                  <div className="min-w-0 grow basis-[6.5rem]">
+                    <p className="text-[1rem] leading-5 font-semibold text-app [overflow-wrap:anywhere]">{name}</p>
+                    {c.from?.seen_as ? <p className="text-[0.8125rem] leading-[1.125rem] text-app-secondary [overflow-wrap:anywhere]">{c.from.seen_as}</p> : null}
+                  </div>
+                  {c.left_at ? <span className="text-xs text-app-muted">{dayText(c.left_at)}</span> : null}
                 </div>
-                {c.left_at ? <span className="shrink-0 text-xs text-app-muted">{dayText(c.left_at)}</span> : null}
               </div>
               {/* The visitor's own words, in quotes under their name: never Pantopus speaking. */}
               {c.text ? <p className="font-serif italic text-[1.0625rem] leading-6 text-app [overflow-wrap:anywhere]">“{c.text}”</p> : null}
@@ -380,11 +385,13 @@ export function DoorsEditor({ firstName, onClose, onSaved }: { firstName: string
     return () => { live = false; };
   }, [round]);
   const changed = JSON.stringify(rows) !== initial.current;
-  const close = () => {
+  const close = async () => {
     if (saving) return;
-    if (changed && !window.confirm('Leave without saving your doors?')) return;
+    if (changed && !(await askBeforeLeaving({ title: 'Leave without saving your doors?', confirmLabel: 'Leave without saving', cancelLabel: 'Keep changing', variant: 'destructive' }))) return;
+    await leave();
     onClose();
   };
+  const leave = useBackAsks(changed, () => { void close(); });
   const toggle = (key: string, on: boolean) => {
     setRows((list) => (on ? (list.length >= 5 || list.some((r) => r.key === key) ? list : [...list, { key, end: '', open_to: 'anyone' }]) : list.filter((r) => r.key !== key)));
   };
@@ -414,6 +421,7 @@ export function DoorsEditor({ firstName, onClose, onSaved }: { firstName: string
         ? { key: r.key, end: r.end.trim(), open_to: r.open_to }
         : { key: r.key, open_to: r.open_to }));
       await api.profilePage.saveDoors(body);
+      await leave();
       onSaved();
     } catch (err) {
       setError(extractApiError(err, 'Couldn’t save your doors. Try again.'));
@@ -426,7 +434,7 @@ export function DoorsEditor({ firstName, onClose, onSaved }: { firstName: string
   return (
     <Screen
       open
-      onClose={close}
+      onClose={() => { void close(); }}
       close="close"
       z="z-[60]"
       title="Your doors"

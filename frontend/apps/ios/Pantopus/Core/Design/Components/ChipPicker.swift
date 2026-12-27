@@ -110,6 +110,7 @@ public struct ChipPicker: View {
                     .stroke(borderColor(selected: selected), lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .frame(minWidth: 44, minHeight: 44)

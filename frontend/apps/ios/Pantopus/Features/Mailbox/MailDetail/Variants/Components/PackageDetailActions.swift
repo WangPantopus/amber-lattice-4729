@@ -31,6 +31,7 @@ struct PackageDetailActions: View {
         if let url = ExternalLink.webURL(trackingUrl) {
             Link(destination: url) {
                 trackButtonLabel
+                    .pointerLift(cornerRadius: 14)
             }
             .accessibilityIdentifier("mailDetail_package_trackOnCarrier")
         } else {
@@ -88,6 +89,7 @@ struct PackageDetailActions: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .opacity(ackInFlight ? 0.6 : 1)
+                .pointerLift(cornerRadius: 14)
             }
         )
         .buttonStyle(.plain)

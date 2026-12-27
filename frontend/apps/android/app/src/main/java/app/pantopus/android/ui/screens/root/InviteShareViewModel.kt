@@ -8,6 +8,7 @@ import app.pantopus.android.data.profile.ProfileInsightsRepository
 import app.pantopus.android.ui.components.InviteLinks
 import app.pantopus.android.ui.components.shareText
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -23,12 +24,17 @@ class InviteShareViewModel
     constructor(
         private val insights: ProfileInsightsRepository,
     ) : ViewModel() {
-        /** Opens the share sheet with [message] followed by the person's own invite link. */
+        private var shareJob: Job? = null
+
+        /** Opens the share sheet with [message] followed by the person's own invite link: once, however often it is tapped. */
         fun share(
             context: Context,
             message: String,
             chooserTitle: String,
-        ) = withLink { link -> context.shareText("$message $link", chooserTitle) }
+        ) {
+            if (shareJob?.isActive == true) return
+            shareJob = viewModelScope.launch { context.shareText("$message ${link()}", chooserTitle) }
+        }
 
         /** Runs [block] with the person's own invite link once it has been read (an email draft, a share). */
         fun withLink(block: (String) -> Unit) {

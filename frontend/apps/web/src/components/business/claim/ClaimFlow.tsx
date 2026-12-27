@@ -141,6 +141,7 @@ export default function ClaimFlow({ mode, businessId: givenBusinessId = null, bu
     else if (step === 'confirm' && !proof) setStep('prove');
   };
 
+  // Not said while looking for the business: one that isn't listed goes on to a longer form with its own count.
   const n = STEP_NUMBER[step];
 
   return (
@@ -150,7 +151,7 @@ export default function ClaimFlow({ mode, businessId: givenBusinessId = null, bu
           {step === 'confirm' && proof ? <span /> : (
             <button data-testid="business-onboarding-back" onClick={back} className="text-sm text-app-text-secondary hover:text-app-text-strong">← Back</button>
           )}
-          <div className="text-xs text-app-text-secondary" data-testid="business-onboarding-step">Step {n} of 3</div>
+          <div className="text-xs text-app-text-secondary" data-testid="business-onboarding-step">{step === 'find' ? null : `Step ${n} of 3`}</div>
         </div>
         <div className="h-2 bg-app-surface-sunken rounded-full overflow-hidden mb-6">
           <div className="h-2 bg-violet-600 transition-all" style={{ width: `${(n / 3) * 100}%` }} />

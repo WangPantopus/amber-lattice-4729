@@ -77,7 +77,7 @@ BEGIN
  PERFORM pg_temp.mt_code(public.create_home_task_with_receipt(h,a,request_id,'{"title":"Different original"}'),'HOME_TASK_CREATE_CONFLICT');
  r:=pg_temp.mt_ok(public.get_home_records(h,b,'task',t));
  PERFORM pg_temp.mt_assert(r->'records'->0->'capabilities'->>'can_edit'='false'
-   AND r->'records'->0->'capabilities'->>'can_complete'='false','Member can edit another unassigned Task');
+   AND r->'records'->0->'capabilities'->>'can_complete'='true','A Task for nobody is for whoever does it, but only its writer edits it');
  PERFORM pg_temp.mt_code(public.mutate_home_record(h,b,'task','update',t,'{"title":"Other author edit"}'),'HOME_RECORD_WRITE_DENIED');
  PERFORM pg_temp.mt_assert(pg_temp.mt_state(h)=before_rows,'Denied edit mutated Task or history');
  PERFORM pg_temp.mt_ok(public.mutate_home_record(h,a,'task','update',t,jsonb_build_object('description','Edited by creator','assigned_to',b)));

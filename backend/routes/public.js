@@ -2,13 +2,14 @@ const crypto = require('crypto');
 const express = require('express');
 const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
+const logger = require('../utils/logger');
 const geo = require('../services/geo');
 const signedOutBudget = require('../services/geo/signedOutBudget');
 const optionalAuth = require('../middleware/optionalAuth');
 const rateLimit = require('express-rate-limit');
 const { clientIpKey } = require('../utils/clientIpKey');
 const { placeLookupKey, placeLookupLimiter, shareCardRenderLimiter } = require('../middleware/rateLimiter');
-const { bucketForCount } = require('../services/place/densityReader');
+const { getDensityBucket } = require('../services/place/densityReader');
 const {
   geocodeToTractCached,
   fetchCensusACS,
@@ -23,6 +24,7 @@ const { GeoCache } = require('../utils/geoCache');
 const placePreviewService = require('../services/placePreviewService');
 const lookupMoney = require('../services/place/lookupMoney');
 const lookupReading = require('../services/ai/lookupReading');
+const { nextAppealDeadline } = require('../data/appealPrograms');
 const homeRecordService = require('../services/homeRecord');
 const homeRecordAerial = require('../services/homeRecord/aerial');
 const { withinBudget } = require('../services/placeIntelligenceService');
@@ -30,6 +32,9 @@ const { foundingSlotsOpen } = require('../services/place/foundingWindow');
 const { recordFunnelEvent, CLIENT_POSTABLE_EVENT_TYPES } = require('../services/funnelEvents');
 const { resolveUsState } = require('../utils/usState');
 const featureFlagService = require('../services/featureFlagService');
+const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
+const { applyLocationPrivacy } = require('../services/marketplace/locationPrivacy');
+const { budgetOf } = require('../utils/wantedBudget');
 const ballotSummary = require('../services/ballot/summary');
 const ballotGovernments = require('../services/ballot/governments');
 const { publicPlan } = require('../services/plans/planPublic');
@@ -63,6 +68,18 @@ const guestAnswer = (label, handler) => async (req, res) => {
 router.post('/guest-receipt', guestAnswer('guest-receipt', (req) => guestCheckout.openReceipt(req.body?.guest_receipt_token)));
 router.post('/guest-claim/preview', guestAnswer('guest-claim/preview', (req) => guestCheckout.claimPreview(req.body?.claim_token)));
 router.post('/guest-claim', require('../middleware/verifyToken'), guestAnswer('guest-claim', (req) => guestCheckout.saveToAccount(req.body?.claim_token, req.user.id)));
+
+// ── GET /api/public/deals-in-use ─────────────────────────────
+// What the privacy page speaks of, of the deal agent's parts: whether each is in use at all. Never for whom.
+router.get('/deals-in-use', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    return res.json(await require('../services/deals/switches').inUse());
+  } catch (err) {
+    logger.warn('public.deals_in_use_unread', { error: err.message });
+    return res.status(503).json({ error: 'This can’t be read right now.' });
+  }
+});
 
 // ── GET /api/public/plans/:id[?invite=<token>] ──────────────
 // Nearby Plans share page (web /plans/:id). Area only: no host user id, no
@@ -315,46 +332,46 @@ router.get('/gigs/:id', async (req, res) => {
 });
 
 // ── GET /api/public/listings/:id ────────────────────────────
+// What is for sale, without its seller, its offers or a point on the map. A draft, one taken down or one past its end isn't there, and nothing
+// is while the Marketplace is off. A sold one says so, without its description.
+const FOR_SALE = new Set(['active', 'pending_pickup', 'reserved']);
+const SOLD = new Set(['sold', 'traded']);
 router.get('/listings/:id', async (req, res) => {
   try {
-    const { id } = req.params;
-
-    const { data: listing, error } = await supabaseAdmin
+    if (!isLaunchFeatureEnabled('marketplace')) return res.status(404).json({ error: 'Not found' });
+    const { data: row, error } = await supabaseAdmin
       .from('Listing')
-      .select('id, title, description, price, currency, condition, city, state, status, photos, created_at')
-      .eq('id', id)
-      .single();
+      .select('id, title, description, price, is_free, is_wanted, budget_max, condition, location_name, location_precision, reveal_policy, status, media_urls, media_types, expires_at, created_at')
+      .eq('id', req.params.id)
+      .maybeSingle();
 
-    if (error || !listing) {
+    const isSold = SOLD.has(row?.status);
+    if (error || !row || !(isSold || FOR_SALE.has(row.status))
+      || (row.status === 'active' && row.expires_at && Date.parse(row.expires_at) <= Date.now())) {
       return res.status(404).json({ error: 'Not found' });
     }
 
-    const isSold = listing.status === 'sold' || listing.status === 'removed' || listing.status === 'expired';
-
-    // Only expose the first photo
-    let photoUrl = null;
-    if (listing.photos && Array.isArray(listing.photos) && listing.photos.length > 0) {
-      const first = listing.photos[0];
-      photoUrl = typeof first === 'string' ? first : first?.url || first?.uri || null;
-    }
-
-    res.json({
+    const listing = applyLocationPrivacy(row, null);
+    const photo = (listing.media_urls || []).find((_url, i) => (listing.media_types?.[i] || 'image') !== 'video');
+    return res.json({
       id: listing.id,
       title: listing.title,
       description: isSold ? null : (listing.description || '').slice(0, 300),
       price: listing.price,
-      currency: listing.currency || 'USD',
+      currency: 'USD',
+      is_free: Boolean(listing.is_free),
+      is_wanted: Boolean(listing.is_wanted),
+      budget_max: listing.is_wanted ? budgetOf(listing) : null,
       condition: listing.condition,
-      city: listing.city,
-      state: listing.state,
+      location_name: listing.location_name,
       status: listing.status,
       is_sold: isSold,
-      photo_url: photoUrl,
+      photo_url: photo || null,
       created_at: listing.created_at,
     });
   } catch (err) {
     console.error('[public/listings] Error:', err.message);
-    res.status(500).json({ error: 'Internal server error' });
+    return res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -520,6 +537,7 @@ async function geocodeUsAddress(address, { signedOut = false } = {}) {
 //   L1 in-memory (24 h)  → hot path, per instance
 //   L2 PlaceSectionCache (90 d, DB) → shared across instances/restarts,
 //      with the expired row served if FEMA is down (database-first).
+// Null: no flood map covers the point. FEMA that couldn't be asked throws.
 // The typed ADDRESS and its geocode still never touch the database
 // (§4 anti-leak + Mapbox temporary-result terms).
 async function fetchFloodCached(lat, lng) {
@@ -536,7 +554,7 @@ async function fetchFloodCached(lat, lng) {
       sectionId: '_flood_zone_v2',
       ttlMs: 90 * 24 * 60 * 60 * 1000,
       fetch: async () => {
-        const flood = await fetchFloodZone(lat, lng);
+        const flood = await fetchFloodZone(lat, lng, { throwOnFailure: true });
         return flood && flood.flood_zone ? flood : null;
       },
     });
@@ -544,7 +562,7 @@ async function fetchFloodCached(lat, lng) {
     return payload;
   } catch (err) {
     console.warn('[public/place] flood lookup failed:', err.message);
-    return null;
+    throw err;
   }
 }
 
@@ -738,26 +756,6 @@ async function fetchMoneyLeadCached(lat, lng, resolveTract) {
   return lead;
 }
 
-// Read the verified-homes count for the area and return ONLY its bucket.
-// A read, never a write. Any failure degrades to 'none'.
-async function readDensityBucket(geohash) {
-  try {
-    const { data, error } = await supabaseAdmin
-      .from('NeighborhoodPreview')
-      .select('verified_users_count')
-      .eq('geohash', geohash)
-      .maybeSingle();
-    if (error) {
-      console.warn('[public/place] density read error:', error.message);
-      return 'none';
-    }
-    return bucketForCount(data?.verified_users_count ?? 0);
-  } catch (err) {
-    console.warn('[public/place] density read exception:', err.message);
-    return 'none';
-  }
-}
-
 // The free preview for a located US point: the Band-A sections, the aha card
 // and the wall. GET /place builds it for a geocoded address; a saved place
 // builds it for its stored point (routes/savedPlaces.js), because a saved
@@ -799,10 +797,12 @@ async function buildPlacePreview(place) {
   // The area's price index (the money card's curve): one small state file the
   // index service holds in memory, answering null rather than waiting.
   const trendFileP = lookupMoney.trendFile(place.state);
+  // The money card's county, on the same budget as everything else.
+  const tractInTime = withinBudget(resolveTract(), budgetMs).catch(() => null);
   const [floodSettled, areaSettled, bucketSettled, moneySettled, remoteSettled, foundingSettled, trendSettled] = await Promise.allSettled([
     withinBudget(fetchFloodCached(place.lat, place.lng), budgetMs),
     withinBudget(fetchCensusTeaserCached(place.lat, place.lng, resolveTract), budgetMs),
-    readDensityBucket(geohash),
+    getDensityBucket(geohash),
     withinBudget(fetchMoneyLeadCached(place.lat, place.lng, resolveTract), budgetMs),
     // The rest of Band A (today / seismic / wildfire / health / rent /
     // civic), each on its own time budget — a slow provider degrades
@@ -818,11 +818,11 @@ async function buildPlacePreview(place) {
 
   const flood = floodSettled.status === 'fulfilled' ? floodSettled.value : null;
   const area = areaSettled.status === 'fulfilled' ? areaSettled.value : null;
-  const bucket = bucketSettled.status === 'fulfilled' ? bucketSettled.value : 'none';
+  const bucket = bucketSettled.status === 'fulfilled' ? bucketSettled.value.bucket : 'none';
   const money = moneySettled.status === 'fulfilled' ? moneySettled.value : null;
   const remote = remoteSettled.status === 'fulfilled' ? remoteSettled.value : [];
   const foundingOpen = foundingSettled.status === 'fulfilled' ? Boolean(foundingSettled.value) : true;
-  // The flood and Census lookups never reject: a rejection is the budget.
+  // A rejection is a lookup that failed or ran past its budget: retryable, not "not available here".
   const late = [
     ...(floodSettled.status === 'rejected' ? ['flood'] : []),
     ...(areaSettled.status === 'rejected' ? ['census_context'] : []),
@@ -837,7 +837,7 @@ async function buildPlacePreview(place) {
 
   // The money card: area figures already in hand (the Census teaser, the
   // index file), and the county the radon layer names.
-  const tract = await resolveTract();
+  const tract = await tractInTime;
   const radon = allSections.find((env) => env && env.id === 'lead_radon');
   const moneyCard = lookupMoney.buildMoney({
     area,
@@ -1076,7 +1076,9 @@ router.get('/place', optionalAuth, classifyPlaceLookup, placeLookupLimiter, shar
     const preview = await placePreviewWithBallot(place);
     // The reading's ticket (SPEC 5.1a): issued only by a lookup a visitor made, never for a share-card render.
     const ticket = !req.placeLookup.shareCard && lookupReading.enabled() ? lookupReading.issueTicket(place) : null;
-    return res.json(ticket ? { ...preview, reading_ticket: ticket } : preview);
+    // When a county's value has to be questioned by, where the state prints a date (the property tax check offers a reminder).
+    const taxAppeal = nextAppealDeadline(place.state);
+    return res.json({ ...preview, ...(ticket ? { reading_ticket: ticket } : {}), ...(taxAppeal ? { tax_appeal: taxAppeal } : {}) });
   } catch (err) {
     console.error('[public/place] Error:', err.message);
     res.status(500).json({ error: 'Internal server error' });
@@ -1390,6 +1392,7 @@ router.post('/place/reading', optionalAuth, express.json({ limit: '4kb' }), asyn
   }
 });
 
+const CARD_KINDS = new Set(require('../services/cardSheet').KINDS.map((row) => row.kind));
 // ── POST /api/public/funnel-events ──────────────────────────
 // Client-side funnel beacons for the anonymous stretch of the wedge
 // ladder. Whitelisted event types only (server-owned events like
@@ -1398,7 +1401,12 @@ router.post('/place/reading', optionalAuth, express.json({ limit: '4kb' }), asyn
 // a beacon must never surface an error to the funnel UI.
 router.post('/funnel-events', express.json({ limit: '2kb' }), (req, res) => {
   const eventType = typeof req.body?.event_type === 'string' ? req.body.event_type : '';
-  if (CLIENT_POSTABLE_EVENT_TYPES.includes(eventType)) {
+  if (eventType === 'card_door_viewed' && req.body?.meta?.page === 'search') {
+    // An occasion someone looked for and there is no card of its own for: one of our own list (services/cardSheet), and
+    // never the words or the visitor's id, whatever was sent.
+    const { wanted } = req.body.meta;
+    recordFunnelEvent(eventType, { meta: { page: 'search', wanted: CARD_KINDS.has(wanted) ? wanted : 'other' } });
+  } else if (CLIENT_POSTABLE_EVENT_TYPES.includes(eventType)) {
     recordFunnelEvent(eventType, {
       anonId: typeof req.body?.anon_id === 'string' ? req.body.anon_id : null,
       meta:

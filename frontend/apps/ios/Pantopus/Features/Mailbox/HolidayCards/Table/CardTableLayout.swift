@@ -219,6 +219,13 @@ enum CardTableFold: Equatable {
         }
     }
 
+    /// Half folded like a book, the words over the mail and the button under it stand on the left page, off the crease the
+    /// mail lies across; nil where they are in the middle.
+    var wordsWidth: CGFloat? {
+        guard case let .sideways(hingeX, true) = self else { return nil }
+        return hingeX - 20
+    }
+
     /// The space between the two sides laid open, for a side this wide.
     static func laidOpenGap(_ pageWidth: CGFloat) -> CGFloat {
         (pageWidth * 0.06).rounded()

@@ -10,7 +10,9 @@ import StatementView from '@/components/business/money/StatementView';
 import CustomersView from '@/components/business/money/CustomersView';
 import PaymentPanel from '@/components/business/money/PaymentPanel';
 import CounterQrPanel from '@/components/business/money/CounterQrPanel';
+import InvoiceForm, { type InvoiceStart } from '@/components/business/money/InvoiceForm';
 import { LINK_FOR_BOOKING } from '@/components/business/money/payLinkForBooking';
+import { useChosenInSight } from '@/hooks/useChosenInSight';
 import { canEditCustomerMeta, useCustomerActions, type CustomerAccess } from './CustomersTab';
 
 export type MoneySection = 'overview' | 'invoices' | 'statement' | 'customers' | 'payouts';
@@ -47,8 +49,11 @@ export default function MoneyTab({ businessId, businessName, hub, isOwner, chatI
     if (key === 'overview') params.delete('section'); else params.set('section', key);
     router.push(`${window.location.pathname}?${params.toString()}`);
   };
+  const strip = useChosenInSight<HTMLElement>(section);
   const [paymentId, setPaymentId] = useState<string | null>(null);
   const [counterOpen, setCounterOpen] = useState(false);
+  // Pay link and Send invoice from the overview: the same form the invoices list opens, over the page it was asked from.
+  const [form, setForm] = useState<InvoiceStart | null>(null);
   const [preset, setPreset] = useState<InvoiceRecipient | null>(null);
   const [version, setVersion] = useState(0);
   const presetUsed = useCallback(() => setPreset(null), []);
@@ -59,7 +64,7 @@ export default function MoneyTab({ businessId, businessName, hub, isOwner, chatI
 
   return (
     <div className="space-y-5">
-      <nav aria-label="Money" className="flex gap-1 overflow-x-auto border-b border-app">
+      <nav ref={strip} aria-label="Money" className="flex gap-1 overflow-x-auto border-b border-app">
         {sections.map((s) => (
           <button key={s.key} type="button" onClick={() => go(s.key)} aria-current={section === s.key ? 'page' : undefined}
             className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium ${section === s.key ? 'border-violet-600 text-violet-700' : 'border-transparent text-app-text-secondary hover:text-app-text'}`}>
@@ -68,7 +73,8 @@ export default function MoneyTab({ businessId, businessName, hub, isOwner, chatI
         ))}
       </nav>
       {section === 'overview' && (
-        <MoneyOverview key={version} businessId={businessId} hub={hub} onOpenPayment={setPaymentId} onCounterQr={() => setCounterOpen(true)} />
+        <MoneyOverview key={version} businessId={businessId} hub={hub} onOpenPayment={setPaymentId} onCounterQr={() => setCounterOpen(true)}
+          onPayLink={() => setForm({ mode: 'link' })} onSendInvoice={() => setForm({ mode: 'named' })} />
       )}
       {section === 'invoices' && (
         <InvoicesTab key={version} businessId={businessId} canManage={hub.can_manage} hub={hub} onOpenPayment={openPayment}
@@ -89,7 +95,11 @@ export default function MoneyTab({ businessId, businessName, hub, isOwner, chatI
       {section === 'payouts' && <PaymentsTab businessId={businessId} />}
       <PaymentPanel businessId={businessId} paymentId={paymentId} canRefund={canRefund} onClose={() => setPaymentId(null)}
         onChanged={() => setVersion((v) => v + 1)} />
-      <CounterQrPanel businessId={businessId} businessName={businessName} open={counterOpen} canManage={hub.can_manage} onClose={() => setCounterOpen(false)} />
+      <CounterQrPanel businessId={businessId} businessName={businessName} open={counterOpen} canManage={hub.can_manage} onClose={() => setCounterOpen(false)}
+        onPayLink={hub.can_manage && hub.switches.pay_links ? () => { setCounterOpen(false); setForm({ mode: 'link' }); } : undefined}
+        payoutsReady={hub.payouts_ready} onSetUpPayouts={isOwner ? () => { setCounterOpen(false); go('payouts'); } : undefined} />
+      <InvoiceForm start={form} businessId={businessId} hub={hub} onClose={() => setForm(null)} onMade={() => setVersion((v) => v + 1)}
+        onSetUpPayouts={isOwner ? () => { setForm(null); go('payouts'); } : undefined} />
     </div>
   );
 }

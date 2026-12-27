@@ -174,6 +174,8 @@ private fun PrintedStrip(
             LocalCardStrip.current ?: "CHRISTMAS, $year",
             fontFamily = FontFamily.Serif,
             fontSize = scale.sp(0.022f),
+            // Its own height, as the caption's: the app's text height would push it off the paper of a small card.
+            lineHeight = scale.sp(0.022f),
             letterSpacing = 0.42.em,
             color = PantopusColors.cardYearInk,
             textAlign = TextAlign.Center,

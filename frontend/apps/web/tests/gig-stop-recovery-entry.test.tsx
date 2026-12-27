@@ -33,6 +33,8 @@ jest.mock('@pantopus/api', () => ({
   upload: { getGigMedia: jest.fn() }, payments: { getPaymentForGig: jest.fn() },
 }));
 jest.mock('@/contexts/BadgeContext', () => ({ useBadges: () => ({ socket: mockDetailSocket, connected: true }) }));
+// The deal agent's switches are off here: the pages as they were (docs/product/deal-agent).
+jest.mock('@/lib/takenCareOf', () => ({ ...jest.requireActual('@/lib/takenCareOf'), useGigScope: () => ({ on: false, known: true }), useDealAgent: () => ({ on: false, known: true }) }));
 jest.mock('@/hooks/useBusinessGigAccess', () => ({ useBusinessGigAccess: () => false }));
 jest.mock('@/hooks/usePaymentRedirectCleanup', () => ({ usePaymentRedirectCleanup: () => {} }));
 jest.mock('@/lib/signal-buffer', () => ({ pushSignal: jest.fn() }));
@@ -119,7 +121,7 @@ describe.each([['classic', ClassicPage], ['v2', V2Page]] as const)('%s actual pa
     expect(screen.queryByText("You're the worker")).not.toBeInTheDocument();
     expect(api.gigs.getGigStopRequest).not.toHaveBeenCalled();
     fireEvent.click(entry);
-    await screen.findByText('The task is open for bidding.');
+    await screen.findByText('The task is open for offers again.');
     expect(api.gigs.getGigStopRequest).toHaveBeenCalledWith(gigId, requestId);
     expect(api.gigs.submitGigStopRequest).not.toHaveBeenCalled();
     expect(localStorage.getItem(key)).toBeNull();
@@ -158,7 +160,7 @@ test('saved status 404 never POSTs until the user retries the unchanged command'
   const retry = await screen.findByRole('button', { name: 'Retry this request' });
   expect(api.gigs.submitGigStopRequest).not.toHaveBeenCalled();
   fireEvent.click(retry);
-  await screen.findByText('The task is open for bidding.');
+  await screen.findByText('The task is open for offers again.');
   expect(api.gigs.submitGigStopRequest).toHaveBeenCalledWith(gigId, { requestId, action: request.action,
     expectedActorId: worker, expectedSessionScope: 'a'.repeat(64), expectedTerms: request.terms,
     reason: null, rollbackMode: null });

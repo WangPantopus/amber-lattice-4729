@@ -8,10 +8,11 @@ import * as api from '@pantopus/api';
 import type { money } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
-import { apiError, requestId } from '@/components/money/money';
+import { apiError, isPartly, refundedOf, requestId } from '@/components/money/money';
 import { refreshMoney } from '@/components/money/useToPay';
 import { useQuoteDialogs } from '@/components/quotes/QuoteContext';
 import HowWasIt from '@/components/reviews/HowWasIt';
+import RefundNote from '@/components/money/RefundNote';
 
 type MoneyCard = money.MoneyCard;
 
@@ -125,8 +126,10 @@ export default function MoneyRequestCard({ invoiceId, initial, fallbackText, isM
         {card.what_for && <p className="mt-1.5 line-clamp-2 text-sm text-app-text">{card.what_for}</p>}
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <span className="text-xl font-bold text-app-text">{card.amount_text}</span>
-          <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${PILL[card.state] || PILL.to_pay}`}>{card.label}</span>
+          <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${card.refund_note ? PILL.cancelled : PILL[card.state] || PILL.to_pay}`}>{card.label}</span>
         </div>
+        {isPartly(card.refunded_cents, card.amount_cents) ? <p className="mt-1 text-sm text-app-text-secondary">{refundedOf(card.refunded_cents, card.amount_cents)} refunded</p> : null}
+        <RefundNote note={card.refund_note} />
       </div>
       {/* A business's bill, paid: how was it? (Only while the server says this bill can be reviewed.) */}
       {card.kind === 'invoice' && card.state === 'paid' && card.viewer_role === 'payer' && card.from?.is_business && (

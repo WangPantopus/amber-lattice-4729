@@ -266,6 +266,10 @@ export interface AvailabilitySchedule {
   name: string;
   timezone: string;
   is_default: boolean;
+  /** Hours everybody is given at first; their person hasn't saved anything on them. */
+  never_set?: boolean;
+  /** They were made in New York time and moved to the zone of this person's home; true until they have seen it. */
+  zone_moved?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -376,6 +380,10 @@ export interface BookingAnswer {
 }
 
 export interface Booking extends Invitee {
+  /** Another time the business suggested, to take or not (contract 14, section 9). Every word is the server's. */
+  new_time?: { title: string; line: string; facts: string[]; nothing_line: string | null; start_at: string;
+    /** `booking_new_time_yes` ("Take Monday") and `booking_new_time_no` ("Keep Thursday"). */
+    actions: { kind: string; label: string; style: string; booking_id: string; start_at: string }[] } | null;
   id: string;
   owner_type: SchedulingOwnerType;
   owner_id: string;
@@ -478,7 +486,7 @@ export interface BookingTeamPerson {
 export interface OwnerBookingDetail {
   booking: Booking;
   attendees: BookingAttendee[];
-  eventType: Pick<EventType, "id" | "name" | "location_mode"> | null;
+  eventType: (Pick<EventType, "id" | "name" | "location_mode"> & Partial<Pick<EventType, "seat_cap">>) | null;
   /** A quote's visit: its job, and what Cancel on it can mean (empty while it can't be cancelled). Null otherwise. */
   quote_visit?: { quote_id: string; room_id: string | null; cancel_choices: QuoteVisitCancelChoice[] } | null;
   /** The next three are absent from older servers. */
@@ -713,6 +721,8 @@ export interface PublicBookingInput {
   client_request_id?: string;
   /** Signed in: use one session of a package; nothing is charged. Never with a coupon. */
   credit_id?: string | null;
+  /** The `?source=` of the link the customer came by, when it was one from Pantopus's MCP server. */
+  source?: 'mcp_agent';
   /** Who does it: an id from `hosts`. Left out: anyone. 409 HOST_UNAVAILABLE has `alternatives`. */
   requested_host_id?: string | null;
 }
@@ -744,6 +754,8 @@ export type ManageBookingRow = PublicBookingSummary &
   > & {
     location_mode: EventTypeLocationMode | null;
     location_detail: string | null;
+    /** Another time the business suggested; absent with the switch off, or for a booking that isn't a business's. */
+    new_time?: Booking["new_time"];
   };
 
 /** POST /public/book/... success body. Persist `manageToken`. */

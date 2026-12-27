@@ -6,13 +6,9 @@ import { X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import Field from '../shared/Field';
+import { ROLE_LABELS, ROLE_LINES } from './SeatCard';
 
-const ROLE_LABELS: Record<string, string> = {
-  admin: 'Admin',
-  editor: 'Editor',
-  staff: 'Staff',
-  viewer: 'Viewer',
-};
+const ROLES = ['staff', 'editor', 'admin', 'viewer'] as const;
 
 interface InviteSeatModalProps {
   open: boolean;
@@ -25,7 +21,7 @@ export default function InviteSeatModal({ open, onClose, businessId, onSuccess }
   const [form, setForm] = useState({
     display_name: '',
     invited_email: '',
-    role_base: 'viewer',
+    role_base: 'staff',
   });
   const [saving, setSaving] = useState(false);
   // After a create (or a renewal) the dialog shows the invite link. The link exists only now, and a
@@ -58,11 +54,11 @@ export default function InviteSeatModal({ open, onClose, businessId, onSuccess }
 
   const handleSubmit = async () => {
     if (!form.display_name.trim()) {
-      toast.error('Display name is required');
+      toast.error('Give them a name on the team');
       return;
     }
     if (!form.invited_email.trim()) {
-      toast.error('The team member’s email is required');
+      toast.error('Their email is needed to send the invitation');
       return;
     }
     setSaving(true);
@@ -78,9 +74,9 @@ export default function InviteSeatModal({ open, onClose, businessId, onSuccess }
         renewed: result.renewed === true,
         emailedTo: result.email_sent ? form.invited_email.trim() : null,
       });
-      setForm({ display_name: '', invited_email: '', role_base: 'viewer' });
+      setForm({ display_name: '', invited_email: '', role_base: 'staff' });
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'Failed to create seat invite';
+      const msg = e instanceof Error ? e.message : 'The invitation couldn’t be sent. Please try again.';
       toast.error(msg);
     } finally {
       setSaving(false);
@@ -111,7 +107,7 @@ export default function InviteSeatModal({ open, onClose, businessId, onSuccess }
           {/* Header */}
           <div className="flex items-center justify-between p-5 border-b border-app">
             <h3 id={titleId} className="text-lg font-semibold text-app">
-              {created ? (created.renewed ? 'Invite renewed' : 'Seat created') : 'Create Seat & Invite'}
+              {created ? (created.renewed ? 'Invitation sent again' : 'Invitation ready') : 'Invite a teammate'}
             </h3>
             <button onClick={close} className="p-1 rounded-lg hover:bg-surface-raised transition" aria-label="Close">
               <X className="w-5 h-5 text-app-secondary" />
@@ -121,11 +117,11 @@ export default function InviteSeatModal({ open, onClose, businessId, onSuccess }
           {created ? (
             <div className="p-5 space-y-4">
               <p className="text-sm text-app-secondary">
-                {created.emailedTo && <>We emailed the invite to <strong className="text-app [overflow-wrap:anywhere]">{created.emailedTo}</strong>. </>}
+                {created.emailedTo && <>We emailed the invitation to <strong className="text-app [overflow-wrap:anywhere]">{created.emailedTo}</strong>. </>}
                 {created.renewed
                   ? `The link you shared before no longer works. ${created.emailedTo ? 'You can also send this one yourself.' : 'Send the team member this one.'}`
-                  : created.emailedTo ? 'You can also send the link yourself. They join through the seat, and their personal account stays private.'
-                  : 'Send this invite link to the team member. They join through the seat, and their personal account stays private.'}
+                  : created.emailedTo ? 'You can also send the link yourself. Customers see their name on the team, not their personal profile.'
+                  : 'Send them this link. Customers see their name on the team, not their personal profile.'}
               </p>
               {created.url && (
                 <div className="flex gap-2">
@@ -148,11 +144,11 @@ export default function InviteSeatModal({ open, onClose, businessId, onSuccess }
           ) : (
           <div className="p-5 space-y-4">
             <p className="text-sm text-app-secondary">
-              Create a new business seat. The seat acts as the team member&apos;s identity within this business — their personal account stays private.
+              They get an email with a link, and join with their own Pantopus account.
             </p>
 
             <Field
-              label="Display Name *"
+              label="Name on the team *"
               value={form.display_name}
               onChange={(v) => setForm({ ...form, display_name: v })}
               placeholder="e.g. Front Desk"
@@ -167,24 +163,35 @@ export default function InviteSeatModal({ open, onClose, businessId, onSuccess }
             />
 
             <div>
-              <label htmlFor="seat-invite-role" className="block text-sm font-medium text-app-strong mb-1">Role</label>
-              <select
-                id="seat-invite-role"
-                value={form.role_base}
-                onChange={(e) => setForm({ ...form, role_base: e.target.value })}
-                className="w-full rounded-lg border border-app-strong px-3 py-2 text-sm focus:ring-2 focus:ring-violet-500 focus:border-violet-500"
-              >
-                {Object.entries(ROLE_LABELS).map(([k, v]) => (
-                  <option key={k} value={k}>{v}</option>
+              <p id="seat-invite-role" className="block text-sm font-medium text-app-strong mb-2">What they may do</p>
+              <div role="radiogroup" aria-labelledby="seat-invite-role" className="space-y-2">
+                {ROLES.map((role) => (
+                  <label
+                    key={role}
+                    className={`flex items-start gap-3 rounded-lg border px-3 py-2.5 cursor-pointer ${
+                      form.role_base === role ? 'border-violet-500 bg-violet-50' : 'border-app-strong'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="seat-invite-role"
+                      value={role}
+                      checked={form.role_base === role}
+                      onChange={() => setForm({ ...form, role_base: role })}
+                      className="mt-0.5 h-4 w-4 accent-violet-600"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium text-app">{ROLE_LABELS[role]}</span>
+                      <span className="block text-xs text-app-secondary">{ROLE_LINES[role]}</span>
+                    </span>
+                  </label>
                 ))}
-              </select>
+              </div>
             </div>
 
-            <div className="rounded-lg bg-violet-50 border border-violet-200 px-4 py-3">
-              <p className="text-xs text-violet-700">
-                <strong>Privacy note:</strong> Once the seat is created, an invite link will be generated. The invited person binds to the seat — their personal identity is never revealed to the business.
-              </p>
-            </div>
+            <p className="text-xs text-app-secondary">
+              Customers see the name on the team. The person&apos;s own profile and connections stay private.
+            </p>
           </div>
           )}
 
@@ -210,7 +217,7 @@ export default function InviteSeatModal({ open, onClose, businessId, onSuccess }
                   disabled={saving}
                   className="px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 disabled:opacity-50 transition"
                 >
-                  {saving ? 'Creating…' : 'Create seat'}
+                  {saving ? 'Sending…' : 'Send invitation'}
                 </button>
               </>
             )}

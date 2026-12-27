@@ -106,6 +106,12 @@ function MailboxLayoutInner({ children }: { children: React.ReactNode }) {
     setLetterDraft(draft);
     setComposeOpen(true);
   }, []);
+  // `?write=1` (a search for "write a letter"): the letter opens with the page, once.
+  useEffect(() => {
+    if (!launchFeatures.mailExtras || new URLSearchParams(window.location.search).get('write') !== '1') return;
+    setComposeOpen(true);
+    window.history.replaceState(window.history.state, '', window.location.pathname);
+  }, []);
 
   // ── Your mailbox and today's delivery ──────────────────
   const { data: drawers } = useMailboxDrawers();

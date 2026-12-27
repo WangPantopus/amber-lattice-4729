@@ -25,7 +25,7 @@ public struct EditBusinessServiceChipsEditor: View {
                 EditServiceChip(chip: chip)
             }
             if let onManage {
-                Button(action: onManage) { AddServiceChip() }
+                Button(action: onManage) { AddServiceChip().pointerHighlight(cornerRadius: Radii.pill) }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("editBusinessPage.manageServices")
             }
@@ -65,7 +65,7 @@ private struct EditServiceChip: View {
     }
 
     private var foregroundColor: Color {
-        chip.isFresh ? Theme.Color.warmAmber : Theme.Color.businessDark
+        chip.isFresh ? Theme.Color.warmAmber : Theme.Color.businessInk
     }
 
     private var backgroundColor: Color {

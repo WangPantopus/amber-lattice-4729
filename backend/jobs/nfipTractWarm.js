@@ -20,15 +20,18 @@
 //
 // The run also sweeps the shared PlaceSectionCache janitor: rows a full
 // month past expiry (nothing refreshed OR read-through-refreshed them)
-// are deleted in small batches — the cleanup migration 156 deferred.
+// are deleted in small batches — the cleanup migration 156 deferred. The
+// expired rows of the alerts and air feeds go the same way.
 // ============================================================
 
 const { warmPendingTracts } = require('../services/nfipPremiumService');
 const { cleanupLongExpired } = require('../services/placeSectionCache');
+const { purgeExpired } = require('../services/external/cacheHelper');
 
 module.exports = async function nfipTractWarm() {
   const result = await warmPendingTracts({ limit: 3 });
   // Best-effort; the janitor never blocks or fails the warm pass.
   await cleanupLongExpired().catch(() => {});
+  await purgeExpired();
   return result;
 };

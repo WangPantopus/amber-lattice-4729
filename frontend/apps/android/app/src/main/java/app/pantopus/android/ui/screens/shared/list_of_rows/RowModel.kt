@@ -479,6 +479,8 @@ data class RowModel(
      * posts where the body is the row's headline content.
      */
     val bodyEmphasis: RowBodyEmphasis = RowBodyEmphasis.Secondary,
+    /** A reviewer's reason has to be read whole; other rows keep two lines of body. */
+    val bodyMaxLines: Int = 2,
     /** Chip rendered inline with the title (Pets species pill). */
     val inlineChip: RowChip? = null,
     /** Chip row beneath the body (intent / status / counter chips). */
@@ -496,6 +498,8 @@ data class RowModel(
     val metaTail: String? = null,
     /** Italic block quote rendered below the row body (offer notes). */
     val note: String? = null,
+    /** A sentence that must be read whole, under the row over the card's full width: what became of a refund. */
+    val statement: String? = null,
     /** Optional visual highlight wrapping the row. */
     val highlight: RowHighlight? = null,
     /** Optional in-card footer with 1–3 compact buttons. */

@@ -25,6 +25,9 @@ import SwiftUI
 struct VerifyEmailLandingView: View {
     @Environment(AuthManager.self) private var auth
     @State private var viewModel: VerifyEmailLandingViewModel
+    /// The room for the result, to put the picture beside the words where it is wide (a big screen).
+    @State private var room: CGSize = .zero
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Tapped from the success CTA. Host routes to the signed-in entry
     /// when a session exists, else back to sign-in.
     let onContinue: () -> Void
@@ -58,6 +61,7 @@ struct VerifyEmailLandingView: View {
         ZStack(alignment: .bottom) {
             VStack(spacing: Spacing.s0) {
                 ScrollView { phaseBody }
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
                 TrustFooter()
             }
             if let toast = viewModel.toast {
@@ -135,12 +139,13 @@ struct VerifyEmailLandingView: View {
             stateID: "verifyEmail.expiredView",
             chrome: PhaseChrome(
                 halo: HaloCircle(tone: .warning, icon: .alertTriangle),
-                headline: "This link has expired",
+                headline: "This link no longer works",
                 body: emphasized(
-                    "Verification links last 24 hours. We can send a fresh one to \(viewModel.recipient).",
+                    "It was used already, is too old, or a newer one took its place. "
+                        + "We can send a fresh one to \(viewModel.recipient).",
                     viewModel.email
                 ),
-                pill: StatusWaitingPill(text: "Link expired", icon: .clock, tone: .warning)
+                pill: StatusWaitingPill(text: "Used or too old", icon: .clock, tone: .warning)
             )
         ) {
             VStack(spacing: Spacing.s2) {
@@ -199,29 +204,48 @@ struct VerifyEmailLandingView: View {
         chrome: PhaseChrome,
         @ViewBuilder actions: () -> some View
     ) -> some View {
-        VStack(spacing: Spacing.s5) {
+        // On a big screen the result sits in the middle of the page, the picture beside the words where both fit.
+        let isWide = WideLayout.isBigScreen
+        let isBeside = isWide && room.width >= 600 && !dynamicTypeSize.isAccessibilitySize
+        let layout = isBeside
+            ? AnyLayout(HStackLayout(spacing: Spacing.s10)) : AnyLayout(VStackLayout(spacing: Spacing.s5))
+        let result = VStack(spacing: Spacing.s5) {
             Spacer(minLength: Spacing.s10)
-            chrome.halo
-            VStack(spacing: Spacing.s2) {
-                Text(chrome.headline)
-                    .font(.system(size: 24, weight: .bold))
-                    .foregroundStyle(Theme.Color.appText)
-                    .multilineTextAlignment(.center)
-                    .accessibilityAddTraits(.isHeader)
-                chrome.body
-                    .pantopusTextStyle(.small)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 280)
+            layout {
+                chrome.halo
+                VStack(spacing: Spacing.s5) {
+                    VStack(spacing: Spacing.s2) {
+                        Text(chrome.headline)
+                            .font(.system(size: 24, weight: .bold))
+                            .foregroundStyle(Theme.Color.appText)
+                            .multilineTextAlignment(.center)
+                            .accessibilityAddTraits(.isHeader)
+                        chrome.body
+                            .pantopusTextStyle(.small)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 280)
+                    }
+                    StatusPillView(pill: chrome.pill)
+                    actions()
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, Spacing.s2)
+                }
+                .frame(maxWidth: isWide ? 360 : .infinity)
             }
-            StatusPillView(pill: chrome.pill)
-            actions()
-                .frame(maxWidth: .infinity)
-                .padding(.top, Spacing.s2)
             Spacer(minLength: Spacing.s10)
         }
         .padding(.horizontal, Spacing.s6)
         .frame(maxWidth: .infinity)
+        return Group {
+            if WideLayout.mayBeBigScreen {
+                // In the middle of the page, off the crease of a Duo half folded like a laptop; its own height, so no
+                // text is cut short to fit the page's.
+                result.fixedSize(horizontal: false, vertical: true).centeredClearOfFold(minHeight: isWide ? room.height : 0)
+            } else {
+                result
+            }
+        }
         .accessibilityIdentifier(stateID)
     }
 
@@ -281,6 +305,7 @@ private struct LandingPrimaryButton: View {
             .background(isEnabled ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .shadow(color: Theme.Color.primary600.opacity(isEnabled ? 0.3 : 0), radius: 9, x: 0, y: 8)
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled || isLoading)
@@ -314,6 +339,7 @@ private struct LandingGhostButton: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -327,7 +353,7 @@ private struct TrustFooter: View {
     var body: some View {
         HStack(spacing: 7) {
             Icon(.shieldCheck, size: 14, strokeWidth: 2, color: Theme.Color.success)
-            Text("Verified by address · encrypted")
+            Text("Encrypted connection")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Theme.Color.appTextMuted)
         }
@@ -336,7 +362,7 @@ private struct TrustFooter: View {
         .frame(maxWidth: .infinity)
         .background(Theme.Color.appBg)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Verified by address, encrypted")
+        .accessibilityLabel("Encrypted connection")
         .accessibilityIdentifier("verifyEmail.trustFooter")
     }
 }

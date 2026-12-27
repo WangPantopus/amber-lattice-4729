@@ -51,7 +51,7 @@ export interface WelcomeFacts {
 /** 1. Place, the first time a new account reaches it. */
 export function welcomeCard({ computer, invited }: WelcomeFacts): CentreCardContent {
   const lines: GuidanceLine[] = [['house', 'Pantopus starts with your home.']];
-  if (!invited) lines.push(['lock', 'Only you see the address you type, others see your first name, never your address.']);
+  if (!invited) lines.push(['lock', 'Only you see the address you type, others see your first name and last initial, never your address.']);
   lines.push(computer
     ? ['panel-left', 'The list on the left opens each part of the app.']
     : ['panel-bottom', 'The tabs at the bottom open each part of the app. The menu at the top left has everything else.']);
@@ -108,8 +108,8 @@ export function pulseCard(): CentreCardContent {
     button: 'Got it',
     lines: [
       ['activity', 'Pulse is where people near you post: questions, recommendations, events and more.'],
-      ['map', '“List” shows the posts. “Map” shows the same posts on a map.'],
-      ['users', '“Nearby” is everyone near you. “Connections” is only the people you are connected with.'],
+      ['map', 'The map shows where each post is. The list lies over it: pull it up to read.'],
+      ['users', 'The name at the top left chooses whose posts you see: people you are connected with, around you, or everywhere.'],
     ],
   };
 }
@@ -144,7 +144,7 @@ export function verifiedCard({ mailbox }: { mailbox: boolean }): CentreCardConte
   return { id: 'done_verified', title: "You're verified", button: 'Got it', lines };
 }
 
-/** 18. Pulse, right after the person's first post is up. The web's menu row is “My posts”. */
+/** 18. Pulse, right after the person's first post is up. The web's menu row is “My posts”, under More. */
 export function firstPostCard(): CentreCardContent {
   return {
     id: 'done_first_post',
@@ -153,7 +153,7 @@ export function firstPostCard(): CentreCardContent {
     lines: [
       ['users', 'People near you can see it and reply.'],
       ['bell', 'The bell at the top tells you when someone replies.'],
-      ['list', 'Find your posts again in the menu, under “My posts”.'],
+      ['list', 'Find your posts again in the menu: More, then “My posts”.'],
     ],
   };
 }
@@ -165,8 +165,8 @@ export function connectedCard(): CentreCardContent {
     title: "You're connected",
     button: 'Got it',
     lines: [
-      ['message-circle', 'You two can now message each other.'],
       ['activity', 'Their posts show in Pulse under “Connections”.'],
+      ['calendar', 'They’re on your list when you invite people to a plan.'],
     ],
   };
 }

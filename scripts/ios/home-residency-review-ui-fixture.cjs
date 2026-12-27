@@ -32,7 +32,7 @@ const client = createClient(config.API_URL, config.SERVICE_ROLE_KEY, { auth: { p
 let initialized = false, server, stopping = false, fault = null, holdNext = false, releaseRead = null;
 const events = [], commands = [];
 f.useDatabaseClient({ supabaseUrl: client.supabaseUrl, from: table => client.from(table), async rpc(name, args) {
-  assert(['get_home_residency_review', 'decide_home_residency_review', 'home_record_context', 'get_home_records', 'home_delete_eligibility', 'list_home_invitations'].includes(name));
+  assert(['get_home_residency_review', 'decide_home_residency_review', 'home_record_context', 'read_home_records', 'home_delete_eligibility', 'list_home_invitations'].includes(name));
   if (name === 'get_home_residency_review' && fault?.kind === 'before') return { data: null, error: { code: 'SYNTHETIC_UNAVAILABLE' } };
   const result = await client.rpc(name, args);
   events.push({ name, ok: result.data?.ok, code: result.data?.code, error: result.error?.code || null });

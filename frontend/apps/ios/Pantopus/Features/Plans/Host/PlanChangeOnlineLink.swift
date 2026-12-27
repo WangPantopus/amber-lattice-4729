@@ -57,3 +57,17 @@ struct PlanChangeOnlineLink: View {
             : ("\(host) changed the link", "It has a new link now. Still coming?")
     }
 }
+
+/// A refusal on the Change screen, in the server's words.
+struct PlanChangeErrorLine: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .planFont(.small)
+            .foregroundStyle(Theme.Color.error)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("planChangeError")
+    }
+}

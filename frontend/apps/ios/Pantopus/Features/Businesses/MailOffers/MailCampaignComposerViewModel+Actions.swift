@@ -45,6 +45,7 @@ extension MailCampaignComposerViewModel {
             )
             guard !Task.isCancelled else { return }
             estimate = response.estimate
+            offerAreaBudget()
             estimateError = nil
         } catch {
             guard !Task.isCancelled else { return }
@@ -130,6 +131,7 @@ extension MailCampaignComposerViewModel {
         guard !isWorking, budgetCents != nil else { return }
         isWorking = true
         defer { isWorking = false }
+        _ = await forecastSave?.value
         guard await saveDraft(), let campaignId else { return }
         let sheet: MailCampaignFundingSheetDTO
         do {

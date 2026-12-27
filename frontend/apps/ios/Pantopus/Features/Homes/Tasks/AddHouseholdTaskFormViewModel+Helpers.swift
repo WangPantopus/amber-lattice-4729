@@ -6,6 +6,10 @@
 import Foundation
 
 extension AddHouseholdTaskFormViewModel {
+    public var isEditing: Bool {
+        taskId != nil
+    }
+
     var assigneeStatusMessage: String? {
         switch assigneeReadState {
         case .loading: "Checking household members…"

@@ -36,6 +36,8 @@ public final class ConnectWebPresenter: NSObject, ConnectWebPresenting, SFSafari
         await withCheckedContinuation { continuation in
             self.continuation = continuation
             let safari = SFSafariViewController(url: url)
+            // Page-sized on an iPad: iPadOS 27 shows it as a small card by itself.
+            if UIDevice.current.userInterfaceIdiom == .pad { safari.modalPresentationStyle = .pageSheet }
             safari.delegate = self
             host.present(safari, animated: true)
         }

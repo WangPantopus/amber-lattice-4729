@@ -18,7 +18,7 @@ struct BlockOffTimeView: View {
         _viewModel = State(wrappedValue: viewModel)
     }
 
-    /// View-local target for a date / start / end picker sheet.
+    /// View-local target for a date / start / end picker (a popover on its field on iPad, a sheet on phones).
     private enum BlockPicker: String, Identifiable {
         case date, start, end
         var id: String {
@@ -41,27 +41,34 @@ struct BlockOffTimeView: View {
                 // default 20pt rhythm is looser than the availability frames.
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     sheetOverline
-                    detailsCard
-                    if let conflict = viewModel.conflict {
-                        conflictCard(conflict)
-                    }
-                    repeatsCard
-                    if viewModel.isSaving {
-                        savingBar
-                    } else {
-                        AvailabilityLockFootnote(
-                            text: "This time won't be offered for booking. It's private to you."
-                        )
-                        .padding(.horizontal, Spacing.s3)
+                    // Where the form holds two phone-wide columns, the month stands open beside the details, over how
+                    // often the time repeats; elsewhere one column in this order, the date a field in the details.
+                    WideColumns {
+                        detailsCard.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                        if let conflict = viewModel.conflict {
+                            conflictCard(conflict).schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                        }
+                        SchedulingSplitOnly { monthCard.padding(.bottom, Spacing.s3) }
+                            .schedulingSection(.trailing, order: 1, spacing: Spacing.s0)
+                        repeatsCard.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+                        Group {
+                            if viewModel.isSaving {
+                                savingBar
+                            } else {
+                                AvailabilityLockFootnote(
+                                    text: "This time won't be offered for booking. It's private to you."
+                                )
+                            }
+                        }
+                        .schedulingSection(.leading, order: 4, spacing: Spacing.s3)
                     }
                 }
+                .wideColumnsMargins(Spacing.s3)
             }
         )
+        .wideColumnsScreen()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.blockOffTime")
-        .sheet(item: $activePicker) { picker in
-            pickerSheet(picker)
-        }
         .alert("Couldn't save", isPresented: saveErrorPresented) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -76,7 +83,6 @@ struct BlockOffTimeView: View {
             .tracking(0.8)
             .foregroundStyle(Theme.Color.personal)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Spacing.s3)
             .accessibilityIdentifier("scheduling.blockOff.overline")
     }
 
@@ -96,15 +102,20 @@ struct BlockOffTimeView: View {
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
-            VStack(alignment: .leading, spacing: Spacing.s1) {
-                AvailabilityFieldLabel(text: "Date")
-                AvailabilityFieldButton(
-                    icon: .calendar,
-                    value: Self.dateLabel(viewModel.date),
-                    accessibilityLabel: "Date, \(Self.dateLabel(viewModel.date))",
-                    disabled: viewModel.isSaving
-                ) { activePicker = .date }
-                    .accessibilityIdentifier("scheduling.blockOff.dateField")
+            SchedulingOneColumnOnly {
+                VStack(alignment: .leading, spacing: Spacing.s1) {
+                    AvailabilityFieldLabel(text: "Date")
+                    AvailabilityFieldButton(
+                        icon: .calendar,
+                        value: Self.dateLabel(viewModel.date),
+                        accessibilityLabel: "Date, \(Self.dateLabel(viewModel.date))",
+                        disabled: viewModel.isSaving
+                    ) { activePicker = .date }
+                        .accessibilityIdentifier("scheduling.blockOff.dateField")
+                        .pickerPopover(isPresented: pickerShown(.date), idealWidth: DayPickerSheet.width) { pickerSheet(.date) }
+                }
+                // The field makes room for the open month when the window widens: its picker goes with it for good.
+                .onDisappear { if activePicker == .date { activePicker = nil } }
             }
             // Design `DetailsCard` renders this as a `ToggleRow icon="sun"` —
             // a 30pt leading tile, not a bare labelled switch.
@@ -126,6 +137,7 @@ struct BlockOffTimeView: View {
                             disabled: viewModel.isSaving
                         ) { activePicker = .start }
                             .accessibilityIdentifier("scheduling.blockOff.startField")
+                            .pickerPopover(isPresented: pickerShown(.start)) { pickerSheet(.start) }
                     }
                     VStack(alignment: .leading, spacing: Spacing.s1) {
                         AvailabilityFieldLabel(text: "Ends")
@@ -136,6 +148,7 @@ struct BlockOffTimeView: View {
                             disabled: viewModel.isSaving
                         ) { activePicker = .end }
                             .accessibilityIdentifier("scheduling.blockOff.endField")
+                            .pickerPopover(isPresented: pickerShown(.end)) { pickerSheet(.end) }
                     }
                 }
                 if !viewModel.isValid {
@@ -143,6 +156,23 @@ struct BlockOffTimeView: View {
                         .pantopusTextStyle(.caption)
                         .foregroundStyle(Theme.Color.error)
                 }
+            }
+        }
+    }
+
+    /// The month, open, in place of the date's field where it has a column to stand in.
+    private var monthCard: some View {
+        AvailabilityCard {
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                AvailabilityFieldLabel(text: "Date")
+                DatePicker("Date", selection: $viewModel.date, displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .tint(Theme.Color.primary600)
+                    .labelsHidden()
+                    .disabled(viewModel.isSaving)
+                    .frame(maxWidth: 440)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("scheduling.blockOff.month")
             }
         }
     }
@@ -157,9 +187,12 @@ struct BlockOffTimeView: View {
                     }
                 } label: {
                     repeatsFieldButtonLabel
+                        .pointerCardHover(cornerRadius: Radii.md)
+                        .menuRoom(vertical: Spacing.s1)
                 }
                 .disabled(viewModel.isSaving)
                 .accessibilityIdentifier("scheduling.blockOff.repeatsField")
+                .menuRoomBack(vertical: Spacing.s1)
                 if let caption = viewModel.repeatCaption {
                     Text(caption)
                         .font(.system(size: 11))
@@ -199,15 +232,22 @@ struct BlockOffTimeView: View {
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextMuted)
         }
-        .padding(.horizontal, Spacing.s3)
         .accessibilityIdentifier("scheduling.blockOff.savingBar")
+    }
+
+    /// Whether `picker` is open: a popover on its field on iPad, a sheet on phones (`pickerPopover`).
+    private func pickerShown(_ picker: BlockPicker) -> Binding<Bool> {
+        Binding(
+            get: { activePicker == picker },
+            set: { if !$0, activePicker == picker { activePicker = nil } }
+        )
     }
 
     @ViewBuilder
     private func pickerSheet(_ picker: BlockPicker) -> some View {
         switch picker {
         case .date:
-            BlockDatePickerSheet(date: $viewModel.date) { activePicker = nil }
+            DayPickerSheet(title: "Date", date: $viewModel.date) { activePicker = nil }
         case .start:
             BlockTimePickerSheet(title: "Start time", time: $viewModel.startTime) { activePicker = nil }
         case .end:
@@ -251,6 +291,8 @@ struct BlockOffTimeView: View {
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(Theme.Color.warning)
                 }
+                .pointerHighlightsWords()
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
             }
             .accessibilityIdentifier("scheduling.blockOff.viewBooking")
         }
@@ -263,39 +305,12 @@ struct BlockOffTimeView: View {
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                 .stroke(Theme.Color.warningLight, lineWidth: 1)
         )
-        .padding(.horizontal, Spacing.s3)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("scheduling.blockOff.conflictWarning")
     }
 
     private var saveErrorPresented: Binding<Bool> {
         Binding(get: { viewModel.saveError != nil }, set: { if !$0 { viewModel.saveError = nil } })
-    }
-}
-
-/// Date picker sheet opened from the block-off "Date" field button.
-private struct BlockDatePickerSheet: View {
-    @Binding var date: Date
-    let onDone: () -> Void
-
-    var body: some View {
-        VStack(spacing: Spacing.s4) {
-            Text("Date")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.Color.appText)
-                .padding(.top, Spacing.s4)
-            DatePicker("Date", selection: $date, displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .tint(Theme.Color.primary600)
-                .labelsHidden()
-                .padding(.horizontal, Spacing.s4)
-            PrimaryButton(title: "Done") { await MainActor.run { onDone() } }
-                .padding(.horizontal, Spacing.s4)
-            Spacer(minLength: 0)
-        }
-        .background(Theme.Color.appBg)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
     }
 }
 
@@ -327,7 +342,6 @@ private struct BlockTimePickerSheet: View {
             Spacer(minLength: 0)
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.height(320)])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.height(320)], dragIndicator: .visible)
     }
 }

@@ -5,10 +5,11 @@
  * the build (scripts/business-catalog) and the reader (./index.js): the schema version both must agree on, the folding
  * of words for search, and the place a point's map cell comes from.
  *
- * When split into two files (Wave 2A), `catalog.sqlite` holds every row with a place listing (`has_place_listing = 1`,
- * including its tied registry metadata) and `registries.sqlite` holds every registry-only business and individual
- * credential (`has_place_listing = 0`), using the exact same schema v2 tables so both files stay well under the 14 GB
- * swap ceiling and single-file builds remain 100% compatible.
+ * When split into two files (Wave 2A), `catalog.sqlite` holds every row the map can show: those with a place listing
+ * (`has_place_listing = 1`, including their tied registry metadata), and the storefronts known only from a public permit
+ * (`has_place_listing = 0` with a `permit_key`). `registries.sqlite` holds every other registry-only business and
+ * individual credential, using the exact same schema v2 tables so both files stay well under the 14 GB swap ceiling and
+ * single-file builds remain 100% compatible.
  *
  * Tables (07-data-design.md section 7.2; the plan's section 3.C; Wave 1/2 schema v2):
  *   places            one row per business: pantopus_id, place source ids, name, brand, category and alternates,
@@ -17,7 +18,8 @@
  *                     website_domain, socials_json, hours_json, store_url, open_status, confidence, source,
  *                     source_date, is_home_like, has_place_listing, is_individual, phone_is_registry, name_fold,
  *                     category_group (the business map's group, ./groups.js; null for a row never on the map; files
- *                     from December 2026 on, still schema 2)
+ *                     from December 2026 on, still schema 2), address_status, permit_key (the address of a storefront
+ *                     pinned from a public permit, propertyRecords/compactKey.js#permitKey; null for every other row)
  *   registry_meta     one row per business with an official registry record (NPPES, FMCSA, IRS EO-BMF, state SOS,
  *                     state trade licences): reg_source, reg_source_id, kind, status, since, licence,
  *                     identifiers_json, facts_json, reg_phone_e164 (server-only when distinct from place phone)

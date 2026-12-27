@@ -2,10 +2,14 @@
 
 /**
  * The Home Money Check's yearly watch: tells a house's confirmed owner, once for each year of county values, when the
- * county values their home above similar houses on its street (propertyRecords/similarHomes.js). A county's new roll
- * reaches a Home through its release, so the week it arrives is the week the owner hears. Nothing is said for a home
- * near or below its neighbors, and nothing twice for the same year: the notification's own key is the claim, so
- * several servers running this send one.
+ * county values their home high beside what their state's boards count (data/appealPrograms.js `evidence`,
+ * propertyRecords/similarHomes.js):
+ *   - similar houses on its street, everywhere but where boards go by sales;
+ *   - in Washington, what similar houses sold for, and only where those sales are evidence enough for a packet (`points_lower`), since
+ *     the street doesn't count there (the founder's decision of December 26, 2026). Sales keep coming in all year, so nobody is told
+ *     once the year's value is past questioning. It opens Tax appeal, which says the same; Place's money page compares with the street.
+ * A county's new roll reaches a Home through its release, so the week it arrives is the week the owner hears. Nothing is said for a home
+ * that isn't high, and nothing twice for the same year: the notification's own key is the claim, so several servers running this send one.
  *
  * Only in counties with similar homes switched on, and only to the owner whose ownership is confirmed, as on Place.
  * Words state the county's figures: never "you should appeal", never a saving.
@@ -18,28 +22,51 @@ const router = require('./propertyRecords/router');
 const homeRecords = require('./propertyRecords/homeRecord');
 const similarHomes = require('./propertyRecords/similarHomes');
 const notificationService = require('./notificationService');
+const { stateCode } = require('./propertyRecords/addressKey');
+const { appealForState, appealFor, lastFilingDay, todayIn50States } = require('../data/appealPrograms');
 
 const BATCH_SIZE = 500;
 const HOME_SELECT = 'id, owner_id, ownership_state, address, address2, city, state, zipcode, niche_data';
 
-/** What the owner is told, from the comparison. Pure, so its words can be read without a database. */
+// This job is in no hurry: a sales comparison reads more of the index than a screen waits for.
+const WAIT_MS = 5000;
+
+const goesBySales = (home) => appealForState(stateCode(home.state))?.evidence?.goes_by === 'sales';
+
+/** The comparison to tell an owner about, or null: it isn't high, or it is too late to question it. */
+async function highBeside(home) {
+  const copy = await homeRecords.liveCopy(home);
+  if (!goesBySales(home)) {
+    const found = await similarHomes.forHome(home, copy);
+    return found?.stance === 'above' ? found : null;
+  }
+  const found = await similarHomes.forHome(home, copy, { sales: true, waitMs: WAIT_MS });
+  if (!found?.sales?.points_lower) return null;
+  const last = lastFilingDay(appealFor(stateCode(home.state), copy.jurisdiction), Number(String(found.value_date).slice(0, 4)));
+  return last && last < todayIn50States() ? null : found;
+}
+
+/** What the owner is told, from the comparison. Pure, so its words can be read without a database. Never a sale's price. */
 function notice(home, found) {
   const year = found.value_year ? `${found.value_year} ` : '';
+  const beside = found.sales || found;
   return {
     userId: home.owner_id,
     type: 'property_tax_check',
-    title: 'The county values your home above similar homes',
-    body: `The county's ${year}value for your home is ${found.pct}% above similar homes on your street, per square foot. See the comparison.`,
+    title: found.sales ? 'The county values your home above recent sales' : 'The county values your home above similar homes',
+    body: found.sales
+      ? `The county's ${year}value for your home is ${beside.pct}% above the typical price of ${beside.homes} similar homes sold nearby, per square foot. See the comparison and the date to file.`
+      : `The county's ${year}value for your home is ${beside.pct}% above similar homes on your street, per square foot. See the comparison.`,
     icon: '🏛️',
-    // The link both phone apps and the web resolve to Place's money page (as the rate watch's).
-    link: '/place?section=money',
-    metadata: { home_id: home.id, value_year: found.value_year || null, pct: found.pct, homes: found.homes },
+    // Both open the same page on the phones and the web: Tax appeal for this home, or Place's money page (as the rate watch's).
+    link: found.sales ? `/tax-appeal?home=${home.id}` : '/place?section=money',
+    metadata: { home_id: home.id, value_year: found.value_year || null, pct: beside.pct, homes: beside.homes },
     idempotencyKey: `property_tax_check:${home.id}:${home.owner_id}:${found.value_year || 'year'}`,
   };
 }
 
 /**
- * Looks at every confirmed owner's house in the switched-on counties and tells the ones above their neighbors.
+ * Looks at every confirmed owner's house in the switched-on counties and tells the ones the county values high.
  * @returns {Promise<{homes: number, above: number, told: number}>}
  */
 async function evaluate() {
@@ -64,8 +91,8 @@ async function evaluate() {
     }
     for (const home of page || []) {
       homes += 1;
-      const found = await similarHomes.forHome(home, await homeRecords.liveCopy(home));
-      if (!found || found.stance !== 'above') continue;
+      const found = await highBeside(home);
+      if (!found) continue;
       above += 1;
       // Null when this year's notice was already written (or the owner turned home reminders off).
       if (await notificationService.createNotification(notice(home, found))) told += 1;

@@ -21,18 +21,15 @@ const PRO_CATEGORIES = [
  * Infer engagement mode from category + schedule_type when not explicitly set.
  *
  * Rules:
- *   - schedule_type='asap' + non-pro category → 'instant_accept'
- *   - category in PRO_CATEGORIES             → 'quotes'
- *   - everything else                         → 'curated_offers'
+ *   - category in PRO_CATEGORIES → 'quotes'
+ *   - everything else             → 'curated_offers', an urgent task included: "Need now" is the poster's own choice,
+ *                                   because it holds money on their card as soon as anyone accepts
  *
  * User-provided engagement_mode always overrides inference.
  */
 function inferEngagementMode(category, scheduleType, userOverride) {
   if (userOverride) return userOverride;
-
-  if (PRO_CATEGORIES.includes(category)) return 'quotes';
-  if (scheduleType === 'asap') return 'instant_accept';
-  return 'curated_offers';
+  return PRO_CATEGORIES.includes(category) ? 'quotes' : 'curated_offers';
 }
 
 /**
@@ -44,7 +41,8 @@ function inferEngagementMode(category, scheduleType, userOverride) {
  */
 function computeScore(offer, gig) {
   // --- reliability (30%) ---
-  const reliability = Number(offer.reliability_score ?? 100);
+  // Everyone starts at 100, so until a first finished task the score says nothing either way.
+  const reliability = Number(offer.gigs_completed ?? 0) > 0 ? Number(offer.reliability_score ?? 100) : 50;
 
   // --- rating (25%) ---
   const avgRating = offer.average_rating != null ? Number(offer.average_rating) : 0;

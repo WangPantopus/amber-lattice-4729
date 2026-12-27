@@ -147,6 +147,7 @@ final class CardTablePassOnModel {
             search = .idle
             return
         }
+        search = search.whileLooking
         searchTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
@@ -154,11 +155,15 @@ final class CardTablePassOnModel {
         }
     }
 
+    /// "Try again" under a search that couldn't be read.
+    func searchAgain() {
+        scheduleSearch()
+    }
+
     private func runSearch(_ text: String) async {
-        search = .looking
         do {
             let response: MailComposeRecipientsResponse = try await api.request(
-                MailComposeEndpoints.recipients(query: text, peopleOnly: true)
+                MailComposeEndpoints.recipients(query: text, homeId: HomesStoreReads.knownHomeId, peopleOnly: true)
             )
             guard !Task.isCancelled else { return }
             search = .found(response.recipients)
@@ -298,10 +303,13 @@ final class CardTablePassOnModel {
                 SensitivePasteboard.copy(link)
                 model?.showToast("Link copied.")
             }
-            let share = CardTableMenuItem(title: "Share", identifier: "cardPassOnShareLink") { [weak model] in
+            return .sent(
+                words: HolidayCardWords.linkWaits,
+                primary: HolidayCardWords.sendTheLink,
+                buttons: [copy, model.quietDone]
+            ) { [weak model] in
                 model?.linkShareText = "A Christmas card for you from \(from): \(link)"
             }
-            return .sent(words: "Your card is ready.", primary: "Done", buttons: [copy, share])
         }
         let first = pick?.firstName ?? MailPieceModel.firstText(card.toName).map(HolidayCardWords.firstName) ?? "them"
         let lines = [HolidayCardWords.arrivalLine(card, improved: improved), HolidayCardWords.takeBackLine(card)].compactMap(\.self)

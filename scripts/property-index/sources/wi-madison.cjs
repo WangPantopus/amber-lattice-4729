@@ -1,7 +1,9 @@
 'use strict';
 // Dane County, Wisconsin: the City of Madison's tax parcels, from its Assessor, updated daily. Its data policy disclaims any warranty and
 // sets no limit on use. It covers the city, not the county's other municipalities, whose lookups get no record. Year built, bedrooms,
-// baths, area, style, walls, basement, air, values and taxes. Owner columns are in the layer and never asked for.
+// baths, area, style, walls, basement, air, values and taxes. Owner columns are in the layer and never asked for. It has no
+// ZIP: each parcel is looked up by the ZIP and town of its address in Pantopus's own address registry (lib/address-places.cjs), so an address in
+// another town never finds a home in the city.
 
 const path = require('node:path');
 const { parse } = require('../../../backend/services/propertyRecords/addressKey');
@@ -9,6 +11,7 @@ const { layerRows, cached } = require('../lib/services.cjs');
 const { year, zipCode } = require('../lib/addresses.cjs');
 const { positive, put, word } = require('../lib/values.cjs');
 const { zipsByCounty } = require('../lib/zcta.cjs');
+const { placeRecords } = require('../lib/address-places.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
 const { log } = require('../lib/log.cjs');
 
@@ -18,12 +21,15 @@ const LAYER = 'https://maps.cityofmadison.com/arcgis/rest/services/Public/OPEN_D
 const COLUMNS = ['Parcel', 'Address', 'PropertyClass', 'PropertyUse', 'HomeStyle', 'YearBuilt', 'Bedrooms', 'FullBaths', 'HalfBaths', 'TotalLivingArea', 'Basement', 'FinishedBasement', 'ExteriorWall1', 'Fireplaces', 'CentralAir', 'CurrentLand', 'CurrentImpr', 'CurrentTotal', 'TotalTaxes', 'LotSize', 'Zoning1', 'FirstFloor', 'SecondFloor', 'MoreThanOneBuild', 'AreaName'];
 const WALLS = { 'Aluminum/Vinyl': 'Aluminum or vinyl', Wood: 'Wood', Brick: 'Brick', Stucco: 'Stucco', Composition: 'Composition', 'Cement/Smart': 'Cement board', 'Masonry Facing': 'Masonry facing', Stone: 'Stone', Vinyl: 'Vinyl', 'Smart Board': 'Smart board', 'Cement board': 'Cement board' };
 
-function useOf(use, style, hasUnit) {
+function useOf(use, style, hasUnit, bedrooms) {
   const [u, s] = [String(use ?? '').trim(), String(style ?? '').trim()];
   if (u === 'Single family') return /Townhouse/.test(s) ? ['property', 'townhouse'] : ['property', 'house'];
   if (u === 'Condominium' || u === 'Condominium -other') return hasUnit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (u === '2 Unit' || u === '3 Unit') return ['building', 'multi_unit'];
-  if (u === 'Apartments' || u === 'Apartment & store') return ['building', 'apartment'];
+  // On their own, over a store, a tavern or an office, or in a condominium ("Condominium -apt").
+  if (/\b(apartments?|apts?)\b/i.test(u)) return ['building', 'apartment'];
+  // Bedrooms in a building with a value, or a shop with a house: a home, of a kind the use doesn't say.
+  if (bedrooms || u === 'Shop & house') return [hasUnit ? 'unit' : 'property', null];
   if (u === 'Vacant') return ['parcel', null];
   return ['other', null];
 }
@@ -33,7 +39,7 @@ function fromRow(row) {
   const address = line ? parse(line) : null;
   const parcel = word(row.Parcel);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.PropertyUse, row.HomeStyle, address.unit);
+  const [kind, homeType] = useOf(row.PropertyUse, row.HomeStyle, address.unit, positive(row.CurrentImpr) && positive(row.Bedrooms));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', line);
@@ -75,17 +81,20 @@ function fromRow(row) {
 async function* build({ work, today }) {
   const records = [];
   const seen = new Set();
+  const points = new Map();
   let noAddress = 0;
-  for await (const row of cached(path.join(work, 'wi-madison', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS))) {
+  for await (const row of cached(path.join(work, 'wi-madison', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS, { centroids: '4326' }))) {
     const record = fromRow(row);
     if (!record) noAddress += 1;
     else if (!seen.has(record.id)) {
       seen.add(record.id);
       records.push(record);
+      points.set(record.id, row.centroid);
     }
   }
   log(`${COUNTY}: ${records.length} parcels, ${noAddress} without a street number`);
   for (const building of condoBuildings(records, { fips: FIPS, county: COUNTY })) records.push(building);
+  placeRecords(records, ({ id }) => points.get(id), { work, fips: FIPS, state: 'WI', name: COUNTY });
   yield {
     fips: FIPS, state: 'WI', name: COUNTY, publisher: 'City of Madison Assessor', dataset: 'tax parcels', method: 'county', source: 'wi-madison', as_of: today.toISOString().slice(0, 10), stale_after_days: 450, extra_zips: zipsByCounty(work, ['55']).get(FIPS) || [], records,
   };

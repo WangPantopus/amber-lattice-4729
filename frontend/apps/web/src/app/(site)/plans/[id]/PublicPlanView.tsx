@@ -301,12 +301,16 @@ function OnlineChip() {
   );
 }
 
-/** A repeating plan's line: "Every Tue and Thu until Feb 4". Null when it doesn't repeat or the plan is over. */
+/**
+ * A repeating plan's line: "Every Tue and Thu until Feb 4", with the year when that day is over ten months away and would
+ * read as the last one gone by. Null when it doesn't repeat or the plan is over.
+ */
 function repeatText(plan: PublicPlan): string | null {
   if (!plan.repeat?.short || plan.state === 'cancelled' || plan.state === 'ended') return null;
   const last = /^\d{4}-\d{2}-\d{2}$/.test(plan.repeat.last_on || '') ? new Date(`${plan.repeat.last_on}T12:00:00Z`) : null;
+  const far = last !== null && last.getTime() - Date.now() > 304 * 86_400_000;
   const until = last
-    ? new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(last)
+    ? new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', ...(far ? { year: 'numeric' as const } : {}) }).format(last)
     : null;
   return until ? `${plan.repeat.short} until ${until}` : plan.repeat.short;
 }

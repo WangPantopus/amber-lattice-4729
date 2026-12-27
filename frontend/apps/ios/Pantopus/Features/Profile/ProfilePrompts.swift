@@ -129,6 +129,7 @@ struct ProfileSectionTitle: View {
                         .hitArea(horizontal: 8, vertical: 12)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .accessibilityLabel(editLabel)
             }
         }
@@ -174,6 +175,7 @@ struct ProfilePromptPicker: View {
                 .padding(Spacing.s4)
             }
             .background(Theme.Color.appBg)
+            .readableColumn()
             .navigationTitle("Pick a prompt")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -181,11 +183,13 @@ struct ProfilePromptPicker: View {
                     Button("Cancel") { dismiss() }
                 }
             }
+            .closesOnEscape("Cancel") { dismiss() }
             .navigationDestination(for: String.self) { key in
                 ProfilePromptAnswerView(key: key, initialAnswer: "") { answer in
                     onSave(ProfilePrompt(key: key, answer: answer))
                     dismiss()
                 }
+                .readableColumn()
             }
         }
         .accessibilityIdentifier("profilePromptPicker")
@@ -223,6 +227,7 @@ struct ProfilePromptPicker: View {
         } else {
             NavigationLink(value: entry.key) { label }
                 .buttonStyle(.plain)
+                .pointerRowHover()
                 .accessibilityIdentifier("profilePromptOption_\(entry.key)")
         }
     }
@@ -237,6 +242,9 @@ struct ProfilePromptAnswerView: View {
     let key: String
     let onSave: @MainActor (String) -> Void
     var onRemove: (@MainActor () -> Void)?
+    /// The Cancel of the sheet this is the whole of; nil where it was pushed and has Back.
+    var onCancel: (@MainActor () -> Void)?
+    private let initialAnswer: String
 
     @State private var answer: String
     @FocusState private var focused: Bool
@@ -245,11 +253,14 @@ struct ProfilePromptAnswerView: View {
         key: String,
         initialAnswer: String,
         onRemove: (@MainActor () -> Void)? = nil,
+        onCancel: (@MainActor () -> Void)? = nil,
         onSave: @escaping @MainActor (String) -> Void
     ) {
         self.key = key
         self.onRemove = onRemove
+        self.onCancel = onCancel
         self.onSave = onSave
+        self.initialAnswer = initialAnswer
         _answer = State(initialValue: initialAnswer)
     }
 
@@ -297,6 +308,7 @@ struct ProfilePromptAnswerView: View {
                             .frame(maxWidth: .infinity, minHeight: 48)
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlight(cornerRadius: Radii.md)
                     .padding(.top, Spacing.s4)
                     .accessibilityIdentifier("profilePromptRemove")
                 }
@@ -307,12 +319,20 @@ struct ProfilePromptAnswerView: View {
         .navigationTitle("Your answer")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if let onCancel {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { onCancel() }
+                }
+            }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") { onSave(trimmed) }
                     .disabled(trimmed.isEmpty)
                     .accessibilityIdentifier("profilePromptSave")
             }
         }
+        .sendsOnCommandReturn("Save", enabled: !trimmed.isEmpty) { onSave(trimmed) }
+        .mailClosesOnEscape("Cancel", dropsWords: onCancel == nil || answer != initialAnswer) { onCancel?() }
+        .keepsTypedWords(answer != initialAnswer)
         .onAppear { focused = true }
     }
 }

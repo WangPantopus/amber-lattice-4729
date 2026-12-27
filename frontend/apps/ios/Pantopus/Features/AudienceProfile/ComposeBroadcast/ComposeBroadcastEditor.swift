@@ -25,6 +25,9 @@ struct ComposeBroadcastEditor: View {
     let onAddMedia: @MainActor () -> Void
     let onRemoveMedia: @MainActor (String) -> Void
     let onChangeAudience: @MainActor () -> Void
+    /// The audience choices, a popover at the chip on a big screen; elsewhere the screen shows them in its sheet.
+    var audienceChoices: @MainActor () -> AnyView = { AnyView(EmptyView()) }
+    var isChoosingAudience: Binding<Bool> = .constant(false)
 
     @State private var measuredHeight: CGFloat = 0
 
@@ -150,13 +153,13 @@ struct ComposeBroadcastEditor: View {
     // MARK: - Media
 
     /// Up to nine attachments. One item keeps the full-bleed preview the
-    /// design shows; two or more tile into a 3-up grid.
+    /// design shows; two or more tile into a grid, 3-up on a phone.
     @ViewBuilder private var mediaGrid: some View {
         if media.count == 1, let only = media.first {
             mediaTile(only, height: 160)
         } else {
             LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 3),
+                columns: WideLayout.gridColumns(phone: 3, minimum: 110, spacing: Spacing.s2),
                 spacing: Spacing.s2
             ) {
                 ForEach(media) { item in
@@ -200,6 +203,7 @@ struct ComposeBroadcastEditor: View {
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .padding(Spacing.s2)
             .accessibilityLabel("Remove media")
             .accessibilityIdentifier("composeBroadcastRemoveMedia")
@@ -253,6 +257,7 @@ struct ComposeBroadcastEditor: View {
                 .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .disabled(isFull)
             .accessibilityLabel(
                 isFull
@@ -274,7 +279,15 @@ struct ComposeBroadcastEditor: View {
         }
     }
 
-    private var audienceChip: some View {
+    @ViewBuilder private var audienceChip: some View {
+        if WideLayout.mayBeBigScreen {
+            audienceChipButton.pickerPopover(isPresented: isChoosingAudience) { audienceChoices() }
+        } else {
+            audienceChipButton
+        }
+    }
+
+    private var audienceChipButton: some View {
         let accent = Self.audienceColor(audience)
         return Button(action: onChangeAudience) {
             HStack(spacing: 5) {
@@ -292,6 +305,7 @@ struct ComposeBroadcastEditor: View {
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+        .pointerHighlight(cornerRadius: Radii.pill)
         .accessibilityLabel("Audience: \(audience.title). Tap to change.")
         .accessibilityIdentifier("composeBroadcastAudienceChip")
     }

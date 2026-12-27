@@ -56,6 +56,7 @@ struct PlanBringHostCard: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
+                    .planRowInCard()
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens the bring list")
@@ -116,6 +117,7 @@ struct PlanBringGuestCard: View {
                         }
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
+                        .planRowInCard()
                     }
                     .buttonStyle(.plain)
                     .disabled(working != nil)
@@ -167,6 +169,7 @@ struct PlanBringGuestCard: View {
                         .padding(.horizontal, Spacing.s3)
                         .frame(minHeight: 36)
                         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.Color.primary600, lineWidth: 1))
+                        .pointerHighlight(cornerRadius: 10)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -280,6 +283,7 @@ struct PlanBringPointerRow: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
+                .planRowInCard()
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)

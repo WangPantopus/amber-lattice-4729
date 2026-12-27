@@ -28,7 +28,9 @@ function useOf(type, unit, row) {
   if (t === 'MANUFACTURED HOME') return ['property', 'mobile_home'];
   if (t === 'DUPLEX' || t === 'TRIPLEX' || t === 'QUADRAPLEX' || t === 'FOURPLEX') return ['building', 'multi_unit'];
   if (/APARTMENT/.test(t)) return ['building', 'apartment'];
-  if (!t) return positive(row.TotalBedrooms) && positive(row.TotalFinSqFt) ? [unit ? 'unit' : 'property', null] : ['parcel', null];
+  // Bedrooms on a card with no type, or a business's: a home, of a kind it doesn't say.
+  if (positive(row.TotalBedrooms) && positive(row.TotalFinSqFt)) return [unit ? 'unit' : 'property', null];
+  if (!t) return ['parcel', null];
   return ['other', null];
 }
 

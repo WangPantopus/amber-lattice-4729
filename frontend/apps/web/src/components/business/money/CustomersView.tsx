@@ -15,6 +15,7 @@ const WAY_WORDS: Record<string, string> = {
   package_link: 'your package link',
   // Wave F (§4.2.1): the server's words for these too; kept here for a row an older server sends without way_text.
   business_map: 'the Business Map', pulse_reply: 'a Pulse reply', business_moment: 'a Business Moment', mail_coupon: 'a Digital Mail offer',
+  search: 'a search', global_search: 'a search',
 };
 const FILTERS: { key: businessMoney.CustomerFilter; label: string }[] = [
   { key: 'all', label: 'All' }, { key: 'repeat', label: 'Repeat' }, { key: 'new', label: 'New this month' },
@@ -147,7 +148,7 @@ export default function CustomersView({ businessId, onOpenPayment, onInvoice, ac
       </div>
       <div className="relative">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-app-text-muted" aria-hidden />
-        <input aria-label="Search by first name" placeholder="Search by first name" value={typed} onChange={(e) => setTyped(e.target.value)}
+        <input autoCorrect="off" aria-label="Search by first name" placeholder="Search by first name" value={typed} onChange={(e) => setTyped(e.target.value)}
           className="h-10 w-full rounded-lg border border-app-border bg-app-surface pl-9 pr-3 text-sm text-app-text" />
       </div>
       <div className="flex gap-2 overflow-x-auto" role="group" aria-label="Show">
@@ -192,7 +193,7 @@ export default function CustomersView({ businessId, onOpenPayment, onInvoice, ac
                   <span className="block text-sm text-app-text-secondary">{c.paid_count < 2 ? `${c.paid_count} paid · ` : ''}{c.last_text}</span>
                   <span className="mt-1 flex flex-wrap items-center gap-1.5">
                     <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${c.brought_by === 'pantopus' ? 'bg-blue-50 text-blue-700' : 'bg-app-surface-sunken text-app-text-secondary'}`}>
-                      {c.brought_by === 'pantopus' ? 'Pantopus' : 'You'}{way ? ` · via ${way}` : ''}
+                      {c.brought_by === 'pantopus' ? 'Pantopus' : 'You brought them'}{way ? ` · via ${way}` : ''}
                     </span>
                     {tags.slice(0, 3).map((t) => (
                       <span key={t} className="rounded-full border border-violet-200 px-2 py-0.5 text-xs font-medium text-violet-700">{t}</span>

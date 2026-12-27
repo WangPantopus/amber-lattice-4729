@@ -91,6 +91,7 @@ struct ClaimProofInHand {
     let proof: ClaimProof?
     let start: ClaimStartResponse?
     let startedAt: Date?
+    let triesLeft: Int?
 }
 
 /// Things the wizard's host does.
@@ -220,6 +221,11 @@ struct ClaimPageDraft: Equatable {
 
     var locality: String {
         [city, state].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    /// Hours belong to a location: the page has one, or the owner gives a street.
+    var hoursCanSave: Bool {
+        hasLocation || (servesAtAddress && street.trimmingCharacters(in: .whitespaces).count >= 3)
     }
 
     func text(_ field: ClaimTextField) -> String {

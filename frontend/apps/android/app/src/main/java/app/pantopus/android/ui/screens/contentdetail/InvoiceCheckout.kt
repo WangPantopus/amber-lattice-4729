@@ -22,6 +22,9 @@ sealed interface InvoicePaymentStatus {
 
     data object Paid : InvoicePaymentStatus
 
+    /** The card was accepted, but the server hasn't said the payment went through. */
+    data object Unconfirmed : InvoicePaymentStatus
+
     data object Canceled : InvoicePaymentStatus
 
     data class Declined(val message: String) : InvoicePaymentStatus

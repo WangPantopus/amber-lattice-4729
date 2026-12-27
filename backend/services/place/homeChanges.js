@@ -24,6 +24,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { excludeHiddenHomeActivity } = require('../../utils/featureFlags');
+const { withoutClaimants } = require('../homeClaimRoutingService');
 const { describeHomeActivity } = require('../../utils/homeActivityLabels');
 const { homeDocumentVisibilities } = require('../../utils/homeDocumentAccess');
 const { NON_RESIDENT_ROLES, resolveHomeRole } = require('../../utils/homeAccessPolicy');
@@ -165,14 +166,14 @@ async function systemsUpdated(homeId, userId, since) {
 async function householdActivity(homeId, userId, since) {
   const { data, error } = await excludeHiddenHomeActivity(supabaseAdmin
     .from('HomeAuditLog')
-    .select('id, action, actor_user_id, target_type, metadata, created_at')
+    .select('id, action, actor_user_id, target_type, target_id, metadata, created_at')
     .eq('home_id', homeId)
     .gt('created_at', since))
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
     .limit(MAX_ITEMS * 2);
   if (error) throw new Error(error.message);
-  const rows = (data || []).filter((row) => row.actor_user_id !== userId && !OWN_ITEM_TARGETS.includes(row.target_type));
+  const rows = (await withoutClaimants(data)).filter((row) => row.actor_user_id !== userId && !OWN_ITEM_TARGETS.includes(row.target_type));
   const people = await loadChatPeople(rows.map((row) => row.actor_user_id));
   return rows.map((row) => ({
     id: `household_activity:${row.id}`,
@@ -180,7 +181,7 @@ async function householdActivity(homeId, userId, since) {
     title: describeHomeActivity(row),
     detail: null,
     occurred_at: iso(row.created_at),
-    origin: (row.actor_user_id && people.get(String(row.actor_user_id))?.displayName) || 'Your household',
+    origin: row.actor_name || (row.actor_user_id && people.get(String(row.actor_user_id))?.displayName) || 'Your household',
     route: { screen: 'home_activity' },
   }));
 }

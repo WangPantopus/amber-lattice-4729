@@ -1,0 +1,55 @@
+name: iOS CI on dev and master
+
+# The iPhone checks of what was merged into dev or master. They run beside CI, not inside it: a server release waits for
+# the whole CI run, and GitHub can leave an iPhone job without a Mac for hours and then drop it, which kept every server
+# change off staging from the evening of December 21, 2026 through the next day. No release waits for this run; its
+# result shows on the commit. Pull requests run the same checks inside CI, where CI OK needs them.
+
+on:
+  push:
+    branches: [master, dev]
+
+# As in CI: the running one finishes, and a newer merge waits as the single pending run.
+concurrency:
+  group: ios-push-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect iPhone changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      ios: ${{ steps.since.outputs.ios }}
+    steps:
+      - uses: actions/checkout@v5
+      # Compared with this workflow's last green run on the branch, not with the previous commit: GitHub drops pending
+      # runs and jobs that got no Mac, and what they left untested must be tested with the next merge. When there is no
+      # such run, or the comparison fails, the checks run.
+      - name: Compare with the last green run on this branch
+        id: since
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ios-push.yml/runs?branch=$BRANCH&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // empty' || true)
+          if [[ "$base" =~ ^[0-9a-f]{40}$ ]] && git fetch --quiet --depth=1 origin "$base" &&
+             git diff --quiet "$base" HEAD -- frontend/apps/ios '.github/workflows/ios-*.yml'; then
+            echo "ios=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing changed for the iPhone since $base, the last green run on $BRANCH."
+          else
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+            echo "The iPhone checks run. Last green run on $BRANCH: ${base:-none}."
+          fi
+
+  ios:
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    uses: ./.github/workflows/ios-ci.yml

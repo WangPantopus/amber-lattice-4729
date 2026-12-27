@@ -26,6 +26,8 @@ data class MapEntity(
     val price: String?,
     val distanceLabel: String?,
     val bidCount: Int,
+    /** A task's `price_style`: whether [bidCount] counts offers, quotes or bids. */
+    val priceStyle: String? = null,
 )
 
 /**

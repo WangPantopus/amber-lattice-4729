@@ -25,19 +25,33 @@ const logger = require('../utils/logger');
 const GHOST_AGE_HOURS = 48;
 const MAX_COMPLETENESS = 10;
 const BATCH_SIZE = 50;
+const MAX_BATCHES = 20;
 
 async function cleanupGhostBusinesses() {
   const cutoff = new Date(Date.now() - GHOST_AGE_HOURS * 60 * 60 * 1000).toISOString();
 
-  // Find draft businesses older than cutoff with very low completeness
+  // Drafts that are kept (they have a location or items) are stepped over, so a batch full of them doesn't hide the rest.
+  let kept = 0;
+  for (let batch = 0; batch < MAX_BATCHES; batch += 1) {
+    const done = await cleanBatch(cutoff, kept);
+    if (!done || done.checked < BATCH_SIZE) return;
+    kept += done.checked - done.deleted;
+  }
+}
+
+/** @returns {Promise<{ checked: number, deleted: number }|undefined>}  undefined when the batch couldn't be read */
+async function cleanBatch(cutoff, from) {
+  // Find draft businesses older than cutoff with very low completeness (a closed business is one no longer)
   const { data: candidates, error: fetchErr } = await supabaseAdmin
     .from('BusinessProfile')
-    .select('business_user_id, profile_completeness, created_at')
+    .select('business_user_id, profile_completeness, created_at, account:business_user_id!inner(account_type)')
+    .eq('account.account_type', 'business')
     .eq('is_published', false)
     .lte('profile_completeness', MAX_COMPLETENESS)
     .or('service_area.is.null,service_area.eq."{}"')
     .lte('created_at', cutoff)
-    .limit(BATCH_SIZE);
+    .order('created_at').order('business_user_id')
+    .range(from, from + BATCH_SIZE - 1);
 
   if (fetchErr) {
     logger.error('[cleanupGhostBusinesses] Failed to query candidates', { error: fetchErr.message });
@@ -46,7 +60,7 @@ async function cleanupGhostBusinesses() {
 
   if (!candidates || candidates.length === 0) {
     logger.info('[cleanupGhostBusinesses] No ghost candidates found');
-    return;
+    return { checked: 0, deleted: 0 };
   }
 
   let deleted = 0;
@@ -55,20 +69,29 @@ async function cleanupGhostBusinesses() {
     const bizId = candidate.business_user_id;
 
     // Check for locations
-    const { count: locCount } = await supabaseAdmin
+    const { count: locCount, error: locErr } = await supabaseAdmin
       .from('BusinessLocation')
       .select('id', { count: 'exact', head: true })
       .eq('business_user_id', bizId);
 
-    if ((locCount || 0) > 0) continue;
+    // Not read is not "none": deleting takes everything under the account with it.
+    if (locErr || locCount === null) {
+      logger.warn('[cleanupGhostBusinesses] Not checked, so kept', { bizId, error: locErr?.message });
+      continue;
+    }
+    if (locCount > 0) continue;
 
     // Check for catalog items
-    const { count: catCount } = await supabaseAdmin
+    const { count: catCount, error: catErr } = await supabaseAdmin
       .from('BusinessCatalogItem')
       .select('id', { count: 'exact', head: true })
       .eq('business_user_id', bizId);
 
-    if ((catCount || 0) > 0) continue;
+    if (catErr || catCount === null) {
+      logger.warn('[cleanupGhostBusinesses] Not checked, so kept', { bizId, error: catErr?.message });
+      continue;
+    }
+    if (catCount > 0) continue;
 
     // Safe to delete — cascade removes all related rows
     const { error: delErr } = await supabaseAdmin
@@ -89,6 +112,7 @@ async function cleanupGhostBusinesses() {
     candidates_checked: candidates.length,
     deleted,
   });
+  return { checked: candidates.length, deleted };
 }
 
 module.exports = cleanupGhostBusinesses;

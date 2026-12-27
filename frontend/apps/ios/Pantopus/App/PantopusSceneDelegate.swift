@@ -4,9 +4,10 @@
 //
 //  The app's window scene, for what only the scene can say about an iPad
 //  window: its smallest size, and where iPadOS puts the window buttons (close,
-//  minimize, full screen) in a window that isn't full screen. SwiftUI makes the
-//  scene's window and still runs `PantopusApp`; this delegate only answers
-//  those two questions (`AppDelegate` names it for every scene).
+//  minimize, full screen) in a window that isn't full screen, and which chat,
+//  post or plan a window opened for it shows (`AppWindowLink`). SwiftUI makes
+//  the scene's window and still runs `PantopusApp`; this delegate only answers
+//  those questions (`AppDelegate` names it for every scene).
 //
 
 import UIKit
@@ -16,9 +17,14 @@ final class PantopusSceneDelegate: NSObject, UIWindowSceneDelegate {
     /// smallest phone the app is laid out for.
     static let smallestWindow = CGSize(width: 375, height: 667)
 
-    func scene(_ scene: UIScene, willConnectTo _: UISceneSession, options _: UIScene.ConnectionOptions) {
-        guard let windowScene = scene as? UIWindowScene,
-              windowScene.traitCollection.userInterfaceIdiom == .pad else { return }
+    func scene(_ scene: UIScene, willConnectTo _: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+        // A window opened for a chat, a post or a plan (`AppWindowLink`): its root opens it once it is up. Not `lazy`: that
+        // asks twice, and a link is handed out once.
+        if let link = options.userActivities.compactMap(AppWindowLink.take).first {
+            AppWindowLinks.arrives(link, in: windowScene)
+        }
+        guard windowScene.traitCollection.userInterfaceIdiom == .pad else { return }
         windowScene.sizeRestrictions?.minimumSize = Self.smallestWindow
     }
 

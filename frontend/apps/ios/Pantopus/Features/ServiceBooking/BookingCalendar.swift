@@ -80,7 +80,8 @@ private struct BookingCalendarSheets: ViewModifier {
         content
             .sheet(isPresented: $isPresented, onDismiss: openNext) { choice }
             .sheet(isPresented: $showsEditor) { editor }
-            .sheet(item: $shared) { ICSShareSheet(item: $0) }
+            // Its button closed with the choice: on an iPad Apple's small list in the middle of the page, elsewhere the sheet.
+            .systemShareSheet(item: $shared) { $0.activityItems }
     }
 
     @ViewBuilder private var choice: some View {
@@ -94,8 +95,7 @@ private struct BookingCalendarSheets: ViewModifier {
                 onICSReady: { data in close { shared = ICSShareItem(data: data) } },
                 onDone: { isPresented = false }
             )
-            .presentationDetents([.fraction(0.65), .large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.fraction(0.65), .large], dragIndicator: .visible)
         }
     }
 

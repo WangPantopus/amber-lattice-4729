@@ -14,6 +14,7 @@ import * as api from '@pantopus/api';
 import { queryKeys } from '@/lib/query-keys';
 import { activeQueryClient } from '@/lib/active-query-client';
 import { gatedStaleTime, showsPrimaryCopy as showsPrimaryHomeCopy, useAfterRecheck } from '@/lib/householdCopy';
+import { primaryHomeOf } from '@/lib/householdCopyRules';
 import { myHomesQuery, MY_HOMES_FRESH_MS } from '@/lib/myHomes';
 
 export type PrimaryHomeReply = Awaited<ReturnType<typeof api.homes.getPrimaryHome>>;
@@ -28,7 +29,8 @@ async function readPrimaryHome({ client }: QueryFunctionContext): Promise<Primar
   // Use this query's session client, including while an account switch retires
   // it. Concurrent shell/Place reads share the same in-flight list request.
   const reply = await client.fetchQuery(myHomesQuery());
-  if (reply.primary_home !== undefined) return { home: reply.primary_home };
+  const primary = primaryHomeOf(reply);
+  if (primary !== undefined) return { home: primary };
   // Backward compatible with a web deploy that precedes the backend deploy.
   // A failed list read must still fail closed, rather than bypass its recheck.
   return api.homes.getPrimaryHome();

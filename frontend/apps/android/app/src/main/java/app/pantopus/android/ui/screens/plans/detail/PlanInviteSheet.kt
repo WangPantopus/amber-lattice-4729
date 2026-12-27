@@ -69,6 +69,7 @@ import app.pantopus.android.data.plans.isPrivate
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PantopusCheckbox
 import app.pantopus.android.ui.components.PrimaryButton
+import app.pantopus.android.ui.components.SearchFailedLine
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.sheetKeyboardRules
@@ -228,7 +229,7 @@ private fun ColumnScope.InviteBody(
         PlanInviteLoad.Loading -> InviteLoading()
         is PlanInviteLoad.Failed -> InviteFailed(load.message, onRetry = vm::load)
         PlanInviteLoad.Loaded -> {
-            People(ui, onToggle = vm::toggle)
+            People(ui, onToggle = vm::toggle, onRetry = vm::retrySearch)
             TextInviteCard(making = ui.makingLink, onText = vm::makeTextInvite)
             if (pastRow) PastPeopleRow(onOpen = onPast)
             PlanOpenLinkCard(ui, vm)
@@ -414,16 +415,21 @@ private fun InviteFailed(
 private fun People(
     ui: PlanInviteUi,
     onToggle: (PlanInviteCandidateDto) -> Unit,
+    onRetry: () -> Unit,
 ) {
     Column(modifier = Modifier.testTag("planInvitePeople")) {
         PlanOverline(if (ui.searchText.isEmpty()) "People you know" else "People", modifier = Modifier.padding(bottom = Spacing.s1))
-        if (ui.people.isEmpty()) {
+        ui.searchProblem?.let {
+            SearchFailedLine(onRetry = onRetry, modifier = Modifier.padding(vertical = Spacing.s2), message = it)
+        }
+        if (ui.people.isEmpty() && ui.searchProblem == null) {
             Text(
                 text =
-                    if (ui.searchText.isEmpty()) {
-                        "Your connections and people who came to your plans show here. Anyone else: type their email."
-                    } else {
-                        "No one you know by that name. Type their email to invite them."
+                    when {
+                        ui.searching -> "Searching…"
+                        ui.searchText.isEmpty() ->
+                            "Your connections and people who came to your plans show here. Anyone else: type their email."
+                        else -> "No one you know by that name. Type their email to invite them."
                     },
                 style = PantopusTextStyle.small,
                 color = PantopusColors.appTextSecondary,

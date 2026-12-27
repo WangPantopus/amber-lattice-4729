@@ -74,6 +74,7 @@ import app.pantopus.android.ui.screens.feed.pulse.PULSE_ACTION_TOAST_MILLIS
 import app.pantopus.android.ui.screens.feed.pulse.PostStatusPill
 import app.pantopus.android.ui.screens.feed.pulse.PulseEventDetails
 import app.pantopus.android.ui.screens.feed.pulse.PulsePostCopy
+import app.pantopus.android.ui.screens.feed.pulse.PulsePostKind
 import app.pantopus.android.ui.screens.feed.pulse.PulseQuotedPostCard
 import app.pantopus.android.ui.screens.feed.pulse.PulseRepostChooserSheet
 import app.pantopus.android.ui.screens.feed.pulse.PulseToastAction
@@ -81,6 +82,8 @@ import app.pantopus.android.ui.screens.feed.pulse.aroundTopicTitle
 import app.pantopus.android.ui.screens.feed.pulse.pulseEventDetails
 import app.pantopus.android.ui.screens.feed.pulse.pulseStory
 import app.pantopus.android.ui.screens.feed.pulse.toastButton
+import app.pantopus.android.ui.screens.inbox.items.SendInChat
+import app.pantopus.android.ui.screens.insights.OwnInsights
 import app.pantopus.android.ui.screens.pennames.PenNameCardSheet
 import app.pantopus.android.ui.screens.pennames.PenNameChoiceViewModel
 import app.pantopus.android.ui.screens.pennames.PenNameCopy
@@ -142,11 +145,18 @@ internal fun dealDetailLine(post: PostDetailDto): String? {
     return listOfNotNull(business, expiry).joinToString(" · ").ifEmpty { null }
 }
 
-internal fun alertDetailLine(post: PostDetailDto): String? {
+/** What a Heads-up warns of. [newNames]: "Heads-up · Road hazard", as its card says it; nothing for "Other". */
+internal fun alertDetailLine(
+    post: PostDetailDto,
+    newNames: Boolean = false,
+): String? {
     if (post.postType != "alert") return null
+    if (newNames) {
+        val kind = PulsePostKind.of(post)
+        return kind.line(answers = 0, going = 0).takeIf { it != kind.name }
+    }
     val kind = post.safetyAlertKind?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    val label = PulseSafetyAlertKind.fromKey(kind)?.label ?: kind.replace('_', ' ').replaceFirstChar { it.titlecase() }
-    return "Alert type: $label"
+    return "Alert type: ${PulseSafetyAlertKind.labelFor(kind)}"
 }
 
 /**
@@ -198,6 +208,8 @@ fun PulsePostDetailScreen(
     onOpenSavedPosts: (() -> Unit)? = null,
     /** Opened to reply (a card's "Reply" on Today's Around you): the reply box is ready to type in. */
     focusReply: Boolean = false,
+    /** The new Pulse is on for the person: the kind goes by its name there ([PulsePostKind]). */
+    newNames: Boolean = false,
     viewModel: PulsePostDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -268,7 +280,9 @@ fun PulsePostDetailScreen(
         viewModel.loadBusinessReplyOptions()
     }
     LaunchedEffect(state) {
-        if (state is PulsePostDetailUiState.Loaded) onContentLoaded()
+        val shown = state
+        // Gone, or not theirs to see, has arrived too: opening it again at the next launch wouldn't help.
+        if (shown is PulsePostDetailUiState.Loaded || (shown is PulsePostDetailUiState.Error && !shown.retryable)) onContentLoaded()
     }
 
     LaunchedEffect(didDelete) {
@@ -329,13 +343,18 @@ fun PulsePostDetailScreen(
                         ),
                     // Only its author still sees a post a moderator removed, so nothing offers to spread it.
                     topBarSecondaryAction =
-                        if (!content.post.canShareExternally) {
+                        if (!content.post.canSendInChat) {
                             null
                         } else {
                             ContentDetailTopBarAction(
                                 icon = PantopusIcon.Share,
                                 contentDescription = "Share post",
-                                onClick = { launchShareSheet() },
+                                menu =
+                                    listOfNotNull(
+                                        "Send in a chat" to { SendInChat.open("post", content.post.id) },
+                                        ("Share link" to { launchShareSheet() }).takeIf { content.post.canShareExternally },
+                                    ),
+                                onClick = {},
                             )
                         },
                     topBarTertiaryAction =
@@ -385,6 +404,7 @@ fun PulsePostDetailScreen(
                     onSelectReplyBusiness = viewModel::selectReplyBusiness,
                     onSelectReplyAttachment = viewModel::selectReplyAttachment,
                     onOpenAction = openAction,
+                    newNames = newNames,
                 )
             }
         }
@@ -448,8 +468,10 @@ fun PulsePostDetailScreen(
                     viewModel.dismissOverflowMenu()
                     viewModel.toggleSave()
                 }
-                val isRemoved = (state as? PulsePostDetailUiState.Loaded)?.content?.post?.isRemovedByModerator == true
-                if (!isRemoved) {
+                val loaded = (state as? PulsePostDetailUiState.Loaded)?.content
+                val isRemoved = loaded?.post?.isRemovedByModerator == true
+                // Not on their own post under a made-up name, as on its card (PulsePostCardContent.canRepost).
+                if (!isRemoved && (isReposted || loaded?.madeUp?.isYou != true)) {
                     // Opens the Repost chooser (contract §2).
                     OverflowAction(
                         label = if (isReposted) PulsePostCopy.UNDO_REPOST else PulsePostCopy.REPOST,
@@ -470,6 +492,12 @@ fun PulsePostDetailScreen(
                         label = if (pinned) ProfilePinCopy.UNPIN else ProfilePinCopy.PIN,
                         testTag = "pulsePostDetail-profilePin",
                     ) { viewModel.toggleProfilePin() }
+                }
+                if (viewModel.isOwner && loaded != null) {
+                    OverflowAction(label = "View insights", testTag = "pulsePostDetail-insights") {
+                        viewModel.dismissOverflowMenu()
+                        OwnInsights.open("${if (viewModel.isPlanPost) "plan" else "post"}/${loaded.post.id}")
+                    }
                 }
                 if (viewModel.isOwner && viewModel.isPlanPost) {
                     // A plan's own post changes or is cancelled from its plan, which tells everyone.
@@ -711,6 +739,8 @@ fun PulsePostDetailLoadedContent(
     onSelectReplyAttachment: (BusinessReplyAttachmentRequest?) -> Unit = {},
     /** The action chip on a business's reply was tapped. */
     onOpenAction: (BusinessActionLink) -> Unit = {},
+    /** The kind by the new Pulse's name for it ([PulsePostKind]); false keeps the older Pulse's. */
+    newNames: Boolean = false,
 ) {
     // A story Today's Around you posted for an outlet: the page names the outlet and sets the headline apart from the
     // outlet's summary, as its card does. Null for every other post.
@@ -745,9 +775,13 @@ fun PulsePostDetailLoadedContent(
                         if (outlet != null) "via ${content.authorDisplayName} · ${content.timeAndLocality}" else content.timeAndLocality,
                     intent = content.intent,
                     intentLabel =
-                        aroundTopicTitle(content.post.lifecycleMetadata?.aroundYou)
-                            ?: PulseComposePurpose.entries.firstOrNull { it.postType == content.post.postType }?.label
-                            ?: content.intent.label,
+                        if (newNames) {
+                            PulsePostKind.of(content.post).name
+                        } else {
+                            aroundTopicTitle(content.post.lifecycleMetadata?.aroundYou)
+                                ?: PulseComposePurpose.entries.firstOrNull { it.postType == content.post.postType }?.label
+                                ?: content.intent.label
+                        },
                     // A business author opens its page, and only while it has a published one (the web links none).
                     onAvatarTap =
                         if (madeUp != null) {
@@ -844,7 +878,10 @@ fun PulsePostDetailLoadedContent(
                         else -> null
                     },
                 focusComposer = focusReply,
-                detailLine = dealDetailLine(content.post) ?: lostFoundDetailLine(content.post) ?: alertDetailLine(content.post),
+                detailLine =
+                    dealDetailLine(content.post)
+                        ?: lostFoundDetailLine(content.post)
+                        ?: alertDetailLine(content.post, newNames),
                 eventDetails = eventDetails(content.post),
                 source = content.post.source,
                 // "Pulse, reinvented" (PHASE-6 O): beside its picture in the new Pulse's window, the page leaves the media to it.

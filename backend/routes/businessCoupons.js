@@ -32,12 +32,19 @@ const scanSchema = Joi.object({
   receipt_subtotal_cents: Joi.number().integer().min(1).max(99_999_999).allow(null),
 }).xor('qr_payload', 'code');
 
+function refusalOf(err) {
+  const refusal = err.refusal || redemptions.counterRefusal(err.code, { redeemedAt: err.redeemed_at || null });
+  return refusal ? { refusal } : {};
+}
+
 function sendError(res, err, fallback, logLine) {
   if (err?.statusCode && err.statusCode < 500) {
     return res.status(err.statusCode).json({
       error: err.message, code: err.code,
       ...(err.redeemed_at ? { redeemed_at: err.redeemed_at } : {}),
       ...(err.field ? { field: err.field } : {}),
+      // What the counter's screen says, in the same words on every app.
+      ...refusalOf(err),
     });
   }
   if (err?.statusCode === 503) return res.status(503).json({ error: err.message, code: err.code || 'UNAVAILABLE' });

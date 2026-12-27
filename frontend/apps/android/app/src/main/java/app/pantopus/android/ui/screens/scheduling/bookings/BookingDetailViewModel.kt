@@ -289,7 +289,7 @@ class BookingDetailViewModel
                 )
             }
             viewModelScope.launch {
-                when (repo.approveBooking(owner, bookingId)) {
+                when (val result = repo.approveBooking(owner, bookingId)) {
                     is NetworkResult.Success -> {
                         _approveDecline.value = null
                         refresh()
@@ -299,7 +299,7 @@ class BookingDetailViewModel
                             it?.copy(
                                 approving = false,
                                 submitting = false,
-                                errorMessage = "Couldn't approve — try again.",
+                                errorMessage = answerErrorMessage(result.error, approve = true),
                             )
                         }
                 }
@@ -412,7 +412,7 @@ class BookingDetailViewModel
             val reason = sheet.note.ifBlank { sheet.selectedReason }
             _approveDecline.update { it?.copy(submitting = true, errorMessage = null) }
             viewModelScope.launch {
-                when (repo.declineBooking(owner, bookingId, reason)) {
+                when (val result = repo.declineBooking(owner, bookingId, reason)) {
                     is NetworkResult.Success -> {
                         _approveDecline.value = null
                         refresh()
@@ -421,7 +421,7 @@ class BookingDetailViewModel
                         _approveDecline.update {
                             it?.copy(
                                 submitting = false,
-                                errorMessage = "Couldn't decline — try again.",
+                                errorMessage = answerErrorMessage(result.error, approve = false),
                             )
                         }
                 }

@@ -82,7 +82,8 @@ async function nameMailSenders(rows, viewerId = null, { field = 'sender_display'
   if (!Array.isArray(rows)) return rows;
   const senderIds = rows.filter((row) => namedByPerson(row, viewerId)).map((row) => row.sender_user_id);
   if (senderIds.length === 0) return rows;
-  const people = await loadChatPeople(senderIds);
+  // A letter keeps the name its sender signs with, whoever reads it (utils/shownNames.js).
+  const people = await loadChatPeople(senderIds, { because: 'signedMail' });
   return rows.map((row) => {
     const person = namedByPerson(row, viewerId) ? people.get(String(row.sender_user_id)) : null;
     if (!person) return row;

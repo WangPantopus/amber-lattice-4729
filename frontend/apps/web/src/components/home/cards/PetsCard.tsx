@@ -23,7 +23,7 @@ type PetFormData = {
   name: string;
   species?: string;
   breed?: string;
-  birthday?: string;
+  age_years?: number | null;
   weight_lbs?: number;
   microchip_id?: string;
   vet_name?: string;
@@ -117,13 +117,8 @@ export default function PetsCard({
     }
   };
 
-  const getAge = (birthday: string) => {
-    if (!birthday) return null;
-    const born = new Date(birthday);
-    const now = new Date();
-    const years = now.getFullYear() - born.getFullYear();
-    return years <= 0 ? '< 1 year' : `${years} year${years !== 1 ? 's' : ''}`;
-  };
+  const ageLabel = (years: number) =>
+    years < 1 ? '< 1 year' : `${years} year${years !== 1 ? 's' : ''}`;
 
   if (loading) {
     return (
@@ -178,7 +173,7 @@ export default function PetsCard({
                 <div className="text-sm font-semibold text-app-text">{pet.name}</div>
                 <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                   {pet.breed && <span className="text-xs text-app-text-secondary">{pet.breed}</span>}
-                  {pet.birthday && <span className="text-xs text-app-text-muted">{getAge(pet.birthday)}</span>}
+                  {pet.age_years != null && <span className="text-xs text-app-text-muted">{ageLabel(Number(pet.age_years))}</span>}
                   {pet.weight_lbs && <span className="text-xs text-app-text-muted">{pet.weight_lbs} lbs</span>}
                 </div>
                 {pet.vet_name && (
@@ -233,7 +228,7 @@ function PetSlidePanel({
   const [name, setName] = useState('');
   const [species, setSpecies] = useState('dog');
   const [breed, setBreed] = useState('');
-  const [birthday, setBirthday] = useState('');
+  const [ageYears, setAgeYears] = useState('');
   const [weightLbs, setWeightLbs] = useState('');
   const [microchipId, setMicrochipId] = useState('');
   const [vetName, setVetName] = useState('');
@@ -248,14 +243,14 @@ function PetSlidePanel({
         setName(pet.name || '');
         setSpecies(pet.species || 'dog');
         setBreed(pet.breed || '');
-        setBirthday(pet.birthday?.split('T')[0] || '');
+        setAgeYears(pet.age_years != null ? String(pet.age_years) : '');
         setWeightLbs(pet.weight_lbs ? String(pet.weight_lbs) : '');
         setMicrochipId(pet.microchip_id || '');
         setVetName(pet.vet_name || '');
         setVetPhone(pet.vet_phone || '');
         setNotes(pet.notes || '');
       } else {
-        setName(''); setSpecies('dog'); setBreed(''); setBirthday('');
+        setName(''); setSpecies('dog'); setBreed(''); setAgeYears('');
         setWeightLbs(''); setMicrochipId(''); setVetName(''); setVetPhone(''); setNotes('');
       }
       setError('');
@@ -271,7 +266,7 @@ function PetSlidePanel({
         name: name.trim(),
         species,
         breed: breed.trim() || undefined,
-        birthday: birthday || undefined,
+        age_years: ageYears.trim() ? Number(ageYears) : null,
         weight_lbs: weightLbs ? Number(weightLbs) : undefined,
         microchip_id: microchipId.trim() || undefined,
         vet_name: vetName.trim() || undefined,
@@ -330,8 +325,8 @@ function PetSlidePanel({
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-medium text-app-text-secondary mb-1">Birthday</label>
-            <input type="date" value={birthday} onChange={(e) => setBirthday(e.target.value)} className="w-full rounded-lg border border-app-border px-3 py-2 text-sm" />
+            <label className="block text-xs font-medium text-app-text-secondary mb-1">Age (years)</label>
+            <input type="number" value={ageYears} onChange={(e) => setAgeYears(e.target.value)} className="w-full rounded-lg border border-app-border px-3 py-2 text-sm" min={0} max={100} step="any" />
           </div>
           <div>
             <label className="block text-xs font-medium text-app-text-secondary mb-1">Weight (lbs)</label>

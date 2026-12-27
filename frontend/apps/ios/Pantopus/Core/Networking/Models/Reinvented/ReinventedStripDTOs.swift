@@ -13,9 +13,11 @@ public struct ReinventedStripResponse: Decodable, Sendable {
     public let liveHere: [ReinventedLiveHereDTO]
     public let plansSoon: [PlanPinDTO]
     public let people: [MomentRingDTO]
+    /// The person's own Moments that share later; nil from a server that doesn't say.
+    public let scheduled: [MomentDTO]?
 
     private enum CodingKeys: String, CodingKey {
-        case people
+        case people, scheduled
         case liveHere = "live_here"
         case plansSoon = "plans_soon"
     }
@@ -25,6 +27,7 @@ public struct ReinventedStripResponse: Decodable, Sendable {
         liveHere = (try? c.decodeIfPresent(LossyList<ReinventedLiveHereDTO>.self, forKey: .liveHere))?.items ?? []
         plansSoon = (try? c.decodeIfPresent(LossyList<PlanPinDTO>.self, forKey: .plansSoon))?.items ?? []
         people = (try? c.decodeIfPresent(LossyList<MomentRingDTO>.self, forKey: .people))?.items ?? []
+        scheduled = (try? c.decodeIfPresent(LossyList<MomentDTO>.self, forKey: .scheduled))?.items
     }
 
     public var isEmpty: Bool {

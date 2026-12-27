@@ -68,7 +68,7 @@ extension EditProfileView {
             textField(
                 .phoneNumber,
                 label: "Phone (optional)",
-                placeholder: "+15555550123",
+                placeholder: "360 555 0123",
                 keyboardType: .phonePad,
                 contentType: .telephoneNumber
             )
@@ -153,7 +153,7 @@ extension EditProfileView {
             }
             Spacer(minLength: Spacing.s0)
             Toggle(
-                "",
+                label,
                 isOn: Binding(
                     get: { isOn },
                     set: { viewModel.update(key, to: $0 ? "true" : "false") }
@@ -253,6 +253,7 @@ extension EditProfileView {
                     Button("Dismiss") { viewModel.dismissBioDraftError() }
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .pointerHighlightsWords()
                 }
                 .accessibilityIdentifier("editProfileBioDraftError")
             }
@@ -285,6 +286,7 @@ extension EditProfileView {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerHighlightsWords()
         .disabled(!viewModel.canGenerateBio)
         .accessibilityIdentifier("editProfileGenerateBioButton")
         .accessibilityHint("Drafts a bio from your name, skills, tagline and city")
@@ -305,6 +307,7 @@ extension EditProfileView {
                     Button("Clear") { viewModel.update(.dateOfBirth, to: "") }
                         .font(Theme.Font.role(.caption))
                         .foregroundStyle(Theme.Color.primaryInk)
+                        .pointerHighlightsWords()
                         .accessibilityIdentifier("field_dateOfBirth_clear")
                 }
             }
@@ -356,6 +359,10 @@ extension EditProfileView {
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .accessibilityIdentifier("field_email")
             .accessibilityLabel("Email \(viewModel.email), read only")
+            Text("To change it, write to support@pantopus.com from this address.")
+                .pantopusTextStyle(.caption)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

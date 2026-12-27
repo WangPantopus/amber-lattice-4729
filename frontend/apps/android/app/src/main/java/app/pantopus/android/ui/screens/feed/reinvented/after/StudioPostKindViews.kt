@@ -54,6 +54,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.compose.pulse.PulseSafetyAlertKind
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeUiState
 import app.pantopus.android.ui.theme.PantopusColors
@@ -278,7 +279,7 @@ private fun KindDetails(
             Switch(
                 checked = draft.explore,
                 onCheckedChange = { on -> viewModel.edit { it.copy(explore = on) } },
-                modifier = Modifier.testTag("moments.studio.kind.explore"),
+                modifier = Modifier.switchName("Also show in Explore").testTag("moments.studio.kind.explore"),
             )
         }
     }
@@ -413,7 +414,7 @@ private fun EyesOnAskRow(
         Switch(
             checked = draft.eyesOn,
             onCheckedChange = { on -> viewModel.edit { it.copy(eyesOn = on) } },
-            modifier = Modifier.testTag("moments.studio.kind.eyesOn"),
+            modifier = Modifier.switchName("Eyes on: ask people who are there now").testTag("moments.studio.kind.eyesOn"),
         )
     }
 }

@@ -75,6 +75,7 @@ struct CertCard: View {
                 Button("Remove certification", role: .destructive, action: onRemove)
             } label: {
                 Icon(.moreHorizontal, size: 16, color: Theme.Color.appTextMuted)
+                    .pointerHighlightsIcon()
                     .frame(width: 44, height: 44, alignment: .topTrailing)
             }
             .accessibilityLabel("Certification options")
@@ -115,6 +116,7 @@ struct AddCertButton: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerHighlight(cornerRadius: Radii.md)
         .accessibilityLabel("Upload certification")
         .accessibilityIdentifier("proAddCertButton")
     }

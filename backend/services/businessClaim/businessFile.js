@@ -304,4 +304,4 @@ async function changeFile(businessUserId, actorUserId, { key, action, value }) {
   return readFile(businessUserId);
 }
 
-module.exports = { readFile, changeFile, hoursText };
+module.exports = { loadBusiness, readFile, changeFile, hoursText, addressText };

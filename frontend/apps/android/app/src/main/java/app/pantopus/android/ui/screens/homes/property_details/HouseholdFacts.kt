@@ -42,6 +42,7 @@ import app.pantopus.android.ui.components.ChipPicker
 import app.pantopus.android.ui.components.ChipPickerOption
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.SectionHeader
+import app.pantopus.android.ui.components.rememberWaitingSheet
 import app.pantopus.android.ui.screens.homes.add_home.AddHomeTextField
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
@@ -441,9 +442,10 @@ internal fun HouseholdReportSheet(
     var note by remember(section.id) { mutableStateOf("") }
     var sending by remember(section.id) { mutableStateOf(false) }
     var failed by remember(section.id) { mutableStateOf(false) }
+    val sheet = rememberWaitingSheet(busy = sending, onDismiss = onDismiss)
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        onDismissRequest = sheet.onDismissRequest,
+        sheetState = sheet.state,
         containerColor = PantopusColors.appSurface,
         modifier = Modifier.testTag("household_report"),
     ) {

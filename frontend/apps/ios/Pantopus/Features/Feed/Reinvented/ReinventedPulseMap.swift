@@ -87,6 +87,7 @@ final class ReinventedMapModel {
     /// Counts the map's rests, so the list can follow the area (PHASE-6 B) at once, before the map's own read.
     private(set) var rests = 0
 
+    let inWindow = ReinventedPulseInWindow()
     @ObservationIgnored private var region: MKCoordinateRegion?
     @ObservationIgnored private var reading: Task<Void, Never>?
     /// The one more try a failed read gets has been used (`readAgainOnce`); a read that lands gives it back.
@@ -129,7 +130,7 @@ final class ReinventedMapModel {
         items.first { if case let .mark(mark) = $0 { mark.post.id == id } else { false } }
     }
 
-    /// A row tapped while the list follows the map (PHASE-6 B): its pin lights and flies into `open`'s middle (true: it moves).
+    /// A pin lights and flies into `open`'s middle, as one the rising sheet would cover does (true: it moves).
     @discardableResult
     func light(_ pin: Item?, in open: ReinventedMapBox? = nil) -> Bool {
         guard let pin else { return false }
@@ -220,15 +221,16 @@ final class ReinventedMapModel {
         let span = region?.span ?? MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
         let centre = region.flatMap { region in open.map { $0.centre(putting: coordinate, in: region) } } ?? coordinate
         if let now = region?.center, ReinventedMapBox.near(now, centre) { return false }
-        fly(MKCoordinateRegion(center: centre, span: span))
+        fly(MKCoordinateRegion(center: centre, span: span), fresh: false)
         return true
     }
 
     /// The map's own flight. One that starts on the globe and lands close in keeps the satellite style until it lands,
     /// and a short fade covers the change (`MapGlobe.coverLanding`): MapKit stops a camera animation when the style
-    /// changes under it, and the map came to rest part of the way.
-    func fly(_ target: MKCoordinateRegion, seconds: Double = 0.6) {
-        start.onGlobe = false
+    /// changes under it, and the map came to rest part of the way. `fresh`: to another place than the one the list was read
+    /// for; not to a pin or a group in view, tapped.
+    func fly(_ target: MKCoordinateRegion, seconds: Double = 0.6, fresh: Bool = true) {
+        (start.onGlobe, start.fresh) = (false, fresh)
         // No time at all (an opening move with Reduce Motion on): shown at once.
         guard seconds > 0 else {
             position = .region(target)
@@ -268,7 +270,8 @@ final class ReinventedMapModel {
                 + map.kept.map(Item.kept) + map.tickets.map(Item.ticket)
             regroup()
             MomentsGuessSpots.shared.spots = map.guessSpots
-            ReinventedLivingMap.shared.answered(floats: map.floats, region: targetRegion, time: time) // phase 4: floating, sun, beams
+            inWindow.living.answered(floats: map.floats, region: targetRegion, time: time) // phase 4: floating, sun, beams
+            ask.relight(items)
         case 404:
             ReinventedServer.shared.markBehind()
         case 403:
@@ -352,7 +355,7 @@ final class ReinventedMapModel {
             stack = group.id
             return false
         }
-        fly(group.region)
+        fly(group.region, fresh: false)
         return true
     }
 }
@@ -378,7 +381,8 @@ struct ReinventedPulseMap: View {
             // PHASE-6 L: one pin per group, its picture first; a group's count at its top right, a tap zooms in.
             ForEach(model.groups) { group in
                 Annotation("", coordinate: group.lead.coordinate, anchor: .bottom) {
-                    pin(group)
+                    ReinventedGroupPin(model: model, group: group, onOpen: onOpen)
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
             }
             if !model.atlas {
@@ -402,7 +406,7 @@ struct ReinventedPulseMap: View {
                     .annotationTitles(.hidden)
                 }
             }
-            ReinventedBeamsContent(beams: model.atlas ? [] : ReinventedLivingMap.shared.beams, night: ReinventedLivingMap.shared.night)
+            ReinventedBeamsContent(beams: model.atlas ? [] : model.inWindow.living.beams, night: model.inWindow.living.night)
         }
         .mapGlobe(globe, closeIn: .standard)
         .reinventedNight() // phase 4: the map turns dark when the sun is down over it
@@ -418,33 +422,8 @@ struct ReinventedPulseMap: View {
             model.moving = false
             model.moved(to: context.region)
         }
-        .background {
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { model.mapSize = geo.size }
-                    .onChange(of: geo.size) { _, size in model.mapSize = size }
-            }
-        }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { model.mapSize = $0 }
         .accessibilityIdentifier("reinventedPulse.map")
-    }
-
-    @ViewBuilder
-    private func pin(_ group: ReinventedPinGroup) -> some View {
-        let lit = model.focused == group.id || group.lead.matches(spotlight: model.spotlightId)
-        let drawn = ReinventedMapPin(lead: group, focused: lit, pictures: model.picturing.contains(group.id))
-        if group.count > 1 {
-            drawn
-                .scaleEffect(group.clusterScale, anchor: .bottom)
-                .overlay(alignment: .topTrailing) { ReinventedPinCount(count: group.count).offset(x: 4, y: -4) }
-                .onTapGesture { if !model.zoom(into: group) { onOpen(group.lead, group.members) } }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(group.count) here")
-                .accessibilityHint("Zooms in")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityIdentifier("reinventedPulse.group.\(group.id)")
-        } else {
-            drawn.onTapGesture { onOpen(group.lead, group.members) }
-        }
     }
 }
 

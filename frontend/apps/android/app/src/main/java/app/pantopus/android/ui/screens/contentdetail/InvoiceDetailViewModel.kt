@@ -28,12 +28,15 @@ import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -104,8 +107,10 @@ class InvoiceDetailViewModel
         private val _paymentStatus = MutableStateFlow<InvoicePaymentStatus>(InvoicePaymentStatus.Idle)
         val paymentStatus: StateFlow<InvoicePaymentStatus> = _paymentStatus.asStateFlow()
 
-        private val _events = MutableSharedFlow<InvoiceDetailEvent>(extraBufferCapacity = 4)
-        val events: SharedFlow<InvoiceDetailEvent> = _events.asSharedFlow()
+        private val _events = Channel<InvoiceDetailEvent>(Channel.BUFFERED)
+
+        /** Each waits for the screen, so a card sheet asked for as the phone turns still opens, and Pay isn't left waiting. */
+        val events: Flow<InvoiceDetailEvent> = _events.receiveAsFlow()
 
         /** The last invoice read from the server — the source of truth. */
         private var invoice: BusinessInvoiceDto? = null
@@ -135,6 +140,9 @@ class InvoiceDetailViewModel
 
         private val _declining = MutableStateFlow(false)
         val declining: StateFlow<Boolean> = _declining.asStateFlow()
+
+        /** The bank sent a refund of it back: nothing to pay here, so the page's one button shares it. */
+        fun onlyShares(): Boolean = invoice?.let { it.refundNote != null && it.refund != null } == true
 
         /** Decline shows for an unpaid request from a person; a business's invoice is never declined here. */
         fun canDecline(): Boolean = invoice?.let { it.isPersonRequest && Projection.isPayable(it.status) } == true
@@ -201,6 +209,7 @@ class InvoiceDetailViewModel
             val current = invoice ?: return "Invoice $reference via Pantopus"
             val total = Projection.money(current.totalCents)
             return when {
+                current.refundNote != null -> "Invoice $reference · Paid $total via Pantopus"
                 current.isRefunded -> "Invoice $reference · $total refunded in full via Pantopus"
                 current.refund != null ->
                     "Invoice $reference · Paid $total, ${Projection.money(current.refundedCents)} refunded via Pantopus"
@@ -261,13 +270,14 @@ class InvoiceDetailViewModel
 
         /** Tapped "Pay" — create the PaymentIntent, then ask the screen to present the sheet. */
         fun pay() {
+            // One payment at a time: another tap while one is being made, or waits for the server's answer, does nothing.
+            // While "I'm 18 or older" is being saved, the payment it asked for starts when that is done.
+            if (_paymentStatus.value == InvoicePaymentStatus.Paying || _adultAsk.value?.confirming == true) return
             val current = invoice
             if (current == null || !Projection.isPayable(current.status)) {
                 _paymentStatus.value = InvoicePaymentStatus.Declined(unpayableMessage(current))
                 return
             }
-            // "I'm 18 or older" is being saved: the payment it asked for starts when that is done.
-            if (_adultAsk.value?.confirming == true) return
             if (couponUnpriced) return priceCouponFirst(current)
             val tip = _tip.value
             // With tips on, Pay sends the choice and the total the payer saw; it stays off until there is one.
@@ -280,7 +290,7 @@ class InvoiceDetailViewModel
                 when (val result = invoicesRepository.payInvoice(invoiceId, chosen?.first, expectedTotal, couponId)) {
                     is NetworkResult.Success -> {
                         _adultAsk.value = null
-                        _events.emit(
+                        _events.send(
                             InvoiceDetailEvent.PresentCheckout(
                                 // The invoice pay route returns no customer /
                                 // ephemeral key — PaymentSheet still collects a
@@ -357,24 +367,28 @@ class InvoiceDetailViewModel
         fun onCheckoutOutcome(outcome: CheckoutOutcome) {
             when (outcome) {
                 CheckoutOutcome.Paid -> {
+                    _paymentStatus.value = InvoicePaymentStatus.Paying
                     viewModelScope.launch {
                         // The card was accepted — tell the server so the invoice
                         // flips to `paid`. The server may refuse at this moment
                         // (a total for money between people would be passed, the
                         // request was cancelled, the coupon was used elsewhere):
                         // nothing was taken then, and its sentence says so. Any
-                        // other failure is not a payment
-                        // failure (the Stripe webhook also reconciles), so it
-                        // still reads as paid and the re-read decides what the
-                        // screen shows.
+                        // other failure leaves the answer open (the Stripe webhook
+                        // also reconciles): it reads as paid only if the re-read
+                        // says `paid`.
                         val confirmed = invoicesRepository.confirmInvoicePayment(invoiceId)
                         val error = (confirmed as? NetworkResult.Failure)?.error
                         val refusal = error?.confirmRefusal()
                         // A coupon used on another purchase is gone: the invoice is read again without it.
                         if (error?.serverCode == COUPON_NO_LONGER_AVAILABLE) couponId = null
-                        _paymentStatus.value =
-                            if (refusal != null) InvoicePaymentStatus.Declined(refusal) else InvoicePaymentStatus.Paid
-                        fetch(showLoading = false)
+                        if (error == null) _paymentStatus.value = InvoicePaymentStatus.Paid
+                        if (refusal != null) _paymentStatus.value = InvoicePaymentStatus.Declined(refusal)
+                        fetch(showLoading = false).join()
+                        if (error != null && refusal == null) {
+                            _paymentStatus.value =
+                                if (invoice?.status == "paid") InvoicePaymentStatus.Paid else InvoicePaymentStatus.Unconfirmed
+                        }
                         money?.refreshToPayCount()
                     }
                 }
@@ -487,9 +501,9 @@ class InvoiceDetailViewModel
             _paymentStatus.value = InvoicePaymentStatus.Idle
         }
 
-        private fun fetch(showLoading: Boolean) {
+        private fun fetch(showLoading: Boolean): Job {
             if (showLoading) _state.value = ContentDetailUiState.Loading
-            viewModelScope.launch {
+            return viewModelScope.launch {
                 when (val result = invoicesRepository.invoice(invoiceId)) {
                     is NetworkResult.Success -> {
                         invoice = result.data.invoice
@@ -546,6 +560,7 @@ class InvoiceDetailViewModel
         private fun unpayableMessage(invoice: BusinessInvoiceDto?): String =
             when {
                 invoice == null -> "Couldn't load this invoice."
+                invoice.refundNote != null -> "This invoice was paid. ${invoice.refundNote}"
                 invoice.isRefunded -> "This invoice was refunded in full."
                 invoice.status == "paid" -> "This invoice has already been paid."
                 invoice.status == "void" -> "This invoice has been voided."
@@ -657,16 +672,25 @@ class InvoiceDetailViewModel
 
             /** Paid, and how much of it was refunded since, if some was. */
             private fun paidCallout(invoice: BusinessInvoiceDto): ContentDetailModule.Callout {
-                val refunded = invoice.refund?.let { "${money(invoice.refundedCents)} of ${money(invoice.totalCents)} was refunded" }
+                val refunded =
+                    "${money(invoice.refundedCents)} of ${money(invoice.totalCents)} was refunded"
+                        .takeIf { invoice.refund != null && invoice.refundedCents > 0 }
                 val paidOn = shortDate(invoice.paidAt)?.let { "Paid on $it" }
+                // Green and a check mark would say all is well while the bank has the money.
+                val cameBack = invoice.refundNote != null
                 return ContentDetailModule.Callout(
                     id = "invoice-paid",
                     style = ContentDetailModule.Callout.Style.Banner,
-                    tone = ContentDetailModule.Callout.Tone.Success,
-                    icon = PantopusIcon.CheckCircle,
-                    iconTone = ContentDetailModule.Callout.IconTone.SuccessOutline,
-                    title = invoice.refund?.label ?: if (invoice.isPersonRequest) "Request paid" else "Invoice paid",
-                    subtitle = listOfNotNull(refunded, paidOn).joinToString(" · ").ifEmpty { null },
+                    tone = if (cameBack) ContentDetailModule.Callout.Tone.Neutral else ContentDetailModule.Callout.Tone.Success,
+                    icon = if (cameBack) PantopusIcon.Undo else PantopusIcon.CheckCircle,
+                    iconTone =
+                        if (cameBack) {
+                            ContentDetailModule.Callout.IconTone.Primary
+                        } else {
+                            ContentDetailModule.Callout.IconTone.SuccessOutline
+                        },
+                    title = invoice.refundLabel ?: if (invoice.isPersonRequest) "Request paid" else "Invoice paid",
+                    subtitle = listOfNotNull(refunded, paidOn).joinToString(" · ").withNote(invoice),
                 )
             }
 
@@ -680,9 +704,29 @@ class InvoiceDetailViewModel
                     tone = ContentDetailModule.Callout.Tone.Neutral,
                     icon = PantopusIcon.Undo,
                     iconTone = ContentDetailModule.Callout.IconTone.Primary,
-                    title = "${money(invoice.totalCents)} was refunded in full",
-                    subtitle = shortDate(invoice.paidAt)?.let { "Paid on $it" },
+                    title =
+                        if (invoice.refundNote == null) {
+                            "${money(invoice.totalCents)} was refunded in full"
+                        } else {
+                            invoice.refundLabel.orEmpty()
+                        },
+                    subtitle = shortDate(invoice.paidAt)?.let { "Paid on $it" }.orEmpty().withNote(invoice),
                 )
+
+            /** Refunded, all or in part. Once the bank sent it back the banner says how it stands: no button repeats it. */
+            private fun refundedDock(invoice: BusinessInvoiceDto): ContentDetailDock =
+                if (invoice.refundNote != null) {
+                    ContentDetailDock(primary = ContentDetailDockButton("Share", PantopusIcon.Share, outlined = true))
+                } else {
+                    ContentDetailDock(
+                        secondary = ContentDetailDockButton(label = "Share", icon = PantopusIcon.Share),
+                        primary = ContentDetailDockButton(invoice.refundLabel.orEmpty(), PantopusIcon.Undo, enabled = false),
+                    )
+                }
+
+            /** The bank's part of a refund stands first: it is what the payer has to know. */
+            private fun String.withNote(invoice: BusinessInvoiceDto): String? =
+                listOfNotNull(invoice.refundNote, ifEmpty { null }).joinToString("\n").ifEmpty { null }
 
             /** A closed invoice's banner: voided, or a person's request the payer declined or the asker cancelled. */
             private fun voidTitle(invoice: BusinessInvoiceDto): String =
@@ -754,21 +798,24 @@ class InvoiceDetailViewModel
                 return parts.joinToString(" · ")
             }
 
+            private fun partlyRefundedTone(invoice: BusinessInvoiceDto): ContentDetailPill.Tone =
+                if (invoice.refundNote == null) ContentDetailPill.Tone.Info else ContentDetailPill.Tone.Neutral
+
             private fun statusPill(invoice: BusinessInvoiceDto): ContentDetailPill =
                 when (invoice.refund?.wire ?: invoice.status) {
                     "refunded" ->
                         ContentDetailPill(
                             id = "status",
-                            label = "Refunded",
+                            label = invoice.refundLabel ?: "Refunded",
                             icon = PantopusIcon.Undo,
                             tone = ContentDetailPill.Tone.Neutral,
                         )
                     "partly_refunded" ->
                         ContentDetailPill(
                             id = "status",
-                            label = "Partly refunded",
+                            label = invoice.refundLabel ?: "Partly refunded",
                             icon = PantopusIcon.Undo,
-                            tone = ContentDetailPill.Tone.Info,
+                            tone = partlyRefundedTone(invoice),
                         )
                     "paid" ->
                         ContentDetailPill(
@@ -919,11 +966,7 @@ class InvoiceDetailViewModel
                             primary =
                                 ContentDetailDockButton(label = "Choose a tip to pay", icon = PantopusIcon.CreditCard, enabled = false),
                         )
-                    isPaid && invoice.refund != null ->
-                        ContentDetailDock(
-                            secondary = ContentDetailDockButton(label = "Share", icon = PantopusIcon.Share),
-                            primary = ContentDetailDockButton(label = "Partly refunded", icon = PantopusIcon.Undo, enabled = false),
-                        )
+                    isPaid && invoice.refund != null -> refundedDock(invoice)
                     isPaid ->
                         ContentDetailDock(
                             secondary = ContentDetailDockButton(label = "Share", icon = PantopusIcon.Share),
@@ -934,11 +977,7 @@ class InvoiceDetailViewModel
                                     enabled = false,
                                 ),
                         )
-                    invoice.isRefunded ->
-                        ContentDetailDock(
-                            secondary = ContentDetailDockButton(label = "Share", icon = PantopusIcon.Share),
-                            primary = ContentDetailDockButton(label = "Refunded", icon = PantopusIcon.Undo, enabled = false),
-                        )
+                    invoice.isRefunded -> refundedDock(invoice)
                     isVoid ->
                         ContentDetailDock(
                             secondary = null,

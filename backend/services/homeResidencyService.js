@@ -53,6 +53,7 @@ async function review({ homeId, actorId, action, targetId, claimId, role, reason
   }
   if (!result.target_id || typeof result.replayed !== 'boolean'
     || (action !== 'reject' && (!result.occupancy?.id || !result.user?.id))) throw fail();
+  require('../utils/homeAccessPolicy').withoutVerifyChecks(result.occupancy);
   return result;
 }
 module.exports = { review };

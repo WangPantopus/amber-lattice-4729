@@ -28,6 +28,9 @@ public struct HomeIssuesListView: View {
 
     public var body: some View {
         ListOfRowsView(dataSource: viewModel)
+            .opensBeside(placeholder: "Pick an issue to see it here.", icon: .wrench) { row in
+                AnyView(HomeIssuePage(viewModel: viewModel, issueId: row.id))
+            }
             .accessibilityIdentifier("homeIssuesList")
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             // Someone changed this Home (`sync:changed`) or the socket came back: re-check the open list,
@@ -44,6 +47,10 @@ public struct HomeIssuesListView: View {
                         await viewModel.createIssue(title: title, description: description)
                     }
                 ) { reportingIssue = false }
+                    // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
+                    // doesn't pass its content's height to the card); the full sheet on phones, as before.
+                    .cardIdealHeight(480)
+                    .presentationDetentsFittingContentOnIPad([.large])
             }
             .alert(
                 "Dismiss issue?",

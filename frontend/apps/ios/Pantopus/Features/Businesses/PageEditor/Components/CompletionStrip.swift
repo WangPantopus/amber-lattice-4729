@@ -40,11 +40,11 @@ public struct EditBusinessCompletionStrip: View {
                 }
                 Text("Setup · \(done) of \(total)")
                     .font(.system(size: PantopusTextStyle.caption.size, weight: .bold))
-                    .foregroundStyle(Theme.Color.businessDark)
+                    .foregroundStyle(Theme.Color.businessInk)
                 Spacer(minLength: Spacing.s2)
                 Text("\(Int((pct * 100).rounded()))%")
                     .font(.system(size: PantopusTextStyle.caption.size - 1, weight: .bold).monospacedDigit())
-                    .foregroundStyle(Theme.Color.businessDark)
+                    .foregroundStyle(Theme.Color.businessInk)
             }
 
             // Progress bar.

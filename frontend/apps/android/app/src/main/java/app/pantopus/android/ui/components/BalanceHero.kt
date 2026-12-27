@@ -356,7 +356,6 @@ private fun BalanceHeroSplitCellView(
                 text = note,
                 color = PantopusColors.primary200.copy(alpha = 0.8f),
                 fontSize = 10.5.sp,
-                maxLines = 1,
             )
         }
     }

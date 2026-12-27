@@ -18,23 +18,30 @@ extension NavigationDrawerView {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             switchRow(
                 .personal,
-                pillar: .personal,
                 title: "Personal",
-                subtitle: viewModel.personalName.isEmpty ? "You" : viewModel.personalName
+                subtitle: viewModel.personalName.isEmpty ? "You" : viewModel.personalName,
+                face: NavigationDrawerFace(pillar: .personal, name: viewModel.personalName, photo: personalPhoto)
             )
             switchLabel("Your homes")
             ForEach(viewModel.homes) { home in
-                switchRow(.home(home), pillar: .home, title: home.title, subtitle: home.subtitle)
+                switchRow(.home(home), title: home.title, subtitle: home.subtitle, face: NavigationDrawerFace(pillar: .home))
             }
             if viewModel.homesLoaded {
                 addRow(.addHome, title: "Add a home")
             }
             switchLabel("Your businesses")
             ForEach(viewModel.businesses) { business in
-                switchRow(.business(business), pillar: .business, title: business.title, subtitle: business.subtitle)
+                switchRow(
+                    .business(business),
+                    title: business.title,
+                    subtitle: business.subtitle,
+                    face: NavigationDrawerFace(pillar: .business, name: business.title, photo: business.logo),
+                    badge: ActiveNowStore.shared.newOrders(businessId: business.id)
+                )
             }
             if viewModel.businessesLoaded {
-                addRow(.addBusiness, title: "Add a business")
+                // "+ List a business" (spec 2.2).
+                addRow(.addBusiness, title: "List a business")
             }
         }
         .padding(.bottom, Spacing.s3)
@@ -54,30 +61,38 @@ extension NavigationDrawerView {
 
     private func switchRow(
         _ choice: NavigationDrawerSwitchChoice,
-        pillar: NavigationDrawerPillar,
         title: String,
-        subtitle: String
+        subtitle: String,
+        face: NavigationDrawerFace,
+        badge: Int = 0
     ) -> some View {
         let picked = viewModel.isPicked(choice)
         return Button {
             pick(choice)
         } label: {
             HStack(spacing: Spacing.s3) {
-                RoundedRectangle(cornerRadius: Radii.md)
-                    .fill(pillar.tintBackground)
-                    .frame(width: 38, height: 38)
-                    .overlay { Icon(pillar.icon, size: 19, strokeWidth: 2.2, color: pillar.tint) }
+                face
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
                     Text(subtitle)
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .lineLimit(1)
                 }
                 Spacer(minLength: Spacing.s2)
+                // A business's new orders (spec 2.2: "with live pending-order badge").
+                if badge > 0 {
+                    Text("\(badge) new")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundStyle(Theme.Color.appTextInverse)
+                        .padding(.horizontal, 7)
+                        .frame(minHeight: 20)
+                        .background(Theme.Color.errorSolid, in: Capsule())
+                }
                 if picked {
                     Circle()
                         .fill(Theme.Color.primary600)
@@ -94,6 +109,7 @@ extension NavigationDrawerView {
                 RoundedRectangle(cornerRadius: Radii.lg)
                     .stroke(picked ? Theme.Color.primary100 : Color.clear, lineWidth: 1)
             }
+            .pointerRowHover(cornerRadius: Radii.lg)
             .padding(.horizontal, Spacing.s2)
             .padding(.vertical, 2)
             .contentShape(Rectangle())
@@ -127,6 +143,7 @@ extension NavigationDrawerView {
                 RoundedRectangle(cornerRadius: Radii.lg)
                     .strokeBorder(Theme.Color.appBorderStrong, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
             }
+            .pointerRowHover(cornerRadius: Radii.lg)
             .padding(.horizontal, Spacing.s2)
             .padding(.vertical, 2)
             .contentShape(Rectangle())
@@ -147,8 +164,10 @@ extension NavigationDrawerView {
     }
 
     private func pick(_ choice: NavigationDrawerSwitchChoice) {
-        viewModel.pick(choice)
-        dismiss()
-        onSwitch(choice)
+        clearing(NavigationDrawerClearing(switchTo: choice, from: viewModel.context)) {
+            viewModel.pick(choice)
+            dismiss()
+            onSwitch(choice)
+        }
     }
 }

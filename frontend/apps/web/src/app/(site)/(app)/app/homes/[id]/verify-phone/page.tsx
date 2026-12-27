@@ -11,11 +11,15 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { ChevronLeft, ChevronRight, Info, Lock, Camera, Mail, ShieldCheck } from 'lucide-react';
-import { IconTile } from '@/components/archetypes/place';
+import { IconTile, placeHomeQuery } from '@/components/archetypes/place';
 import { useMe } from '@/lib/me';
 import { myHomesQuery } from '@/lib/myHomes';
 import { useVerifyOptions, useMailAvailable, invalidateVerifyOptions } from '@/components/place/fastVerify/useVerifyOptions';
-import { FAST_VERIFY_ROWS, FAST_VERIFY_WORDS } from '@/components/place/fastVerify/fastVerifyWords';
+import { FAST_VERIFY_ROWS, FAST_VERIFY_WORDS, homeLine } from '@/components/place/fastVerify/fastVerifyWords';
+import { isVersion2 } from '@/components/place/fastVerify/version2';
+import ConfirmWays from '@/components/place/fastVerify/ConfirmWays';
+import NoMatch from '@/components/place/fastVerify/NoMatch';
+import PrivateAddress from '@/components/place/fastVerify/PrivateAddress';
 
 const OFF_WORDS = "This way to verify isn't available. Choose another way to verify.";
 const REASON_WORDS: Record<string, string> = {
@@ -108,6 +112,9 @@ export default function VerifyPhonePage() {
   const [step, setStep] = useState<'number' | 'code' | 'no_match'>('number');
   const [phone, setPhone] = useState('');
   const [otherName, setOtherName] = useState(false);
+  // VERIFY2: the new words and the shared "pick another way" page.
+  const v2 = isVersion2(verify.data) ? verify.data : null;
+  const [isPrivate, setPrivate] = useState(false);
   const [first, setFirst] = useState('');
   const [last, setLast] = useState('');
   const [code, setCode] = useState('');
@@ -130,7 +137,7 @@ export default function VerifyPhonePage() {
     [verify.data],
   );
 
-  const leave = () => router.push(toPlace ? '/app/place' : `/app/homes/${homeId}/dashboard`);
+  const leave = () => router.push(toPlace ? `/app/place${placeHomeQuery(homeId)}` : `/app/homes/${homeId}/dashboard`);
   const back = () => {
     setError('');
     if (step === 'code') { setStep('number'); setCode(''); return; }
@@ -206,15 +213,31 @@ export default function VerifyPhonePage() {
     return <main className="mx-auto max-w-xl px-4 py-6">{header}<p role="status" className="mt-6 text-app-text-secondary">Loading…</p></main>;
   }
 
+  if (v2 && isPrivate) {
+    return <main className="mx-auto max-w-xl px-4 py-6 text-app-text"><PrivateAddress homeId={homeId} onAdd={(href) => router.push(href)} onBack={() => setPrivate(false)} /></main>;
+  }
+
   if (!usable && step === 'number') {
-    const words = (phoneOption?.reason && REASON_WORDS[phoneOption.reason]) || OFF_WORDS;
+    const words = ((phoneOption?.reason && REASON_WORDS[phoneOption.reason]) || OFF_WORDS)
+      .replace(/[Vv]erify another way|another way to verify( this address)?/, (old) => (v2 ? (old.startsWith('V') ? 'Choose another way' : 'another way') : old));
     return (
       <main className="mx-auto max-w-xl px-4 py-6 space-y-5 text-app-text">
         {header}
         <p role="status" className="rounded-2xl border border-app-border bg-app-surface p-5 text-[15px]">{words}</p>
+        {v2 ? <ConfirmWays homeId={homeId} options={v2} without="phone" onOpen={(href) => router.push(href)} onPrivate={() => setPrivate(true)} /> : (
         <Link href={`/app/homes/${homeId}/${mailAvailable ? 'verify-postcard' : 'verify-residency'}${toPlace ? '?return=place' : ''}`} className={`${primaryButton} flex items-center justify-center`}>
           {mailAvailable ? FAST_VERIFY_WORDS.mailMeACode : 'Verify with a document'}
         </Link>
+        )}
+      </main>
+    );
+  }
+
+  if (step === 'no_match' && v2) {
+    return (
+      <main className="mx-auto max-w-xl px-4 py-6 space-y-5 text-app-text" data-testid="phone-no-match">
+        {header}
+        <NoMatch homeId={homeId} options={v2} tried="phone" onOpen={(href) => router.push(href)} onLeave={leave} />
       </main>
     );
   }
@@ -286,7 +309,7 @@ export default function VerifyPhonePage() {
           </p>
           {errorBox}
           <p className="flex items-start gap-2 rounded-xl bg-primary-50 dark:bg-primary-950/30 px-3.5 py-3 text-[13.5px] text-primary-800 dark:text-primary-200">
-            <Info size={16} strokeWidth={2} aria-hidden className="mt-0.5 shrink-0" />Next we check this number against your home&apos;s address. It takes a few seconds.
+            <Info size={16} strokeWidth={2} aria-hidden className="mt-0.5 shrink-0" />{v2 ? 'Next we check that your name, this number and your address belong together. It takes a few seconds.' : <>Next we check this number against your home&apos;s address. It takes a few seconds.</>}
           </p>
           <button type="submit" disabled={busy || code.length !== 6} className={primaryButton}>{busy ? 'Checking…' : 'Verify'}</button>
         </form>
@@ -302,7 +325,9 @@ export default function VerifyPhonePage() {
       <div>
         <h1 className="text-[26px] font-bold -tracking-[0.02em] leading-[32px]">What&apos;s your mobile number?</h1>
         <p className="mt-2 text-[15px] text-app-text-secondary">
+          {v2 ? <>We text you a code. Then we ask a records service one thing: do your name, this number and <strong className="font-semibold text-app-text">{homeLine(home) || address}</strong> belong together?</> : <>
           We text you a code. Then we ask the phone company&apos;s records one thing: is this number billed to <strong className="font-semibold text-app-text">{address}</strong>?
+          </>}
         </p>
       </div>
       <form onSubmit={(e) => { e.preventDefault(); if (numberOk && nameOk) void sendCode(); }} className="space-y-4">
@@ -329,7 +354,9 @@ export default function VerifyPhonePage() {
           )}
         </section>
         <p className="flex items-start gap-2 rounded-xl bg-primary-50 dark:bg-primary-950/30 px-3.5 py-3 text-[13.5px] text-primary-800 dark:text-primary-200">
-          <Lock size={16} strokeWidth={2} aria-hidden className="mt-0.5 shrink-0" />We send your name, this address and your number to our phone-check service. It answers match or no match. We never see your phone records.
+          <Lock size={16} strokeWidth={2} aria-hidden className="mt-0.5 shrink-0" />{v2
+            ? 'We send your name, this address and your number to Twilio, our checking service. It answers match or no match. We keep only that.'
+            : 'We send your name, this address and your number to our phone-check service. It answers match or no match. We never see your phone records.'}
         </p>
         {errorBox}
         <button type="submit" disabled={busy || !numberOk || !nameOk} className={primaryButton}>{busy ? 'Sending…' : 'Text me a code'}</button>

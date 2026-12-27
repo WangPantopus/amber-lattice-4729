@@ -29,8 +29,11 @@ public extension InvoiceDetailViewModel {
         let reference = Self.reference(for: invoiceId)
         guard let invoice else { return "Invoice \(reference) via Pantopus" }
         let total = Self.money(invoice.totalCents)
-        if invoice.isRefunded { return "Invoice \(reference) · \(total) refunded in full via Pantopus" }
-        if invoice.refund == .partial {
+        if invoice.refundNote != nil, invoice.refundedCents == 0 {
+            return "Invoice \(reference) · Paid \(total) via Pantopus. The refund came back."
+        }
+        if invoice.refundNote == nil, invoice.isRefunded { return "Invoice \(reference) · \(total) refunded in full via Pantopus" }
+        if invoice.refund != nil {
             return "Invoice \(reference) · Paid \(total), \(Self.money(invoice.refundedCents)) refunded via Pantopus"
         }
         return invoice.status == "paid"
@@ -52,9 +55,9 @@ public extension InvoiceDetailViewModel {
             // `paid`. The server may refuse at this moment (a total for money
             // between people would be passed, the request was cancelled):
             // nothing was taken then, and its sentence says so. Any other
-            // failure is not a payment failure (the Stripe webhook also
-            // reconciles), so it still reads as paid and the re-read decides
-            // what the screen shows.
+            // failure leaves the answer open (the Stripe webhook also
+            // reconciles): it reads as paid only if the re-read says `paid`.
+            var isUnheard = false
             do {
                 _ = try await api.request(
                     BusinessInvoicesEndpoints.confirmInvoicePayment(id: invoiceId),
@@ -65,10 +68,11 @@ public extension InvoiceDetailViewModel {
                 if case let .refused(message) = MoneyErrorBody.confirmAnswer(for: error) {
                     paymentStatus = .declined(message: message)
                 } else {
-                    paymentStatus = .paid
+                    isUnheard = true
                 }
             }
             await fetch(showLoading: false)
+            if isUnheard { paymentStatus = invoice?.status == "paid" ? .paid : .unconfirmed }
             // "To pay" and the chat's card for it follow at once.
             if api === APIClient.shared { ToPayCountStore.shared.moneyChanged() }
         case .canceled:

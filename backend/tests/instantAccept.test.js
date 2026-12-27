@@ -23,6 +23,12 @@ jest.mock('../stripe/stripeService', () => ({
   })),
 }));
 
+// Need now goes to people with a verified home (services/gigPriceRules.js); the helper here has one.
+jest.mock('../services/dispatch/homes', () => ({
+  verifiedHomeIds: jest.fn(async () => ['home-1']),
+  listedAsMinor: jest.fn(async () => false),
+}));
+
 const { resetTables, seedTable, getTable, setRpcMock } = require('./__mocks__/supabaseAdmin');
 const { createNotification } = require('../services/notificationService');
 const stripeService = require('../stripe/stripeService');
@@ -67,6 +73,8 @@ function mockRes() {
 
 beforeEach(() => {
   resetTables();
+  // Taking a task is for adults (services/gigEligibility.js).
+  seedTable('User', [{ id: 'helper-1', adult_attested_at: '2026-01-01T00:00:00Z' }]);
   setRpcMock(async (name, args) => {
     if (name !== 'reserve_instant_gig') return { data: null, error: { message: 'Unexpected RPC' } };
     const gig = getTable('Gig').find(row => row.id === args.p_gig_id);

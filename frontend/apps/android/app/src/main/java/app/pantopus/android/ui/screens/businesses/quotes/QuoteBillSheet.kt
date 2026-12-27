@@ -39,6 +39,7 @@ import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.businesses.money.DueDateRow
 import app.pantopus.android.ui.screens.businesses.money.MoneySwitchRow
+import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.businesses.money.PayoutsFirst
 import app.pantopus.android.ui.screens.businesses.money.SendQuoteUi
 import app.pantopus.android.ui.screens.businesses.money.SenderFeeLines
@@ -124,7 +125,11 @@ private fun QuoteBillForm(
         ) {
             // The server takes up to this many added lines on a final bill.
             if (ui.extraLines.size < MAX_EXTRA_LINES) QuoteAddChip("Add a line", "quoteBill.addLine", viewModel::addLine)
-            if (ui.tax == null && bill.tipsAvailable == true) QuoteAddChip("Sales tax", "quoteBill.tax") { viewModel.setTax("") }
+            if (ui.tax == null && bill.tipsAvailable == true) {
+                // What is typed replaces the whole bill's tax, so the field opens with it, as on the iPhone.
+                val tax = bill.taxCents?.takeIf { it > 0 }?.let(MoneyText::dollarsField).orEmpty()
+                QuoteAddChip("Sales tax", "quoteBill.tax") { viewModel.setTax(tax) }
+            }
         }
         if (bill.tipsAvailable == true) {
             MoneySwitchRow(

@@ -49,7 +49,12 @@ public struct AddHouseholdTaskFormView: View {
         Group {
             switch viewModel.state {
             case .loading:
-                AddHouseholdTaskFormSkeleton()
+                AddHouseholdTaskFormSkeleton(
+                    isNew: !viewModel.isEditing,
+                    // A new form counts as changed from the start; here only what was typed does.
+                    isDirty: viewModel.hasPendingSave || viewModel.aggregate.isDirty,
+                    onClose: onClose
+                )
             case .editing:
                 editor
             case let .error(message):
@@ -125,6 +130,7 @@ public struct AddHouseholdTaskFormView: View {
                     }.disabled(viewModel.hasPendingSave || viewModel.isSaving)
                 }
             )
+            .livePreview { AddHouseholdTaskPreview(viewModel: viewModel) }
             .formShakeOnChange(of: viewModel.shakeTrigger)
             .accessibilityIdentifier("addHouseholdTaskFormShell")
             .sheet(isPresented: $showDueDatePicker) {
@@ -155,7 +161,12 @@ public struct AddHouseholdTaskFormView: View {
                     }
                 }
                 .tint(Theme.Color.primaryInk)
-                .presentationDetents([.medium, .large])
+                .keepsTypedWords(holdsPickedDay)
+                .closesOnEscape("Cancel", enabled: !holdsPickedDay) { showDueDatePicker = false }
+                // The card's height on an iPad: the calendar and its bar, whether or not the stack passes its content's
+                // height through. Phones keep their detents.
+                .cardIdealHeight(470)
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
             .task {
                 guard focusDueDate, !didFocusDueDate else { return }
@@ -164,6 +175,11 @@ public struct AddHouseholdTaskFormView: View {
                 presentDueDatePicker()
             }
         }
+    }
+
+    /// Another day than the sheet opened with, not set yet.
+    private var holdsPickedDay: Bool {
+        selectedDueDate != dueDatePickerSelection
     }
 
     func presentDueDatePicker() {

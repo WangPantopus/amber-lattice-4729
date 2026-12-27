@@ -50,6 +50,9 @@ public struct TokenGalleryView: View {
                 Section {
                     NavigationLink("Icon gallery") { IconGalleryView() }
                     NavigationLink("Component gallery") { ComponentGalleryView() }
+                    #if DEBUG
+                    NavigationLink("Designed screens") { DesignedGallery() }
+                    #endif
                     NavigationLink("Map+List hybrid shell") { MapListHybridPreviewHost() }
                 }
             }

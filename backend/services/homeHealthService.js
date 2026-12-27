@@ -8,6 +8,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { GeoCache } = require('../utils/geoCache');
+const { onlyHousehold } = require('../utils/homeMailAccess');
 const { getSeasonalContext } = require('./ai/seasonalEngine');
 
 // ── Dimension weights ────────────────────────────────────────────────────────
@@ -231,11 +232,10 @@ async function computeHealthScore(homeId) {
       .eq('home_id', homeId),
 
     // 5. Active household members (with user profile pic)
-    supabaseAdmin
+    onlyHousehold(supabaseAdmin
       .from('HomeOccupancy')
       .select('user_id, user:user_id ( id, profile_picture_url )')
-      .eq('home_id', homeId)
-      .eq('is_active', true),
+      .eq('home_id', homeId)),
 
     // 6. Document count
     supabaseAdmin

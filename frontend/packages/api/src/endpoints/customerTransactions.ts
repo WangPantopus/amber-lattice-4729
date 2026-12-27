@@ -33,6 +33,8 @@ export interface CustomerTransaction {
   amount_text: string;
   paid_cents: number;
   paid_text: string | null;
+  /** What became of a refund that their bank sent back; `detail_text` says it too. */
+  refund_note?: string | null;
   refunded_cents: number;
   refunded_text: string | null;
   due_cents: number;

@@ -115,7 +115,7 @@ public struct RowModel: Identifiable, Hashable {
 |---|---|---|
 | `.none` | none | when the row is fully self-contained |
 | `.chevron` | 16pt right-chevron | drill-down |
-| `.kebab` | 36pt more-vertical icon button → `onSecondary` | My posts · Pets |
+| `.kebab` | 36pt more-vertical icon button → `onSecondary`; its dialogs point at it with `ListOfRowsView.rowDialogs(_:)` | My posts · Pets · Members |
 | `.statusChip(RowChip)` | a single chip aligned trailing | v1 |
 | `.circularAction(icon, accessibilityLabel, handler)` | 38pt round button | Connections (message CTA) |
 | `.verticalActions(primary, secondary)` | 30pt primary + 28pt ghost stacked | Connections pending tab (Accept / Ignore) |

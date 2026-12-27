@@ -25,14 +25,14 @@ const homeClaimComparisonService = require('../services/homeClaimComparisonServi
 const homeClaimCompatService = require('../services/homeClaimCompatService');
 const homeClaimMergeService = require('../services/homeClaimMergeService');
 const householdClaimConfig = require('../config/householdClaims');
-const { listOwnClaims } = require('../services/homeOwnershipClaimListService');
+const { listOwnClaims, listRefusedClaims } = require('../services/homeOwnershipClaimListService');
 const { ownershipClaimLimiter, identityCheckLimiter, postcardLimiter, homePostcardRequestLimiter, verificationAttemptLimiter } = require('../middleware/rateLimiter');
 const logger = require('../utils/logger');
 const homePostcardService = require('../services/homePostcardService');
 const homeInstantClaimService = require('../services/homeInstantClaimService');
-const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
+const { loadChatPeople, chatPersonRow, nameFor } = require('../services/chatPeople');
 const { userFacing, isUserFacing } = require('../utils/userFacingError');
-const { resolveHomeRole } = require('../utils/homeAccessPolicy');
+const { resolveHomeRole, notEndedYet } = require('../utils/homeAccessPolicy');
 
 /** A read or write an ownership decision depends on failed: the request is refused (503), never answered as done. */
 function ownershipUnavailable(message, code = 'HOME_OWNERSHIP_UNAVAILABLE') {
@@ -155,6 +155,11 @@ const QUORUM_PROPOSAL_FIELDS = {
   FREEZE_HOME: Joi.object({}),
 };
 
+// Who owns the home, who may claim it, whether its owner lives there or rents it out, and freezing it are for its owners
+// alone. Whoever proposes also approves, so an admin's proposal would count as an owner's vote.
+const OWNERS_ONLY_CHANGES = ['CHANGE_OWNER_CLAIM_POLICY', 'CHANGE_TENURE_MODE', 'CHANGE_PRIMARY_OWNER', 'FREEZE_HOME'];
+const OWNERS_ONLY_REFUSAL = { error: 'Only an owner can change this about the home.', code: 'OWNERSHIP_MANAGE_REQUIRED' };
+
 const proposeQuorumSchema = Joi.object({
   action_type: Joi.string().valid(...Object.keys(QUORUM_PROPOSAL_FIELDS)).required(),
   metadata: Joi.object().unknown(true).default({}),
@@ -253,9 +258,14 @@ async function getVerifiedHouseholdAuthority(homeId, userId) {
 router.get('/my-ownership-claims', verifyToken, async (req, res) => {
   try {
     if (!requireExpectedSessionScope(req, res)) return;
-    const maskedClaims = await listOwnClaims(req.user.id);
+    // Refused claims come beside the open ones: apps that don't know them go on showing the open ones only.
+    const [maskedClaims, refused] = await Promise.all([listOwnClaims(req.user.id), listRefusedClaims(req.user.id)
+      .catch((err) => { logger.warn('Failed to fetch refused claims', { errorCode: err.code }); return []; })]);
+    // VERIFY2: where each owner claim's check stands, only with home_verify_v2 on for them.
+    const owners = await require('../services/ownerCheck').forClaims({ user: req.user, claimIds: maskedClaims.map((claim) => claim.id) });
     res.set('Cache-Control', 'private, no-store');
-    res.json({ claims: maskedClaims, upload_session: getRequestSessionScope(req) });
+    res.json({ claims: owners.size ? maskedClaims.map((claim) => (owners.has(claim.id) ? { ...claim, owner: owners.get(claim.id) } : claim)) : maskedClaims,
+      refused, upload_session: getRequestSessionScope(req) });
   } catch (err) {
     logger.error('Failed to fetch ownership claims', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch claims' });
@@ -311,14 +321,16 @@ router.post('/:id/ownership-claims', verifyToken, ownershipClaimLimiter, validat
         });
       }
 
-      // If user already has an active claim, return its id so frontend
-      // can still upload evidence documents to the existing claim.
+      // If user already has an active ownership claim, return its id so frontend
+      // can still upload evidence documents to the existing claim. Never their
+      // residency claim's: a deed sent there would not confirm an owner.
       let existingClaimId = null;
       const { data: existingClaim } = await supabaseAdmin
         .from('HomeOwnershipClaim')
         .select('id')
         .eq('home_id', homeId)
         .eq('claimant_user_id', userId)
+        .neq('claim_type', 'resident')
         .in('state', ['draft', 'submitted', 'pending_review', 'pending_challenge_window', 'needs_more_info'])
         .order('created_at', { ascending: false })
         .limit(1)
@@ -360,6 +372,11 @@ router.post('/:id/ownership-claims', verifyToken, ownershipClaimLimiter, validat
     }
 
     if (riskScore > 60) {
+      initialState = 'pending_review';
+    }
+
+    // A landlord's document for a home their renter added: Pantopus reviews it (policy.evaluateRentalFirewall).
+    if (!isResidencyClaim && method === 'doc_upload' && ['rental', 'managed_property'].includes(home.tenure_mode)) {
       initialState = 'pending_review';
     }
 
@@ -525,7 +542,10 @@ router.get('/:id/ownership-claims', verifyToken, async (req, res) => {
 
     // Mask claimant details by default
     const maskedClaims = (claims || []).filter(c => homeClaimRoutingService.isOpenForReview(c)).map(c => ({
-      ...c,
+      // The owner check (VERIFY2) would say who the county lists and that someone objected: never in a household's list.
+      ...Object.fromEntries(Object.entries(c).filter(([key]) => !key.startsWith('owner_check_'))),
+      // Pantopus reviews a claim against the household; who made it, the documents and what Pantopus asked stay private.
+      ...(homeClaimRoutingService.isAgainstHousehold(c) ? { claimant_user_id: null, evidence: [], review_note: null } : {}),
       claimant: {
         masked: true,
         account_age_days: c.claimant?.created_at
@@ -588,8 +608,11 @@ router.get('/:id/ownership-claims/:claimId', verifyToken, async (req, res) => {
   try {
     res.set('Cache-Control', 'private, no-store');
     const result = await homeClaimReviewService.read({ homeId: req.params.id, claimId: req.params.claimId, actorId: req.user.id });
-    const approval = await homeClaimIdentityService.reviewerApprovalOrNull(result.claimId);
-    res.json({ claim: { ...result.claim, evidence: homeClaimIdentityService.withoutIdentityEvidence(result.claim.evidence) }, approval });
+    // Pantopus reviews a claim against the household, so who made it and what approval needs, the name on their ID
+    // included, stay with Pantopus.
+    const against = homeClaimRoutingService.isAgainstHousehold(result.claim);
+    const approval = against ? null : await homeClaimIdentityService.reviewerApprovalOrNull(result.claimId);
+    res.json({ claim: { ...result.claim, ...(against ? { claimant_user_id: null } : {}), evidence: homeClaimIdentityService.withoutIdentityEvidence(result.claim.evidence) }, approval });
   } catch (error) { homeClaimReviewService.sendError(res, error); }
 });
 
@@ -628,7 +651,9 @@ router.get('/:id/ownership-claims/:claimId/identity-check', verifyToken, identit
   try {
     res.set('Cache-Control', 'private, no-store');
     const approval = await homeClaimIdentityService.refresh({ homeId: req.params.id, claimId: req.params.claimId, userId: req.user.id });
-    res.json({ approval });
+    // VERIFY2: where an owner's check stands, only with home_verify_v2 on for them.
+    const owner = await require('../services/ownerCheck').afterIdentity({ claimId: req.params.claimId, user: req.user });
+    res.json(owner ? { approval, owner } : { approval });
   } catch (error) { homeClaimIdentityService.sendError(res, error); }
 });
 
@@ -1336,6 +1361,8 @@ router.get('/:id/security', verifyToken, async (req, res) => {
         ...home,
         claim_window_active: claimWindowActive,
         owner_count: owners?.length || 0,
+        // Who may claim to own the home is the owners' to decide (PATCH below): the apps show it to them alone.
+        can_change_owner_claims: access.permissions.includes('ownership.manage'),
       },
     });
   } catch (err) {
@@ -1375,6 +1402,10 @@ router.patch('/:id/security', verifyToken, validate(updateSecuritySchema), async
     const beforeData = {};
 
     if (req.body.owner_claim_policy && req.body.owner_claim_policy !== home.owner_claim_policy) {
+      // Who may claim to own the home is the owners' to decide; an admin has the rest of these settings.
+      if (!access.permissions.includes('ownership.manage')) {
+        return res.status(403).json({ error: 'Only an owner can change who may claim ownership of this home.', code: 'OWNERSHIP_MANAGE_REQUIRED' });
+      }
       const policyCheck = policy.canChangeOwnerClaimPolicy(home, req.body.owner_claim_policy);
       if (!policyCheck.allowed) {
         return res.status(400).json({ error: policyCheck.reason });
@@ -1410,7 +1441,8 @@ router.patch('/:id/security', verifyToken, validate(updateSecuritySchema), async
       beforeData.privacy_mask_level = home.privacy_mask_level;
       updates.privacy_mask_level = req.body.privacy_mask_level;
     }
-    if (req.body.tenure_mode) {
+    if (req.body.tenure_mode && req.body.tenure_mode !== home.tenure_mode) {
+      if (!access.permissions.includes('ownership.manage')) return res.status(403).json(OWNERS_ONLY_REFUSAL);
       beforeData.tenure_mode = home.tenure_mode;
       updates.tenure_mode = req.body.tenure_mode;
     }
@@ -1434,7 +1466,8 @@ router.patch('/:id/security', verifyToken, validate(updateSecuritySchema), async
       before: beforeData, after: updates,
     });
 
-    res.json({ message: 'Settings updated', security: updated });
+    res.json({ message: 'Settings updated',
+      security: { ...updated, can_change_owner_claims: access.permissions.includes('ownership.manage') } });
   } catch (err) {
     if (sendUnavailable(res, err)) return;
     logger.error('Failed to update security settings', { error: err.message });
@@ -1509,6 +1542,9 @@ router.post('/:id/quorum-actions', verifyToken, validate(proposeQuorumSchema), a
     const access = await checkHomePermission(homeId, userId, 'quorum.propose');
     if (!access.hasAccess) {
       return res.status(403).json({ error: 'Not authorized' });
+    }
+    if (OWNERS_ONLY_CHANGES.includes(action_type) && !access.permissions.includes('ownership.manage')) {
+      return res.status(403).json(OWNERS_ONLY_REFUSAL);
     }
 
     // Only the fields this change uses are stored, so a proposal can't carry another home's owner or a made-up record.
@@ -1738,6 +1774,38 @@ router.post('/:id/removal-votes/:voteId/vote', removalVoteNoStore, verifyToken, 
 router.post('/:id/removal-votes/:voteId/contest', removalVoteNoStore, verifyToken, async (req, res) => {
   try { res.json(await homeRemovalVotes.contest({ homeId: req.params.id, actorId: req.user.id, voteId: req.params.voteId })); }
   catch (err) { homeRemovalVotes.sendError(res, err); }
+});
+
+
+// ============================================================
+// "THIS PERSON MOVED OUT"
+// ============================================================
+// Someone who proved the address tells Pantopus that a past tenant moved out (services/homeMovedOutService.js). The
+// person is told and can answer; only Pantopus ends the membership.
+
+const homeMovedOut = require('../services/homeMovedOutService');
+const movedOutReportSchema = Joi.object({ target_user_id: Joi.string().uuid().required(),
+  note: Joi.string().trim().max(500).allow('', null) });
+const movedOutAnswerSchema = Joi.object({ note: Joi.string().trim().max(500).allow('', null) });
+
+router.get('/:id/moved-out-reports', removalVoteNoStore, verifyToken, async (req, res) => {
+  try { res.json(await homeMovedOut.list({ homeId: req.params.id, actorId: req.user.id })); }
+  catch (err) { homeMovedOut.sendError(res, err); }
+});
+
+router.post('/:id/moved-out-reports', removalVoteNoStore, verifyToken, ownershipClaimLimiter, validate(movedOutReportSchema), async (req, res) => {
+  try {
+    const report = await homeMovedOut.report({ homeId: req.params.id, actorId: req.user.id,
+      targetId: req.body.target_user_id, note: req.body.note || null });
+    res.status(report.replayed ? 200 : 201).json({ reported: true });
+  } catch (err) { homeMovedOut.sendError(res, err); }
+});
+
+router.post('/:id/moved-out-reports/:reportId/still-here', removalVoteNoStore, verifyToken, validate(movedOutAnswerSchema), async (req, res) => {
+  try {
+    res.json(await homeMovedOut.stillHere({ homeId: req.params.id, actorId: req.user.id, reportId: req.params.reportId,
+      note: req.body.note || null }));
+  } catch (err) { homeMovedOut.sendError(res, err); }
 });
 
 
@@ -2081,10 +2149,43 @@ async function executeQuorumAction(homeId, action) {
 }
 
 /**
+ * A former owner stays as a plain member. Adding a home writes them a grant for every permission
+ * (claim_home_private_setup), and getUserAccess adds grants to whatever the role allows, so with the role alone they
+ * would still read the door codes and bring people in. What was denied to them stays denied. `keepRole` is for an
+ * owner whose occupancy never was an owner's. When a step fails, the grants are put back and it throws.
+ */
+async function becomePlainMember(homeId, userId, { verificationStatus = 'verified', keepRole = false } = {}) {
+  const { data: grants, error } = await supabaseAdmin
+    .from('HomePermissionOverride')
+    .delete()
+    .eq('home_id', homeId)
+    .eq('user_id', userId)
+    .eq('allowed', true)
+    .select('*');
+  if (error) throw error;
+  if (keepRole) return;
+  try {
+    await applyOccupancyTemplate(homeId, userId, 'member', verificationStatus);
+    const { error: roleError } = await supabaseAdmin
+      .from('HomeOccupancy')
+      .update({ role: 'member' })
+      .eq('home_id', homeId)
+      .eq('user_id', userId);
+    if (roleError) throw roleError;
+  } catch (err) {
+    if (grants?.length) {
+      const { error: undoError } = await supabaseAdmin.from('HomePermissionOverride').insert(grants);
+      if (undoError) logger.error('Former owner grants could not be put back', { homeId, error: undoError.message });
+    }
+    throw err;
+  }
+}
+
+/**
  * Remove an owner: revoke their HomeOwner row, clear a legacy Home.owner_id
  * pointer to them, and make an owner occupancy a member's (they stay in the
- * household, as a transfer's seller does). Any one of the three gives owner
- * access (homePermissions.getUserAccess). If a later step fails the earlier
+ * household, as a transfer's seller does), without the grants they had. Any one
+ * of the three gives owner access (homePermissions.getUserAccess). If a later step fails the earlier
  * ones are undone, so they keep owner access until all of it took effect.
  * Every step is safe to repeat. Throws a 503 error when it didn't take effect.
  */
@@ -2121,8 +2222,10 @@ async function removeOwnerAccess(homeId, owner) {
       .eq('user_id', owner.subject_id)
       .maybeSingle();
     if (occupancyError) throw occupancyError;
-    if (occupancy?.is_active === true && resolveHomeRole(occupancy) === 'owner') {
-      await applyOccupancyTemplate(homeId, owner.subject_id, 'member', occupancy.verification_status || 'verified');
+    if (occupancy?.is_active === true) {
+      await becomePlainMember(homeId, owner.subject_id, {
+        verificationStatus: occupancy.verification_status || 'verified', keepRole: resolveHomeRole(occupancy) !== 'owner',
+      });
     }
   } catch (_) {
     await undoOwnerRemoval(homeId, owner, { pointerCleared });
@@ -2322,9 +2425,9 @@ async function executeOwnershipTransfer(homeId, meta, sellerUserId) {
     }
   }
 
-  // 4. The seller stays in the home as a verified member.
+  // 4. The seller stays in the home as a verified member, without the grants they had as its owner.
   try {
-    await applyOccupancyTemplate(homeId, sellerUserId, 'member', 'verified');
+    await becomePlainMember(homeId, sellerUserId);
   } catch (err) {
     await undoOwnershipTransfer(homeId, sellerUserId, {
       claimId: undoClaimId, sellerOwnerId, sellerWasPrimary, restoreOwnerId: sellerHeldOwnerId,
@@ -2338,8 +2441,8 @@ async function executeOwnershipTransfer(homeId, meta, sellerUserId) {
     notificationService.createNotification({
       userId: buyerUserId,
       type: 'ownership_transfer_received',
-      title: 'Ownership transfer initiated',
-      body: 'You have been designated as the new owner. Please verify ownership to complete the transfer.',
+      title: 'A home is being handed over to you',
+      body: 'Show that you own it now, with the deed or a tax bill for example, and it is yours here.',
       // The buyer verifies ownership on the claim's evidence page (the web has
       // no /ownership page).
       link: `/homes/${homeId}/claim-owner/evidence?claimId=${claimId}`,
@@ -2539,11 +2642,10 @@ async function mayRequestPostcard(homeId, userId) {
   if (residencyError) throw new Error('Residency claim could not be checked');
   if (residency) return true;
 
-  const { count, error: occupancyError } = await supabaseAdmin
+  const { count, error: occupancyError } = await onlyResidents(supabaseAdmin
     .from('HomeOccupancy')
     .select('id', { count: 'exact', head: true })
-    .eq('home_id', homeId)
-    .eq('is_active', true);
+    .eq('home_id', homeId));
 
   if (occupancyError || count == null) throw new Error('Postcard household could not be checked');
   return count === 0;
@@ -2552,9 +2654,10 @@ async function mayRequestPostcard(homeId, userId) {
 
 const postcardNoStore = (_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); };
 const postcardRequests = require('../services/homePostcardRequestService');
+const { onlyResidents } = require('../utils/homeMailAccess');
 const postalRecheckService = require('../services/addressValidation/postalRecheckService');
 // "This wasn't me" (FASTVERIFY): while Pantopus looks into a card this person asked for here and someone at the
-// address reported, no other card goes to that address for them ("their claim is held until the case is resolved").
+// address reported, and after it says the report was right, no other card goes to that address for them.
 // The words are the reported card's own, so nothing says who reported it. No report, no hold: one small read. If the
 // cases can't be read, the card waits (as homeFastCheckService does for the fast checks).
 async function reportedCardHold(homeId, userId) {
@@ -2696,19 +2799,19 @@ router.post('/:id/verify-postcard', postcardNoStore, verifyToken, verificationAt
           .from('HomeOccupancy')
           .select('user_id')
           .eq('home_id', homeId)
-          .eq('is_active', true)
+          .eq('is_active', true).or(notEndedYet())
           .in('role_base', ['owner', 'admin', 'manager']);
 
         // Household members see the person by the Local Profile name they show neighbors (services/chatPeople.js),
         // never their e-mail address.
-        const userName = (await loadChatPeople([userId])).get(String(userId))?.displayName || 'Pantopus member';
+        const userName = await nameFor((authorities || []).map((auth) => auth.user_id), userId, 'Pantopus member', { because: 'askingForAHome' });
 
         for (const auth of (authorities || [])) {
           await notificationService.createNotification({
             userId: auth.user_id,
             type: 'challenge_window_opened',
             title: 'New member pending review',
-            body: `${userName} verified via mail code at ${homeData?.name || 'your home'}. You have 7 days to review.`,
+            body: `${userName} verified via mail code at ${homeData?.name || 'your home'}. You have 7 days to say if they don't live there. If nobody answers, they join and see only the overview and tasks until somebody says yes in Members.`,
             icon: '🔔',
             link: `/homes/${homeId}/members`,
             metadata: {

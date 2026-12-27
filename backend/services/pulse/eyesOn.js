@@ -128,12 +128,13 @@ async function answerCounts(askIds) {
 async function near(userId, body) {
   const here = point(body);
   const rows = await openAsks({ box: here });
-  const readable = [];
-  for (const row of rows) {
+  const close = rows.filter((row) => {
     const at = placeOf(row);
-    if (!at || haversineMeters(here.latitude, here.longitude, at.latitude, at.longitude) > NEAR_M) continue;
-    if (await readAccess().canReadPost(row.post, userId).catch(() => false)) readable.push(row);
-  }
+    return at && haversineMeters(here.latitude, here.longitude, at.latitude, at.longitude) <= NEAR_M;
+  });
+  // The same rule as one canReadPost each, with what they share (the reader's blocks and connections) read once.
+  const mayRead = new Set((await readAccess().readablePosts(close.map((row) => row.post), userId)).map((post) => post.id));
+  const readable = close.filter((row) => mayRead.has(row.post.id));
   readable.sort((a, b) => String(b.post.created_at).localeCompare(String(a.post.created_at)));
   const page = readable.slice(0, LIST);
   // eslint-disable-next-line global-require

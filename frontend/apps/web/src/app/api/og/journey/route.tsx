@@ -9,6 +9,7 @@ import type { NextRequest } from 'next/server';
 import type { CardJourney } from '@pantopus/api';
 import { visitorAddress } from '@/lib/server/visitorAddress';
 import { journeyMapSvg } from '@/components/mailbox/cards/journeyMap';
+import { cardFonts } from '../_font';
 
 export const runtime = 'edge';
 
@@ -79,6 +80,6 @@ export async function GET(req: NextRequest) {
         </div>
       </div>
     ),
-    { width: 1200, height: 630, headers: { 'Cache-Control': 'public, max-age=300, s-maxage=300' } },
+    { width: 1200, height: 630, fonts: await cardFonts(), headers: { 'Cache-Control': 'public, max-age=300, s-maxage=300' } },
   );
 }

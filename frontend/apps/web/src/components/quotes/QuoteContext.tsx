@@ -6,6 +6,7 @@ import type { businessQuotes, businessReviews } from '@pantopus/api';
 
 /** What is open over the conversation. */
 export type QuoteDialog =
+  | { kind: 'new'; businessId: string; customer: { id: string; name: string } }
   | { kind: 'detail'; quoteId: string }
   | { kind: 'decline'; card: businessQuotes.BusinessQuoteCard }
   | { kind: 'pay'; card: businessQuotes.BusinessQuoteCard; invoiceId: string; amountCents: number; amountText: string }
@@ -31,10 +32,12 @@ const ReviewSheet = dynamic(() => import('@/components/reviews/ReviewSheet'), { 
  * A conversation's quote dialogs. They belong to the list, not to a card: the list drops rows that scroll away, and a
  * payment in progress must not go with one.
  */
-export function QuoteDialogsProvider({ children, onSent, showMessage }: {
+export function QuoteDialogsProvider({ children, onSent, onPaid, showMessage }: {
   children: ReactNode;
   /** A quote or a bill was sent: the conversation reads its newest messages. */
   onSent?: () => void;
+  /** A deposit was paid here, or can't be any more: what the page shows about it is read again ("What do you need?", Track A). */
+  onPaid?: () => void;
   showMessage?: (messageId: string) => void;
 }) {
   const [dialog, setDialog] = useState<QuoteDialog | null>(null);
@@ -45,9 +48,9 @@ export function QuoteDialogsProvider({ children, onSent, showMessage }: {
       {children}
       {dialog && (dialog.kind === 'review'
         ? <ReviewSheet businessId={dialog.businessId} opening={dialog.opening} stars={dialog.stars} onClose={close} />
-        : dialog.kind === 'change' || dialog.kind === 'bill' || dialog.kind === 'visit'
+        : dialog.kind === 'new' || dialog.kind === 'change' || dialog.kind === 'bill' || dialog.kind === 'visit'
         ? <QuoteForms dialog={dialog} onClose={close} onSent={onSent} />
-        : <QuoteDialogs dialog={dialog} onClose={close} />)}
+        : <QuoteDialogs dialog={dialog} onClose={close} onPaid={onPaid} />)}
     </QuoteContext.Provider>
   );
 }

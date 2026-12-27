@@ -3,15 +3,11 @@
 //  Pantopus
 //
 //  P8 / T6.2c — Settings → Verification sub-route. Read-only status
-//  grid for the four verification anchors: Email · Phone · Home
-//  address · Photo ID. Renders today's `user.verified` flag via the
-//  Identity Center endpoint and offers a Resend CTA for unverified
-//  email (`POST /api/users/resend-verification`).
-//
-//  Per Q7's decision the screen is intentionally lean: read-only +
-//  one CTA. The phone / home / ID flows aren't wired yet — the rows
-//  show "Coming soon" subtext rather than placeholders so the user
-//  can see the lay of the land.
+//  grid for the verification anchors: Email · Phone · Photo ID.
+//  Renders today's `user.verified` flag via the Identity Center
+//  endpoint and offers a Resend CTA for unverified email
+//  (`POST /api/users/resend-verification`). The phone is verified
+//  here with a six-digit code (Phase C1), where the server can.
 //
 
 import Foundation
@@ -37,6 +33,10 @@ public final class VerificationCenterViewModel: GroupedListDataSource {
     private var emailAddress: String?
     private var isSendingVerification: Bool = false
     private var lastResendStatus: ResendStatus = .idle
+    /// The account's phone number; nil from a server that can't verify one, which draws no row for it.
+    private var phone: AccountPhoneDTO?
+    /// "Verify your phone", while it is open.
+    var verifyingPhone: PhoneVerificationModel?
 
     enum ResendStatus: Equatable {
         case idle
@@ -74,6 +74,12 @@ public final class VerificationCenterViewModel: GroupedListDataSource {
             onOpenClaims()
         case "email.resend":
             await resendVerification()
+        case "phone.verify":
+            // One that is proven makes way for another; one that isn't is where to start from.
+            verifyingPhone = PhoneVerificationModel(number: phone?.isVerified == true ? nil : phone?.number, api: api) { [weak self] in
+                self?.verifyingPhone = nil
+                Task { await self?.loadPhone() }
+            }
         default:
             break
         }
@@ -82,6 +88,41 @@ public final class VerificationCenterViewModel: GroupedListDataSource {
     public func toggleRow(_: String, isOn _: Bool) async {}
     public func selectRadio(_: String) async {}
     public func setSlider(_: String, index _: Int) async {}
+
+    /// Where the phone number stands, read apart from the rest: the screen doesn't wait for it.
+    func loadPhone() async {
+        let profile = try? await ScreenStore.store(for: api).load(
+            UsersEndpoints.profile(), as: ProfileResponse.self, kind: .you, topics: [ScreenTopic.profileMe], force: true
+        )
+        guard let profile else { return }
+        // A server that can't send codes now has nothing to offer here, beyond a number already proven.
+        phone = profile.value.phone.flatMap { $0.canVerify || $0.isVerified ? $0 : nil }
+        if case .loaded = state { rebuild() }
+    }
+
+    private func phoneGroup(_ phone: AccountPhoneDTO) -> GroupedListGroup {
+        let status = GroupedListRow(
+            id: "phone.status",
+            label: "Phone",
+            subtext: phone.maskedPhone ?? "No number on your account",
+            control: .chipStatus(
+                label: phone.isVerified ? "Verified" : "Unverified",
+                tone: phone.isVerified ? .success : .warning,
+                includesChevron: false
+            )
+        )
+        let action = GroupedListRow(
+            id: "phone.verify",
+            label: phone.isVerified ? "Use another number" : "Verify your phone (30 sec)",
+            control: .chevron
+        )
+        return GroupedListGroup(
+            id: "phone",
+            overline: "Phone",
+            helper: "With a verified phone you can order ahead and pay at pickup.",
+            rows: phone.canVerify ? [status, action] : [status]
+        )
+    }
 
     private func resendVerification() async {
         guard let email = emailAddress, !email.isEmpty, !isSendingVerification else { return }
@@ -155,6 +196,6 @@ public final class VerificationCenterViewModel: GroupedListDataSource {
                 )
             ]
         )
-        state = .loaded([emailGroup, idGroup])
+        state = .loaded([emailGroup, phone.map(phoneGroup), idGroup].compactMap { $0 })
     }
 }

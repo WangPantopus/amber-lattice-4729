@@ -9,9 +9,11 @@ interface OfferCardV2Props {
   onAccept: (offerId: string) => void;
   onDecline: (offerId: string) => void;
   gig?: any;
+  /** What its button does, when it isn't booking at once. */
+  acceptLabel?: string;
 }
 
-export default function OfferCardV2({ offer, onAccept, onDecline, gig }: OfferCardV2Props) {
+export default function OfferCardV2({ offer, onAccept, onDecline, gig, acceptLabel = 'Accept' }: OfferCardV2Props) {
   const user = offer.user || offer.bidder || {};
   const trust = offer.trust_capsule || {};
   const canAccept = gig?.status === 'open' && offer.status === 'pending';
@@ -82,7 +84,7 @@ export default function OfferCardV2({ offer, onAccept, onDecline, gig }: OfferCa
               onClick={() => onAccept(offer.id)}
               className="px-5 py-2 bg-green-700 text-white text-sm font-semibold rounded-lg hover:bg-green-800 transition"
             >
-              Accept
+              {acceptLabel}
             </button>
           )}
           {canDecline && (

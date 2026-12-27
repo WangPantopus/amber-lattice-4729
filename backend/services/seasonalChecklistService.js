@@ -178,6 +178,21 @@ function getPreviousSeason(seasonKey, year, month) {
   return { key: prev.key, years: [prevYear] };
 }
 
+/**
+ * The year a home's current checklist belongs to: the year its season started. A winter that runs through New Year
+ * keeps one list (December to February in Washington, November to March in New York), so what was done in December is
+ * still done in January.
+ */
+function checklistYear(homeContext, context) {
+  // The months of this calendar year before this one, then last December (month 0), all in the same season?
+  for (let month = context.month - 1; month >= 0; month -= 1) {
+    // Mid-month, so the home's time zone can't move it into another month.
+    const date = new Date(Date.UTC(context.year, month - 1, 15, 12));
+    if (getSeasonalContext({ ...homeContext, date }).checklist_season !== context.checklist_season) return context.year;
+  }
+  return context.year - 1;
+}
+
 // ── Public API ───────────────────────────────────────────────────────────────
 
 /**
@@ -196,8 +211,8 @@ async function getOrCreateChecklist(homeId, seasonKey, year, options = {}) {
   const homeContext = await getHomeContext(homeId);
   const context = getSeasonalContext({ ...homeContext, date: options.date });
   seasonKey = context.checklist_season;
-  year = context.year;
   if (!seasonKey) return options.includePrevious ? { items: [], carryover: [] } : [];
+  year = checklistYear(homeContext, context);
   const applicable = filterItems(SEASON_CHECKLISTS[seasonKey] || [], { ...homeContext, region: context.region });
   const { data: existing, error: fetchError } = await supabaseAdmin
     .from('HomeSeasonalChecklistItem').select('*').eq('home_id', homeId).eq('year', year)
@@ -247,7 +262,7 @@ async function getOrCreateChecklist(homeId, seasonKey, year, options = {}) {
   // 3. Optionally fetch incomplete items from the previous season
   if (!options.includePrevious) return items;
 
-  const prev = getPreviousSeason(seasonKey, year, context.month - 1);
+  const prev = getPreviousSeason(seasonKey, context.year, context.month - 1);
   if (!prev) return { items, carryover: [] };
 
   const { data: prevItems, error: prevError } = await supabaseAdmin

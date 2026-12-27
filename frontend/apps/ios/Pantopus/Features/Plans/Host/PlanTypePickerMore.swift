@@ -69,6 +69,7 @@ struct PlanSomethingElseRow: View {
             .background(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).fill(Theme.Color.appSurface))
             .overlay(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.xl2)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -94,5 +95,6 @@ struct PlanKindGridButtonStyle: ButtonStyle {
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.Color.appSurfaceSunken))
             .opacity(configuration.isPressed ? 0.85 : isEnabled ? 1 : 0.5)
             .contentShape(Rectangle())
+            .pointerLift(cornerRadius: 14)
     }
 }

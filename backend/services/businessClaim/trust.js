@@ -30,6 +30,14 @@ function publicResponse(override) {
   return response && response.text ? { text: response.text, at: response.at || null } : null;
 }
 
+/** Did the official record this business proved leave its registry? Unread counts as yes: then nothing is claimed for it. */
+async function recordGone(businessUserId) {
+  const { data, error } = await supabaseAdmin.from('PublicBusinessRecord').select('id')
+    .eq('business_user_id', businessUserId).not('gone_at', 'is', null).limit(1);
+  if (error) logger.warn('businessClaim.record_gone_unread', { businessUserId, error: error.message });
+  return Boolean(error) || data.length > 0;
+}
+
 /**
  * @param {string} businessUserId
  * @param {object|null} viewer  req.user, or null for a signed-out viewer
@@ -50,7 +58,8 @@ async function trustFor(businessUserId, viewer) {
     .eq('business_user_id', businessUserId).maybeSingle();
   if (!value || !Array.isArray(value.trust_lines) || !value.trust_lines.length) {
     const pantopusId = profile?.attributes?.catalog_ids?.pantopus_id;
-    if (pantopusId && profile?.attributes?.claim) {
+    // A record that left its registry isn't shown from the month-old copy in the catalog as if it were still there.
+    if (pantopusId && profile?.attributes?.claim && !await recordGone(businessUserId)) {
       const { value: place } = await sources.call('catalog', 'byId', [pantopusId], null);
       const reg = recordFromCatalog(place);
       if (reg) {

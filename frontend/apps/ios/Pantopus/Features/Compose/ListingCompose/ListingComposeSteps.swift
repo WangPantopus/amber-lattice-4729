@@ -127,6 +127,17 @@ public enum ListingComposeCategory: String, CaseIterable, Codable, Sendable, Has
         }
     }
 
+    /// The kinds of item to choose from under this category: the website's list, less what the category says already.
+    /// Rentals and Vehicles ask for none, as on the website.
+    public var itemKinds: [ListingCategory] {
+        switch self {
+        case .goods: ListingCategory.allCases.filter { $0 != .vehicles && $0 != .freeStuff }
+        case .wanted: ListingCategory.allCases.filter { $0 != .freeStuff }
+        case .free: ListingCategory.allCases
+        case .rentals, .vehicles: []
+        }
+    }
+
     public var isFreeDefault: Bool {
         self == .free
     }
@@ -246,7 +257,7 @@ public enum ListingComposeLocationKind: String, CaseIterable, Codable, Sendable,
 
     public var subtitle: String {
         switch self {
-        case .savedAddress: "We'll share it after a buyer commits."
+        case .savedAddress: "You share it yourself, after you say yes."
         case .meetPoint: "Park, plaza, or storefront within walking distance."
         }
     }
@@ -318,12 +329,23 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
     public var deliveryEnabled: Bool
     public var locationKind: ListingComposeLocationKind?
     public var locationLabel: String
-    /// Backend product category (`furniture`, `electronics`, …) —
-    /// AI-derived for snap drafts, hydrated from the listing in edit
-    /// mode. Falls back to `category.fallbackBackendCategory` at submit.
+    /// Where the meet point is, once it was picked from the list.
+    public var meetPoint: ListingComposePoint?
+    /// "Show about where it is on the map": off until the seller turns it on (`ListingComposePlace.swift`).
+    public var showsOnMap: Bool
+    /// Backend product category (`furniture`, `electronics`, …): the
+    /// "Kind of item" picked, AI-derived for snap drafts, hydrated from
+    /// the listing in edit mode. Falls back to
+    /// `category.fallbackBackendCategory` at submit.
     public var backendCategory: String?
+    /// Food & Baked Goods only: the ingredients as typed, separated by
+    /// commas, and the best-by day (`ListingBestByDay`).
+    public var ingredients: String
+    public var bestByDay: String?
     /// Comp-range suggestion returned with the AI vision draft.
     public var priceSuggestion: ListingComposePriceSuggestion?
+    /// Who can see it once it is up.
+    public var audience: ListingAudience
 
     public init(
         step: Int = ListingComposeStep.photos.rawValue,
@@ -339,8 +361,13 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         deliveryEnabled: Bool = false,
         locationKind: ListingComposeLocationKind? = nil,
         locationLabel: String = "",
+        meetPoint: ListingComposePoint? = nil,
+        showsOnMap: Bool = false,
         backendCategory: String? = nil,
-        priceSuggestion: ListingComposePriceSuggestion? = nil
+        ingredients: String = "",
+        bestByDay: String? = nil,
+        priceSuggestion: ListingComposePriceSuggestion? = nil,
+        audience: ListingAudience = .everyone
     ) {
         self.step = step
         self.entryMode = entryMode
@@ -355,8 +382,13 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         self.deliveryEnabled = deliveryEnabled
         self.locationKind = locationKind
         self.locationLabel = locationLabel
+        self.meetPoint = meetPoint
+        self.showsOnMap = showsOnMap
         self.backendCategory = backendCategory
+        self.ingredients = ingredients
+        self.bestByDay = bestByDay
         self.priceSuggestion = priceSuggestion
+        self.audience = audience
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -373,8 +405,13 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         case deliveryEnabled
         case locationKind
         case locationLabel
+        // Not `meetPoint`: a point stays off the disk, where a sign-out wouldn't clear it. Picked again, it is back.
+        case showsOnMap
         case backendCategory
+        case ingredients
+        case bestByDay
         case priceSuggestion
+        case audience
     }
 
     public init(from decoder: any Decoder) throws {
@@ -392,8 +429,13 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         deliveryEnabled = try container.decodeIfPresent(Bool.self, forKey: .deliveryEnabled) ?? false
         locationKind = try container.decodeIfPresent(ListingComposeLocationKind.self, forKey: .locationKind)
         locationLabel = try container.decodeIfPresent(String.self, forKey: .locationLabel) ?? ""
+        meetPoint = nil
+        showsOnMap = try container.decodeIfPresent(Bool.self, forKey: .showsOnMap) ?? false
         backendCategory = try container.decodeIfPresent(String.self, forKey: .backendCategory)
+        ingredients = try container.decodeIfPresent(String.self, forKey: .ingredients) ?? ""
+        bestByDay = try container.decodeIfPresent(String.self, forKey: .bestByDay)
         priceSuggestion = try container.decodeIfPresent(ListingComposePriceSuggestion.self, forKey: .priceSuggestion)
+        audience = try container.decodeIfPresent(ListingAudience.self, forKey: .audience) ?? .everyone
     }
 
     public static let empty = ListingComposeFormState()
@@ -413,4 +455,10 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
     public static let titleMaxLength = 80
     public static let descriptionMinLength = 20
     public static let descriptionMaxLength = 2000
+    /// A private match keeps no more than this of it.
+    public static let privateDescriptionMaxLength = 1000
+
+    /// The server's limits on `ingredients` (`backend/routes/listings.js`).
+    public static let maxIngredients = 50
+    public static let ingredientMaxLength = 200
 }

@@ -59,7 +59,7 @@ enum class HomeClaimReviewActionMode {
     /** Verified authority resolving a newcomer: invite / continue / flag. */
     Relationship,
 
-    /** Claim already on the challenge path — owners can't decide it. */
+    /** A claim against the people already here — Pantopus decides it, never the owner. */
     AdminReviewRequired,
 
     /** Plain approve / reject / flag verdict. */
@@ -396,12 +396,10 @@ class HomeClaimReviewViewModel
             claim: HomeOwnershipClaimDto,
             claimId: String,
         ): HomeClaimReviewSnapshot {
-            check(claim.id == claimId && claim.homeId == homeId && !claim.claimantUserId.isNullOrBlank()) { CLAIM_SNAPSHOT_CHANGED }
+            check(claim.id == claimId && claim.homeId == homeId) { CLAIM_SNAPSHOT_CHANGED }
+            check(!isAgainstHousehold(claim.routingClassification, claim.claimPhaseV2, claim.challengeState)) { CLAIM_DISPUTE_REVIEW }
+            check(!claim.claimantUserId.isNullOrBlank()) { CLAIM_SNAPSHOT_CHANGED }
             check(HomeClaimReviewSnapshot.validToken(claim.reviewToken) && claim.state in PENDING_LEGACY_STATES) { CLAIM_SNAPSHOT_CHANGED }
-            check(
-                claim.claimPhaseV2 != "challenged" && claim.challengeState != "challenged" &&
-                    claim.routingClassification != "challenge_claim",
-            ) { CLAIM_DISPUTE_REVIEW }
             return HomeClaimReviewSnapshot(
                 homeId,
                 claimId,
@@ -581,15 +579,15 @@ class HomeClaimReviewViewModel
             ): HomeClaimReviewOwnershipItem {
                 val phase = claim.claimPhaseV2.orEmpty()
                 val claimType = claim.claimType ?: "owner"
-                val isChallenged = phase == "challenged"
+                val isChallenged = isAgainstHousehold(claim.routingClassification, claim.claimPhaseV2, claim.challengeState)
                 val mode =
                     when {
+                        isChallenged -> HomeClaimReviewActionMode.AdminReviewRequired
                         hasVerifiedOwner && RELATIONSHIP_PHASES.contains(phase) ->
                             HomeClaimReviewActionMode.Relationship
-                        isChallenged -> HomeClaimReviewActionMode.AdminReviewRequired
                         else -> HomeClaimReviewActionMode.Verdict
                     }
-                val name = displayName(claim.claimant?.name, claim.claimant?.username)
+                val name = if (isChallenged) UNNAMED_CLAIMANT else displayName(claim.claimant?.name, claim.claimant?.username)
                 val chips = mutableListOf<String>()
                 chips += if (claimType == "owner") "Owner claim" else humanise(claimType)
                 claim.claimStrength?.takeIf { it.isNotEmpty() }?.let {
@@ -601,13 +599,13 @@ class HomeClaimReviewViewModel
                 return HomeClaimReviewOwnershipItem(
                     id = claim.id,
                     displayName = name,
-                    initials = initials(name),
-                    subtitle = claim.claimant?.email?.takeIf { it.isNotEmpty() },
+                    initials = if (isChallenged) "?" else initials(name),
+                    subtitle = claim.claimant?.email?.takeIf { it.isNotEmpty() && !isChallenged },
                     metaChips = chips,
                     accountAgeLabel = accountAgeLabel(claim.claimant?.createdAt),
                     methodLabel = claim.method?.let { methodLabel(it) },
                     riskLabel = riskLabel(claim.riskScore),
-                    evidenceLabel = evidenceLabel(claim.evidence?.size ?: 0),
+                    evidenceLabel = if (isChallenged) null else evidenceLabel(claim.evidence?.size ?: 0),
                     submittedLabel = submittedLabel(claim.createdAt),
                     isChallenged = isChallenged,
                     claimType = claimType,
@@ -619,7 +617,8 @@ class HomeClaimReviewViewModel
                 val claimType = claim.claimType ?: "owner"
                 // The list endpoint masks the claimant outright
                 // (`homeOwnership.js:513`), so there is no name to render.
-                val name = "Masked claimant"
+                val isChallenged = isAgainstHousehold(claim.routingClassification, claim.claimPhaseV2, claim.challengeState)
+                val name = if (isChallenged) UNNAMED_CLAIMANT else "Masked claimant"
                 val chips = mutableListOf<String>()
                 chips += if (claimType == "owner") "Owner claim" else humanise(claimType)
                 chips += "Status: ${humanise(claim.state)}"
@@ -634,9 +633,47 @@ class HomeClaimReviewViewModel
                     riskLabel = riskLabel(claim.claimant?.riskScore ?: claim.riskScore),
                     evidenceLabel = evidenceLabel(claim.evidence?.size ?: 0),
                     submittedLabel = submittedLabel(claim.createdAt),
-                    isChallenged = false,
+                    isChallenged = isChallenged,
                     claimType = claimType,
-                    actionMode = HomeClaimReviewActionMode.Verdict,
+                    actionMode = if (isChallenged) HomeClaimReviewActionMode.AdminReviewRequired else HomeClaimReviewActionMode.Verdict,
+                )
+            }
+
+            /** What the people at a Home call whoever made a claim against them. */
+            const val UNNAMED_CLAIMANT = "Someone"
+
+            /**
+             * A claim against the people already at the Home (`homeClaimRoutingService.isAgainstHousehold`): Pantopus
+             * reviews it, and the household sees that it exists, never who made it or their documents.
+             */
+            fun isAgainstHousehold(
+                routing: String?,
+                phase: String?,
+                challenge: String?,
+            ): Boolean = routing == "challenge_claim" || phase == "challenged" || challenge == "challenged"
+
+            /** One claimant's card; a claim against the household shows neither who made it nor what they sent. */
+            private fun challengerCard(claim: HomeClaimComparisonClaimDto): HomeClaimReviewPartyCard {
+                val keptPrivate = isAgainstHousehold(claim.routingClassification, claim.claimPhaseV2, claim.challengeState)
+                val name = if (keptPrivate) UNNAMED_CLAIMANT else displayName(claim.claimant?.name, claim.claimant?.username)
+                val lines = mutableListOf<String>()
+                claim.claimPhaseV2?.takeIf { it.isNotEmpty() }?.let { lines += humanise(it) }
+                claim.claimStrength?.takeIf { it.isNotEmpty() }?.let {
+                    lines += "Strength: ${humanise(it)}"
+                }
+                val evidenceCount = claim.evidence?.size ?: 0
+                lines +=
+                    when {
+                        keptPrivate -> "Documents stay with Pantopus"
+                        evidenceCount == 1 -> "1 evidence file"
+                        else -> "$evidenceCount evidence files"
+                    }
+                submittedLabel(claim.createdAt)?.let { lines += it }
+                return HomeClaimReviewPartyCard(
+                    id = claim.id,
+                    name = name,
+                    initials = if (keptPrivate) "?" else initials(name),
+                    lines = lines,
                 )
             }
 
@@ -665,29 +702,7 @@ class HomeClaimReviewViewModel
                             lines = lines,
                         )
                     }
-                val challengers =
-                    dto.claims.map { claim ->
-                        val name = displayName(claim.claimant?.name, claim.claimant?.username)
-                        val lines = mutableListOf<String>()
-                        claim.claimPhaseV2?.takeIf { it.isNotEmpty() }?.let { lines += humanise(it) }
-                        claim.claimStrength?.takeIf { it.isNotEmpty() }?.let {
-                            lines += "Strength: ${humanise(it)}"
-                        }
-                        val evidenceCount = claim.evidence?.size ?: 0
-                        lines +=
-                            if (evidenceCount == 1) {
-                                "1 evidence file"
-                            } else {
-                                "$evidenceCount evidence files"
-                            }
-                        submittedLabel(claim.createdAt)?.let { lines += it }
-                        HomeClaimReviewPartyCard(
-                            id = claim.id,
-                            name = name,
-                            initials = initials(name),
-                            lines = lines,
-                        )
-                    }
+                val challengers = dto.claims.map(::challengerCard)
                 val homeTitle =
                     dto.home?.name?.takeIf { it.isNotEmpty() }
                         ?: dto.home?.address?.takeIf { it.isNotEmpty() }

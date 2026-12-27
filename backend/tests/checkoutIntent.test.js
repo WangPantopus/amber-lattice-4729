@@ -18,6 +18,8 @@ jest.mock('../stripe/stripeService', () => ({
   readListingCheckoutIntent: jest.fn(),
   getOrCreateCustomer: jest.fn(),
   createEphemeralKey: jest.fn(),
+  itemRate: jest.fn().mockResolvedValue({ pct: 5, fixed_cents: 250 }),
+  itemFee: jest.requireActual('../stripe/stripeService').itemFee,
 }));
 const stripeService = require('../stripe/stripeService');
 
@@ -121,7 +123,9 @@ describe('POST /api/payments/intent — PaymentSheet params', () => {
     expect(args.amount).toBe(7500);
     expect(args.gigId).toBeNull();
     expect(args.description).toBe('Pantopus listing: Patio chair');
-    expect(args.idempotencyKey).toBe(`payment-intent:listing-offer:${LISTING_ID}:${OFFER_ID}:${PAYER_ID}:7500`);
+    expect(args.idempotencyKey).toBe(`payment-intent:listing-offer:${LISTING_ID}:${OFFER_ID}:${PAYER_ID}:7500:5+250`);
+    // A thing that a person sells is priced by its own fee, and never by the rate for tasks.
+    expect(args.itemRate).toEqual({ pct: 5, fixed_cents: 250 });
     expect(args.metadata).toEqual({
       type: 'listing_offer_checkout',
       listing_id: LISTING_ID,
@@ -162,6 +166,7 @@ describe('POST /api/payments/intent — PaymentSheet params', () => {
     expect(args.homeId).toBe('home-1');
     expect(args.description).toBe('Pantopus gig: Hang lights');
     expect(args.idempotencyKey).toBe(`payment-intent:gig:${GIG_ID}:${PAYER_ID}:9275`);
+    expect(args.itemRate).toBeNull();
     expect(args.metadata).toEqual({
       type: 'gig_checkout',
       gig_id: GIG_ID,

@@ -131,13 +131,14 @@ fun TodaySkyHero(
     val shape = RoundedCornerShape(20.dp)
     // The card's width (dp), for where the larger house's roof begins: the chips stay left of it.
     var cardWidth by remember { mutableFloatStateOf(0f) }
+    val short = house?.low == true && isLowScreen()
     val onCard = rememberHouseOnCard(house, place.home, cardWidth, showing = scrub.index == null, reduced = reduced)
     Box(
         modifier =
             Modifier
                 .fillMaxWidth()
                 // Grows with large fonts instead of clipping the reading; the ground stays at the bottom.
-                .heightIn(min = cardMinHeight(scrub.index != null, restHeight, house != null))
+                .heightIn(min = cardMinHeight(scrub.index != null, restHeight, house, short))
                 .shadow(elevation = 10.dp, shape = shape, ambientColor = sky.mid, spotColor = sky.mid)
                 .clip(shape)
                 // Behind the crossfade between two hours, so the page never shows through.
@@ -188,29 +189,46 @@ fun TodaySkyHero(
                 }
             }
         }
-        SkyReading(SkyReadingModel.of(data, current.note, picked, now), hours.size, scrub, onCard?.roofLeft)
+        val reading = SkyReadingModel.of(data, current.note, picked, now)
+        SkyReading(reading, hours.size, scrub, onCard?.chipsEnd, low = house?.low == true, short = short)
         // The bins and the house's things only stand in the picture now, not in an hour slid to.
         if (picked == null) SkyTargets(current.note, place.home, onBins, house)
         scrub.index?.takeIf { picked != null }?.let { SkyScrubTrack(it, hours.size) }
-        SkyScrubHint(hours.size, scrubbing = scrub.index != null)
+        // The shorter card has no room for it: it would lie on the day's high and low.
+        if (!short) SkyScrubHint(hours.size, scrubbing = scrub.index != null)
     }
 }
 
 /**
- * At least 188 dp (320 with the house on Today); while sliding, the card's height at rest, so an hour with fewer chips
- * never shrinks it under the finger.
+ * At least 188 dp (320 with the house on Today, but not on the simpler Today); while sliding, the card's height at rest,
+ * so an hour with fewer chips never shrinks it under the finger.
  */
 private fun cardMinHeight(
     scrubbing: Boolean,
     rest: Float,
-    house: Boolean,
+    house: SkyHouse?,
+    short: Boolean,
 ): Dp {
-    val least = if (house) HOUSE_CARD_HEIGHT else 188f
+    val least =
+        when {
+            short -> SHORT_CARD_HEIGHT
+            house != null && !house.low -> HOUSE_CARD_HEIGHT
+            else -> 188f
+        }
     return if (scrubbing) maxOf(least, rest).dp else least.dp
 }
 
+/** The simpler Today's card on a low screen. */
+internal const val SHORT_CARD_HEIGHT = 104f
+
 /** The "Now" card's least height with the house on Today. */
 private const val HOUSE_CARD_HEIGHT = 320f
+
+/** Under the reading on the lower card, once the slide hint has had its showings. */
+private val LOW_GROUND_ROOM = 14.dp
+
+/** Half the mailbox's drawn width, with room beside it. */
+private const val MAILBOX_HALF = 14f
 
 /** Under the reading with the house on Today: room for the hills, the mailbox and the lantern. */
 private val HOUSE_GROUND_ROOM = 140.dp
@@ -293,12 +311,12 @@ private fun BoxScope.BinsTarget(
     home: SkyHome,
     onBins: () -> Unit,
     /** The house on Today: the ground, and the bins with it, are drawn larger. */
-    larger: Boolean = false,
+    house: SkyHouse? = null,
 ) {
     BoxWithConstraints(modifier = Modifier.matchParentSize()) {
         val center =
-            if (larger) {
-                SkyHouseSpots(maxWidth.value, maxHeight.value, home, note.bins.size).bins
+            if (house != null) {
+                SkyHouseSpots(maxWidth.value, maxHeight.value, home, note.bins.size, house.low).bins
             } else {
                 TodaySkyGround.binsCenter(maxWidth.value, maxHeight.value, note.bins.size, home)
             }
@@ -332,19 +350,21 @@ data class SkyHouse(
     /** A plan on Today's cards: a lantern on the far hill. Its words are the plan's title. */
     val lantern: String? = null,
     val onLantern: (() -> Unit)? = null,
+    /** The simpler Today (`taken_care_of`): a lower card with a smaller house, so what needs the person sits higher. */
+    val low: Boolean = false,
 )
 
 /** The house on Today's part of the "Now" card: its things' presence, and where the roof begins across the card. */
 private class HouseOnCard(
     private val things: SkyHouseObjects,
-    /** Where the larger house's roof begins (dp); null until the card is measured. */
-    val roofLeft: Float?,
+    /** Where the reading's chips must end (dp): the roof or, on the lower card, the mailbox; null until it is measured. */
+    val chipsEnd: Float?,
 ) {
     /**
      * What stands in a scene: everything that is true [now]; in an hour slid to only the mailbox, its flag down (it is
      * a fixture, like the house).
      */
-    fun objects(now: Boolean): SkyHouseObjects = if (now) things else SkyHouseObjects(mailbox = things.mailbox)
+    fun objects(now: Boolean): SkyHouseObjects = if (now) things else SkyHouseObjects(mailbox = things.mailbox, low = things.low)
 }
 
 /** Null without the house on Today: the card is drawn as it was. */
@@ -358,7 +378,9 @@ private fun rememberHouseOnCard(
 ): HouseOnCard? {
     house ?: return null
     val things = rememberHouseObjects(house, showing, reduced)
-    return HouseOnCard(things, if (cardWidth > 0f) SkyHouseSpots(cardWidth, HOUSE_CARD_HEIGHT, home, 0).left else null)
+    if (cardWidth <= 0f) return HouseOnCard(things, null)
+    val spots = SkyHouseSpots(cardWidth, HOUSE_CARD_HEIGHT, home, 0, house.low)
+    return HouseOnCard(things, if (house.low && house.mailbox) spots.mailbox.x - MAILBOX_HALF else spots.left)
 }
 
 /** What can be tapped in the picture: the bins on a pickup evening and, with the house on Today, its things. */
@@ -370,7 +392,7 @@ private fun BoxScope.SkyTargets(
     house: SkyHouse?,
 ) {
     val bins = note?.takeIf { it.bins.isNotEmpty() }
-    if (bins != null && onBins != null) BinsTarget(bins, home, onBins, larger = house != null)
+    if (bins != null && onBins != null) BinsTarget(bins, home, onBins, house)
     if (house != null) HouseTargets(house, home, bins?.bins?.size ?: 0)
 }
 
@@ -386,7 +408,7 @@ private fun rememberHouseObjects(
     val flag by animateFloatAsState(if (showing && house.mailbox && house.onMail != null) 1f else 0f, spec, label = "houseFlag")
     val note by animateFloatAsState(if (showing && house.note != null) 1f else 0f, spec, label = "houseNote")
     val lantern by animateFloatAsState(if (showing && house.lantern != null) 1f else 0f, spec, label = "houseLantern")
-    return SkyHouseObjects(mailbox, flag, note, lantern)
+    return SkyHouseObjects(mailbox, flag, note, lantern, house.low)
 }
 
 /** The flag, the note and the lantern as 44 dp targets over the picture, like the bins. */
@@ -397,7 +419,7 @@ private fun BoxScope.HouseTargets(
     bins: Int,
 ) {
     BoxWithConstraints(modifier = Modifier.matchParentSize()) {
-        val spots = SkyHouseSpots(maxWidth.value, maxHeight.value, home, bins)
+        val spots = SkyHouseSpots(maxWidth.value, maxHeight.value, home, bins, house.low)
         if (house.mailbox && house.onMail != null) {
             HouseTarget(spots.mailbox, "You have mail. Opens Mail.", "Open Mail", "todaySkyMailbox", house.onMail)
         }
@@ -518,9 +540,14 @@ internal fun SkyReading(
     model: SkyReadingModel,
     hours: Int,
     scrub: SkyScrubState,
-    /** The house on Today: where its roof begins across the card (dp). The chips stay left of it, the ground below. */
-    roofLeft: Float? = null,
+    /** The house on Today: how far across the card (dp) the chips may go; the ground stays below them. */
+    chipsEnd: Float? = null,
+    /** The simpler Today's lower card: the ground stands beside the reading, not under it. */
+    low: Boolean = false,
+    /** On a low screen: one line and one chip, so what needs the person stands above the bar with its button. */
+    short: Boolean = false,
 ) {
+    if (short) return ShortSkyReading(model, hours, scrub)
     // The numeral is a picture of the reading: it grows a little with the font size, not without bound.
     val fontScale = LocalDensity.current.fontScale
     val numeral = min(fontScale, 1.3f) / fontScale
@@ -528,7 +555,12 @@ internal fun SkyReading(
     // Room below the chips for the slide hint (SkyScrubHint): its 14 sp line grows with the font
     // size, so a fixed 36 dp put it on the last chip at the largest sizes. 36 dp at 100%.
     val hintRoom = 22.dp + with(LocalDensity.current) { 14.sp.toDp() }
-    val below = if (roofLeft != null) HOUSE_GROUND_ROOM else hintRoom
+    val below =
+        when {
+            chipsEnd != null && !low -> HOUSE_GROUND_ROOM
+            low && !rememberSkyHintLeft() -> LOW_GROUND_ROOM
+            else -> hintRoom
+        }
     Column(modifier = Modifier.padding(start = 18.dp, top = 14.dp, end = 110.dp, bottom = below)) {
         Column(modifier = Modifier.clearAndSetSemantics { hourSemantics(model, hours, scrub) }) {
             // 14 sp bold (large text) in full white: it sits over the cloud deck on grey days.
@@ -578,9 +610,69 @@ internal fun SkyReading(
             }
         }
         if (model.chips.isNotEmpty()) {
-            // 18 dp in from the card's edge, 8 dp short of the roof.
-            SkyChips(model.chips, model.spokenChips, maxWidth = roofLeft?.let { (it - 26).coerceAtLeast(120f).dp })
+            // 18 dp in from the card's edge, 8 dp short of what stands there.
+            SkyChips(model.chips, model.spokenChips, maxWidth = chipsEnd?.let { (it - 26).coerceAtLeast(120f).dp })
         }
+    }
+}
+
+/** Below this the screen is low (360 × 640 and the like). */
+private const val LOW_SCREEN_DP = 700
+private const val SHORT_SKY_TEXT = 1.3f
+
+/** A small phone at ordinary text: the sky steps back for what needs the person. Larger text has a page of its own. */
+@Composable
+internal fun isLowScreen(): Boolean =
+    LocalConfiguration.current.screenHeightDp < LOW_SCREEN_DP && LocalDensity.current.fontScale <= SHORT_SKY_TEXT
+
+/** "52° Partly Cloudy" and the day's high and low; a note ("Pickup is tomorrow") still stands over them. */
+@Composable
+private fun ShortSkyReading(
+    model: SkyReadingModel,
+    hours: Int,
+    scrub: SkyScrubState,
+) {
+    val shadow = TextStyle(shadow = Shadow(SkyPalette.black.copy(alpha = 0.28f), Offset(0f, 2f), 6f))
+    Column(modifier = Modifier.padding(start = 18.dp, top = 10.dp, end = 110.dp, bottom = 10.dp)) {
+        Column(modifier = Modifier.clearAndSetSemantics { hourSemantics(model, hours, scrub) }) {
+            if (model.glass || scrub.index != null) {
+                Text(
+                    model.kicker,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SkyPalette.white,
+                    style = shadow,
+                    modifier = if (model.glass) Modifier.noteGlass() else Modifier,
+                )
+            }
+            // The words stand high beside the number, over the mailbox.
+            Row(verticalAlignment = Alignment.Top) {
+                Text(
+                    "${model.weather.currentTempF.roundToInt()}°",
+                    fontSize = 40.sp,
+                    lineHeight = 46.sp,
+                    fontWeight = FontWeight.Light,
+                    letterSpacing = (-1).sp,
+                    color = SkyPalette.white,
+                    style = shadow,
+                    modifier = Modifier.padding(end = 8.dp),
+                )
+                Text(
+                    model.weather.conditionLabel,
+                    fontSize = 17.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SkyPalette.white,
+                    style = shadow,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 5.dp).weight(1f, fill = false),
+                )
+            }
+        }
+        if (model.chips.isNotEmpty()) SkyChips(model.chips.take(1), model.spokenChips)
     }
 }
 

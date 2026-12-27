@@ -1,5 +1,7 @@
 'use client';
 
+import { InfoCard } from '@/components/deals/parts';
+import { useDealPrivate } from '@/lib/takenCareOf';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
@@ -45,6 +47,7 @@ function formatDate(d: string) {
 }
 
 export default function MyListingsPage() {
+  const sellingOn = useDealPrivate().on;
   const router = useRouter();
   // The full set, fetched once; the tabs bucket it client-side so every
   // tab's count stays honest (as the iOS and Android My listings do).
@@ -106,6 +109,8 @@ export default function MyListingsPage() {
   return (
     <div className="min-h-[calc(100vh-64px)]">
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        {/* Private matches and every offer beside them (docs/product/deal-agent/08-private-matches-contract.md, section 5). */}
+        {sellingOn ? <div className="mb-4"><InfoCard title="Everything you sell, in one place" line="Public listings and private matches, with every offer." href="/app/marketplace/selling" testId="myListings.selling" /></div> : null}
         <ListArchetype<Listing>
           title="My listings"
           subtitle={loadError ? undefined : `${allListings.length} total · ${counts.active} active`}
@@ -113,6 +118,7 @@ export default function MyListingsPage() {
             label: 'New listing',
             onClick: () => router.push('/app/marketplace?create=true'),
           }}
+          secondaryActions={allListings.length ? [{ label: 'Insights', onClick: () => router.push('/app/insights/listings') }] : undefined}
           tabs={STATUS_TABS.map((t) => ({
             key: t.key,
             label: t.label,
@@ -214,7 +220,7 @@ function ListingRow({
               {/* Price + condition */}
               <div className="flex items-center gap-2 text-sm mb-1">
                 <span className={`font-semibold ${item.is_free ? 'text-green-600' : 'text-app-text'}`}>
-                  {item.is_free ? 'FREE' : item.price != null ? `$${Number(item.price).toFixed(0)}` : '—'}
+                  {item.is_wanted ? (Number(item.budget_max) > 0 ? `Budget: $${Number(item.budget_max).toFixed(0)}` : 'WANTED') : item.is_free ? 'FREE' : item.price != null ? `$${Number(item.price).toFixed(0)}` : '—'}
                 </span>
                 {item.condition && (
                   <>

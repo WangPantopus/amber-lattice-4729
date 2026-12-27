@@ -26,7 +26,7 @@ public struct PropertyDetailsView: View {
     @State private var editing: HouseholdGroupDTO?
     @State private var reporting: PropertyRecordSection?
     @State private var pickingDocument = false
-    @State private var foundDocument: DocumentFactsAnswerDTO?
+    @State private var foundDocument: HouseholdReadDocument?
 
     public init(
         homeId: String,
@@ -63,20 +63,29 @@ public struct PropertyDetailsView: View {
                 HouseholdFactEditorSheet(group: group, checkGroup: group.id == viewModel.countyCheckGroup ? group.id : nil) { changes in
                     await viewModel.saveFacts(changes)
                 }
+                // A card in the middle of an iPad window, page-wide when its facts go two across, tall enough for them (they
+                // scroll past it); the full sheet on phones, as before. The height is set because the sheet's
+                // NavigationStack may not pass its content's height to the card.
+                .cardIdealHeight(640)
+                .modifier(HouseholdFactEditorCard(isPageWide: HouseholdFactEditorSheet.laysOutAcross(group)))
             }
             .sheet(item: $reporting) { section in
                 HouseholdReportSheet(section: section) { field, note in
                     await viewModel.reportProblem(section: section.id, field: field, note: note)
                 }
+                // A card in the middle of an iPad window; the full sheet on phones, as before. The height is set because
+                // the sheet's NavigationStack may not pass its content's height to the card.
+                .cardIdealHeight(520)
+                .presentationDetentsFittingContentOnIPad([.large])
             }
             // "Add from a document": a PDF from Files, read by the server and dropped; then "Check what we found".
             .fileImporter(isPresented: $pickingDocument, allowedContentTypes: [.pdf]) { result in
                 guard case let .success(url) = result else { return }
                 Task { foundDocument = await viewModel.readDocument(at: url) }
             }
-            .sheet(item: $foundDocument) { answer in
-                DocumentFactsSheet(answer: answer) { facts in
-                    await viewModel.saveDocumentFacts(kind: answer.kind, facts: facts)
+            .homeSheet(item: $foundDocument) { found in
+                DocumentFactsSheet(answer: found.answer, report: found.report) { facts in
+                    await viewModel.saveDocumentFacts(kind: found.answer.kind, facts: facts)
                 }
             }
     }
@@ -141,8 +150,9 @@ private struct LoadedBody: View {
                     .modifier(PropertySideMargins())
             },
             body: {
-                if WideLayout.isPad {
-                    padColumns
+                // Picked by device, which a fold doesn't change, so opening the Duo keeps the page where it was.
+                if WideLayout.mayBeBigScreen {
+                    wideColumns
                         .modifier(PropertySideMargins())
                 } else {
                     oneColumn
@@ -150,7 +160,7 @@ private struct LoadedBody: View {
                 }
             }
         )
-        // On an iPad window that holds two columns the details take the window's whole width.
+        // Where the window holds two columns the details take its whole width.
         .wideColumnsScreen()
         .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
             if isMismatch {
@@ -220,10 +230,10 @@ private struct LoadedBody: View {
         }
     }
 
-    /// On an iPad window wide enough: what the property record says in one column (any notice, the Property facts,
+    /// On a big screen wide enough: what the property record says in one column (any notice, the Property facts,
     /// the county record), and the household's own facts, questions and documents beside it. A narrower window keeps
     /// one column, in the phone's order.
-    private var padColumns: some View {
+    private var wideColumns: some View {
         WideColumns {
             VStack(alignment: .leading, spacing: Spacing.s5) {
                 if let staleNotice { RefreshNotice(text: staleNotice, onRetry: onRetry) }
@@ -294,10 +304,10 @@ private struct LoadedBody: View {
     }
 }
 
-/// The page's side margins: a phone's 16 pt, and on an iPad the two columns' margins where they show.
+/// The page's side margins: a phone's 16 pt, and on a big screen the two columns' margins where they show.
 private struct PropertySideMargins: ViewModifier {
     func body(content: Content) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             content.wideColumnsMargins(Spacing.s4)
         } else {
             content.padding(.horizontal, Spacing.s4)
@@ -602,6 +612,10 @@ private struct StickyCorrectionBar: View {
                 .pantopusShadow(.primary)
             }
             .buttonStyle(.plain)
+            // On a big screen a button's width in the middle of the bar, and half folded like a book on one side of the
+            // iPhone Duo's fold; the bar itself runs the page's width. Phones keep the full-width button.
+            .padBottomActionWidth()
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s2)
@@ -663,7 +677,7 @@ private struct ErrorBody: View {
                         await MainActor.run { onRetry() }
                     }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
                 .padding(.horizontal, Spacing.s4)
             }
         )
@@ -695,4 +709,17 @@ private struct ErrorBody: View {
             throw PreviewError()
         }
     )
+}
+
+/// The fact editor's sheet: decided once by the group it opens for.
+private struct HouseholdFactEditorCard: ViewModifier {
+    let isPageWide: Bool
+
+    func body(content: Content) -> some View {
+        if isPageWide {
+            content.presentationSizingPageFittedOnIPad([.large])
+        } else {
+            content.presentationDetentsFittingContentOnIPad([.large])
+        }
+    }
 }

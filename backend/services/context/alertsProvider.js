@@ -7,48 +7,34 @@
 
 const weatherkit = require('./providers/weatherkit');
 const noaa = require('../external/noaa');
+const { firstGood } = require('./firstGood');
 const logger = require('../../utils/logger');
+
+// How long WeatherKit has to answer before the Weather Service is asked as well.
+const WEATHERKIT_WAIT_MS = 1200;
 
 /**
  * Fetch weather alerts and normalize to AlertResult shape.
- * Tries WeatherKit first; falls back to NOAA if unavailable or errored.
+ * Tries WeatherKit first; NOAA answers when it is unavailable, errored or slow.
  *
  * @param {number} latitude
  * @param {number} longitude
+ * @param {{ keep?: boolean }} [options]  keep: false reads and writes no stored copy: for a place someone gave for one answer
  * @returns {Promise<import('./providerInterfaces').AlertResult & {source: string}>}
  */
-async function fetchAlerts(latitude, longitude) {
-  // 1. Try WeatherKit first
-  const wkResult = await weatherkit.fetchAlerts(latitude, longitude);
-
-  if (wkResult && wkResult.source !== 'error') {
-    logger.debug('alertsProvider: served by WeatherKit', { source: wkResult.source });
-    return {
-      alerts: wkResult.alerts || [],
-      provider: 'WEATHERKIT',
-      fetchedAt: wkResult.fetchedAt || new Date().toISOString(),
-      source: wkResult.source,
-    };
-  }
-
-  // 2. Fallback to NOAA
-  if (wkResult === null) {
-    // WeatherKit not configured — silent fallback
-    logger.debug('alertsProvider: WeatherKit unavailable, using NOAA');
-  } else {
-    // WeatherKit returned an error
-    logger.warn('alertsProvider: WeatherKit failed, falling back to NOAA', {
-      lat: latitude,
-      lng: longitude,
-    });
-  }
-
-  const noaaResult = await noaa.fetchAlerts(latitude, longitude);
+async function fetchAlerts(latitude, longitude, { keep = true } = {}) {
+  const { answer, from } = await firstGood(
+    weatherkit.fetchAlerts(latitude, longitude, { keep }),
+    () => noaa.fetchAlerts(latitude, longitude, { keep }),
+    { waitMs: WEATHERKIT_WAIT_MS, isGood: (result) => Boolean(result) && result.source !== 'error' },
+  );
+  // Null from WeatherKit is "not configured" or a failure it has already logged.
+  logger.debug('alertsProvider: served', { by: from === 'first' ? 'WEATHERKIT' : 'NOAA', source: answer.source });
   return {
-    alerts: noaaResult.alerts || [],
-    provider: 'NOAA',
-    fetchedAt: noaaResult.fetchedAt || new Date().toISOString(),
-    source: noaaResult.source,
+    alerts: answer.alerts || [],
+    provider: from === 'first' ? 'WEATHERKIT' : 'NOAA',
+    fetchedAt: answer.fetchedAt || new Date().toISOString(),
+    source: answer.source,
   };
 }
 

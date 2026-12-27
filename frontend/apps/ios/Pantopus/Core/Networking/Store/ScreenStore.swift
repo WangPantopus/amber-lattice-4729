@@ -146,6 +146,7 @@ final class ScreenStore {
         showsBeforeRecheck: (@Sendable (Value) -> Bool)? = nil,
         failedIf: (@Sendable (Value) -> Bool)? = nil
     ) async throws -> ScreenSnapshot<Value> {
+        followAccount()
         guard kind != .sensitive, let key = key(for: endpoint) else {
             // Sensitive reads and anything the store can't key go straight through.
             let value: Value = try await api.request(endpoint)

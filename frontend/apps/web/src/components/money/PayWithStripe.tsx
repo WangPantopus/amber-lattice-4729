@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js';
+import type { Appearance } from '@stripe/stripe-js';
 import type { businessMoney } from '@pantopus/api';
 import StripeProvider from '@/components/payments/StripeProvider';
 import { leavingForBank } from '@/lib/guestPurchase';
@@ -24,13 +25,21 @@ interface FormProps<T> {
   onCancel?: () => void;
   /** True from the tap on Pay until Stripe and the server have answered: whatever holds the form stays open. */
   onBusy?: (busy: boolean) => void;
+  /** Stripe said no: whoever opened the form may look whether what is paid for is still there. */
+  onRefused?: () => void;
   /** The payment can't happen any more; the form says so in the server's words. */
   onOver?: () => void;
   /** More of the server's codes that mean so, for what is paid here. */
   overCodes?: readonly string[];
+  /** The button's words, where the card is authorized now and charged later ("Pay $12.00" otherwise). */
+  payLabel?: string;
+  /** Said after the card itself was refused, where that leaves nothing taken ("You weren’t charged."). */
+  afterDecline?: string;
+  /** Stripe's own form drawn another way (on a dark page, say). */
+  appearance?: Appearance;
 }
 
-function Form<T>({ sheet, returnUrl, purchaseScope, confirm, onPaid, onCancel, onBusy, onOver, overCodes }: FormProps<T>) {
+function Form<T>({ sheet, returnUrl, purchaseScope, confirm, onPaid, onCancel, onBusy, onRefused, onOver, overCodes, payLabel, afterDecline }: FormProps<T>) {
   const stripe = useStripe();
   const elements = useElements();
   const [busy, setBusy] = useState(false);
@@ -60,7 +69,10 @@ function Form<T>({ sheet, returnUrl, purchaseScope, confirm, onPaid, onCancel, o
         if (!accepted) {
           const { error } = await leavingForBank(purchaseScope, () => stripe.confirmPayment({ elements, confirmParams: { return_url: returnUrl }, redirect: 'if_required' }));
           if (error) {
-            setMessage(error.message || 'Your card was not charged. Check it and try again.');
+            // No words from Stripe: it may have gone through. A reload isn't suggested, since not every page with this form shows the payment after one.
+            const refused = afterDecline && error.type === 'card_error' ? ` ${afterDecline}` : '';
+            setMessage(error.message ? `${error.message}${refused}` : 'We couldn’t confirm this payment yet. Check whether it went through before paying again.');
+            onRefused?.();
             return;
           }
           setAccepted(true);
@@ -85,8 +97,8 @@ function Form<T>({ sheet, returnUrl, purchaseScope, confirm, onPaid, onCancel, o
             className="flex-1 rounded-xl border border-app-border py-3 font-semibold text-app-text hover:bg-app-hover disabled:opacity-50">Back</button>
         )}
         <button type="submit" disabled={busy || !stripe || !elements}
-          className="flex-[2] rounded-xl bg-emerald-600 py-3 font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
-          {busy ? 'Confirming…' : accepted ? 'Check payment again' : `Pay ${sheet.quote.total_text}`}
+          className={`${payLabel ? 'flex-[4] px-4 text-sm' : 'flex-[2]'} rounded-xl bg-emerald-600 py-3 font-bold text-white hover:bg-emerald-700 disabled:opacity-50`}>
+          {busy ? 'Confirming…' : accepted ? 'Check payment again' : payLabel ?? `Pay ${sheet.quote.total_text}`}
         </button>
       </div>
     </form>
@@ -96,7 +108,7 @@ function Form<T>({ sheet, returnUrl, purchaseScope, confirm, onPaid, onCancel, o
 /** Stripe's own payment form (card, Apple Pay, Google Pay) for the server's payment sheet, then the server's confirm. */
 export default function PayWithStripe<T>(props: FormProps<T>) {
   return (
-    <StripeProvider key={props.sheet.client_secret} clientSecret={props.sheet.client_secret} publishableKey={props.sheet.publishable_key}>
+    <StripeProvider key={props.sheet.client_secret} clientSecret={props.sheet.client_secret} publishableKey={props.sheet.publishable_key} customAppearance={props.appearance}>
       <Form {...props} />
     </StripeProvider>
   );

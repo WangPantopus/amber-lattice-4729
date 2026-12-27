@@ -12,6 +12,12 @@ async function rpc(name, args = {}) {
   if (data?.error) throw Object.assign(conflict('The current authorization requires reconciliation.'), { code: `EXPIRY_${data.error}` });
   return data;
 }
+/** The hold is gone, and the task it paid for with it: the task's live cards leave the phones showing them. */
+async function record(args) {
+  const data = await rpc('record_gig_authorization_expiry', args);
+  if (data?.complete && data.gig) require('./liveCards').followTask(data.gig.id, 'status-change');
+  return data;
+}
 async function readProof(payment) {
   const intent = assertIntentBinding(payment, await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id));
   const chargeId = providerId(intent.latest_charge);
@@ -48,18 +54,18 @@ async function recover(paymentId) {
   if (data.complete) return data;
   let proof = await readProof(data.payment);
   if (data.reviewOnly) {
-    if (proof.status === 'canceled') return rpc('record_gig_authorization_expiry', { p_payment_id: paymentId, p_expiry_id: data.operation.id, p_proof: proof });
+    if (proof.status === 'canceled') return record({ p_payment_id: paymentId, p_expiry_id: data.operation.id, p_proof: proof });
     return { pending: true, needsReview: true, operation: data.operation };
   }
   data = await rpc('begin_gig_authorization_expiry', { p_payment_id: paymentId, p_expected: data.expected, p_proof: proof });
   if (data.notDue || data.complete || data.operation?.state === 'complete') return data;
   const operationId = data.operation.id;
   const args = { p_payment_id: paymentId, p_expiry_id: operationId };
-  if (proof.status === 'canceled') return rpc('record_gig_authorization_expiry', { ...args, p_proof: proof });
+  if (proof.status === 'canceled') return record({ ...args, p_proof: proof });
   // Read again before the final locked admission. Provider mutations are never
   // based only on the proof collected before acquiring the pending barrier.
   proof = await readProof(data.payment);
-  if (proof.status === 'canceled') return rpc('record_gig_authorization_expiry', { ...args, p_proof: proof });
+  if (proof.status === 'canceled') return record({ ...args, p_proof: proof });
   data = await rpc('claim_gig_authorization_expiry', { ...args, p_proof: proof });
   if (data.complete) return data;
   const leaseId = data.operation.lease_id;
@@ -74,7 +80,7 @@ async function recover(paymentId) {
     }
     proof = await readProof(data.payment);
     if (proof.status !== 'canceled') throw Object.assign(new Error('Authorization release remains pending.'), { code: 'EXPIRY_PROVIDER_UNKNOWN' });
-    return await rpc('record_gig_authorization_expiry', { ...args, p_proof: proof });
+    return await record({ ...args, p_proof: proof });
   } catch (error) {
     await rpc('release_gig_expiry_lease', { p_id: operationId, p_lease_id: leaseId, p_error: 'RECONCILIATION_REQUIRED' });
     throw error;

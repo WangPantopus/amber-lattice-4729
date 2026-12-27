@@ -508,6 +508,8 @@ internal fun BusinessSearchField(
     value: String,
     focused: Boolean,
     onChange: (String) -> Unit,
+    placeholder: String = "Search categories — e.g. \"tutor\", \"lawn care\"",
+    fieldTestTag: String = "createBusinessSearchField",
 ) {
     val shape = RoundedCornerShape(Radii.lg)
     val borderColor =
@@ -546,11 +548,11 @@ internal fun BusinessSearchField(
             modifier =
                 Modifier
                     .weight(1f)
-                    .testTag("createBusinessSearchField"),
+                    .testTag(fieldTestTag),
             decorationBox = { inner ->
                 if (value.isEmpty()) {
                     Text(
-                        text = "Search categories — e.g. \"tutor\", \"lawn care\"",
+                        text = placeholder,
                         style = PantopusTextStyle.body,
                         color = PantopusColors.appTextMuted,
                     )

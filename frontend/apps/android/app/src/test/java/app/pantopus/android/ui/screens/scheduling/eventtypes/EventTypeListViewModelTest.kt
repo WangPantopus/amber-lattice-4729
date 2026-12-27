@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.scheduling.eventtypes
 
 import androidx.lifecycle.SavedStateHandle
+import app.pantopus.android.data.api.models.businesses.BusinessAccessDto
 import app.pantopus.android.data.api.models.homes.MyHome
 import app.pantopus.android.data.api.models.homes.MyHomesResponse
 import app.pantopus.android.data.api.models.scheduling.BookingPageDto
@@ -15,6 +16,7 @@ import app.pantopus.android.data.api.models.users.UserDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
@@ -53,6 +55,7 @@ class EventTypeListViewModelTest {
     private val errors = SchedulingErrorDecoder(Moshi.Builder().build())
     private val flags = SchedulingFeatureFlags().apply { paidForTesting = true }
     private val relay = SchedulingEditorOwnerRelay()
+    private val team: BusinessTeamRepository = mockk()
 
     @Before
     fun setup() {
@@ -60,6 +63,7 @@ class EventTypeListViewModelTest {
         every { auth.state } returns MutableStateFlow(AuthRepository.State.SignedIn(user()))
         coEvery { homes.myHomes() } returns NetworkResult.Success(MyHomesResponse(homes = listOf(home("home-7")), message = null))
         coEvery { repo.getBookingPage(any()) } returns NetworkResult.Success(page())
+        coEvery { team.access(any()) } returns NetworkResult.Success(BusinessAccessDto(hasAccess = true, isOwner = true))
     }
 
     @After
@@ -101,6 +105,7 @@ class EventTypeListViewModelTest {
         errors,
         flags,
         relay,
+        team,
         SavedStateHandle(
             buildMap {
                 ownerKind?.let { put(SchedulingRoutes.ARG_OWNER_KIND, it) }

@@ -53,7 +53,7 @@ afterEach(() => { jest.restoreAllMocks(); delete db.storage; });
 describe('Home document permissions', () => {
   test.each([
     ['former occupant', null],
-    ['current occupant denied docs.view', { user_id: userId, is_active: true }],
+    ['current occupant without docs.manage', { user_id: userId, is_active: true }],
   ])('denies private listing to a %s despite the Home relation', async (_label, occupancy) => {
     checkHomePermission.mockResolvedValue({ hasAccess: false, isOwner: false, occupancy });
     const from = jest.spyOn(db, 'from');
@@ -61,10 +61,10 @@ describe('Home document permissions', () => {
     expect(response.status).toBe(403);
     expect(response.body.files).toBeUndefined();
     expect(from.mock.calls.some(([table]) => table === 'File')).toBe(false);
-    expect(checkHomePermission).toHaveBeenCalledWith(homeId, userId, 'docs.view');
+    expect(checkHomePermission).toHaveBeenCalledWith(homeId, userId, 'docs.manage');
   });
 
-  test.each([false, true])('allows docs.view for a permitted member (owner=%s)', async (isOwner) => {
+  test.each([false, true])('allows docs.manage for a permitted member (owner=%s)', async (isOwner) => {
     checkHomePermission.mockResolvedValue({ hasAccess: true, isOwner });
     const response = await request(app).get(`/api/files/home/${homeId}?visibility=private`);
     expect(response.status).toBe(200);

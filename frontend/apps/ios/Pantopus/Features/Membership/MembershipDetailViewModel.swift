@@ -418,13 +418,12 @@ public final class MembershipDetailViewModel {
 }
 
 private extension MembershipTier {
-    /// Map the backend tier rank (1–4) onto the fan-facing 3-rung ladder.
-    /// Rank 4 (Direct) folds into Gold — the membership card models only
-    /// Bronze / Silver / Gold paper-card treatments.
+    /// Map the backend tier rank (1–4) onto the fan-facing 3-rung ladder, as the composer names them: 2 is Bronze, 3
+    /// Silver, 4 Gold. A free follow (1) has Bronze's card: there are only three.
     init(rank: Int?) {
         switch rank ?? 1 {
-        case ...1: self = .bronze
-        case 2: self = .silver
+        case ...2: self = .bronze
+        case 3: self = .silver
         default: self = .gold
         }
     }

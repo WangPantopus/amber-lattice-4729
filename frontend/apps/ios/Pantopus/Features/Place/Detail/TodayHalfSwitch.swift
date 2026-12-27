@@ -57,6 +57,7 @@ struct TodayHalfSwitch: View {
                     .background(active ? Theme.Color.primarySolid : Color.clear)
                     .clipShape(Capsule())
                     .contentShape(Capsule())
+                    .pointerRowHover(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("todayHalfSegment_\(option.rawValue)")

@@ -45,6 +45,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -176,6 +177,8 @@ internal fun ProfileShareSheet(
             val loaded = state as? ProfileShareUiState.Loaded
             val visitor = loaded?.share?.visitor
             val linkPage = (linkPreview as? LinkPreviewState.Ready)?.page
+            // The tab a visitor's view is on; each view starts on its first.
+            var previewTab by remember(linkPage, showVisitor) { mutableStateOf<String?>(null) }
             // Back ends a visitor's view first; only then does it close the sheet.
             BackHandler(enabled = linkPage != null) { model.endLinkPreview() }
             BackHandler(enabled = linkPage == null && showVisitor) { showVisitor = false }
@@ -183,8 +186,8 @@ internal fun ProfileShareSheet(
             if (linkPage != null) {
                 ProfileSourcesFrame(
                     page = linkPage,
-                    selectedTab = null,
-                    onSelectTab = {},
+                    selectedTab = previewTab,
+                    onSelectTab = { previewTab = it },
                     slots =
                         SourcesFrameSlots(
                             topBar = { PreviewBanner(audience = PreviewAudience.Anyone, onDone = model::endLinkPreview) },
@@ -208,8 +211,8 @@ internal fun ProfileShareSheet(
             } else if (showVisitor && visitor != null) {
                 ProfileSourcesFrame(
                     page = visitor,
-                    selectedTab = null,
-                    onSelectTab = {},
+                    selectedTab = previewTab,
+                    onSelectTab = { previewTab = it },
                     slots =
                         SourcesFrameSlots(
                             topBar = { PreviewBanner(audience = PreviewAudience.Anyone, onDone = { showVisitor = false }) },
@@ -280,7 +283,9 @@ internal fun ProfileShareSheet(
                                     words = ABOUT_YOU,
                                     share = share,
                                     saving = s.saving,
-                                    leading = { FixedShareRow("Portrait, name and rings", "Always shown", divider = false) },
+                                    leading = {
+                                        FixedShareRow("Portrait, name, rings and picture at the top", "Always shown", divider = false)
+                                    },
                                     onToggle = model::setPart,
                                     onOpenWho = { showWho = true },
                                     onOpenCitySetting = onOpenCitySetting,
@@ -339,12 +344,13 @@ internal fun ProfileShareSheet(
                                         link = link,
                                         share = share,
                                         saving = linkSaving,
-                                        onCreate = { linkName, parts, endsOn ->
-                                            model.createLink(linkName, parts, endsOn) { made -> linkSheet = made.id }
+                                        onCreate = { linkName, parts, pieces, endsOn ->
+                                            model.createLink(linkName, parts, pieces, endsOn) { made -> linkSheet = made.id }
                                         },
                                         onUpdate = { parts, endsOn, clearEnd, switchedOff ->
                                             link?.let { model.updateLink(it.id, null, parts, endsOn, clearEnd, switchedOff) }
                                         },
+                                        onPieces = { pieces -> link?.let { model.setLinkPieces(it.id, pieces) } },
                                         onDelete = { link?.let { model.deleteLink(it.id) { linkSheet = null } } },
                                         onCopy = { l ->
                                             linkUrl(l)?.let {

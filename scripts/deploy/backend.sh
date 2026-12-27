@@ -51,7 +51,8 @@ confine_options=(--cap-drop ALL --security-opt no-new-privileges)
 trace_options=(-e OTEL_EXPORTER_OTLP_ENDPOINT=http://172.17.0.1:4318)
 # The national business catalog's search file (backend/services/businessCatalog/watcher.js) lives on the host's own
 # volume, which the founder mounts at this directory. The API reads and replaces it there, so it outlives each
-# release. A host without the directory runs exactly as before: the API then keeps nothing between releases.
+# release; the worker opens it for the nightly website check (backend/jobs/verifyFlaggedListings.js). A host without
+# the directory runs exactly as before: the API then keeps nothing between releases.
 catalog_dir=${PANTOPUS_BUSINESS_CATALOG_DIR:-/var/lib/pantopus/business-catalog}
 catalog_options=()
 if [[ -d "$catalog_dir" ]]; then
@@ -304,6 +305,7 @@ if exists "$worker"; then
 fi
 worker_created=true
 docker run -d --name "$worker" --env-file "$env_file" "${log_options[@]}" "${confine_options[@]}" \
+  ${catalog_options[@]+"${catalog_options[@]}"} \
   -e NODE_ENV=production -e APP_ENV="$target" "${trace_options[@]}" \
   -e PGBOSS_ENABLED=true -e CRON_ENABLED=true --restart unless-stopped \
   --health-cmd='node scripts/worker-healthcheck.js' --health-interval=5s --health-start-period=30s \

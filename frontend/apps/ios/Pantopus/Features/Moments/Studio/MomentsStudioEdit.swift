@@ -16,7 +16,7 @@ import SwiftUI
 
 @Observable
 @MainActor
-final class MomentsStudioEditModel {
+final class MomentsStudioEditModel: Identifiable {
     let moment: MomentDTO
     var caption: String
     var stamps: [MomentStampPlacement]
@@ -177,9 +177,12 @@ struct MomentsStudioEdit: View {
     let onSaved: (MomentDTO) -> Void
     let onClose: () -> Void
     @FocusState private var writing: Bool
+    /// How the screen is held: on the open Duo sideways and a wide iPad window the picture keeps the left half and the
+    /// controls the right, as in the Studio (`MomentsStudioDuo`); on a table the picture has the half that stands.
+    @State private var duo = MomentsDuoScreen()
 
-    init(moment: MomentDTO, picture: UIImage?, onSaved: @escaping (MomentDTO) -> Void, onClose: @escaping () -> Void) {
-        _model = State(initialValue: MomentsStudioEditModel(moment: moment))
+    init(model: MomentsStudioEditModel, picture: UIImage?, onSaved: @escaping (MomentDTO) -> Void, onClose: @escaping () -> Void) {
+        _model = State(initialValue: model)
         self.picture = picture
         self.onSaved = onSaved
         self.onClose = onClose
@@ -195,15 +198,17 @@ struct MomentsStudioEdit: View {
 
     var body: some View {
         GeometryReader { geo in
-            let full = CGSize(
+            let screen = CGSize(
                 width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
                 height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
             )
+            let halves = MomentsStudioEditHalves(duo, moment: model.moment, screen: screen, safe: geo.safeAreaInsets)
+            let full = halves.picture
             // Whole as posted (phase 5 A), else today's fill: the stamps sit on the frame the picture is drawn in.
             let frame = MomentsStudioEditWhole.frame(of: model.moment, picture: pictureSize, in: full)
             let aspect = frame.width / max(frame.height, 1)
             let safe = MomentsStudioEditWhole.safe(of: model.moment, aspect: aspect)
-            let startScale = min(max(Double(full.width / max(frame.width, 1)), 0.25), 4)
+            let startScale = min(max(Double(halves.stampWidth / max(frame.width, 1)), 0.25), 4)
             ZStack {
                 Color.black
                 if model.moment.kind == .text {
@@ -239,13 +244,18 @@ struct MomentsStudioEdit: View {
                 }
             }
             .frame(width: full.width, height: full.height)
-            .overlay(alignment: .top) { topRow(safeTop: geo.safeAreaInsets.top) }
+            .frame(width: screen.width, height: screen.height, alignment: halves.alignment)
+            .background(Color.black)
+            .overlay(alignment: .top) { topRow(safeTop: halves.controlsTop).padding(.leading, halves.controlsLeading) }
             .onChange(of: frame, initial: true) { _, _ in model.placing = StudioEditPlacing(startScale: startScale, safe: safe) }
-            .overlay(alignment: .bottom) { lower(safeBottom: geo.safeAreaInsets.bottom) }
+            .overlay(alignment: .bottom) { lower(safeBottom: halves.controlsBottom).padding(.leading, halves.controlsLeading) }
             .ignoresSafeArea()
         }
         .environment(\.colorScheme, .dark)
-        .sheet(isPresented: $model.showsTray) { tray }
+        // The stamps tray: a sheet on phones, a panel over the controls' half on big screens (`studioToolSheet`).
+        .studioToolSheet(isPresented: $model.showsTray, detents: [.medium]) { MomentsStudioEditTray(model: model) }
+        .environment(\.momentsDuoScreen, duo)
+        .readsMomentsDuoScreen($duo)
         .alert("Discard your changes?", isPresented: $model.asksDiscard) {
             Button("Discard", role: .destructive) { onClose() }
                 .accessibilityIdentifier("moments.edit.discard")
@@ -257,18 +267,25 @@ struct MomentsStudioEdit: View {
         ) {
             Button("OK") { onClose() }
         }
+        // The stamps have their own Escape, sheet or panel.
+        .mailClosesOnEscape(dropsWords: model.showsTray, perform: close)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.edit")
+    }
+
+    private func close() {
+        if model.changed { model.asksDiscard = true } else { onClose() }
     }
 
     // MARK: - Top: the X and the one tool an edit has
 
     private func topRow(safeTop: CGFloat) -> some View {
         HStack(alignment: .top) {
-            Button { model.changed ? (model.asksDiscard = true) : onClose() } label: {
+            Button(action: close) {
                 Icon(.x, size: 22, strokeWidth: 2.4, color: .white)
                     .frame(width: 44, height: 44)
                     .background(Circle().fill(Color.black.opacity(0.42)))
+                    .pointerHighlight(cornerRadius: Radii.pill)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
@@ -287,6 +304,7 @@ struct MomentsStudioEdit: View {
                             .background(Circle().fill(Color.black.opacity(0.42)))
                     }
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("moments.edit.rail.stamps")
@@ -361,6 +379,7 @@ struct MomentsStudioEdit: View {
                 .background(Capsule().fill(on ? Color.white : Color.white.opacity(0.12)))
                 .overlay(Capsule().strokeBorder(Color.white.opacity(on ? 0 : 0.3), lineWidth: 1))
                 .contentShape(Capsule())
+                .pointerControl(filled: on, cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
@@ -400,17 +419,19 @@ struct MomentsStudioEdit: View {
         return hours == 1 ? "Fades in 1 hour" : "Fades in \(hours) hours"
     }
 
-    private var saveButton: some View {
-        Button {
-            writing = false
-            Task {
-                switch await model.save() {
-                case let .saved(updated): onSaved(updated)
-                case .closed: onClose()
-                case .stays: break
-                }
+    private func save() {
+        writing = false
+        Task {
+            switch await model.save() {
+            case let .saved(updated): onSaved(updated)
+            case .closed: onClose()
+            case .stays: break
             }
-        } label: {
+        }
+    }
+
+    private var saveButton: some View {
+        Button(action: save) {
             ZStack {
                 Text("Save").opacity(model.isSaving ? 0 : 1)
                 if model.isSaving { ProgressView().tint(.white) }
@@ -421,20 +442,12 @@ struct MomentsStudioEdit: View {
             .frame(minHeight: 52)
             .background(Capsule().fill(Theme.Color.primary600.opacity(model.changed ? 1 : 0.45)))
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(!model.changed || model.isSaving)
+        .sendsOnCommandReturn("Save", enabled: model.changed, isSending: model.isSaving, perform: save)
         .accessibilityIdentifier("moments.edit.save")
-    }
-
-    // MARK: - The tray: the stamps an edit may place
-
-    private var tray: some View {
-        MomentsStudioEditTray(model: model)
-            .presentationDetents([.medium])
-            .presentationDragIndicator(.visible)
-            .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
-            .environment(\.colorScheme, .dark)
     }
 }
 

@@ -4,6 +4,8 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ChevronLeft, Hourglass, ShieldCheck, Upload, Users } from 'lucide-react';
 import { useHomeAccess } from '@/hooks/useHomeAccess';
+import { useVerifyOptions } from '@/components/place/fastVerify/useVerifyOptions';
+import { isVersion2 } from '@/components/place/fastVerify/version2';
 
 export default function ClaimSubmittedPage() {
   const params = useParams();
@@ -15,6 +17,8 @@ export default function ClaimSubmittedPage() {
   // A claim on a Home someone else added gives no way in until it's approved, so its dashboard
   // can't open; My Homes lists the claim ("Check current status").
   const { denied: noHomeAccess } = useHomeAccess(homeId);
+  // VERIFY2: the claim's page opens on where the claim stands; this button is for its documents.
+  const newer = isVersion2(useVerifyOptions(homeId).data);
 
   return (
     <div className="min-h-screen bg-app-surface-raised">
@@ -51,7 +55,7 @@ export default function ClaimSubmittedPage() {
             <div className="w-full max-w-md flex gap-3 p-4 mb-8 rounded-xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900 text-left">
               <ShieldCheck className="w-5 h-5 text-amber-700 dark:text-amber-300 flex-shrink-0 mt-0.5" />
               <p className="text-sm text-amber-900 dark:text-amber-100">
-                If your claim challenges the current household verification, sensitive ownership actions stay restricted while that review is pending. Check your saved claim for its current status.
+                Someone already owns this home on Pantopus, so Pantopus reviews your claim. The current owner knows a claim was made, but can’t see your documents.
               </p>
             </div>
           ) : null}
@@ -62,7 +66,7 @@ export default function ClaimSubmittedPage() {
             </Link>
             <button
               type="button"
-              onClick={() => router.push(`/app/homes/${homeId}/claim-owner/evidence`)}
+              onClick={() => router.push(`/app/homes/${homeId}/claim-owner/evidence${newer ? '?upload=1' : ''}`)}
               className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl border border-app-border text-app-text font-medium hover:bg-app-surface-sunken"
             >
               <Upload className="w-4 h-4" />

@@ -7,9 +7,8 @@ import type { NearbySupportTrainListItem } from '@pantopus/types';
 
 function formatDistanceMeters(meters: number | null | undefined): string | null {
   if (meters == null || !Number.isFinite(Number(meters))) return null;
-  const m = Number(meters);
-  if (m < 1609) return `${Math.round(m)}m`;
-  return `${(m / 1609).toFixed(1)}mi`;
+  const miles = Number(meters) / 1609.34;
+  return miles < 1 ? '<1 mi' : `${Math.round(miles)} mi`;
 }
 
 interface SupportTrainRowProps {
@@ -24,7 +23,7 @@ export default function SupportTrainRow({ train }: SupportTrainRowProps) {
     train.city && train.state ? `${train.city}, ${train.state}` : train.city || train.state || null;
   const slotsLine =
     train.open_slots_count > 0
-      ? `${train.open_slots_count} open slot${train.open_slots_count !== 1 ? 's' : ''}`
+      ? `${train.open_slots_count} open date${train.open_slots_count !== 1 ? 's' : ''}`
       : 'View schedule';
 
   return (

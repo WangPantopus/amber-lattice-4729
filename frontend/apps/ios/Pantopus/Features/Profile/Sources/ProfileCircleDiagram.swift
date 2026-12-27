@@ -68,7 +68,8 @@ struct ProfileCircleDiagram: View {
             .frame(width: Geo.width, height: Geo.height)
             .scaleEffect(scale, anchor: .topLeading)
             .frame(width: Geo.width * scale, height: Geo.height * scale, alignment: .topLeading)
-            .frame(maxWidth: .infinity)
+            // As narrow as it is given on a big screen (a slim window or column); a phone's drawing stays as it was.
+            .frame(minWidth: WideLayout.isBigScreen ? 0 : nil, maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
             // The words' boxes hold up to here; from the first accessibility size the screen shows lists instead.
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -158,6 +159,7 @@ struct ProfileCircleDiagram: View {
                 ProfileCircleFace(person: person, size: Geo.radius * 2, chosen: chosen == person)
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityLabel(person.spokenInCircle)
             .accessibilityHint("Shows the pieces you share")
             .accessibilityAddTraits(chosen == person ? [.isButton, .isSelected] : .isButton)
@@ -206,6 +208,7 @@ struct ProfileCircleDiagram: View {
         .multilineTextAlignment(.center)
         .frame(width: width, height: Geo.labelHeight, alignment: above ? .bottom : .top)
         .contentShape(Rectangle())
+        .pointerCardHover(cornerRadius: Radii.sm, when: slot.person != nil)
         .onTapGesture { if let person = slot.person { onChoose(person) } }
         .accessibilityHidden(true)
         .position(x: slot.point.x, y: centreY)

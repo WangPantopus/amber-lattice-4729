@@ -16,7 +16,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('./logger');
 const { getActiveOccupancy, mapLegacyRole } = require('./homePermissions');
-const { householdHomeIds } = require('./homeMailAccess');
+const { householdHomeIds, onlyHousehold } = require('./homeMailAccess');
 const { isPersonaEnabled } = require('./featureFlags');
 
 // Radius in meters for "nearby" determination
@@ -25,6 +25,7 @@ const GPS_PROXIMITY_METERS = 5000; // ~3.1 miles
 // A crew counts as a verified business only from document verification up: self-attested is the owner's own
 // word, and a crew's location is owner-entered, so anything weaker would let anyone claim trust anywhere.
 const { VERIFICATION_RANK } = require('./businessConstants');
+const { notEndedYet } = require('./homeAccessPolicy');
 
 function parsePostGISPoint(point) {
   if (!point) return null;
@@ -101,7 +102,7 @@ async function computeTrustState(userId, latitude, longitude) {
       .from('HomeOccupancy')
       .select('home_id, role, role_base')
       .eq('user_id', userId)
-      .eq('is_active', true));
+      .eq('is_active', true).or(notEndedYet()));
     // The crew's own account (BusinessProfile is keyed by business_user_id).
     const ownedBusinessRead = settle(supabaseAdmin
       .from('BusinessProfile')
@@ -370,12 +371,11 @@ async function getPostingIdentities(userId) {
       }
     }
 
-    // 3) Home identities (only homes where user has active occupancy)
-    const { data: occupancies } = await supabaseAdmin
+    // 3) Home identities (only homes whose household they belong to)
+    const { data: occupancies } = await onlyHousehold(supabaseAdmin
       .from('HomeOccupancy')
       .select('home_id, role, role_base')
-      .eq('user_id', userId)
-      .eq('is_active', true);
+      .eq('user_id', userId));
 
     if (occupancies) {
       const homeIds = occupancies.map(o => o.home_id);

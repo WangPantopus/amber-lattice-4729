@@ -173,6 +173,7 @@ struct MomentsStudioLooksRow: View {
                     .font(.system(size: 12, weight: picked ? .bold : .medium))
                     .foregroundStyle(picked ? Theme.Color.primaryTint : Theme.Color.appTextSecondary)
             }
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(look.title)
@@ -302,6 +303,7 @@ struct MomentsStudioStripRow: View {
                 .frame(height: 28)
                 .background(Capsule().fill(Theme.Color.appSurfaceRaised))
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
                 // One step smaller to the eye (PHASE-6 C), 44 pt to the finger.
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())

@@ -19,6 +19,7 @@ import app.pantopus.android.data.api.models.businessfounding.FoundingOfferStatus
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessMoneyRepository
+import app.pantopus.android.data.businesses.BusinessWaitingRepository
 import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.businessfounding.BusinessFoundingRepository
 import app.pantopus.android.data.profile.ProfileRepository
@@ -68,6 +69,7 @@ class BusinessOwnerViewModel
         private val prefs: SharedPreferences,
         savedStateHandle: SavedStateHandle,
         private val money: BusinessMoneyRepository,
+        private val waiting: BusinessWaitingRepository? = null,
     ) : ViewModel() {
         private val businessId: String =
             requireNotNull(savedStateHandle[BUSINESS_OWNER_BUSINESS_ID_KEY]) {
@@ -259,6 +261,8 @@ class BusinessOwnerViewModel
                     return@coroutineScope
                 }
                 val dashboard = (dash as NetworkResult.Success).data
+                waiting?.noteRefunds(businessId, dashboard.refundAsks)
+                waiting?.noteTables(businessId, dashboard.tableRequests)
                 val access = dashboard.access ?: BusinessAccessDto()
                 val publicData = publicRead.await()
                 val renderData =
@@ -425,6 +429,9 @@ class BusinessOwnerViewModel
                 access = access,
                 // The dashboard says whether Wave F is on, so its entries draw with the page, not after Insights loads.
                 insightsV2 = dashboard.features?.insightsV2 == true,
+                takesOrders = dashboard.commerceSettings != null,
+                orderingOn = dashboard.commerceSettings?.orderingEnabled == true,
+                pendingOrders = dashboard.pendingOrdersCount ?: 0,
             ).let { content -> insights?.let { content.withInsights(it) } ?: content }
         }
 
@@ -440,6 +447,7 @@ class BusinessOwnerViewModel
             val customers = insights.customers
             return copy(
                 insights = v2Tiles(insights),
+                week = weekTiles(insights, orderingOn),
                 insightsV2 = true,
                 actionQueue = insights.actionQueue,
                 customersSummary =
@@ -451,7 +459,7 @@ class BusinessOwnerViewModel
         }
 
         /**
-         * Wave F tiles from `?period=7d`: Views and Actions (action taps) with the server's trend against the 7 days before
+         * Wave F tiles from `?period=7d`: Views and Button taps with the server's trend against the 7 days before
          * (none when that window was empty, down as well as up), and Customers, which is all-time and says so.
          */
         private fun v2Tiles(insights: BusinessInsightsResponse): List<OwnerInsightTile> {
@@ -466,9 +474,9 @@ class BusinessOwnerViewModel
                     OwnerInsightTile("views", PantopusIcon.Eye, "–", "Views", spoken = "Views didn't load")
                 },
                 if (taps != null) {
-                    v2Tile("actions", PantopusIcon.Hand, taps.total, "Actions", "action taps in the last 7 days", taps.trend)
+                    v2Tile("actions", PantopusIcon.Hand, taps.total, "Button taps", "button taps in the last 7 days", taps.trend)
                 } else {
-                    OwnerInsightTile("actions", PantopusIcon.Hand, "–", "Actions", spoken = "Action taps didn't load")
+                    OwnerInsightTile("actions", PantopusIcon.Hand, "–", "Button taps", spoken = "Button taps didn't load")
                 },
                 if (customers != null) {
                     OwnerInsightTile(
@@ -578,23 +586,6 @@ class BusinessOwnerViewModel
                 else -> BusinessPermission.PROFILE_EDIT
             }
 
-        private fun ownerReview(dto: BusinessOwnerReviewDto): OwnerReviewItem {
-            val meta =
-                listOfNotNull(relativeTimestamp(dto.createdAt), dto.gigTitle?.takeIf { it.isNotEmpty() })
-                    .joinToString(" · ")
-            return OwnerReviewItem(
-                id = dto.id,
-                reviewerName = dto.reviewerName?.takeIf { it.isNotEmpty() } ?: "Anonymous",
-                reviewerAvatarUrl = dto.reviewerAvatar,
-                meta = meta,
-                rating = dto.rating,
-                body = dto.comment.orEmpty(),
-                reply = dto.ownerResponse?.takeIf { it.isNotEmpty() },
-                paidCustomer = dto.paidCustomer == true,
-                photos = BusinessProfileMapper.photosOf(dto.mediaUrls),
-            )
-        }
-
         // MARK: - Formatting
 
         private fun editedMeta(
@@ -616,24 +607,6 @@ class BusinessOwnerViewModel
             return String.format(java.util.Locale.US, "%.1fk", truncated).replace(".0k", "k")
         }
 
-        private fun relativeTimestamp(iso: String?): String? {
-            if (iso.isNullOrEmpty()) return null
-            val instant =
-                try {
-                    Instant.parse(iso)
-                } catch (_: Throwable) {
-                    return null
-                }
-            val seconds = Duration.between(instant, Instant.now()).seconds
-            return when {
-                seconds < 60 -> "just now"
-                seconds < 3_600 -> "${seconds / 60}m ago"
-                seconds < 86_400 -> "${seconds / 3_600}h ago"
-                seconds < 604_800 -> "${seconds / 86_400}d ago"
-                else -> "${seconds / 604_800}w ago"
-            }
-        }
-
         companion object {
             /** The owner strip's window (Wave F §5.1): the last 7 days. */
             const val OWNER_TILES_PERIOD = "7d"
@@ -648,6 +621,42 @@ class BusinessOwnerViewModel
                 val remaining = status.slotsRemaining ?: 0
                 if (status.isOfferActive != true || alreadyClaimed || remaining <= 0) return null
                 return OwnerFoundingOffer(slotsRemaining = remaining)
+            }
+
+            /** One review as the business reads it; Customers · Reviews reads it the same way. */
+            fun ownerReview(dto: BusinessOwnerReviewDto): OwnerReviewItem {
+                val meta =
+                    listOfNotNull(relativeTimestamp(dto.createdAt), dto.gigTitle?.takeIf { it.isNotEmpty() })
+                        .joinToString(" · ")
+                return OwnerReviewItem(
+                    id = dto.id,
+                    reviewerName = dto.reviewerName?.takeIf { it.isNotEmpty() } ?: "Anonymous",
+                    reviewerAvatarUrl = dto.reviewerAvatar,
+                    meta = meta,
+                    rating = dto.rating,
+                    body = dto.comment.orEmpty(),
+                    reply = dto.ownerResponse?.takeIf { it.isNotEmpty() },
+                    paidCustomer = dto.paidCustomer == true,
+                    photos = BusinessProfileMapper.photosOf(dto.mediaUrls),
+                )
+            }
+
+            private fun relativeTimestamp(iso: String?): String? {
+                if (iso.isNullOrEmpty()) return null
+                val instant =
+                    try {
+                        Instant.parse(iso)
+                    } catch (_: Throwable) {
+                        return null
+                    }
+                val seconds = Duration.between(instant, Instant.now()).seconds
+                return when {
+                    seconds < 60 -> "just now"
+                    seconds < 3_600 -> "${seconds / 60}m ago"
+                    seconds < 86_400 -> "${seconds / 3_600}h ago"
+                    seconds < 604_800 -> "${seconds / 86_400}d ago"
+                    else -> "${seconds / 604_800}w ago"
+                }
             }
         }
     }

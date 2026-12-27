@@ -43,7 +43,7 @@ struct CouponScanSheet: View {
             case .entry:
                 entry
             case let .confirming(coupon):
-                CouponScanConfirmView(viewModel: viewModel, coupon: coupon)
+                CouponScanConfirmView(viewModel: viewModel, coupon: coupon, businessName: businessName)
             case let .redeemed(result):
                 CouponScanResultView(
                     style: .success,
@@ -55,23 +55,20 @@ struct CouponScanSheet: View {
                     onDone: { dismiss() }
                 )
             case let .refused(refusal):
-                CouponScanResultView(
-                    style: refusal.tone == .warning ? .warning : .error,
-                    title: refusal.title,
-                    detail: refusal.detail,
-                    primaryTitle: "Try again",
-                    primaryIdentifier: "couponScan.tryAgain",
-                    onPrimary: { viewModel.reset() },
-                    onDone: { dismiss() }
-                )
+                CouponScanRefusedView(refusal: refusal, isBusy: viewModel.isLooking) { await viewModel.goOn(from: refusal) }
             }
         }
         .background(Theme.Color.appBg)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("couponScan.sheet")
+        // Close drops a typed code without asking, so Esc is Close only while nothing is typed. No key redeems.
+        // While the coupon is being used it stays, on a phone too: only it says whether that worked.
+        .keepsTypedWords(!viewModel.closesFreely, isBusy: viewModel.isRedeeming)
+        .closesOnEscape(enabled: viewModel.closesFreely) { dismiss() }
         .task { await requestCameraIfNeeded() }
         .onChange(of: viewModel.codeText) { _, _ in viewModel.tidyCode() }
         .onChange(of: viewModel.subtotalText) { _, _ in viewModel.subtotalChanged() }
+        .presentationSizingPageOnIPad()
     }
 
     private var header: some View {
@@ -80,8 +77,10 @@ struct CouponScanSheet: View {
                 Icon(.x, size: 20, color: Theme.Color.appText)
                     .frame(width: 40, height: 40)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
+            .disabled(viewModel.isRedeeming)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("couponScan.close")
             VStack(spacing: 1) {
@@ -108,11 +107,17 @@ struct CouponScanSheet: View {
 
     private var entry: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
+            // On a wide sheet the camera and the typed code sit side by side; elsewhere the code is under the camera.
+            WideColumns {
                 viewfinder
+                    .placeColumn(.leading, order: 0)
                 codeEntry
+                    // In one column the gap under the camera; beside it, level with its top.
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
             }
-            .padding(Spacing.s4)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins()
         }
     }
 

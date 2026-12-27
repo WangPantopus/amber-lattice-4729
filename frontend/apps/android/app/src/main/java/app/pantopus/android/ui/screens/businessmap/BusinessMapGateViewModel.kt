@@ -11,8 +11,11 @@ import javax.inject.Inject
 class BusinessMapGateViewModel
     @Inject
     constructor(
-        feature: BusinessMapFeature,
+        private val feature: BusinessMapFeature,
     ) : ViewModel() {
         /** The server switch `business_map` is on for the signed-in person. */
         val on: StateFlow<Boolean> = feature.on
+
+        /** Whether a listing's link opens on the map, read from the server when this phone doesn't know. */
+        suspend fun linkAnswer(): Boolean = feature.linkAnswer()
     }

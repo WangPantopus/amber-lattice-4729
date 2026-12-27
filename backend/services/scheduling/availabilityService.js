@@ -450,11 +450,11 @@ async function businessHosts(businessId, eventType) {
   return (await readBusinessHosts(businessId, eventType, null))(true);
 }
 
-// Opening the availability screen makes everyone a schedule: weekdays 9 to 5, Eastern. One nobody has touched is not a
-// schedule they chose, so a business is never booked by it.
+// Opening the availability screen makes everyone a schedule: weekdays 9 to 5, where they are. One nobody has touched is not a
+// schedule they chose, so a business is never booked by it. `starter` marks it; the rest catches a save that didn't clear the mark.
 function isUntouchedSchedule(schedule) {
   const made = Date.parse(schedule.created_at);
-  return schedule.timezone === 'America/New_York' && schedule.updated_at === schedule.created_at
+  return schedule.starter === true && schedule.updated_at === schedule.created_at
     && schedule.overrides.length === 0 && schedule.rules.length === 5
     && schedule.rules.every((r) => r.weekday >= 1 && r.weekday <= 5 && r.start_time === '09:00:00' && r.end_time === '17:00:00'
       && Math.abs(Date.parse(r.created_at) - made) < 60 * 1000);
@@ -464,7 +464,7 @@ function isUntouchedSchedule(schedule) {
 async function schedulesSetBy(userIds) {
   if (!userIds.length) return new Map();
   const { data, error } = await supabaseAdmin.from('AvailabilitySchedule')
-    .select('id, user_id, timezone, created_at, updated_at, rules:AvailabilityRule(weekday, start_time, end_time, created_at), '
+    .select('id, user_id, timezone, starter, created_at, updated_at, rules:AvailabilityRule(weekday, start_time, end_time, created_at), '
       + 'overrides:AvailabilityOverride(date, is_unavailable, start_time, end_time)')
     .in('user_id', userIds).eq('is_default', true);
   if (error) throw error;
@@ -683,12 +683,15 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
   if (!activeMemberIds.length) return [];
 
   const mode = eventType.assignment_mode || 'one_on_one';
+  // What is busy is read a day wider than the range on each side: a booking that ends before the range, or starts
+  // after it, still blocks times inside it through its own buffer and this event type's (12 hours each at most).
+  // Without that, a range of one time (isSlotAvailable, a link that names a time) never saw the bookings beside it.
   const { busy, groupSeatCounts, groupTimes } = await fetchBusyByMember({
     memberIds: activeMemberIds,
     ownerType,
     ownerId,
-    fromMs,
-    toMs,
+    fromMs: fromMs - DAY_MS,
+    toMs: toMs + DAY_MS,
     excludeBookingId,
     groupEventTypeId: mode === 'group' ? eventType.id : null,
   });
@@ -703,8 +706,10 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
       .eq('event_type_id', eventType.id)
       .in('status', ['pending', 'confirmed'])
       .is('cohost_of_booking_id', null) // co-host shadows are the same meeting, not extra bookings
-      .gte('start_at', new Date(fromMs).toISOString())
-      .lt('start_at', new Date(toMs).toISOString());
+      // Whole UTC days, the days the cap is counted in: a range that starts mid-day (now, or one time) must still
+      // count the bookings earlier and later that day.
+      .gte('start_at', new Date(Math.floor(fromMs / DAY_MS) * DAY_MS).toISOString())
+      .lt('start_at', new Date(Math.ceil(toMs / DAY_MS) * DAY_MS).toISOString());
     if (excludeBookingId) dayQuery = dayQuery.neq('id', excludeBookingId);
     const { data: dayRows } = await dayQuery;
     const counts = new Map();
@@ -783,6 +788,7 @@ module.exports = {
   isSlotAvailable,
   businessHosts,
   schedulesSetBy,
+  isUntouchedSchedule,
   // exported for unit tests:
   _internal: {
     mergeIntervals,

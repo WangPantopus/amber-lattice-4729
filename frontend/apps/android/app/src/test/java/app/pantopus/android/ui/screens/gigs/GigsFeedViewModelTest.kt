@@ -32,7 +32,6 @@ import app.pantopus.android.data.realtime.SocketManager
 import app.pantopus.android.data.widget.WidgetSnapshotData
 import app.pantopus.android.data.widget.WidgetSnapshotStore
 import app.pantopus.android.data.widget.WidgetTaskSnapshot
-import app.pantopus.android.ui.screens.compose.gig.GigComposeBudgetType
 import app.pantopus.android.ui.screens.compose.gig.GigComposeFormState
 import app.pantopus.android.ui.screens.compose.gig.GigComposeLocationMode
 import app.pantopus.android.ui.screens.compose.gig.GigComposePlaceAddress
@@ -923,8 +922,7 @@ class GigsFeedViewModelTest {
         GigComposeFormState(
             title = "Hang 3 shelves in the living room",
             description = "Need three IKEA Lack shelves mounted on drywall.",
-            budgetType = GigComposeBudgetType.Fixed,
-            budgetMin = "60",
+            price = "60",
             scheduleType = GigComposeScheduleType.Flexible,
             locationMode = GigComposeLocationMode.YourAddress,
             homeAddress =

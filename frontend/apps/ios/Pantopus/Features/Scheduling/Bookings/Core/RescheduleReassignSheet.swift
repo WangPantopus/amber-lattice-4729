@@ -27,6 +27,8 @@ struct RescheduleReassignSheet: View {
         @Bindable var viewModel = viewModel
         return pickerView
             .presentationDetents([.large])
+            // Page-sized on an iPad: the calendar and times need the room.
+            .presentationSizingPageOnIPad()
             .presentationDragIndicator(.visible)
             .background(Theme.Color.appSurface)
             .task { await viewModel.load() }
@@ -38,6 +40,9 @@ struct RescheduleReassignSheet: View {
                     onSelect: { id in Task { await viewModel.changeTimezone(id) } },
                     onDone: { showTimezone = false }
                 )
+                // A steady card on iPad: the search's results would otherwise grow and shrink it.
+                .frame(idealHeight: 560)
+                .presentationDetentsFittingContentOnIPad([.large])
             }
             .sheet(isPresented: $viewModel.showSlotTaken) {
                 SlotTakenSheet(
@@ -49,8 +54,12 @@ struct RescheduleReassignSheet: View {
                     onSelect: { alt in Task { if await viewModel.chooseAlternative(alt) { await onCompleted() } } },
                     onPickAnotherTime: { viewModel.dismissSlotTaken() }
                 )
-                .presentationDetents([.medium, .large])
+                .dismissesOnEscape()
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
+            .dismissesOnEscape(enabled: !viewModel.submitting)
+            // While it is being sent it stays, on a phone too: only it says when that failed.
+            .keepsTypedWords(false, isBusy: viewModel.submitting)
             .accessibilityIdentifier("scheduling.rescheduleSheet")
     }
 
@@ -59,28 +68,35 @@ struct RescheduleReassignSheet: View {
     private var pickerView: some View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
+                // Where the sheet holds two phone-wide columns (page-sized on an iPad): the booking, its new time
+                // and who takes it on the left, the day picker and times on the right; elsewhere one column in this
+                // order.
+                WideColumns {
                     // JSX SectionTitle: 16.5pt/700 (not the shared 17pt SheetTitle).
                     Text(viewModel.canReassign && viewModel.eligibleHostCount > 0 ? "Reschedule & reassign" : "Pick a new time")
                         .font(.system(size: 16.5, weight: .bold))
                         .foregroundStyle(Theme.Color.appText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    currentToNew
+                        .schedulingSection(.leading, order: 0)
+                    currentToNew.schedulingSection(.leading, order: 1)
                     // JSX FrameMemberPicker: the "Assign to" avatar rail sits
                     // between the current→new header and the tz/day/slot picker.
                     if viewModel.canReassign {
-                        assignToSection
+                        Group { assignToSection }.schedulingSection(.leading, order: 2)
                     }
-                    slotSection
+                    Group { slotSection }.schedulingSection(.trailing, order: 3)
                     // FrameMemberPicker shows the reassign explainer when a
                     // teammate is targeted.
                     if viewModel.canReassign, viewModel.selectedReassignHostId != nil {
-                        reassignExplainer
+                        reassignExplainer.schedulingSection(.leading, order: 4)
                     }
                 }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s4)
                 .padding(.bottom, Spacing.s4)
+                // In the sheet's corner, in one column (after the title) and in two (after the time zone).
+                .overlay(alignment: .topTrailing) {
+                    if WideLayout.isBigScreen { BookingSheetCloseButton().disabled(viewModel.submitting).padding(Spacing.s4) }
+                }
             }
             footer
         }
@@ -91,7 +107,7 @@ struct RescheduleReassignSheet: View {
     /// Android) rather than reusing the month-calendar SlotPicker.
     @ViewBuilder
     private var slotSection: some View {
-        tzChip
+        tzChip.padding(.trailing, WideLayout.isBigScreen ? BookingSheetCloseButton.side + Spacing.s2 : 0)
         monthHeader
         if case let .error(message) = viewModel.phase {
             loadError(message)
@@ -103,10 +119,14 @@ struct RescheduleReassignSheet: View {
     private func loadError(_ message: String) -> some View {
         VStack(spacing: Spacing.s2) {
             inlineError(message)
-            Button("Try again") { Task { await viewModel.refresh() } }
-                .scaledFont(15, weight: .semibold)
-                .foregroundStyle(viewModel.accent)
-                .frame(minHeight: 44)
+            Button { Task { await viewModel.refresh() } } label: {
+                Text("Try again")
+                    .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 13)
+            }
+            .scaledFont(15, weight: .semibold)
+            .foregroundStyle(viewModel.accent)
+            .frame(minHeight: 44)
         }
     }
 
@@ -139,6 +159,9 @@ struct RescheduleReassignSheet: View {
                 Text("Times in \(viewModel.timezoneLabel) · tap to change")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Theme.Color.appTextSecondary)
+                    // A long zone's name keeps to one line beside the ✕.
+                    .lineLimit(WideLayout.isBigScreen ? 1 : nil)
+                    .minimumScaleFactor(WideLayout.isBigScreen ? 0.8 : 1)
             }
             .padding(.horizontal, Spacing.s3)
             .frame(height: 28)
@@ -148,6 +171,8 @@ struct RescheduleReassignSheet: View {
                     .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+            .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.reschedule.timezone")
@@ -177,6 +202,7 @@ struct RescheduleReassignSheet: View {
             Icon(icon, size: 18, color: isEnabled ? Theme.Color.appText : Theme.Color.appTextMuted)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
@@ -210,6 +236,7 @@ struct RescheduleReassignSheet: View {
                                     .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                             }
                         }
+                        .pointerCardHover(cornerRadius: 13)
                     }
                     .buttonStyle(.plain)
                 }
@@ -243,6 +270,7 @@ struct RescheduleReassignSheet: View {
                             .strokeBorder(isOn ? viewModel.accent : Theme.Color.appBorder, lineWidth: 1.5)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerCardHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
             }
@@ -394,6 +422,8 @@ struct RescheduleReassignSheet: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(isOn ? viewModel.accent : Theme.Color.appTextSecondary)
             }
+            .clickTakesAll()
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
     }

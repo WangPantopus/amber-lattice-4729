@@ -166,10 +166,7 @@ struct ProfilePiecesBlock: View {
                     .pickerStyle(.segmented)
                     .padding(.vertical, Spacing.s3)
                 }
-                ForEach(Array(shownPieces.enumerated()), id: \.element.id) { index, piece in
-                    if index > 0 { ProfileRowDivider(inset: 0) }
-                    ProfilePieceRow(piece: piece, context: context)
-                }
+                ProfilePieceList(pieces: shownPieces, context: context)
                 ProfileMoreLink(more: more, context: context)
             }
         }
@@ -259,6 +256,7 @@ struct ProfilePieceCover: View {
             }
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.xl)
         // A new cover gets its own try, whatever happened to the one before it.
         .onChange(of: piece.coverURL) { coverFailed = false }
         .accessibilityElement(children: .ignore)
@@ -284,6 +282,8 @@ struct ProfilePieceCover: View {
 struct ProfilePieceRow: View {
     let piece: ProfilePieceDTO
     let context: ProfileBlockContext
+    /// The picture across the tile with the row's words under it (`ProfilePieceList`).
+    var asTile = false
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var coverFailed = false
@@ -324,9 +324,17 @@ struct ProfilePieceRow: View {
         coverFailed ? nil : piece.coverURL
     }
 
+    /// The picture's box: a small square in a row, the pinned cards' 4:3 across a tile.
+    @ViewBuilder private var pictureBox: some View {
+        if asTile {
+            Theme.Color.appSurfaceSunken.aspectRatio(4 / 3, contentMode: .fit).frame(maxWidth: .infinity)
+        } else {
+            Theme.Color.appSurfaceSunken.frame(width: 52, height: 52)
+        }
+    }
+
     private func picture(_ url: URL) -> some View {
-        Theme.Color.appSurfaceSunken
-            .frame(width: 52, height: 52)
+        pictureBox
             .overlay {
                 CachedAsyncImage(url: url) { phase in
                     switch phase {
@@ -336,7 +344,7 @@ struct ProfilePieceRow: View {
                     }
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: asTile ? Radii.xl : 10, style: .continuous))
             .accessibilityHidden(true)
     }
 
@@ -362,7 +370,12 @@ struct ProfilePieceRow: View {
         let source = piece.line.sourceLine(at: 0)
         Button { context.openLink(piece.opening) } label: {
             Group {
-                if typeSize.isAccessibilitySize, let cover {
+                if asTile {
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        if let cover { picture(cover) }
+                        words(source).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else if typeSize.isAccessibilitySize, let cover {
                     // The words get the full width: the small picture sits on its own line above them.
                     VStack(alignment: .leading, spacing: Spacing.s2) {
                         HStack {
@@ -380,10 +393,11 @@ struct ProfilePieceRow: View {
                     }
                 }
             }
-            .padding(.vertical, Spacing.s3)
+            .padding(.vertical, asTile ? 0 : Spacing.s3)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHoverPastEdges(vertical: asTile ? Spacing.s2 : 0, cornerRadius: asTile ? Radii.xl : Radii.md)
         // As the cover card: a new cover gets its own try.
         .onChange(of: piece.coverURL) { coverFailed = false }
         .accessibilityElement(children: .ignore)
@@ -443,6 +457,7 @@ struct ProfileOwnsBlock: View {
                 if let link = item.line.link {
                     Button { context.openLink(link) } label: { row }
                         .buttonStyle(.plain)
+                        .pointerRowHover()
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(source.spoken)
                         .accessibilityAddTraits(.isButton)

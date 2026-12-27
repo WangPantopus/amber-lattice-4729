@@ -31,11 +31,18 @@ export function takePageSource(): BusinessPageSource | null {
   const url = new URL(window.location.href);
   const raw = url.searchParams.get('source');
   if (raw == null) return null;
+  // Pantopus's own suggestion is the storefront's to read, with the rest of its link (storefront/Storefront.tsx).
+  if (raw === 'assistant') return null;
   url.searchParams.delete('source');
   try {
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
   } catch { /* the address keeps it; the count is still right */ }
   return api.businesses.isBusinessPageSource(raw) ? raw : null;
+}
+
+/** What a tap on the page says of where it came from: the visit's own source, or the page itself when it was opened directly. */
+export function tapSourceOf(source: BusinessPageSource | null | undefined): BusinessPublicEventSource {
+  return source && source !== 'direct_link' ? source : 'business_page';
 }
 
 const CTA_EVENTS = new Set<BusinessPublicEvent>(['cta_call', 'cta_directions', 'cta_website', 'cta_message', 'cta_quote', 'cta_book']);

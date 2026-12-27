@@ -1,6 +1,6 @@
 /**
  * What each role holds before an owner changes it for one person: the rows of "BusinessRolePermission" (migrations
- * 20261020210000, 20261113061000, 20261207100100 and 20261209100100). Owners hold every permission in code. The web
+ * 20261020210000, 20261113061000, 20261207100100 and 20261209100100, and Wave D's). Owners hold every permission in code. The web
  * shows these where a seat's role is picked; SeatPermissions changes them for one person, as iPhone and Android do.
  *
  * `inbox.reply` is listed as the server lists it (`getUserAccess`): whoever may post or run the business's tasks.
@@ -13,8 +13,8 @@ export interface RolePermission {
   /** The phones' words where their Manage permissions sheet has the permission. */
   label: string;
   group: string;
-  /** Shown only while this is on for the viewer: Plans with businesses, or online booking. */
-  needs?: 'plans_business' | 'public_scheduling';
+  /** Shown only while this is on for the viewer (Plans with businesses, online booking), or once the server takes orders. */
+  needs?: 'plans_business' | 'public_scheduling' | 'orders';
 }
 
 export const ROLE_PERMISSION_GROUPS = ['Profile & pages', 'Catalog & gigs', 'Plans', 'Customers', 'Team', 'Money'] as const;
@@ -41,6 +41,7 @@ export const ROLE_PERMISSIONS: RolePermission[] = [
   { key: 'reviews.view', label: 'View reviews', group: 'Customers' },
   { key: 'reviews.respond', label: 'Respond to reviews', group: 'Customers' },
   { key: 'inbox.reply', label: 'Answer messages', group: 'Customers' },
+  { key: 'orders.manage', label: 'Handle orders', group: 'Customers', needs: 'orders' },
   { key: 'quotes.manage', label: 'Send quotes', group: 'Customers' },
   { key: 'bookings.manage', label: 'Manage bookings', group: 'Customers', needs: 'public_scheduling' },
   { key: 'pulse.reply', label: 'Reply in Pulse', group: 'Customers' },
@@ -59,7 +60,7 @@ export const ROLE_PERMISSIONS: RolePermission[] = [
 ];
 
 const VIEWER = ['profile.view', 'locations.view', 'hours.view', 'pages.view', 'catalog.view', 'reviews.view'];
-const STAFF = [...VIEWER, 'team.view', 'gigs.post', 'mail.view', 'mail.send', 'inbox.reply'];
+const STAFF = [...VIEWER, 'team.view', 'gigs.post', 'mail.view', 'mail.send', 'inbox.reply', 'orders.manage'];
 const EDITOR = [
   ...STAFF,
   'profile.edit', 'locations.edit', 'hours.edit', 'pages.edit', 'pages.publish', 'catalog.edit',

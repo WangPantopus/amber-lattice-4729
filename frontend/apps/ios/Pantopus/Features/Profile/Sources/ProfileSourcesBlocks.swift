@@ -31,6 +31,12 @@ struct ProfileBlockContext {
     var openedMonth: ProfileRingMonth?
     /// Your own page with the server's ties on: add and change roles and schools ("Worked and learned").
     var editRole: ((ProfileRoleEditorStart) -> Void)?
+    /// The person's rings, for the print of them on the wall.
+    var rings: ProfileRings?
+    /// How many times the page has been read.
+    var reads = 0
+    /// Your own page: the empty place on your wall opens the piece editor.
+    var addPiece: (() -> Void)?
     /// Your own page: open your shelf (P3.1) and your doors (P3.3), pushed.
     var editShelf: (() -> Void)?
     var editDoors: (() -> Void)?
@@ -45,6 +51,8 @@ struct ProfileBlockContext {
 struct ProfileBlockList: View {
     let blocks: [ProfilePageBlockDTO]
     let context: ProfileBlockContext
+    /// The page whose opened month goes beside the Record chart (two columns); nil opens it in a card.
+    var monthBeside: ProfilePageModel?
 
     private enum Group: Identifiable {
         case single(ProfilePageBlockDTO)
@@ -65,6 +73,10 @@ struct ProfileBlockList: View {
             switch group {
             case let .single(block):
                 ProfileBlockView(block: block, context: context, inSharedCard: false)
+                if case .recordChart = block.content, let monthBeside, monthBeside.openedMonth != nil {
+                    ProfileMonthPanel(model: monthBeside, onOpenLink: context.openLink)
+                        .besideBlockBefore()
+                }
             case let .saysAndKnownFor(says, knownFor):
                 ProfileBlockCard {
                     ProfileBlockView(block: says, context: context, inSharedCard: true)
@@ -178,6 +190,19 @@ struct ProfileBlockView: View {
             ProfileDoorsBlock(title: block.title, doors: doors, leaveCard: leaveCard, signInNote: signInNote, context: context)
         case let .shelf(objects):
             ProfileShelfBlock(title: block.title, objects: objects, onEdit: context.editShelf)
+        case let .wall(wall):
+            ProfileWallBlock(
+                title: block.title ?? "On \(context.firstName)\u{2019}s wall",
+                wall: wall,
+                rings: context.rings,
+                reads: context.reads,
+                onOpen: context.openLink,
+                onAdd: context.addPiece
+            )
+            // What hangs there is on the page's own lists too, at any size: past this one the paper outgrows its frames.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            // Edge to edge, over the page's side inset.
+            .padding(.horizontal, -Spacing.s4)
         case let .prompts(prompts):
             ProfilePromptsBlock(title: block.title ?? "Get to know \(context.firstName)", prompts: prompts)
         case .pinnedPosts:
@@ -289,6 +314,7 @@ struct ProfileMoreLink: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
             } else {
                 Text(more.text)
                     .scaledFont(13, weight: .semibold)
@@ -357,6 +383,7 @@ struct ProfileWrittenLineView: View {
         if let link = line.link {
             Button { context.openLink(link) } label: { text.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .accessibilityLabel(ProfileSourceLine.spokenJoin(line.text, source.ink.word))
                 .accessibilityHint(link.isGig ? "Opens the job" : "")
         } else {
@@ -391,6 +418,7 @@ struct ProfileWrittenLineView: View {
                 row.frame(minHeight: 32).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityLabel(source.source)
             .accessibilityHint("Opens \(who.name ?? "their") profile")
             .accessibilityIdentifier("profileWriter_\(target)")

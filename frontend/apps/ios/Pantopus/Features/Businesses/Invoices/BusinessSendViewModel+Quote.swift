@@ -14,7 +14,7 @@ public extension BusinessSendViewModel {
     /// Changes whenever something the quote depends on changes.
     var quoteInput: String {
         let lines = lineItems.map { "\($0.amount)|\($0.quantity)" }.joined(separator: ";")
-        return "\(recipient?.id ?? "")#\(lines)#\(offersTipsAndTax ? taxText : "")"
+        return "\(tab.rawValue)#\(recipient?.id ?? "")#\(lines)#\(offersTipsAndTax ? taxText : "")"
     }
 
     /// Asks the server again about 300 ms after the last change. An unreadable
@@ -28,7 +28,12 @@ public extension BusinessSendViewModel {
             quoteError = nil
             return
         }
-        let body = BusinessInvoiceQuoteRequest(recipientUserId: tab == .named ? recipient?.id : nil, lineItems: items, taxCents: tax)
+        let body = BusinessInvoiceQuoteRequest(
+            recipientUserId: tab == .named ? recipient?.id : nil,
+            lineItems: items,
+            taxCents: tax,
+            payLink: tab != .named
+        )
         quoteTask = Task { [weak self, api, businessId] in
             do {
                 try await Task.sleep(nanoseconds: 300_000_000)

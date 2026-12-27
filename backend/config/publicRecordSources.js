@@ -49,7 +49,25 @@ const NO_LABEL = 'No licence shown on the dataset page';
  *   files          what is read, each with its own page and terms
  *   terms_verified the loader refuses a source without it (the local CLI can pass --allow-unverified-terms)
  *   legal_check    true: listed for the founder's legal check before production (LEGAL_CHECK below says why)
+ *   publishable_pin the permits that may put a storefront nobody has claimed on the map (Business Catalog v2, Step 5):
+ *                  what has to show the address is a place of business when the address registry doesn't say, then the
+ *                  publisher's own type of permit and what such a place is. A source without it, and a type not listed,
+ *                  never make a pin, and every pin also passes the checks in scripts/business-catalog/lib/storefronts.cjs:
+ *                    permit     the permit itself: a brick-and-mortar bank branch
+ *                    one_nearby a storefront at the address or next to it (kinds that are always a shop to walk into)
+ *                    nearby     a storefront at the address, or two next to it
+ *                    same_address  other storefronts at the address (licences some people hold at home)
+ *                    land_use   nothing: only land the registry has on record as commercial will do
  */
+const PIN_PROOFS = ['permit', 'one_nearby', 'nearby', 'same_address', 'land_use'];
+
+/**
+ * The founder's legal sign-off on map pins for unclaimed commercial storefronts from public permits, and on the two
+ * permit feeds with no licence label (clark_food, or_olcc_liquor), given in the build request of 2026-12-21. Without it
+ * no permit makes a pin.
+ */
+const PIN_SIGN_OFF = { by: 'founder', signed_on: '2026-12-21' };
+
 const SOURCES = {
   wa_lni_contractor: {
     label: 'Washington L&I',
@@ -404,6 +422,28 @@ const SOURCES = {
     },
     terms_verified: true,
     legal_check: false,
+    // Kept off: wineries, breweries and distilleries (many are on a farm or at home), importers, wholesalers, caterers,
+    // clubs, tobacco and cannabis licences.
+    publishable_pin: {
+      nearby: {
+        'S/B/W Restaurant Lounge (+)': 'restaurant_or_bar',
+        'S/B/W Restaurant Lounge (-)': 'restaurant_or_bar',
+        'S/B/W Restaurant Service Bar': 'restaurant',
+        'B/W Restaurant - Beer/Wine': 'restaurant',
+        'B/W Restaurant - Beer': 'restaurant',
+        'Tavern - Beer/Wine': 'bar',
+        Nightclub: 'nightclub',
+        'Snack Bar': 'snack_bar',
+        'B/W Theater': 'movie_theater',
+        Hotel: 'hotel',
+        'Spirits Retailer': 'grocery_store',
+        'Grocery Store - Beer/Wine': 'grocery_store',
+        'Combo Grocery Off Premise S/B/W': 'grocery_store',
+        'CLS Spirits Retailer': 'liquor_store',
+        'SLS Spirits Retailer': 'liquor_store',
+      },
+      same_address: { 'B/W Specialty Shop': 'liquor_store' },
+    },
   },
 
   // ── Wave 2B: Free explicitly Public Domain / CC0 / ODC PDDL state & municipal registries ────────────────────────────
@@ -515,6 +555,20 @@ const SOURCES = {
     },
     terms_verified: true,
     legal_check: false,
+    // Retail, restaurant and salon industry codes (NAICS 2017, by their first digits). Kept off: selling online, by mail
+    // or in person (454), "miscellaneous" stores (453998), food trucks and caterers (7223), and every service trade.
+    publishable_pin: {
+      land_use: {
+        4411: 'car_dealer', 4413: 'auto_parts_store', 4421: 'furniture_store', 4422: 'home_goods_store', 4431: 'electronics_store',
+        44413: 'hardware_store', 4441: 'building_supply_store', 4442: 'nursery_and_gardening_store',
+        44512: 'convenience_store', 4451: 'grocery_store', 4452: 'specialty_food_store', 4453: 'liquor_store',
+        44611: 'pharmacy', 44612: 'beauty_supply_store', 44613: 'eyewear_store', 4471: 'gas_station',
+        4481: 'clothing_store', 4482: 'shoe_store', 4483: 'jewelry_store', 45111: 'sporting_goods_store', 45112: 'toy_store',
+        45121: 'bookstore', 4522: 'department_store', 45311: 'flowers_and_gifts_store', 45321: 'office_supply_store',
+        45322: 'gift_shop', 45331: 'second_hand_store', 45391: 'pet_store', 7224: 'bar', 722511: 'restaurant',
+        722513: 'fast_food_restaurant', 722515: 'coffee_shop', 812111: 'barber', 812112: 'beauty_salon', 812113: 'nail_salon',
+      },
+    },
   },
 
   tx_childcare: {
@@ -916,6 +970,9 @@ const SOURCES = {
     },
     terms_verified: true,
     legal_check: false,
+    // Its service types: 11 full service, brick and mortar; 12 full service in a store; 23 drive-through or detached.
+    // Kept off: loan, trust and administrative offices, home and mobile banking, messengers.
+    publishable_pin: { permit: { 11: 'bank', 12: 'bank', 23: 'bank' } },
   },
 
   ncua_cu: {
@@ -935,6 +992,8 @@ const SOURCES = {
     },
     terms_verified: true,
     legal_check: false,
+    // A credit union's main office can be an employer's back room, a church or a home.
+    publishable_pin: { nearby: { 'Branch Office': 'credit_union' }, land_use: { 'Corporate Office': 'credit_union' } },
   },
 
   usda_snap: {
@@ -955,6 +1014,12 @@ const SOURCES = {
     },
     terms_verified: true,
     legal_check: false,
+    // Kept off: farmers' markets and farm stands, delivery routes, meal services.
+    publishable_pin: {
+      one_nearby: { Supermarket: 'supermarket', 'Super Store': 'supermarket', 'Convenience Store': 'convenience_store' },
+      nearby: { 'Grocery Store': 'grocery_store' },
+      same_address: { 'Specialty Store': 'specialty_food_store', Other: 'store' },
+    },
   },
 
   sec_adv: {
@@ -1103,6 +1168,96 @@ const SOURCES = {
     },
     terms_verified: true,
     legal_check: false,
+    // Kept off: school lunches, nonprofit kitchens, caterers, food trucks, commissaries, bed and breakfasts.
+    publishable_pin: {
+      nearby: {
+        'General Food Services': 'food_and_drink', 'General Food Service': 'food_and_drink',
+        'Limited Food Services': 'food_and_drink', 'Limited Food Service': 'food_and_drink',
+        'Grocery Store': 'grocery_store', 'Meat/Fish Market': 'butcher_shop', Bakery: 'bakery',
+      },
+    },
+  },
+
+  clark_food: {
+    label: 'Clark County Public Health',
+    kind: 'registration',
+    publisher: 'Clark County Public Health, Washington',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'WA',
+    fetch: 'download',
+    files: {
+      sites: {
+        dataset: 'gis.clark.wa.gov MapCatalog/PublicHealth, layer 0',
+        page: 'https://gis.clark.wa.gov/arcgisfed2/rest/services/MapCatalog/PublicHealth/MapServer/0',
+        url: 'https://gis.clark.wa.gov/arcgisfed2/rest/services/MapCatalog/PublicHealth/MapServer/0/query',
+        holds: 'Permitted food establishments in Clark County, WA (~1.6k) with name, address, risk class and point. The '
+          + "county employee's name on each row is never asked for",
+        terms: {
+          licence: NO_LABEL,
+          link: 'https://gis.clark.wa.gov/arcgisfed2/rest/services/MapCatalog/PublicHealth/MapServer/0/iteminfo',
+          read_on: '2026-12-21',
+          note: "The county disclaims accuracy and sets no condition on use. Covered by the founder's sign-off of "
+            + '2026-12-21 (PIN_SIGN_OFF).',
+        },
+      },
+    },
+    terms_verified: true,
+    legal_check: true,
+    // Its class is free text ("High", "Low Bakery", "Base"); the reader sorts it into these. Kept off: public kitchens,
+    // caterers, seasonal stands and the kitchens food trucks work from.
+    publishable_pin: {
+      nearby: {
+        'Food service': 'food_and_drink', Deli: 'food_and_drink', Grocery: 'grocery_store', Bakery: 'bakery',
+        'Meat market': 'butcher_shop', Espresso: 'coffee_shop',
+      },
+    },
+  },
+
+  or_olcc_liquor: {
+    label: 'Oregon Liquor and Cannabis Commission',
+    kind: 'liquor_licence',
+    publisher: 'Oregon Liquor and Cannabis Commission',
+    wave: 2,
+    cadence: 'monthly',
+    national: false,
+    state: 'OR',
+    fetch: 'download',
+    files: {
+      licences: {
+        dataset: 'data.oregon.gov/srxe-qkm2',
+        page: 'https://data.oregon.gov/d/srxe-qkm2',
+        url: 'https://data.oregon.gov/api/v3/views/srxe-qkm2/export.csv',
+        holds: 'Oregon liquor licences with trade name, type, dates and premises address (~20k current). The licensee, who '
+          + 'may be a person, goes to private_people',
+        terms: {
+          licence: NO_LABEL,
+          read_on: '2026-12-21',
+          note: "The State of Oregon's own open data portal, no licence label. Covered by the founder's sign-off of "
+            + '2026-12-21 (PIN_SIGN_OFF).',
+        },
+      },
+    },
+    terms_verified: true,
+    legal_check: true,
+    // Kept off: private clubs, caterers, passenger carriers, event and public venues, producers without a tasting room,
+    // warehouses, shippers and wholesalers.
+    publishable_pin: {
+      nearby: {
+        'FULL ON-PREMISES SALES - COMMERCIAL': 'restaurant_or_bar',
+        'LIMITED ON-PREMISES SALES': 'restaurant_or_bar',
+        'BREWERY PUBLIC HOUSE': 'brewpub',
+        'BREWERY PUBLIC HOUSE ADDITIONAL LOCATION': 'brewpub',
+      },
+      same_address: { 'OFF-PREMISES SALES': 'store' },
+      land_use: {
+        'WINERY - CONSUMPTION': 'winery',
+        'WINERY - CONSUMPTION ADDITIONAL LOCATION': 'winery',
+        'BREWERY - CONSUMPTION': 'brewery',
+        'BREWERY - CONSUMPTION ADDITIONAL LOCATION': 'brewery',
+      },
+    },
   },
 
   nola_biz: {
@@ -1147,6 +1302,16 @@ const SOURCES = {
     },
     terms_verified: true,
     legal_check: false,
+    // The city's licences and the county's, without the word. Kept off: clubs, manufacturers, wholesalers, importers,
+    // direct shippers, and the delivery, storage and event permits a licensee holds beside its licence.
+    publishable_pin: {
+      nearby: {
+        'Hotel & Restaurant': 'restaurant_or_bar', 'Hotel & Restaurant / Optional': 'restaurant_or_bar', 'Beer & Wine': 'restaurant_or_bar',
+        Tavern: 'bar', 'Retail Gaming Tavern': 'bar', 'Brew Pub': 'brewpub', 'Distillery Pub': 'bar', "Vintner's Restaurant": 'restaurant',
+        'Liquor Licensed Drug Store': 'pharmacy', 'Fermented Malt Beverage and Wine': 'convenience_store',
+      },
+      same_address: { 'Retail Liquor Store': 'liquor_store' },
+    },
   },
 
   tx_mixed_bev: {
@@ -1169,6 +1334,8 @@ const SOURCES = {
     },
     terms_verified: true,
     legal_check: false,
+    // By industry code (NAICS): bars and restaurants. Kept off: caterers, private clubs, golf courses, hotels' own bars.
+    publishable_pin: { nearby: { 722410: 'bar', 722511: 'restaurant', 722513: 'restaurant', 722514: 'restaurant', 722515: 'restaurant' } },
   },
 
   buffalo_biz: {
@@ -1235,6 +1402,11 @@ const SOURCES = {
     },
     terms_verified: true,
     legal_check: false,
+    // Kept off: food trucks, nonprofits, schools and care homes, seasonal snack bars, temporary permits, farmers' markets.
+    publishable_pin: {
+      nearby: Object.fromEntries(['Food Service Facility License', 'Food License-New', 'Food License-Change in Ownership']
+        .flatMap((licence) => ['High', 'Moderate', 'Low'].map((risk) => [`${licence}-${risk}`, 'food_and_drink']))),
+    },
   },
 
   austin_food: {
@@ -1304,6 +1476,10 @@ const SOURCES = {
     },
     terms_verified: true,
     legal_check: false,
+    // Kept off: food trucks, caterers and the Licensing Board's list, whose kinds aren't stores.
+    publishable_pin: {
+      nearby: { 'Eating & Drinking': 'food_and_drink', 'Eating & Drinking w/ Take Out': 'food_and_drink', 'Retail Food': 'grocery_store' },
+    },
   },
 
   pgh_food: {
@@ -1325,6 +1501,14 @@ const SOURCES = {
     },
     terms_verified: true,
     legal_check: false,
+    // By its category number. Kept off: schools, churches, clubs, institutions, warehouses, caterers, food trucks.
+    publishable_pin: {
+      nearby: {
+        201: 'restaurant_or_bar', 202: 'restaurant_or_bar', 211: 'restaurant', 212: 'restaurant', 111: 'supermarket', 112: 'supermarket',
+        113: 'convenience_store', 114: 'convenience_store', 117: 'bakery', 118: 'bakery',
+      },
+      same_address: { 115: 'store', 116: 'store' },
+    },
   },
 };
 
@@ -1348,6 +1532,8 @@ const LEGAL_CHECK = [
   { source: 'ny_dos', file: 'active', why: 'data.ny.gov shows no licence label on n9v6-gdp6' },
   { source: 'wa_del_childcare', file: 'providers', why: 'data.wa.gov shows no licence label on was8-3ni8' },
   { source: 'fl_sunbiz', file: 'quarterly_corporate', why: 'Offered "for informational purposes" only, through a public SFTP login' },
+  { source: 'clark_food', file: 'sites', why: 'The county shows no licence label; signed off by the founder on 2026-12-21' },
+  { source: 'or_olcc_liquor', file: 'licences', why: 'data.oregon.gov shows no licence label on srxe-qkm2; signed off by the founder on 2026-12-21' },
 ];
 
 const env = (key) => String(process.env[key] || '').trim();
@@ -1363,6 +1549,24 @@ function refusal(key) {
   if (source.terms_verified !== true) return 'terms not verified';
   const unread = Object.entries(source.files).filter(([, file]) => !file.terms || !file.terms.read_on).map(([name]) => name);
   if (unread.length) return `terms not read for ${unread.join(', ')}`;
+  return null;
+}
+
+/**
+ * What a permit may put on the map: { category, proof } for the first of the permit's own types that `publishable_pin`
+ * lists (an industry code by its first digits), or null. `types`: the types the publisher gives one permit.
+ */
+function pinFor(key, types) {
+  const allowed = PIN_SIGN_OFF.signed_on && !refusal(key) ? getSource(key).publishable_pin : null;
+  if (!allowed) return null;
+  const held = types.map((type) => String(type || '').trim()).filter(Boolean);
+  for (const proof of PIN_PROOFS) {
+    const kinds = Object.entries(allowed[proof] || {}).sort(([a], [b]) => b.length - a.length);
+    for (const type of held) {
+      const found = kinds.find(([listed]) => listed === type || (/^\d{4,}$/.test(listed) && /^\d+$/.test(type) && type.startsWith(listed)));
+      if (found) return { category: found[1], proof };
+    }
+  }
   return null;
 }
 
@@ -1418,8 +1622,10 @@ module.exports = {
   SKIPPED,
   LEGAL_CHECK,
   LAUNCH_STATES,
+  PIN_SIGN_OFF,
   getSource,
   refusal,
+  pinFor,
   scheduledSources,
   scopeFor,
 };

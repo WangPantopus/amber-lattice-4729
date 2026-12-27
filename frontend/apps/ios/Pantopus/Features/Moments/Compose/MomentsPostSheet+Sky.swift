@@ -31,6 +31,7 @@ extension MomentsPostSheet {
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(Theme.Color.primaryTint)
                             .buttonStyle(.plain)
+                            .pointerHighlight(cornerRadius: Radii.md)
                             .accessibilityIdentifier("moments.post.pin.change")
                     }
                 } else {
@@ -133,6 +134,7 @@ extension MomentsPostSheet {
                                 .stroke(selected ? Theme.Color.primarySolid : Theme.Color.appBorder, lineWidth: 1)
                         )
                         .contentShape(Rectangle())
+                        .pointerLift(cornerRadius: 12)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

@@ -55,6 +55,8 @@ struct FiledSummary: View {
                     .background(Theme.Color.appSurface)
                     .clipShape(Capsule())
                     .overlay(Capsule().stroke(Theme.Color.successLight, lineWidth: 1))
+                    .pointerLift(cornerRadius: Radii.pill)
+                    .mailTapReach(horizontal: Spacing.s2, vertical: Spacing.s3)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("unboxing_undo")
@@ -107,6 +109,7 @@ struct FiledSummary: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // No look under the pointer: the page has nowhere to show the photos yet.
         .accessibilityLabel("\(photosSavedLabel). Originals kept in your Vault. View photos.")
         .accessibilityIdentifier("unboxing_filedShots")
     }
@@ -162,6 +165,7 @@ struct ScanNextCard: View {
                     .stroke(accent.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
             )
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Scan the next item")

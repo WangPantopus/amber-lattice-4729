@@ -93,14 +93,14 @@ fun BookingSearchFilterScreen(
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when (val s = results) {
                 is BookingSearchUiState.Loading -> SchedulingLoadingSkeleton(rows = 5)
-                is BookingSearchUiState.Error -> ErrorState(message = s.message, onRetry = viewModel::openFilter)
+                is BookingSearchUiState.Error -> ErrorState(message = s.message, onRetry = viewModel::retry)
                 is BookingSearchUiState.Empty ->
                     EmptyState(
                         icon = PantopusIcon.Search,
                         headline = "No bookings match",
                         subcopy =
                             if (search.isBlank() && !applied.isActive) {
-                                "Search by invitee, or filter by status, owner, event type, and date."
+                                "Search by name or email, or filter by status, owner, event type, and date."
                             } else {
                                 "Try a different search or clear your filters."
                             },

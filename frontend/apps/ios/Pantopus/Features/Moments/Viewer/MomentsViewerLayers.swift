@@ -81,6 +81,11 @@ final class MomentDotPrompt {
         if MomentDeckSaves.shared.guideFrom != showing { MomentDeckSaves.shared.guideFrom = nil }
     }
 
+    /// A dot, or the field guide asked for from it, is open on this Moment.
+    func isOn(_ momentId: String?) -> Bool {
+        momentId != nil && (open?.momentId == momentId || MomentDeckSaves.shared.guideFrom == momentId)
+    }
+
     func shown(_ moment: MomentDTO) -> [MomentDotDTO] {
         moment.layers.dots.filter { !removed.contains("\(moment.id)/\($0.id)") }
     }
@@ -110,7 +115,7 @@ struct MomentLayersOverlay: View {
                     MomentPlayOverlay(moment: moment, picture: picture, bands: !onPost)
                 }
                 if moment.kind != .text, !moment.layers.dots.isEmpty {
-                    MomentDotsOverlay(moment: moment, picture: picture)
+                    MomentDotsOverlay(moment: moment, picture: picture, bars: !onPost)
                 }
                 MomentPinsOverlay(moment: moment, picture: picture) // Pins on the photo (8b): only where replies show.
             }
@@ -125,6 +130,8 @@ struct MomentLayersOverlay: View {
 struct MomentDotsOverlay: View {
     let moment: MomentDTO
     let picture: CGSize?
+    /// The viewer's own name, caption and reply box lie over the picture.
+    var bars = true
     private let prompt = MomentDotPrompt.shared
 
     var body: some View {
@@ -146,6 +153,7 @@ struct MomentDotsOverlay: View {
                     } label: {
                         MomentDotMark(kind: dot.kind, picked: open?.id == dot.id)
                             .frame(width: 44, height: 44)
+                            .pointerHighlight(cornerRadius: Radii.pill)
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
@@ -159,16 +167,21 @@ struct MomentDotsOverlay: View {
                     // A video fills the screen past its edges (a 9:16 video by about 45 points a side on an iPhone):
                     // the card stays inside the part that shows.
                     let shown = MomentLayerScreen.shown(in: geo)
-                    MomentDotCard(moment: moment, dot: open)
-                        // One card per dot (I-H13): without its own identity a tap on a second dot kept the first
-                        // dot's card and its read.
-                        .id("\(moment.id)/\(open.id)")
-                        .frame(width: min(shown.width - 32, 280))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .position(
-                            x: min(max(x, shown.minX + 156), max(shown.maxX - 156, shown.minX + 156)),
-                            y: y > geo.size.height * 0.55 ? y - (open.kind == .thing ? 150 : 96) : y + (open.kind == .thing ? 150 : 96)
-                        )
+                    if WideLayout.isBigScreen {
+                        MomentDotCardInRoom(moment: moment, dot: open, at: CGPoint(x: x, y: y), shown: shown, bars: bars)
+                            .id("\(moment.id)/\(open.id)")
+                    } else {
+                        MomentDotCard(moment: moment, dot: open)
+                            // One card per dot (I-H13): without its own identity a tap on a second dot kept the first
+                            // dot's card and its read.
+                            .id("\(moment.id)/\(open.id)")
+                            .frame(width: min(shown.width - 32, 280))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .position(
+                                x: min(max(x, shown.minX + 156), max(shown.maxX - 156, shown.minX + 156)),
+                                y: y > geo.size.height * 0.55 ? y - (open.kind == .thing ? 150 : 96) : y + (open.kind == .thing ? 150 : 96)
+                            )
+                    }
                 }
             }
         }
@@ -182,8 +195,7 @@ enum MomentLayerScreen {
     static func shown(in geo: GeometryProxy) -> CGRect {
         let whole = CGRect(origin: .zero, size: geo.size)
         let global = geo.frame(in: .global)
-        let window = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow?.bounds }.first
-        guard let window else { return whole }
+        guard let window = AppScenes.currentWindow?.bounds else { return whole }
         let visible = global.intersection(window)
         guard !visible.isNull, visible.width > 120, visible.height > 120 else { return whole }
         return visible.offsetBy(dx: -global.minX, dy: -global.minY)

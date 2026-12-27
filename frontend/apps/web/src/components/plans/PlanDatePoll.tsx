@@ -1,5 +1,6 @@
 import { plans } from '@pantopus/api';
 import { buttonClass, fieldClass, secondaryClass } from './PlansWorkspace';
+import KidsNote from '@/components/plans/KidsNote';
 export interface ParticipationProps {
   plan: plans.Detail;
   busy: boolean;
@@ -87,6 +88,7 @@ export default function PlanDatePoll({ plan, busy, run }: ParticipationProps) {
               />
             </label>
           )}
+          {plan.kids_welcome === false && <KidsNote hostFirst={plan.host.display_name.split(' ')[0]} />}
           <p className="text-sm text-app-muted">
             Leave every time unchecked if none work for you. {poll.mine_text}
           </p>

@@ -32,15 +32,18 @@ import {
   Volume2,
   VolumeX,
   X,
+  ChartNoAxesColumn,
 } from 'lucide-react';
 import MomentDialog from './MomentDialog';
 import { MomentFace } from './MomentFace';
 import { momentAuthorPath, opensProfile } from './momentAuthor';
 import { withPageSource } from '@/components/business/public/publicEvents';
+import MomentOrder from '@/components/storefront/MomentOrder';
 import { colors, messageOf, timeAgo } from './momentState';
 import type { StudioViewerSlots } from '@/components/reinvented/viewer/slots';
+import { shareStore } from '@/components/chat/send/share-store';
 
-type Sheet = 'menu' | 'report' | 'mute' | 'block' | 'delete' | 'seen' | 'react' | null;
+type Sheet = 'menu' | 'report' | 'mute' | 'block' | 'delete' | 'seen' | 'react' | 'order' | null;
 interface Props {
   id: string;
   account: string;
@@ -138,6 +141,17 @@ export default function MomentViewer(props: Props) {
   const seen = useRef(false);
   const elapsed = useRef(0);
   const gesture = useRef<{ x: number; y: number; start: number } | null>(null);
+  // Only with `studio`: how tall the bottom row is (a video's sound button and a note make it taller), so the caption
+  // stands over it (moments.css, .mo-watch-over).
+  const footRef = useCallback((el: HTMLDivElement | null) => {
+    const view = el?.parentElement;
+    if (!el || !view) return undefined;
+    const read = () => view.style.setProperty('--mo-foot-h', `${el.offsetHeight}px`);
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
   const query = useQuery({
     queryKey: ['moments', 'watch', account, id],
     queryFn: ({ signal }) => moments.read(id, signal),
@@ -533,6 +547,20 @@ export default function MomentViewer(props: Props) {
                     <span>{moment.action.label}</span>
                     <ArrowUpRight size={14} />
                   </button>
+                ) : moment.action.type === 'order_item' && moment.action.item ? (
+                  // Wave D: into the bag here, while the Moment waits.
+                  <button
+                    type="button"
+                    data-testid="moment-order"
+                    onClick={() => {
+                      void moments.recordActionTap(moment.id).catch(() => {});
+                      setSheet('order');
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-violet-500 transition"
+                  >
+                    <span>{moment.action.label}</span>
+                    <span className="opacity-90">· {moment.action.cta}</span>
+                  </button>
                 ) : moment.action.href ? (
                   <Link
                     // The app's own plan page: the server's link is the one shared with people outside the app.
@@ -549,7 +577,7 @@ export default function MomentViewer(props: Props) {
               </div>
             )}
           </div>
-          <div className="mo-watch-bottom">
+          <div className="mo-watch-bottom" ref={props.studio ? footRef : undefined}>
             {note && (
               <div role="status" className="mo-note">
                 {room && note === 'Reply sent in Messages' ? (
@@ -627,6 +655,7 @@ export default function MomentViewer(props: Props) {
                         block: 'Block this person?',
                         delete: 'Delete this Moment?',
                         react: 'Quick reactions',
+                        order: moment.action?.item?.name ?? 'Order',
                       }[sheet]
                     }
                   </h3>
@@ -640,6 +669,17 @@ export default function MomentViewer(props: Props) {
                       <Action onClick={openProfile}>
                         <UserRound />
                         Open profile
+                      </Action>
+                    )}
+                    {moment.state === 'live' && (
+                      <Action
+                        onClick={() => {
+                          setSheet(null);
+                          shareStore.open({ kind: 'moment', id: moment.id, title: 'A Moment' });
+                        }}
+                      >
+                        <Send />
+                        Send in a chat
                       </Action>
                     )}
                     {moment.state === 'live' && (
@@ -670,6 +710,13 @@ export default function MomentViewer(props: Props) {
                     {props.studio?.menu(moment, () => setSheet(null))}
                     {own ? (
                       <>
+                        {/* A business's Moment is told about in its own Insights. */}
+                        {moment.author.kind !== 'business' && (
+                          <Action onClick={() => window.location.assign(`/app/insights/moment/${moment.id}`)}>
+                            <ChartNoAxesColumn />
+                            View insights
+                          </Action>
+                        )}
                         <Action
                           onClick={() =>
                             void act(async () => {
@@ -704,6 +751,7 @@ export default function MomentViewer(props: Props) {
                     )}
                   </>
                 )}
+                {sheet === 'order' && moment.action?.item && <MomentOrder key={moment.id} item={moment.action.item} onClose={() => setSheet(null)} />}
                 {sheet === 'react' && props.studio?.reactions(moment, () => setSheet(null))}
                 {sheet === 'react' && !props.studio && (
                   <div className="mo-reactions">

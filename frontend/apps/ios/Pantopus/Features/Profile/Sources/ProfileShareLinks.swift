@@ -37,10 +37,12 @@ enum ProfileSharePart {
     }
 
     /// Short names for a link's row: "Work, Known for, Record".
-    static func summary(_ parts: [String: Bool]) -> String {
+    /// `chosen`: "3 of 5 pieces", beside Work on a link whose pieces were chosen.
+    static func summary(_ parts: [String: Bool], chosen: String?) -> String {
         var names: [String] = []
         for key in order where parts[key] == true {
-            let name = key.hasPrefix("record_") ? "Record" : title(key)
+            var name = key.hasPrefix("record_") ? "Record" : title(key)
+            if key == "work", let chosen { name += " (\(chosen))" }
             if !names.contains(name) { names.append(name) }
         }
         return names.isEmpty ? "Portrait, name and rings" : names.joined(separator: ", ")
@@ -54,9 +56,9 @@ extension ProfileShareLinkDTO {
         return URL(string: InviteLinks.publicPageURLString(path: url.path))
     }
 
-    /// "Work, Known for, Record · ends December 31 · opened 3 times".
-    var detail: String {
-        var bits = [ProfileSharePart.summary(parts)]
+    /// "Work (3 of 5 pieces), Known for, Record · ends December 31 · opened 3 times".
+    func detail(in share: ProfileShareDTO) -> String {
+        var bits = [ProfileSharePart.summary(parts, chosen: share.chosenText(self))]
         if switchedOff {
             bits.append("switched off")
         } else if !live {
@@ -113,7 +115,7 @@ struct ProfileShareLinksSection: View {
                     if enabled, share.linksOpen {
                         ForEach(Array(share.links.enumerated()), id: \.element.id) { index, link in
                             if index > 0 { ProfileRowDivider(inset: 0) }
-                            ProfileTileRow(title: link.name, detail: link.detail) { onOpen(link) }
+                            ProfileTileRow(title: link.name, detail: link.detail(in: share)) { onOpen(link) }
                                 .accessibilityIdentifier("profileShareLink_\(index)")
                         }
                         if !share.links.isEmpty { ProfileRowDivider(inset: 0) }
@@ -128,6 +130,7 @@ struct ProfileShareLinksSection: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .pointerHighlight(cornerRadius: Radii.md)
                         .accessibilityIdentifier("profileShareMakeLink")
                         ProfileRowDivider(inset: 0)
                     }
@@ -173,12 +176,13 @@ struct ProfileShareLinkEditor: View {
 
     @State private var name = ""
     @State private var parts: [String: Bool] = [:]
+    @State private var pieces: [String]?
     @State private var ends = false
     @State private var endsOn = Calendar.current.date(byAdding: .month, value: 1, to: Date()) ?? Date()
     @State private var working = false
     @State private var error: String?
     @State private var confirmDelete = false
-    @State private var sendItems: [Any]?
+    @State private var isSending = false
     @State private var showCode = false
 
     /// The link as last saved: a change made here (switched off, a new end date) shows at once.
@@ -196,10 +200,11 @@ struct ProfileShareLinkEditor: View {
             Form {
                 if let link = current, let url = link.appURL {
                     Section {
-                        Text(link.detail).scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
+                        Text(link.detail(in: model.share ?? share)).scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
                         Text(link.opensLine).scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
                         Button("Copy link") { UIPasteboard.general.url = url }
-                        Button("Send") { sendItems = [url] }
+                        Button("Send") { isSending = true }
+                            .systemShareSheet(isPresented: $isSending) { [url] }
                         Button("Show code") { showCode = true }
                     }
                 }
@@ -210,7 +215,7 @@ struct ProfileShareLinkEditor: View {
                         .accessibilityIdentifier("profileShareLinkName")
                 }
                 Section("What this link shows") {
-                    Text("Portrait, name and rings are always on it.")
+                    Text("Portrait, name, rings and picture at the top are always on it.")
                         .scaledFont(13)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                     ForEach(shownParts, id: \.self) { key in
@@ -220,6 +225,9 @@ struct ProfileShareLinkEditor: View {
                         ))
                         .tint(Theme.Color.primarySolid)
                         .accessibilityIdentifier("profileShareLinkPart_\(key)")
+                        if key == "work", parts[key] == true, !share.linkPieces.isEmpty {
+                            ProfileLinkPiecesChooser(share: share, pieces: $pieces)
+                        }
                     }
                 }
                 Section {
@@ -242,17 +250,24 @@ struct ProfileShareLinkEditor: View {
                     Section { Text(error).foregroundStyle(Theme.Color.error) }
                 }
             }
+            .readableColumn()
             .navigationTitle(link == nil ? "New link" : link?.name ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onClose) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onClose).disabled(working) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(link == nil ? "Make link" : "Save") { Task { await saveAll() } }
                         .disabled(trimmedName.isEmpty || working)
                         .accessibilityIdentifier("profileShareLinkSave")
                 }
             }
+            .sendsOnCommandReturn(link == nil ? "Make link" : "Save", enabled: !trimmedName.isEmpty, isSending: working) {
+                Task { await saveAll() }
+            }
+            .mailClosesOnEscape("Cancel", dropsWords: working || trimmedName != (link?.name ?? ""), perform: onClose)
         }
+        // While it is being saved it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(trimmedName != (link?.name ?? ""), isBusy: working)
         .onAppear(perform: fill)
         .alert("Delete \(link?.name ?? "this link")?", isPresented: $confirmDelete) {
             Button("Cancel", role: .cancel) {}
@@ -264,12 +279,16 @@ struct ProfileShareLinkEditor: View {
         } message: {
             Text("Anyone who has it can't open it any more. This can't be undone.")
         }
-        .sheet(isPresented: Binding(get: { sendItems != nil }, set: { if !$0 { sendItems = nil } })) {
-            if let sendItems { SystemShareSheet(items: sendItems) }
-        }
         .fullScreenCover(isPresented: $showCode) {
             if let url = link?.appURL { ProfileLinkCode(url: url, name: link?.name ?? "") { showCode = false } }
         }
+        // On an iPad a card as tall as the form it opens with: the name, a switch a part, the end date, and for a link
+        // already made the rows to send it and to switch it off or delete it. It scrolls when a choice adds rows.
+        .presentationFitsRowsOnIPad(
+            3 + share.parts.filter { $0.hasContent || link?.parts[$0.key] == true }.count + (link == nil ? 0 : 7),
+            rowHeight: 50,
+            rest: link == nil ? 220 : 300
+        )
     }
 
     /// Parts with something in them, and any this link already shows.
@@ -282,6 +301,7 @@ struct ProfileShareLinkEditor: View {
         guard let link else { return }
         name = link.name
         parts = link.parts
+        pieces = link.pieces
         if let day = ProfileShareLinkDTO.day(link.endsOn) {
             ends = true
             endsOn = day
@@ -295,7 +315,12 @@ struct ProfileShareLinkEditor: View {
     }
 
     private func saveAll() async {
-        await save(ProfileShareLinkBody(name: trimmedName, parts: parts, endsOn: .some(endsOnString)), closes: true)
+        // Only a changed choice is sent, so a save of something else leaves it as it is.
+        let changed = pieces.map(Set.init) != link?.pieces.map(Set.init)
+        await save(
+            ProfileShareLinkBody(name: trimmedName, parts: parts, pieces: changed ? .some(pieces) : nil, endsOn: .some(endsOnString)),
+            closes: true
+        )
     }
 
     private func save(_ body: ProfileShareLinkBody, closes: Bool = false) async {

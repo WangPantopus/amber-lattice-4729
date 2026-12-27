@@ -169,22 +169,25 @@ private fun postingPillLabel(posting: MomentPosting): String =
         else -> "Posting · ${(posting.progress * 100).roundToInt()}%"
     }
 
-/** Displays Pulse and Moment-publishing toasts and reveals the map when a placed Moment or Post publishes. */
+/** Displays Pulse, new-post and Moment-publishing toasts and reveals the map when a placed Moment or Post publishes. */
 @Composable
 internal fun ReinventedPostingToastOverlay(
     viewModel: ReinventedPulseViewModel,
     mapModel: ReinventedMapViewModel,
+    ownNew: ReinventedOwnNewShown,
     onRevealMap: () -> Unit = {},
 ) {
     val pulseToast by viewModel.toast.collectAsStateWithLifecycle()
+    val pulseAction by viewModel.toastAction.collectAsStateWithLifecycle()
     var message by remember { mutableStateOf<String?>(null) }
     val reveal by rememberUpdatedState(onRevealMap)
     LaunchedEffect(mapModel) { mapModel.postingMessages.collect { message = it } }
     LaunchedEffect(mapModel) { mapModel.publishFocus.collect { reveal() } }
     // Drawn outside the screen's own tagged node: its tags are resource ids here too.
     Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, contentAlignment = Alignment.BottomCenter) {
-        ReinventedToast(pulseToast, onDismiss = viewModel::dismissToast)
+        ReinventedToast(pulseToast, onDismiss = viewModel::dismissToast, action = pulseAction.undoButton(pulseToast, viewModel.cards))
         ReinventedToast(message, onDismiss = { message = null }, modifier = Modifier.testTag("reinventedPulse.liveNote"))
+        ReinventedToast(ownNew.line, onDismiss = { ownNew.line = null }, modifier = Modifier.testTag("reinventedPulse.postedNote"))
     }
 }
 

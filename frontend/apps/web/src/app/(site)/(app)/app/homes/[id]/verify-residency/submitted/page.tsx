@@ -6,6 +6,7 @@
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ChevronLeft, Hourglass, Mail, Upload } from 'lucide-react';
+import { placeHomeQuery } from '@/components/archetypes/place';
 
 export default function VerifyResidencySubmittedPage() {
   const params = useParams<{ id: string }>();
@@ -13,7 +14,7 @@ export default function VerifyResidencySubmittedPage() {
   const searchParams = useSearchParams();
   const homeId = params?.id ?? '';
   const returnQuery = searchParams?.get('return') === 'place' ? '?return=place' : '';
-  const backHref = returnQuery ? '/app/place' : `/app/homes/${homeId}/dashboard`;
+  const backHref = returnQuery ? `/app/place${placeHomeQuery(homeId)}` : `/app/homes/${homeId}/dashboard`;
 
   return (
     <div className="min-h-screen bg-app-surface-raised">

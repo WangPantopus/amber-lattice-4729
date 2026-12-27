@@ -1701,7 +1701,7 @@ async function checkPostingRules(user, { kind, location, series = null }) {
     }
   } else if (location.source === 'capture') {
     if (kind === 'text') throw fail(400, 'MOMENT_INVALID', 'A text card pins where you are.');
-  } else if (!(await connectionIds(user.id)).length) {
+  } else if (location.source !== 'town' && !(await connectionIds(user.id)).length) {
     // No location: only connections see it, so it needs one.
     throw fail(422, 'NO_CONNECTIONS', 'A Moment with no location goes only to your connections. Add a connection first.');
   }

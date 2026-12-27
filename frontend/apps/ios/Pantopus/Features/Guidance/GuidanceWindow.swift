@@ -100,9 +100,15 @@ final class GuidanceWindowPresenter {
         model = nil
     }
 
+    /// The window the person is using: with two side by side, a card belongs to the one they are in.
     static func hostScene() -> UIWindowScene? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        return scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        AppScenes.current
+    }
+
+    /// The card is up over the window `sceneID` (`\.appSceneID`); true where the window isn't known yet.
+    func shows(in sceneID: String?) -> Bool {
+        guard let shown = window?.windowScene?.session.persistentIdentifier, let sceneID else { return window != nil }
+        return shown == sceneID
     }
 
     /// The app's own window (the cards' window is never key).
@@ -110,6 +116,16 @@ final class GuidanceWindowPresenter {
         guard let scene = hostScene() else { return nil }
         return scene.windows.first { $0.isKeyWindow && !($0 is GuidanceWindow) }
             ?? scene.windows.first { !($0 is GuidanceWindow) && !$0.isHidden }
+    }
+}
+
+extension GuidanceCenter {
+    /// Today itself is on screen, past its first question, and nothing is open, being typed or moving: something may come
+    /// up by itself without lying over what the person is doing (`BriefingNoticeView`, the Pantopus AI notice).
+    var todayIsQuiet: Bool {
+        guard presentation == nil, let entry = currentScreen, entry.screen == .today, entry.ready, !entry.variants.withoutPlace
+        else { return false }
+        return GuidanceBlockers.reason(center: self) == nil
     }
 }
 
@@ -126,7 +142,8 @@ enum GuidanceBlockers {
         // A new account's plan may still open, or is open (JOURNEYS section 2, change 3).
         if PlanFirstOpen.shared.deciding || PlanFirstOpen.shared.planId != nil { return "the plan a new account opens on" }
         if AppLockWindowPresenter.isSomethingPresented { return "a sheet or cover" }
-        if center.waitsForKeyboard || TextEditingState.shared.isEditing { return "typing" }
+        let sceneID = GuidanceWindowPresenter.hostScene()?.session.persistentIdentifier
+        if center.waitsForKeyboard || TextEditingState.shared.isEditing(in: sceneID) { return "typing" }
         if let window = GuidanceWindowPresenter.appWindow, isScrolling(window) { return "scrolling" }
         return nil
     }

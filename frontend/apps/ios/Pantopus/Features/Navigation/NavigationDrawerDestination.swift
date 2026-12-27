@@ -20,8 +20,14 @@ enum NavigationDrawerDestination: Hashable {
     case toPay
     /// "Orders & receipts": what the person booked, bought, was quoted and paid with businesses.
     case ordersAndReceipts
+    /// "My orders": what the person ordered for pickup from businesses' storefronts (Wave D).
+    case myOrders
+    /// "Rewards": the person's punch cards, while the server keeps any (Phase C1).
+    case rewards
     /// What the person has booked, while online booking is on (founder, 2026-12-08).
     case myBookings
+    /// The person's own booking page: its link, services, hours and the bookings people made (web's "Scheduling").
+    case scheduling
     case myHomes
     case myBusinesses
     case connections
@@ -42,6 +48,20 @@ enum NavigationDrawerDestination: Hashable {
     case offersAndBids
     case postTask
     case walletAndPayments
+    /// "Order, book & shop" (spec 2.1b, 2026-12-20): the doorway to local commerce, as 🔍 and Today's Order & Book open it.
+    case orderBookShop
+    /// "Tax appeal" (founder, 2026-12-26): whether the county values their home too high, and what to do.
+    case taxAppeal
+    /// "Post or ask" (spec 2.2): the same "Create or ask" sheet as + on Today and Pulse.
+    case postOrAsk
+    /// "Orders, bookings & rewards" (spec 2.4), on its own first segment.
+    case activityHub
+    /// Activity's "Crew Days": the person's visits, and the days they asked for.
+    case crewDays
+    /// "Taken care of" (founder, 2026-12-24): what Pantopus does for the person, while `taken_care_of` is on for them.
+    case takenCareOf
+    /// "Active now" (spec 2.2): "Orders, bookings & rewards" on Active.
+    case activeNow
     case settings
     case helpSupport
 
@@ -77,6 +97,10 @@ enum NavigationDrawerDestination: Hashable {
     case businessFile
     case businessLocations
     case businessCatalog
+    /// The storefront's order queue (Wave D).
+    case businessOrders
+    /// The punch card the team sets up for its customers (Phase C1).
+    case businessPunchCard
     case businessPages
     /// The business's inbox: its conversations and the posts that mention it.
     case businessInbox
@@ -103,9 +127,15 @@ enum NavigationDrawerDestination: Hashable {
     case businessLegal
     /// The page editor: the profile's fields, publishing and closing the business.
     case businessSettings
+    /// Business Mode's "Public page & profile" (R7): editing the page, its custom pages, and the page as people see it.
+    case businessPublicPage
+    /// Business Mode's "Activity & legal" (R7): who on the team did what, and the legal record.
+    case businessActivityLegal
 
-    /// The switcher's "Add a business": the create-a-business flow.
+    /// The switcher's "Add a business": the create-a-business flow (also "List your business" with none yet).
     case createBusiness
+    /// "Add your home" (My Places with no home yet, spec 2.2): the Add Home flow, as the switcher's "Add a home" starts it.
+    case addHome
 
     /// First-launch scope: false when the row opens a feature hidden for the
     /// first launch. A row serving two cut features needs both switched on.
@@ -127,7 +157,7 @@ enum NavigationDrawerDestination: Hashable {
         // polls and the home calendar.
         case .homeBills, .homePackages, .homePets, .homePolls, .homeCalendar: LaunchFeatures.householdExtras
         // Launch cut #5 (Public scheduling).
-        case .myBookings, .businessBookings, .businessBookingSetup: LaunchFeatures.publicScheduling
+        case .myBookings, .scheduling, .businessBookings, .businessBookingSetup: LaunchFeatures.publicScheduling
         // Launch cut #10 (Mailbox).
         case .mailbox, .homeMailbox: LaunchFeatures.mailbox
         default: true
@@ -140,6 +170,8 @@ enum NavigationDrawerDestination: Hashable {
         switch self {
         case .discoverBusinesses: BusinessMapFlags.shared.isOn
         case .businessMailOffers, .businessScanCoupon: MailCampaignFlags.shared.isOn
+        case .rewards: RewardsOffer.shared.isOn
+        case .takenCareOf: TakenCareOfFlags.shared.isOn
         default: true
         }
     }
@@ -158,6 +190,13 @@ enum NavigationDrawerDestination: Hashable {
             return access?.hasAccess == true
         case .businessFile:
             return access?.business("profile.edit") == true && access?.businessFileOn == true
+        // The server lists the permission for everyone who has it, the owner included: one without storefronts never
+        // does, and the row stays away.
+        case .businessOrders:
+            return access?.hasAccess == true && access?.permissions.contains("orders.manage") == true
+        // The server answered for this member's punch card: one without them refuses, and so does a missing permission.
+        case .businessPunchCard:
+            return access?.punchCardOn == true
         // Their screens are the Wave F ones.
         case .businessInsights, .businessCustomers:
             return access?.insightsOn == true
@@ -188,7 +227,7 @@ enum NavigationDrawerDestination: Hashable {
         .homeMailbox: ["mailbox.view"],
         .homePackages: ["packages.view"],
         .homeDocuments: ["docs.view"],
-        .homeEmergency: ["sensitive.view"],
+        .homeEmergency: ["emergency.view"],
         .homeAccessCodes: ["access.view_wifi", "access.view_codes"],
         .homeGuestPasses: ["members.manage"],
         .homePets: ["home.view"],
@@ -211,6 +250,8 @@ enum NavigationDrawerDestination: Hashable {
         // Anyone who serves customers, as the server's scan route takes it.
         .businessScanCoupon: ["ads.view", "finance.view", "inbox.reply"],
         .businessActivity: ["team.manage"],
+        // "Activity & legal" (Business Mode, 2026-12-20): shown when either of its two screens may be opened.
+        .businessActivityLegal: ["team.manage", "sensitive.view"],
         .businessPostTask: ["gigs.post"],
         .businessTeam: ["team.view"],
         .businessLegal: ["sensitive.view"],

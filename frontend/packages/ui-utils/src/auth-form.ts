@@ -43,6 +43,8 @@ export function safeRedirectPath(redirectTo: string | null | undefined, fallback
       /^\/book\/[a-zA-Z0-9_-]{1,128}\/packages\/[a-fA-F0-9-]{36}$/.test(path) ||
       // "List your business": make an account from a customer's invitation and come back to it.
       path === '/list-your-business' ||
+      // A Crew Day's invitation: sign in to reserve and come back to it. (A visit's private link is never a target.)
+      /^\/crew-day\/[a-hjkmnp-z2-9]{8}$/.test(path) ||
       // Saving a guest's receipt to an account. Its token waits in the browser, never in this address.
       (path === '/claim-receipt' && !suffix) ||
       /^\/@[a-zA-Z0-9_-]+$/.test(path) ||

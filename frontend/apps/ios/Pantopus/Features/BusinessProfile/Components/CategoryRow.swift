@@ -16,11 +16,9 @@ struct BizCategoryRow: View {
     let categories: [BusinessCategoryChip]
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(categories) { chip in
-                    categoryChip(chip)
-                }
+        BizChipRow {
+            ForEach(categories) { chip in
+                categoryChip(chip)
             }
         }
         .accessibilityIdentifier("businessProfile.categories")

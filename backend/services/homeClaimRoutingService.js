@@ -78,6 +78,32 @@ function waitingOn(claim, { documents = 0, documentsSinceRequest = 0 } = {}) {
   return documents > 0 ? 'reviewer' : 'claimant';
 }
 
+// A claim against the people already at the home (home_claim_against_household, migration 20261224014500): Pantopus
+// reviews it, and the household sees that it exists but not its documents.
+function isAgainstHousehold(claim) {
+  return claim?.routing_classification === 'challenge_claim' || claim?.claim_phase_v2 === 'challenged'
+    || claim?.challenge_state === 'challenged';
+}
+
+// The Home's history (HomeAuditLog rows) as the household reads it: a claim against them is there, and who made it isn't,
+// as in the claim lists. The name reads "Someone". When the claims can't be read, every claimant's name is left out.
+async function withoutClaimants(rows) {
+  const about = (rows || []).filter(row => row.target_type === 'HomeOwnershipClaim' && row.target_id && row.actor_user_id);
+  if (about.length === 0) return rows || [];
+  const { data, error } = await supabaseAdmin
+    .from('HomeOwnershipClaim')
+    .select('id, claimant_user_id, routing_classification, claim_phase_v2, challenge_state')
+    .in('id', [...new Set(about.map(row => row.target_id))]);
+  const claims = new Map((error ? [] : data || []).map(claim => [claim.id, claim]));
+  const hidden = new Set(about.filter(row => {
+    const claim = claims.get(row.target_id);
+    return !claim || (isAgainstHousehold(claim) && claim.claimant_user_id === row.actor_user_id);
+  }));
+  // The apps need an id beside a name: the claim's own, never the account's.
+  return rows.map(row => (!hidden.has(row) ? row : { ...row, actor_user_id: null, actor_name: 'Someone',
+    ...('actor' in row ? { actor: { id: row.target_id, username: null, name: 'Someone', profile_picture_url: null } } : {}) }));
+}
+
 function hasQualifyingActiveChallenge(claim) {
   if (!claim || claim.merged_into_claim_id) {
     return false;
@@ -422,6 +448,8 @@ module.exports = {
   deriveClaimStrength,
   isChallengeStrengthEligible,
   syncClaimChallengeState,
+  isAgainstHousehold,
+  withoutClaimants,
   getHomeResolutionSnapshot,
   recalculateHomeResolutionState,
   reconcileOperationalDisputeState,

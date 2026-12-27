@@ -58,7 +58,9 @@ const phoneVerifySchema = Joi.object({ phone: Joi.string().trim().max(32).requir
 
 router.get('/:id/verify-options', noStore, verifyToken, async (req, res) => {
   try {
-    const options = await fastCheck.verifyOptions({ homeId: req.params.id, user: req.user, platform: platformFromRequest(req) });
+    // ?v=2 (VERIFY2): the apps that know the new sheet ask for it; it is answered only with home_verify_v2 on for the person.
+    const ask = { homeId: req.params.id, user: req.user, platform: platformFromRequest(req) };
+    const options = req.query.v === '2' ? await require('../services/homeVerifyV2').options(ask) : await fastCheck.verifyOptions(ask);
     return res.status(200).json(options);
   } catch (error) {
     return fastCheck.sendError(res, error);
@@ -96,6 +98,66 @@ router.post('/:id/fast-check/location', noStore, verifyToken, fastOn, validate(l
     return res.status(200).json(await locationCheck.check({ homeId: req.params.id, user: req.user, input: req.body }));
   } catch (error) {
     return fastCheck.sendError(res, error);
+  }
+});
+
+// ── VERIFY2 (home_verify_v2; the contract is SPEC-2, sections 3.2, 3.5 and 3.6) ─────────────────────────────────────
+//   POST /api/homes/:id/fast-check/id/start  { platform }                       → { verification_url }
+//   GET  /api/homes/:id/fast-check/id                                           → { state, level }
+//   POST /api/homes/:id/sale-answer          { answer }                         → { leave, level, needs_check }
+//   GET  /api/homes/:id/ownership-claims/:claimId/owner-notice                  → { state, opens_at }
+//   POST /api/homes/:id/ownership-claims/:claimId/objection { reason, note? }   → { received }
+const verifyV2 = require('../services/homeVerifyV2');
+const idCheck = require('../services/fastCheck/idCheck');
+const ownerCheck = require('../services/ownerCheck');
+const { identityCheckLimiter, homeIdCheckStatusLimiter, ownershipClaimLimiter } = require('../middleware/rateLimiter');
+
+const v2On = async (req, res, next) => (await verifyV2.isOn(req.user) ? next()
+  : fastCheck.sendError(res, new fastCheck.FastCheckError('FAST_CHECK_OFF')));
+const idStartSchema = Joi.object({ platform: Joi.string().valid('web', 'ios', 'android').default('web') });
+const saleSchema = Joi.object({ answer: Joi.string().valid('still_here', 'moved_out').required() });
+const objectionSchema = Joi.object({ reason: Joi.string().valid('not_the_owner', 'dont_know', 'other').required(),
+  note: Joi.string().trim().max(500).allow('', null) });
+
+router.post('/:id/fast-check/id/start', noStore, verifyToken, fastOn, v2On, identityCheckLimiter, validate(idStartSchema), async (req, res) => {
+  try {
+    return res.status(200).json(await idCheck.start({ homeId: req.params.id, user: req.user, platform: req.body.platform }));
+  } catch (error) {
+    return fastCheck.sendError(res, error);
+  }
+});
+
+router.get('/:id/fast-check/id', noStore, verifyToken, fastOn, v2On, homeIdCheckStatusLimiter, async (req, res) => {
+  try {
+    return res.status(200).json(await idCheck.status({ homeId: req.params.id, user: req.user }));
+  } catch (error) {
+    return fastCheck.sendError(res, error);
+  }
+});
+
+router.post('/:id/sale-answer', noStore, verifyToken, v2On, validate(saleSchema), async (req, res) => {
+  try {
+    return res.status(200).json(await verifyV2.answerSale({ homeId: req.params.id, user: req.user, answer: req.body.answer }));
+  } catch (error) {
+    return fastCheck.sendError(res, error);
+  }
+});
+
+// The people at the home may have the switch off themselves (a tester's home): the claim's own wait says whether there is a notice.
+router.get('/:id/ownership-claims/:claimId/owner-notice', noStore, verifyToken, async (req, res) => {
+  try {
+    return res.status(200).json(await ownerCheck.notice({ homeId: req.params.id, claimId: req.params.claimId, userId: req.user.id }));
+  } catch (error) {
+    return ownerCheck.sendError(res, error);
+  }
+});
+
+router.post('/:id/ownership-claims/:claimId/objection', noStore, verifyToken, ownershipClaimLimiter, validate(objectionSchema), async (req, res) => {
+  try {
+    return res.status(200).json(await ownerCheck.object({ homeId: req.params.id, claimId: req.params.claimId, userId: req.user.id,
+      reason: req.body.reason, note: req.body.note || null }));
+  } catch (error) {
+    return ownerCheck.sendError(res, error);
   }
 });
 

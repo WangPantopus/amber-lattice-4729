@@ -67,6 +67,11 @@ struct HomeClaimReviewTabStrip: View {
         // largest standard size, so the pinned chrome leaves room for the
         // claims; a long press shows a tab's name large.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        // Across a wide window the tabs keep a reading width in the middle of their bar; half folded like a book, all of
+        // them stand on one side of the fold.
+        .readableWidth()
+        .frame(maxWidth: .infinity)
+        .besideFold()
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) {
             Rectangle()
@@ -115,15 +120,19 @@ struct HomeClaimAvatar: View {
     }
 }
 
-/// Amber notice shown on claims that have moved onto the challenge path.
+/// Amber notice on a claim to own a Home that already has an owner: Pantopus decides it, and the people here learn
+/// neither who made it nor what they sent (the web's Review claims words).
 struct HomeClaimChallengeNotice: View {
     var body: some View {
         HStack(alignment: .top, spacing: Spacing.s2) {
             Icon(.shield, size: 16, color: Theme.Color.warning)
-            Text("This claim is in the challenge path and should go through admin review.")
-                .scaledFont(12)
-                .foregroundStyle(Theme.Color.warning)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(
+                "This home already has an owner, so Pantopus reviews this claim. You can’t see who made it or their "
+                    + "documents, and there’s nothing for you to decide."
+            )
+            .scaledFont(12)
+            .foregroundStyle(Theme.Color.warning)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .padding(Spacing.s3)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -234,6 +243,8 @@ struct HomeClaimOwnershipCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let item: HomeClaimReviewOwnershipItem
     let isBusy: Bool
+    /// What its buttons ask first, drawn behind them.
+    var dialogs: AnyView?
     let onVerdict: (HomeClaimReviewVerdict) -> Void
     let onRelationship: (HomeClaimRelationshipAction) -> Void
 
@@ -271,17 +282,20 @@ struct HomeClaimOwnershipCard: View {
                 HomeClaimChallengeNotice()
             }
 
-            if isBusy {
-                HStack {
-                    Spacer()
-                    ProgressView()
-                        .accessibilityIdentifier("homeClaimReview_ownershipBusy")
-                    Spacer()
+            Group {
+                if isBusy {
+                    HStack {
+                        Spacer()
+                        ProgressView()
+                            .accessibilityIdentifier("homeClaimReview_ownershipBusy")
+                        Spacer()
+                    }
+                    .frame(minHeight: 44)
+                } else {
+                    actionRow
                 }
-                .frame(minHeight: 44)
-            } else {
-                actionRow
             }
+            .background { dialogs }
         }
         .padding(Spacing.s4)
         .background(Theme.Color.appSurface)
@@ -308,11 +322,16 @@ struct HomeClaimOwnershipCard: View {
     }
 
     /// The claimant's account age, method, risk and evidence: one line, or
-    /// one under another at the accessibility sizes.
+    /// one under another at the accessibility sizes. Two cards beside each other on a big screen are narrower than a
+    /// phone's: there a fact that doesn't fit goes to the next line whole.
     private var signalRow: some View {
-        let layout = isLarge
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s1))
-            : AnyLayout(HStackLayout(spacing: Spacing.s2))
+        let layout = if isLarge {
+            AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s1))
+        } else if WideLayout.isBigScreen {
+            AnyLayout(FilterSheetFlowLayout(spacing: Spacing.s2))
+        } else {
+            AnyLayout(HStackLayout(spacing: Spacing.s2))
+        }
         return layout {
             ForEach(signals, id: \.self) { signal in
                 Text(signal)
@@ -355,7 +374,7 @@ struct HomeClaimOwnershipCard: View {
         case .adminReviewRequired:
             HStack(spacing: Spacing.s1) {
                 Icon(.gavel, size: 14, color: Theme.Color.appTextSecondary)
-                Text("Admin review required")
+                Text("Pantopus reviews this")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
@@ -394,6 +413,8 @@ struct HomeClaimResidencyCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let item: HomeResidencyQueueClaim
     let isBusy: Bool
+    /// False in a list beside the review, which has the decision itself.
+    var showsActions = true
     let onApprove: () -> Void
     let onReject: () -> Void
 
@@ -429,7 +450,7 @@ struct HomeClaimResidencyCard: View {
                     Spacer()
                 }
                 .frame(minHeight: 44)
-            } else {
+            } else if showsActions {
                 dynamicTypeSize.claimActionLayout {
                     HomeClaimActionButton(
                         title: "Approve",
@@ -592,8 +613,9 @@ struct HomeClaimChipFlow: View {
 /// Loading skeleton that mirrors the loaded card geometry.
 struct HomeClaimReviewSkeleton: View {
     var body: some View {
-        VStack(spacing: Spacing.s3) {
-            ForEach(0..<3, id: \.self) { _ in
+        // In the columns the claims come in.
+        WideColumns {
+            ForEach(0..<3, id: \.self) { index in
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     HStack(spacing: Spacing.s3) {
                         Shimmer(width: 40, height: 40, cornerRadius: Radii.md)
@@ -612,6 +634,12 @@ struct HomeClaimReviewSkeleton: View {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 }
+                .padding(.top, index == 0 ? 0 : Spacing.s3)
+                .placeColumn(
+                    index.isMultiple(of: 2) ? .leading : .trailing,
+                    order: index,
+                    trimsTop: index == 0 ? 0 : Spacing.s3
+                )
             }
         }
         .accessibilityIdentifier("homeClaimReview_skeleton")

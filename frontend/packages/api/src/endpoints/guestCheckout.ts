@@ -35,7 +35,7 @@ const plan = (planId: string) => `/api/public/plans/${encodeURIComponent(planId)
 
 // ---- Pay-links (read the link with businessMoney.getPayLink; quote it with businessMoney.quotePayLink) ----
 
-export const payLink = (token: string, data: GuestDetails & { tip_cents: number; expected_total_cents: number }) =>
+export const payLink = (token: string, data: GuestDetails & { tip_cents: number; expected_total_cents: number; /** On a Crew Day's link: which house. */ house?: string }) =>
   post<GuestPaymentSheet>(`${link(token)}/pay`, data, PUBLIC_PAGE);
 export const confirmLink = (token: string, guestReceiptToken: string) =>
   post<GuestPaid>(`${link(token)}/confirm`, { guest_receipt_token: guestReceiptToken }, PUBLIC_PAGE);
@@ -70,6 +70,8 @@ export interface GuestPlanSpot {
   text: string;
   paid_text: string | null;
   refunded_cents: number;
+  /** What became of a refund that this person's bank sent back; shown under the amount. */
+  refund_note?: string | null;
   leave_text: string | null;
   refund_until: string | null;
   starts_at: string;
@@ -89,7 +91,7 @@ export const leaveSpots = (planId: string, guestReceiptToken: string) =>
 
 // ---- The receipt, and saving it to an account ----
 
-export type GuestPurchaseKind = 'invoice' | 'booking' | 'package' | 'plan';
+export type GuestPurchaseKind = 'invoice' | 'booking' | 'package' | 'plan' | 'order';
 
 export interface GuestReceipt extends Partial<GuestClaim> {
   kind: GuestPurchaseKind;

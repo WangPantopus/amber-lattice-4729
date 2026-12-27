@@ -131,10 +131,10 @@ async function homeCountyFips(home) {
   // ONE resolution across the census teaser, the money lead and these
   // adapters) passes the county straight through — no second geocoder hit.
   // '' means "the shared resolution already ran and could not place the
-  // point": honour that rather than hitting a failing geocoder again.
-  if (home && typeof home.county_fips === 'string') {
-    return /^\d{5}$/.test(home.county_fips) ? home.county_fips : null;
-  }
+  // point": honour that rather than hitting a failing geocoder again. It may
+  // still be on its way (a promise), and only the sections that need it wait.
+  const given = home ? await home.county_fips : null;
+  if (typeof given === 'string') return /^\d{5}$/.test(given) ? given : null;
   const ll = homeLatLng(home);
   if (!ll) return null;
   const pointKey = `geo:${encodeGeohash(ll.lat, ll.lng, 7)}`;
@@ -233,13 +233,15 @@ async function nfipBenchmarkAt({ lat, lng, tractId }, { enqueue }) {
 }
 
 async function hudFmrRow(countyFips) {
-  const { data } = await supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from('HudFmr')
     .select('county_fips, fiscal_year, county_name, state_abbr, area_name, fmr_lo, fmr_hi')
     .eq('county_fips', countyFips)
     .order('fiscal_year', { ascending: false })
     .limit(1)
     .maybeSingle();
+  // A failed read isn't "no HUD rent for this county": the section says it couldn't load.
+  if (error) throw new Error(error.message);
   return data || null;
 }
 
@@ -365,19 +367,11 @@ async function composeHeatCold(home, forecast) {
         cacheKey: `geo:${gh5}`,
         sectionId: 'heat_cold',
         ttlMs: 6 * 60 * 60 * 1000,
-        fetch: async () => {
-          const result = await fetchHeatRisk(ll.lat, ll.lng);
-          // A genuine out-of-CONUS gap ({days:[], covered:false}) IS cached —
-          // re-asking NWS about Honolulu every request buys nothing.
-          //
-          // A FAILURE (null) must not be. Coalescing the two used to pin
-          // "NWS HeatRisk covers the contiguous US" onto a Phoenix home for
-          // six hours during an NWS outage — a false statement about the
-          // place, cached across the whole geohash-5 cell. Returning null
-          // lets placeSectionCache decline to cache it and lets the section
-          // report an error instead of a calm reading.
-          return result;
-        },
+        // A genuine out-of-CONUS gap ({days:[], covered:false}) IS cached —
+        // re-asking NWS about Honolulu every request buys nothing. A FAILURE
+        // throws: the last reading answers for it, and a gap is never stored
+        // for the whole cell because NWS was down.
+        fetch: () => fetchHeatRisk(ll.lat, ll.lng, { throwOnFailure: true }),
       }));
     } catch (err) {
       // A timeout cools the provider down for every caller; treat that like
@@ -400,7 +394,7 @@ async function composeHeatCold(home, forecast) {
           cacheKey: `geo:${gh5}`,
           sectionId: '_nws_heat_index',
           ttlMs: 3 * 60 * 60 * 1000,
-          fetch: () => fetchHeatIndexDays(ll.lat, ll.lng),
+          fetch: () => fetchHeatIndexDays(ll.lat, ll.lng, { throwOnFailure: true }),
         }));
       } catch (err) {
         logger.warn('placeSections: heat index failed', { homeId: home.id, error: err.message });
@@ -463,13 +457,29 @@ const RADON_ZONE_PHRASES = {
 function leadRadonSummary(yearBuilt, risk, zone) {
   const lead = Number.isFinite(yearBuilt)
     ? (risk === 'unlikely'
-      ? `Built ${yearBuilt} — after the 1978 lead-paint ban`
+      ? (yearBuilt === 1978 ? 'Built 1978 — the year lead paint was banned' : `Built ${yearBuilt} — after the 1978 lead-paint ban`)
       : `Built ${yearBuilt} — lead paint ${risk}; test before renovating`)
     : 'Build year unknown — assume lead paint is possible in older homes';
   const radon = zone
     ? `Your county has the ${RADON_ZONE_PHRASES[zone]}`
     : 'County radon zone unavailable for your area';
   return `${lead}. ${radon}.`;
+}
+
+// EPA's zones are a fixed table, so a county read once is kept for a day (not under Jest, which seeds it per test).
+const radonMemo = new GeoCache(4000);
+
+async function radonRow(countyFips) {
+  const remembered = radonMemo.get(countyFips);
+  if (remembered) return remembered;
+  const { data, error } = await supabaseAdmin
+    .from('CountyRadonZone')
+    .select('zone, county_label')
+    .eq('county_fips', countyFips)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (data && process.env.NODE_ENV !== 'test') radonMemo.set(countyFips, data, DAY_MS);
+  return data || null;
 }
 
 async function composeLeadRadon(home) {
@@ -484,11 +494,7 @@ async function composeLeadRadon(home) {
     let zone = null;
     let countyName = null;
     if (countyFips) {
-      const { data } = await supabaseAdmin
-        .from('CountyRadonZone')
-        .select('zone, county_label')
-        .eq('county_fips', countyFips)
-        .maybeSingle();
+      const data = await radonRow(countyFips);
       zone = (data && data.zone) || null;
       countyName = typeof data?.county_label === 'string' ? data.county_label.trim() || null : null;
     }
@@ -1182,31 +1188,32 @@ function districtEq(a, b) {
 
 async function lookupRepresentatives(stateAbbr, codes) {
   const reps = [];
-  // Federal — never let one source's failure hide the other's results.
-  try {
-    const congress = await fetchCongressIndex();
+  // Both sources are read together, and one's failure never hides the other's results.
+  const [federal, state] = await Promise.allSettled([
+    fetchCongressIndex(),
+    codes.sldu || codes.sldl ? fetchStateLegislators(stateAbbr) : null,
+  ]);
+  if (federal.status === 'fulfilled') {
+    const congress = federal.value;
     const st = congress && congress[String(stateAbbr || '').toUpperCase()];
     if (st) {
       const house = codes.cd != null ? st.reps[String(codes.cd)] : null;
       if (house) reps.push({ ...house, office: 'U.S. Representative', level: 'federal', email: null });
       for (const sen of st.sens) reps.push({ ...sen, office: 'U.S. Senator', level: 'federal', email: null });
     }
-  } catch (err) {
-    logger.warn('placeSections: congress lookup failed', { error: err.message });
+  } else {
+    logger.warn('placeSections: congress lookup failed', { error: federal.reason.message });
   }
-  try {
-    if (codes.sldu || codes.sldl) {
-      const people = await fetchStateLegislators(stateAbbr);
-      for (const p of people || []) {
-        if (p.chamber === 'upper' && districtEq(p.district, codes.sldu)) {
-          reps.push({ name: p.name, party: p.party, phone: p.phone, email: p.email, website: p.website, office: 'State Senator', level: 'state' });
-        } else if (p.chamber === 'lower' && districtEq(p.district, codes.sldl)) {
-          reps.push({ name: p.name, party: p.party, phone: p.phone, email: p.email, website: p.website, office: 'State Representative', level: 'state' });
-        }
+  if (state.status === 'fulfilled') {
+    for (const p of state.value || []) {
+      if (p.chamber === 'upper' && districtEq(p.district, codes.sldu)) {
+        reps.push({ name: p.name, party: p.party, phone: p.phone, email: p.email, website: p.website, office: 'State Senator', level: 'state' });
+      } else if (p.chamber === 'lower' && districtEq(p.district, codes.sldl)) {
+        reps.push({ name: p.name, party: p.party, phone: p.phone, email: p.email, website: p.website, office: 'State Representative', level: 'state' });
       }
     }
-  } catch (err) {
-    logger.warn('placeSections: state legislators lookup failed', { stateAbbr, error: err.message });
+  } else {
+    logger.warn('placeSections: state legislators lookup failed', { stateAbbr, error: state.reason.message });
   }
   return reps;
 }
@@ -1287,7 +1294,8 @@ async function composeCivicDistricts(home, { ballot = false } = {}) {
       ttlMs: 90 * DAY_MS,
       fetch: async () => {
         const geo = await ballotGovernments.sharedGeographies(ll.lat, ll.lng);
-        if (!geo) return null;
+        // Null is a geocoder that couldn't answer, not a point without districts: an older copy serves, else a retry.
+        if (!geo) throw new Error('the boundary lookup did not answer');
         const { districts, codes } = districtsFromGeographies(geo);
         if (!districts.length) return null;
         return { districts, codes };
@@ -1433,18 +1441,20 @@ async function composeCivicElection(home, { ballot = false, budgetMs = null } = 
           .filter((e) => Date.parse(e.electionDay) >= now - DAY_MS)
           .filter((e) => electionMatchesState(e, home.state))
           .sort((a, b) => Date.parse(a.electionDay) - Date.parse(b.electionDay));
-        if (!upcoming.length) return null;
+        // An answer too, and kept for the day like any other.
+        if (!upcoming.length) return { none: true };
         const next = upcoming[0];
         return { name: next.name, date: next.electionDay };
       },
     });
-    if (!payload) {
+    if (!payload || payload.none) {
       return [serializePlaceSection('civic_election', {
         status: 'unavailable',
         unavailableReason: 'Pantopus doesn’t have your next election date yet.',
       })];
     }
-    const daysUntil = Math.max(0, Math.ceil((Date.parse(payload.date) - Date.now()) / DAY_MS));
+    // Counted from the day it is at the home: from UTC's, the evening before read as election day.
+    const daysUntil = Math.max(0, Math.round((Date.parse(payload.date) - Date.parse(localDate(resolveHomeTimezone(home)))) / DAY_MS));
     return [serializePlaceSection('civic_election', {
       asOf: fetchedAt,
       status: stale ? 'stale' : 'ready',
@@ -1536,6 +1546,8 @@ async function whpClassAt(lat, lng) {
   const geometry = JSON.stringify({ x: lng, y: lat, spatialReference: { wkid: 4326 } });
   const params = new URLSearchParams({ geometry, geometryType: 'esriGeometryPoint', returnGeometry: 'false', f: 'json' });
   const data = await fetchJson(`${WHP_URL}?${params}`);
+  // ArcGIS reports its own failures inside a 200.
+  if (data && data.error) throw new Error(`ArcGIS error ${data.error.code ?? ''}`.trim());
   const raw = data && data.value;
   if (raw == null || raw === 'NoData') return null;
   const cls = Number(raw);
@@ -1545,12 +1557,13 @@ async function whpClassAt(lat, lng) {
 // ~400 m: eight compass points around the home. The aha audit on Camas
 // found the house pixel is always "developed" (class 6) while the land a
 // quarter mile out is what actually burns — the reading a resident wants.
+// All eight must answer: the reading is kept for good, and a part of it can
+// only understate the hazard.
 const WHP_BUFFER_DEG = 0.0036;
 async function whpClassNearby(lat, lng) {
   const dl = WHP_BUFFER_DEG / Math.cos((lat * Math.PI) / 180);
   const offsets = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
-  const samples = await Promise.all(offsets.map(([a, b]) =>
-    whpClassAt(lat + a * WHP_BUFFER_DEG, lng + b * dl).catch(() => null)));
+  const samples = await Promise.all(offsets.map(([a, b]) => whpClassAt(lat + a * WHP_BUFFER_DEG, lng + b * dl)));
   const burnable = samples.filter((c) => c != null && c >= 1 && c <= 5);
   return burnable.length ? Math.max(...burnable) : null;
 }
@@ -1561,7 +1574,8 @@ async function composeWildfire(home) {
   try {
     const gh6 = encodeGeohash(ll.lat, ll.lng, 6);
     const { payload, fetchedAt, stale } = await readThrough({
-      cacheKey: `geo:${gh6}`,
+      // v2 since December 24: rows before it may hold a partial reading of the land around.
+      cacheKey: `geo:v2:${gh6}`,
       sectionId: 'wildfire',
       reuseStored: true,
       ttlMs: 180 * DAY_MS, // WHP is a vintage raster (2023)

@@ -131,6 +131,7 @@ struct DrawerSuggestionCard: View {
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, Spacing.s2)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Re-route to \(alt.drawer), \(alt.folder)")
@@ -149,6 +150,7 @@ struct DrawerSuggestionCard: View {
             .padding(.vertical, Spacing.s2)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .overlay(alignment: .top) {

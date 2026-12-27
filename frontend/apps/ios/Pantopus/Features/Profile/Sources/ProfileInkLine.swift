@@ -85,6 +85,7 @@ struct ProfileInkLineView: View {
         if let link = line.link, let onOpen {
             Button { onOpen(link) } label: { content(chevron: true) }
                 .buttonStyle(.plain)
+                .pointerRowHoverPastEdges(vertical: 6)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(line.spoken)
                 .accessibilityAddTraits(.isButton)

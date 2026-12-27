@@ -108,9 +108,13 @@ class MailVendorService {
     return !!failures && failures.count >= FAILOVER_AFTER_FAILURES && Date.now() - failures.at < FAILOVER_WINDOW_MS;
   }
 
-  /** The switch that stops invitations alone; verification cards keep going. */
+  /**
+   * Invitations can be mailed: the switch that stops them alone isn't off, and a hosted server has a printer
+   * for them (as canSendPostcards says for verification cards).
+   */
   blockFoundersMailEnabled() {
-    return String(process.env.BLOCK_FOUNDERS_MAIL_ENABLED).toLowerCase() !== 'false';
+    return String(process.env.BLOCK_FOUNDERS_MAIL_ENABLED).toLowerCase() !== 'false'
+      && (!isHosted() || this._configuredProvider('block_founders').isAvailable());
   }
 
   /** MAIL_RETURNS_END_ATTEMPTS=false puts a returned card back to waiting until its code expires. */

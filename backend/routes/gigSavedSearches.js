@@ -38,47 +38,56 @@ const updateSavedSearchSchema = Joi.object({
   radius_miles: Joi.number().greater(0).max(100),
 }).min(1);
 
+/** The caller's saved searches, newest first. */
+async function savedSearchesOf(userId) {
+  const { data, error } = await supabaseAdmin
+    .from('GigSavedSearch')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return data || [];
+}
+
 /**
  * GET /api/gigs/saved-searches
  * The caller's saved searches, newest first.
  */
 router.get('/saved-searches', verifyToken, async (req, res) => {
   try {
-    const { data, error } = await supabaseAdmin
-      .from('GigSavedSearch')
-      .select('*')
-      .eq('user_id', req.user.id)
-      .order('created_at', { ascending: false });
-    if (error) throw error;
-    res.json({ searches: data || [] });
+    res.json({ searches: await savedSearchesOf(req.user.id) });
   } catch (err) {
     logger.error('List saved searches failed', { error: err.message, userId: req.user.id });
     res.status(500).json({ error: 'Failed to load saved searches' });
   }
 });
 
+const plainWords = (words) => String(words || '').trim().replace(/\s+/g, ' ');
+
+/** The same words (in any capitals), kind, prices, schedule and pay: one search. */
+const sameSearch = (saved, row) =>
+  (canonicalGigCategory(saved.category) || '') === (row.category || '') &&
+  plainWords(saved.search).toLowerCase() === (row.search || '').toLowerCase() &&
+  String(saved.min_price ?? '') === String(row.min_price ?? '') &&
+  String(saved.max_price ?? '') === String(row.max_price ?? '') &&
+  (saved.schedule_type || '') === (row.schedule_type || '') &&
+  (saved.pay_type || '') === (row.pay_type || '');
+
 /**
  * POST /api/gigs/saved-searches
- * Save the current filter set. Duplicate criteria upsert onto the
- * existing row (re-enabling notify) instead of erroring.
+ * Save the current filter set. The same criteria again change that
+ * search's area, distance and alerts instead of adding another one, also
+ * for a person who has as many as they can keep.
  */
 router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema), async (req, res) => {
   const userId = req.user.id;
   try {
-    const { count } = await supabaseAdmin
-      .from('GigSavedSearch')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', userId);
-    if ((count || 0) >= MAX_SAVED_SEARCHES) {
-      return res.status(400).json({ error: `You can keep up to ${MAX_SAVED_SEARCHES} saved searches` });
-    }
-
     const body = req.body;
     const row = {
       user_id: userId,
       name: body.name || null,
       category: canonicalGigCategory(body.category) || null,
-      search: body.search || null,
+      search: plainWords(body.search) || null,
       min_price: body.min_price ?? null,
       max_price: body.max_price ?? null,
       schedule_type: body.schedule_type || null,
@@ -89,47 +98,43 @@ router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema), a
       notify: body.notify,
     };
 
+    const update = async (same) => {
+      const { data, error } = await supabaseAdmin
+        .from('GigSavedSearch')
+        .update({
+          notify: row.notify,
+          name: row.name,
+          latitude: row.latitude,
+          longitude: row.longitude,
+          radius_miles: row.radius_miles,
+        })
+        .eq('id', same.id)
+        .eq('user_id', userId)
+        .select()
+        .single();
+      if (error) throw error;
+      return res.json({ search: data, deduped: true });
+    };
+
+    const kept = await savedSearchesOf(userId);
+    const same = kept.find((saved) => sameSearch(saved, row));
+    if (same) return await update(same);
+    if (kept.length >= MAX_SAVED_SEARCHES) {
+      return res.status(400).json({ error: `You can keep up to ${MAX_SAVED_SEARCHES} saved searches` });
+    }
+
     const { data, error } = await supabaseAdmin
       .from('GigSavedSearch')
       .insert(row)
       .select()
       .single();
 
-    if (error) {
-      // Unique criteria index hit — refresh the existing row instead.
-      if (String(error.code) === '23505') {
-        const { data: dupe } = await supabaseAdmin
-          .from('GigSavedSearch')
-          .select('*')
-          .eq('user_id', userId)
-          .order('created_at', { ascending: false });
-        const same = (dupe || []).find(
-          (s) =>
-            (canonicalGigCategory(s.category) || '') === (row.category || '') &&
-            (s.search || '') === (row.search || '') &&
-            String(s.min_price ?? '') === String(row.min_price ?? '') &&
-            String(s.max_price ?? '') === String(row.max_price ?? '') &&
-            (s.schedule_type || '') === (row.schedule_type || '') &&
-            (s.pay_type || '') === (row.pay_type || '')
-        );
-        if (!same) throw error;
-        const { data: updated, error: updateError } = await supabaseAdmin
-          .from('GigSavedSearch')
-          .update({
-            notify: row.notify,
-            name: row.name,
-            latitude: row.latitude,
-            longitude: row.longitude,
-            radius_miles: row.radius_miles,
-          })
-          .eq('id', same.id)
-          .select()
-          .single();
-        if (updateError) throw updateError;
-        return res.json({ search: updated, deduped: true });
-      }
-      throw error;
+    if (String(error?.code) === '23505') {
+      // Saved by another tap in the meantime.
+      const other = (await savedSearchesOf(userId)).find((saved) => sameSearch(saved, row));
+      if (other) return await update(other);
     }
+    if (error) throw error;
     res.status(201).json({ search: data });
   } catch (err) {
     logger.error('Create saved search failed', { error: err.message, userId });

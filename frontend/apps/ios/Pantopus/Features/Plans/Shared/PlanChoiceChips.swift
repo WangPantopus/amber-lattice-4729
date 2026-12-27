@@ -61,6 +61,7 @@ struct PlanChoiceChips<ID: Hashable>: View {
             .background(Capsule().fill(selected ? Theme.Color.primary50 : Color.clear))
             .overlay(Capsule().stroke(selected ? Theme.Color.primary700 : Theme.Color.appTextSecondary, lineWidth: 1))
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .frame(minHeight: 44)
@@ -88,6 +89,7 @@ struct PlanChoiceChips<ID: Hashable>: View {
                     .padding(.vertical, 10)
                     .frame(minHeight: 52)
                     .contentShape(Rectangle())
+                    .planRowInCard()
                 }
                 .buttonStyle(.plain)
                 .contextMenu { menu?(option.id) }

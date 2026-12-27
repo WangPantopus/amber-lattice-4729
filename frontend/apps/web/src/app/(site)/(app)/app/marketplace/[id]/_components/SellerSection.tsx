@@ -18,7 +18,7 @@ export default function SellerSection({ listing }: SellerSectionProps) {
   return (
     <div className="bg-app-surface rounded-xl border border-app-border p-6 mb-6">
       <h2 className="text-lg font-semibold text-app-text mb-3">Seller</h2>
-      <div className="flex items-center gap-3">
+      <div className="flex max-[260px]:flex-wrap items-center gap-3">
         {creator.avatarUrl ? (
           <Image src={creator.avatarUrl} alt="" width={48} height={48} sizes="48px" quality={75} className="rounded-full object-cover" />
         ) : (
@@ -34,7 +34,7 @@ export default function SellerSection({ listing }: SellerSectionProps) {
           ) : (
             <p className="font-semibold text-app-text">{displayName}</p>
           )}
-          {creator.handle && <p className="text-sm text-app-text-secondary">@{creator.handle}</p>}
+          {creator.handle && <p className="break-words text-sm text-app-text-secondary">@{creator.handle}</p>}
         </div>
         {publicProfileHref ? (
           <Link

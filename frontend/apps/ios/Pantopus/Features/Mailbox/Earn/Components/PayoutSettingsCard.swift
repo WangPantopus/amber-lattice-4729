@@ -69,6 +69,7 @@ struct EarnPayoutSettingsCard: View {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .padding(.horizontal, Spacing.s1)
                     .frame(minHeight: 30)
+                    .mailWordHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("earnManagePayoutButton")
@@ -182,6 +183,8 @@ struct EarnPayoutNudge: View {
                     .frame(height: 30)
                     .background(Theme.Color.primary50)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.md)
+                    .mailTapReach(vertical: 7)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("earnAddBankButton")

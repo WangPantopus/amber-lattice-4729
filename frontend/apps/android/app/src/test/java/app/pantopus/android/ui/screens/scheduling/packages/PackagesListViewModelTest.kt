@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.packages
 
+import app.pantopus.android.data.api.models.businesses.BusinessAccessDto
 import app.pantopus.android.data.api.models.scheduling.GetPackagesResponse
 import app.pantopus.android.data.api.models.scheduling.PackageDto
 import app.pantopus.android.data.api.models.scheduling.PaymentStatusResponse
@@ -9,6 +10,7 @@ import app.pantopus.android.data.api.models.scheduling.SchedulingOkResponse
 import app.pantopus.android.data.api.models.users.UserDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingRepository
@@ -39,6 +41,7 @@ class PackagesListViewModelTest {
     private val errors = SchedulingErrorDecoder(Moshi.Builder().build())
     private val flags = SchedulingFeatureFlags().apply { paidForTesting = true }
     private val relay = PackagesOwnerRelay()
+    private val team: BusinessTeamRepository = mockk()
 
     @Before
     fun setup() {
@@ -46,6 +49,7 @@ class PackagesListViewModelTest {
         every { auth.state } returns MutableStateFlow(AuthRepository.State.SignedIn(user()))
         coEvery { repo.getPaymentsStatus(any()) } returns
             NetworkResult.Success(PaymentStatusResponse(applicable = true, connected = true))
+        coEvery { team.access(any()) } returns NetworkResult.Success(BusinessAccessDto(hasAccess = true, isOwner = true))
     }
 
     @After
@@ -67,7 +71,7 @@ class PackagesListViewModelTest {
         soldCount = sold,
     )
 
-    private fun vm() = PackagesListViewModel(repo, auth, errors, flags, relay)
+    private fun vm() = PackagesListViewModel(repo, auth, errors, flags, relay, team)
 
     @Test
     fun `paid flag off shows coming soon`() =

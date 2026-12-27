@@ -29,6 +29,8 @@ struct CardTableShareSheet: View {
     @State private var failed = false
     @State private var say: String?
     @State private var request: SystemSheetRequest?
+    /// The button that asked for it: the list opens there on an iPad.
+    @State private var asked = ""
     @State private var contentHeight: CGFloat = 0
     @State private var mode: CardShareMode = .picture
     /// "Public link" as changed here; until then the card's own (`content.publicLink`).
@@ -41,6 +43,7 @@ struct CardTableShareSheet: View {
     @ScaledMetric(relativeTo: .caption) private var noteLine: CGFloat = 12.5
     @ScaledMetric(relativeTo: .caption2) private var actionLabel: CGFloat = 11.5
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.openURL) private var openURL
 
     private var key: String {
@@ -68,34 +71,37 @@ struct CardTableShareSheet: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 12) {
+            VStack(spacing: 0) {
                 header
-                if filmURL != nil { CardShareModeChoice(mode: $mode) }
-                if let filmURL, mode == .video {
-                    CardShareVideoSection(content: content, filmURL: filmURL, cardPage: cardPage, say: $say, request: $request)
-                } else {
-                    preview
-                    sizes
-                    if !content.sealed, format != .link { noteRow }
-                    if offersPublicLink, let link = content.publicLink {
-                        CardSharePublicRow(
-                            link: link, publicId: publicId, titleSize: noteTitle, lineSize: noteLine
-                        ) { changed, words in
-                            changedPublicId = changed
-                            publicChanged = true
-                            say = words
-                            onPublicChange(changed)
-                        }
+                // The picture (or the film) with everything that goes with it beside it, where the card holds two columns.
+                MailSheetColumns {
+                    if filmURL != nil {
+                        CardShareModeChoice(mode: $mode)
+                            .padding(.top, 12)
+                            .placeColumn(.trailing, order: 0)
                     }
-                    actions
-                }
-                if let say {
-                    Text(say)
-                        .font(.system(size: 13))
-                        .lineSpacing(3)
-                        .foregroundStyle(MailPaper.tableCreamSoft)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("cardShareSay")
+                    if let filmURL, mode == .video {
+                        CardShareVideoSection(
+                            content: content, filmURL: filmURL, cardPage: cardPage, say: $say, request: $request
+                        )
+                    } else {
+                        preview
+                            .padding(.top, 12)
+                            .placeColumn(.leading, order: 1)
+                        options
+                            .padding(.top, 12)
+                            .placeColumn(.trailing, order: 2)
+                    }
+                    if let say {
+                        Text(say)
+                            .font(.system(size: 13))
+                            .lineSpacing(3)
+                            .foregroundStyle(MailPaper.tableCreamSoft)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("cardShareSay")
+                            .padding(.top, 12)
+                            .placeColumn(.trailing, order: 3)
+                    }
                 }
             }
             .padding(.top, 12)
@@ -104,14 +110,16 @@ struct CardTableShareSheet: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(maxWidth: 520)
+        .frame(maxWidth: WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize ? .infinity : 520)
         .frame(maxWidth: .infinity)
         .background(MailPaper.tableSheet.ignoresSafeArea())
-        .presentationDetents(contentHeight > 0 ? [.height(contentHeight + 8), .large] : [.large])
+        // A page-wide card sized to what it shows on an iPad; the phone's sheet fits its content too.
+        .presentationSizingPageFittedOnIPad(contentHeight > 0 ? [.height(contentHeight + 8), .large] : [.large])
         .presentationCornerRadius(22)
         .presentationBackground(MailPaper.tableSheet)
         .preferredColorScheme(.dark)
-        .sheet(item: $request) { $0.makeView() }
+        .closesOnEscape { dismiss() }
+        .cardShareSheet($request)
         .task(id: key) { draw() }
         // A thank-you card has no share video (Wave 5).
         .task { filmURL = content.thankYou == nil ? await CardShareVideoSection.find(content) : nil }
@@ -131,9 +139,25 @@ struct CardTableShareSheet: View {
         }
     }
 
+    /// The size, the switches and where the picture can go.
+    private var options: some View {
+        VStack(spacing: 12) {
+            sizes
+            if !content.sealed, format != .link { noteRow }
+            if offersPublicLink, let link = content.publicLink {
+                CardSharePublicRow(link: link, publicId: publicId, titleSize: noteTitle, lineSize: noteLine) { changed, words in
+                    changedPublicId = changed
+                    publicChanged = true
+                    say = words
+                    onPublicChange(changed)
+                }
+            }
+            actions
+        }
+    }
+
     private var preview: some View {
-        let height = min((AppWindow.height ?? .infinity) * 0.46, 430)
-        return Group {
+        Group {
             if let image = drawn[key] {
                 Image(uiImage: image)
                     .resizable()
@@ -155,7 +179,7 @@ struct CardTableShareSheet: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: height)
+        .frame(height: CardShareMode.previewHeight(dynamicTypeSize))
     }
 
     private var previewLabel: String {
@@ -180,6 +204,8 @@ struct CardTableShareSheet: View {
                             in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                         )
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: 9)
+                        .mailTapReach(vertical: Spacing.s1)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(size == format ? [.isButton, .isSelected] : .isButton)
@@ -220,7 +246,7 @@ struct CardTableShareSheet: View {
     }
 
     private var actions: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 6), spacing: 6) {
+        LazyVGrid(columns: WideLayout.gridColumns(phone: 6, minimum: 64, spacing: 6), spacing: 6) {
             action("Instagram", identifier: "instagram", glyph: AnyView(CardShareInstagramGlyph())) { shareInstagram() }
             action("Facebook", identifier: "facebook", glyph: AnyView(CardShareFacebookGlyph())) { shareFacebook() }
             action("Email", identifier: "email", glyph: icon(.mail)) { shareEmail() }
@@ -236,7 +262,10 @@ struct CardTableShareSheet: View {
     }
 
     private func action(_ title: String, identifier: String, glyph: AnyView, perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
+        Button {
+            asked = identifier
+            perform()
+        } label: {
             VStack(spacing: 6) {
                 glyph
                     .frame(width: 44, height: 44)
@@ -250,8 +279,10 @@ struct CardTableShareSheet: View {
             }
             .frame(maxWidth: .infinity, minHeight: 64, alignment: .top)
             .contentShape(Rectangle())
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
+        .cardShareAtButton($request, asked: asked == identifier)
         .accessibilityIdentifier("cardShareAction.\(identifier)")
     }
 
@@ -427,65 +458,8 @@ enum CardShareStories {
             }
             return "Saved to your photos."
         } catch {
-            let device = await DeviceWords.plainName
+            let device = DeviceWords.plainName
             return "We couldn’t save it to your photos. Check that there’s room on your \(device), then try again."
         }
-    }
-}
-
-/// Instagram's camera outline.
-struct CardShareInstagramGlyph: View {
-    var body: some View {
-        Canvas { context, size in
-            let unit = size.width / 24
-            let line = StrokeStyle(lineWidth: 1.7 * unit, lineCap: .round, lineJoin: .round)
-            let ink = GraphicsContext.Shading.color(MailPaper.tableCream)
-            context.stroke(
-                Path(roundedRect: CGRect(x: 4 * unit, y: 4 * unit, width: 16 * unit, height: 16 * unit), cornerRadius: 4.5 * unit),
-                with: ink,
-                style: line
-            )
-            context.stroke(
-                Path(ellipseIn: CGRect(x: 8.4 * unit, y: 8.4 * unit, width: 7.2 * unit, height: 7.2 * unit)),
-                with: ink,
-                style: line
-            )
-            context.fill(Path(ellipseIn: CGRect(x: 15.7 * unit, y: 6.1 * unit, width: 2.2 * unit, height: 2.2 * unit)), with: ink)
-        }
-        .frame(width: 22, height: 22)
-        .accessibilityHidden(true)
-    }
-}
-
-/// Facebook's f.
-struct CardShareFacebookGlyph: View {
-    var body: some View {
-        Canvas { context, size in
-            let unit = size.width / 24
-            func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-                CGPoint(x: x * unit, y: y * unit)
-            }
-            var path = Path()
-            path.move(to: point(14.5, 20))
-            path.addLine(to: point(14.5, 13))
-            path.addLine(to: point(16.9, 13))
-            path.addLine(to: point(17.4, 10))
-            path.addLine(to: point(14.5, 10))
-            path.addLine(to: point(14.5, 8.4))
-            path.addCurve(to: point(16, 7), control1: point(14.5, 7.5), control2: point(14.8, 7))
-            path.addLine(to: point(17.5, 7))
-            path.addLine(to: point(17.5, 4.3))
-            path.addCurve(to: point(15.2, 4), control1: point(16.9, 4.2), control2: point(16.2, 4))
-            path.addCurve(to: point(11.4, 7.9), control1: point(12.9, 4), control2: point(11.4, 5.4))
-            path.addLine(to: point(11.4, 10))
-            path.addLine(to: point(9, 10))
-            path.addLine(to: point(9, 13))
-            path.addLine(to: point(11.4, 13))
-            path.addLine(to: point(11.4, 20))
-            let line = StrokeStyle(lineWidth: 1.7 * unit, lineCap: .round, lineJoin: .round)
-            context.stroke(path, with: .color(MailPaper.tableCream), style: line)
-        }
-        .frame(width: 22, height: 22)
-        .accessibilityHidden(true)
     }
 }

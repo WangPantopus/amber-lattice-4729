@@ -192,16 +192,19 @@ data class PaymentsTransaction(
     val kind: Kind,
     /** Gig title / description / humanised payment type. */
     val title: String,
-    /** "Mar 4 · Succeeded · to Ana Ruiz" — date, status and counterparty. */
+    /** "Mar 4 · Paid · to Ana Ruiz" — date, status and counterparty. */
     val meta: String,
     /** Signed, formatted amount — e.g. `"-$40.00"` / `"+$120.00"`. */
     val amount: String,
     val isOutgoing: Boolean,
+    /** What became of a refund the person's bank sent back, on lines of its own. */
+    val refundNote: String? = null,
 ) {
     /**
      * Drives the leading icon disc, mirroring RN `HistoryTab` iconography:
      * tip → star, payout → arrow-up disc, money out → arrow-up, money in →
-     * arrow-down.
+     * arrow-down. [NotCharged]: canceled, refused or not finished; no money
+     * moved, so the amount has no sign and no color.
      */
-    enum class Kind { Tip, Payout, Sent, Received }
+    enum class Kind { Tip, Payout, Sent, Received, NotCharged }
 }

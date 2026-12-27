@@ -15,7 +15,9 @@ const {
   getPersonaById,
   getBridgeSetting,
   verifiedResidentUserIds,
+  withAccountNames,
 } = require('../utils/identityProfiles');
+const { lookAs } = require('../utils/shownNames');
 const {
   serializePrivateAccount,
   serializeLocalProfileForViewer,
@@ -27,6 +29,9 @@ const {
 } = require('../serializers/identitySerializers');
 const { applyLocationPrecision, leastPrecise } = require('../utils/locationPrivacy');
 const { loadHomeMirror } = require('../services/homeMirror');
+const { previewProfileAccess } = require('../utils/profilePreview');
+const { inHousehold } = require('../utils/homeMailAccess');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 
 router.use(requireIdentityFirewallEnabled);
 
@@ -254,7 +259,9 @@ async function getPersonaPreview({ persona, viewer }) {
   let bridgeLocalProfile = null;
   if (bridge?.show_local_on_persona) {
     const local = await ensureLocalProfile(persona.user_id);
-    bridgeLocalProfile = serializeLocalProfileForViewer(local);
+    // As its followers read it, not as the owner who is looking at the preview.
+    const named = await withAccountNames(local);
+    bridgeLocalProfile = await lookAs(null, () => serializeLocalProfileForViewer(named));
   }
 
   const [postResult, channelResult] = await Promise.all([
@@ -342,8 +349,38 @@ async function getPersonaPreview({ persona, viewer }) {
   };
 }
 
+// Whether this viewer could open the profile at all: the rule "Preview as" and a real visitor get.
+async function localProfileOpensFor(profile, context) {
+  const { data: account, error } = await supabaseAdmin
+    .from('User')
+    .select('id, account_type, profile_visibility')
+    .eq('id', profile.user_id)
+    .maybeSingle();
+  if (error) throw error;
+  let audience = 'neighbors';
+  if (context.isPublic) audience = 'anyone';
+  else if (context.isConnection || context.isHouseholdMember) audience = 'connections';
+  return (await previewProfileAccess(audience, account || { id: profile.user_id }, profile)).canOpen;
+}
+
 async function getLocalPreview({ profile, viewer }) {
   const context = viewerContext(viewer);
+  if (!(await localProfileOpensFor(profile, context))) {
+    return {
+      surface: 'local',
+      viewer: context.viewer,
+      viewerLabel: context.viewerLabel,
+      canOpen: false,
+      visible: null,
+      hidden: computeHiddenKeys(null),
+      profile: null,
+      context: {},
+      visibleSections: [],
+      protectedSections: [],
+      counts: { visiblePosts: 0, hiddenPosts: 0, visibleBroadcasts: 0, hiddenBroadcasts: 0 },
+      sample: { posts: [], broadcasts: [] },
+    };
+  }
   const persona = await getActivePersonaForUser(profile.user_id);
   const bridge = persona ? await getBridgeSetting(profile.user_id, persona.id) : null;
   const bridgePersona = bridge?.show_persona_on_local && persona
@@ -359,17 +396,20 @@ async function getLocalPreview({ profile, viewer }) {
   const allPosts = posts || [];
   const visiblePosts = allPosts.filter((post) => localPostVisibleToViewer(post, context));
   const residents = await verifiedResidentUserIds([profile.user_id]);
-  const localAuthor = serializeLocalProfileForViewer({ ...profile, verified_resident: residents.has(String(profile.user_id)) }, {
+  // The name as the chosen viewer reads it: whole for a connection, short for anybody else.
+  const named = await withAccountNames(profile);
+  const localAuthor = await lookAs(context.isConnection ? profile.user_id : null, () => serializeLocalProfileForViewer({ ...named, verified_resident: residents.has(String(profile.user_id)) }, {
     relationshipStatus: context.isConnection ? 'accepted' : 'none',
     isFollowingLocal: context.isNeighbor || context.isConnection,
     canMessage: context.isConnection || context.isGigParticipant,
     bridgePersona,
-  });
+  }));
 
   return {
     surface: 'local',
     viewer: context.viewer,
     viewerLabel: context.viewerLabel,
+    canOpen: true,
     // P2.7 — see getPersonaPreview; same additive contract.
     visible: localAuthor,
     hidden: computeHiddenKeys(localAuthor),
@@ -421,9 +461,9 @@ router.get('/', verifyToken, async (req, res) => {
 
     const { data: homes } = await supabaseAdmin
       .from('HomeOccupancy')
-      .select('home:home_id(id, name, city, state, primary_photo_url), role, role_base')
+      .select('home:home_id(id, name, city, state, primary_photo_url, created_by_user_id), role, role_base, verification_status, verification_source')
       .eq('user_id', userId)
-      .eq('is_active', true);
+      .eq('is_active', true).or(notEndedYet());
 
     const { data: seats } = await supabaseAdmin
       .from('SeatBinding')
@@ -434,7 +474,9 @@ router.get('/', verifyToken, async (req, res) => {
     // surface needs: per-row role, personaCount (drives the empty-state
     // CTA), and the personal/audience block totals (the BlockListsCard
     // shows two counts but never reveals the cross-context cascade).
+    // A home's name and picture are its household's: a request to join that is waiting or was turned down lists none.
     const homesWithRole = (homes || [])
+      .filter((row) => inHousehold(row) || String(row.home?.created_by_user_id || '') === String(userId))
       .map((row) => {
         const serialized = serializeHomeIdentityForViewer(row.home);
         if (!serialized) return null;

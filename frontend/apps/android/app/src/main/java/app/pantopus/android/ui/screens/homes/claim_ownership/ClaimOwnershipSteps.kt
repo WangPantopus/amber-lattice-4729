@@ -234,6 +234,12 @@ sealed interface ClaimOwnershipOutboundEvent {
 
     /** The Bill check read the bill and the person is Verified now: "You're verified" (FASTVERIFY phase 4). */
     data object BillVerified : ClaimOwnershipOutboundEvent
+
+    /** Stripe's ID page opens in a Custom Tab over the claim's status, which reads the check on the way back (VERIFY2). */
+    data class OpenIdentityPage(val url: String) : ClaimOwnershipOutboundEvent
+
+    /** The owner's check is already under way: the claim's status shows where it stands (VERIFY2). */
+    data object OpenStatus : ClaimOwnershipOutboundEvent
 }
 
 /**
@@ -246,4 +252,7 @@ sealed interface ClaimOwnershipOutboundEvent {
 enum class ClaimStartMethod {
     VerifyOwnership,
     AskVerifiedOwner,
+
+    /** "Confirm with your ID", while the server offers it (VERIFY2). */
+    ConfirmWithId,
 }

@@ -232,6 +232,8 @@ public struct ChatQueuedAttachment: Identifiable, Sendable, Hashable {
     public let mimeType: String
     public let data: Data?
     public let liveVideo: Data?
+    /// A video's still, for the others to see before it plays.
+    public let poster: Data?
 
     public init(
         id: String,
@@ -239,7 +241,8 @@ public struct ChatQueuedAttachment: Identifiable, Sendable, Hashable {
         filename: String,
         mimeType: String = "application/octet-stream",
         data: Data? = nil,
-        liveVideo: Data? = nil
+        liveVideo: Data? = nil,
+        poster: Data? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -247,6 +250,7 @@ public struct ChatQueuedAttachment: Identifiable, Sendable, Hashable {
         self.mimeType = mimeType
         self.data = data
         self.liveVideo = liveVideo
+        self.poster = poster
     }
 }
 
@@ -280,6 +284,12 @@ public struct ChatAIDraftCard: Identifiable, Sendable, Hashable {
     public var pickup: ChatAIPickupSchedule?
     /// An action card: what one tap sends, and where it stands.
     public var action: ChatAIActionCard?
+    /// A Moment, a letter or a Christmas card: what its button carries into the app's own composer.
+    public var opens: AIComposerDraft?
+    /// Lines under the summary: how long and for whom, the kind of letter, when the card arrives.
+    public var details: [String] = []
+    /// One idea nearby, or the question of where the person is (`finding_things`).
+    public var idea: IdeaAnswerDTO?
 }
 
 /// The household's pickup days as the assistant read them. Save writes them
@@ -376,6 +386,8 @@ public struct ChatAIActionCard: Sendable, Hashable {
     /// The server says it expired with nothing done (phase 3 contract §4.3), whatever this
     /// phone's clock says.
     public var expiredOnServer = false
+    /// The deal behind it was used, is over, or changed since it was read (`410`, `409 TERMS_CHANGED`, `404`).
+    public var needsNewReading = false
 
     public init(envelope: AIActionCardDTO) {
         self.envelope = envelope
@@ -481,52 +493,6 @@ public struct ChatListingOfferCard: Sendable, Hashable {
     }
 }
 
-/// Share-sheet row for attaching a gig to chat.
-public struct ChatShareGigOption: Identifiable, Sendable, Hashable {
-    public let id: String
-    public let title: String
-    public let category: String?
-    public let price: Double?
-    public let status: String?
-
-    public init(id: String, title: String, category: String?, price: Double?, status: String?) {
-        self.id = id
-        self.title = title
-        self.category = category
-        self.price = price
-        self.status = status
-    }
-}
-
-/// Share-sheet row for attaching a listing to chat.
-public struct ChatShareListingOption: Identifiable, Sendable, Hashable {
-    public let id: String
-    public let title: String
-    public let category: String?
-    public let price: Double?
-    public let isFree: Bool
-    public let condition: String?
-    public let imageURL: String?
-
-    public init(
-        id: String,
-        title: String,
-        category: String?,
-        price: Double?,
-        isFree: Bool,
-        condition: String?,
-        imageURL: String?
-    ) {
-        self.id = id
-        self.title = title
-        self.category = category
-        self.price = price
-        self.isFree = isFree
-        self.condition = condition
-        self.imageURL = imageURL
-    }
-}
-
 /// A file sent to the assistant: its name and size for the bubble's chip.
 /// The file itself isn't kept; the server deletes it once it has read it.
 public struct ChatSentFile: Sendable, Hashable {
@@ -540,6 +506,14 @@ public struct ChatSentFile: Sendable, Hashable {
 }
 
 /// Per-bubble render model.
+/// A message about something in Pantopus: what it points to, the card it carried, and its words for when there is none.
+public struct ChatItemBubble: Sendable, Hashable {
+    public let messageId: String
+    public let ref: ChatItemRef?
+    public let card: ChatItemCardDTO?
+    public let words: String
+}
+
 public struct ChatBubbleContent: Identifiable, Sendable, Hashable {
     public enum Body: Sendable, Hashable {
         case text(String)
@@ -561,6 +535,8 @@ public struct ChatBubbleContent: Identifiable, Sendable, Hashable {
         case locationCard(ChatLocationCard)
         case gigOfferCard(ChatGigOfferCard)
         case listingOfferCard(ChatListingOfferCard)
+        /// Anything else in Pantopus someone sent or asked for.
+        case item(ChatItemBubble)
         case systemLink(label: String, sub: String, accent: SystemLinkAccent)
         /// Structured AI reply: prose plus an optional inline estimate
         /// card. Renders wider than a plain bubble with a "Pantopus AI"
@@ -608,6 +584,8 @@ public struct ChatBubbleContent: Identifiable, Sendable, Hashable {
     public let aiLinks: [ChatAILink]
     /// A reply to a Moment: the quote above the text.
     public let momentQuote: ChatMomentQuote?
+    /// The card of a Pantopus link in the message's words, under them.
+    public let linkedItem: ChatItemBubble?
 
     public init(
         id: String,
@@ -626,7 +604,8 @@ public struct ChatBubbleContent: Identifiable, Sendable, Hashable {
         senderAvatarURL: URL? = nil,
         aiLinks: [ChatAILink] = [],
         attachments: [ChatAttachmentDTO] = [],
-        momentQuote: ChatMomentQuote? = nil
+        momentQuote: ChatMomentQuote? = nil,
+        linkedItem: ChatItemBubble? = nil
     ) {
         self.id = id
         self.side = side
@@ -645,6 +624,7 @@ public struct ChatBubbleContent: Identifiable, Sendable, Hashable {
         self.aiLinks = aiLinks
         self.attachments = attachments
         self.momentQuote = momentQuote
+        self.linkedItem = linkedItem
     }
 }
 
@@ -697,6 +677,8 @@ public enum ChatTimelineRow: Identifiable, Sendable, Hashable {
     case moneyCard(ChatMoneyCardRow)
     /// A business's quote, as its live card (business Wave C).
     case quoteCard(ChatQuoteCardRow)
+    /// A voice call, written by the server and changed in place as it goes.
+    case voiceCall(ChatCallRow)
 
     public var id: String {
         switch self {
@@ -707,6 +689,7 @@ public enum ChatTimelineRow: Identifiable, Sendable, Hashable {
         case let .systemLine(line): "system_\(line.id)"
         case let .moneyCard(card): "money_\(card.id)"
         case let .quoteCard(card): "quote_\(card.id)"
+        case let .voiceCall(call): "call_\(call.id)"
         }
     }
 }
@@ -721,6 +704,15 @@ public struct ChatMoneyCardRow: Sendable, Hashable, Identifiable {
     public let stamp: String?
     /// Decline, Cancel or Refund is going through.
     public let isBusy: Bool
+}
+
+/// A voice call's line, on the side of the one who called.
+public struct ChatCallRow: Sendable, Hashable, Identifiable {
+    /// The message's id, and the call's.
+    public let id: String
+    public let side: ChatMessageSide
+    let line: ChatCallLine
+    public let stamp: String?
 }
 
 /// What a card's second button asks the server for.

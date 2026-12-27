@@ -4,7 +4,8 @@
  *
  * recordBusinessContact is the only way a row is written, through the database function record_business_contact:
  *   - no row: one is made with the first meeting (when, the feature, the way in, who brought them); those fields are
- *     never rewritten;
+ *     never rewritten, but for who brought them, which an admin may put right for a Crew Day arranged by hand while
+ *     nothing has been paid (businessMoney/crewDayHouseholds);
  *   - a row: only the latest dealing moves;
  *   - either way, what the person has paid the business is counted again from its captured Payment rows, so a
  *     repeated call never counts a sale twice and a full refund takes the sale back out.
@@ -20,7 +21,7 @@ const logger = require('../utils/logger');
 
 // The features a dealing comes from (the record's first_feature / last_feature checks; Wave A adds packages and the
 // features still to come).
-const FEATURES = new Set(['invoice', 'plan', 'booking', 'task', 'package', 'marketplace', 'quote', 'mail_coupon']);
+const FEATURES = new Set(['invoice', 'plan', 'booking', 'task', 'package', 'marketplace', 'quote', 'mail_coupon', 'catalog_order']);
 
 /**
  * @param {{ businessUserId: string, userId: string, feature: 'invoice'|'plan'|'booking'|'task'|'package', wayIn?: string|null,

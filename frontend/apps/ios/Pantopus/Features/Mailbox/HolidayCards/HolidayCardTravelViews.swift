@@ -60,6 +60,8 @@ struct CardTravelTownSheet: View {
 
     @State private var query = ""
     @State private var matches: [CardTownMatch] = []
+    /// What `matches` answers; until the words typed are answered, nothing says there is no such town.
+    @State private var answered: String?
     @State private var suggested: CardTownMatch?
     /// The town being kept.
     @State private var saving: String?
@@ -84,6 +86,7 @@ struct CardTravelTownSheet: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(MailPaper.cardLink)
                         .frame(minHeight: 44)
+                        .mailWordHighlight()
                         .accessibilityIdentifier("cardTownCancel")
                 }
                 field
@@ -103,7 +106,7 @@ struct CardTravelTownSheet: View {
                     .background(MailPaper.cardField, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(MailPaper.cardRowEdge, lineWidth: 1))
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                } else if typed.count >= 2, !lookFailed {
+                } else if !typed.isEmpty, answered == typed {
                     Text("No town by that name. Try its ZIP code.")
                         .font(.system(size: 14))
                         .foregroundStyle(MailPaper.cardTextMuted)
@@ -115,6 +118,14 @@ struct CardTravelTownSheet: View {
                         .foregroundStyle(MailPaper.warningInk)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("cardTownRefusal")
+                    if lookFailed {
+                        Button("Try again") { Task { await look() } }
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(MailPaper.cardLink)
+                            .frame(minHeight: 44)
+                            .mailWordHighlight()
+                            .accessibilityIdentifier("cardTownRetry")
+                    }
                 }
             }
             .padding(Spacing.s4)
@@ -123,6 +134,7 @@ struct CardTravelTownSheet: View {
         .background(MailPaper.letter.ignoresSafeArea())
         .environment(\.colorScheme, .light)
         .task(id: typed) { await look() }
+        .mailClosesOnEscape("Cancel", perform: onCancel)
         .accessibilityIdentifier("cardTownSheet")
     }
 
@@ -134,6 +146,7 @@ struct CardTravelTownSheet: View {
             .autocorrectionDisabled()
             .textContentType(.addressCity)
             .submitLabel(.search)
+            .onSubmit { if answered == typed, matches.count == 1, let only = matches.first { Task { await keep(only) } } }
             .focused($focused)
             .padding(.horizontal, Spacing.s4)
             .frame(minHeight: 48)
@@ -168,6 +181,7 @@ struct CardTravelTownSheet: View {
             .padding(.horizontal, Spacing.s4)
             .frame(minHeight: 48)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .disabled(saving != nil)
@@ -177,6 +191,8 @@ struct CardTravelTownSheet: View {
     /// The matches for what's typed; with nothing typed, the suggested town.
     private func look() async {
         let text = typed
+        refusal = nil
+        lookFailed = false
         let digits = text.allSatisfy(\.isNumber)
         guard text.isEmpty || (digits ? text.count >= 3 : text.count >= 2) else {
             matches = []
@@ -189,12 +205,13 @@ struct CardTravelTownSheet: View {
         do {
             let answer: CardTownsResponse = try await APIClient.shared.request(HolidayCardEndpoints.towns(query: text.isEmpty ? nil : text))
             guard !Task.isCancelled else { return }
-            lookFailed = false
             matches = answer.towns
+            answered = text
             if text.isEmpty { suggested = answer.suggested }
         } catch {
             guard !Task.isCancelled else { return }
             lookFailed = true
+            matches = []
             refusal = HolidayCardFlowViewModel.refusal(error, fallback: "Couldn’t find towns just now. Try again in a moment.")
         }
         if text.isEmpty, suggested == nil {

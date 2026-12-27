@@ -128,7 +128,7 @@ export default function BillTrendChart({
             No paid {currency} bill history yet
           </p>
           <p className="text-xs text-app-text-secondary text-center">
-            Paid bills with a period start in the last 24 months appear here. You can also add a bill.
+            Paid bills with a period start in the last 24 months appear here.
           </p>
           {onAddBill && (
             <button

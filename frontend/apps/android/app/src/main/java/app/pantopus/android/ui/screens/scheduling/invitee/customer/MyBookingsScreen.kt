@@ -21,11 +21,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -64,6 +66,7 @@ import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
+import app.pantopus.android.ui.screens.place.today.restsAfterAChange
 import app.pantopus.android.ui.screens.reviews.BusinessReviewSheetHost
 import app.pantopus.android.ui.screens.reviews.BusinessReviewViewModel
 import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
@@ -98,6 +101,12 @@ fun MyBookingsScreen(
     onBack: () -> Unit = {},
     onNavigate: (String) -> Unit = {},
     onMessage: (BookedBusiness) -> Unit = {},
+    /** Inside "Orders, bookings & rewards" (nav simplification): no back arrow or title; the hub draws them. */
+    embedded: Boolean = false,
+    /** Over the list (the hub's "Session packages"). */
+    packages: @Composable () -> Unit = {},
+    /** Under "You haven't booked anything yet" (the hub's two ways to begin). */
+    emptyActions: (@Composable () -> Unit)? = null,
     viewModel: MyBookingsViewModel = hiltViewModel(),
     review: BusinessReviewViewModel = hiltViewModel(),
 ) {
@@ -157,7 +166,9 @@ fun MyBookingsScreen(
         return
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg)) {
+    val newTimes by viewModel.newTimes.collectAsStateWithLifecycle()
+    val online by viewModel.online.collectAsStateWithLifecycle()
+    Box(modifier = Modifier.fillMaxSize().restsAfterAChange(viewModel, viewModel::justChanged).background(PantopusColors.appBg)) {
         MyBookingsContent(
             state = state,
             tab = tab,
@@ -174,6 +185,12 @@ fun MyBookingsScreen(
             query = query,
             onSearch = viewModel::search,
             onReview = { review.open(it.businessId, it.about) },
+            embedded = embedded,
+            packages = packages,
+            emptyActions = emptyActions,
+            newTimes = newTimes,
+            online = online,
+            onNewTime = viewModel::answerNewTime,
         )
         toastText?.let { ToastBar(it, modifier = Modifier.align(Alignment.BottomCenter)) }
     }
@@ -196,13 +213,22 @@ fun MyBookingsContent(
     query: String = "",
     onSearch: (String) -> Unit = {},
     onReview: (BookingReview) -> Unit = {},
+    /** Inside the hub: the bar keeps only its search. */
+    embedded: Boolean = false,
+    packages: @Composable () -> Unit = {},
+    emptyActions: (@Composable () -> Unit)? = null,
+    /** Times businesses suggested, answered here before anything else is looked at. */
+    newTimes: List<NewTimeUi> = emptyList(),
+    online: Boolean = true,
+    onNewTime: (NewTimeUi, accept: Boolean) -> Unit = { _, _ -> },
 ) {
     Column(modifier = modifier.fillMaxSize().testTag(MyBookingsTags.SCREEN)) {
-        TopBar(onBack = onBack, query = query, onSearch = onSearch.takeIf { state is MyBookingsUiState.Loaded })
+        packages()
+        TopBar(onBack = onBack, query = query, onSearch = onSearch.takeIf { state is MyBookingsUiState.Loaded }, embedded = embedded)
         if (state !is MyBookingsUiState.Loaded) SegmentedTabs(tab = tab, onTab = onTab)
         when (state) {
             is MyBookingsUiState.Loading -> LoadingSkeleton()
-            is MyBookingsUiState.Empty -> EmptyBody()
+            is MyBookingsUiState.Empty -> EmptyBody(emptyActions)
             is MyBookingsUiState.Error -> ErrorState(message = state.message, modifier = Modifier.fillMaxSize(), onRetry = onRetry)
             is MyBookingsUiState.Loaded ->
                 Groups(
@@ -212,6 +238,8 @@ fun MyBookingsContent(
                     onBookAgain = onBookAgain,
                     onPay = { row, bill -> if (bill == null) onPayNow(row.id) else onPay(bill) },
                     onReview = onReview,
+                    newTimes = newTimes.takeUnless { state.searching }.orEmpty(),
+                    newTime = { one, place -> NewTimeCard(one, online, { onNewTime(one, it) }, place) },
                 )
         }
     }
@@ -223,6 +251,7 @@ private fun TopBar(
     query: String,
     /** Null while there is no list to search. */
     onSearch: ((String) -> Unit)?,
+    embedded: Boolean = false,
 ) {
     var searching by rememberSaveable { mutableStateOf(false) }
     if (searching && onSearch != null) {
@@ -234,6 +263,32 @@ private fun TopBar(
                 searching = false
             },
         )
+        return
+    }
+    if (embedded) {
+        // Inside "Orders, bookings & rewards": the hub has the title and the way back; the list's search stays here.
+        if (onSearch == null) return
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s2),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(Radii.md))
+                        .clickable(role = Role.Button, onClickLabel = "Search", onClick = { searching = true })
+                        .testTag("myBookings.search"),
+                contentAlignment = Alignment.Center,
+            ) {
+                PantopusIconImage(
+                    icon = PantopusIcon.Search,
+                    contentDescription = "Search bookings",
+                    size = 18.dp,
+                    tint = PantopusColors.appText,
+                )
+            }
+        }
         return
     }
     Row(
@@ -294,7 +349,7 @@ private fun SearchBar(
             singleLine = true,
             textStyle = PantopusTextStyle.body.copy(color = PantopusColors.appText),
             cursorBrush = SolidColor(PantopusColors.primary600),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { defaultKeyboardAction(ImeAction.Done) }),
             modifier = Modifier.weight(1f).focusRequester(focus).testTag("myBookings.searchField"),
             decorationBox = { field ->
@@ -374,6 +429,8 @@ private fun Groups(
     onBookAgain: (String) -> Unit,
     onPay: (row: MyBookingRow, bill: String?) -> Unit,
     onReview: (BookingReview) -> Unit,
+    newTimes: List<NewTimeUi>,
+    newTime: @Composable (NewTimeUi, Modifier) -> Unit,
 ) {
     val inList = Modifier.padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s2)
 
@@ -396,6 +453,10 @@ private fun Groups(
         modifier = if (state.searching) page.firstTapClosesKeyboard() else page,
         contentPadding = PaddingValues(bottom = Spacing.s8),
     ) {
+        if (newTimes.isNotEmpty()) {
+            item { GroupOverline(MyBookingGroup("New time", emptyList(), attention = true), modifier = inList) }
+            items(newTimes, key = { "newTime.${it.bookingId}" }) { newTime(it, inList) }
+        }
         if (state.toPay.isNotEmpty()) group(MyBookingGroup("To pay", state.toPay, attention = true))
         // A search looks in both tabs.
         if (!state.searching) stickyHeader { SegmentedTabs(tab = state.tab, onTab = onTab) }
@@ -729,14 +790,25 @@ private fun LocalStatusPill(
 }
 
 @Composable
-private fun EmptyBody() {
-    EmptyState(
-        icon = PantopusIcon.Calendar,
-        headline = "You haven't booked anything yet",
-        subcopy = "Bookings you make show up here — everything in one place.",
-        // No discovery destination exists in the scheduling routes, so no CTA (web parity).
-        modifier = Modifier.fillMaxSize(),
-    )
+private fun EmptyBody(actions: (@Composable () -> Unit)?) {
+    val words =
+        @Composable {
+            EmptyState(
+                icon = PantopusIcon.Calendar,
+                headline = "You haven't booked anything yet",
+                subcopy = "Bookings you make show up here — everything in one place.",
+                // No discovery destination exists in the scheduling routes: the hub brings its own two buttons.
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    if (actions == null) {
+        words()
+    } else {
+        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.s4)) {
+            words()
+            actions()
+        }
+    }
 }
 
 @Composable

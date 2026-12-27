@@ -17,6 +17,7 @@ const blockService = require('../services/blockService');
 const { loadChatPeople, reviewerRow } = require('../services/chatPeople');
 const { chosenUsernameOrNull } = require('../utils/personalUsername');
 const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
+const { reviewsShownTo } = require('../services/profilePage');
 const {
   hydrateListingCreatorIdentities,
   serializeTaskPerson,
@@ -31,6 +32,7 @@ const createReviewSchema = Joi.object({
   quote_id: Joi.string().uuid(),
   plan_request_id: Joi.string().uuid(),
   package_credit_id: Joi.string().uuid(),
+  order_id: Joi.string().uuid(),
   // Who a task's review is about; a business's is whoever sent the invoice or quote, or holds the booking.
   reviewee_id: Joi.string().uuid().when('gig_id', { is: Joi.exist(), then: Joi.required() }),
   rating: Joi.number().integer().min(1).max(5).required(),
@@ -207,6 +209,15 @@ router.get('/user/:userId', optionalAuth, async (req, res) => {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 50);
     const offset = (page - 1) * limit;
 
+    // A person's Reviews go to the people they chose (their profile's "who sees what"). Anyone else gets an empty
+    // list with no numbers, as for someone with no reviews.
+    if (!(await reviewsShownTo(req.user?.id || null, userId))) {
+      return res.json({
+        reviews: [], total: 0, average_rating: 0, paid_customer_count: 0, distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+        has_more: false, counts: { worker: 0, poster: 0, unknown: 0 }, page, limit,
+      });
+    }
+
     const resolveReceivedAs = (review, targetUserId) => {
       if (!review) return 'unknown';
       const gig = review.gig;
@@ -372,11 +383,11 @@ router.get('/user/:userId', optionalAuth, async (req, res) => {
  * GET /api/reviews/gig/:gigId
  * Get all reviews for a specific gig
  */
-router.get('/gig/:gigId', async (req, res) => {
+router.get('/gig/:gigId', optionalAuth, async (req, res) => {
   try {
     const { gigId } = req.params;
 
-    const { data: reviews, error } = await supabaseAdmin
+    const { data: rows, error } = await supabaseAdmin
       .from('Review')
       .select(REVIEW_COLUMNS)
       .eq('gig_id', gigId)
@@ -385,6 +396,12 @@ router.get('/gig/:gigId', async (req, res) => {
     if (error) {
       return res.status(500).json({ error: 'Failed to fetch reviews' });
     }
+    // Each goes to the people its subject chose, as on their profile, and always to the two it is between.
+    const viewerId = req.user?.id || null;
+    const mayRead = await Promise.all((rows || []).map((r) => (
+      viewerId && [r.reviewer_id, r.reviewee_id].includes(viewerId) ? true : reviewsShownTo(viewerId, r.reviewee_id)
+    )));
+    const reviews = (rows || []).filter((_, i) => mayRead[i]);
 
     // Hydrate reviewer info: a writer goes by their Local Profile, as on their posts and comments
     // (services/chatPeople.js).

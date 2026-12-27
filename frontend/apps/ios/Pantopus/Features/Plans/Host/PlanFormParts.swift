@@ -79,17 +79,33 @@ struct PlanFormCard<Content: View>: View {
     }
 }
 
+extension View {
+    /// A row's words in a card with a margin of its own: what marks it, while the pointer is over it and while it is
+    /// open beside the list, reaches a little past the words. The words stay where they are.
+    func planRowInCard(isOpen: Bool = false) -> some View {
+        padding(.horizontal, Spacing.s2)
+            .background {
+                if isOpen { RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.primary100) }
+            }
+            .pointerRowHover(cornerRadius: Radii.md)
+            .padding(.horizontal, -Spacing.s2)
+    }
+}
+
 /// "Starts  Sun, Oct 18 · 1:25 PM" with the system picker.
 struct PlanDateRow: View {
     let label: String
     @Binding var date: Date
     let components: DatePickerComponents
     let range: ClosedRange<Date>
+    /// The month with the day is open (`PlanMonthBesideTimes`): the row says the day and asks for the time.
+    var hasMonth = false
 
     var body: some View {
-        DatePicker(selection: $date, in: range, displayedComponents: components) {
-            Text(label).planFont(.body).foregroundStyle(Theme.Color.appText)
+        DatePicker(selection: $date, in: range, displayedComponents: hasMonth ? .hourAndMinute : components) {
+            PlanDateLabel(text: label, day: hasMonth ? date : nil).foregroundStyle(Theme.Color.appText)
         }
+        .id(hasMonth)
         .tint(Theme.Color.primary700)
         .padding(.vertical, Spacing.s2)
         .frame(minHeight: 52)
@@ -143,6 +159,7 @@ struct PlanSegmented<Value: Hashable>: View {
                         .shadow(color: .black.opacity(isOn ? 0.06 : 0), radius: 3, x: 0, y: 2)
                 )
                 .contentShape(Rectangle())
+                .pointerRowHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(option.1)
@@ -174,5 +191,91 @@ struct PlanSwitchRow: View {
             }
         }
         .tint(Theme.Color.successSolid)
+    }
+}
+
+/// "How people get in": the options for this kind and place, plus "Also let
+/// in people I've hosted" where it applies.
+struct PlanApprovalOptions: View {
+    @Bindable var model: PlanComposerModel
+
+    var body: some View {
+        PlanFormCard {
+            if model.kind == .playdate {
+                optionRow(title: "You approve each family", subtitle: "Always on for playdates", selected: true, locked: true) {}
+            } else {
+                ForEach(Array(model.approvalOptions.enumerated()), id: \.element) { index, option in
+                    if index > 0 { Divider().overlay(Theme.Color.appBorder) }
+                    optionRow(
+                        title: title(option),
+                        subtitle: subtitle(option),
+                        selected: model.approval == option,
+                        locked: false
+                    ) { model.approval = option }
+                }
+                if model.kind != .pickupGame {
+                    Divider().overlay(Theme.Color.appBorder)
+                    Button { model.alsoHostedBefore.toggle() } label: {
+                        HStack(spacing: Spacing.s3) {
+                            PlanCheckbox(isOn: model.alsoHostedBefore)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text("Also let in people I've hosted").planFont(.bodyStrong).foregroundStyle(Theme.Color.appText)
+                                Text("They get in right away, until the spots fill").planFont(.small)
+                                    .foregroundStyle(Theme.Color.appTextSecondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                        .planRowInCard()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(model.alsoHostedBefore ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityIdentifier("planAlsoHosted")
+                }
+            }
+        }
+    }
+
+    private func title(_ option: PlanApproval) -> String {
+        switch option {
+        case .approveEach: "I approve each person"
+        case .verifiedAuto: "People with a verified address get in right away"
+        case .anyoneNearby: "Anyone nearby gets in right away"
+        }
+    }
+
+    private func subtitle(_ option: PlanApproval) -> String? {
+        switch option {
+        case .approveEach: model.whereKind == .home ? "Always on for plans at your place" : nil
+        case .verifiedAuto: "Others ask, and you approve"
+        case .anyoneNearby: "Until the spots fill"
+        }
+    }
+
+    private func optionRow(title: String, subtitle: String?, selected: Bool, locked: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: Spacing.s3) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).planFont(.bodyStrong).foregroundStyle(Theme.Color.appText)
+                    if let subtitle { Text(subtitle).planFont(.small).foregroundStyle(Theme.Color.appTextSecondary) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if locked {
+                    Icon(.lock, size: 18, color: Theme.Color.appTextSecondary)
+                } else if selected {
+                    Icon(.check, size: 22, strokeWidth: 2.6, color: Theme.Color.primary600)
+                }
+            }
+            .padding(.vertical, 10)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+            .planRowInCard()
+        }
+        .buttonStyle(.plain)
+        .disabled(locked)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }

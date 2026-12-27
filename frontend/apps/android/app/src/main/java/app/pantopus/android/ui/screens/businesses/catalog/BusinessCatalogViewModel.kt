@@ -8,16 +8,24 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemRequest
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogManagedItemDto
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
+import app.pantopus.android.data.api.models.businesses.CatalogItemPhotoDto
+import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessCatalogRepository
 import app.pantopus.android.data.businesses.BusinessTeamRepository
+import app.pantopus.android.data.businesses.BusinessesRepository
+import app.pantopus.android.data.orders.StorefrontOrdersRepository
+import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPlace
+import app.pantopus.android.ui.screens.business_profile.storefront.asPlace
 import app.pantopus.android.ui.screens.businesses.BusinessAccessCheck
 import app.pantopus.android.ui.screens.businesses.BusinessAccessState
+import app.pantopus.android.ui.screens.businesses.setsStock
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
 import javax.inject.Inject
@@ -62,6 +70,8 @@ class BusinessCatalogViewModel
         private val repo: BusinessCatalogRepository,
         private val team: BusinessTeamRepository,
         savedStateHandle: SavedStateHandle,
+        private val orders: StorefrontOrdersRepository,
+        private val businesses: BusinessesRepository,
     ) : ViewModel() {
         private val businessId: String =
             requireNotNull(savedStateHandle[BUSINESS_CATALOG_BUSINESS_ID_KEY]) {
@@ -83,6 +93,31 @@ class BusinessCatalogViewModel
 
         private val _access = MutableStateFlow(BusinessCatalogAccess(isChecking = true))
         val access: StateFlow<BusinessCatalogAccess> = _access.asStateFlow()
+
+        private val _commerce = MutableStateFlow<CommerceSettingsDto?>(null)
+
+        /** How the business takes orders (Wave D); null until it is read, and from an older server: no import, no stock. */
+        val commerce: StateFlow<CommerceSettingsDto?> = _commerce.asStateFlow()
+
+        private val _places = MutableStateFlow<List<StorefrontPlace>>(emptyList())
+
+        /** Where the business sells, its main location first; empty until they are read, or for someone who may not see them. */
+        val places: StateFlow<List<StorefrontPlace>> = _places.asStateFlow()
+
+        private val _stockWorking = MutableStateFlow<Set<String>>(emptySet())
+
+        /** Items whose "In stock" is being switched. */
+        val stockWorking: StateFlow<Set<String>> = _stockWorking.asStateFlow()
+
+        private val _archived = MutableStateFlow<BusinessCatalogArchive>(BusinessCatalogArchive.Loading)
+
+        /** What was archived, once someone asks for it. */
+        val archived: StateFlow<BusinessCatalogArchive> = _archived.asStateFlow()
+
+        private val _isUploadingPhoto = MutableStateFlow(false)
+
+        /** A photo is being uploaded for the item in the editor. */
+        val isUploadingPhoto: StateFlow<Boolean> = _isUploadingPhoto.asStateFlow()
 
         private val accessCheck = BusinessAccessCheck(viewModelScope, { team.access(businessId) }, ::applyAccess)
         private var fetchGeneration = 0
@@ -128,10 +163,12 @@ class BusinessCatalogViewModel
                     is BusinessAccessState.Known -> {
                         val canEditItems = state.access.allows(BusinessPermission.CATALOG_EDIT)
                         val canManage = state.access.allows(BusinessPermission.CATALOG_MANAGE)
+                        val canSetStock = state.access.setsStock
                         BusinessCatalogAccess(
                             canEditItems = canEditItems,
                             canManage = canManage,
-                            notice = NO_CATALOG_ACCESS.takeUnless { canEditItems || canManage },
+                            canSetStock = canSetStock,
+                            notice = NO_CATALOG_ACCESS.takeUnless { canEditItems || canManage || canSetStock },
                         )
                     }
                     BusinessAccessState.Refused -> BusinessCatalogAccess(notice = NO_CATALOG_ACCESS)
@@ -163,8 +200,60 @@ class BusinessCatalogViewModel
             val access = (answer as? BusinessAccessState.Known)?.access
             when {
                 answer == BusinessAccessState.Failed -> _state.value = BusinessCatalogUiState.Error(CATALOG_CHECK_FAILED)
-                access?.allows(BusinessPermission.CATALOG_VIEW) == true -> fetch(request)
+                access?.allows(BusinessPermission.CATALOG_VIEW) == true -> {
+                    if (access.setsStock) readCommerce()
+                    readPlaces()
+                    fetch(request)
+                }
                 else -> _state.value = BusinessCatalogUiState.Error(NO_CATALOG_ACCESS)
+            }
+        }
+
+        private fun readPlaces() {
+            viewModelScope.launch {
+                val read = (businesses.locations(businessId) as? NetworkResult.Success)?.data?.locations ?: return@launch
+                _places.value =
+                    read.filter { it.locationType != "mailing_only" }.sortedByDescending { it.isPrimary == true }.map { it.asPlace() }
+            }
+        }
+
+        private fun readCommerce() {
+            viewModelScope.launch {
+                (orders.settings(businessId) as? NetworkResult.Success)?.let { _commerce.value = it.data }
+            }
+        }
+
+        /** One tap: sold out, or back in stock, on the page, the map and the live Moments. */
+        fun setInStock(
+            itemId: String,
+            inStock: Boolean,
+        ) {
+            if (itemId in _stockWorking.value) return
+            _stockWorking.update { it + itemId }
+            viewModelScope.launch {
+                when (val result = orders.setInStock(businessId, itemId, inStock)) {
+                    is NetworkResult.Success -> {
+                        val loaded = _state.value as? BusinessCatalogUiState.Loaded
+                        loaded?.let {
+                            val now = result.data
+                            val items =
+                                it.content.items.map { row ->
+                                    if (row.id != itemId) {
+                                        row
+                                    } else {
+                                        row.copy(
+                                            inStock = now.inStock ?: inStock,
+                                            stockLeft = now.stockQuantity.takeIf { now.trackInventory == true },
+                                        )
+                                    }
+                                }
+                            _state.value = BusinessCatalogUiState.Loaded(it.content.copy(items = items))
+                        }
+                    }
+                    is NetworkResult.Failure ->
+                        _toast.value = BusinessCatalogToast(message(result.error), BusinessCatalogToastKind.Error)
+                }
+                _stockWorking.update { it - itemId }
             }
         }
 
@@ -192,12 +281,10 @@ class BusinessCatalogViewModel
             when (itemsResult) {
                 is NetworkResult.Failure -> _state.value = BusinessCatalogUiState.Error(message(itemsResult.error))
                 is NetworkResult.Success -> {
-                    val rows =
-                        itemsResult.data.items
-                            .filter { it.status != BusinessCatalogStatus.Archived.wire }
-                            .map(::row)
+                    val rows = itemsResult.data.items.map(::row)
                     _state.value =
                         if (rows.isEmpty()) {
+                            loadArchived()
                             BusinessCatalogUiState.Empty(categories)
                         } else {
                             BusinessCatalogUiState.Loaded(BusinessCatalogContent(rows, categories))
@@ -261,12 +348,17 @@ class BusinessCatalogViewModel
             val items = current.content.items
             val index = items.indexOfFirst { it.id == itemId }
             if (index < 0) return
-            val target = if (direction == BusinessCatalogMoveDirection.Up) index - 1 else index + 1
-            if (target < 0 || target >= items.size) return
+            val target =
+                when (direction) {
+                    BusinessCatalogMoveDirection.Up -> index - 1
+                    BusinessCatalogMoveDirection.Down -> index + 1
+                    BusinessCatalogMoveDirection.Top -> 0
+                    BusinessCatalogMoveDirection.End -> items.lastIndex
+                }
+            if (target !in items.indices || target == index) return
 
             val reordered = items.toMutableList()
-            reordered[index] = items[target]
-            reordered[target] = items[index]
+            reordered.add(target, reordered.removeAt(index))
 
             // Optimistic local reorder so the list doesn't wait a round-trip.
             _state.value = BusinessCatalogUiState.Loaded(current.content.copy(items = reordered))
@@ -276,6 +368,56 @@ class BusinessCatalogViewModel
                 onDone = { ok -> if (!ok) _state.value = current },
             ) {
                 repo.reorderItems(businessId, reordered.map { it.id })
+            }
+        }
+
+        fun loadArchived() {
+            if (_archived.value !is BusinessCatalogArchive.Loaded) _archived.value = BusinessCatalogArchive.Loading
+            viewModelScope.launch {
+                _archived.value =
+                    when (val result = repo.items(businessId, BusinessCatalogStatus.Archived.wire)) {
+                        is NetworkResult.Success -> BusinessCatalogArchive.Loaded(result.data.items.map(::row))
+                        is NetworkResult.Failure -> BusinessCatalogArchive.Failed(message(result.error))
+                    }
+            }
+        }
+
+        /** Shown on the page, hidden as a draft, or put back from the archive. */
+        fun setStatus(
+            row: BusinessCatalogItemRow,
+            status: BusinessCatalogStatus,
+        ) {
+            val wasArchived = row.status == BusinessCatalogStatus.Archived
+            val said =
+                when {
+                    status == BusinessCatalogStatus.Draft -> "${row.name} is a draft now, off your page"
+                    wasArchived -> "${row.name} is back on your page"
+                    else -> "${row.name} is on your page"
+                }
+            mutate(BusinessPermission.CATALOG_EDIT, said, { ok -> if (ok && wasArchived) loadArchived() }) {
+                repo.setStatus(businessId, row.id, status.wire)
+            }
+        }
+
+        /** Uploads a picked photo ([bytes] null: it couldn't be read); [onDone] gets it once it is up. */
+        fun uploadPhoto(
+            bytes: ByteArray?,
+            mimeType: String,
+            onDone: (CatalogItemPhotoDto) -> Unit,
+        ) {
+            if (_isUploadingPhoto.value) return
+            if (bytes == null) {
+                _toast.value = BusinessCatalogToast("That photo couldn't be read. Try another one.", BusinessCatalogToastKind.Error)
+                return
+            }
+            _isUploadingPhoto.value = true
+            viewModelScope.launch {
+                when (val result = repo.uploadItemPhoto(businessId, bytes, mimeType)) {
+                    is NetworkResult.Success -> onDone(result.data)
+                    is NetworkResult.Failure ->
+                        _toast.value = BusinessCatalogToast(message(result.error), BusinessCatalogToastKind.Error)
+                }
+                _isUploadingPhoto.value = false
             }
         }
 
@@ -399,5 +541,14 @@ class BusinessCatalogViewModel
                 categoryId = dto.categoryId,
                 categoryName = dto.category?.name,
                 booksOnline = dto.booking?.on == true,
+                orderable = dto.isOrderable,
+                inStock = dto.inStock != false,
+                stockLeft = dto.stockQuantity.takeIf { dto.trackInventory == true },
+                syncedBy = dto.externalProvider,
+                imageUrl = dto.imageUrl,
+                imageFileId = dto.imageFileId,
+                prepMinutes = dto.prepMinutes,
+                options = dto.modifiers.orEmpty(),
+                soldAt = dto.soldAt.orEmpty(),
             )
     }

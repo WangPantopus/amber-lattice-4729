@@ -30,7 +30,7 @@ internal fun WindowPostActions(
     val travel = list.items.firstOrNull { it.id == postId }?.travel
     if (card == null && travel?.mayPass(pulse.viewer) != true) return
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (card != null) {
+        if (card != null && card.canRepost) {
             TextButton(onClick = { cards.openRepostChooser(postId) }, modifier = Modifier.testTag("reinventedPulse.window.repost")) {
                 Text(if (card.actions.isReposted) PulsePostCopy.UNDO_REPOST else PulsePostCopy.REPOST)
             }

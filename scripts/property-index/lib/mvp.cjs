@@ -105,7 +105,7 @@ const inRange = (value, most) => {
 // two- and three-family, 550-555 condominium units, 560-565 mobile homes on their land, 500-505 vacant residential land, 599 other residential; 1xx
 // agricultural, 401-403 apartments. Other residential codes, 599 and farm codes are a home of no named type when the Auditor has a dwelling for the
 // parcel, and land otherwise.
-function useOf(code, dwelling, unit) {
+function useOf(code, dwelling, unit, worth) {
   const c = String(code || '').trim();
   if (/^51[0-5]$/.test(c)) return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (/^55[0-5]$/.test(c)) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
@@ -113,7 +113,8 @@ function useOf(code, dwelling, unit) {
   if (/^5[23][0-5]$/.test(c)) return ['building', 'multi_unit'];
   if (/^40[1-3]$/.test(c)) return ['building', 'apartment'];
   if (/^(5\d\d|1\d\d)$/.test(c)) return dwelling ? ['property', null] : ['parcel', null];
-  return ['other', null];
+  // Bedrooms in a building with a value on a business's or an exempt parcel: a home, of a kind the code doesn't say.
+  return worth && positive(dwelling?.BedroomCount) ? [unit ? 'unit' : 'property', null] : ['other', null];
 }
 
 function fromParcel({ FIPS, COUNTY }, row, dwelling, landAcres, words) {
@@ -123,11 +124,12 @@ function fromParcel({ FIPS, COUNTY }, row, dwelling, landAcres, words) {
   const unit = realUnit(row.msecondaryAddress.replace(/^(?:UNIT|APT|STE|#)\s*/i, ''));
   const address = streetParts({ number, pre: row.mlocStrDir, name: row.mlocStrName, suffix: row.mlocStrSuffix, post: row.mlocStrSuffixDir, unit });
   if (!address) return null;
-  const [kind, homeType] = useOf(row.mClassificationId, dwelling, address.unit);
+  const [kind, homeType] = useOf(row.mClassificationId, dwelling, address.unit, positive(row.MKT_Impr_Value));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord([number, row.mlocStrDir, row.mlocStrName, row.mlocStrSuffix, row.mlocStrSuffixDir].map(word).filter(Boolean).join(' '), unit));
-  put(facts, 'land_use', word(words.Classification?.get(row.mClassificationId)));
+  // The software's label for code 510 ends "owner occup": that's not known of the house, so the ending goes and the rest stays.
+  put(facts, 'land_use', word(words.Classification?.get(row.mClassificationId)?.replace(/[ ,(-]*owner[ -]?occup\w*\)?$/i, '')));
   put(facts, 'county_use_code', word(row.mClassificationId));
   put(facts, 'neighborhood', word(row.NeighborhoodCode));
   if (dwelling && (home || kind === 'building')) put(facts, 'year_built', year(dwelling.YearBuilt));

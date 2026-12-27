@@ -95,7 +95,7 @@ private fun summaryRows(state: CreateBusinessUiState): List<ReviewSummaryRow> {
         ReviewSummaryRow(
             "Location",
             if (state.hasLocation) {
-                "${state.address.trim()}, ${state.city.trim()}"
+                listOf(state.address, state.suite, state.city).map(String::trim).filter(String::isNotEmpty).joinToString(", ")
             } else {
                 "Not set"
             },

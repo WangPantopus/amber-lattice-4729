@@ -31,6 +31,8 @@ data class GigRefundState(
     val ready: Boolean = false,
     val summary: RefundPaymentSummary? = null,
     val requests: List<PaymentRefundRequestDto> = emptyList(),
+    /** What became of a refund the payer's bank sent back. */
+    val refundNote: String? = null,
     val attempt: PaymentRefundAttempt? = null,
     val error: String? = null,
 ) {
@@ -143,7 +145,14 @@ class GigRefundCoordinator(
                     exact?.attempt ?: saved ?: pending.firstOrNull()?.attempt
                 }
             if (!owns(ticket)) return@operation
-            _state.value = _state.value.copy(summary = data.payment, requests = data.requests, attempt = next, ready = true)
+            _state.value =
+                _state.value.copy(
+                    summary = data.payment,
+                    requests = data.requests,
+                    refundNote = data.refundNote,
+                    attempt = next,
+                    ready = true,
+                )
         }
 
     /** Only invoked after explicit confirmation. A retry never recalculates amount. */

@@ -8,6 +8,12 @@
       "sha256": "001fa607d0473e9182b6b84c6190eb4a4c962a3fd77646070c7d908712a4b5ff"
     }
   },
+  "renumbered": {
+    "supabase/migrations/20261225010000_home_task_repeat_keeps_its_person.sql": {
+      "to": "supabase/migrations/20261225021000_home_task_repeat_keeps_its_person.sql",
+      "reason": "PR #7107 merged twelve minutes after PR #7097 (20261225010000_home_verify_v2.sql) with the same version. No staging or production release ran in between or since, so no hosted database applied it."
+    }
+  },
   "baselineFiles": {
     "supabase/migrations/20260908234526_application_baseline.sql": "650f396116e8dc58ee7b3272aad9e952da6b22b727d25128cbb020ddc4d8a443",
     "supabase/migrations/20260908234527_reference_baseline.sql": "26555565136eb06afc407ff055630474ab7edb187e63edd08dab91a513db2ded"

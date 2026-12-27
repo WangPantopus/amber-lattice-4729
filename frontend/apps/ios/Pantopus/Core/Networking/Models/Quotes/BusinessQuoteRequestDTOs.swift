@@ -12,7 +12,8 @@ import Foundation
 
 /// `POST /api/businesses/:businessId/quotes/preview` body: the draft as typed.
 public struct BusinessQuotePreviewRequest: Encodable, Sendable, Hashable {
-    public let customerUserId: String
+    /// Nil for a quote request from "What do you need?": the business doesn't know the customer before it quotes.
+    public let customerUserId: String?
     public let lineItems: [CreateBusinessInvoiceLineItem]
     public let taxCents: Int?
     public let depositCents: Int?
@@ -36,11 +37,82 @@ public struct BusinessQuoteDepositChoiceDTO: Decodable, Sendable, Hashable, Iden
     }
 }
 
+/// A Crew Day invite's preview (`POST /api/dispatch/invites/:id/preview`, addendum `ta-core` 2A.Q) gives the totals and
+/// no lines: the same four lines Wave C's preview draws, made from them.
+private struct PreviewTotals: Decodable {
+    let customerPaysCents: Int?
+    let customerPaysText: String?
+    let feePct: Double?
+    let pantopusFeeCents: Int?
+    let pantopusFeeText: String?
+    let cardFeeCents: Int?
+    let cardFeeText: String?
+    let cardFeeNote: String?
+    let youGetCents: Int?
+    let youGetText: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case customerPaysCents = "customer_pays_cents"
+        case customerPaysText = "customer_pays_text"
+        case feePct = "fee_pct"
+        case pantopusFeeCents = "pantopus_fee_cents"
+        case pantopusFeeText = "pantopus_fee_text"
+        case cardFeeCents = "card_fee_cents"
+        case cardFeeText = "card_fee_text"
+        case cardFeeNote = "card_fee_note"
+        case youGetCents = "you_get_cents"
+        case youGetText = "you_get_text"
+    }
+
+    var lines: [MoneyLineDTO] {
+        guard let pays = customerPaysText, let gets = youGetText else { return [] }
+        var out = [MoneyLineDTO(key: "customer_pays", label: "Customer pays", cents: customerPaysCents ?? 0, text: pays)]
+        if let fee = pantopusFeeText {
+            let pct = feePct.map { " (\(String(format: "%g", $0))%)" } ?? ""
+            out.append(MoneyLineDTO(
+                key: "pantopus_fee",
+                label: "Pantopus keeps\(pct)",
+                cents: -(pantopusFeeCents ?? 0),
+                text: "\u{2212}\(fee)"
+            ))
+        }
+        if let card = cardFeeText {
+            let paid = (cardFeeCents ?? 0) > 0
+            out.append(MoneyLineDTO(
+                key: "card_fee",
+                label: paid ? "Card fee, estimated" : (cardFeeNote ?? "Card fee"),
+                cents: -(cardFeeCents ?? 0),
+                text: paid ? "\u{2212}\(card)" : card
+            ))
+        }
+        out.append(MoneyLineDTO(key: "you_get", label: "You get", cents: youGetCents ?? 0, text: gets))
+        return out
+    }
+}
+
+/// How a preview splits what the customer pays: the deposit it counted, and what is left after it.
+private struct PreviewParts: Decodable {
+    let depositText: String?
+    let balanceCents: Int?
+    let balanceText: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case depositText = "deposit_text"
+        case balanceCents = "balance_cents"
+        case balanceText = "balance_text"
+    }
+}
+
 /// `POST …/quotes/preview`: what the customer pays and the business gets, and whether the deposit can be sent.
 public struct BusinessQuotePreviewResponse: Decodable, Sendable, Hashable {
     public let quote: MoneySendQuoteDTO
     public let payoutsReady: Bool
     public let payoutsText: String?
+    /// The deposit this answer counted; nil without one, for one that can't be asked for, and for a Crew Day, which
+    /// takes none.
+    public let depositText: String?
+    /// What is left to pay after the deposit; nil when nothing is.
+    public let balanceText: String?
     /// The deposit asked for can't be sent as it is, and why.
     public let depositError: String?
     /// Deposits offered for this total, when the server offers any.
@@ -59,9 +131,25 @@ public struct BusinessQuotePreviewResponse: Decodable, Sendable, Hashable {
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        quote = try c.decode(MoneySendQuoteDTO.self, forKey: .quote)
+        let decoded = try c.decode(MoneySendQuoteDTO.self, forKey: .quote)
+        if decoded.lines.isEmpty, let totals = try? c.decode(PreviewTotals.self, forKey: .quote), !totals.lines.isEmpty {
+            quote = MoneySendQuoteDTO(
+                lines: totals.lines,
+                feeReason: decoded.feeReason,
+                payoutText: decoded.payoutText,
+                payoutsReady: decoded.payoutsReady,
+                payoutsText: decoded.payoutsText,
+                customerPaysCents: decoded.customerPaysCents,
+                youGetCents: decoded.youGetCents
+            )
+        } else {
+            quote = decoded
+        }
         payoutsReady = (try? c.decodeIfPresent(Bool.self, forKey: .payoutsReady)) ?? quote.payoutsReady
         payoutsText = try? c.decodeIfPresent(String.self, forKey: .payoutsText)
+        let parts = try? c.decode(PreviewParts.self, forKey: .quote)
+        depositText = parts?.depositText
+        balanceText = (parts?.balanceCents ?? 0) > 0 ? parts?.balanceText : nil
         depositError = try? c.decodeIfPresent(String.self, forKey: .depositError)
         depositChoices = (try? c.decodeIfPresent([BusinessQuoteDepositChoiceDTO].self, forKey: .depositChoices)) ?? []
         timeZone = try? c.decodeIfPresent(String.self, forKey: .timeZone)

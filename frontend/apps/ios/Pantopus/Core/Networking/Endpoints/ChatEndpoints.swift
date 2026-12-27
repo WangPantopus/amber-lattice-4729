@@ -35,6 +35,12 @@ public enum ChatEndpoints {
         )
     }
 
+    /// `PUT /api/chat/conversations/:otherUserId/hidden` — "Hide this chat": out of this person's own list, on every
+    /// device, until a new message arrives. Nothing is deleted, and the other person isn't told.
+    public static func setHidden(otherUserId: String, hidden: Bool) -> Endpoint {
+        Endpoint(method: .put, path: "/api/chat/conversations/\(otherUserId)/hidden", body: ["hidden": hidden])
+    }
+
     /// `GET /api/chat/rooms/:roomId` — the room's type and participants,
     /// for participants only. A chat link carries only the room id; this
     /// tells a direct room's other person apart.

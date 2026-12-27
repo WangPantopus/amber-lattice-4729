@@ -19,17 +19,19 @@ const DOMAIN = 'data.ramseycountymn.gov';
 const TABLE = '4fwy-py9e';
 const COLUMNS = ['pin', 'rolltype', 'assessment_year', 'street_address_1', 'street_address_2', 'municipality', 'land_use_code', 'living_units', 'total_acres', 'land_value', 'building_value', 'total_market_value', 'sumlandsqft', 'dwelling_year_built', 'sumressqftlivingarea', 'bedrooms', 'full_baths', 'half_baths', 'combldg_year_built', 'latest_sale_date', 'sale_price', 'primary_classification', 'dwelling_cards'];
 
-function useOf(code, hasUnit) {
+function useOf(code, hasUnit, bedrooms) {
   const use = String(code ?? '').toUpperCase();
   if (/GARAGE|STORAGE/.test(use)) return ['other', null];
   if (/CONDO|CO-OP/.test(use)) return hasUnit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (/TOWNHOME|TWIN HOME/.test(use)) return hasUnit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (/MANUFACT|MOBILE/.test(use)) return ['property', 'mobile_home'];
   if (/TWO FAMILY|THREE FAMILY|TRIPLEX|DUPLEX|DOUBLE|TWO RESIDENCES/.test(use)) return ['building', 'multi_unit'];
-  if (/APART/.test(use)) return ['building', 'apartment'];
-  if (/VACANT/.test(use)) return ['parcel', null];
+  if (/APART|\bAPTS?\b/.test(use)) return ['building', 'apartment'];
+  if (/VACANT/.test(use) && !bedrooms) return ['parcel', null];
   if (/SINGLE FAMILY/.test(use)) return hasUnit ? ['unit', 'condo'] : ['property', 'house'];
-  return ['other', null];
+  // Bedrooms on a parcel of another use (a flat over a shop, a farm, a lot since built on): a home, of a kind the use doesn't say.
+  if (bedrooms) return [hasUnit ? 'unit' : 'property', null];
+  return /MIXED RESID/.test(use) ? ['building', null] : ['other', null];
 }
 
 const HEAT = { 'Hot Air': 'Hot air', 'Hot Water': 'Hot water', Electric: 'Electric', Unit: 'Unit heater' };
@@ -39,7 +41,7 @@ function fromRow(row, state = {}) {
   const address = parse(row.street_address_1, realUnit(unit));
   const parcel = word(row.pin);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.land_use_code, address.unit);
+  const [kind, homeType] = useOf(row.land_use_code, address.unit, positive(row.bedrooms));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   const place = /^(.*?),\s*MN,?\s*(\d{5})/i.exec(String(row.street_address_2 ?? ''));

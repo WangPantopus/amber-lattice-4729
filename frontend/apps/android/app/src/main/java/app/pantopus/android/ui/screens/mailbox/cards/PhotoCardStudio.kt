@@ -525,8 +525,8 @@ private fun shapeFor(
     return shapes.minByOrNull { kotlin.math.abs(it.w.toFloat() / it.h - ratio) }
 }
 
-/** The photo upright (its orientation applied), at most 2400 px on its long side. */
-private fun readUpright(
+/** The photo upright (its orientation applied), at most twice 2400 px on its long side (a profile's top uses it too). */
+internal fun readUpright(
     context: Context,
     uri: Uri,
 ): Bitmap? =

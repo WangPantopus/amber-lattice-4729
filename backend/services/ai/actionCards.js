@@ -1040,7 +1040,7 @@ async function draftPlanAsk(args, ctx) {
     ],
     warnings: playdate ? [
       'You stay with your kids the whole time.',
-      `${firstNameOf({ display_name: plan.host?.display_name }) || 'The host'} sees your first name, your verified badge, about how far away you live and your kids’ ages, never their names.`,
+      `${firstNameOf({ display_name: plan.host?.display_name }) || 'The host'} sees your first name and last initial, your verified badge, about how far away you live and your kids’ ages, never their names.`,
     ] : [],
     actions: [action('confirm', 'Ask to join', {
       method: 'POST', path: `/api/plans/${plan.id}/requests`, body,
@@ -1059,9 +1059,11 @@ async function draftPlanMessage(args, ctx) {
   if (!plan.chat_room_id || !plan.chat_open) return { error: "This plan's chat isn't open (it opens when the host lets the first person in, and closes a day after the plan)." };
   const text = clip(args.text, 2000);
   if (!text) return { error: 'The message is empty.' };
+  // With `plan_messages` on, the people who find it in the chat; before that, everyone on the plan's list.
+  const reached = await require('../plans/planTell').chatCount(ctx.userId, plan).catch(() => null);
   const draft = card('plan_message', {
     title: `Message "${clip(plan.title, 60)}"`,
-    lines: [line('To', `Everyone in the plan (${(plan.people || []).length})`), line('Message', text)],
+    lines: [line('To', reached === null ? `Everyone in the plan (${(plan.people || []).length})` : `${reached} ${reached === 1 ? 'person' : 'people'} in the plan's chat`), line('Message', text)],
     actions: [],
     expiresAt: null,
   });
@@ -1800,4 +1802,6 @@ module.exports = {
   card,
   action,
   line,
+  // For tasks made elsewhere (services/homeAsks.js).
+  newTaskVisibility,
 };

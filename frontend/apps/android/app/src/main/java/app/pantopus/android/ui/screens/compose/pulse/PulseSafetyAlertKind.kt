@@ -17,5 +17,8 @@ enum class PulseSafetyAlertKind(val key: String, val label: String) {
 
     companion object {
         fun fromKey(key: String): PulseSafetyAlertKind? = entries.firstOrNull { it.key == key }
+
+        /** A stored kind in words, also one only an Official or curator account may post ("Official notice"). */
+        fun labelFor(key: String): String = fromKey(key)?.label ?: key.replace('_', ' ').replaceFirstChar { it.titlecase() }
     }
 }

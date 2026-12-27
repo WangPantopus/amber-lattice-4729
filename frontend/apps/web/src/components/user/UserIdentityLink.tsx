@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
+import { chatFromHere } from '@/lib/chatReturn';
 import { createPortal } from 'react-dom';
 import * as api from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
@@ -280,7 +281,7 @@ export default function UserIdentityLink({
                       .createDirectChat(String(userId))
                       .then((res: { roomId?: string; room?: { id?: string } }) => {
                         const roomId = res?.roomId || res?.room?.id;
-                        if (roomId) router.push(`/app/chat/conversation/${userId}`);
+                        if (roomId) router.push(chatFromHere(`/app/chat/conversation/${userId}`));
                         else toast.error('Couldn\u2019t start a conversation. Try again.');
                       })
                       .catch((err: unknown) => {

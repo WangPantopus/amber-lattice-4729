@@ -29,14 +29,15 @@ async function findPage(ownerType, ownerId) {
 // page): if the insert loses a slug-unique race we re-read the now-existing row
 // instead of returning null, and any non-collision insert error is surfaced
 // loudly rather than swallowed.
-async function ensurePage({ ownerType, ownerId, oc }, userId) {
+async function ensurePage({ ownerType, ownerId, oc }, userId, { zone = null } = {}) {
   const existing = await findPage(ownerType, ownerId);
   if (existing) return existing;
+  const timezone = zone ? await zone() : null;
 
   const baseSlug = `${ownerType}-${String(ownerId).slice(0, 8)}`;
   const insertPage = (slug) => supabaseAdmin
     .from('BookingPage')
-    .insert({ ...oc, slug, is_live: false, created_by: userId })
+    .insert({ ...oc, slug, is_live: false, created_by: userId, ...(timezone ? { timezone } : {}) })
     .select('*')
     .single();
 

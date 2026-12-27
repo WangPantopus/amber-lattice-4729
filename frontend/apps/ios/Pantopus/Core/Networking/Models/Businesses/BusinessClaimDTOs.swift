@@ -852,6 +852,44 @@ public struct BusinessFileActionRequest: Encodable, Sendable {
     }
 }
 
+/// `POST …/file/website-check`: what the business's own website says differently from its page. Nothing is saved yet.
+public struct BusinessWebsiteCheck: Decodable, Sendable, Hashable {
+    public let read: Bool
+    public let message: String?
+    public var changes: [BusinessWebsiteChange]
+
+    private enum CodingKeys: String, CodingKey {
+        case read, message, changes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        read = c.lenient(Bool.self, forKey: .read) ?? false
+        message = c.lenient(String.self, forKey: .message)
+        changes = c.lossyList(BusinessWebsiteChange.self, forKey: .changes)
+    }
+}
+
+/// One line of it. Hours carry the location and the rows its save takes; the other lines, the value a `fix` takes.
+public struct BusinessWebsiteChange: Decodable, Sendable, Hashable, Identifiable {
+    public let key: String
+    public let label: String
+    public let now: String?
+    public let found: String
+    public let value: String?
+    public let locationId: String?
+    public let hours: [SetBusinessHoursDayRequest]?
+
+    public var id: String {
+        key
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case key, label, now, found, value, hours
+        case locationId = "location_id"
+    }
+}
+
 private extension String {
     var nilIfBlank: String? {
         trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : self

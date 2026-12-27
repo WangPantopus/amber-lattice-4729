@@ -124,7 +124,7 @@ enum RetakeEndpoints {
     }
 }
 
-/// The Retake open, from Pulse's list (`fromList`) or from the viewer, one at a time.
+/// The Retake open from Pulse's list; the viewer has its own (`MomentsViewerSheets`).
 @Observable
 @MainActor
 final class RetakePrompt {
@@ -135,9 +135,6 @@ final class RetakePrompt {
     }
 
     var fromList: Open?
-    var inViewer: Open?
-    /// The viewer `inViewer` was opened over (I-H11, `MomentTogetherSheets`).
-    @ObservationIgnored var viewer: ObjectIdentifier?
 
     /// A Moment of a Retake opens the Retake (switch on); anything else opens as before.
     func opens(_ moment: MomentDTO) -> Bool {
@@ -150,12 +147,12 @@ final class RetakePrompt {
     /// front of it has closed.
     func addFrame(to retake: RetakeDTO) {
         fromList = nil
-        inViewer = nil
-        TogetherStudio.shared.reset()
-        TogetherStudio.shared.context = .retakeFrame(startId: retake.startId, title: retake.title, ghost: retake.frames.first?.picture)
         Task {
             try? await Task.sleep(for: .milliseconds(600))
-            ReinventedStudioPresenter.shared.composing = MomentsComposeRequest(model: MomentsComposerModel(), studio: true)
+            ReinventedStudioPresenter.shared.open(
+                MomentsComposeRequest(model: MomentsComposerModel(), studio: true),
+                for: .retakeFrame(startId: retake.startId, title: retake.title, ghost: retake.frames.first?.picture)
+            )
         }
     }
 }
@@ -163,11 +160,12 @@ final class RetakePrompt {
 /// Pulse's list opens a Retake here (`ReinventedPulseView`).
 struct MomentRetakeListSheet: ViewModifier {
     @State private var prompt = RetakePrompt.shared
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
-        content.sheet(item: $prompt.fromList) { open in
+        content.sheet(item: AppScenes.shared.oneWindow($prompt.fromList, "moments.retake.list", in: sceneID)) { open in
             MomentRetakeView(id: open.id) { prompt.addFrame(to: $0) }
-                .presentationDetents([.large])
+                .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
         }
     }
@@ -199,6 +197,7 @@ struct MomentRetakeView: View {
         }
         .background(Theme.Color.appBg)
         .task(id: id) { await read() }
+        .dismissesOnEscape()
         .accessibilityIdentifier("together.retake")
     }
 
@@ -227,31 +226,41 @@ struct MomentRetakeView: View {
         let last = retake.frames.count - 1
         let index = min(last, max(0, Int((at ?? Double(last)).rounded())))
         let frame = retake.frames[index]
-        AsyncImage(url: frame.picture) { image in
-            image.resizable().scaledToFit()
-        } placeholder: {
-            Theme.Color.appSurfaceSunken.frame(height: 320)
+        let compares = retake.frames.count > 1
+        // Where the sheet holds two pictures (an iPad's page sheet, the open Duo's): the frame picked on the left and the
+        // one to compare it with on the right (the first picture, or the latest while the first is picked); a Retake of one
+        // frame has who took it and "Add your frame" there. Elsewhere one column, exactly as before.
+        MomentSheetSides {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                MomentRetakeFramePicture(frame: frame)
+                if compares {
+                    who(frame, isFirst: index == 0)
+                    scrub(retake, index: index)
+                    actions(retake)
+                }
+            }
+            .placeColumn(.leading, order: 0)
+            if compares {
+                MomentRetakeCompareFrame(frame: retake.frames[index == 0 ? last : 0], isFirst: index != 0)
+                    .placeColumn(.trailing, order: 1)
+            } else {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    who(frame, isFirst: true)
+                    actions(retake)
+                }
+                .padding(.top, Spacing.s3)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+            }
         }
-        .frame(maxWidth: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
-        .overlay(alignment: .topLeading) {
-            Text(frame.label)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(Color.black.opacity(0.55)))
-                .padding(Spacing.s3)
-        }
-        .accessibilityLabel("\(frame.label), \(frame.author?.name ?? "someone")")
+    }
+
+    private func who(_ frame: RetakeDTO.Frame, isFirst: Bool) -> some View {
         HStack(spacing: Spacing.s2) {
             if let author = frame.author { MomentAvatar(author: author, size: 26) }
-            Text("\(frame.author?.name ?? "Someone") \(index == 0 ? "took the first picture" : "stood here too")")
+            Text("\(frame.author?.name ?? "Someone") \(isFirst ? "took the first picture" : "stood here too")")
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.Color.appText)
         }
-        if retake.frames.count > 1 { scrub(retake, index: index) }
-        actions(retake)
     }
 
     private func scrub(_ retake: RetakeDTO, index: Int) -> some View {
@@ -291,6 +300,7 @@ struct MomentRetakeView: View {
                         .padding(.horizontal, Spacing.s4)
                         .frame(height: 44)
                         .background(Capsule().fill(Theme.Color.primarySolid))
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("together.retake.add")
@@ -320,18 +330,59 @@ struct MomentRetakeView: View {
     }
 }
 
+/// A Retake's frame: its picture whole, with its label at the top left.
+private struct MomentRetakeFramePicture: View {
+    let frame: RetakeDTO.Frame
+
+    var body: some View {
+        AsyncImage(url: frame.picture) { image in
+            image.resizable().scaledToFit()
+        } placeholder: {
+            Theme.Color.appSurfaceSunken.frame(height: 320)
+        }
+        .frame(maxWidth: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+        .overlay(alignment: .topLeading) {
+            Text(frame.label)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(Color.black.opacity(0.55)))
+                .padding(Spacing.s3)
+        }
+        .accessibilityLabel("\(frame.label), \(frame.author?.name ?? "someone")")
+    }
+}
+
+/// Beside the frame picked, where the Retake is in two columns: the frame to compare it with. Nothing in one column.
+private struct MomentRetakeCompareFrame: View {
+    let frame: RetakeDTO.Frame
+    /// The first picture (the frame picked is a later one); else the latest (the first is picked).
+    let isFirst: Bool
+    @Environment(\.wideColumnsSplit) private var split
+
+    var body: some View {
+        if split {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                Text(isFirst ? "The first picture" : "The latest")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                MomentRetakeFramePicture(frame: frame)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("together.retake.compare")
+        }
+    }
+}
+
 /// In the viewer's chip row: "Retake · 4 frames", opening the Retake over the viewer.
 struct MomentRetakeChip: View {
     let model: MomentsViewerModel
-    @State private var prompt = RetakePrompt.shared
-    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     var body: some View {
         if PulseReinventedFlags.shared.isOn, let retake = model.moment?.together.retake {
-            Button {
-                prompt.viewer = ObjectIdentifier(model)
-                prompt.inViewer = .init(id: retake.startId)
-            } label: {
+            Button { model.over = .retake(retake.startId) } label: {
                 HStack(spacing: 6) {
                     Icon(.history, size: 15, strokeWidth: 2.2, color: .white)
                     Text(retake.tag)
@@ -343,28 +394,11 @@ struct MomentRetakeChip: View {
                 .background(Capsule().fill(Color.black.opacity(0.45)))
                 .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1))
                 .contentShape(Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the Retake's frames")
             .accessibilityIdentifier("moments.viewer.retake")
-            .sheet(item: $prompt.inViewer) { open in
-                MomentRetakeView(id: open.id) { retake in
-                    model.close()
-                    // The Pulse tab presents the Studio: from a viewer over another tab (a profile's ring, a chat)
-                    // nothing opened, and the Studio came up by itself the next time Pulse was opened.
-                    if rootTabs?.selected != RootTab.pulseHome { rootTabs?.selected = RootTab.pulseHome }
-                    prompt.addFrame(to: retake)
-                }
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-            }
         }
-    }
-}
-
-extension MomentsViewerModel {
-    /// The viewer holds still while a Retake is open over it.
-    var retakeOpen: Bool {
-        RetakePrompt.shared.inViewer != nil
     }
 }

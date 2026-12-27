@@ -51,8 +51,9 @@ export default function CardRack({
   // A collection with verse cards keeps every card at the size that leaves room for a verse, so a card doesn't change size
   // when it's swiped to one whose passage is too long to print under it (Christmas with Jesus Christ, 68-89).
   const roomForVerse = designs.some((d) => d.verse);
-  // A museum painting's credit line under it: room for one quiet line, the same on every card of the rack.
-  const roomForCredit = !roomForVerse && designs.some((d) => d.credit);
+  // Whose picture it is, under it (a museum painting's credit, or "Picture made with AI"): room for one quiet line, the
+  // same on every card of the rack, verse or not.
+  const roomForCredit = designs.some((d) => d.credit);
   const atRef = useRef(at);
   atRef.current = at;
 
@@ -163,7 +164,7 @@ export default function CardRack({
         >
           <div
             key={design.id}
-            className={`${styles.card} ${roomForVerse ? styles.withVerse : roomForCredit ? styles.withCredit : ''} ${drag ? styles.dragging : ''}`}
+            className={`${styles.card} ${roomForVerse ? styles.withVerse : ''} ${roomForCredit ? styles.withCredit : ''} ${drag ? styles.dragging : ''}`}
             style={{ transform: `translateX(${drag}px) rotate(-1.4deg)` }}
             role="img"
             aria-label={`${design.caption}${design.verse ? `. ${design.verse}` : ''}${design.credit ? `. ${design.credit}` : ''}`}

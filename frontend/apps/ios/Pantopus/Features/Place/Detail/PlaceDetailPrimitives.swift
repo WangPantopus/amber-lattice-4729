@@ -27,6 +27,7 @@ struct PlaceDetailHeader: View {
                     .frame(width: 34, height: 34)
                     .background(Theme.Color.appSurface)
                     .clipShape(Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
                     .shadow(color: .black.opacity(0.06), radius: 1, x: 0, y: 1)
                     // A 44-pt target around the 34-pt circle, as Ask has; the
                     // negative padding keeps the circle and title where they were.
@@ -48,7 +49,7 @@ struct PlaceDetailHeader: View {
             }
             Spacer(minLength: 0)
             if let onAsk {
-                AskPantopusButton(accessibilityIdentifier: "placeDetail.askPantopus", action: onAsk) {
+                AskPantopusButton(accessibilityIdentifier: "placeDetail.askPantopus", isDisc: true, action: onAsk) {
                     AskPantopusGlyph(size: 18)
                         .frame(width: 34, height: 34)
                         .background(Theme.Color.appSurface)
@@ -82,6 +83,9 @@ func placeDetailAddress(_ place: PlaceAddressRef) -> String {
 // MARK: - Section overline
 
 struct PlaceDetailSectionLabel: View {
+    /// The space above the label, which it leaves out where it starts a column beside one that starts with a card.
+    static let topSpace: CGFloat = 26
+
     let text: String
 
     var body: some View {
@@ -90,7 +94,7 @@ struct PlaceDetailSectionLabel: View {
             .kerning(0.88)
             .foregroundStyle(Theme.Color.appTextMuted)
             .padding(.horizontal, 4)
-            .padding(.top, 26)
+            .padding(.top, Self.topSpace)
             .padding(.bottom, 9)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
@@ -135,6 +139,42 @@ struct PlaceDetailCard<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(padding)
             .placeCard()
+    }
+}
+
+// MARK: - A card's own answers
+
+/// "Try again" under a card's own load error, its tap area 44 pt tall around the one line.
+struct PlaceRetryLink: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text("Try again")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.Color.primaryInk)
+                .pointerHighlightsWords()
+                .hitArea(horizontal: Spacing.s2, vertical: 14)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// What a card's button did, under it: a confirmation goes after three seconds, a failure stays until the next try.
+struct PlaceInlineNotice: View {
+    let message: String
+    let isError: Bool
+    let clear: () -> Void
+
+    var body: some View {
+        Text(message)
+            .font(.system(size: 12.5, weight: .medium))
+            .foregroundStyle(isError ? Theme.Color.error : Theme.Color.success)
+            .task(id: "\(isError):\(message)") {
+                guard !isError else { return }
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                clear()
+            }
     }
 }
 

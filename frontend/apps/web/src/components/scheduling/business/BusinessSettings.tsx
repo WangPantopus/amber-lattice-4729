@@ -24,14 +24,17 @@ import {
   UserCheck,
   Users,
 } from "lucide-react";
-import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
+import Link from "@/components/scheduling/OwnerLink";
 import * as api from "@pantopus/api";
 import type {
   BookingPage,
   NotificationPreferences,
   PaymentsStatus,
 } from "@pantopus/types";
+import { businessAccessQuery } from "@/components/business/useBusinessData";
 import { PillarThemeProvider } from "@/components/scheduling/PillarThemeProvider";
+import { SchedulingOwnerProvider } from "@/components/scheduling/SchedulingOwnerProvider";
 import TimezoneSelector, {
   zoneLabel,
 } from "@/components/scheduling/TimezoneSelector";
@@ -52,6 +55,7 @@ import {
   Skeleton,
   Toggle,
 } from "./ui";
+import AccessNeeded from "@/components/scheduling/AccessNeeded";
 import { useBusinessOwner } from "./owner";
 import {
   type ConfirmationMode,
@@ -68,8 +72,6 @@ import {
   readDefaults,
 } from "./settings";
 
-const MANAGE_ROLES = new Set(["owner", "admin", "manager"]);
-
 // Notice, horizon, buffers and the approval window are edited per event type;
 // there are no pages under /app/scheduling/business/settings/ (native does the same).
 const EVENT_TYPES_PATH = "/app/scheduling/event-types";
@@ -77,6 +79,10 @@ const EVENT_TYPES_PATH = "/app/scheduling/event-types";
 export default function BusinessSettings() {
   const biz = useBusinessOwner();
   const owner = biz.owner;
+  const access = useQuery({
+    ...businessAccessQuery(owner?.ownerId ?? ""),
+    enabled: Boolean(owner?.ownerId),
+  }).data;
 
   const [page, setPage] = useState<BookingPage | null>(null);
   const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
@@ -202,6 +208,23 @@ export default function BusinessSettings() {
     return <SettingsSkeleton switcher={biz.options.length > 1} />;
   }
 
+  if (biz.problem) {
+    return (
+      <div className="mx-auto max-w-2xl">
+        <Header
+          options={biz.options}
+          activeId={null}
+          onSwitch={biz.setActiveId}
+        />
+        <AccessNeeded
+          problem={biz.problem}
+          onRetry={biz.retry}
+          above={biz.options.length > 0}
+        />
+      </div>
+    );
+  }
+
   if (biz.unavailable || !owner) {
     return (
       <div className="mx-auto max-w-2xl">
@@ -246,15 +269,17 @@ export default function BusinessSettings() {
 
   const approve = draft.confirmation === "approve";
 
-  // Permission-gated state: non-admin members see a read-only view with dimmed
+  // Permission-gated state: members who don't run its bookings see a read-only view with dimmed
   // sections and a lock note at the bottom (design FrameGated).
-  const gatedRole = biz.active?.role?.toLowerCase() ?? "";
-  const gated = gatedRole
-    ? ![...MANAGE_ROLES].some((r) => gatedRole.includes(r))
-    : false; // owner default — not gated
+  // (bookings.manage, the server's own rule for these settings; until it is read, the server decides).
+  const gated = Boolean(
+    access &&
+      !(access.hasAccess && (access.isOwner || access.permissions.includes("bookings.manage"))),
+  );
 
   return (
     <PillarThemeProvider pillar="business">
+      <SchedulingOwnerProvider owner={owner}>
       <div className="mx-auto max-w-2xl">
         <Header
           options={biz.options}
@@ -443,6 +468,7 @@ export default function BusinessSettings() {
           pillar="business"
         />
       </div>
+      </SchedulingOwnerProvider>
     </PillarThemeProvider>
   );
 }
@@ -460,7 +486,7 @@ function Header({
     <div className="mb-3 flex items-start justify-between gap-3">
       <div className="flex items-center gap-2">
         <Link
-          href="/app/scheduling/business"
+          href="/app/scheduling"
           aria-label="Back"
           className="flex h-8 w-8 items-center justify-center rounded-full text-app-text-secondary transition-colors hover:bg-app-hover"
         >

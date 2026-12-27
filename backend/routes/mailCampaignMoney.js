@@ -11,7 +11,8 @@
  *        the sheet closed: funded once Stripe says so (the payment_intent.succeeded webhook does the same)
  *   POST /:businessId/mail-campaigns/:campaignId/pause | resume | end   ads.manage
  *   GET  /:businessId/mail-campaigns/:campaignId/metrics          ads.view
- *        the aggregate funnel (cells under 10 withheld), the budget, ROAS and the paper comparison
+ *        the aggregate funnel (cells under 10 withheld), the budget, ROAS and the paper comparison; and `page`, the whole
+ *        results page written for the apps to draw (campaignMoney/resultsPage). ?compare=<id>,<id> chooses what it is put beside
  */
 
 const express = require('express');
@@ -144,7 +145,9 @@ router.get(`${BASE}/metrics`, verifyToken, async (req, res) => {
     const ctx = await open(req, res, 'ads.view');
     if (!ctx) return undefined;
     res.set('Cache-Control', 'private, no-store');
-    return res.json(await metrics.metricsFor(ctx.campaign));
+    // ?compare=<id>,<id>: the earlier coupons to put beside this one (an empty value: none).
+    const compare = typeof req.query.compare === 'string' ? req.query.compare.split(',').filter((id) => UUID.test(id)).slice(0, 2) : null;
+    return res.json(await metrics.metricsFor(ctx.campaign, { withPage: true, compare }));
   } catch (err) {
     return sendError(res, err, "We couldn't load the campaign's numbers. Please try again.", 'mailCampaignMoney.metrics_failed');
   }

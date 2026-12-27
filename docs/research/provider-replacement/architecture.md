@@ -118,6 +118,16 @@ spelling. Keep a unit number's leading zeros and its full designator, but a unit
 auto-link on a key that matches more than one parcel (Cook: 69,070 of 1,700,036 keys did). A unit's private facts show
 only on an `exact` match.
 
+**When a record isn't a home.** A record filed as land or "other" answers `parcel_only`, which tells someone the county lists no home at their address. So a connector files one there only when
+the county says so: a use that names a business, a public place or bare land, or a value for the land and none for a building. A use that names homes, alone or with a shop, is a home or a building
+of them. Where the county's use says nothing of what stands there (a farm, a lot still classed vacant, a code nobody explains, no use at all) and it gives the building bedrooms, a dwelling's
+living area or a value of $20,000 or more, the record is a property whose kind isn't said (until December 22, 2026, 1.4 million homes in Texas's state file alone were filed as "other").
+A record's ID holds its kind, so `publish.cjs` refuses a county where more than 0.5% of kinds change at once; that release goes out only by hand.
+
+**Words about people.** A county's words for a use can say who lives in a home or why its owner pays less tax: a veteran, a blind or disabled person, a senior, a public housing tenant, a
+homestead. `lib/about-people.cjs` takes those words, and the county's code for them, off every record of every connector, and off homes also that they're exempt. A connector may read them to
+tell that a home stands there.
+
 **Internal answer shape** (synthetic values; the apps keep receiving the shapes they understand, section 15):
 
 ```json

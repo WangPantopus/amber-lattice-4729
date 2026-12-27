@@ -31,37 +31,43 @@ const ANSWER_KINDS = ['poll', 'slider', 'board', 'question', 'guess'];
 
 const STOP = new Set(['a', 'an', 'and', 'are', 'at', 'be', 'by', 'for', 'from', 'has', 'have', 'i', 'in', 'is', 'it',
   'me', 'my', 'near', 'of', 'on', 'or', 'our', 'so', 'the', 'their', 'there', 'this', 'to', 'was', 'we', 'what', 'where',
-  'who', 'with', 'you', 'your', 'any', 'some', 'good', 'best', 'place', 'spot', 'find', 'show']);
+  'who', 'with', 'you', 'your', 'any', 'some', 'good', 'best', 'place', 'spot', 'find', 'show', 'whats', 'here', 'around',
+  'nearby', 'happening', 'going', 'things', 'stuff', 'do', 'doing', 'right', 'now', 'fun', 'can', 'about', 'tell', 'see']);
 
 // Close words: a word asked also finds these (a short fixed list, no model call; CONTRACT 9a).
 const CLOSE = [
-  ['cafe', 'coffee', 'coffeehouse', 'espresso', 'latte'],
+  ['cafe', 'coffee', 'coffeehouse', 'espresso', 'latte', 'bakery'],
   ['study', 'library', 'studying', 'homework'],
   ['cozy', 'warm', 'snug', 'quiet'],
-  ['trail', 'path', 'hike', 'hiking', 'walk'],
-  ['park', 'playground', 'meadow'],
+  ['trail', 'path', 'hike', 'hiking', 'walk', 'walking'],
+  ['park', 'playground', 'meadow', 'parks'],
   ['lake', 'pond'],
   ['river', 'creek', 'stream'],
   ['beach', 'shore'],
   ['view', 'viewpoint', 'overlook', 'vista'],
   ['sunset', 'sundown', 'dusk'],
   ['sunrise', 'dawn'],
+  ['rainbow', 'rainbows', 'sky', 'clouds'],
   ['snow', 'snowy', 'flurries'],
-  ['rain', 'rainy', 'drizzle'],
+  ['rain', 'rainy', 'drizzle', 'storm'],
   ['fog', 'foggy', 'mist'],
-  ['flower', 'bloom', 'blossom'],
+  ['flower', 'bloom', 'blossom', 'garden'],
   ['tree', 'forest', 'woods'],
   ['mushroom', 'fungus', 'fungi'],
   ['bird', 'birding'],
-  ['dog', 'puppy'],
-  ['kid', 'kids', 'children', 'family'],
-  ['food', 'restaurant', 'lunch', 'dinner', 'breakfast', 'brunch'],
-  ['bar', 'pub', 'brewery', 'beer'],
-  ['market', 'farmers', 'produce'],
-  ['music', 'concert', 'band'],
-  ['art', 'mural', 'gallery'],
-  ['game', 'match', 'soccer', 'football', 'baseball', 'basketball'],
+  ['dog', 'puppy', 'pet', 'pets', 'cat', 'kitten'],
+  ['kid', 'kids', 'children', 'family', 'toddler', 'youth'],
+  ['food', 'restaurant', 'lunch', 'dinner', 'breakfast', 'brunch', 'eat', 'dining', 'pizza', 'tacos'],
+  ['bar', 'pub', 'brewery', 'beer', 'wine', 'drinks'],
+  ['market', 'farmers', 'produce', 'grocery'],
+  ['music', 'concert', 'band', 'live'],
+  ['art', 'mural', 'gallery', 'craft'],
+  ['game', 'match', 'soccer', 'football', 'baseball', 'basketball', 'sports'],
   ['bike', 'bicycle', 'cycling'],
+  ['road', 'traffic', 'closure', 'accident', 'detour', 'construction', 'highway'],
+  ['power', 'outage', 'electricity', 'blackout', 'internet'],
+  ['lost', 'missing', 'found', 'stray'],
+  ['sale', 'garage', 'yard', 'estate', 'free', 'giveaway'],
 ];
 const CLOSE_OF = new Map();
 for (const group of CLOSE) for (const word of group) CLOSE_OF.set(word, group);
@@ -348,4 +354,59 @@ async function atlasSearch(userId, { q, cursor = null }) {
   return { results: pageItems, next_cursor: next || null };
 }
 
-module.exports = { askMap, atlasSearch, groupsOf, CLOSE };
+/**
+ * Like `askMap`, but also returns the hydrated visible post/moment records so unified suggest and grounded
+ * Ask-the-Map synthesis never need a second database round-trip. Never throws on stopword-only input.
+ */
+async function askMapDetailed(user, { q, box, time = 'live', limit = MAP_LIMIT }) {
+  let parsed;
+  try {
+    parsed = groupsOf(q);
+  } catch {
+    return { matches: [], more: false, moments: [], posts: [] };
+  }
+  const { words, groups } = parsed;
+  // eslint-disable-next-line global-require
+  const map = require('./map');
+  if (map.FORWARD.includes(time)) return { matches: [], more: false, moments: [], posts: [] };
+  const userId = user.id;
+  const rule = map.ruleFor(time, box);
+  const since = rule.since;
+  const store = momentStore();
+  const candidatesSince = time === 'live' ? Date.now() - (store.MAX_HOURS + 1) * store.HOUR_MS : since;
+  const found = await candidates(userId, groups, {
+    p_south: box.south, p_west: box.west, p_north: box.north, p_east: box.east, p_order: 'matched', p_limit: limit + 1,
+    p_since: candidatesSince == null ? null : new Date(candidatesSince).toISOString(),
+  });
+  const page = found.slice(0, limit);
+  const recent = (at) => since == null || Date.parse(at) >= since;
+  const keep = (row) => {
+    const state = store.momentState(row);
+    const kept = Boolean(store.meta(row).kept_post_at);
+    if (state === 'live') return filtersOf().momentInTime(store.shownAt(row), true, rule);
+    return state === 'ended' && kept && filtersOf().momentInTime(store.shownAt(row), false, rule);
+  };
+  const [momentsRaw, postsMap] = await Promise.all([
+    shownMoments(page.filter((c) => c.kind === 'moment').map((c) => c.post_id), userId, keep),
+    shownPosts(page.filter((c) => c.kind === 'post').map((c) => c.post_id), userId),
+  ]);
+  const visibleMoments = momentsRaw.filter(({ moment }) => inBox(moment, box));
+  const visiblePosts = [...postsMap.values()].filter((post) => inBox(post, box) && recent(post.created_at));
+  const shownIds = new Set([
+    ...visibleMoments.map(({ row }) => row.id),
+    ...visiblePosts.map((post) => post.id),
+  ]);
+  const matches = page.filter((c) => shownIds.has(c.post_id)).map((c) => ({
+    type: c.kind, id: c.post_id, words: (c.groups || []).map((i) => words[i - 1]).filter(Boolean),
+  }));
+  return {
+    matches,
+    more: found.length > limit && shownIds.size > 0,
+    moments: visibleMoments,
+    posts: visiblePosts,
+  };
+}
+
+module.exports = {
+  askMap, askMapDetailed, atlasSearch, groupsOf, CLOSE, STOP, candidates, shownMoments, shownPosts, inBox,
+};

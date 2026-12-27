@@ -1,0 +1,900 @@
+@file:Suppress("PackageNaming", "TooManyFunctions")
+
+package app.pantopus.android.ui.screens.business_profile.storefront
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.orders.BuyerOrderDto
+import app.pantopus.android.data.api.models.orders.CreateOrderRequest
+import app.pantopus.android.data.api.models.orders.OrderLineRequest
+import app.pantopus.android.data.api.models.orders.OrderPaymentMode
+import app.pantopus.android.data.api.models.orders.OrderPaymentModesDto
+import app.pantopus.android.data.api.models.orders.OrderPaymentSheetDto
+import app.pantopus.android.data.api.models.orders.OrderPreviewDto
+import app.pantopus.android.data.api.models.orders.OrderPreviewRequest
+import app.pantopus.android.data.api.models.orders.OrderStatus
+import app.pantopus.android.data.api.models.orders.OrderWarningDto
+import app.pantopus.android.data.api.models.orders.PickupSlotDto
+import app.pantopus.android.data.api.models.orders.SavedCouponDto
+import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
+import app.pantopus.android.data.api.models.rewards.GiftCardDto
+import app.pantopus.android.data.api.net.NetworkError
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.auth.AuthRepository
+import app.pantopus.android.data.orders.BagLine
+import app.pantopus.android.data.orders.CommerceCode
+import app.pantopus.android.data.orders.SoldOutLine
+import app.pantopus.android.data.orders.StorefrontBag
+import app.pantopus.android.data.orders.StorefrontBagStore
+import app.pantopus.android.data.orders.StorefrontOrdersRepository
+import app.pantopus.android.data.orders.capWords
+import app.pantopus.android.data.orders.commerceInstant
+import app.pantopus.android.data.orders.commerceProblem
+import app.pantopus.android.data.orders.commerceWords
+import app.pantopus.android.data.orders.soldOutLines
+import app.pantopus.android.data.paylinks.PendingCheckout
+import app.pantopus.android.data.paylinks.PendingCheckoutStore
+import app.pantopus.android.data.rewards.Offered
+import app.pantopus.android.data.rewards.RewardsRepository
+import app.pantopus.android.ui.screens.businesses.money.MoneyText
+import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import javax.inject.Inject
+import kotlin.math.roundToInt
+
+/** What the person adds for the team; only with a card. */
+sealed interface TipChoice {
+    data object None : TipChoice
+
+    data class Share(val percent: Int) : TipChoice
+
+    data class Custom(val text: String) : TipChoice
+}
+
+data class StorefrontCheckoutUi(
+    val bag: StorefrontBag = StorefrontBag(),
+    /** Where this business's orders are picked up, and what isn't sold at all of them. */
+    val places: StorefrontPlaces = StorefrontPlaces(),
+    val businessName: String = "",
+    /** The server's totals for the bag as it is; the last ones stay while new ones are on their way. */
+    val preview: OrderPreviewDto? = null,
+    val pricing: Boolean = false,
+    val payMode: String = OrderPaymentMode.PREPAID,
+    val tip: TipChoice = TipChoice.None,
+    val coupons: List<SavedCouponDto> = emptyList(),
+    /** What stands in the way of this order, in the registry's words. */
+    val warning: String? = null,
+    val warningCode: String? = null,
+    /** Pricing failed: nothing can be ordered until it is asked again. */
+    val failed: String? = null,
+    val soldOut: List<SoldOutLine> = emptyList(),
+    /** A quiet line: a price changed, a card wasn't charged. */
+    val notice: String? = null,
+    val placing: Boolean = false,
+    /** The card went through, or may have, and the server hasn't said so: nothing is ordered twice meanwhile. */
+    val unheard: Boolean = false,
+    /** The card sheet to bring up; it waits here until the screen has shown it. */
+    val sheet: OrderPaymentSheetDto? = null,
+    /** Now or for later, where the store offers both. */
+    val pickup: PickupTimeUi = PickupTimeUi(),
+    /** The person's gift cards for this store; null while gift cards are off for them, which draws nothing. */
+    val giftCards: List<GiftCardDto>? = null,
+    /** A gift card's code, typed for this order only: in memory, never saved. */
+    val giftCode: String? = null,
+) {
+    /** Where this bag is picked up. */
+    val place: StorefrontPlace? get() = places.placeFor(bag)
+
+    /** Sent only for a business with several; otherwise the server uses its one. */
+    val placeId: String? get() = place?.id?.takeIf { places.places.size > 1 }
+
+    /** What is in the bag and isn't sold there: said on its line, and left out of the price. */
+    val notHere: List<BagLine> get() = bag.lines.filterNot { places.isSold(it.itemId, place) }
+    val here: List<BagLine> get() = bag.lines.filter { places.isSold(it.itemId, place) }
+
+    val modes get() = preview?.paymentModesAvailable
+    val takesCards: Boolean get() = modes?.prepaid == true
+    val takesPickupPay: Boolean get() = modes?.payAtPickup == true
+    val isPrepaid: Boolean get() = payMode == OrderPaymentMode.PREPAID
+
+    /** Why this person, or this bag, can't pay at the counter; null when it can. */
+    val pickupRefusal: String?
+        get() {
+            val modes = modes ?: return null
+            if (!modes.payAtPickup || modes.payAtPickupEligible != false) return null
+            val code =
+                when (modes.payAtPickupIneligibleReason) {
+                    "guest_sign_in_required" -> CommerceCode.GUEST_REFUSED
+                    "verification_required" -> CommerceCode.VERIFICATION_REQUIRED
+                    "over_cap" -> CommerceCode.CAP_EXCEEDED
+                    "open_order_limit" -> CommerceCode.LIMIT_REACHED
+                    "prepaid_required" -> CommerceCode.PICKUP_RESTRICTED
+                    else -> return "This store isn't taking pay at pickup right now."
+                }
+            if (code == CommerceCode.VERIFICATION_REQUIRED && VERIFY_PHONE in verifyWith) {
+                return "To pay at pickup, verify your phone or your home first." + if (takesCards) " You can also pay by card." else ""
+            }
+            val cap = mapOf("cap_text" to modes.payAtPickupCapText)
+            return if (takesCards) commerceWords(code, cap, "") else pickupOnlyWords(code, capWords(modes.payAtPickupCapText))
+        }
+
+    /** The ways into paying at pickup, best first: only a home from a server that doesn't say. */
+    val verifyWith: List<String> get() = modes?.verifyWith?.filter { it == VERIFY_PHONE || it == VERIFY_HOME }.orEmpty()
+
+    /** [notice], unless the sheet already says it where it belongs. */
+    val noticeToShow: String?
+        get() = notice?.takeIf { it != warning && (isPrepaid || pickupRefusal == null) }
+
+    val needsVerifying: Boolean
+        get() = modes?.payAtPickupIneligibleReason == "verification_required" || warningCode == CommerceCode.VERIFICATION_REQUIRED
+
+    /** Beside a coupon, a reward or a gift card the server hasn't answered for; [failed] says why, lower down. */
+    val unanswered: String get() = if (failed == null) "Checking…" else "Not applied yet"
+
+    /** What the buyer's card pays: the total, less a gift card. */
+    val dueText: String? get() = preview?.amountDueText?.takeIf { preview.giftCard?.applied == true } ?: preview?.totalText
+
+    /** A gift card, or a reward, covers all of it: no card is asked for. */
+    val nothingDue: Boolean get() = isPrepaid && preview?.amountDueCents == 0
+
+    val tipWrong: Boolean
+        get() = isPrepaid && tip is TipChoice.Custom && tip.text.isNotBlank() && MoneyText.centsFromDollars(tip.text) == null
+
+    val canPlace: Boolean
+        get() =
+            preview != null && !pricing && !placing && !unheard && failed == null && warning == null && !bag.isEmpty && !tipWrong &&
+                !pickup.owesTime && notHere.isEmpty() &&
+                (if (isPrepaid) takesCards else takesPickupPay && pickupRefusal == null)
+}
+
+/** The ways of verifying, as the server names them. */
+internal const val VERIFY_PHONE = "phone"
+internal const val VERIFY_HOME = "home"
+
+/** The same refusals at a store that takes no cards online, where "pay by card" would be no way out. */
+private fun pickupOnlyWords(
+    code: String,
+    cap: String?,
+): String =
+    when (code) {
+        CommerceCode.VERIFICATION_REQUIRED -> "To pay at pickup, verify your home in Pantopus first."
+        CommerceCode.CAP_EXCEEDED -> "Pay at pickup is up to ${cap ?: "the store's limit"}. Take something out of your bag."
+        CommerceCode.LIMIT_REACHED -> "You already have 2 pickup orders to pay for. Pick one up first, then order here."
+        else -> "This store can't take your order right now."
+    }
+
+/**
+ * The bag's checkout. Every total is the server's, asked again after each change. An order is one `client_request_id`
+ * kept on the phone before it is sent, so a lost answer, a closed card sheet or a killed app comes back to the same order
+ * and never makes a second one. A card is only authorized here; the business charges it by accepting.
+ */
+@HiltViewModel
+class StorefrontCheckoutViewModel
+    @Inject
+    constructor(
+        private val orders: StorefrontOrdersRepository,
+        private val bags: StorefrontBagStore,
+        private val pending: PendingCheckoutStore,
+        private val auth: AuthRepository,
+        private val rewards: RewardsRepository,
+    ) : ViewModel() {
+        private val _ui = MutableStateFlow(StorefrontCheckoutUi())
+        val ui: StateFlow<StorefrontCheckoutUi> = _ui.asStateFlow()
+
+        private val _placed = MutableSharedFlow<String>(extraBufferCapacity = 1)
+
+        /** An order reached the business: its tracker opens. */
+        val placed: SharedFlow<String> = _placed.asSharedFlow()
+
+        private val _soldOut = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+        /** Something in the bag is gone: the page under the bag reads its items again. */
+        val soldOut: SharedFlow<Unit> = _soldOut.asSharedFlow()
+
+        private var businessId = ""
+        private var watch: Job? = null
+        private var priceJob: Job? = null
+        private var timesJob: Job? = null
+
+        /** The location the pickup windows were last read for. */
+        private var timesAt: String? = null
+
+        /** The window a link asked for, until the store's windows have been read once. */
+        private var askedPickupAt: String? = null
+        private var heardPickupAt: String? = null
+
+        private val accountId: String get() = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id.orEmpty()
+        private val subject: String get() = "order:$businessId"
+
+        /** The bag came up: price it, offer the person's coupons, and finish what was started here before. */
+        fun open(
+            businessId: String,
+            businessName: String,
+            commerce: StorefrontCommerceDto?,
+            places: StorefrontPlaces = StorefrontPlaces(),
+            pickupAt: String? = null,
+        ) {
+            // What was chosen here before is kept for the same store only: two stores can share a name.
+            val sameBusiness = this.businessId == businessId
+            this.businessId = businessId
+            // A link asks once: the phone turned later doesn't bring its window back over the person's own choice.
+            askedPickupAt = pickupAt?.takeIf { it != heardPickupAt && commerceInstant(it) != null }
+            heardPickupAt = pickupAt
+            watch?.cancel()
+            val mode = if (commerce?.prepaidAvailable == false) OrderPaymentMode.PAY_AT_PICKUP else OrderPaymentMode.PREPAID
+            _ui.update {
+                val kept = it.takeIf { sameBusiness }
+                val fresh = pickupTimeOf(commerce)
+                StorefrontCheckoutUi(
+                    businessName = businessName,
+                    places = places,
+                    payMode = kept?.payMode ?: mode,
+                    tip = kept?.tip ?: TipChoice.None,
+                    // The page's word that the store takes no orders for later now (switched off, or paused) wins over
+                    // what was read before.
+                    pickup =
+                        (kept?.pickup?.takeIf { time -> time.offered && (commerce == null || fresh.offered) } ?: fresh)
+                            // Until its window is read, a link that asked for one isn't an order for now.
+                            .let { time -> if (askedPickupAt != null && time.offered) time.copy(later = true) else time },
+                    giftCode = kept?.giftCode,
+                )
+            }
+            timesAt = _ui.value.placeId
+            // The windows are read when they are wanted, or to learn whether there are any where the page didn't say.
+            if (_ui.value.pickup.later || commerce == null || askedPickupAt != null) readPickupTimes()
+            watch =
+                viewModelScope.launch {
+                    if (finishStarted()) return@launch
+                    launch {
+                        val saved = orders.savedCoupons(businessId)
+                        _ui.update { it.copy(coupons = saved) }
+                    }
+                    launch { readGiftCards() }
+                    followBag(businessId)
+                }
+        }
+
+        /** Each change of the bag, from here or from the page: what is asked for changes the price. */
+        private suspend fun followBag(businessId: String) {
+            var first = true
+            bags.bag(businessId).collect { bag ->
+                val before = _ui.value.bag
+                val inBag = bag.lines.map { it.itemId }.toSet()
+                _ui.update { ui ->
+                    // The note is the one on screen: what comes back from the phone may be a letter behind the typing.
+                    val note = if (first) bag.note else ui.bag.note
+                    ui.copy(bag = bag.copy(note = note), soldOut = ui.soldOut.filter { it.itemId in inBag })
+                }
+                placeMoved()
+                if (first || !bag.asksTheSame(before)) {
+                    price(wait = !first)
+                }
+                first = false
+            }
+        }
+
+        fun close() {
+            watch?.cancel()
+            priceJob?.cancel()
+        }
+
+        // ---- where it is picked up ----
+
+        /** The page was read again while the bag is up. */
+        fun know(places: StorefrontPlaces) {
+            if (places == _ui.value.places) return
+            _ui.update { it.copy(places = places) }
+            placeMoved()
+            price()
+        }
+
+        fun pickUpAt(place: StorefrontPlace) {
+            if (place.id == _ui.value.place?.id) return
+            _ui.update { it.copy(notice = null) }
+            change { it.copy(locationId = place.id, seenCents = null) }
+        }
+
+        /** Another location has its own hours, so its windows are read and one is chosen again. */
+        private fun placeMoved() {
+            val now = _ui.value.placeId
+            if (now == timesAt) return
+            timesAt = now
+            val wanted = _ui.value.pickup.later || askedPickupAt != null
+            timesJob?.cancel()
+            _ui.update {
+                it.copy(pickup = it.pickup.copy(days = emptyList(), slot = null, gone = null, lost = emptyMap(), loading = false))
+            }
+            if (wanted) readPickupTimes()
+        }
+
+        // ---- when it is picked up ----
+
+        /** A closed store that takes orders for later starts on those; a paused one takes none at all. */
+        private fun pickupTimeOf(commerce: StorefrontCommerceDto?): PickupTimeUi {
+            val paused = commerceInstant(commerce?.pausedUntil)?.isAfter(Instant.now()) == true
+            val offered = commerce?.scheduledPickupEnabled == true && !paused
+            return PickupTimeUi(offered = offered, later = offered && commerce?.openForOrdersNow == false)
+        }
+
+        fun pickUpLater(later: Boolean) {
+            val ui = _ui.value
+            if (ui.placing || ui.pickup.later == later) return
+            askedPickupAt = null
+            _ui.update { it.copy(pickup = it.pickup.copy(later = later, gone = null), notice = null) }
+            if (later && ui.pickup.days.isEmpty()) readPickupTimes()
+            price()
+        }
+
+        fun showPickupDay(date: String) = _ui.update { it.copy(pickup = it.pickup.copy(day = date)) }
+
+        /** A window to pick it up in; null to choose again. */
+        fun pickSlot(slot: PickupSlotDto?) {
+            if (_ui.value.placing) return
+            askedPickupAt = null
+            _ui.update { it.copy(pickup = it.pickup.copy(slot = slot, gone = null), notice = null) }
+            if (slot == null) readPickupTimes()
+            price()
+        }
+
+        fun readPickupTimes() = readPickupTimes(fresh = false)
+
+        private fun readPickupTimes(fresh: Boolean) {
+            timesJob?.cancel()
+            _ui.update { it.copy(pickup = it.pickup.copy(loading = true, failed = false)) }
+            timesJob =
+                viewModelScope.launch {
+                    val before = _ui.value.pickup
+                    when (val result = orders.pickupSlots(businessId, fresh, timesAt)) {
+                        is NetworkResult.Success -> {
+                            val off = result.data.enabled != true
+                            val asked = askedPickupAt
+                            _ui.update {
+                                val read = it.pickup.reading(result.data.days.orEmpty(), result.data.timezone)
+                                it.copy(
+                                    pickup = if (off) PickupTimeUi() else read.copy(offered = true).asking(asked, WINDOW_GONE),
+                                    // A link's time at a store that takes none for later: said, not dropped unseen.
+                                    notice = if (off && asked != null) NO_LATER else it.notice,
+                                )
+                            }
+                            askedPickupAt = null
+                            // The window chosen changed with them, or the store stopped taking orders for later.
+                            val sameWindow = before.chosen?.startAt == _ui.value.pickup.chosen?.startAt
+                            if (!sameWindow || (before.later && off)) price()
+                        }
+                        is NetworkResult.Failure ->
+                            _ui.update {
+                                // A link that asked for a pickup window stays on Schedule if the read fails: never ASAP unasked.
+                                val wantsLater = askedPickupAt != null
+                                val offered = it.pickup.offered || wantsLater
+                                val later = it.pickup.later || wantsLater
+                                it.copy(pickup = it.pickup.copy(offered = offered, later = later, loading = false, failed = offered))
+                            }
+                    }
+                }
+        }
+
+        /** The chosen window filled up, or went: the others come up to choose from, and the sentence says why. */
+        private fun windowGone(
+            message: String,
+            full: Boolean,
+        ) {
+            // The windows are kept for half a minute on their way here and would offer this one again: it is drawn full
+            // (or left out) for that long whatever they say.
+            val until = System.currentTimeMillis() + LOST_MS
+            _ui.update {
+                val lost = it.pickup.losing(it.pickup.slot?.startAt, full = full, until = until)
+                it.copy(placing = false, sheet = null, pickup = lost.copy(slot = null, gone = message))
+            }
+            readPickupTimes(fresh = true)
+            price()
+        }
+
+        // ---- the bag ----
+
+        fun step(
+            key: String,
+            delta: Int,
+        ) = change { it.stepping(key, delta) }
+
+        fun setNote(text: String) {
+            _ui.update { it.copy(bag = it.bag.copy(note = text.take(MAX_NOTE))) }
+            change { it.copy(note = text.take(MAX_NOTE)) }
+        }
+
+        fun useCoupon(deliveryId: String?) =
+            change { it.copy(offerDeliveryId = deliveryId, couponCode = null, useReward = it.useReward && deliveryId == null) }
+
+        fun useCode(code: String) =
+            change {
+                it.copy(couponCode = code.trim().ifEmpty { null }, offerDeliveryId = null, useReward = it.useReward && code.isBlank())
+            }
+
+        /** The punch card's reward, on or off this bag. An order takes one discount, so a coupon makes way for it. */
+        fun useReward(on: Boolean) {
+            val ui = _ui.value
+            if (ui.placing) return
+            if (on && ui.modes != null && !ui.takesCards) return
+            // A reward comes off a card order: using it moves the bag to paying by card where the store takes cards.
+            if (on && !ui.isPrepaid && ui.takesCards) _ui.update { it.copy(payMode = OrderPaymentMode.PREPAID, notice = null) }
+            change { if (on) it.copy(useReward = true, offerDeliveryId = null, couponCode = null) else it.copy(useReward = false) }
+        }
+
+        // ---- a gift card ----
+
+        private suspend fun readGiftCards() {
+            val cards = (rewards.myGiftCards() as? Offered.Yes)?.value ?: return
+            _ui.update { ui -> ui.copy(giftCards = cards.filter { it.business?.id == businessId && it.balanceCents > 0 }) }
+        }
+
+        /** One the person holds pays for this bag; null takes it, or a typed code, off again. */
+        fun useGiftCard(id: String?) {
+            if (_ui.value.placing) return
+            val hadCode = _ui.value.giftCode != null
+            // What was said about the card before (no balance left) isn't about this one.
+            _ui.update { it.copy(giftCode = null, notice = null) }
+            if (id == null && _ui.value.bag.giftCardId == null) {
+                if (hadCode) price()
+            } else {
+                change { it.copy(giftCardId = id) }
+            }
+        }
+
+        /** The code of a gift card, for this order only. */
+        fun useGiftCode(code: String) {
+            if (_ui.value.placing || code.isBlank()) return
+            _ui.update { it.copy(giftCode = code.trim(), notice = null) }
+            if (_ui.value.bag.giftCardId != null) change { it.copy(giftCardId = null) } else price()
+        }
+
+        private fun change(edit: (StorefrontBag) -> StorefrontBag) {
+            if (_ui.value.placing) return
+            viewModelScope.launch { bags.update(businessId, edit) }
+        }
+
+        fun payWith(mode: String) {
+            if (_ui.value.placing || mode == _ui.value.payMode) return
+            _ui.update { it.copy(payMode = mode, notice = null) }
+            price()
+        }
+
+        fun tip(choice: TipChoice) {
+            if (_ui.value.placing) return
+            _ui.update { it.copy(tip = choice, notice = null) }
+            if (!_ui.value.tipWrong) price(wait = choice is TipChoice.Custom)
+        }
+
+        // ---- the price ----
+
+        fun priceAgain() = price()
+
+        private fun price(wait: Boolean = false) {
+            priceJob?.cancel()
+            // Nothing in the bag is sold at this location: its lines say so, and there is nothing to price.
+            if (_ui.value.here.isEmpty()) {
+                _ui.update { it.copy(preview = null, pricing = false, warning = null, warningCode = null, failed = null) }
+                return
+            }
+            _ui.update { it.copy(pricing = true, failed = null) }
+            priceJob =
+                viewModelScope.launch {
+                    if (wait) delay(SETTLE_MS)
+                    ask()
+                }
+        }
+
+        private suspend fun ask() {
+            var tip = tipFor(_ui.value.preview)
+            repeat(TIP_ROUNDS) {
+                when (val result = orders.preview(businessId, previewOf(_ui.value, tip))) {
+                    is NetworkResult.Success -> {
+                        show(result.data)
+                        // A share is of the bag as the server just priced it: ask once more when that moved it.
+                        val wanted = tipFor(result.data)
+                        if (wanted == tip) return
+                        tip = wanted
+                    }
+                    is NetworkResult.Failure -> return priceFailed(result.error)
+                }
+            }
+        }
+
+        private fun previewOf(
+            ui: StorefrontCheckoutUi,
+            tipCents: Int,
+        ) = OrderPreviewRequest(
+            locationId = ui.placeId,
+            paymentMode = ui.payMode,
+            items = linesOf(ui.here),
+            tipCents = tipCents,
+            couponCode = ui.bag.couponCode,
+            offerDeliveryId = ui.bag.offerDeliveryId,
+            wayIn = ui.bag.wayIn,
+            scheduledForAt = ui.pickup.chosen?.startAt,
+            pickupWindowEndAt = ui.pickup.chosen?.endAt,
+            applyLoyaltyReward = true.takeIf { ui.bag.useReward },
+            giftCardId = ui.bag.giftCardId,
+            giftCardCode = ui.giftCode.takeIf { ui.bag.giftCardId == null },
+            // Never with only a part of it: the price was for all of it.
+            seenTotalCents = ui.bag.seenCents?.takeIf { ui.bag.wayIn == StorefrontBag.SUGGESTED && ui.notHere.isEmpty() },
+        )
+
+        private fun linesOf(lines: List<BagLine>): List<OrderLineRequest> =
+            lines.map { OrderLineRequest(it.itemId, it.quantity, it.optionIds, it.note) }
+
+        private fun tipFor(preview: OrderPreviewDto?): Int {
+            val ui = _ui.value
+            if (!ui.isPrepaid) return 0
+            return when (val tip = ui.tip) {
+                TipChoice.None -> 0
+                is TipChoice.Share -> {
+                    val base = (preview?.let { it.subtotalCents - it.discountCents } ?: ui.bag.subtotalCents).coerceAtLeast(0)
+                    (base * tip.percent / PERCENT).roundToInt()
+                }
+                is TipChoice.Custom -> MoneyText.centsFromDollars(tip.text) ?: 0
+            }
+        }
+
+        /** The store takes only the other way: the bag moves over to it, and is priced that way. */
+        private fun otherWay(
+            prepaid: Boolean,
+            modes: OrderPaymentModesDto,
+        ): String? =
+            when {
+                prepaid && !modes.prepaid && modes.payAtPickup -> OrderPaymentMode.PAY_AT_PICKUP
+                !prepaid && !modes.payAtPickup && modes.prepaid -> OrderPaymentMode.PREPAID
+                else -> null
+            }
+
+        private fun show(preview: OrderPreviewDto) {
+            val current = _ui.value
+            val gone = preview.warnings.orEmpty().firstOrNull { it.code in CommerceCode.WINDOW_GONE }
+            if (gone != null && current.pickup.chosen != null) {
+                return windowGone(gone.message ?: WINDOW_GONE, full = gone.code == CommerceCode.SLOT_FULL)
+            }
+            val other = preview.paymentModesAvailable?.let { otherWay(current.isPrepaid, it) }
+            val warning = preview.warnings.orEmpty().firstOrNull { it.code != null && blocks(it, other ?: current.payMode) }
+            val cardGone = preview.giftCard?.applied == false && preview.giftCard.reason in GONE_GIFT_CARD_REASONS
+            val rejectedCardId = current.bag.giftCardId?.takeIf { cardGone }
+            val refreshCards = rejectedCardId != null && current.giftCards?.any { it.id == rejectedCardId } == true
+            _ui.update {
+                it.copy(
+                    preview = preview,
+                    pricing = false,
+                    failed = null,
+                    payMode = other ?: it.payMode,
+                    warning = warning?.let { w -> commerceWords(w.code.orEmpty(), w.details, w.message ?: CANT_ORDER) },
+                    warningCode = warning?.code,
+                    soldOut = preview.warnings.orEmpty().filter(::isSoldOut).flatMap { w -> soldOutLines(w.details) },
+                    giftCards = if (refreshCards) it.giftCards?.filterNot { card -> card.id == rejectedCardId } else it.giftCards,
+                )
+            }
+            if (refreshCards) viewModelScope.launch { readGiftCards() }
+            if (other != null) price()
+            viewModelScope.launch {
+                val bag = _ui.value.bag
+                if (bag.pricedAs(preview.items.orEmpty()) != bag) bags.update(businessId) { it.pricedAs(preview.items.orEmpty()) }
+            }
+        }
+
+        /** The phone is verified: the bag goes straight on with paying at pickup. */
+        fun phoneVerified() {
+            _ui.update {
+                val modes = it.modes?.copy(payAtPickupEligible = true, payAtPickupIneligibleReason = null)
+                it.copy(
+                    payMode = OrderPaymentMode.PAY_AT_PICKUP,
+                    preview = it.preview?.copy(paymentModesAvailable = modes),
+                    notice = null,
+                    warning = null,
+                    warningCode = null,
+                )
+            }
+            price()
+        }
+
+        private fun isSoldOut(warning: OrderWarningDto): Boolean = warning.code == CommerceCode.OUT_OF_STOCK
+
+        /** Pay at pickup's own refusals are drawn beside that choice, and don't stop a card. */
+        private fun blocks(
+            warning: OrderWarningDto,
+            mode: String,
+        ): Boolean =
+            when (warning.code) {
+                in CommerceCode.PICKUP_ONLY -> false
+                CommerceCode.CANNOT_RECEIVE -> mode == OrderPaymentMode.PREPAID
+                // Closed now is no matter to an order for later; its window is still to be chosen.
+                CommerceCode.STORE_CLOSED -> !_ui.value.pickup.owesTime
+                else -> true
+            }
+
+        private fun priceFailed(error: NetworkError) {
+            val problem = error.commerceProblem("Couldn't price your bag. Check your connection and try again.")
+            if (problem.field == "tip_cents" && _ui.value.tip != TipChoice.None) {
+                // Only the tip was too much: the bag is priced without it, and the sentence says why.
+                _ui.update { it.copy(tip = TipChoice.None, notice = problem.message) }
+                return price()
+            }
+            _ui.update { it.copy(pricing = false, failed = problem.message) }
+        }
+
+        // ---- placing it ----
+
+        /** The one thing somebody wants to know at that moment. */
+        private fun notCharged(words: String): String =
+            if (words.contains("charged", ignoreCase = true)) words else "${words.trimEnd('.', ' ')}. You weren't charged."
+
+        /** One order at a time: the button is off from the first tap until the server has answered. */
+        fun place() {
+            val ui = _ui.value
+            val preview = ui.preview
+            if (!ui.canPlace || preview == null) return
+            _ui.update { it.copy(placing = true, notice = null) }
+            viewModelScope.launch {
+                var started = withContext(Dispatchers.IO) { record(ui, preview.totalCents) }
+                val body =
+                    CreateOrderRequest(
+                        clientRequestId = started.requestId,
+                        expectedTotalCents = preview.totalCents,
+                        customerNote = ui.bag.note.trim().ifEmpty { null },
+                        locationId = ui.placeId,
+                        paymentMode = ui.payMode,
+                        items = linesOf(ui.here),
+                        tipCents = preview.tipCents,
+                        // One that comes off nothing stays behind: the total on the button never had it.
+                        couponCode = ui.bag.couponCode?.takeIf { preview.coupon?.applied == true },
+                        offerDeliveryId = ui.bag.offerDeliveryId?.takeIf { preview.coupon?.applied == true },
+                        wayIn = ui.bag.wayIn,
+                        scheduledForAt = ui.pickup.chosen?.startAt,
+                        pickupWindowEndAt = ui.pickup.chosen?.endAt,
+                        applyLoyaltyReward = true.takeIf { preview.loyalty?.applied == true },
+                        giftCardId = ui.bag.giftCardId?.takeIf { preview.giftCard?.applied == true },
+                        giftCardCode = ui.giftCode?.takeIf { ui.bag.giftCardId == null && preview.giftCard?.applied == true },
+                        expectedAmountDueCents = preview.amountDueCents?.takeIf { preview.giftCard?.applied == true },
+                    )
+                var sent = orders.create(businessId, body)
+                // The same request answers the order it made before, even one that came to nothing since (its time ran
+                // out, it was let go): this tap is then an order of its own.
+                if ((sent as? NetworkResult.Success)?.data?.order?.let(::cameToNothing) == true) {
+                    started = PendingCheckout(amountCents = started.amountCents, memo = started.memo)
+                    withContext(Dispatchers.IO) { pending.save(accountId, subject, started) }
+                    sent = orders.create(businessId, body.copy(clientRequestId = started.requestId))
+                }
+                when (val result = sent) {
+                    is NetworkResult.Failure -> refused(result.error)
+                    is NetworkResult.Success -> {
+                        val order = result.data.order
+                        val payment = result.data.payment
+                        if (cameToNothing(order)) {
+                            withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
+                            return@launch refusedWith("Couldn't start your order. Try again.")
+                        }
+                        withContext(Dispatchers.IO) { pending.save(accountId, subject, started.copy(invoiceId = order.id)) }
+                        when {
+                            order.status != OrderStatus.PENDING_PAYMENT -> finish(order)
+                            payment?.clientSecret != null -> _ui.update { it.copy(sheet = payment) }
+                            else -> refusedWith("Couldn't open the card form. Try again.")
+                        }
+                    }
+                }
+            }
+        }
+
+        /** An order this bag made before that reached nobody: its card never started, its time ran out, or it was let go. */
+        private fun cameToNothing(order: BuyerOrderDto): Boolean =
+            order.status == OrderStatus.CANCELLED ||
+                (order.paymentMode == OrderPaymentMode.PREPAID && order.status in setOf(OrderStatus.EXPIRED, OrderStatus.DECLINED))
+
+        /**
+         * The order as it is kept: the one already started while the bag, the way of paying and the total are the same,
+         * else a new one. Only an order nobody authorized a card for is given up for it.
+         */
+        private suspend fun record(
+            ui: StorefrontCheckoutUi,
+            totalCents: Int,
+        ): PendingCheckout {
+            // What the bag was suggested with, or found by, doesn't make it another order.
+            val asked = previewOf(ui, ui.preview?.tipCents ?: 0).copy(seenTotalCents = null, wayIn = null)
+            val cart = asked.hashCode().toString() + ui.bag.note.trim().hashCode()
+            val before = pending.read(accountId, subject)
+            if (before != null && before.memo == cart && before.amountCents == totalCents) return before
+            before?.invoiceId?.let { orders.cancel(it) }
+            return PendingCheckout(amountCents = totalCents, memo = cart).also { pending.save(accountId, subject, it) }
+        }
+
+        private suspend fun refused(error: NetworkError) {
+            val problem = error.commerceProblem("That didn't go through. Try again.")
+            // A refused request answers only the order it began, which has ended: the next tap is one of its own.
+            if (!problem.mayPassLater) withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
+            when (problem.code) {
+                CommerceCode.PRICE_CHANGED -> refusedWith(problem.message, repriced = true)
+                CommerceCode.OUT_OF_STOCK -> {
+                    _ui.update { it.copy(soldOut = problem.soldOut) }
+                    _soldOut.emit(Unit)
+                    refusedWith(problem.message, repriced = true)
+                }
+                in CommerceCode.WINDOW_GONE -> windowGone(problem.message, full = problem.code == CommerceCode.SLOT_FULL)
+                CommerceCode.COUPON_INVALID -> {
+                    bags.update(businessId) { it.copy(offerDeliveryId = null, couponCode = null) }
+                    refusedWith(problem.message, repriced = true)
+                }
+                CommerceCode.REWARD_UNAVAILABLE -> {
+                    bags.update(businessId) { it.copy(useReward = false) }
+                    refusedWith(problem.message, repriced = true)
+                }
+                CommerceCode.GIFT_CARD_INVALID -> {
+                    // The card is used up or void: it goes from the ones offered at once, and they are read again.
+                    val spent = _ui.value.bag.giftCardId
+                    _ui.update { it.copy(giftCode = null, giftCards = it.giftCards?.filter { card -> card.id != spent }) }
+                    bags.update(businessId) { it.copy(giftCardId = null) }
+                    refusedWith(problem.message, repriced = true)
+                    viewModelScope.launch { readGiftCards() }
+                }
+                CommerceCode.GIFT_CARD_CHANGED -> {
+                    refusedWith(problem.message, repriced = true)
+                    // Its balance moved somewhere else: what is offered says the new one.
+                    viewModelScope.launch { readGiftCards() }
+                }
+                CommerceCode.REQUEST_REUSED -> {
+                    withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
+                    refusedWith("That didn't start. Place your order again.")
+                }
+                CommerceCode.CANNOT_RECEIVE ->
+                    refusedWith(
+                        if (_ui.value.takesPickupPay) {
+                            "Card payments aren't ready here yet. You can pay at pickup instead."
+                        } else {
+                            "This store's payouts aren't ready yet, so it can't take cards."
+                        },
+                        repriced = true,
+                    )
+                // Paused, closed, not eligible, over the limit: the price says it, beside what can be done about it.
+                CommerceCode.STORE_PAUSED, CommerceCode.STORE_CLOSED, in CommerceCode.PICKUP_ONLY ->
+                    refusedWith(problem.message, repriced = true)
+                // No answer at all: it may have been placed. The same tap again finds that order, it never makes a second.
+                null -> refusedWith(if (problem.mayPassLater) MAYBE_PLACED else problem.message)
+                else -> refusedWith(problem.message)
+            }
+        }
+
+        private fun refusedWith(
+            message: String,
+            repriced: Boolean = false,
+        ) {
+            _ui.update { it.copy(placing = false, sheet = null, notice = message) }
+            if (repriced) price()
+        }
+
+        // ---- the card ----
+
+        /** The card sheet is up, and needn't come up again when the phone is turned. */
+        fun sheetShown() = _ui.update { it.copy(sheet = null) }
+
+        fun onOutcome(outcome: CheckoutOutcome) {
+            when (outcome) {
+                CheckoutOutcome.Paid -> viewModelScope.launch { settle(sure = true) }
+                CheckoutOutcome.Canceled -> letGo("Your card wasn't charged. Your bag is still here.", askFirst = false)
+                is CheckoutOutcome.Declined -> letGo(outcome.message ?: "Your card was declined. Try another one.", askFirst = true)
+            }
+        }
+
+        /**
+         * The card sheet closed with nothing held: the order it was for is called off at once, so its items and its
+         * coupon are free again, and the bag is priced as it now stands. [askFirst]: the sheet ended badly, which can
+         * also be a lost answer to a hold that went through, so the server is asked before anything is called off.
+         */
+        private fun letGo(
+            message: String,
+            askFirst: Boolean,
+        ) {
+            viewModelScope.launch {
+                val orderId = withContext(Dispatchers.IO) { pending.read(accountId, subject) }?.invoiceId
+                if (orderId != null && askFirst) {
+                    (orders.confirmAuth(orderId) as? NetworkResult.Success)?.let { return@launch finish(it.data) }
+                }
+                withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
+                // Only an order the server called off is sure to hold nothing: then that is said too.
+                val released = orderId == null || orders.cancel(orderId) is NetworkResult.Success
+                refusedWith(if (askFirst && released) notCharged(message) else message, repriced = true)
+            }
+        }
+
+        /** Asks the server whether the card went through; [sure] when the card sheet said it did. */
+        private suspend fun settle(sure: Boolean) {
+            val orderId =
+                withContext(Dispatchers.IO) { pending.read(accountId, subject) }?.invoiceId
+                    ?: return refusedWith("Place your order again.")
+            repeat(CONFIRM_TRIES) { attempt ->
+                when (val result = orders.confirmAuth(orderId)) {
+                    is NetworkResult.Success -> return finish(result.data)
+                    is NetworkResult.Failure -> {
+                        val problem = result.error.commerceProblem("")
+                        if (problem.code == CommerceCode.ALREADY_CLOSED || result.error == NetworkError.NotFound) {
+                            withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
+                            return refusedWith("That order ran out of time and your card wasn't charged. Place it again.")
+                        }
+                        if (!sure && problem.code == CommerceCode.NOT_AUTHORIZED) {
+                            return refusedWith(
+                                "Your card wasn't charged. Your bag is still here.",
+                            )
+                        }
+                    }
+                }
+                delay(CONFIRM_WAIT_MS * (attempt + 1))
+            }
+            _ui.update { it.copy(placing = false, unheard = true) }
+        }
+
+        fun checkAgain() {
+            _ui.update { it.copy(unheard = false, placing = true) }
+            viewModelScope.launch { settle(sure = true) }
+        }
+
+        /** True when what was started here last reached the business after all: its tracker opens instead of the bag. */
+        private suspend fun finishStarted(): Boolean {
+            val started = withContext(Dispatchers.IO) { pending.read(accountId, subject) } ?: return false
+            val orderId = started.invoiceId ?: return false
+            return when (val result = orders.confirmAuth(orderId)) {
+                is NetworkResult.Success -> {
+                    finish(result.data)
+                    true
+                }
+                is NetworkResult.Failure -> {
+                    val code = result.error.commerceProblem("").code
+                    if (code == CommerceCode.ALREADY_CLOSED || result.error == NetworkError.NotFound) {
+                        withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
+                    }
+                    false
+                }
+            }
+        }
+
+        /** Runs to its end even when [watch], which it stops, is what found the order. */
+        private suspend fun finish(order: BuyerOrderDto) =
+            withContext(NonCancellable) {
+                withContext(Dispatchers.IO) { pending.clear(accountId, subject) }
+                watch?.cancel()
+                bags.clear(businessId)
+                _ui.update {
+                    it.copy(
+                        placing = false,
+                        sheet = null,
+                        unheard = false,
+                        bag = StorefrontBag(),
+                        preview = null,
+                        pickup = PickupTimeUi(),
+                        giftCode = null,
+                    )
+                }
+                _placed.emit(order.id)
+            }
+
+        private companion object {
+            const val SETTLE_MS = 350L
+            const val TIP_ROUNDS = 2
+            const val PERCENT = 100.0
+            const val MAX_NOTE = 300
+            const val CONFIRM_TRIES = 4
+            const val CONFIRM_WAIT_MS = 900L
+            const val MAYBE_PLACED = "We don't know yet if your order went through. Try again: it can't be ordered twice."
+            const val WINDOW_GONE = "That pickup time is no longer available. Choose another time."
+            const val NO_LATER = "This store isn't taking orders for a later time right now."
+
+            /** Longer than the half minute the windows are kept for on their way here. */
+            const val LOST_MS = 45_000L
+            const val CANT_ORDER = "This can't be ordered right now."
+            val GONE_GIFT_CARD_REASONS = setOf("not_found", "no_balance")
+        }
+    }

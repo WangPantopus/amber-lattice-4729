@@ -5,37 +5,37 @@ package app.pantopus.android.ui.screens.ceremonial_mail
 import androidx.compose.runtime.Immutable
 import app.pantopus.android.ui.theme.PantopusIcon
 
-/** Four-step wizard order. */
+/** The three steps, then the confirmation. (A step that only asked to confirm the person just picked is gone: founder, 2026-12-26.) */
 enum class CeremonialMailStep(val index: Int) {
     Decide(0),
-    Verify(1),
-    Compose(2),
-    Commit(3),
-    Success(4),
+    Compose(1),
+    Commit(2),
+    Success(3),
     ;
 
     val stepNumber: Int?
         get() =
             when (this) {
                 Decide -> 1
-                Verify -> 2
-                Compose -> 3
-                Commit -> 4
+                Compose -> 2
+                Commit -> 3
                 Success -> null
             }
 
     companion object {
-        const val PROGRESS_TOTAL: Int = 4
+        const val PROGRESS_TOTAL: Int = 3
     }
 }
 
-enum class CeremonialMailIntent(val wire: String, val title: String, val subtitle: String, val icon: PantopusIcon) {
-    SayHello("say_hello", "Say hello", "A quick warm check-in.", PantopusIcon.Send),
-    Congratulations("congratulations", "Congratulations", "Celebrate something good.", PantopusIcon.Star),
-    Condolences("condolences", "Condolences", "Steady through a hard moment.", PantopusIcon.Heart),
-    BusinessNote("business_note", "Business note", "Keep it professional.", PantopusIcon.Briefcase),
-    JustBecause("just_because", "Just because", "Send a thought, no occasion needed.", PantopusIcon.Pencil),
-}
+internal val CeremonialMailIntent.icon: PantopusIcon
+    get() =
+        when (this) {
+            CeremonialMailIntent.SayHello -> PantopusIcon.Send
+            CeremonialMailIntent.Congratulations -> PantopusIcon.Star
+            CeremonialMailIntent.Condolences -> PantopusIcon.Heart
+            CeremonialMailIntent.BusinessNote -> PantopusIcon.Briefcase
+            CeremonialMailIntent.JustBecause -> PantopusIcon.Pencil
+        }
 
 enum class CeremonialMailStationery(val wire: String, val title: String) {
     ClassicCream("classic_cream", "Classic cream"),
@@ -92,8 +92,6 @@ data class CeremonialMailFormState(
     val step: CeremonialMailStep = CeremonialMailStep.Decide,
     val recipientQuery: String = "",
     val intent: CeremonialMailIntent = CeremonialMailIntent.SayHello,
-    val addressConfirmed: Boolean = false,
-    val returnAddressShared: Boolean = false,
     val stationery: CeremonialMailStationery = CeremonialMailStationery.ClassicCream,
     val ink: CeremonialMailInk = CeremonialMailInk.Walnut,
     val seal: CeremonialMailSeal = CeremonialMailSeal.WaxRed,

@@ -21,6 +21,43 @@ struct SheetTitle: View {
     }
 }
 
+extension View {
+    /// A sheet's title with a ✕ at its end, on a big screen only: a card there draws no handle, and it stays open while words
+    /// are typed in it (`keepsTypedWords`), so it needs a way out of its own. On a phone the title is as it was and the
+    /// sheet is pulled down. The ✕ waits, as pulling it down does, while something only the sheet can tell the end of is on its
+    /// way.
+    @ViewBuilder func closesSheetAtCorner(waits: Bool = false) -> some View {
+        if WideLayout.isBigScreen {
+            HStack(alignment: .top, spacing: Spacing.s3) {
+                // One line of title stands level with the ✕.
+                frame(maxWidth: .infinity, minHeight: BookingSheetCloseButton.side, alignment: .leading)
+                BookingSheetCloseButton().disabled(waits)
+            }
+        } else {
+            self
+        }
+    }
+}
+
+/// The ✕ in the corner of a booking's card, as the team's sheets have it (`BizSheetHeader`).
+struct BookingSheetCloseButton: View {
+    static let side: CGFloat = 28
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Button { dismiss() } label: {
+            Icon(.x, size: 16, color: Theme.Color.appTextStrong)
+                .frame(width: Self.side, height: Self.side)
+                .background(Theme.Color.appSurfaceSunken, in: Circle())
+                .pointerLift(cornerRadius: Radii.pill)
+                .hitArea(horizontal: Spacing.s2, vertical: Spacing.s2)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Close")
+        .accessibilityIdentifier("scheduling.sheet.close")
+    }
+}
+
 /// Requester / attendee summary card with a verified pillar avatar.
 struct BookingRequesterCard: View {
     let booking: BookingDTO
@@ -104,10 +141,19 @@ struct BookingSlotCard: View {
 }
 
 /// Expandable "Intake answers · N answers" disclosure rendering the booking's
-/// `intake_answers` JSON object as question → answer rows.
+/// `intake_answers` JSON object as question → answer rows. Folded on phones; open where the page has two columns, whose
+/// second one has the room.
 struct IntakeAnswersDisclosure: View {
     let answers: JSONValue?
-    @State private var expanded = false
+    /// Open in one column too: what the customer wrote is what the decision is about.
+    var startsOpen = false
+    @Environment(\.wideColumnsSplit) private var split
+    /// What the person chose; nil until they tap it.
+    @State private var isOpen: Bool?
+
+    private var expanded: Bool {
+        isOpen ?? (startsOpen || split)
+    }
 
     private var pairs: [(String, String)] {
         guard let dict = answers?.dictValue else { return [] }
@@ -127,7 +173,7 @@ struct IntakeAnswersDisclosure: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Button {
-                withAnimation(.snappy) { expanded.toggle() }
+                withAnimation(.snappy) { isOpen = !expanded }
             } label: {
                 HStack(spacing: Spacing.s3) {
                     Icon(.clipboardList, size: 16, color: Theme.Color.appTextSecondary)
@@ -146,6 +192,8 @@ struct IntakeAnswersDisclosure: View {
                     Icon(expanded ? .chevronUp : .chevronDown, size: 18, color: Theme.Color.appTextMuted)
                 }
                 .contentShape(Rectangle())
+                .marginRowPointer()
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 5)
             }
             .buttonStyle(.plain)
             .disabled(pairs.isEmpty)
@@ -230,6 +278,8 @@ struct ReasonChipRow<Reason: Hashable>: View {
                         Capsule().strokeBorder(isOn ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
                     )
                     .clipShape(Capsule())
+                    .pointerCardHover(cornerRadius: Radii.pill)
+                    .hitAreaOnBigScreens(vertical: 5)
             }
             .buttonStyle(.plain)
         }
@@ -300,6 +350,7 @@ struct SheetCTAButton: View {
             .background(background)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .opacity(isEnabled ? 1 : 0.5)
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled || isLoading)

@@ -21,11 +21,13 @@ const COLUMNS = ['Appraisal_Year', 'Account_Num', 'Owner_Name', 'Situs_Address',
 const PROTECTED = /CONFIDENTIAL|PROTECTED|WITHHELD|SUPPRESS|NOT DISPLAYED|25\.025/i;
 const CLASS_WORDS = { A: 'Single-family residence', B: 'Multifamily residence', C: 'Vacant lot', D: 'Rural land', E: 'Farm or ranch improvements', M: 'Mobile home', O: 'Residential inventory' };
 
-function useOf(code, hasUnit) {
+function useOf(code, hasUnit, home) {
   const c = code.toUpperCase();
   if (c.startsWith('M') || c === 'E2') return ['property', 'mobile_home'];
   if (c.startsWith('A')) return hasUnit ? ['unit', 'condo'] : ['property', 'house'];
   if (c.startsWith('B')) return ['building', 'multi_unit'];
+  // Bedrooms in a building with a value, or the living area of a farm's, a builder's or a lot still called vacant: a home, of a kind the class doesn't say.
+  if (home) return [hasUnit ? 'unit' : 'property', null];
   if (c.startsWith('C') || c.startsWith('D') || !c) return ['parcel', null];
   return ['other', null];
 }
@@ -55,7 +57,7 @@ async function* build({ work }) {
       continue;
     }
     const code = String(row.Property_Class ?? '').trim();
-    const [kind, homeType] = useOf(code, parsed.unit);
+    const [kind, homeType] = useOf(code, parsed.unit, positive(row.Improvement_Value) && (positive(row.Num_Bedrooms) || (/^([CDEO]|$)/i.test(code) && positive(row.Living_Area))));
     const facts = { parcel_number: account, county: COUNTY, fips: FIPS };
     const on = kind === 'property' || kind === 'unit' || kind === 'building';
     const home = kind === 'property' || kind === 'unit';

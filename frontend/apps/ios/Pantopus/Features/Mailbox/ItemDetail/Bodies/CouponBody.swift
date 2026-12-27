@@ -186,6 +186,7 @@ private struct StoreBarcodeCard: View {
                 }
                 .frame(minHeight: 48)
                 .contentShape(Rectangle())
+                .mailRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isExpanded ? "Hide store barcode" : "Show in store barcode")
@@ -217,6 +218,7 @@ private struct StoreBarcodeCard: View {
                         Icon(.copy, size: 18, color: Theme.Color.primaryInk)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Copy coupon code \(code)")

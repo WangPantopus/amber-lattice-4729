@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.testTag
 import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.screens.place.PlaceArrivalState
 import app.pantopus.android.ui.screens.place.PlaceSectionView
+import app.pantopus.android.ui.screens.place.components.placeColumn
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Spacing
 
@@ -37,7 +38,7 @@ fun PendingPlaceScreen(
     Column(
         modifier =
             Modifier.fillMaxSize().background(PantopusColors.appBg)
-                .verticalScroll(rememberScrollState()).padding(Spacing.s4).testTag("place.arrival"),
+                .verticalScroll(rememberScrollState()).placeColumn().padding(Spacing.s4).testTag("place.arrival"),
         verticalArrangement = Arrangement.spacedBy(Spacing.s4),
     ) {
         Text(

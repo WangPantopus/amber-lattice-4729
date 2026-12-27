@@ -307,7 +307,7 @@ data class StatusWaitingContent(
                 subcopy = "If this email is eligible, check $recipient for a password reset link.",
                 bodyEmphasis = email.ifBlank { null },
                 primaryCta = StatusCta(label = "Resend", actionKey = "resend_reset"),
-                secondaryCta = StatusCta(label = "Back to login", actionKey = "back_to_login"),
+                secondaryCta = StatusCta(label = "Back to sign in", actionKey = "back_to_login"),
             )
         }
 
@@ -339,7 +339,7 @@ data class StatusWaitingContent(
             val confirmed =
                 StatusActionButton(
                     id = "confirmedLogIn",
-                    label = "Already confirmed? Log in",
+                    label = "Already confirmed? Sign in",
                     actionKey = "confirmed_log_in",
                     style = StatusActionButtonStyle.Underline,
                 )

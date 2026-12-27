@@ -269,6 +269,8 @@ class OffersViewModel
                 checkoutIdentities::permitsAnonymousRead,
                 onAccepted = { _, _ -> finishAction(refetch = true) },
                 onCanceled = { finishAction(refetch = true) },
+                // This list mixes the ways a task can be posted and speaks of offers throughout.
+                offerWord = { "offer" },
             )
 
         private val _state = MutableStateFlow<ListOfRowsUiState>(ListOfRowsUiState.Loading)

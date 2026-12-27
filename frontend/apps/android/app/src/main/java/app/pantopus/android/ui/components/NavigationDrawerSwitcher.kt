@@ -8,9 +8,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,21 +43,44 @@ import app.pantopus.android.ui.theme.Spacing
 
 // The side menu's switcher (founder, 2026-12-03; the original design's "Switcher expanded" frame in
 // docs/design/new/nav-drawer-frames.jsx), dropped down from the context pill in place of the rows: Personal, each
-// of the person's Homes with "Add a home", each of their Businesses with "Add a business". Mirrors iOS
-// NavigationDrawerView's switcher.
+// of the person's Homes with "Add a home", each of their Businesses (its new orders beside it) with "List a business".
+// Mirrors iOS NavigationDrawerView's switcher.
 
 /** The switcher the drawer draws: dropped down or not, and the person's Homes and Businesses. */
 data class NavigationDrawerSwitcher(
     /** Dropped down (it replaces the rows); the host folds it when the menu closes. */
     val open: Boolean = false,
     val onOpenChange: (Boolean) -> Unit = {},
-    /** The person's name, under the Personal row whichever context the menu is on. */
+    /** The person's name, under the Personal row whichever context the menu is on, and their photo. */
     val personalName: String = "",
+    val personalPictureUrl: String? = null,
     val homes: List<NavigationDrawerSwitchTarget> = emptyList(),
     val businesses: List<NavigationDrawerSwitchTarget> = emptyList(),
     /** Each list was read once: until then no "Add" row shows for it. */
     val homesLoaded: Boolean = false,
     val businessesLoaded: Boolean = false,
+    /** New orders waiting at each business, by its id. */
+    val newOrders: Map<String, Int> = emptyMap(),
+) {
+    /** The card's picture: the person's photo, or the logo of the business the menu is on. */
+    fun pictureOf(context: NavigationDrawerContext): String? =
+        when (context) {
+            is NavigationDrawerContext.Personal -> personalPictureUrl
+            is NavigationDrawerContext.Home -> null
+            is NavigationDrawerContext.Business -> businesses.firstOrNull { it.id == context.id }?.pictureUrl
+        }
+}
+
+/** One row of the switcher. */
+private data class SwitchLine(
+    val choice: NavigationDrawerSwitchChoice,
+    val pillar: NavigationDrawerPillar,
+    val title: String,
+    val subtitle: String,
+    /** The name whose initials stand in for a missing picture. */
+    val avatarName: String = title,
+    val pictureUrl: String? = null,
+    val newOrders: Int = 0,
 )
 
 /** The dropped-down switcher, in place of the rows. */
@@ -66,26 +91,38 @@ internal fun SwitcherList(
     onSwitch: (NavigationDrawerSwitchChoice) -> Unit,
 ) {
     Column(modifier = Modifier.testTag("navDrawer.switcher")) {
-        SwitchRow(
-            choice = NavigationDrawerSwitchChoice.Personal,
-            pillar = NavigationDrawerPillar.Personal,
-            title = "Personal",
-            subtitle = switcher.personalName.ifBlank { "You" },
-            picked = context.isPicked(NavigationDrawerSwitchChoice.Personal),
-            onSwitch = onSwitch,
-        )
+        val personal =
+            SwitchLine(
+                choice = NavigationDrawerSwitchChoice.Personal,
+                pillar = NavigationDrawerPillar.Personal,
+                title = "Personal",
+                subtitle = switcher.personalName.ifBlank { "You" },
+                avatarName = switcher.personalName,
+                pictureUrl = switcher.personalPictureUrl,
+            )
+        SwitchRow(personal, context.isPicked(personal.choice), onSwitch)
         SwitchLabel("Your homes")
         switcher.homes.forEach { home ->
             val choice = NavigationDrawerSwitchChoice.Home(home)
-            SwitchRow(choice, NavigationDrawerPillar.Home, home.title, home.subtitle, context.isPicked(choice), onSwitch)
+            SwitchRow(SwitchLine(choice, NavigationDrawerPillar.Home, home.title, home.subtitle), context.isPicked(choice), onSwitch)
         }
         if (switcher.homesLoaded) AddRow(NavigationDrawerSwitchChoice.AddHome, "Add a home", onSwitch)
         SwitchLabel("Your businesses")
         switcher.businesses.forEach { business ->
             val choice = NavigationDrawerSwitchChoice.Business(business)
-            SwitchRow(choice, NavigationDrawerPillar.Business, business.title, business.subtitle, context.isPicked(choice), onSwitch)
+            val line =
+                SwitchLine(
+                    choice = choice,
+                    pillar = NavigationDrawerPillar.Business,
+                    title = business.title,
+                    subtitle = business.subtitle,
+                    pictureUrl = business.pictureUrl,
+                    newOrders = switcher.newOrders[business.id] ?: 0,
+                )
+            SwitchRow(line, context.isPicked(choice), onSwitch)
         }
-        if (switcher.businessesLoaded) AddRow(NavigationDrawerSwitchChoice.AddBusiness, "Add a business", onSwitch)
+        // "+ List a business" (spec 2.2).
+        if (switcher.businessesLoaded) AddRow(NavigationDrawerSwitchChoice.AddBusiness, "List a business", onSwitch)
     }
 }
 
@@ -103,10 +140,7 @@ private fun SwitchLabel(text: String) {
 
 @Composable
 private fun SwitchRow(
-    choice: NavigationDrawerSwitchChoice,
-    pillar: NavigationDrawerPillar,
-    title: String,
-    subtitle: String,
+    line: SwitchLine,
     picked: Boolean,
     onSwitch: (NavigationDrawerSwitchChoice) -> Unit,
 ) {
@@ -119,32 +153,31 @@ private fun SwitchRow(
                 .clip(RoundedCornerShape(Radii.lg))
                 .background(if (picked) PantopusColors.primary50 else Color.Transparent)
                 .border(1.dp, if (picked) PantopusColors.primary100 else Color.Transparent, RoundedCornerShape(Radii.lg))
-                .selectable(selected = picked, role = Role.Button, onClick = { onSwitch(choice) })
+                .selectable(selected = picked, role = Role.Button, onClick = { onSwitch(line.choice) })
                 .padding(horizontal = Spacing.s3, vertical = 9.dp)
-                .testTag("navDrawer.switch.${choice.slug()}"),
+                .testTag("navDrawer.switch.${line.choice.slug()}"),
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(38.dp).clip(RoundedCornerShape(Radii.md)).background(pillar.tintBackground()),
-        ) {
-            PantopusIconImage(icon = pillar.icon(), contentDescription = null, size = 19.dp, strokeWidth = 2.2f, tint = pillar.tint())
-        }
-        Column(modifier = Modifier.weight(1f).padding(start = Spacing.s3)) {
+        DrawerAvatar(line.pillar, line.avatarName, line.pictureUrl, RoundedCornerShape(Radii.md), solid = false)
+        Column(modifier = Modifier.weight(1f).padding(horizontal = Spacing.s3)) {
             Text(
-                text = title,
+                text = line.title,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 color = PantopusColors.appText,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = subtitle,
+                text = line.subtitle,
                 fontSize = 11.5.sp,
                 color = PantopusColors.appTextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (line.newOrders > 0) {
+            NewOrdersPill(line.newOrders, "navDrawer.switch.${line.choice.slug()}.new")
+            if (picked) Spacer(Modifier.width(Spacing.s2))
         }
         if (picked) {
             Box(

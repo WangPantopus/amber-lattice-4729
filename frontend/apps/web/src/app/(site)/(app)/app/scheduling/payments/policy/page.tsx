@@ -4,7 +4,7 @@
 // webFeatureFlags.schedulingPaid; business (violet) pillar. Writes
 // cancellation_policy to the booking page via PUT /booking-page.
 
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import { ArrowLeft } from "lucide-react";
 import BusinessOwnerBoundary from "@/components/scheduling/business/BusinessOwnerBoundary";
 import { webFeatureFlags } from "@/lib/featureFlags";

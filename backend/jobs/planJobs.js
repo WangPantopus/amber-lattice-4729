@@ -166,6 +166,11 @@ async function releaseHeldPushes() {
     for (const i of data || []) invites.set(i.id, i);
   }
 
+  // A notice about a person's repeating plan that waited for quiet hours to end, and they have paused everything since.
+  const seriesRows = rows.filter((r) => r.type === 'plan_series' && !plans.get(r.metadata?.plan_id)?.business_user_id);
+  const pausedHosts = await require('../services/ai/pauses').pausedAmong(seriesRows.map((r) => r.user_id));
+  const isPausedNotice = (row) => seriesRows.includes(row) && pausedHosts.has(String(row.user_id));
+
   let sent = 0;
   const bundles = new Map();
   for (const row of rows) {
@@ -177,7 +182,7 @@ async function releaseHeldPushes() {
       bundles.get(key).rows.push({ row, request, invite: invites.get(row.metadata?.invite_id) });
       continue;
     }
-    const stale = isStale(row, plan, request, invites.get(row.metadata?.invite_id));
+    const stale = isPausedNotice(row) || isStale(row, plan, request, invites.get(row.metadata?.invite_id));
     if (!(await claimNotice(row, { push_sent_at: now, ...(stale ? { push_skipped: true } : {}) }))) continue;
     if (!stale) {
       // Held overnight, "tomorrow" is today: the push and its row say the day as of now.

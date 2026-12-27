@@ -181,10 +181,21 @@ function generateTempSignals(weather) {
   return signals;
 }
 
+/** "today", "tomorrow" or "soon", by the day where the person is, not by the hours until then. A date without a time is that day. */
+function dueWord(value, timeZone, now = new Date()) {
+  const dayIn = (at) => {
+    const named = (zone) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+    try { return named(timeZone || 'America/Los_Angeles'); } catch { return named('America/Los_Angeles'); }
+  };
+  const due = /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? String(value) : dayIn(new Date(value));
+  const days = Math.round((Date.parse(due) - Date.parse(dayIn(now))) / (24 * 60 * 60 * 1000));
+  return days <= 0 ? 'today' : days === 1 ? 'tomorrow' : 'soon';
+}
+
 /**
- * Generate bill-due signals.
+ * Generate bill-due signals. `due`: the word for its day, for the sentence of a briefing.
  */
-function generateBillSignals(internal) {
+function generateBillSignals(internal, timeZone) {
   if (!internal.bills_due?.length) return [];
 
   const now = Date.now();
@@ -195,12 +206,14 @@ function generateBillSignals(internal) {
     const isWithin24h = dueMs < oneDayMs;
     const timeProximity = isWithin24h ? 0.95 : 0.60;
     const severity = isWithin24h ? 0.80 : 0.50;
+    const due = dueWord(bill.due_date, timeZone);
 
     return {
       kind: 'bill_due',
       score: severity * 0.35 + timeProximity * 0.25 + 0.85 * 0.30 + 0.95 * 0.10,
       label: `Bill due: ${bill.provider_name}`,
-      detail: `$${bill.amount.toFixed(2)} ${bill.provider_name} bill due ${isWithin24h ? 'today' : 'soon'}.`,
+      detail: `$${bill.amount.toFixed(2)} ${bill.provider_name} bill due ${due}.`,
+      due,
       urgency: isWithin24h ? 'high' : 'medium',
       source_provider: 'pantopus',
       action: { label: 'View bill', route: '/app/mailbox' },
@@ -212,7 +225,7 @@ function generateBillSignals(internal) {
 /**
  * Generate task-due signals.
  */
-function generateTaskSignals(internal) {
+function generateTaskSignals(internal, timeZone) {
   if (!internal.tasks_due?.length) return [];
 
   const now = Date.now();
@@ -220,17 +233,19 @@ function generateTaskSignals(internal) {
 
   return internal.tasks_due.map((task) => {
     const dueMs = new Date(task.due_at).getTime() - now;
-    const isDueToday = dueMs < oneDayMs;
+    const isWithin24h = dueMs < oneDayMs;
     const isHighPriority = task.priority === 'high' || task.priority === 'urgent';
     const severity = isHighPriority ? 0.75 : 0.55;
-    const timeProximity = isDueToday ? 0.90 : 0.55;
+    const timeProximity = isWithin24h ? 0.90 : 0.55;
+    const due = dueWord(task.due_at, timeZone);
 
     return {
       kind: 'task_due',
       score: severity * 0.35 + timeProximity * 0.25 + 0.80 * 0.30 + 0.90 * 0.10,
       label: `Task: ${task.title}`,
-      detail: `${task.title} is due ${isDueToday ? 'today' : 'soon'}.`,
-      urgency: isDueToday && isHighPriority ? 'high' : 'medium',
+      detail: `${task.title} is due ${due}.`,
+      due,
+      urgency: isWithin24h && isHighPriority ? 'high' : 'medium',
       source_provider: 'pantopus',
       action: { label: 'View task', route: '/app/homes' },
       data: { task_id: task.id, due_at: task.due_at, priority: task.priority },
@@ -597,6 +612,7 @@ function buildTopSummary(signals) {
  * @param {import('./internalContextCollector').InternalContext} inputs.internal
  * @param {string} inputs.timeOfDay
  * @param {boolean} inputs.isWeekend
+ * @param {string} [inputs.timeZone]  where the person is: what is due "today" and "tomorrow" goes by it
  * @returns {Object} RankedOutput
  */
 function rankSignals(inputs) {
@@ -611,6 +627,7 @@ function rankSignals(inputs) {
     recentBriefings = [],
     localUpdates = null,
     addressCalendar = null,
+    timeZone = null,
   } = inputs;
 
   // Generate all candidate signals
@@ -619,8 +636,8 @@ function rankSignals(inputs) {
     ...generatePrecipSignals(weather, internal),
     ...generateAqiSignals(aqi),
     ...generateTempSignals(weather),
-    ...generateBillSignals(internal),
-    ...generateTaskSignals(internal),
+    ...generateBillSignals(internal, timeZone),
+    ...generateTaskSignals(internal, timeZone),
     ...generateCalendarSignals(internal),
     ...generateAddressCalendarSignals(addressCalendar),
     ...generateMailSignals(internal),

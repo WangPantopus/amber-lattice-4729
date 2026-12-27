@@ -335,12 +335,12 @@ function groupEntries(entries) {
 
 const LINKED_SQL = `SELECT business_user_id,
   attributes->'catalog_ids'->>'pantopus_id' AS pantopus_id, attributes->'catalog_ids'->>'osm_ref' AS osm_ref
-  FROM public."BusinessProfile"
+  FROM public."BusinessProfile" JOIN public."User" ON "User".id = business_user_id AND account_type = 'business'
   WHERE attributes ? 'claim'
     AND (attributes->'catalog_ids'->>'pantopus_id' = ANY($1::text[]) OR attributes->'catalog_ids'->>'osm_ref' = ANY($2::text[]))`;
 
 /**
- * Catalog and map ids some business already proved, as Map(id → business id). With DIRECT_DB_READS on, one direct
+ * Catalog and map ids some business still on Pantopus already proved, as Map(id → business id). With DIRECT_DB_READS on, one direct
  * Postgres read (a few ms; the Data API costs 60-80 ms a call in production), else the Data API.
  */
 async function linkedPlaces(entries) {
@@ -366,7 +366,8 @@ async function linkedPlaces(entries) {
   const ask = async (path, ids, key) => {
     if (!ids.length) return [];
     const { data, error } = await supabaseAdmin.from('BusinessProfile')
-      .select('business_user_id, attributes')
+      .select('business_user_id, attributes, account:business_user_id!inner(account_type)')
+      .eq('account.account_type', 'business')
       .in(path, ids)
       .not('attributes->claim', 'is', null);
     if (error) throw error;
@@ -454,12 +455,57 @@ async function markPrivate(entries) {
 }
 
 /**
- * Exactly one catalog candidate by its id (`cat:<pantopus_id>`, the business map's "Claim it"), in Find's own answer:
- * that one result, or none. An individual's record is found only by its number or phone, never by id.
+ * Exactly one catalog or OSM fallback candidate by its id (`cat:<pantopus_id>` or `osm:node/<id>`, the business
+ * map's "Claim it"), in Find's own answer: that one result, or none. An individual's record is found only by its
+ * number or phone, never by id.
  */
 async function findCandidate(candidate, { businessId = null } = {}) {
   const id = String(candidate || '').trim();
   const empty = (catalogOk) => ({ results: [], sources: { records: 'ok', catalog: catalogOk ? 'ok' : 'unavailable', map: 'ok' } });
+  if (/^osm:(?:(?:node|way|relation)\/[0-9]{1,20}|[nwr][0-9]{1,20})$/.test(id)) {
+    // eslint-disable-next-line global-require
+    const osmFallback = require('../businessMap/osmFallback');
+    const osm = await osmFallback.getOsmListing(id);
+    if (!osm) return empty(true);
+    rememberVenuePoint(osm.osmRef, osm.lat, osm.lng);
+    const entry = fromVenue({
+      place_id: osm.claimCandidateId,
+      name: osm.name,
+      category: osm.category,
+      address: osm.street,
+      center: { lat: osm.lat, lng: osm.lng },
+    });
+    entry.city = osm.city || null;
+    entry.state = osm.state || null;
+    entry.zipcode = osm.zipcode || null;
+    try {
+      const linked = await linkedPlaces([entry]);
+      if (linked.has(entry.candidate_id)) entry.claimed_by = linked.get(entry.candidate_id);
+    } catch (err) {
+      logger.warn('businessClaim.find_linked_failed', { error: err.message });
+      entry.address_private = true;
+    }
+    await markPrivate([entry]);
+    return { ...empty(true), results: [resultOf({ members: [entry], maybe: [] }, businessId, new Set())] };
+  }
+  if (/^cat:biz_sub_[a-z0-9]{1,32}$/.test(id)) {
+    // eslint-disable-next-line global-require
+    const submissions = require('../businessMap/submissions');
+    const sub = await submissions.getApprovedSubmission(id);
+    if (!sub) return empty(true);
+    const place = submissions.submissionToCatalogPlace(sub);
+    const entry = fromCatalog(place, true);
+    try {
+      const linked = await linkedPlaces([entry]);
+      if (linked.has(entry.candidate_id)) entry.claimed_by = linked.get(entry.candidate_id);
+    } catch (err) {
+      logger.warn('businessClaim.find_linked_failed', { error: err.message });
+      entry.address_private = true;
+    }
+    await markPrivate([entry]);
+    const chainDomains = await chainDomainsOf([entry.website_domain]);
+    return { ...empty(true), results: [resultOf({ members: [entry], maybe: [] }, businessId, chainDomains)] };
+  }
   if (!/^cat:biz_[a-z0-9]{1,40}$/.test(id)) return empty(true);
   const { ok, value: place } = await sources.call('catalog', 'byId', [id], null);
   if (!ok) return empty(false);

@@ -19,7 +19,7 @@ const venues = require('../geo/venues');
 const streets = require('../geo/streets');
 const parsePostGISPoint = require('../../utils/parsePostGISPoint');
 const { haversineMeters } = require('../../utils/trustState');
-const { knownStepAt, pointAt } = require('../../utils/areaCells');
+const { knownStepAt, pointAt, LARGEST_STEP } = require('../../utils/areaCells');
 
 // The place whose outline holds the point names the spot (the park, the stadium; the smallest one when several do),
 // unless the pin is right at a venue mapped as a point; with no outline, a venue this close does.
@@ -212,6 +212,15 @@ async function closeArea(latitude, longitude, { waitMs = AREA_STREET_WAIT_MS } =
   };
 }
 
+/**
+ * A town of the server's list (cardTravel.townById) as the place of a card of words: { latitude, longitude, label, area },
+ * or null. `area` is the widest area there is, so it reads as the town and never as a spot in it.
+ */
+function townArea(town) {
+  if (!town || !Number.isFinite(town.lat) || !Number.isFinite(town.lon)) return null;
+  return { latitude: town.lat, longitude: town.lon, label: `${town.town}, ${town.state}`, area: pointAt(town.lat, town.lon, LARGEST_STEP) };
+}
+
 // ─── The Sky (phase A): a pin only at a public place picked by name ─────────
 
 /**
@@ -286,7 +295,7 @@ function labelKind(labels, label) {
 }
 
 module.exports = {
-  labelsAt, pickedLabel, labelKind, isAtHome, venueNear, namingPlace, venueForKey, townAt, pickWithinM, closeArea,
+  labelsAt, pickedLabel, labelKind, isAtHome, venueNear, namingPlace, venueForKey, townAt, townArea, pickWithinM, closeArea,
   // scripts/seedmap.js tags a Pulse post with the venue that names its photo's spot, as its Moment's label does.
   namingVenue, VENUE_WAIT_MS,
   FALLBACK_LABEL, AT_HOME_M, PICK_PLACE_M,

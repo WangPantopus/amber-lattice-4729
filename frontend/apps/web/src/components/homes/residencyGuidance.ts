@@ -17,8 +17,8 @@ const guidance = {
 // Probation (a request nobody answered in 7 days) has its own guidance; next_step stays what older apps know.
 const probationGuidance = {
   active: { title: 'You’re on probation', body: 'Nobody in the household answered your request in 7 days, so you’re on probation. Household records stay private until someone there says yes or you verify your address by mail.' },
-  ended: { title: 'The household said no', body: 'Someone in the household said you don’t live here, so your probation ended. If you do live here, verify your address by mail. Pantopus will review your proof, and your access stays off until then.' },
-  review: { title: 'Pantopus is reviewing your proof', body: 'You verified this address by mail after the household said no. Pantopus is reviewing it, and your access stays off until then.' },
+  ended: { title: 'The household said no', body: 'Someone in the household said you don’t live here, so your access ended. If you do live here, verify your address by mail. Pantopus will review your proof, and your access stays off until then.' },
+  review: { title: 'Pantopus is reviewing your proof', body: 'Someone in the household said you don’t live here, and you verified this address by mail. Pantopus is reviewing it, and your access stays off until then.' },
   declined: { title: 'Pantopus kept the household’s answer', body: 'Pantopus reviewed your proof of this address and kept the household’s no. If you have new proof, you can verify by mail again and Pantopus will take another look.' },
 };
 
@@ -32,6 +32,8 @@ export function residencyNextStep(progress: homes.PersonalResidencyProgress, hom
     title: 'Confirm your address',
     body: 'Check this Home’s address, apartment and how you live here, then send your request. We don’t mail anything until you ask for a postcard.',
   } : guidance[progress.next_step];
+  // Only an answered request is sent as null here: the household said no (a request that waits comes with the status).
+  const refused = progress.next_step === 'resubmit' && !progress.probation && progress.request === null;
   const mailBack = progress.probation === 'active' || progress.probation === 'ended' || progress.probation === 'declined';
   let body = next.body;
   if (!mailAvailable) {
@@ -43,6 +45,10 @@ export function residencyNextStep(progress: homes.PersonalResidencyProgress, hom
   if (progress.next_step === 'home') actions.push({ label: 'Open Home', href: `/app/homes/${homeId}/dashboard`, primary: true });
   if (progress.next_step === 'resubmit') actions.push({ label: 'Check address and send again', href: `/app/homes/new?joinHome=${homeId}`, primary: true });
   if (needsRequest) actions.push({ label: 'Check address', href: `/app/homes/new?joinHome=${homeId}`, primary: true });
+  // The household declined the request before any proof: proof by mail goes to Pantopus instead of asking again.
+  const mailAfterNo = progress.next_step === 'resubmit' && !progress.probation;
+  if (mailAvailable && mailAfterNo) body = 'If you live here, verify your address by mail and Pantopus will review it. Or check the street, apartment and how you live here, then send your request again.';
+  if (mailAvailable && mailAfterNo) actions.push({ label: 'Verify by mail', href: `/app/homes/${homeId}/verify-postcard`, primary: false });
   if (mailAvailable && ((progress.next_step === 'address_verification' && !needsRequest) || mailBack)) {
     actions.push({ label: 'Verify by mail', href: `/app/homes/${homeId}/verify-postcard`, primary: true });
   }
@@ -51,5 +57,5 @@ export function residencyNextStep(progress: homes.PersonalResidencyProgress, hom
     // While ownership waits, a pending owner can still prove the address by mail (founder decision, 2026-10-06).
     if (mailAvailable) actions.push({ label: 'Verify by mail', href: `/app/homes/${homeId}/verify-postcard`, primary: false });
   }
-  return { title: next.title, body, actions };
+  return { title: refused ? 'The household didn’t accept your request' : next.title, body, actions };
 }

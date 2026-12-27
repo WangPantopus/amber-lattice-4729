@@ -10,13 +10,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -24,18 +22,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -44,20 +36,21 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.living.LivingAskAnswerCardDto
 import app.pantopus.android.data.living.LivingAskMatchDto
 import app.pantopus.android.data.living.LivingRepository
 import app.pantopus.android.data.living.searchRefusal
 import app.pantopus.android.data.pulse.ReinventedBox
+import app.pantopus.android.ui.components.onHardwareEnter
 import app.pantopus.android.ui.screens.feed.reinvented.ReinventedMapItem
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -86,9 +79,13 @@ import kotlin.math.cos
 /** What the map was asked, and the pins it lit. */
 data class LivingAskState(
     val q: String? = null,
-    /** The map's pin ids (`ring-…`, `mark-…`, `kept-…`) that matched, with the words each matched; null while not asked. */
+    /** The map's pin ids (`ring-…`, `mark-…`, `kept-…`, `ticket-…`) that matched, with the words each matched; null while not asked. */
     val lit: Map<String, List<String>>? = null,
     val more: Boolean = false,
+    val intent: String? = null,
+    val answer: LivingAskAnswerCardDto? = null,
+    val fallbackTime: String? = null,
+    val fallbackCount: Int = 0,
     val asking: Boolean = false,
     val error: String? = null,
     /** How many of the pins in view are lit. */
@@ -142,6 +139,17 @@ class LivingAskViewModel
             items = shown
             if (_state.value.lit != null) light()
             if (_state.value.listening) hear()
+        }
+
+        /** Seeds a fallback box from the person's known location before Google Maps reports its first viewport. */
+        fun seedAreaIfUnset(
+            fallback: ReinventedBox?,
+            at: String,
+            shown: List<ReinventedMapItem>,
+        ) {
+            if (box == null && fallback != null) box = fallback
+            if (time == null) time = at
+            if (items.isEmpty() && shown.isNotEmpty()) items = shown
         }
 
         fun toggleListen() {
@@ -225,7 +233,17 @@ class LivingAskViewModel
                     when (val answer = repository.askMap(q, area, at)) {
                         is NetworkResult.Success -> {
                             matches = answer.data.matches
-                            _state.update { it.copy(q = q, more = answer.data.more, asking = false) }
+                            _state.update {
+                                it.copy(
+                                    q = q,
+                                    more = answer.data.more,
+                                    intent = answer.data.intent,
+                                    answer = answer.data.answer,
+                                    fallbackTime = answer.data.fallbackTime,
+                                    fallbackCount = answer.data.fallbackCount,
+                                    asking = false,
+                                )
+                            }
                             light()
                         }
                         is NetworkResult.Failure -> _state.update { it.copy(asking = false, error = searchRefusal(answer.error)) }
@@ -240,21 +258,27 @@ class LivingAskViewModel
             _state.value = LivingAskState()
         }
 
-        /** A Moment lights its ring (or the reader's own kept pin); a post lights its mark. */
+        /** A Moment lights its ring (or the reader's own kept pin); a post lights its mark; a plan lights its ticket. */
         private fun light() {
             val byMoment = mutableMapOf<String, String>()
             val byPost = mutableMapOf<String, String>()
+            val byPlan = mutableMapOf<String, String>()
             items.forEach { item ->
                 when (item) {
                     is ReinventedMapItem.Ring -> item.ring.moments.forEach { byMoment[it.id] = item.id }
                     is ReinventedMapItem.Kept -> byMoment[item.kept.moment.id] = item.id
                     is ReinventedMapItem.Mark -> byPost[item.mark.post.id] = item.id
-                    is ReinventedMapItem.Ticket -> Unit
+                    is ReinventedMapItem.Ticket -> byPlan[item.ticket.id] = item.id
                 }
             }
             val lit = mutableMapOf<String, MutableList<String>>()
             matches.forEach { match ->
-                val pin = (if (match.type == "post") byPost[match.id] else byMoment[match.id]) ?: return@forEach
+                val pin =
+                    when (match.type) {
+                        "post" -> byPost[match.id]
+                        "plan" -> byPlan[match.id]
+                        else -> byMoment[match.id]
+                    } ?: return@forEach
                 val words = lit.getOrPut(pin) { mutableListOf() }
                 match.words.filterNot { it in words }.forEach { words += it }
             }
@@ -273,74 +297,6 @@ class LivingAskViewModel
                 )
         }
     }
-
-/** The bar under the time row at the Map height: "Ask the map", and what it lit. Leaving the bar brings every pin back. */
-@Composable
-internal fun LivingAskBar(
-    modifier: Modifier = Modifier,
-    viewModel: LivingAskViewModel = hiltViewModel(),
-) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    var text by rememberSaveable { mutableStateOf("") }
-    val focus = LocalFocusManager.current
-    DisposableEffect(viewModel) {
-        onDispose {
-            viewModel.clear()
-            viewModel.stopListening()
-        }
-    }
-    Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(top = Spacing.s2),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        val shape = RoundedCornerShape(percent = 50)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            LivingSearchBox(
-                text = text,
-                look = ASK_LOOK,
-                mode =
-                    when {
-                        state.asking -> LivingSearchMode.BUSY
-                        state.lit != null || text.isNotEmpty() -> LivingSearchMode.CLEARABLE
-                        else -> LivingSearchMode.PLAIN
-                    },
-                onText = { text = it },
-                onSearch = {
-                    viewModel.ask(text)
-                    focus.clearFocus()
-                },
-                onClear = {
-                    text = ""
-                    viewModel.clear()
-                },
-                modifier = Modifier.weight(1f),
-            )
-            ListenButton(state.listening, viewModel::toggleListen)
-        }
-        said(state)?.let {
-            Text(
-                it,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = PantopusColors.appText,
-                modifier =
-                    Modifier
-                        .background(PantopusColors.appSurface.copy(alpha = 0.92f), shape)
-                        .padding(horizontal = Spacing.s3, vertical = 5.dp)
-                        .testTag("reinventedPulse.ask.said"),
-            )
-        }
-    }
-}
-
-private val ASK_LOOK =
-    LivingSearchLook(
-        hint = "Ask the map: cozy study cafe",
-        fieldTag = "reinventedPulse.ask.field",
-        clearTag = "reinventedPulse.ask.clear",
-        clearWords = "Clear and show every pin",
-        pill = true,
-    )
 
 /** A search box asking (a spinner, no typing), holding words or a result (a clear button), or empty. */
 internal enum class LivingSearchMode { PLAIN, CLEARABLE, BUSY }
@@ -374,9 +330,9 @@ internal fun LivingSearchBox(
         enabled = mode != LivingSearchMode.BUSY,
         textStyle = TextStyle(color = PantopusColors.appText, fontSize = 15.sp),
         cursorBrush = SolidColor(PantopusColors.appText),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-        modifier = modifier.fillMaxWidth().testTag(look.fieldTag),
+        modifier = modifier.fillMaxWidth().onHardwareEnter(onSearch).testTag(look.fieldTag),
         decorationBox = { inner ->
             Row(
                 modifier =
@@ -396,7 +352,15 @@ internal fun LivingSearchBox(
                     tint = PantopusColors.appTextSecondary,
                 )
                 Box(Modifier.weight(1f)) {
-                    if (text.isEmpty()) Text(look.hint, fontSize = 15.sp, color = PantopusColors.appTextSecondary)
+                    if (text.isEmpty()) {
+                        Text(
+                            look.hint,
+                            fontSize = 15.sp,
+                            color = PantopusColors.appTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     inner()
                 }
                 when {
@@ -422,52 +386,6 @@ internal fun LivingSearchBox(
             }
         },
     )
-}
-
-/** Listen to the town (CONTRACT 9g), beside the bar. */
-@Composable
-private fun ListenButton(
-    listening: Boolean,
-    onToggle: () -> Unit,
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier =
-            Modifier
-                .size(40.dp)
-                .background(if (listening) PantopusColors.primary600 else PantopusColors.appSurface, CircleShape)
-                .border(if (listening) 0.dp else 1.dp, PantopusColors.appBorder, CircleShape)
-                .clickable(role = Role.Button, onClick = onToggle)
-                .semantics { contentDescription = if (listening) "Stop listening to the town" else "Listen to the town" }
-                .testTag("reinventedPulse.listen"),
-    ) {
-        PantopusIconImage(
-            icon = PantopusIcon.Volume2,
-            contentDescription = null,
-            size = 16.dp,
-            tint = if (listening) Color.White else PantopusColors.appText,
-        )
-    }
-}
-
-/** While listening: what it hears. */
-private fun heard(state: LivingAskState): String? {
-    if (!state.listening) return null
-    if (state.quiet) return "No place sounds here. Move the map to listen elsewhere."
-    val hint = if (state.headphones) "" else " Best with headphones."
-    return (if (state.playing == null) "Listening to the town." else "Hearing the place nearest the middle.") + hint
-}
-
-/** "3 lit for "cafe"", or that nothing here matched, or why it couldn't ask, or what Listen hears. */
-private fun said(state: LivingAskState): String? {
-    val q = state.q
-    return when {
-        state.error != null -> state.error
-        state.lit == null -> heard(state)
-        q == null -> null
-        state.shown == 0 -> "Nothing here for “$q”. Move the map or try other words."
-        else -> "${state.shown} lit for “$q”" + if (state.more) ", and more beyond these" else ""
-    }
 }
 
 /**

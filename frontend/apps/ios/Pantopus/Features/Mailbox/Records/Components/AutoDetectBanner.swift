@@ -46,6 +46,8 @@ struct AutoDetectBanner: View {
                     .padding(.vertical, 7)
                     .background(Theme.Color.warningSolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.md)
+                    .mailTapReach(horizontal: Spacing.s1, vertical: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("homeRecords_autoDetect_review")
@@ -75,6 +77,7 @@ struct AutoDetectBanner: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Theme.Color.warningBg)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(isScanning)

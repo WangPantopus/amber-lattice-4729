@@ -117,6 +117,38 @@ function cardGuestOpenEnabled(env = process.env) {
   return cardImprovementsOn(env) && isOn(env, 'CARD_GUEST_OPEN');
 }
 
+// Sending a card before signing up (founder's request of December 21, 2026): from a card's public page, signed by a name
+// the sender types, for a link they share themselves (POST /api/mailbox/cards/guest). Pantopus emails and texts nobody
+// for such a card. It counts only while guest opening is on, since the link must open without an account too, and
+// CARD_GUEST_SEND=0 is its own emergency off: no new ones, while cards already made keep opening.
+function cardGuestSendEnabled(env = process.env) {
+  return cardGuestOpenEnabled(env) && isOn(env, 'CARD_GUEST_SEND');
+}
+
+// Cards for other days than Christmas (founder, December 22, 2026; services/cardOccasions, docs/product/
+// any-day-cards-2026-12-22): their pages under /cards and making one there. They are made as
+// a card without an account is, so they count only while that is on, and CARD_OCCASIONS=0 is their own emergency off:
+// no pages and no new ones, while cards already made keep opening.
+function cardOccasionsEnabled(env = process.env) {
+  return cardGuestSendEnabled(env) && isOn(env, 'CARD_OCCASIONS');
+}
+
+// The red envelope for Lunar New Year (founder, December 23, 2026; docs/product/red-envelope-2026-12-23), one of those cards.
+// CARD_RED_ENVELOPE is '1' (on) or '0' (off); unset, it is on for hosted staging and off everywhere else, until people who
+// speak Chinese, Vietnamese and Korean have read its blessings. Ones already made keep opening.
+function redEnvelopeEnabled(env = process.env) {
+  if (!cardOccasionsEnabled(env)) return false;
+  const value = String(env.CARD_RED_ENVELOPE || '').trim();
+  return value === '1' || (value !== '0' && env.APP_ENV === 'staging');
+}
+
+// The sender's own picture on the front of one of those cards (services/guestCardPhoto). It counts only while they are on
+// and photos on cards are (launch key holiday_card_memories), and CARD_GUEST_PHOTO=0 is its own emergency off: no new
+// ones, while cards already made keep opening with theirs.
+function cardGuestPhotoEnabled(env = process.env) {
+  return cardOccasionsEnabled(env) && isOn(env, 'CARD_GUEST_PHOTO');
+}
+
 // Year-round thank-you cards (the card round, Wave 5; docs/product/card-improvements-2026-11-28/CONTRACT-wave5.md):
 // the "Thank You" collection that opens on January 1 and has no end. OFF unless CARD_EVERYDAY=1, because the app
 // builds already in the stores print "CHRISTMAS" under every card they are sent. It counts only while
@@ -215,6 +247,9 @@ const LAUNCH_NOTIFICATION_TYPE_FEATURES = {
   listing_offer_accepted: ['marketplace'],
   listing_offer_declined: ['marketplace'],
   listing_offer_expired: ['marketplace'],
+  listing_offer_review: ['marketplace'],
+  listing_offer_confirm: ['marketplace'],
+  listing_talk: ['marketplace'],
   listing_trade_proposed: ['marketplace'],
   listing_trade_accepted: ['marketplace'],
   listing_trade_declined: ['marketplace'],
@@ -231,6 +266,9 @@ const LAUNCH_NOTIFICATION_TYPE_FEATURES = {
   bid_on_standby: ['open_gigs'],
   bid_reopened: ['open_gigs'],
   bid_countered: ['open_gigs'],
+  bid_task_changed: ['open_gigs'],
+  bid_reserved: ['open_gigs'],
+  deal_talk: ['open_gigs'],
   counter_accepted: ['open_gigs'],
   counter_declined: ['open_gigs'],
   counter_withdrawn: ['open_gigs'],
@@ -338,6 +376,10 @@ module.exports = {
   cardImprovementsOn,
   cardEverydayOn,
   cardGuestOpenEnabled,
+  cardGuestSendEnabled,
+  cardOccasionsEnabled,
+  redEnvelopeEnabled,
+  cardGuestPhotoEnabled,
   cardMediaFreeLimit,
   LAUNCH_FEATURE_KEYS,
   isLaunchFeatureEnabled,

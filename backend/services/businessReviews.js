@@ -21,7 +21,7 @@ const logger = require('../utils/logger');
 const { money } = require('./businessMoney/shared');
 
 // The sources a review can be posted for besides a task: the body's field → the source's name.
-const SOURCES = { invoice_id: 'invoice', booking_id: 'booking', quote_id: 'quote', plan_request_id: 'plan', package_credit_id: 'package' };
+const SOURCES = { invoice_id: 'invoice', booking_id: 'booking', quote_id: 'quote', plan_request_id: 'plan', package_credit_id: 'package', order_id: 'order' };
 const FIELD_OF = Object.fromEntries(Object.entries(SOURCES).map(([field, source]) => [source, field]));
 
 const REFUSALS = {
@@ -171,7 +171,7 @@ async function notifyReceived({ review, gigId = null, reviewerId }) {
   try {
     const { loadTaskPersonName } = require('../utils/listingCreatorIdentity');
     const { isBusinessAccount } = require('./businessMoney/shared');
-    const reviewerName = await loadTaskPersonName(reviewerId, 'Someone');
+    const reviewerName = await loadTaskPersonName(reviewerId, 'Someone', review.reviewee_id);
     // An invoice, a booking or a quote is always a business's; only a task's review needs asking.
     if (!gigId || await isBusinessAccount(review.reviewee_id)) {
       await require('./businessNotifications').notifyBusinessTeam(review.reviewee_id, {
@@ -189,8 +189,8 @@ async function notifyReceived({ review, gigId = null, reviewerId }) {
     await require('./notificationService').createNotification({
       userId: review.reviewee_id,
       type: 'review_received',
-      title: 'New Review',
-      body: `${reviewerName} left you a ${review.rating}-star review`,
+      title: `${reviewerName} left you a review`,
+      body: `${review.rating} ${review.rating === 1 ? 'star' : 'stars'}. See what they said.`,
       link: `/gigs/${gigId}`,
       metadata: { gig_id: gigId, review_id: review.id },
     });

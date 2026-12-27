@@ -149,6 +149,7 @@ public struct MonthStripHeader: View {
             )
             .frame(width: 26, height: 26)
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.sm)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -191,6 +192,8 @@ public struct MonthStripHeader: View {
                     )
             }
             .frame(maxWidth: .infinity)
+            .pointerClickArea()
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("homeCalendar_day_\(day.id)")

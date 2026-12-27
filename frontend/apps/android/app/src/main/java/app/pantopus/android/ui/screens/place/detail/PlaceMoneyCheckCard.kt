@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -19,6 +20,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.place.PlaceMoneyCard
+import app.pantopus.android.data.api.models.place.PlaceMoneyCardRow
 import app.pantopus.android.ui.screens.place.components.PlaceChip
 import app.pantopus.android.ui.screens.place.components.PlaceChipModel
 import app.pantopus.android.ui.screens.place.components.PlaceChipTone
@@ -43,7 +45,7 @@ fun PlaceMoneyCheckCard(card: PlaceMoneyCard) {
                 card.chip?.let { PlaceChip(PlaceChipModel(chipTone(it.tone), it.text)) }
             }
             card.lead?.let { Text(it, fontSize = 13.5.sp, lineHeight = 18.sp, color = PantopusColors.appTextSecondary) }
-            if (card.rows.isNotEmpty()) MoneyCheckRows(card)
+            if (card.rows.isNotEmpty()) MoneyCheckRows(card.rows)
             card.notes.forEach { note ->
                 Text(note, fontSize = 12.5.sp, lineHeight = 17.sp, color = PantopusColors.appTextSecondary)
             }
@@ -84,8 +86,10 @@ fun PlaceHowAppealsWork() {
     }
 }
 
+/** A label and its value to a line; the value under its label at the largest text sizes, where a line can't hold both. */
 @Composable
-private fun MoneyCheckRows(card: PlaceMoneyCard) {
+internal fun MoneyCheckRows(rows: List<PlaceMoneyCardRow>) {
+    val stacked = LocalDensity.current.fontScale > ONE_LINE_TEXT
     Column(
         verticalArrangement = Arrangement.spacedBy(7.dp),
         modifier =
@@ -95,25 +99,39 @@ private fun MoneyCheckRows(card: PlaceMoneyCard) {
                 .background(PantopusColors.appSurfaceSunken)
                 .padding(12.dp),
     ) {
-        card.rows.forEach { row ->
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-            ) {
-                Text(row.label, fontSize = 13.sp, color = PantopusColors.appTextSecondary, modifier = Modifier.weight(1f))
-                Text(
-                    row.value,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = PantopusColors.appText,
-                    textAlign = TextAlign.End,
-                )
+        rows.forEach { row ->
+            val line = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}
+            if (stacked) {
+                Column(modifier = line) {
+                    RowLabel(row.label)
+                    RowValue(row.value, TextAlign.Start)
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = line) {
+                    RowLabel(row.label, Modifier.weight(1f))
+                    RowValue(row.value, TextAlign.End)
+                }
             }
         }
     }
 }
 
-private fun chipTone(name: String): PlaceChipTone =
+@Composable
+private fun RowLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+) = Text(text, fontSize = 13.sp, color = PantopusColors.appTextSecondary, modifier = modifier)
+
+@Composable
+private fun RowValue(
+    text: String,
+    align: TextAlign,
+) = Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText, textAlign = align)
+
+/** Up to this text size a value fits beside its label on a narrow phone. */
+private const val ONE_LINE_TEXT = 1.4f
+
+internal fun chipTone(name: String): PlaceChipTone =
     when (name) {
         "warning" -> PlaceChipTone.WARNING
         "success" -> PlaceChipTone.SUCCESS

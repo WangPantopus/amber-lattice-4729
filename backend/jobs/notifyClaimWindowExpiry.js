@@ -11,6 +11,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
+const { homeNameFor, onlyHousehold } = require('../utils/homeMailAccess');
 
 async function notifyClaimWindowExpiry() {
   const now = new Date();
@@ -20,7 +21,7 @@ async function notifyClaimWindowExpiry() {
 
   const { data: homes, error } = await supabaseAdmin
     .from('Home')
-    .select('id, name, address, claim_window_ends_at')
+    .select('id, name, address, created_by_user_id, claim_window_ends_at')
     .eq('security_state', 'claim_window')
     .gte('claim_window_ends_at', minTime)
     .lte('claim_window_ends_at', maxTime)
@@ -41,12 +42,11 @@ async function notifyClaimWindowExpiry() {
 
   for (const home of homes) {
     try {
-      // Find all active occupants of this home
-      const { data: occupants } = await supabaseAdmin
+      // Find everyone in this home's household
+      const { data: occupants } = await onlyHousehold(supabaseAdmin
         .from('HomeOccupancy')
-        .select('user_id')
-        .eq('home_id', home.id)
-        .eq('is_active', true);
+        .select('user_id, verification_status, verification_source')
+        .eq('home_id', home.id));
 
       if (!occupants || occupants.length === 0) continue;
 
@@ -68,7 +68,7 @@ async function notifyClaimWindowExpiry() {
             userId: occ.user_id,
             type: 'claim_window_expiring',
             title: 'Ownership claim window closing soon',
-            body: `The claim window for ${home.name || home.address || 'your home'} closes in ~48 hours. Submit any ownership claims before it closes.`,
+            body: `The claim window for ${homeNameFor(occ.user_id, home, occ) || home.address || 'your home'} closes in ~48 hours. Submit any ownership claims before it closes.`,
             link: `/homes/${home.id}/owners`,
             metadata: { home_id: home.id, claim_window_ends_at: home.claim_window_ends_at },
           });

@@ -124,6 +124,9 @@ const FACTS = {
   sale_document: { section: 'sale', label: 'Document number', format: 'code', scope: 'unit', value: true },
   // How many homes share this sale's deed, where several do (scripts/property-index/lib/shared-deeds.cjs): its price is the deed's.
   sale_parcels: { section: 'sale', format: 'none', scope: 'unit', value: true },
+  // True where the county's file marks the sales it doesn't take as market value and this isn't one of them, and it was of this
+  // home alone: the only sales the appeal packet lists (similarHomes.js `sold`). A connector that can't tell leaves it out.
+  sale_market: { section: 'sale', format: 'none', scope: 'unit', value: true },
 
   // Recorded history: every line the county's sales table holds for this home, the sales and the lines that aren't one (a
   // quit claim, a gift, a correction, part of an interest, a boundary change...), newest first, each in the county's own

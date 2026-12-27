@@ -11,6 +11,8 @@
 import Observation
 import SwiftUI
 
+// swiftlint:disable file_length
+
 @Observable
 @MainActor
 final class ProfileAskModel {
@@ -194,6 +196,8 @@ struct ProfileAskRecordScreen: View {
             .safeAreaInset(edge: .bottom) {
                 if let box = model.ready { composer(box) }
             }
+            // A page-sized sheet on an iPad: the answers and the composer in the profile's column.
+            .profileColumn()
             .background(Theme.Color.appBg)
             .navigationTitle("Ask the record")
             .navigationBarTitleDisplayMode(.inline)
@@ -205,7 +209,9 @@ struct ProfileAskRecordScreen: View {
                     .accessibilityLabel("Close")
                 }
             }
+            .mailClosesOnEscape(dropsWords: !model.text.isEmpty, perform: onClose)
         }
+        .keepsTypedWords(!model.text.isEmpty)
         .task { await model.load() }
         .accessibilityIdentifier("profileAskRecord")
     }
@@ -233,6 +239,7 @@ struct ProfileAskRecordScreen: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.lg)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, Spacing.s10)
@@ -326,6 +333,7 @@ struct ProfileAskRecordScreen: View {
                 Button("Try again", action: retry)
                     .scaledFont(14, weight: .semibold)
                     .foregroundStyle(Theme.Color.primaryInk)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("profileAskTryAgain")
             }
             Spacer(minLength: Spacing.s0)
@@ -358,6 +366,7 @@ struct ProfileAskRecordScreen: View {
                         .contentShape(Self.chip)
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: 22)
                 .disabled(model.asking)
                 .opacity(model.asking ? 0.6 : 1)
             }
@@ -404,7 +413,9 @@ struct ProfileAskRecordScreen: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.lg)
                 .disabled(!canSend)
+                .sendsOnCommandReturn("Ask", enabled: canSend) { model.send() }
                 .accessibilityLabel("Ask")
                 .accessibilityIdentifier("profileAskSend")
             }
@@ -472,6 +483,7 @@ struct ProfileAskAnswerCard: View {
                 .scaledFont(13, weight: .semibold)
                 .foregroundStyle(Theme.Color.primaryInk)
                 .frame(minHeight: 44)
+                .pointerHighlightsWords()
                 .disabled(busy)
                 .accessibilityIdentifier("profileAskWithSaid")
             }

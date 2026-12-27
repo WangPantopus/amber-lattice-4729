@@ -9,6 +9,7 @@
 const logger = require('../../utils/logger');
 const { geoCache } = require('../../utils/geoCache');
 const { GEO_SERVER_TOKEN } = require('../../config/geo');
+const { TERRITORIES } = require('../../utils/usState');
 const crypto = require('crypto');
 
 // ── Helpers ──────────────────────────────────────────────────
@@ -72,7 +73,8 @@ function providerIdFromSuggestionId(suggestionId) {
 function featureToNormalized(f, source, mode) {
   const ctx = f.context || [];
   const postcode = findCtx(ctx, 'postcode')?.text || '';
-  const place = findCtx(ctx, 'place')?.text || '';
+  // A town's own name isn't in its context.
+  const place = findCtx(ctx, 'place')?.text || (['place', 'locality'].includes(featureKind(f)) ? f.text : '') || '';
   const region = findCtx(ctx, 'region')?.text || '';
   const regionShort = findCtx(ctx, 'region')?.short_code || '';
 
@@ -166,9 +168,11 @@ function secondaryText(f) {
   const ctx = f.context || [];
   const place = findCtx(ctx, 'place')?.text || '';
   const regionShort = findCtx(ctx, 'region')?.short_code || '';
-  const stateCode = regionShort?.includes('-')
+  // A territory is a country of its own here: "San Juan, PR".
+  const country = String(findCtx(ctx, 'country')?.short_code || '').toUpperCase();
+  const stateCode = TERRITORIES.includes(country) ? country : (regionShort?.includes('-')
     ? regionShort.split('-').pop().toUpperCase()
-    : findCtx(ctx, 'region')?.text || '';
+    : findCtx(ctx, 'region')?.text || '');
   const postcode = findCtx(ctx, 'postcode')?.text || '';
 
   return [place, stateCode, postcode].filter(Boolean).join(', ');
@@ -180,6 +184,8 @@ function secondaryText(f) {
 // A stalled Mapbox call must fail fast into the caller's error path instead of
 // leaving address search spinning (fetch has no timeout of its own).
 const MAPBOX_TIMEOUT_MS = 5000;
+// Suggestions while somebody types: the next letter asks again, so an answer this late is no use to them.
+const TYPING_TIMEOUT_MS = 2500;
 
 const RESOLVE_PREFIX = 'geo:resolve:';
 const RESOLVE_TTL = 300_000; // 5 minutes
@@ -208,7 +214,7 @@ const mapboxProvider = {
       url += `&proximity=${encodeURIComponent(proximity.lng)},${encodeURIComponent(proximity.lat)}`;
     }
 
-    const r = await fetch(url, { signal: AbortSignal.timeout(MAPBOX_TIMEOUT_MS) });
+    const r = await fetch(url, { signal: AbortSignal.timeout(TYPING_TIMEOUT_MS) });
     if (!r.ok) {
       const text = await r.text();
       logger.warn('mapbox_autocomplete_error', { status: r.status, body: text });
@@ -383,7 +389,7 @@ const mapboxProvider = {
       url += `&proximity=${encodeURIComponent(lng)},${encodeURIComponent(lat)}`;
     }
 
-    const r = await fetch(url, { signal: AbortSignal.timeout(MAPBOX_TIMEOUT_MS) });
+    const r = await fetch(url, { signal: AbortSignal.timeout(TYPING_TIMEOUT_MS) });
     if (!r.ok) {
       const text = await r.text();
       logger.warn('mapbox_search_places_error', { status: r.status, body: text });

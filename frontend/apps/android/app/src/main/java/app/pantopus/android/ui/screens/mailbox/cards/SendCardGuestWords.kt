@@ -14,6 +14,15 @@ import java.time.ZoneId
 /** Who it's for, under "Send it by link". */
 internal const val GUEST_LINK_LINE = "Text it, or paste it anywhere. They can open it right away, and save it to keep it."
 
+/** Under "Send it by link": what it costs while a link is free (`link_free`), and how it goes. */
+internal fun linkLine(
+    improved: Boolean,
+    linkFree: Boolean,
+): String {
+    val how = if (improved) GUEST_LINK_LINE else "Text it, or paste it anywhere. The first person to open it keeps the card."
+    return if (linkFree) "Always free. $how" else how
+}
+
 /** The email form, under the address; [cardName] is a thank-you card's name (cards-next Wave 5). */
 internal fun guestEmailLine(cardName: String = CHRISTMAS_CARD): String =
     "They get an email saying you sent them a $cardName. They can open and read it right away — no account needed — " +

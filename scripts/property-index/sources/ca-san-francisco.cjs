@@ -29,14 +29,18 @@ function readLocation(text) {
 function useOf(row, unit) {
   const code = String(row.use_code || '').toUpperCase();
   const kind = String(row.property_class_code_definition || '').toUpperCase();
-  if (/VACANT/.test(kind) || code === 'VACL') return ['parcel', null];
+  // A time share's or a hotel's bedrooms are its guests', and a building of over 8,000 square feet is its business's.
+  const bedrooms = positive(row.assessed_improvement_value) && inRange(row.number_of_bedrooms, 15) && !/TIME SHARE|HOTEL|MOTEL/.test(kind) && !(positive(row.property_area) > 8000);
+  if ((/VACANT/.test(kind) || code === 'VACL') && !bedrooms) return ['parcel', null];
   if (code === 'SRES') {
     if (/CONDO|STOCK COOP|COOPERATIVE|LIVE\/WORK/.test(kind)) return ['unit', 'condo'];
     if (/TOWN/.test(kind)) return ['property', 'townhouse'];
     return unit ? ['unit', 'condo'] : ['property', 'house'];
   }
   if (code === 'MRES') return positive(row.number_of_units) >= 5 ? ['building', 'apartment'] : ['building', 'multi_unit'];
-  return ['other', null];
+  if (/^APARTMENT|^RESIDENTIAL HOTEL/.test(kind)) return ['building', 'apartment'];
+  // Bedrooms in a building with a value, over a shop, at a church or on a lot still classed vacant: a home, of a kind the class doesn't say.
+  return bedrooms ? [unit ? 'unit' : 'property', null] : ['other', null];
 }
 
 const inRange = (value, most) => {

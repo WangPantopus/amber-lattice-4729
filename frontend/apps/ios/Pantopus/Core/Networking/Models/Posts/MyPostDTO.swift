@@ -45,6 +45,8 @@ public struct MyPostDTO: Decodable, Sendable, Hashable, Identifiable {
     public let state: String?
     /// How the post ended (Pulse S7, contract §1); nil while open.
     public let resolution: String?
+    /// When a question was answered, or a lost or found thing claimed (ISO 8601); nil while open.
+    public let resolvedAt: String?
     /// When the post ends (ISO 8601), when it names a time.
     public let expiresAt: String?
     /// Whether it's pinned to your profile (PRF SRV-3); nil when the server
@@ -77,6 +79,7 @@ public struct MyPostDTO: Decodable, Sendable, Hashable, Identifiable {
         authorName: String? = nil,
         state: String? = nil,
         resolution: String? = nil,
+        resolvedAt: String? = nil,
         expiresAt: String? = nil,
         profilePinned: Bool? = nil,
         showOnProfile: Bool? = nil,
@@ -102,6 +105,7 @@ public struct MyPostDTO: Decodable, Sendable, Hashable, Identifiable {
         self.authorName = authorName
         self.state = state
         self.resolution = resolution
+        self.resolvedAt = resolvedAt
         self.expiresAt = expiresAt
         self.profilePinned = profilePinned
         self.showOnProfile = showOnProfile
@@ -131,6 +135,7 @@ public struct MyPostDTO: Decodable, Sendable, Hashable, Identifiable {
         case archiveReason = "archive_reason"
         case author
         case state, resolution
+        case resolvedAt = "resolved_at"
         case expiresAt = "expires_at"
         case profilePinned = "profile_pinned"
         case showOnProfile = "show_on_profile"
@@ -165,6 +170,7 @@ public struct MyPostDTO: Decodable, Sendable, Hashable, Identifiable {
         authorName = c.lenient(AuthorBrief.self, forKey: .author)?.displayName
         state = c.lenient(String.self, forKey: .state)
         resolution = c.lenient(String.self, forKey: .resolution)
+        resolvedAt = c.lenient(String.self, forKey: .resolvedAt)
         expiresAt = c.lenient(String.self, forKey: .expiresAt)
         profilePinned = c.lenient(Bool.self, forKey: .profilePinned)
         showOnProfile = c.lenient(Bool.self, forKey: .showOnProfile)

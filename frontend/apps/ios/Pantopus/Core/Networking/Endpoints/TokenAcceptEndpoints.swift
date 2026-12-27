@@ -32,13 +32,14 @@ public enum TokenAcceptEndpoints {
     }
 
     /// `GET /api/businesses/seats/invite-details?token=X` — business
-    /// seat preview. Requires auth (the route is verifyToken'd on the
-    /// server side). Route `backend/routes/businessSeats.js:138`.
-    public static func businessSeatInvite(token: String) -> Endpoint {
+    /// seat preview. Whoever holds the link may read it (an older server
+    /// asks for a sign-in). Route `backend/routes/businessSeats.js:221`.
+    public static func businessSeatInvite(token: String, signedIn: Bool = true) -> Endpoint {
         Endpoint(
             method: .get,
             path: "/api/businesses/seats/invite-details",
-            query: ["token": token]
+            query: ["token": token],
+            authenticated: signedIn
         )
     }
 

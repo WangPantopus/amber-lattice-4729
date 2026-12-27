@@ -10,7 +10,7 @@
 // A month with no open times offers "Get notified when times open", which
 // opens the E13 waitlist sheet and joins the event type's waitlist.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { MapPin } from "lucide-react";
@@ -35,6 +35,19 @@ interface PublicSlotPickerProps {
   eventType: PublicEventType;
   hostName: string;
   pillar: Pillar;
+  /** The clock at the business or home it is booked with. */
+  placeTimezone?: string | null;
+}
+
+/** Two zones whose clocks read the same now (Los Angeles and Vancouver). */
+function sameClock(a: string, b: string): boolean {
+  const now = new Date();
+  const read = (timeZone: string) => new Intl.DateTimeFormat("en-US", { timeZone, dateStyle: "short", timeStyle: "short" }).format(now);
+  try {
+    return read(a) === read(b);
+  } catch {
+    return true;
+  }
 }
 
 export default function PublicSlotPicker({
@@ -43,10 +56,17 @@ export default function PublicSlotPicker({
   eventType,
   hostName,
   pillar,
+  placeTimezone,
 }: PublicSlotPickerProps) {
   const router = useRouter();
   const tk = pillarTokens(pillar);
-  const [tz, setTz] = useState<string>(() => detectTimezone());
+  // What happens at a place goes by the clock there: somebody booking from far away arrives by that one. A call goes by
+  // the visitor's own. Either can be changed in the picker.
+  const placeTz = eventType.location_mode === "in_person" && placeTimezone ? placeTimezone : null;
+  const [tz, setTz] = useState<string>(() => placeTz ?? detectTimezone());
+  // Known in the browser only: the server that draws the page first has a clock of its own.
+  const [elsewhere, setElsewhere] = useState(false);
+  useEffect(() => { setElsewhere(placeTz !== null && tz === placeTz && !sameClock(placeTz, detectTimezone())); }, [placeTz, tz]);
   const [picked, setPicked] = useState<string | null>(null);
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [viewer, setViewer] = useState<{ email?: string; name?: string } | null>(
@@ -105,14 +125,38 @@ export default function PublicSlotPicker({
   // Who does it, where the customer may choose: the times are then the ones that person is free.
   const [hosts, setHosts] = useState<PublicBookingHost[]>([]);
   const [hostId, setHostId] = useState<string | null>(null);
+  const opened = useRef(false);
   const fetchSlots = useCallback(async (range: { from: string; to: string; tz: string }) => {
-    const res = await publicBooking.getPublicSlots(slug, eventTypeSlug, range);
+    const asked = opened.current ? undefined : "page";
+    opened.current = true;
+    const res = await publicBooking.getPublicSlots(slug, eventTypeSlug, { ...range, ...(asked ? { asked } : {}) });
     setHosts(res.hosts ?? []);
     const slots = res.slots ?? [];
     return hostId ? slots.filter((slot) => slot.host_ids?.includes(hostId)) : slots;
   }, [slug, eventTypeSlug, hostId]);
 
+  // A day tapped that has no time: the business learns which days people want, never who asked.
+  const askDay = useCallback((day: string) => {
+    const at = Date.parse(`${day}T12:00:00Z`);
+    const range = { from: new Date(at - 36 * 3_600_000).toISOString(), to: new Date(at + 36 * 3_600_000).toISOString(), tz };
+    publicBooking.getPublicSlots(slug, eventTypeSlug, { ...range, asked: day }).catch(() => {
+      /* Only a count. */
+    });
+  }, [slug, eventTypeSlug, tz]);
+
+  // What the person last chose themself, and whether this page is still on screen: the answer to a link's time
+  // (below) comes late, and must not move someone who has left or has chosen another time meanwhile.
+  const chosen = useRef<string | null>(null);
+  const onScreen = useRef(false);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
+
   const handlePick = (slot: BookingSlot) => {
+    chosen.current = slot.start;
     setPicked(slot.start);
     // Hand off to W6 (confirm). The route 404s until W6 merges — expected
     // during parallel build.
@@ -129,10 +173,53 @@ export default function PublicSlotPicker({
       const value = here.get(key);
       if (value) params.set(key, value);
     }
+    // Opened from a link Pantopus's MCP server gave an AI assistant: the booking says so, as an order does.
+    if (here.get("source") === "mcp_agent") params.set("source", "mcp_agent");
     router.push(
       `${buildBookingEventPath(slug, eventTypeSlug)}/confirm?${params.toString()}`,
     );
   };
+
+  // A link that already names a time (`?slot=<start>`, from Pantopus's MCP server: an outside AI assistant found the
+  // time for the person). When that time is still offered it is chosen, the step a tap on it takes; the booking itself
+  // is still the person's own, on the next screen. A time that is gone, or a value that isn't one, changes nothing.
+  const slotRead = useRef(false);
+  useEffect(() => {
+    if (slotRead.current) return;
+    slotRead.current = true;
+    const here = new URL(window.location.href);
+    const asked = here.searchParams.get("slot");
+    if (!asked) return;
+    // Taken out of the address, so coming back to this page shows the times instead of leaving again.
+    here.searchParams.delete("slot");
+    try {
+      window.history.replaceState(window.history.state, "", `${here.pathname}${here.search}${here.hash}`);
+    } catch {
+      /* The address keeps it. */
+    }
+    const at = /^\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2})$/.test(asked) ? Date.parse(asked) : NaN;
+    if (!Number.isFinite(at) || at <= Date.now()) return;
+    // A day on each side of the time, not the time alone: what blocks it may lie outside it (a booking beside it
+    // with a buffer, the day's limit of bookings), and the server reads only what is in the range asked for.
+    const DAY_MS = 24 * 60 * 60_000;
+    publicBooking
+      .getPublicSlots(slug, eventTypeSlug, {
+        from: new Date(at - DAY_MS).toISOString(),
+        to: new Date(at + DAY_MS + eventType.default_duration * 60_000).toISOString(),
+        tz,
+      })
+      .then((res) => {
+        // Gone from this page, or a time chosen by hand while this was read: the link's time is let go.
+        if (!onScreen.current || chosen.current !== null) return;
+        const slot = (res.slots ?? []).find((candidate) => Date.parse(candidate.start) === at);
+        if (slot) handlePick(slot);
+      })
+      .catch(() => {
+        /* The times below are the page's own read. */
+      });
+    // Read once, when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className="space-y-3">
@@ -168,6 +255,12 @@ export default function PublicSlotPicker({
 
       <HostChoice hosts={hosts} value={hostId} onChange={(id) => { setHostId(id); setPicked(null); }} pillar={pillar} />
 
+      {elsewhere && (
+        <p className="px-4 pt-3 text-xs text-app-text-secondary">
+          These are the times where it takes place, not where you are now.
+        </p>
+      )}
+
       <SlotPicker
         fetchSlots={fetchSlots}
         pillar={pillar}
@@ -176,6 +269,7 @@ export default function PublicSlotPicker({
         onPick={handlePick}
         selected={picked}
         onNotifyMe={() => setWaitlistOpen(true)}
+        onAskDay={askDay}
       />
 
       <WaitlistJoinSheet

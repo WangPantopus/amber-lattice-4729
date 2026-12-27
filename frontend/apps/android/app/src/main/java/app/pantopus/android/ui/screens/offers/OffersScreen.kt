@@ -160,7 +160,7 @@ fun OffersScreen(
         AlertDialog(
             onDismissRequest = { viewModel.dismissWithdrawConfirm() },
             title = { Text("Withdraw offer") },
-            text = { Text("Your offer on “$title” will be removed. You can bid again while it stays open.") },
+            text = { Text("Your offer on “$title” will be removed. You can offer again while it stays open.") },
             confirmButton = {
                 TextButton(
                     onClick = { viewModel.confirmWithdraw() },

@@ -27,7 +27,7 @@ platform :android do
         # Fail the build if prod config (https URL + pk_live_ key) is missing,
         # so a release artifact can never ship localhost/test values.
         "pantopus.requireProdConfig" => "true",
-        # `beta` passes these; otherwise use app/build.gradle.kts's development defaults.
+        # `beta` passes these; otherwise use gradle/build-values.gradle.kts's development defaults.
         "pantopus.versionCode" => options[:version_code]&.to_s,
         "pantopus.versionName" => options[:version_name],
         "android.injected.signing.store.file" => ENV["PANTOPUS_KEYSTORE_FILE"],
@@ -50,7 +50,7 @@ platform :android do
     version_code = [*play_codes, ENV["GITHUB_RUN_NUMBER"].to_i].max + 1
     # A run on the android-v1.2.3 tag names the build 1.2.3.
     version_name = ENV["GITHUB_REF_NAME"].to_s[/\Aandroid-v(.+)\z/, 1] if ENV["GITHUB_REF_TYPE"] == "tag"
-    UI.message("versionCode #{version_code}, versionName #{version_name || 'from app/build.gradle.kts'}")
+    UI.message("versionCode #{version_code}, versionName #{version_name || 'from gradle/build-values.gradle.kts'}")
     build_release(version_code: version_code, version_name: version_name)
     upload_to_play_store(
       track: "internal",

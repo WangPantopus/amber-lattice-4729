@@ -7,6 +7,7 @@ import PantopusBadge from '@/components/PantopusBadge';
 import AuthForm from '@/components/auth/AuthForm';
 import * as api from '@pantopus/api';
 import { authPageHref, readAuthRedirectQuery, safeRedirectPath, extractApiError } from '@/lib/auth-utils';
+import { carryAuthEmail } from '@/lib/auth-email';
 import { rememberSignInHandoff } from '@/lib/email-verified-handoff';
 import WithSearchParams, { type SearchParamsProps } from '@/components/auth/WithSearchParams';
 
@@ -23,6 +24,8 @@ function ResetPasswordPageContent({ searchParams }: SearchParamsProps) {
   const [showConfirmPw, setShowConfirmPw] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  // The link itself is used up or too old: no password typed here can be saved with it.
+  const [linkDead, setLinkDead] = useState(false);
   const [success, setSuccess] = useState('');
   const redirectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -58,7 +61,8 @@ function ResetPasswordPageContent({ searchParams }: SearchParamsProps) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) {
-      setError('Reset token is missing or expired.');
+      setLinkDead(true);
+      setError('This page needs the link from the email. Ask for a new one.');
       return;
     }
     if (newPassword.length < PASSWORD_MIN_LENGTH) {
@@ -79,6 +83,7 @@ function ResetPasswordPageContent({ searchParams }: SearchParamsProps) {
       rememberSignInHandoff(email, 'password-updated');
       redirectTimeoutRef.current = setTimeout(() => router.push(loginHref), 1200);
     } catch (err: unknown) {
+      setLinkDead((err as { code?: string } | null)?.code === 'RESET_LINK_NOT_GOOD');
       setError(extractApiError(err, 'Failed to reset password.'));
     } finally {
       setLoading(false);
@@ -102,6 +107,13 @@ function ResetPasswordPageContent({ searchParams }: SearchParamsProps) {
             {error ? (
               <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
                 {error}
+                {linkDead ? (
+                  <Link href={authPageHref('/forgot-password', safeRedirectPath(readAuthRedirectQuery(searchParams), '/app/place'))}
+                    onClick={() => carryAuthEmail(email)}
+                    className="mt-2 flex w-full justify-center rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-700">
+                    Send a new link
+                  </Link>
+                ) : null}
               </div>
             ) : null}
             {success ? (

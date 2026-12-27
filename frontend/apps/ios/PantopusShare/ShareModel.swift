@@ -40,6 +40,12 @@ final class ShareModel {
     private var copying: Task<Void, Never>?
     private var hasMedia = false
     private var hasPhoto = false
+    private var photos = 0
+    private var videos = 0
+    /// `thumbnail` is a video's first frame.
+    private(set) var showsVideo = false
+    private var expectsLink = false
+    private var expectsWords = false
 
     init() {
         account = ShareInbox.account()
@@ -60,6 +66,25 @@ final class ShareModel {
         }
     }
 
+    /// What is being shared, for the large sheet to show above the cards. What kind it is is known from the start, so the
+    /// cards don't move once it is read.
+    var thing: ShareThing? {
+        if hasMedia { return .media(photos: photos, videos: videos) }
+        // A card's worth: a whole article may be shared as words.
+        let words = String((text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
+        if link != nil || (expectsLink && !isReady) {
+            let title = words.split(whereSeparator: \.isNewline).map(String.init).first { $0 != link }
+            return .link(title: title, site: link.map(Self.site))
+        }
+        return words.isEmpty && (!expectsWords || isReady) ? nil : .words(words)
+    }
+
+    /// "example.com" for its address; the address itself where it has no site.
+    private static func site(of link: String) -> String {
+        guard let host = URL(string: link)?.host(), !host.isEmpty else { return link }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
     // MARK: - Reading what was shared
 
     func start(items: [NSExtensionItem], intent: INIntent?) {
@@ -70,11 +95,26 @@ final class ShareModel {
         let providers = items.flatMap { $0.attachments ?? [] }
         hasPhoto = providers.contains { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
         hasMedia = hasPhoto || providers.contains { $0.hasItemConformingToTypeIdentifier(UTType.movie.identifier) }
+        count(providers)
         // Safari's page title, a note's words.
         let words = items.compactMap { $0.attributedContentText?.string }.joined(separator: "\n")
         if !words.isEmpty { text = words }
         guard account != nil else { return }
         copying = Task { await copy(providers) }
+    }
+
+    /// What is coming, told apart as `copy` does.
+    private func count(_ providers: [NSItemProvider]) {
+        let media = providers.filter { Self.isVideo($0) || $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
+            .prefix(ShareInbox.mostFiles)
+        videos = media.count(where: Self.isVideo)
+        photos = media.count - videos
+        expectsLink = providers.contains { $0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }
+        expectsWords = providers.contains { $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) }
+    }
+
+    private static func isVideo(_ provider: NSItemProvider) -> Bool {
+        provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier)
     }
 
     private func copy(_ providers: [NSItemProvider]) async {
@@ -86,7 +126,10 @@ final class ShareModel {
                     guard files.count < ShareInbox.mostFiles else { continue }
                     let name = try await Self.copyFile(of: provider, type: .movie, into: folder.url, index: files.count)
                     files.append(ShareInFile(kind: .video, name: name))
-                    if thumbnail == nil { thumbnail = await Self.frame(of: folder.url.appendingPathComponent(name)) }
+                    if thumbnail == nil {
+                        thumbnail = await Self.frame(of: folder.url.appendingPathComponent(name))
+                        showsVideo = thumbnail != nil
+                    }
                 } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
                     guard files.count < ShareInbox.mostFiles else { continue }
                     let name = try await Self.copyImage(of: provider, into: folder.url, index: files.count)
@@ -152,13 +195,16 @@ final class ShareModel {
         throw CocoaError(.fileReadUnknown)
     }
 
-    /// The picture at 600 px on its long side, turned upright, without decoding the whole file.
+    /// The small copy's long side in pixels: sharp above the cards on an iPad, and 4 MB at most in memory.
+    private static let longSide = 1000
+
+    /// The picture small, turned upright, without decoding the whole file.
     private static func small(_ url: URL) -> UIImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 600
+            kCGImageSourceThumbnailMaxPixelSize: longSide
         ]
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
     }
@@ -166,7 +212,7 @@ final class ShareModel {
     private static func frame(of url: URL) async -> UIImage? {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 600, height: 600)
+        generator.maximumSize = CGSize(width: longSide, height: longSide)
         return try? await UIImage(cgImage: generator.image(at: .zero).image)
     }
 

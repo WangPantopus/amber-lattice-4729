@@ -39,7 +39,7 @@ const logger = require('../utils/logger');
 const { ensureTodayItems, getAccessibleHomeIds, kindFor } = require('../services/mailDayService');
 // readableMail: the mailbox's per-item rule (own mail, or mail for a Home whose
 // mail the caller may read), checked before a triage piece links or changes a Mail.
-const { readableMail, sendHomeMailRemovedNotice } = require('../utils/homeMailAccess');
+const { readableMail, sendHomeMailRemovedNotice, onlyHousehold } = require('../utils/homeMailAccess');
 
 const UNDO_SECONDS = 5;
 // The apps offer Undo on every piece reviewed today (each row, and "Undo all from today"), so a decision's letter can
@@ -455,12 +455,11 @@ async function routeTarget(item, userId) {
   const match = (queue && queue[0] && queue[0].best_match_user_id) || null;
   if (match && match === userId) return { userId, drawer: 'personal' };
   if (match && item.home_id) {
-    const { data: occ, error: occErr } = await supabaseAdmin
+    const { data: occ, error: occErr } = await onlyHousehold(supabaseAdmin
       .from('HomeOccupancy')
       .select('id')
       .eq('home_id', item.home_id)
-      .eq('user_id', match)
-      .eq('is_active', true)
+      .eq('user_id', match))
       .limit(1);
     if (occErr) throw occErr;
     if (occ && occ.length) return { userId: match, drawer: 'personal' };

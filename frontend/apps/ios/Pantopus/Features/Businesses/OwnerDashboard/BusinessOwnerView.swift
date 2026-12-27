@@ -19,7 +19,7 @@
 //  (FrameOwnerEdit + FramePreviewPublic) and
 //  `docs/new-design-parity-batch2.md` § A10.7.
 //
-// swiftlint:disable file_length
+// swiftlint:disable file_length type_body_length
 
 import SwiftUI
 
@@ -44,6 +44,8 @@ public struct BusinessOwnerView: View {
     @State private var inboxSection: BusinessInboxSection = .messages
     /// The server lists this business among those the person may post Moments for (verified, with a public storefront).
     @State private var canShareMoment = false
+    /// The business's punch card (Phase C1), once read; nil (no row) on a server without them or without the permission.
+    @State private var punchCard: LoyaltyOverviewDTO?
 
     private let businessId: String
     private let onBack: @MainActor () -> Void
@@ -80,6 +82,9 @@ public struct BusinessOwnerView: View {
     /// name, counterpart handle) or a matched neighborhood post.
     private let onOpenChatRoom: @MainActor (String, String, String) -> Void
     private let onOpenPost: @MainActor (String) -> Void
+    /// Business Mode's Home (2026-12-20, spec 3.2): ☰ in place of Back, and the command center on top; nil is the
+    /// dashboard as it was.
+    private let home: BusinessHomeActions?
 
     public init(
         businessId: String,
@@ -101,7 +106,8 @@ public struct BusinessOwnerView: View {
         onOpenBookingSetup: (@MainActor () -> Void)? = nil,
         onOpenChatRoom: @escaping @MainActor (String, String, String) -> Void = { _, _, _ in },
         onOpenPost: @escaping @MainActor (String) -> Void = { _ in },
-        content: BusinessOwnerContent? = nil
+        content: BusinessOwnerContent? = nil,
+        home: BusinessHomeActions? = nil
     ) {
         _viewModel = State(initialValue: BusinessOwnerViewModel(businessId: businessId, content: content))
         _opening = State(initialValue: opening)
@@ -123,10 +129,13 @@ public struct BusinessOwnerView: View {
         self.onOpenBookingSetup = onOpenBookingSetup
         self.onOpenChatRoom = onOpenChatRoom
         self.onOpenPost = onOpenPost
+        self.home = home
     }
 
     public var body: some View {
         content
+            .environment(\.ownerIsTabRoot, home != nil)
+            .environment(\.mainButtonKind, home == nil ? .primary : .business)
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .overlay(alignment: .bottom) { toastOverlay }
             .accessibilityIdentifier("businessOwner")
@@ -143,8 +152,9 @@ public struct BusinessOwnerView: View {
                 }
             }
             // Preview, catalog and inbox draw over the dashboard, and their Back
-            // returns to it; a swipe from the edge would close the dashboard too.
-            .swipeBackDisabled(mode != .owner)
+            // returns to it; a swipe from the edge would close the dashboard too. A frame that holds typing (the punch
+            // card) marks itself.
+            .swipeBackDisabled(mode != .owner, onlyStepsBack: true)
             .sheet(isPresented: $scansCoupon) { couponScanner }
             .task {
                 await viewModel.load()
@@ -154,6 +164,9 @@ public struct BusinessOwnerView: View {
             .task { await claimFlags.refreshCurrent() }
             .task(id: isDashboardLoaded) { if isDashboardLoaded { await showMailOpening() } }
             .task(id: isDashboardLoaded) { if isDashboardLoaded { await readMomentOption() } }
+            .task(id: isDashboardLoaded && mode == .owner) { if isDashboardLoaded, mode == .owner { await readPunchCard() } }
+            // An order notice opens the queue right over this page, which then isn't shown anew on the way back.
+            .onReceive(NotificationCenter.default.publisher(for: .storefrontQueueMoved)) { viewModel.queueMoved($0) }
             .onAppear { isVisible = true }
             .onDisappear { isVisible = false }
             // Access can change while the app is away (a removed teammate), so coming
@@ -198,8 +211,7 @@ public struct BusinessOwnerView: View {
                         foundingMoneyText: viewModel.foundingMoneyText,
                         onOpenMoney: onOpenMoney,
                         onOpenCustomers: onOpenCustomers,
-                        onOpenClaim: claimFlags.claim && !payload.isVerified && payload.allows("profile.edit")
-                            ? onOpenClaim : nil,
+                        onOpenClaim: openClaim(payload),
                         onOpenFile: claimFlags.file && payload.allows("profile.edit") ? onOpenFile : nil,
                         onOpenLocations: onOpenLocations,
                         onOpenBookings: onOpenBookings,
@@ -208,6 +220,9 @@ public struct BusinessOwnerView: View {
                         onScanCoupon: scanCoupon(payload),
                         onPreview: { mode = .preview },
                         onManageCatalog: { mode = .catalog },
+                        onOpenOrders: ordersAction(payload),
+                        punchCard: punchCard,
+                        onOpenPunchCard: { mode = .punchCard },
                         onOpenInbox: { openInbox(.messages) },
                         onOpenMentions: { openInbox(.mentions) },
                         onShareMoment: shareMoment,
@@ -215,7 +230,8 @@ public struct BusinessOwnerView: View {
                             viewModel.submitReply(reviewId: reviewId, text: text)
                         },
                         onClaimFounding: { Task { await viewModel.claimFoundingOffer() } },
-                        onDismissFounding: { viewModel.dismissFoundingBanner() }
+                        onDismissFounding: { viewModel.dismissFoundingBanner() },
+                        home: home
                     )
                     .transition(.opacity)
                 case .preview:
@@ -224,11 +240,14 @@ public struct BusinessOwnerView: View {
                     }
                     .transition(.opacity)
                 case .catalog:
-                    BusinessCatalogView(businessId: payload.businessId) {
-                        mode = .owner
-                        Task { await viewModel.refresh() }
-                    }
-                    .transition(.opacity)
+                    catalogFrame(payload)
+                        .transition(.opacity)
+                case .orders:
+                    ordersFrame(payload)
+                        .transition(.opacity)
+                case .punchCard:
+                    PunchCardSetupView(businessId: payload.businessId, onBack: backToDashboard)
+                        .transition(.opacity)
                 case .inbox:
                     BusinessInboxView(
                         businessId: payload.businessId,
@@ -280,10 +299,21 @@ public struct BusinessOwnerView: View {
                 mode = .owner
                 Task { await viewModel.refresh() }
             },
-            onShareMoment: shareMoment,
-            onOpenAsks: openAsks,
-            onOpenCustomers: customers,
-            onSendMailer: openMailOffers(payload)
+            actions: BizInsightsActions(
+                customers: customers,
+                money: onOpenMoney,
+                statement: onOpenMoney,
+                reviews: { mode = .owner
+                    showsReviews = true
+                },
+                asks: openAsks,
+                shareMoment: shareMoment,
+                item: { _ in mode = .catalog },
+                offer: openMailOffers(payload),
+                note: openMailOffers(payload),
+                booking: onOpenBookingSetup,
+                sendMailer: openMailOffers(payload)
+            )
         )
     }
 
@@ -325,16 +355,6 @@ public struct BusinessOwnerView: View {
     private func openInbox(_ section: BusinessInboxSection) {
         inboxSection = section
         mode = .inbox
-    }
-
-    /// "Share your page link" on an empty Insights: the public page once it's live, else the app's link.
-    private func pageShareText(_ profile: BusinessProfileContent) -> String {
-        let link = if profile.hasPublicPage, let handle = profile.header.handle, !handle.isEmpty {
-            InviteLinks.businessURLString(username: handle)
-        } else {
-            InviteLinks.siteURLString
-        }
-        return "Check out \(profile.header.displayName) on Pantopus \u{2014} \(link)"
     }
 
     private var isDashboardLoaded: Bool {
@@ -382,6 +402,60 @@ public struct BusinessOwnerView: View {
     }
 }
 
+// MARK: - The catalog, and the storefront's orders (Wave D)
+
+private extension BusinessOwnerView {
+    /// The order queue: Business Mode's Orders tab on Home, else the queue over this dashboard.
+    func ordersAction(_ payload: BusinessOwnerContent) -> (@MainActor () -> Void)? {
+        guard let home else { return openOrders(payload) }
+        return home.openOrders
+    }
+
+    /// Opens the order queue, for a member who runs orders on a server that takes them; nil hides its row and pill.
+    func openOrders(_ payload: BusinessOwnerContent) -> (@MainActor () -> Void)? {
+        guard payload.pendingOrders != nil else { return nil }
+        return { mode = .orders }
+    }
+
+    /// "Share your page link" on an empty Insights: the public page once it's live, else the app's link.
+    func pageShareText(_ profile: BusinessProfileContent) -> String {
+        let link = if profile.hasPublicPage, let handle = profile.header.handle, !handle.isEmpty {
+            InviteLinks.businessURLString(username: handle)
+        } else {
+            InviteLinks.siteURLString
+        }
+        return "Check out \(profile.header.displayName) on Pantopus \u{2014} \(link)"
+    }
+
+    func readPunchCard() async {
+        let answer: LoyaltyOverviewDTO? = try? await StorefrontAPI.send(LoyaltyEndpoints.program(businessId: businessId))
+        if let answer { punchCard = answer }
+    }
+
+    /// Payouts are the owner's to set up.
+    func openPayments(_ payload: BusinessOwnerContent) -> (@MainActor () -> Void)? {
+        payload.access.isOwner == true ? onOpenPayments : nil
+    }
+
+    func backToDashboard() {
+        mode = .owner
+        Task { await viewModel.refresh() }
+    }
+
+    func catalogFrame(_ payload: BusinessOwnerContent) -> BusinessCatalogView {
+        BusinessCatalogView(
+            businessId: payload.businessId,
+            onBack: backToDashboard,
+            onOpenLocations: onOpenLocations,
+            onOpenPayments: openPayments(payload)
+        )
+    }
+
+    func ordersFrame(_ payload: BusinessOwnerContent) -> BusinessOrdersView {
+        BusinessOrdersView(businessId: payload.businessId, onBack: backToDashboard, onOpenPayments: openPayments(payload))
+    }
+}
+
 // MARK: - Mail & Offers (Wave E)
 
 private extension BusinessOwnerView {
@@ -403,9 +477,15 @@ private extension BusinessOwnerView {
         MailCampaignsView(
             businessId: payload.businessId,
             businessName: payload.publicProfile.header.displayName,
-            canManage: payload.allows("ads.manage"),
-            isVerified: payload.isVerified
+            access: MailOffersAccess(allows: payload.allows),
+            isVerified: payload.isVerified,
+            onVerify: openClaim(payload)
         ) { mode = .owner }
+    }
+
+    /// Proving the business, for someone who may edit it while it isn't verified and the switch is on; nil hides it.
+    func openClaim(_ payload: BusinessOwnerContent) -> (@MainActor () -> Void)? {
+        claimFlags.claim && !payload.isVerified && payload.allows("profile.edit") ? onOpenClaim : nil
     }
 
     @ViewBuilder var couponScanner: some View {
@@ -433,6 +513,10 @@ enum OwnerViewMode: Hashable {
     case preview
     /// C2 — the catalog manager (services / products CRUD + reorder).
     case catalog
+    /// Wave D — the storefront's order queue.
+    case orders
+    /// Phase C1 — the punch card and how it is set up.
+    case punchCard
     /// The business-side inbox — rooms addressed to the business identity
     /// plus neighborhood posts matched to it.
     case inbox
@@ -482,6 +566,11 @@ struct OwnerEditFrame: View {
     let onPreview: @MainActor () -> Void
     /// C2 — opens the catalog manager frame ("Manage" / "Add a service").
     var onManageCatalog: @MainActor () -> Void = {}
+    /// Wave D — the order queue, for a member with `orders.manage`; nil hides its row.
+    var onOpenOrders: (@MainActor () -> Void)?
+    /// Phase C1 — the punch card, for a member who may see it; nil hides its row.
+    var punchCard: LoyaltyOverviewDTO?
+    var onOpenPunchCard: @MainActor () -> Void = {}
     /// Opens the business inbox frame (Messages + Mentions).
     var onOpenInbox: @MainActor () -> Void = {}
     /// Opens the inbox frame on Mentions (the action queue's nearby Pulse asks).
@@ -492,9 +581,40 @@ struct OwnerEditFrame: View {
     /// Founding-business offer banner actions.
     var onClaimFounding: @MainActor () -> Void = {}
     var onDismissFounding: @MainActor () -> Void = {}
+    /// Business Mode's Home: the command center over the dashboard's cards (spec 3.2 tab 1).
+    var home: BusinessHomeActions?
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var profile: BusinessProfileContent {
         content.publicProfile
+    }
+
+    /// In two columns the cover heads the page's own column, so the numbers start right under what waits; across the
+    /// window it was a strip over both.
+    private var coverIsInColumn: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+    }
+
+    /// Not before a big screen's width is known: it would show at the top for a moment and then move.
+    private var coverIsOnTop: Bool {
+        !coverIsInColumn && (width > 0 || !WideLayout.isBigScreen)
+    }
+
+    private var cover: some View {
+        OwnerHeaderBanner(
+            name: profile.header.displayName,
+            handle: profile.header.handle.map { "@\($0)" } ?? "",
+            locality: profile.header.locality ?? "",
+            logoIcon: profile.header.logoIcon,
+            status: bannerStatus,
+            isVerified: content.isVerified,
+            logoImageURL: profile.header.logoImageURL,
+            bannerImageURL: profile.header.bannerImageURL,
+            isCard: coverIsInColumn,
+            onEdit: onEditPage
+        )
+        .disabled(!content.allows("profile.edit"))
     }
 
     var body: some View {
@@ -510,27 +630,30 @@ struct OwnerEditFrame: View {
             OwnerLiveBar(
                 isLive: content.isLive,
                 editedMeta: content.editedMeta,
-                onPreview: onPreview
+                onPreview: WideLayout.isBigScreen ? nil : onPreview
             )
             ScrollViewReader { scroller in
                 ScrollView {
                     VStack(spacing: Spacing.s0) {
-                        OwnerHeaderBanner(
-                            name: profile.header.displayName,
-                            handle: profile.header.handle.map { "@\($0)" } ?? "",
-                            locality: profile.header.locality ?? "",
-                            logoIcon: profile.header.logoIcon,
-                            status: bannerStatus,
-                            isVerified: content.isVerified,
-                            logoImageURL: profile.header.logoImageURL,
-                            bannerImageURL: profile.header.bannerImageURL,
-                            onEdit: onEditPage
-                        )
-                        .disabled(!content.allows("profile.edit"))
+                        // Business Mode's Home starts with what waits and what to do, above the cover.
+                        if let home {
+                            BusinessCommandCenter(
+                                businessId: content.businessId,
+                                pendingOrders: content.pendingOrders ?? 0,
+                                refundAsks: content.refundAsks,
+                                tableRequests: content.tableRequests,
+                                actions: home,
+                                onPostMoment: onShareMoment
+                            )
+                            .wideColumnsMargins(Spacing.s4)
+                            // With the 14 over the columns' first cards: 20 between.
+                            .padding(.bottom, coverIsInColumn ? 6 : 14)
+                        }
+                        if coverIsOnTop { cover }
                         scrollBody(in: profile) {
                             withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(Self.reviewsAnchor, anchor: .top) }
                         }
-                        .padding(.horizontal, Spacing.s4)
+                        .wideColumnsMargins(Spacing.s4)
                         .padding(.bottom, 130)
                     }
                 }
@@ -542,7 +665,10 @@ struct OwnerEditFrame: View {
             }
         }
         .background(Theme.Color.appBg)
-        .overlay(alignment: .bottom) {
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // On a window that holds two columns the dashboard takes the window's whole width (`WideColumns`).
+        .wideColumnsScreen()
+        .footBar {
             OwnerDock(onPreview: onPreview, onEditPage: onEditPage, canEdit: content.allows("profile.edit"))
         }
         .accessibilityIdentifier("businessOwner.edit")
@@ -566,91 +692,127 @@ struct OwnerEditFrame: View {
         }
     }
 
+    /// One part of the dashboard in the column it goes in on a wide window (`WideColumns`).
+    private func part(_ column: PlaceColumn, _ order: Int, trimsTop: CGFloat = 0, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s0) { content() }
+            .placeColumn(column, order: order, trimsTop: trimsTop)
+    }
+
+    /// On a wide window: running the business (what to do now, the numbers, orders, team, a Moment, inbox, bookings,
+    /// mail, money) in the leading column, the page people see (its cover, categories, about, hours, area, services,
+    /// pages) and its reviews beside it. Elsewhere one column, in this order, as on a phone.
     private func scrollBody(in profile: BusinessProfileContent, onOpenReviews: @escaping @MainActor () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s0) {
-            topCards(onOpenReviews: onOpenReviews)
-            ProfileStrengthCard(strength: content.profileStrength) { _ in onEditPage() }
-                .disabled(!content.allows("profile.edit"))
-                .padding(.top, Spacing.s3)
+        WideColumns {
+            part(.leading, 0) {
+                topCards(onOpenReviews: onOpenReviews)
+                ProfileStrengthCard(
+                    strength: content.profileStrength,
+                    businessId: content.businessId,
+                    canEdit: content.allows("profile.edit")
+                ) { _ in onEditPage() }
+                    .padding(.top, Spacing.s3)
+            }
 
-            OwnerSectionHeader(title: "Categories", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
-                .disabled(!content.allows("profile.edit"))
-            BizCategoryRow(categories: profile.categories)
+            // Its cover starts level with the first card beside it.
+            part(.trailing, 1) {
+                if coverIsInColumn { cover.padding(.top, 14) }
+                profileSections(profile)
+            }
 
-            OwnerSectionHeader(title: "About", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
-                .disabled(!content.allows("profile.edit"))
-            aboutSection
-                .disabled(!content.allows("profile.edit"))
+            part(.leading, 2) {
+                ordersSection
 
-            OwnerSectionHeader(title: "Hours", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
-                .disabled(!content.allows("profile.edit"))
-            hoursSection
-                .disabled(!content.allows("profile.edit"))
+                punchCardSection
 
-            locationsSection
+                // No gallery backend yet: the Photos rail only offered "Add photo", which
+                // opens the page editor, where the gallery is hidden too (#552).
 
-            OwnerSectionHeader(title: "Service area", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
-                .disabled(!content.allows("profile.edit"))
-            serviceAreaSection
-                .disabled(!content.allows("profile.edit"))
+                if content.allows("team.view") {
+                    OwnerSectionHeader(
+                        title: "Team",
+                        actionLabel: content.allows("team.manage") ? "Manage" : "View",
+                        actionIcon: .users,
+                        onAction: onOpenTeam
+                    )
+                    TeamSummaryRow(onOpen: onOpenTeam, canManage: content.allows("team.manage"))
+                }
+            }
 
-            OwnerSectionHeader(
-                title: "Services",
-                actionLabel: "Manage",
-                actionIcon: .slidersHorizontal,
-                onAction: onManageCatalog
-            )
-            .disabled(!content.allows("catalog.edit"))
-            ManageServicesList(services: profile.services, onManage: onManageCatalog)
-                .disabled(!content.allows("catalog.edit"))
+            part(.trailing, 3) {
+                OwnerSectionHeader(title: "Pages", actionLabel: "Manage", actionIcon: .fileText, onAction: onOpenPages)
+                    .disabled(!content.allows("pages.edit"))
+                PagesSummaryRow(onOpen: onOpenPages)
+                    .disabled(!content.allows("pages.edit"))
+            }
 
-            // No gallery backend yet: the Photos rail only offered "Add photo", which
-            // opens the page editor, where the gallery is hidden too (#552).
+            part(.leading, 4) { shareMomentSection }
 
-            if content.allows("team.view") {
+            part(.leading, 5) {
+                if content.allows("inbox.reply") {
+                    OwnerSectionHeader(title: "Inbox", actionLabel: "Open", actionIcon: .inbox, onAction: onOpenInbox)
+                    OwnerNavRow(
+                        icon: .inbox,
+                        title: "Messages & mentions",
+                        subtitle: "Conversations with this business and posts that mention it",
+                        identifier: "businessOwner.inboxRow",
+                        onOpen: onOpenInbox
+                    )
+                }
+
+                bookingsSection
+
+                mailOffersSection
+
+                insightsAndCustomersSection
+
+                moneyAndLegalSection
+            }
+
+            part(.trailing, 6) {
                 OwnerSectionHeader(
-                    title: "Team",
-                    actionLabel: content.allows("team.manage") ? "Manage" : "View",
-                    actionIcon: .users,
-                    onAction: onOpenTeam
+                    title: "Reviews",
+                    actionLabel: content.reviewsToReplyLabel,
+                    actionIcon: .messageSquare
                 )
-                TeamSummaryRow(onOpen: onOpenTeam, canManage: content.allows("team.manage"))
+                .id(Self.reviewsAnchor)
+                reviewsSection
             }
-
-            OwnerSectionHeader(title: "Pages", actionLabel: "Manage", actionIcon: .fileText, onAction: onOpenPages)
-                .disabled(!content.allows("pages.edit"))
-            PagesSummaryRow(onOpen: onOpenPages)
-                .disabled(!content.allows("pages.edit"))
-
-            shareMomentSection
-
-            if content.allows("inbox.reply") {
-                OwnerSectionHeader(title: "Inbox", actionLabel: "Open", actionIcon: .inbox, onAction: onOpenInbox)
-                OwnerNavRow(
-                    icon: .inbox,
-                    title: "Messages & mentions",
-                    subtitle: "Conversations with this business and posts that mention it",
-                    identifier: "businessOwner.inboxRow",
-                    onOpen: onOpenInbox
-                )
-            }
-
-            bookingsSection
-
-            mailOffersSection
-
-            insightsAndCustomersSection
-
-            moneyAndLegalSection
-
-            OwnerSectionHeader(
-                title: "Reviews",
-                actionLabel: content.reviewsToReplyLabel,
-                actionIcon: .messageSquare
-            )
-            .id(Self.reviewsAnchor)
-            reviewsSection
         }
+    }
+
+    /// What the page says (categories, about, hours, locations, service area, services), each with its Edit.
+    @ViewBuilder
+    private func profileSections(_ profile: BusinessProfileContent) -> some View {
+        OwnerSectionHeader(title: "Categories", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
+            .disabled(!content.allows("profile.edit"))
+        BizCategoryRow(categories: profile.categories)
+
+        OwnerSectionHeader(title: "About", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
+            .disabled(!content.allows("profile.edit"))
+        aboutSection
+            .disabled(!content.allows("profile.edit"))
+
+        OwnerSectionHeader(title: "Hours", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
+            .disabled(!content.allows("profile.edit"))
+        hoursSection
+            .disabled(!content.allows("profile.edit"))
+
+        locationsSection
+
+        OwnerSectionHeader(title: "Service area", actionLabel: "Edit", actionIcon: .pencil, onAction: onEditPage)
+            .disabled(!content.allows("profile.edit"))
+        serviceAreaSection
+            .disabled(!content.allows("profile.edit"))
+
+        OwnerSectionHeader(
+            title: "Services",
+            actionLabel: "Manage",
+            actionIcon: .slidersHorizontal,
+            onAction: onManageCatalog
+        )
+        .disabled(!content.allows("catalog.edit"))
+        ManageServicesList(services: profile.services, onManage: onManageCatalog)
+            .disabled(!content.allows("catalog.edit"))
     }
 
     @ViewBuilder private var aboutSection: some View {
@@ -753,9 +915,13 @@ private extension OwnerEditFrame {
             )
             .padding(.top, 14)
         }
-        if let queue = content.liveInsights?.actionQueue {
+        // Business Mode's Home says it in its red banner, first on the page.
+        let waiting = onOpenOrders == nil || home?.openOrders != nil ? 0 : content.pendingOrders ?? 0
+        if content.liveInsights?.actionQueue != nil || waiting > 0 {
             OwnerActionQueue(
-                queue: queue,
+                queue: content.liveInsights?.actionQueue,
+                pendingOrders: waiting,
+                onOpenOrders: onOpenOrders ?? {},
                 canOpenInbox: content.allows("inbox.reply"),
                 onOpenMessages: onOpenInbox,
                 onOpenMentions: onOpenMentions,
@@ -763,12 +929,54 @@ private extension OwnerEditFrame {
             )
             .padding(.top, 14)
         }
-        InsightTiles(
-            insights: content.insights,
-            onOpenInsights: openInsights,
-            title: content.hasInsightsV2 ? "Last 7 days" : "This week"
-        )
-        .padding(.top, 14)
+        // Someone who may not see the numbers gets no empty box in their place.
+        if !content.insights.isEmpty || openInsights != nil {
+            InsightTiles(
+                insights: content.insights,
+                onOpenInsights: openInsights,
+                title: content.hasInsightsV2 ? "Last 7 days" : "This week"
+            )
+            .padding(.top, 14)
+        }
+    }
+
+    /// Wave D: the counter's screen, for whoever runs orders.
+    @ViewBuilder var ordersSection: some View {
+        if let onOpenOrders {
+            // On a big screen Business Mode's banner, which says how many wait, is in view with this row.
+            let waiting = WideLayout.isBigScreen && home?.openOrders != nil ? 0 : content.pendingOrders ?? 0
+            OwnerSectionHeader(title: "Orders")
+            OwnerNavRow(
+                icon: .shoppingBag,
+                title: "Storefront orders",
+                subtitle: waiting > 0
+                    ? "\(BusinessInsightsFormat.count(waiting, "order")) waiting for you to accept"
+                    : "Accept, get ready and hand over pickup orders",
+                identifier: "businessOwner.ordersRow",
+                onOpen: onOpenOrders
+            )
+        }
+    }
+
+    /// Phase C1: a card customers fill by ordering.
+    @ViewBuilder var punchCardSection: some View {
+        if let punchCard {
+            OwnerNavRow(
+                icon: .ribbon,
+                title: "Punch card",
+                subtitle: punchCardWords(punchCard),
+                identifier: "businessOwner.punchCardRow",
+                onOpen: onOpenPunchCard
+            )
+            .padding(.top, Spacing.s2)
+        }
+    }
+
+    private func punchCardWords(_ card: LoyaltyOverviewDTO) -> String {
+        guard let program = card.program else { return "Give people a reason to come back" }
+        guard program.isActive else { return "Off" }
+        let people = card.stats?.enrolled ?? 0
+        return people > 0 ? "On \u{00B7} \(BusinessInsightsFormat.count(people, "customer"))" : "On"
     }
 
     /// Every location with its own hours and holidays (Hours above is the main one's).
@@ -961,7 +1169,7 @@ struct OwnerSectionHeader: View {
             Spacer()
             if let actionLabel {
                 if let onAction {
-                    Button { onAction() } label: { actionContent(actionLabel) }
+                    Button { onAction() } label: { actionContent(actionLabel).pointerHighlight(outset: Spacing.s2) }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("businessOwner.section.\(title).action")
                 } else {
@@ -992,17 +1200,26 @@ struct ManageServicesList: View {
     let services: [BusinessServiceRow]
     let onManage: @MainActor () -> Void
 
+    /// An imported catalog can have hundreds: the first few show here, so what is under them stays within reach.
+    private var shown: [BusinessServiceRow] {
+        services.count > 6 ? Array(services.prefix(5)) : services
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            ForEach(Array(services.enumerated()), id: \.element.id) { index, service in
-                Button { onManage() } label: { row(service) }
+            ForEach(Array(shown.enumerated()), id: \.element.id) { index, service in
+                Button { onManage() } label: { row(service).pointerRowHover() }
                     .buttonStyle(.plain)
-                if index < services.count - 1 {
+                if index < shown.count - 1 {
                     Rectangle()
                         .fill(Theme.Color.appBorderSubtle)
                         .frame(height: 1)
                         .padding(.leading, 14)
                 }
+            }
+            if shown.count < services.count {
+                Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+                seeAllButton
             }
             Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
             addButton
@@ -1032,7 +1249,7 @@ struct ManageServicesList: View {
                 Text(subtitle(service))
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.appTextSecondary)
-                    .lineLimit(1)
+                    .lineLimit(WideLayout.isBigScreen ? 2 : 1)
             }
             Spacer(minLength: Spacing.s2)
             Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
@@ -1045,7 +1262,21 @@ struct ManageServicesList: View {
     }
 
     private func subtitle(_ service: BusinessServiceRow) -> String {
-        [service.detail, service.priceLabel].compactMap { $0 }.joined(separator: " · ")
+        [service.detail, service.priceLabel].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private var seeAllButton: some View {
+        Button { onManage() } label: {
+            Text("See all \(services.count)")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Theme.Color.business)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 11)
+                .contentShape(Rectangle())
+                .pointerRowHover()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("businessOwner.seeAllServices")
     }
 
     private var addButton: some View {
@@ -1059,6 +1290,7 @@ struct ManageServicesList: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 11)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("businessOwner.addService")
@@ -1138,7 +1370,7 @@ struct PagesSummaryRow: View {
                     Text("Build menus, about pages and more with content blocks")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 }
                 Spacer(minLength: Spacing.s2)
                 Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
@@ -1146,6 +1378,7 @@ struct PagesSummaryRow: View {
             .padding(.horizontal, 14)
             .padding(.vertical, Spacing.s3)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .background(Theme.Color.appSurface)
@@ -1182,7 +1415,7 @@ struct TeamSummaryRow: View {
                     Text(canManage ? "Invite teammates and manage what each role can do" : "View your business teammates and their roles")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 }
                 Spacer(minLength: Spacing.s2)
                 Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
@@ -1190,6 +1423,7 @@ struct TeamSummaryRow: View {
             .padding(.horizontal, 14)
             .padding(.vertical, Spacing.s3)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .background(Theme.Color.appSurface)
@@ -1220,19 +1454,24 @@ struct OwnerDock: View {
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("businessOwner.previewAction")
 
-            Button { onEditPage() } label: {
-                dockLabel(icon: .edit2, title: "Edit page", tint: Theme.Color.appTextInverse, bold: true)
-                    .background(Theme.Color.businessSolid)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            if canEdit {
+                Button { onEditPage() } label: {
+                    dockLabel(icon: .edit2, title: "Edit page", tint: Theme.Color.appTextInverse, bold: true)
+                        .background(Theme.Color.businessSolid)
+                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .pointerLift()
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("businessOwner.editPage")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("businessOwner.editPage")
-            .disabled(!canEdit)
         }
+        // On an iPad the two buttons keep a button's width, centered, however wide the dashboard.
+        .padBottomActionWidth()
         .padding(.horizontal, 14)
         .padding(.top, 10)
         .padding(.bottom, Spacing.s2)
@@ -1263,6 +1502,13 @@ struct OwnerDock: View {
 @MainActor
 private struct OwnerLoadingLayout: View {
     let onBack: @MainActor () -> Void
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// As the dashboard's cover.
+    private var coverIsInColumn: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+    }
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -1270,28 +1516,46 @@ private struct OwnerLoadingLayout: View {
             OwnerTopBar(onBack: onBack, onOpenSettings: {})
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                    LinearGradient(
-                        colors: [Theme.Color.businessDark, Theme.Color.business],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                    .frame(height: 116)
-                    .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: Spacing.s2) {
-                        Shimmer(width: 68, height: 68, cornerRadius: 18)
-                        Shimmer(width: 200, height: 22, cornerRadius: Radii.sm)
-                        Shimmer(width: 130, height: 14, cornerRadius: Radii.sm)
+                    if !coverIsInColumn {
+                        LinearGradient(
+                            colors: [Theme.Color.businessDark, Theme.Color.business],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        .frame(height: 116)
+                        .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: Spacing.s2) {
+                            Shimmer(width: 68, height: 68, cornerRadius: 18)
+                            Shimmer(width: 200, height: 22, cornerRadius: Radii.sm)
+                            Shimmer(width: 130, height: 14, cornerRadius: Radii.sm)
+                        }
+                        .padding(.horizontal, Spacing.s4)
+                        .offset(y: -34)
                     }
-                    .padding(.horizontal, Spacing.s4)
-                    .offset(y: -34)
-                    Shimmer(height: 64, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s4)
-                    Shimmer(height: 104, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s4)
-                    Shimmer(height: 120, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s4)
+                    // In the dashboard's two columns where they fit; elsewhere one, as on a phone.
+                    WideColumns {
+                        Shimmer(height: 64, cornerRadius: Radii.lg)
+                            .placeColumn(.leading, order: 0)
+                        Shimmer(height: 104, cornerRadius: Radii.lg)
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.leading, order: 1, trimsTop: Spacing.s4)
+                        if coverIsInColumn {
+                            Shimmer(height: 230, cornerRadius: Radii.xl)
+                                .placeColumn(.trailing, order: 2)
+                        }
+                        Shimmer(height: 120, cornerRadius: Radii.lg)
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.trailing, order: 3, trimsTop: coverIsInColumn ? Spacing.s0 : Spacing.s4)
+                    }
+                    .wideColumnsMargins()
+                    .padding(.top, coverIsInColumn ? 14 : Spacing.s0)
                 }
                 .padding(.bottom, Spacing.s4)
             }
         }
         .background(Theme.Color.appBg)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .wideColumnsScreen()
         .accessibilityIdentifier("businessOwner.loading")
     }
 }

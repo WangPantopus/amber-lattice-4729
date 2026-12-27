@@ -55,6 +55,9 @@ class ForgotPasswordViewModel
         private val _uiState = MutableStateFlow(UiState())
         val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
+        /** The address typed at sign-in, never over one typed here. */
+        fun startWith(email: String) = _uiState.update { if (it.email.isBlank()) it.copy(email = email.trim()) else it }
+
         fun onEmailChange(value: String) = _uiState.update { it.copy(email = value, errorMessage = null) }
 
         fun clearError() = _uiState.update { it.copy(errorMessage = null) }

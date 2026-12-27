@@ -42,6 +42,8 @@ public final class BusinessProfileViewModel {
 
     /// Transient toast surface.
     public var toastMessage: String?
+    /// How long it stays at least: longer for what the person has to know before going on.
+    var toastSeconds = 2.0
 
     /// What the viewer can review here now (business Wave C); nil hides "Write a review".
     public private(set) var reviewAsk: EligibleReviewDTO?
@@ -448,10 +450,10 @@ extension BusinessProfileViewModel {
     }
 
     /// Counts a tap on the page's Call, Directions, Message, Ask for a quote or Book for the business's funnel
-    /// (Wave F): fire-and-forget, never from the owner's preview.
+    /// (Wave F), with where the page was opened from: fire-and-forget, never from the owner's preview.
     public func beacon(_ event: BusinessPublicEvent) {
         guard !isPreview, case let .loaded(content) = state, !content.viewerOnTeam else { return }
-        BusinessBeacon.send(event, businessId: businessId, source: .businessPage, client: client)
+        BusinessBeacon.send(event, businessId: businessId, source: inquirySource() ?? .businessPage, client: client)
     }
 
     /// Where the page was opened from, taken once (the host's, a mark its opener left, else a direct link); none for
@@ -470,6 +472,11 @@ extension BusinessProfileViewModel {
     private func viewSource() -> BusinessPageSource? {
         guard countsView, !viewCounted else { return nil }
         return pageOrigin()
+    }
+
+    /// How the buyer found the business, for an order from this page (Wave D).
+    var storefrontWayIn: String {
+        StorefrontWayIn.from(inquirySource())
     }
 
     /// Where a conversation started here was opened from: the map card says the Business Map, the page its origin.
@@ -527,13 +534,8 @@ extension BusinessProfileViewModel {
         let specialDays = (publicResponse?.specialHours ?? []).filter {
             $0.locationId == nil || primaryLocation == nil || $0.locationId == primaryLocation?.id
         }
-        let status = computeOpenState(
-            scopedHours,
-            special: specialDays,
-            openNow: primaryLocation.flatMap { publicResponse?.openNow[$0.id] },
-            now: now,
-            calendar: calendar
-        )
+        let openNow = primaryLocation.flatMap { publicResponse?.openNow[$0.id] }
+        let status = computeOpenState(scopedHours, special: specialDays, openNow: openNow, now: now, calendar: calendar)
         let hours = buildHours(from: scopedHours, weekday: weekday)
 
         let about = aboutText(profile: profile, business: business)
@@ -552,11 +554,12 @@ extension BusinessProfileViewModel {
             viewerIsOwner: detail.access?.isOwner ?? false
         )
 
+        let services = publicResponse?.catalog.map { buildService($0, mayAsk: mayAsk, mayBook: isCustomer) } ?? []
         return BusinessProfileContent(
             businessId: business.id,
             header: header,
             stats: buildStats(business: business, reviewsResponse: reviewsResponse, isNewlyClaimed: isNewlyClaimed),
-            categories: buildCategories(profile?.categories ?? []),
+            categories: Self.categoryChips(profile?.categories ?? []),
             allCategories: profile?.categories ?? [],
             about: about,
             aboutChips: buildAboutChips(profile: profile),
@@ -565,7 +568,7 @@ extension BusinessProfileViewModel {
             holidayHours: BusinessHolidayRow.rows(specialDays, calendar: calendar),
             serviceArea: serviceArea,
             otherLocations: publicResponse.map { otherLocations($0, mainId: primaryLocation?.id, now: now) } ?? [],
-            services: (publicResponse?.catalog ?? []).map { buildService($0, mayAsk: mayAsk, mayBook: isCustomer) },
+            services: services,
             gallery: [],
             reviewSummary: buildReviewSummary(business: business, reviewsResponse: reviewsResponse),
             reviews: (reviewsResponse?.reviews ?? []).map(buildReview),
@@ -582,7 +585,10 @@ extension BusinessProfileViewModel {
             trustCheckedOn: publicResponse?.trustCheckedOn,
             viewerOnTeam: !isCustomer,
             liveMoments: publicResponse?.activeMoments ?? [],
-            bookingPage: isCustomer ? publicResponse?.booking.flatMap { $0.enabled ? $0 : nil } : nil
+            bookingPage: isCustomer ? publicResponse?.booking.flatMap { $0.enabled ? $0 : nil } : nil,
+            storefront: publicResponse.flatMap { Storefront($0, services: services) },
+            loyalty: publicResponse?.loyalty,
+            giftCards: publicResponse?.giftCards
         )
     }
 
@@ -616,13 +622,14 @@ extension BusinessProfileViewModel {
             )
         }
 
-        let jobsCell = BusinessStatCell(id: "jobs", value: "\(jobs)", label: "Jobs done")
+        // Most businesses sell or book rather than do posted jobs: "0 Jobs done" on a café says nothing.
+        let jobsCell = jobs > 0 ? BusinessStatCell(id: "jobs", value: "\(jobs)", label: "Jobs done") : nil
 
         let thirdCell: BusinessStatCell = isNewlyClaimed
             ? BusinessStatCell(id: "new", value: "New", label: "On Pantopus", tint: .business)
             : .followers(followers)
 
-        return [ratingCell, jobsCell, thirdCell]
+        return [ratingCell, jobsCell, thirdCell].compactMap(\.self)
     }
 
     // MARK: Header
@@ -636,7 +643,7 @@ extension BusinessProfileViewModel {
         BusinessProfileHeader(
             displayName: name,
             handle: business.username,
-            locality: localityString(business: business, location: location),
+            locality: Self.localityString(business: business, location: location),
             // The business's own verification, as on My businesses and the owner
             // header. `business.verified` is the account row's flag, not the
             // business's verification, so it never earns the mark on its own.
@@ -652,7 +659,8 @@ extension BusinessProfileViewModel {
 
     // MARK: Categories
 
-    private func buildCategories(_ categories: [String]) -> [BusinessCategoryChip] {
+    /// The chips under the header, from the business's categories; the preview of a page being made draws them too.
+    static func categoryChips(_ categories: [String]) -> [BusinessCategoryChip] {
         categories.prefix(4).enumerated().map { index, name in
             BusinessCategoryChip(
                 id: name,
@@ -664,12 +672,12 @@ extension BusinessProfileViewModel {
         }
     }
 
-    private func matches(_ name: String, _ keywords: [String]) -> Bool {
+    private static func matches(_ name: String, _ keywords: [String]) -> Bool {
         let lower = name.lowercased()
         return keywords.contains { lower.contains($0) }
     }
 
-    private func categoryIcon(_ name: String) -> PantopusIcon {
+    private static func categoryIcon(_ name: String) -> PantopusIcon {
         let mapping: [(keywords: [String], icon: PantopusIcon)] = [
             (["clean"], .sparkles),
             (["handy", "repair", "fix"], .wrench),
@@ -685,7 +693,7 @@ extension BusinessProfileViewModel {
         return .tag
     }
 
-    private func categoryAccent(_ name: String) -> BusinessCategoryAccent {
+    private static func categoryAccent(_ name: String) -> BusinessCategoryAccent {
         if matches(name, ["clean"]) { return .cleaning }
         if matches(name, ["handy", "repair", "fix"]) { return .handyman }
         if matches(name, ["pet", "dog", "cat"]) { return .pet }
@@ -780,15 +788,34 @@ extension BusinessProfileViewModel {
             id: item.id,
             name: item.name,
             detail: item.description,
-            priceLabel: priceLabel(for: item),
+            priceLabel: Self.priceLabel(for: item),
             unit: nil,
             icon: .tag,
             asksQuote: mayAsk && item.canAskQuote == true,
-            booking: mayBook ? BusinessServiceBooking(item) : nil
+            booking: mayBook ? BusinessServiceBooking(item) : nil,
+            imageURL: item.imageURL
         )
     }
 
-    private func priceLabel(for item: BusinessCatalogItemDTO) -> String {
+    /// Things on its menu that the page's first 300 don't have, by their ids: without those that are gone,
+    /// and nil when nobody could tell.
+    func menuItems(_ ids: [String], places: [Storefront.Place]) async -> [StorefrontItem]? {
+        guard case let .loaded(content) = state, let handle = content.header.handle,
+              let answer: BusinessCatalogItemsResponse = try? await client.request(
+                  BusinessesEndpoints.menuItems(username: handle, ids: ids)
+              ) else { return nil }
+        return answer.items.map { item in
+            StorefrontItem(
+                item,
+                service: buildService(item, mayAsk: false, mayBook: false),
+                fields: answer.storefrontItems[item.id],
+                places: places
+            )
+        }
+    }
+
+    /// The page beside the editor (`EditBusinessPagePreview`) words its prices the same.
+    nonisolated static func priceLabel(for item: BusinessCatalogItemDTO) -> String {
         let currency = item.currency?.uppercased() ?? "USD"
         let symbol = currency == "USD" ? "$" : ""
         let formatDollars: (Int) -> String = { cents in
@@ -798,11 +825,11 @@ extension BusinessProfileViewModel {
             }
             return String(format: "%@%.2f", symbol, value)
         }
+        let unitSuffix = item.priceUnit.map { $0.isEmpty ? "" : "/\($0)" } ?? ""
         switch (item.priceCents, item.priceMaxCents) {
         case let (min?, max?) where max > min:
-            return "\(formatDollars(min)) – \(formatDollars(max))"
+            return "\(formatDollars(min)) – \(formatDollars(max))\(unitSuffix)"
         case let (price?, _):
-            let unitSuffix = item.priceUnit.map { "/\($0)" } ?? ""
             return "\(formatDollars(price))\(unitSuffix)"
         default:
             return item.kind == "donation" ? "Suggested" : "Contact"
@@ -882,7 +909,7 @@ extension BusinessProfileViewModel {
 
     // MARK: Misc
 
-    private func localityString(
+    nonisolated static func localityString(
         business: BusinessUserDetailDTO,
         location: BusinessLocationDTO?
     ) -> String? {

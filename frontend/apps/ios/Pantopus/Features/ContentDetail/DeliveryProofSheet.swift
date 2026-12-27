@@ -81,6 +81,10 @@ public struct DeliveryProofSheetView: View {
     @State private var errorText: String?
     @State private var pickerItem: PhotosPickerItem?
     @State private var photoPickerPresented = false
+    /// Dropped photos are still coming in; the proof waits for them.
+    @State private var isLoadingDrop = false
+    /// Library photos still coming in: a second one can be chosen while the first is on its way.
+    @State private var picksLoading = 0
     @State private var submittedAt = Date()
 
     public init(
@@ -104,8 +108,7 @@ public struct DeliveryProofSheetView: View {
             }
         }
         .background(Theme.Color.appSurface)
-        .presentationDetents(submitted ? [.medium] : [.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad(submitted ? [.medium] : [.large], dragIndicator: .visible)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("deliveryProofSheet")
         .photosPicker(
@@ -116,6 +119,19 @@ public struct DeliveryProofSheetView: View {
         .onChange(of: pickerItem) { _, newItem in
             handlePicked(newItem)
         }
+        .acceptsDroppedPhotos(limit: photoRoom, enabled: photoRoom > 0, isLoading: $isLoadingDrop, perform: takeDropped)
+        .sendsOnCommandReturn("Mark as Delivered", enabled: canSubmit && !submitted, isSending: submitting) {
+            Task { await submit() }
+        }
+        // While it is being sent it stays, on a phone too: closed, the task would stay undelivered without a word.
+        .keepsTypedWords(!closesFreely, isBusy: submitting)
+        .closesOnEscape(enabled: closesFreely, perform: onDismiss)
+    }
+
+    /// Delivered, or no photo, no word and nothing on its way: Esc closes the sheet, and so does a tap beside it on a big
+    /// screen.
+    private var closesFreely: Bool {
+        !submitting && (submitted || (photos.isEmpty && !isLoading && note.isEmpty))
     }
 
     // MARK: - State 1: ENTRY
@@ -162,8 +178,10 @@ public struct DeliveryProofSheetView: View {
                 Icon(.x, size: 17, strokeWidth: 2.4, color: Theme.Color.appTextSecondary)
                     .frame(width: 30, height: 30)
                     .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
+            .disabled(submitting)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("deliveryProof.close")
         }
@@ -175,7 +193,7 @@ public struct DeliveryProofSheetView: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             overline("Photo proof *")
             LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: 3),
+                columns: WideLayout.gridColumns(phone: 3, minimum: 96, spacing: Spacing.s2),
                 spacing: Spacing.s2
             ) {
                 ForEach(photos) { photo in
@@ -216,6 +234,7 @@ public struct DeliveryProofSheetView: View {
                         Icon(.x, size: 12, strokeWidth: 2.6, color: Theme.Color.appTextInverse)
                             .frame(width: 22, height: 22)
                             .background(Circle().fill(Color.black.opacity(0.6)))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove photo")
@@ -267,6 +286,7 @@ public struct DeliveryProofSheetView: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .strokeBorder(Theme.Color.appBorderStrong, style: StrokeStyle(lineWidth: 1.5, dash: [5]))
             )
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add photo")
@@ -341,6 +361,7 @@ public struct DeliveryProofSheetView: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .fill(canSubmit ? Theme.Color.primarySolid : Theme.Color.primary200)
             )
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(!canSubmit || submitting)
@@ -399,6 +420,7 @@ extension DeliveryProofSheetView {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .fill(Theme.Color.primarySolid)
                 )
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .padding(.horizontal, Spacing.s5)
@@ -458,7 +480,17 @@ extension DeliveryProofSheetView {
     }
 
     private var canSubmit: Bool {
-        !photos.isEmpty
+        !photos.isEmpty && !isLoading
+    }
+
+    /// A photo chosen or dropped is still coming in.
+    private var isLoading: Bool {
+        picksLoading > 0 || isLoadingDrop
+    }
+
+    /// How many more photos it takes; none while it is sent, or once it was.
+    private var photoRoom: Int {
+        submitting || submitted ? 0 : max(0, Self.maxPhotos - photos.count)
     }
 
     private var recapTitle: String {
@@ -480,12 +512,23 @@ extension DeliveryProofSheetView {
 
     private func handlePicked(_ newItem: PhotosPickerItem?) {
         guard let newItem else { return }
+        picksLoading += 1
         Task {
-            if let data = try? await newItem.loadTransferable(type: Data.self), !data.isEmpty {
-                let filename = "proof-\(UUID().uuidString.prefix(6)).jpg"
-                photos.append(DeliveryProofPhoto(data: data, filename: filename, mimeType: "image/jpeg"))
+            if let data = try? await newItem.loadTransferable(type: Data.self), !data.isEmpty, photoRoom > 0 {
+                let file = MultipartFile.photo(data, name: "proof-\(UUID().uuidString.prefix(6))")
+                photos.append(DeliveryProofPhoto(data: data, filename: file.filename, mimeType: file.mimeType))
             }
+            picksLoading -= 1
             pickerItem = nil
+        }
+    }
+
+    /// Photos dragged in from another app beside it.
+    private func takeDropped(_ dropped: [DroppedPhoto]) {
+        guard !submitting, !submitted else { return }
+        for photo in dropped.prefix(photoRoom) {
+            let filename = "proof-\(UUID().uuidString.prefix(6)).\(photo.fileExtension)"
+            photos.append(DeliveryProofPhoto(data: photo.data, filename: filename, mimeType: photo.mimeType))
         }
     }
 

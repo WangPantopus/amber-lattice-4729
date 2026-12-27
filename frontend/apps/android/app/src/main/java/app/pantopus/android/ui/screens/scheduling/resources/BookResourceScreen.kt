@@ -156,7 +156,7 @@ private fun BookForm(
         BookFormContent(form = form, viewModel = viewModel, isDimmed = form.isSubmitting)
         if (form.isSubmitting) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                SavingOverlay(label = "Booking the charger")
+                SavingOverlay(label = if (form.resourceName.isBlank()) "Booking" else "Booking ${form.resourceName}")
             }
         }
     }

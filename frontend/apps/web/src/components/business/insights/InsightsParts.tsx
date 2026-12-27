@@ -48,7 +48,8 @@ export function KpiTile({ label, value, sub, trend, period, onOpen, openLabel, u
       <span className="mt-0.5 block min-h-[1rem] text-xs text-app-text-secondary">{unavailable ? 'Couldn’t load this just now' : sub}</span>
     </>
   );
-  const cls = 'block h-full min-h-[104px] w-full rounded-xl border border-app-border bg-app-surface p-4 text-left';
+  // A column from the top: a stretched button would centre its words, below those of the tile beside it.
+  const cls = 'flex h-full min-h-[104px] w-full flex-col justify-start rounded-xl border border-app-border bg-app-surface p-4 text-left';
   return onOpen ? (
     <button type="button" onClick={onOpen}
       className={`${cls} transition hover:border-violet-300 hover:bg-app-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500`}>

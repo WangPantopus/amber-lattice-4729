@@ -102,21 +102,27 @@ extension MomentsComposerModel {
     }
 }
 
+/// The part of the video picked in Loop, before it is made.
+struct MomentsStudioLoopPick {
+    var start = 0.0
+    var length = 3.0
+    var bounce = false
+    /// The video's length, read when the sheet opens (nil until then).
+    var seconds: Double?
+
+    var longest: Double {
+        min(bounce ? MomentsLoopMaker.longestBounce : MomentsLoopMaker.longest, max((seconds ?? 0) - start, MomentsLoopMaker.shortest))
+    }
+}
+
 /// The Studio's Loop sheet: where the part starts, how long it lasts, Bounce, and making it.
 struct MomentsStudioLoopSheet: View {
     let model: MomentsComposerModel
+    /// Held outside this view (`MomentsStudioBegun`), so a fold keeps it.
+    @Binding var pick: MomentsStudioLoopPick
     let onDone: () -> Void
-    @State private var start = 0.0
-    @State private var length = 3.0
-    @State private var bounce = false
     @State private var making = false
     @State private var failed = false
-    /// The video's length, read when the sheet opens (nil until then).
-    @State private var seconds: Double?
-
-    private var longest: Double {
-        min(bounce ? MomentsLoopMaker.longestBounce : MomentsLoopMaker.longest, max((seconds ?? 0) - start, MomentsLoopMaker.shortest))
-    }
 
     var body: some View {
         ScrollView {
@@ -129,11 +135,13 @@ struct MomentsStudioLoopSheet: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if let seconds, MomentsComposerModel.loopFits(seconds) {
+                if let seconds = pick.seconds, MomentsComposerModel.loopFits(seconds) {
                     let shortest = MomentsLoopMaker.shortest
-                    slider("Starts at", value: $start, in: 0...max(seconds - shortest, 0.01), id: "moments.studio.loop.start")
-                    slider("Lasts", value: $length, in: shortest...max(longest, shortest + 0.01), id: "moments.studio.loop.length")
-                    Toggle(isOn: $bounce) {
+                    let latest = max(seconds - shortest, 0.01)
+                    let longest = max(pick.longest, shortest + 0.01)
+                    slider("Starts at", value: $pick.start, in: 0...latest, id: "moments.studio.loop.start")
+                    slider("Lasts", value: $pick.length, in: shortest...longest, id: "moments.studio.loop.length")
+                    Toggle(isOn: $pick.bounce) {
                         VStack(alignment: .leading, spacing: 1) {
                             Text("Bounce")
                                 .font(.system(size: 14, weight: .medium))
@@ -148,7 +156,7 @@ struct MomentsStudioLoopSheet: View {
                     .frame(minHeight: 52)
                     .accessibilityIdentifier("moments.studio.loop.bounce")
                     actions
-                } else if seconds == nil {
+                } else if pick.seconds == nil {
                     ProgressView()
                         .frame(maxWidth: .infinity, minHeight: 80)
                 } else {
@@ -169,8 +177,8 @@ struct MomentsStudioLoopSheet: View {
             .padding(.bottom, Spacing.s4)
         }
         .task { await begin() }
-        .onChange(of: bounce) { _, _ in length = min(length, longest) }
-        .onChange(of: start) { _, _ in length = min(length, longest) }
+        .onChange(of: pick.bounce) { _, _ in pick.length = min(pick.length, pick.longest) }
+        .onChange(of: pick.start) { _, _ in pick.length = min(pick.length, pick.longest) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.studio.loop")
         // What is inside scrolls at every rest; the sheet moves only by its grabber (PHASE-6 G).
@@ -183,7 +191,7 @@ struct MomentsStudioLoopSheet: View {
                 Task {
                     making = true
                     failed = false
-                    let made = await model.makeLoop(start: start, length: min(length, longest), bounce: bounce)
+                    let made = await model.makeLoop(start: pick.start, length: min(pick.length, pick.longest), bounce: pick.bounce)
                     making = false
                     if made { onDone() } else { failed = true }
                 }
@@ -208,14 +216,18 @@ struct MomentsStudioLoopSheet: View {
 
     /// Opening it again shows the loop that's on; the first time, the first three seconds (or all of a shorter video).
     private func begin() async {
+        // Read already: a fold made this view again, and the sliders stay where they were put.
+        guard pick.seconds == nil else { return }
         let shown = await model.loopSource()?.video.seconds ?? 0
+        // A fold ends this view's reading, and the next view's may be done first.
+        guard !Task.isCancelled, pick.seconds == nil else { return }
         if let loop = model.studioLoop {
-            (start, length, bounce) = (loop.start, loop.length, loop.bounce)
+            (pick.start, pick.length, pick.bounce) = (loop.start, loop.length, loop.bounce)
         } else {
-            start = 0
-            length = min(3, max(shown, MomentsLoopMaker.shortest))
+            pick.start = 0
+            pick.length = min(3, max(shown, MomentsLoopMaker.shortest))
         }
-        seconds = shown
+        pick.seconds = shown
     }
 
     private func slider(_ title: String, value: Binding<Double>, in range: ClosedRange<Double>, id: String) -> some View {
@@ -248,6 +260,7 @@ struct MomentsStudioLoopSheet: View {
                 .frame(minHeight: 44)
                 .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceRaised))
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: on ? 0 : 1))
+                .pointerLift(cornerRadius: Radii.pill)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -258,12 +271,8 @@ extension View {
     /// The Studio's Loop sheet over the stage, dark like its other sheets.
     func studioLoopSheet(model: MomentsComposerModel, isPresented: Binding<Bool>) -> some View {
         // Closed with no loop on a Live Photo's motion: back to the photo (`MomentsStudioLiveLoop`).
-        sheet(isPresented: isPresented, onDismiss: { model.studioBackToLiveStill() }, content: {
-            MomentsStudioLoopSheet(model: model) { isPresented.wrappedValue = false }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
-                .environment(\.colorScheme, .dark)
+        studioToolSheet(isPresented: isPresented, onDismiss: { model.studioBackToLiveStill() }, content: {
+            MomentsStudioLoopSheet(model: model, pick: Bindable(model.marking).begun.loop) { isPresented.wrappedValue = false }
         })
     }
 }

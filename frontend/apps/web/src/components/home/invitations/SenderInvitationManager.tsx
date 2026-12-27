@@ -7,11 +7,19 @@ import { homeInviteDates } from '@/lib/homeInviteDates';
 import { useSender } from './useSender';
 import { deliveryMessage, senderMessage, type SenderInput, type SenderPayload, type SenderInvitation } from './senderModel';
 import { chosenUsername } from '@pantopus/utils';
+import { useHomePermissions } from '../useHomePermissions';
 const button='rounded-lg border border-app-border px-4 py-2 text-sm font-medium disabled:opacity-50';
 const primary=button+' bg-slate-900 text-white';
 const field='w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-sm';
-const roles=[['tenant','Tenant / Roommate','member'],['spouse','Spouse / Partner (Co-admin)','admin'],['extended_family','Extended Family','member'],
+// The relationships offered, and the role each gives. A roommate lives with the household; a tenant rents the home and
+// has a role of their own, without the household's documents. Those two are sent as the role alone (unnamedPresets).
+const roles=[['roommate','Roommate','member'],['renter','Tenant','lease_resident'],['spouse','Spouse / Partner (Co-admin)','admin'],['extended_family','Extended Family','member'],
   ['child','Child','restricted_member'],['airbnb_guest','Short Stay Guest','guest'],['cleaner_vendor','Cleaner / Vendor','guest']];
+const unnamedPresets=['roommate','renter'];
+const roleNames:Record<string,string>={member:'Member',admin:'Administrator',manager:'Manager',guest:'Guest',restricted_member:'Restricted member',lease_resident:'Tenant',owner:'Owner'};
+const roleHints:Record<string,string>={member:'Sees who lives here, the household’s documents and the emergency information.',
+  lease_resident:'Sees who lives here and the emergency information, not the household’s documents.',
+  admin:'Can do everything here except what is about owning the home.'};
 function recipient(i:SenderInvitation){
   // A made-up username (user_…) is never shown: the name alone, or the email.
   const handle=chosenUsername(i.invitee?.username);
@@ -20,8 +28,9 @@ function recipient(i:SenderInvitation){
 }
 function invitationRole(i:SenderInvitation){
   const role=i.proposed_role_base??i.proposed_role;
-  const label=({member:'Member',admin:'Administrator',manager:'Manager',guest:'Guest',restricted_member:'Restricted member',lease_resident:'Resident',owner:'Owner'} as Record<string,string>)[role||'']||role||'As recorded in the invitation';
-  const preset=i.proposed_preset_key?.startsWith('access_request:')?'Household approval':roles.find(r=>r[0]===i.proposed_preset_key)?.[1];
+  const label=roleNames[role||'']||role||'As recorded in the invitation';
+  // Invitations sent before the two were offered apart carry the old name.
+  const preset=i.proposed_preset_key?.startsWith('access_request:')?'Household approval':i.proposed_preset_key==='tenant'?'Tenant / Roommate':roles.find(r=>r[0]===i.proposed_preset_key)?.[1];
   return preset?`${preset} (${label})`:label;
 }
 function terms(i:SenderInvitation){return <dl className="space-y-2 text-sm"><div><dt className="font-medium">Recipient</dt><dd className="break-words">{recipient(i)}</dd></div>
@@ -98,13 +107,19 @@ function reviewMessage(review:{action:string;payload?:SenderPayload}){
     :'We’ll send it to their Pantopus notifications. They join the household only if they accept.';
 }
 function PayloadSummary({payload:p}:{payload:SenderPayload}){return <dl className="space-y-2 text-sm"><div><dt className="font-medium">Recipient</dt><dd className="break-words">{p.email|| (p.username?'@'+p.username:p.user_id?'Selected Pantopus account':'Anyone with the invitation link')}</dd></div>
-  <div><dt className="font-medium">Household role</dt><dd>{roles.find(r=>r[0]===p.preset_key)?.[1]||p.relationship||'Member'}</dd></div>
+  <div><dt className="font-medium">Household role</dt><dd>{roles.find(r=>r[0]===p.preset_key)?.[1]||roleNames[p.relationship||'member']||p.relationship}</dd></div>
   {p.start_at&&<div><dt>Access starts</dt><dd>{new Date(p.start_at).toLocaleString()}</dd></div>}{p.end_at&&<div><dt>Access ends</dt><dd>{new Date(p.end_at).toLocaleString()}</dd></div>}
   {p.message&&<div><dt>Message</dt><dd className="whitespace-pre-wrap break-words">{p.message}</dd></div>}</dl>;}
 function CreateInvitationForm({homeId,disabled,prepare}:{homeId:string;disabled:boolean;prepare:(input:SenderInput)=>Promise<unknown>}){
   const [mode,setMode]=useState('email'),[email,setEmail]=useState(''),[query,setQuery]=useState(''),[selected,setSelected]=useState<{id:string;username:string}|null>(null);
   const [results,setResults]=useState<{id:string;username:string;name?:string}[]>([]),[searching,setSearching]=useState(false),[searchError,setSearchError]=useState('');
-  const [preset,setPreset]=useState('tenant'),[start,setStart]=useState(''),[end,setEnd]=useState(''),[message,setMessage]=useState(''),[error,setError]=useState('');
+  // Only an owner brings in an admin: the server refuses it from anybody else. Until their access is known, all are offered.
+  const {access}=useHomePermissions(),known=access?.isOwner,[owns,setOwns]=useState<boolean|undefined>(known);
+  useEffect(()=>{if(known!==undefined){setOwns(known);return;}let current=true;
+    api.homeIam.getMyHomeAccess(homeId).then(a=>{if(current)setOwns(a.isOwner);}).catch(()=>{});return()=>{current=false;};},[known,homeId]);
+  const offered=owns===false?roles.filter(r=>r[2]!=='admin'):roles;
+  const [preset,setPreset]=useState('roommate'),[start,setStart]=useState(''),[end,setEnd]=useState(''),[message,setMessage]=useState(''),[error,setError]=useState('');
+  const hint=roleHints[roles.find(r=>r[0]===preset)![2]];
   useEffect(()=>{let current=true;setResults([]);setSearchError('');if(mode!=='username'||query.trim().length<2||selected){setSearching(false);return;}
     setSearching(true);const timer=setTimeout(async()=>{try{const res=await api.get<{users:{id:string;username:string;name?:string}[]}>(`/api/users/search?q=${encodeURIComponent(query.trim())}&limit=5`);
       if(!Array.isArray(res.users)||res.users.some(u=>!u.id||!u.username))throw new Error();if(current)setResults(res.users);
@@ -115,7 +130,7 @@ function CreateInvitationForm({homeId,disabled,prepare}:{homeId:string;disabled:
   const submit=async(e:React.FormEvent)=>{e.preventDefault();setError('');try{if(mode==='username'&&!selected&&!exactUsername)throw new Error('Type their exact username, or pick them from the list.');
     if(mode==='email'&&!email.trim().includes('@'))throw new Error('Enter a valid email address.');const role=roles.find(r=>r[0]===preset)!;
     await prepare({home_id:homeId,action:'create',payload:{...(mode==='email'?{email:email.trim()}:mode==='username'?(selected?{user_id:selected.id,username:selected.username}:{username:exactUsername}):{}),
-      relationship:role[2],preset_key:preset,...homeInviteDates(start,end),...(message.trim()?{message:message.trim()}: {})}});
+      relationship:role[2],...(unnamedPresets.includes(preset)?{}:{preset_key:preset}),...homeInviteDates(start,end),...(message.trim()?{message:message.trim()}: {})}});
   }catch(e){setError(e instanceof Error?e.message:'Review the invitation details.');}};
   return <form onSubmit={e=>void submit(e)} className="space-y-4" aria-label="Create household invitation"><h3 className="font-semibold">New invitation</h3>
     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
@@ -127,7 +142,8 @@ function CreateInvitationForm({homeId,disabled,prepare}:{homeId:string;disabled:
           {searching&&<p role="status" className="text-sm">Searching…</p>}{searchError&&<p role="alert" className="text-sm text-red-700">{searchError}</p>}
           {selected?<p className="text-sm">Selected @{selected.username}</p>:results.map(u=><button type="button" key={u.id} className={button+' block w-full text-left'} onClick={()=>{setSelected(u);setQuery(u.username);}}>{u.name||u.username} (@{u.username})</button>)}
           {!selected&&!searching&&!searchError&&query.trim().length>=2&&results.length===0&&<p className="text-sm">{exactUsername?`No profiles match. If @${exactUsername} is their exact username, you can still invite them.`:'No profiles match.'}</p>}</div>:<p className="text-sm">Anyone with the link can accept this invitation. Share it only with the person you’re inviting.</p>}
-      <label className="block space-y-1 text-sm"><span>Role in household</span><select value={preset} onChange={e=>setPreset(e.target.value)} className={field}>{roles.map(r=><option key={r[0]} value={r[0]}>{r[1]}</option>)}</select></label>
+      <div className="space-y-1"><label className="block space-y-1 text-sm"><span>Role in household</span><select value={preset} onChange={e=>setPreset(e.target.value)} className={field} aria-describedby={hint&&'invite-role-hint'}>{offered.map(r=><option key={r[0]} value={r[0]}>{r[1]}</option>)}</select></label>
+        {hint&&<p id="invite-role-hint" className="text-xs text-app-text-secondary">{hint}</p>}</div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><label className="space-y-1 text-sm"><span>Start date (optional)</span><input type="date" value={start} onChange={e=>setStart(e.target.value)} className={field}/></label>
         <label className="space-y-1 text-sm"><span>End date (inclusive, optional)</span><input type="date" value={end} onChange={e=>setEnd(e.target.value)} className={field}/></label></div>
       <p className="text-xs text-app-text-secondary">Dates use this device&apos;s time zone.</p>

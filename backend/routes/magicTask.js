@@ -25,10 +25,14 @@ const Joi = require('joi');
 const logger = require('../utils/logger');
 const { generateMagicDraft, generateBasicDraft, VALID_CATEGORIES, canonicalGigCategory } = require('../services/magicTaskService');
 const { aiDraftLimiter } = require('../middleware/rateLimiter');
+const { withoutAi, mayStartByItself } = require('../services/pulse/aiSetting');
 const { checkDraftBudget } = require('../services/ai/assistantBudget');
 const { resolveModel } = require('../config/anthropic');
 const { userTimeZone } = require('../services/ai/chatContext');
 const { inferEngagementMode } = require('../services/offerScoringService');
+const gigPriceRules = require('../services/gigPriceRules');
+const jobScope = require('../services/deals/scope');
+const { DealError, scopeOn } = require('../services/deals/switches');
 const {
   careDetailsSchema,
   logisticsDetailsSchema,
@@ -43,6 +47,7 @@ const { fanoutUrgentTask } = require('../services/urgentFanoutService');
 const { alertMatchingSavedSearches } = require('../services/savedSearchAlertService');
 const { checkHomePermission } = require('../utils/homePermissions');
 const { hasUsableCoordinates } = require('../services/seederProvisioningService');
+const { adultRefusal } = require('../services/gigEligibility');
 
 // ── Undo window duration (ms) ────────────────────────────────
 const UNDO_WINDOW_MS = 10_000; // 10 seconds
@@ -68,6 +73,8 @@ const magicPostSchema = Joi.object({
     title: Joi.string().max(255).required(),
     description: Joi.string().max(5000).required(),
     category: Joi.string().max(100).optional(),
+    // What the job must include, from the category's list (GET /api/gigs/requirements).
+    requirements: Joi.array().max(6).items(Joi.object({ key: Joi.string().max(40).required(), by: Joi.string().valid('helper', 'poster').default('helper') })).allow(null).optional(),
     tags: Joi.array().items(Joi.string().max(50)).max(5).optional(),
     pay_type: Joi.string().valid('fixed', 'hourly', 'offers').default('offers'),
     // The same dollar rule as POST /api/gigs, within this composer's own caps.
@@ -125,6 +132,7 @@ const magicPostSchema = Joi.object({
   beneficiary_user_id: Joi.string().uuid().allow(null).optional(),
   source_flow: Joi.string().valid('magic', 'classic', 'template', 'context_shortcut').default('magic'),
   engagement_mode: Joi.string().valid('instant_accept', 'curated_offers', 'quotes').optional(),
+  hold_payment_method_id: Joi.string().uuid().allow(null).optional(),
   // T6.0b — helper-engagement format (in_person / drop_off / remote / hybrid).
   task_format: Joi.string().valid('in_person', 'drop_off', 'remote', 'hybrid').optional(),
   ai_confidence: Joi.number().min(0).max(1).allow(null).optional(),
@@ -357,7 +365,8 @@ router.post('/magic-draft', verifyToken, withPlainFallback, aiDraftLimiter, vali
 
   logger.info('Magic draft requested', { userId, textLength: text.length });
 
-  if (req.aiDraftRefused || await checkDraftBudget(userId)) {
+  // It starts while the words are typed, so it goes by the person's Pantopus AI setting (and the notice on the phones).
+  if (withoutAi(req) || req.aiDraftRefused || !(await mayStartByItself(req)) || await checkDraftBudget(userId)) {
     try {
       return res.json(generateBasicDraft(text, context || {}));
     } catch (fallbackErr) {
@@ -437,6 +446,9 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
   if (scheduleError) return res.status(400).json({ error: scheduleError, code: 'INVALID_SCHEDULE' });
 
   try {
+    const refusal = await adultRefusal(userId, 'post a task');
+    if (refusal) return res.status(refusal.status).json(refusal.body);
+
     // ── Proxy posting check ──
     let effectiveUserId = userId;
     let createdBy = userId;
@@ -508,7 +520,14 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
     // Last-resort default to satisfy the "price > 0" DB constraint.
     if (price <= 0) price = 1;
 
+    const card = await gigPriceRules.cardFor(
+      { engagement_mode: resolvedEngagementMode, pay_type: draft.pay_type, price }, effectiveUserId, req.body.hold_payment_method_id);
+    if (card.refusal) return res.status(card.refusal.status).json(card.refusal.body);
+
+    const requirements = await scopeOn(req.user) ? jobScope.cleanRequirements(draft.requirements, draft.category) : undefined;
+
     const gigData = {
+      ...(requirements ? { requirements } : {}),
       title: draft.title,
       description: draft.description,
       price,
@@ -560,6 +579,7 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
       // Source tracking
       source_flow: source_flow || 'magic',
       engagement_mode: resolvedEngagementMode,
+      ...(card.id ? { hold_payment_method_id: card.id } : {}),
       // T6.0b — helper-engagement format. Gig.task_format is NOT NULL and an
       // explicit null skips the column default, so default it here as gigs.js does.
       task_format: task_format || 'in_person',
@@ -603,13 +623,18 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
     const { data: gig, error } = await supabaseAdmin
       .from('Gig')
       .insert(gigData)
-      .select('id, title, description, price, category, status, created_at, user_id, created_by, undo_expires_at, schedule_type, pay_type')
+      .select('id, title, description, price, category, status, created_at, user_id, created_by, undo_expires_at, schedule_type, pay_type, requirements, scope_version')
       .single();
 
     if (error) {
       logger.error('Magic post insert error', { error: error.message, userId });
       return res.status(500).json({ error: 'Failed to create task' });
     }
+
+    // What the job includes, only for a task that says so: installed apps get the answer they know.
+    const { requirements: _stored, scope_version: scopeVersion, ...postedGig } = gig;
+    const rows = jobScope.requirementRows(gig);
+    if (rows) Object.assign(postedGig, { requirements: rows, scope_version: scopeVersion });
 
     // ── Compute nearby helpers + urgent fanout in parallel (with timeout) ──
     const locationCoords = normalizedLocation
@@ -619,7 +644,8 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
     // P6 — saved-search alerts. Fire-and-forget: a fan-out failure must
     // never fail the post.
     if (locationCoords) {
-      alertMatchingSavedSearches(gig, locationCoords).catch(() => {});
+      const shownAs = { location_precision: gigData.location_precision, reveal_policy: gigData.reveal_policy };
+      alertMatchingSavedSearches({ ...gig, ...shownAs }, locationCoords).catch(() => {});
     }
 
     let nearbyHelpers = null;
@@ -719,7 +745,7 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
     res.status(201).json({
       message: 'Task posted',
       gig: {
-        ...gig,
+        ...postedGig,
         undo_window_ms: UNDO_WINDOW_MS,
         can_undo: true,
       },
@@ -727,6 +753,7 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
       notified_count: notifiedCount,
     });
   } catch (err) {
+    if (err instanceof DealError) return res.status(err.status).json({ error: err.message, code: err.code });
     logger.error('Magic post error', { error: err.message, userId });
     res.status(500).json({ error: 'Failed to create task' });
   }

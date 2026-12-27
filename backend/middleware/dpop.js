@@ -158,7 +158,8 @@ async function verifyDpop(req, opts = {}) {
     logger.warn('auth.dpop.invalid', {
       errorCode: code,
       reason: err.message,
-      path: req.originalUrl || req.path,
+      // Without its query: what somebody searched for or typed can stand there.
+      path: String(req.originalUrl || req.path || '').split('?')[0],
       ip: req.ip,
     });
     return { ok: false, status: 401, code, error: code === 'DPOP_REPLAY' ? 'DPoP proof replayed' : 'Invalid DPoP proof' };

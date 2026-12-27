@@ -4,8 +4,8 @@
 // Token: base64url(payloadJson) + "." + base64url(HMAC-SHA256(STEP_UP_SECRET, payloadJson))
 // payload { uid, sid, purpose, method, jti, exp }   — 5 min
 // purposes: delete_account | revoke_device | revoke_sessions |
-//           change_security_prefs | generic (wildcard, from /reauthenticate)
-// one-shot for delete_account | revoke_device | revoke_sessions — the jti is
+//           change_security_prefs | allow_item_hold | generic (wildcard, from /reauthenticate)
+// one-shot for delete_account | revoke_device | revoke_sessions | allow_item_hold — the jti is
 // consumed in AuthChallenge (purpose 'stepup_used', PK conflict ⇒ used).
 //
 // Restored-session rule: a token obtained with method 'device_key' is refused
@@ -24,8 +24,9 @@ const logger = require('../utils/logger');
 const authPolicy = require('../config/authPolicy');
 const authSessionService = require('../services/authSessionService');
 
-const PURPOSES = Object.freeze(['delete_account', 'revoke_device', 'revoke_sessions', 'change_security_prefs', 'generic']);
-const ONE_SHOT_PURPOSES = Object.freeze(['delete_account', 'revoke_device', 'revoke_sessions']);
+const PURPOSES = Object.freeze(['delete_account', 'revoke_device', 'revoke_sessions', 'change_security_prefs', 'allow_item_hold', 'generic']);
+const ONE_SHOT_PURPOSES = Object.freeze(['delete_account', 'revoke_device', 'revoke_sessions', 'allow_item_hold']);
+const EXACT_PURPOSES = Object.freeze(['allow_item_hold']);
 const METHODS = Object.freeze(['password', 'device_key', 'passkey', 'oauth']);
 const HEADER = 'x-step-up';
 
@@ -150,7 +151,8 @@ async function methodsFor(req, purpose = null) {
 
 async function reject(req, res, purpose, reason) {
   const methods = await methodsFor(req, purpose);
-  logger.info('auth.stepup.required', { purpose, reason, userId: req.user?.id, path: req.originalUrl || req.path });
+  // Without its query, as in dpop.js.
+  logger.info('auth.stepup.required', { purpose, reason, userId: req.user?.id, path: String(req.originalUrl || req.path || '').split('?')[0] });
   return res.status(403).json({
     error: 'Please verify it is you to continue.',
     code: 'STEP_UP_REQUIRED',
@@ -179,7 +181,8 @@ function requireStepUp(purpose) {
       const payload = verifyStepUpToken(token);
       if (!payload) return reject(req, res, purpose, 'invalid');
       if (payload.uid !== req.user.id) return reject(req, res, purpose, 'user_mismatch');
-      if (payload.purpose !== purpose && payload.purpose !== 'generic') return reject(req, res, purpose, 'purpose_mismatch');
+      // Money: only a proof that was asked for this, never one that was given for something else.
+      if (payload.purpose !== purpose && (payload.purpose !== 'generic' || EXACT_PURPOSES.includes(purpose))) return reject(req, res, purpose, 'purpose_mismatch');
 
       // Session binding: when we know the current session, the token must be for it.
       const currentSid = req.session?.id

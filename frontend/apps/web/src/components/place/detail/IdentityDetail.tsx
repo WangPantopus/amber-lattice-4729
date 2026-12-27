@@ -22,16 +22,16 @@ import type { PlaceIntelligence } from '@pantopus/types';
 import { BadgeCheck, Check, FileText, ScanFace, Mailbox, Download, ChevronRight, LayoutDashboard, ShieldCheck, Ban, Loader2, Fingerprint, Copy, Eye, Clock, MailCheck, TriangleAlert, Info, CircleCheck, CircleX, EyeOff } from 'lucide-react';
 import Chip from '@/components/archetypes/primitives/Chip';
 import ErrorState from '@/components/ui/ErrorState';
-import { LockedCard, DetailHeader, DetailSectionLabel, SourceNote, InfoNote } from '@/components/archetypes/place';
+import { LockedCard, DetailHeader, DetailSectionLabel, SourceNote, InfoNote, TextButton } from '@/components/archetypes/place';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { failureMessage } from '@/components/home/share/shareFailure';
 import { queryKeys } from '@/lib/query-keys';
 import { launchFeatures } from '@/lib/featureFlags';
-import { getItemDetail, type MailboxApiError } from '@/lib/mailbox-api';
-import { mailboxKeys } from '@/lib/mailbox-queries';
+import type { MailboxApiError } from '@/lib/mailbox-api';
 import { mailLoadMessage } from '@/components/mailbox/mailLoadMessage';
 import { detailAddress } from './sections';
+import { useLeaf } from './useLeaf';
 import { useVerifyOptions } from '../fastVerify/useVerifyOptions';
 import { FAST_VERIFY_WORDS, verifiedByFromOptions } from '../fastVerify/fastVerifyWords';
 import {
@@ -235,7 +235,9 @@ function IssuedLetterCard({ letter, homeId }: { letter: ResidencyLetter; homeId:
   const onOpenInMail = async () => {
     setMailing(true);
     try {
-      const id = await residencyMailId(letter.id);
+      // The Mail client comes only for someone who opens a letter there.
+      const [id, { getItemDetail }, { mailboxKeys }] = await Promise.all([
+        residencyMailId(letter.id), import('@/lib/mailbox-api'), import('@/lib/mailbox-queries')]);
       await queryClient.fetchQuery({ queryKey: mailboxKeys.itemDetail(id), queryFn: () => getItemDetail(id) });
       router.push(`/app/mailbox/personal/${id}`);
     } catch (err) {
@@ -336,8 +338,7 @@ function ResidencyLetterLeaf({ facts, homeId, address, onBack }: { facts: Omit<L
         /* the issued card's PDF button is the retry path */
       }
     },
-    // The API client rejects with a plain object, never an Error; keep the
-    // server's reason (e.g. a role refusal or the daily limit) instead of "Try again".
+    // The server's reason (e.g. a role refusal or the daily limit), not only "Try again".
     onError: (err) => toast.error(failureMessage(err, 'Could not issue the letter. Try again.')),
   });
 
@@ -365,7 +366,7 @@ function ResidencyLetterLeaf({ facts, homeId, address, onBack }: { facts: Omit<L
             onChange={(e) => setPurpose(e.target.value)}
             maxLength={140}
             placeholder="e.g. New library card application"
-            className="w-full h-[46px] px-3.5 text-[15px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-[10px] outline-none transition focus:border-primary-600 focus:ring-4 focus:ring-primary-600/10 placeholder:text-app-text-muted"
+            className="w-full h-[46px] px-3.5 text-[16px] md:text-[15px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-[10px] outline-none transition focus:border-primary-600 focus:ring-4 focus:ring-primary-600/10 placeholder:text-app-text-muted"
           />
           <div className="text-[12px] text-app-text-muted mt-1.5 leading-[17px]">Appears on the letter as the stated purpose. Leave blank for general verification.</div>
         </div>
@@ -387,10 +388,12 @@ function ResidencyLetterLeaf({ facts, homeId, address, onBack }: { facts: Omit<L
           Issuing creates the official PDF with a unique verification code and starts the download. The letter states only what you&apos;ve already verified; you can revoke it any time.
         </InfoNote>
 
-        {(letters.length > 0 || lettersQuery.isLoading) && (
+        {(letters.length > 0 || lettersQuery.isLoading || lettersQuery.isError) && (
           <>
             <DetailSectionLabel>Issued letters</DetailSectionLabel>
-            {lettersQuery.isLoading ? (
+            {lettersQuery.isError && !letters.length ? (
+              <ErrorState message="Could not load your letters. Try again." onRetry={() => void lettersQuery.refetch()} />
+            ) : lettersQuery.isLoading ? (
               <div className="bg-app-surface border border-app-border rounded-2xl shadow-sm p-4 text-[13.5px] text-app-text-muted">Loading your letters…</div>
             ) : (
               <div className="flex flex-col gap-2.5">
@@ -436,7 +439,12 @@ function MailboxCheckCard({ homeId }: { homeId: string }) {
     return <div className="bg-app-surface border border-app-border rounded-2xl shadow-sm p-4 text-[13.5px] text-app-text-muted">Checking how databases see this address…</div>;
   }
   if (!checkQuery.data) {
-    return <div className="bg-app-surface border border-app-border rounded-2xl shadow-sm p-4 text-[13.5px] text-app-text-muted">Couldn&apos;t run the mailbox check just now.</div>;
+    return (
+      <div className="bg-app-surface border border-app-border rounded-2xl shadow-sm p-4 text-[13.5px] text-app-text-muted">
+        <p>Couldn&apos;t run the mailbox check just now.</p>
+        <TextButton arrow={false} className="mt-2" onClick={() => void checkQuery.refetch()}>Try again</TextButton>
+      </div>
+    );
   }
 
   const check = checkQuery.data;
@@ -627,7 +635,6 @@ function ResidencyPassLeaf({ homeId, address, onBack }: { homeId: string; addres
         /* the claim card's Copy button is the retry path */
       }
     },
-    // Same plain-object rejection as the letter: keep the server's reason.
     onError: (err) => toast.error(failureMessage(err, 'Could not issue the claim. Try again.')),
   });
 
@@ -724,9 +731,13 @@ function EarlierLettersAndClaims({ homeId }: { homeId: string }) {
   });
   const letters = lettersQuery.data ?? [];
   const claims = claimsQuery.data ?? [];
+  const failed = [lettersQuery, claimsQuery].filter((query) => query.isError);
 
   return (
     <>
+      {failed.length > 0 && (
+        <ErrorState message="Could not load your earlier letters and passes. Try again." onRetry={() => failed.forEach((query) => { void query.refetch(); })} />
+      )}
       {letters.length > 0 && (
         <>
           <DetailSectionLabel>Issued letters</DetailSectionLabel>
@@ -892,14 +903,14 @@ function UnlistedLeaf({ homeId, address, onBack }: { homeId: string; address: st
   );
 }
 
+const LEAVES = ['residency-letter', 'residency-pass', 'unlisted'] as const;
+
 export default function IdentityDetail({ intelligence, homeId, residentName }: { intelligence: PlaceIntelligence; homeId: string | null; residentName: string }) {
   const router = useRouter();
-  const [letterOpen, setLetterOpen] = useState(false);
-  const [claimsOpen, setClaimsOpen] = useState(false);
-  const [unlistedOpen, setUnlistedOpen] = useState(false);
+  const leaf = useLeaf(LEAVES);
   const verified = intelligence.tier === 'T4';
   // The server refuses guests and service providers residency letters and passes (NON_RESIDENT_ROLES).
-  const { data: access } = useQuery({
+  const { data: access, isLoading: accessLoading } = useQuery({
     queryKey: queryKeys.placeAccess(homeId ?? ''),
     queryFn: () => api.homeIam.getMyHomeAccess(homeId as string),
     enabled: !!homeId,
@@ -914,30 +925,32 @@ export default function IdentityDetail({ intelligence, homeId, residentName }: {
   const place = intelligence.place;
   const cityStateZip = [place.city, place.state].filter(Boolean).join(', ') + (place.postal_code ? ` ${place.postal_code}` : '');
 
-  if (letterOpen && verified && !fast && !nonResident && homeId) {
+  // A leaf opened by its address waits for the answers that decide whether this person may have it.
+  const mayIssue = verified && !verify.loading && !accessLoading && !fast && !nonResident;
+  if (leaf.view === 'residency-letter' && mayIssue && homeId) {
     return (
       <ResidencyLetterLeaf
         facts={{ name: residentName, line1: place.line1 || place.label, cityStateZip }}
         homeId={homeId}
         address={address}
-        onBack={() => setLetterOpen(false)}
+        onBack={leaf.close}
       />
     );
   }
 
-  if (claimsOpen && verified && !fast && !nonResident && homeId) {
+  if (leaf.view === 'residency-pass' && mayIssue && homeId) {
     return (
       <ResidencyPassLeaf
         homeId={homeId}
         address={address}
-        onBack={() => setClaimsOpen(false)}
+        onBack={leaf.close}
       />
     );
   }
 
   // Home access only — verification is deliberately NOT required here.
-  if (unlistedOpen && homeId) {
-    return <UnlistedLeaf homeId={homeId} address={address} onBack={() => setUnlistedOpen(false)} />;
+  if (leaf.view === 'unlisted' && homeId) {
+    return <UnlistedLeaf homeId={homeId} address={address} onBack={leaf.close} />;
   }
 
   return (
@@ -959,7 +972,7 @@ export default function IdentityDetail({ intelligence, homeId, residentName }: {
                 <DetailSectionLabel>Residency letter</DetailSectionLabel>
                 <button
                   type="button"
-                  onClick={() => setLetterOpen(true)}
+                  onClick={() => leaf.open('residency-letter')}
                   className="w-full flex items-center gap-3.5 bg-app-surface border border-app-border rounded-2xl shadow-sm p-4 text-left hover:bg-app-hover transition"
                 >
                   <span className="w-11 h-11 rounded-xl bg-primary-100 flex items-center justify-center shrink-0">
@@ -978,7 +991,7 @@ export default function IdentityDetail({ intelligence, homeId, residentName }: {
                 <DetailSectionLabel>Residency Pass</DetailSectionLabel>
                 <button
                   type="button"
-                  onClick={() => setClaimsOpen(true)}
+                  onClick={() => leaf.open('residency-pass')}
                   className="w-full flex items-center gap-3.5 bg-app-surface border border-app-border rounded-2xl shadow-sm p-4 text-left hover:bg-app-hover transition"
                 >
                   <span className="w-11 h-11 rounded-xl bg-primary-100 flex items-center justify-center shrink-0">
@@ -1012,7 +1025,7 @@ export default function IdentityDetail({ intelligence, homeId, residentName }: {
               title="Verify your address"
               reason="Verify your address to get your badge and generate a residency letter."
               cta="Verify address"
-              onCta={() => homeId && router.push(`/app/homes/${homeId}/verify-postcard`)}
+              onCta={() => homeId && router.push(`/app/homes/${homeId}/verify-postcard?return=place`)}
             />
           )
         )}
@@ -1022,7 +1035,7 @@ export default function IdentityDetail({ intelligence, homeId, residentName }: {
             <DetailSectionLabel>Your address online</DetailSectionLabel>
             <button
               type="button"
-              onClick={() => setUnlistedOpen(true)}
+              onClick={() => leaf.open('unlisted')}
               className="w-full flex items-center gap-3.5 bg-app-surface border border-app-border rounded-2xl shadow-sm p-4 text-left hover:bg-app-hover transition"
             >
               <span className="w-11 h-11 rounded-xl bg-primary-100 flex items-center justify-center shrink-0">

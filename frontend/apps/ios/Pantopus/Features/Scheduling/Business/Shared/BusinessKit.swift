@@ -260,6 +260,15 @@ struct BizCheckbox: View {
     }
 }
 
+/// Where a tap on someone's row picks them: anywhere on a big screen; on a phone the box, also while it is empty.
+struct BizPickArea: Shape {
+    let whole: Bool
+
+    func path(in rect: CGRect) -> Path {
+        Path(whole ? rect : CGRect(x: rect.minX, y: rect.midY - 11, width: 22, height: 22))
+    }
+}
+
 // MARK: - Stepper
 
 /// − value + pill stepper. The value chip can carry the business accent.
@@ -297,6 +306,8 @@ struct BizStepper: View {
             }
             .frame(width: 26, height: 26)
             .background(Theme.Color.appSurface, in: Circle())
+            .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(horizontal: 9, vertical: 9)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -310,6 +321,10 @@ struct BizStepper: View {
 struct BizSheetHeader: View {
     let title: String
     var subhead: String?
+    /// False while the sheet holds changes that would go with it: Esc rests then, the ✕ still closes.
+    var escCloses = true
+    /// Something only this sheet can tell the end of is on its way: the ✕ waits for it.
+    var closeWaits = false
     let onClose: () -> Void
 
     var body: some View {
@@ -333,13 +348,17 @@ struct BizSheetHeader: View {
                     Icon(.x, size: 16, color: Theme.Color.appTextStrong)
                 }
                 .frame(width: 28, height: 28)
+                .pointerLift(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
             }
             .buttonStyle(.plain)
+            .disabled(closeWaits)
             .accessibilityLabel("Close")
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s2)
+        .closesOnEscape(enabled: escCloses, perform: onClose)
     }
 }
 
@@ -368,6 +387,7 @@ struct BizPrimaryButton: View {
             .background(Theme.Color.primary600.opacity(isDisabled ? 0.45 : 1))
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .pantopusShadow(isDisabled ? .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0) : .primary)
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(isDisabled || isSaving)
@@ -382,7 +402,7 @@ struct BizSheetFooter<Content: View>: View {
         VStack(spacing: Spacing.s0) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
             content
-                .padding(.horizontal, Spacing.s4)
+                .dockedAction(margin: Spacing.s4)
                 .padding(.top, Spacing.s3)
                 .padding(.bottom, Spacing.s5)
         }

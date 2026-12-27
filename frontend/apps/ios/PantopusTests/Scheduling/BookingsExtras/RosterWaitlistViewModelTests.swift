@@ -27,9 +27,13 @@ final class RosterWaitlistViewModelTests: XCTestCase {
     // MARK: E8 Roster
 
     private let bookingDetailJSON = #"""
-    {"booking":{"id":"b1","status":"confirmed","event_type_id":"et1"},
-     "attendees":[{"id":"a1","name":"Theo","rsvp_status":"going"},
-                  {"id":"a2","name":"Wes","rsvp_status":"pending"}]}
+    {"booking":{"id":"b1","status":"confirmed","event_type_id":"et1","start_at":"2030-06-18T21:00:00Z"},"attendees":[]}
+    """#
+    /// Each person in a class has a booking of their own.
+    private let classBookingsJSON = #"""
+    {"bookings":[{"id":"b1","status":"confirmed","event_type_id":"et1","invitee_name":"Theo"},
+                 {"id":"b2","status":"pending","event_type_id":"et1","invitee_name":"Wes"},
+                 {"id":"b3","status":"cancelled","event_type_id":"et1","invitee_name":"Ada"}]}
     """#
     private let eventType16JSON = #"{"eventType":{"id":"et1","name":"Group class","slug":"gc","durations":[60],"seat_cap":16}}"#
     private let waitlistOneJSON = #"""
@@ -40,7 +44,8 @@ final class RosterWaitlistViewModelTests: XCTestCase {
         SequencedURLProtocol.sequence = [
             .status(200, body: bookingDetailJSON),
             .status(200, body: eventType16JSON),
-            .status(200, body: waitlistOneJSON)
+            .status(200, body: waitlistOneJSON),
+            .status(200, body: classBookingsJSON)
         ]
         let viewModel = GroupRosterViewModel(owner: .business(id: "biz"), bookingId: "b1", push: { _ in }, client: makeClient())
         await viewModel.load()
@@ -51,13 +56,16 @@ final class RosterWaitlistViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.seatTotal, 16)
         XCTAssertEqual(viewModel.waitingCount, 1)
         XCTAssertFalse(viewModel.isFull)
+        XCTAssertEqual(viewModel.nudgeRecipients[.all], ["b1", "b2"])
+        XCTAssertTrue(viewModel.noShowTargets.isEmpty) // it has not started
     }
 
     func testRosterEmptyState() async {
         SequencedURLProtocol.sequence = [
-            .status(200, body: #"{"booking":{"id":"b1","status":"confirmed","event_type_id":"et1"},"attendees":[]}"#),
+            .status(200, body: bookingDetailJSON),
             .status(200, body: eventType16JSON),
-            .status(200, body: #"{"waitlist":[]}"#)
+            .status(200, body: #"{"waitlist":[]}"#),
+            .status(200, body: #"{"bookings":[]}"#)
         ]
         let viewModel = GroupRosterViewModel(owner: .personal, bookingId: "b1", push: { _ in }, client: makeClient())
         await viewModel.load()

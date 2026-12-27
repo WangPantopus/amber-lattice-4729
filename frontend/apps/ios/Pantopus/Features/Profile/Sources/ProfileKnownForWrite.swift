@@ -208,10 +208,15 @@ struct ProfileWriteLineView: View {
         }
         .background(Theme.Color.appBg)
         .scrollDismissesKeyboard(.interactively)
+        // Half folded like a book, the form keeps to one page of the iPhone Duo instead of the crease.
+        .readableColumnBesideFold()
         .profileColumn()
         .navigationTitle(model.write?.text ?? "Write a line about \(model.firstName)")
         .navigationBarTitleDisplayMode(.inline)
         .task { await writer.load(username: model.username) }
+        // While it is being sent the page stays, on a phone too: only it says when that failed.
+        .navigationBarBackButtonHidden(writer.sending)
+        .keepsTypedWords(!writer.text.isEmpty, isBusy: writer.sending)
         .accessibilityIdentifier("profileWriteLine")
     }
 
@@ -226,15 +231,18 @@ struct ProfileWriteLineView: View {
         if let problem = writer.problem {
             Text(problem).scaledFont(14).foregroundStyle(Theme.Color.error).fixedSize(horizontal: false, vertical: true)
         }
-        PrimaryButton(title: writer.sending ? "Adding…" : "Sign and add", isLoading: writer.sending) {
-            guard let username = model.username else { return }
-            focused = false
-            if await writer.send(username: username, firstName: model.firstName) {
-                model.didWrite()
-                dismiss()
-            }
+        PrimaryButton(title: writer.sending ? "Adding…" : "Sign and add", isLoading: writer.sending) { await sign() }
+            .sendsOnCommandReturn("Sign and add", isSending: writer.sending) { Task { await sign() } }
+            .accessibilityIdentifier("profileWriteLineSign")
+    }
+
+    private func sign() async {
+        guard let username = model.username else { return }
+        focused = false
+        if await writer.send(username: username, firstName: model.firstName) {
+            model.didWrite()
+            dismiss()
         }
-        .accessibilityIdentifier("profileWriteLineSign")
     }
 
     /// Why this viewer may write; with more than one reason, which thing done together the line is tied to.
@@ -261,6 +269,7 @@ struct ProfileWriteLineView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointerRowHoverPastEdges()
                     .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
                 }
             }

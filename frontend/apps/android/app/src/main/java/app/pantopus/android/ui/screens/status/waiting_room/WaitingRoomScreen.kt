@@ -92,7 +92,7 @@ fun WaitingRoomRoute(
     LaunchedEffect(openUrl) {
         openUrl?.let { url ->
             // Stripe's pages open only over https.
-            ExternalLinks.httpsUri(url)?.let { uri ->
+            ExternalLinks.identityPageUri(url)?.let { uri ->
                 runCatching { CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, uri) }
             }
             viewModel.consumeOpenUrl()
@@ -116,6 +116,7 @@ fun WaitingRoomRoute(
         onPrimary = viewModel::handlePrimary,
         onSecondary = viewModel::handleSecondary,
         onRetry = viewModel::refresh,
+        onMyHomes = viewModel::openMyHomes,
         onVerificationAction = viewModel::handleVerificationAction,
         approvalBusyKey = approvalBusyKey,
         approvalNotice = approvalNotice,
@@ -145,6 +146,7 @@ fun WaitingRoomScreen(
     onPrimary: (StatusCta) -> Unit = {},
     onSecondary: (StatusCta) -> Unit = {},
     onRetry: () -> Unit = {},
+    onMyHomes: () -> Unit = {},
     onVerificationAction: (HomeVerificationAction) -> Unit = {},
     approvalBusyKey: String? = null,
     approvalNotice: String? = null,
@@ -180,7 +182,13 @@ fun WaitingRoomScreen(
                 NoticeFrame(
                     notice = phase.notice,
                     modifier = Modifier.weight(1f),
-                    onCta = { if (phase.notice.isRetry) onRetry() else onBack() },
+                    onCta = {
+                        when {
+                            phase.notice.isRetry -> onRetry()
+                            phase.notice.opensMyHomes -> onMyHomes()
+                            else -> onBack()
+                        }
+                    },
                 )
             is WaitingRoomPhase.Approved ->
                 // A18.2 "You're the owner". `StatusWaitingScreen` carries its
@@ -205,6 +213,7 @@ fun WaitingRoomScreen(
                     content = content,
                     onPrimary = onPrimary,
                     onSecondary = onSecondary,
+                    isBusy = content.owner != null && approvalBusyKey != null,
                 )
             }
         }
@@ -245,13 +254,17 @@ private fun LoadedFrame(
             )
         }
         content.reviewerNote?.let { ReviewerNoteCard(it) }
-        StatusTimeline(
-            stages = content.timeline,
-            currentStageId = null,
-            paused = content.timelinePaused,
-            modifier = Modifier.testTag("waitingRoomTimeline"),
-        )
-        StatusPillView(content.etaPill)
+        if (content.owner != null) {
+            WaitingRoomOwnerSection(content.owner, approvalNotice)
+        } else {
+            StatusTimeline(
+                stages = content.timeline,
+                currentStageId = null,
+                paused = content.timelinePaused,
+                modifier = Modifier.testTag("waitingRoomTimeline"),
+            )
+            StatusPillView(content.etaPill)
+        }
         ManageSection(content, onInlineAction)
         Spacer(modifier = Modifier.height(Spacing.s4))
     }
@@ -790,6 +803,8 @@ private fun StickyDock(
     content: WaitingRoomContent,
     onPrimary: (StatusCta) -> Unit,
     onSecondary: (StatusCta) -> Unit,
+    /** Stripe's page is being asked for: the button says so and waits. */
+    isBusy: Boolean = false,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder))
@@ -808,8 +823,8 @@ private fun StickyDock(
                         .fillMaxWidth()
                         .height(50.dp)
                         .clip(RoundedCornerShape(Radii.lg))
-                        .background(PantopusColors.primary600)
-                        .clickable { onPrimary(content.primaryCta) }
+                        .background(if (isBusy) PantopusColors.appTextMuted else PantopusColors.primary600)
+                        .clickable(enabled = !isBusy) { onPrimary(content.primaryCta) }
                         .testTag("waitingRoomPrimaryCta"),
                 contentAlignment = Alignment.Center,
             ) {
@@ -827,28 +842,30 @@ private fun StickyDock(
                         )
                     }
                     Text(
-                        text = content.primaryCta.label,
+                        text = if (isBusy) "Opening…" else content.primaryCta.label,
                         fontSize = 14.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = PantopusColors.appTextInverse,
                     )
                 }
             }
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .clickable { onSecondary(content.secondaryCta) }
-                        .testTag("waitingRoomSecondaryCta"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = content.secondaryCta.label,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = PantopusColors.appTextSecondary,
-                )
+            if (content.owner?.onlyWayBack != true) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clickable { onSecondary(content.secondaryCta) }
+                            .testTag("waitingRoomSecondaryCta"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = content.secondaryCta.label,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PantopusColors.appTextSecondary,
+                    )
+                }
             }
         }
     }

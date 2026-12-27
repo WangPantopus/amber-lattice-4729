@@ -6,6 +6,7 @@ import type { BusinessProfile } from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import TransferOwnership from './TransferOwnership';
+import OwnerLetterSetting from '../insights/OwnerLetterSetting';
 
 interface SettingsTabProps {
   businessId: string;
@@ -113,6 +114,8 @@ export default function SettingsTab({ businessId, profile, onUpdate, canClose = 
           )}
         </div>
       </div>
+
+      {canSeeInsights && <OwnerLetterSetting businessId={businessId} />}
 
       {canClose && <TransferOwnership businessId={businessId} onDone={onUpdate} />}
 

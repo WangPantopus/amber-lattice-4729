@@ -172,6 +172,7 @@ struct ProfilePreviewMenu: View {
                             audienceRow(audience)
                         }
                         .buttonStyle(.plain)
+                        .pointerRowHover(cornerRadius: Radii.xl)
                         .accessibilityIdentifier("profilePreviewAs_\(audience.rawValue)")
                         if index < audiences.count - 1 {
                             Rectangle().fill(Theme.Color.appBorder).frame(height: 1).padding(.leading, 66)
@@ -193,6 +194,7 @@ struct ProfilePreviewMenu: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: 14)
                 .padding(.top, 14)
             }
             .padding(.horizontal, Spacing.s4)
@@ -200,6 +202,7 @@ struct ProfilePreviewMenu: View {
             .padding(.bottom, Spacing.s5)
         }
         .background(Theme.Color.appSurface)
+        .closesOnEscape("Cancel") { dismiss() }
         .accessibilityIdentifier("profilePreviewMenu")
     }
 
@@ -229,26 +232,41 @@ struct ProfilePreviewMenu: View {
     }
 }
 
-/// "Previewing as anyone with the link" with Done, in place of the top bar.
+/// "Previewing as anyone with the link" with Done, in place of the top bar. On a big screen without the list of
+/// audiences beside the page, its words open that list as a menu (`ProfilePreviewBeside`).
 @MainActor
 struct ProfilePreviewBanner: View {
     let audience: ProfileAudience
     let onDone: @MainActor () -> Void
+    @Environment(\.profilePreviewChoices) private var choices
 
     var body: some View {
         HStack(spacing: 10) {
-            Icon(.eye, size: 20, color: Theme.Color.primaryInk)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(audience.bannerTitle)
-                    .scaledFont(15, weight: .semibold)
-                    .foregroundStyle(Theme.Color.appText)
-                Text(audience.bannerDetail)
-                    .scaledFont(13)
-                    .foregroundStyle(Theme.Color.appTextMuted)
+            if let choices {
+                Menu {
+                    Section("Preview your profile as") {
+                        ForEach(choices.audiences) { item in
+                            // A second text in a menu item is its small line.
+                            Toggle(isOn: Binding(get: { item == audience }, set: { _ in choices.pick(item) })) {
+                                Text(item.title)
+                                Text(item.detail)
+                            }
+                        }
+                    }
+                } label: {
+                    words(opensMenu: true)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        .pointerHighlight()
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(audience.bannerTitle). \(audience.bannerDetail)")
+                .accessibilityHint("Shows the others you can preview as")
+                .accessibilityIdentifier("profilePreviewChoose")
+            } else {
+                words(opensMenu: false)
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
             Button(action: onDone) {
                 Text("Done")
                     .scaledFont(17, weight: .semibold)
@@ -258,6 +276,7 @@ struct ProfilePreviewBanner: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("profilePreviewDone")
         }
         .padding(.vertical, Spacing.s2)
@@ -271,7 +290,31 @@ struct ProfilePreviewBanner: View {
         )
         .padding(.horizontal, Spacing.s3)
         .padding(.top, Spacing.s1)
+        .closesOnEscape("Done", perform: onDone)
         .accessibilityIdentifier("profilePreviewBanner")
+    }
+
+    private func words(opensMenu: Bool) -> some View {
+        HStack(spacing: 10) {
+            Icon(.eye, size: 20, color: Theme.Color.primaryInk)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: Spacing.s1) {
+                    Text(audience.bannerTitle)
+                        .scaledFont(15, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                    if opensMenu {
+                        Icon(.chevronDown, size: 16, color: Theme.Color.primaryInk)
+                    }
+                }
+                Text(audience.bannerDetail)
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextMuted)
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+        }
     }
 }
 

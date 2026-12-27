@@ -15,19 +15,14 @@
 import SwiftUI
 
 enum JustMovedStepId: String, CaseIterable {
-    case pickup, mail, money, civic, block
+    case pickup, money, civic, block
 }
 
 /// True when the move-in date is within the last 60 days (or up to 14 days ahead).
 func isRecentMove(_ moveInDate: String?, now: Date = Date()) -> Bool {
     guard let moveInDate, moveInDate.count >= 10 else { return false }
     // Server dates are ISO and Gregorian whatever the device region says.
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.calendar = Calendar(identifier: .gregorian)
-    formatter.dateFormat = "yyyy-MM-dd"
-    formatter.timeZone = .current
-    guard let day = formatter.date(from: String(moveInDate.prefix(10))) else { return false }
+    guard let day = PlaceFormatters.date("yyyy-MM-dd", fixed: true).date(from: String(moveInDate.prefix(10))) else { return false }
     // Whole calendar days, day 60 inclusive: the same window as web and Android.
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = .current
@@ -71,7 +66,6 @@ struct JustMovedCard: View {
     /// From the address calendar: false once the household has set its own pickup day.
     var needsPickupDay: Bool?
     let onOpenDetail: (PlaceDetailGroup) -> Void
-    let onOpenMailDay: () -> Void
     /// After "Not new here" or "Hide", so the list around the card can close its space.
     var onDismissed: (() -> Void)?
 
@@ -83,14 +77,12 @@ struct JustMovedCard: View {
         moveInDate: String?,
         needsPickupDay: Bool? = nil,
         onOpenDetail: @escaping (PlaceDetailGroup) -> Void,
-        onOpenMailDay: @escaping () -> Void,
         onDismissed: (() -> Void)? = nil
     ) {
         self.homeId = homeId
         self.moveInDate = moveInDate
         self.needsPickupDay = needsPickupDay
         self.onOpenDetail = onOpenDetail
-        self.onOpenMailDay = onOpenMailDay
         self.onDismissed = onDismissed
         // Read this home's ticks and dismissal up front. They were read in an
         // `onAppear` on the Group below, which never fires while the Group is
@@ -110,24 +102,11 @@ struct JustMovedCard: View {
         let icon: PantopusIcon
         let label: String
         let payoff: String
-        let target: PlaceDetailGroup?
+        let target: PlaceDetailGroup
     }
 
-    /// Launch cut #10 (Mailbox): returning the previous resident's mail opens
-    /// My mail day, so that step waits for the mailbox.
-    private static var steps: [Step] {
-        allSteps.filter { $0.id != .mail || LaunchFeatures.mailbox }
-    }
-
-    private static let allSteps: [Step] = [
+    private static let steps: [Step] = [
         Step(id: .pickup, icon: .trash2, label: "Set your pickup day", payoff: "Reminders the night before, every week", target: .today),
-        Step(
-            id: .mail,
-            icon: .mailbox,
-            label: "Send back the previous resident's mail",
-            payoff: "One tap returns it; yours gets filed",
-            target: nil
-        ),
         Step(
             id: .money,
             icon: .zap,
@@ -181,7 +160,7 @@ struct JustMovedCard: View {
         onDismissed?()
     }
 
-    /// Five of five: the card retires into one line rather than vanishing.
+    /// All done: the card retires into one line rather than vanishing.
     private var retired: some View {
         HStack(spacing: 12) {
             ZStack {
@@ -297,6 +276,7 @@ struct JustMovedCard: View {
                     }
                 }
                 .frame(width: 28, height: 28)
+                .pointerLift(cornerRadius: Radii.pill)
                 .padding(4)
             }
             .buttonStyle(.plain)
@@ -306,7 +286,7 @@ struct JustMovedCard: View {
             .accessibilityIdentifier("place.justMoved.check.\(step.id.rawValue)")
 
             Button {
-                if let target = step.target { onOpenDetail(target) } else { onOpenMailDay() }
+                onOpenDetail(step.target)
             } label: {
                 HStack(spacing: 12) {
                     Icon(step.icon, size: 18, strokeWidth: 2, color: checked ? Theme.Color.appTextMuted : Theme.Color.home)
@@ -325,6 +305,7 @@ struct JustMovedCard: View {
                 .padding(.vertical, 10)
                 .padding(.trailing, 4)
                 .contentShape(Rectangle())
+                .pointerTextRowHover()
             }
             .buttonStyle(.plain)
         }

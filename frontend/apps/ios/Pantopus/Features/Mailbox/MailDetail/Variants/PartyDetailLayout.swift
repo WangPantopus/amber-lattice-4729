@@ -136,6 +136,8 @@ private struct HostCard: View {
                         .frame(width: 32, height: 32)
                         .background(Theme.Color.appSurfaceSunken)
                         .clipShape(Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
+                        .mailTapReach(horizontal: 6, vertical: 6)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Message host")

@@ -98,7 +98,7 @@ fun BookingPageManageScreen(
                     BookingPageZeroState(
                         kind = SchedulingZeroKind.BookingLink,
                         pillar = pillar,
-                        onCta = { onNavigate(SchedulingRoutes.SETUP_WIZARD) },
+                        onCta = { onNavigate(viewModel.startSetupRoute()) },
                     )
                 is BookingPageManageUiState.Error ->
                     ErrorState(headline = "Couldn't load your booking link", message = s.message, onRetry = viewModel::refresh)
@@ -207,6 +207,7 @@ private fun LoadedBody(
                 pillar = pillar,
                 previewRoute = viewModel.previewRoute(),
                 eventTypesRoute = viewModel.eventTypesRoute(),
+                paymentsRoute = viewModel.paymentsRoute(),
                 onNavigate = onNavigate,
             )
             FooterRow(enabled = form.slug.isNotBlank(), onCopy = onCopy, onShare = onShare, onViewQr = onViewQr)
@@ -442,6 +443,7 @@ private fun LinksCard(
     pillar: SchedulingPillar,
     previewRoute: String,
     eventTypesRoute: String,
+    paymentsRoute: String,
     onNavigate: (String) -> Unit,
 ) {
     BLCard(pillar = pillar) {
@@ -463,7 +465,7 @@ private fun LinksCard(
         LinkRowItem(
             icon = PantopusIcon.CreditCard,
             label = "Connect Stripe to take paid bookings",
-            onClick = { onNavigate(SchedulingRoutes.PAYMENTS_SETUP) },
+            onClick = { onNavigate(paymentsRoute) },
             last = true,
         )
     }

@@ -23,7 +23,7 @@ struct PlanComingUpSection: View {
             LazyVGrid(columns: columns, spacing: Spacing.s2) {
                 ForEach(occasions) { tile($0) }
             }
-            Text("Each one starts a plan with the usual things filled in: a headcount with kids, a bring list, the right words.")
+            Text("Each one starts a plan with its own words, and with a bring list or kids welcome where that is usual.")
                 .planFont(.small)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -57,6 +57,7 @@ struct PlanComingUpSection: View {
             .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.Color.appSurfaceSunken))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(occasion.text)
@@ -89,7 +90,8 @@ extension PlanComposerModel {
         if let details = occasion.details { more.restore(from: details) }
         guard let fills = occasion.fills else { return }
         // The occasion's title is the automatic one: another kind chosen afterwards drops it while unchanged.
-        if let title = fills.title, !title.isEmpty {
+        // A title of the host's own stays, as on Android.
+        if let title = fills.title, !title.isEmpty, self.title.isEmpty || self.title == autoTitle {
             self.title = title
             autoTitle = title
         }
@@ -99,10 +101,10 @@ extension PlanComposerModel {
         privacy.kidsWelcome = fills.kidsWelcome && offersGuestAnswers
         // The occasion's room (server #4227), within what this form allows once who it's for is set.
         if let room = fills.spots, room > 0 { spots = min(room, spotsLimit) }
-        if let bring = fills.bring, offersBringList, !bring.labels.isEmpty {
-            privacy.bring = PlanBringEditor(labels: bring.labels, guestsCanAdd: bring.guestsCanAdd)
-        } else {
-            privacy.bring = nil
+        // A bring list of the host's own stays, as on Android.
+        if !hasOwnBringList {
+            let list = fills.bring.flatMap { offersBringList && !$0.labels.isEmpty ? $0 : nil }
+            privacy.bring = list.map { PlanBringEditor(labels: $0.labels, guestsCanAdd: $0.guestsCanAdd) }
         }
         if let starts = PlanTime.parse(fills.startsAt), starts > Date() {
             start = starts

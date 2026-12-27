@@ -29,6 +29,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
@@ -59,6 +61,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,6 +78,7 @@ import app.pantopus.android.ui.components.AddressSuggestionList
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.rememberAddressSuggestions
+import app.pantopus.android.ui.screens.mailbox.cards.activity
 import app.pantopus.android.ui.screens.shared.wizard.WizardChrome
 import app.pantopus.android.ui.screens.shared.wizard.WizardLeadingControl
 import app.pantopus.android.ui.screens.shared.wizard.WizardModel
@@ -216,12 +220,19 @@ fun AddHomeWizardScreen(
 @Composable
 private fun ObserveHomeCreationLifecycle(viewModel: AddHomeWizardViewModel) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val activity = LocalContext.current.activity()
     DisposableEffect(lifecycle, viewModel) {
+        // Only leaving the app or the wizard retires a checked address: not a permission question over it, the Wi-Fi
+        // scanner or the phone being turned (as on iPhone).
+        val leaveAddress = {
+            val stays = activity?.isChangingConfigurations == true || viewModel.state.value.scannerTargetItemId != null
+            if (!stays) viewModel.suspendAddressEntry()
+        }
         val observer =
             LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                     viewModel.suspendCreation()
-                    viewModel.suspendAddressEntry()
+                    if (event == Lifecycle.Event.ON_STOP) leaveAddress()
                 } else if (event == Lifecycle.Event.ON_RESUME) {
                     viewModel.resumeCreation()
                 }
@@ -230,7 +241,7 @@ private fun ObserveHomeCreationLifecycle(viewModel: AddHomeWizardViewModel) {
         onDispose {
             lifecycle.removeObserver(observer)
             viewModel.suspendCreation()
-            viewModel.suspendAddressEntry()
+            leaveAddress()
         }
     }
 }
@@ -429,7 +440,12 @@ private fun AddressStep(
         SubcopyBlock("Enter your address. We'll check the address before you choose how to join or set up your Home.")
     }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
-        AddHomeSearchField(query = state.homeSearchQuery, onQueryChange = vm::updateSearchQuery, onClear = vm::clearSearchQuery)
+        AddHomeSearchField(
+            query = state.homeSearchQuery,
+            onQueryChange = vm::updateSearchQuery,
+            onClear = vm::clearSearchQuery,
+            onSearch = vm::submitAddressSearch,
+        )
         // Two steps: the line is about the address being typed, so it is here while the person types.
         if (state.shortAdd) ShortPrivacyLine()
         if (state.isFindingAddress) CircularProgressIndicator(modifier = Modifier.semantics { contentDescription = "Finding your address" })
@@ -1218,6 +1234,8 @@ internal fun AddHomeSearchField(
     query: String,
     onQueryChange: (String) -> Unit,
     onClear: () -> Unit,
+    /** The keyboard's Search key, after the keyboard is away. */
+    onSearch: () -> Unit = {},
 ) {
     Row(
         modifier =
@@ -1251,6 +1269,14 @@ internal fun AddHomeSearchField(
             singleLine = true,
             textStyle = PantopusTextStyle.body.copy(color = PantopusColors.appText),
             cursorBrush = SolidColor(PantopusColors.primary600),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+            keyboardActions =
+                KeyboardActions(
+                    onSearch = {
+                        defaultKeyboardAction(ImeAction.Done)
+                        onSearch()
+                    },
+                ),
             modifier = Modifier.weight(1f).testTag("addHomeSearchInput"),
             decorationBox = { inner ->
                 if (query.isEmpty()) {

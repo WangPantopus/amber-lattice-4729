@@ -92,7 +92,7 @@ const { registerPgBossJobs } = moduleStub.exports;
       return work(name, options, fn);
     };
     await registerPgBossJobs(boss);
-    assert.equal(consumers.length, 29);
+    assert.equal(consumers.length, 30);
     const schedules = await boss.getSchedules();
     assert.equal(schedules.length, consumers.length);
     for (const name of consumers) {
@@ -230,6 +230,6 @@ const { registerPgBossJobs } = moduleStub.exports;
       await admin.query('ALTER DATABASE postgres ALLOW_CONNECTIONS true');
       await admin.end();
     }
-    console.log('Production queue contract passed: all 29 consumers, schedules, retries, retention, restart, SQL cancellation, shared exponential backoff and idempotent dispatch recovery');
+    console.log('Production queue contract passed: all 30 consumers, schedules, retries, retention, restart, SQL cancellation, shared exponential backoff and idempotent dispatch recovery');
   } finally { await stopPgBoss(); }
 })().catch(error => { console.error(error); process.exit(1); });

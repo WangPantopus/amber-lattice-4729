@@ -15,6 +15,12 @@ struct BusinessReviewSheet: View {
     /// Closed without posting; a sentence when it can't be posted.
     let onClose: @MainActor (String?) -> Void
 
+    /// How tall the form and the button's bar are, for a card sized to them on an iPad: it grows with the photos.
+    @State private var height: CGFloat = 0
+    @State private var barHeight: CGFloat = 0
+    /// Photos dropped on it are still on their way.
+    @State private var isLoadingDrop = false
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -50,6 +56,7 @@ struct BusinessReviewSheet: View {
                 }
                 .padding(Spacing.s4)
                 .frame(maxWidth: 640)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -58,11 +65,9 @@ struct BusinessReviewSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(model.posted == nil ? "Cancel" : "Done") {
-                        if let posted = model.posted { onPosted(posted) } else { onClose(nil) }
-                    }
-                    .disabled(model.isPosting)
-                    .accessibilityIdentifier("reviewSheet.cancel")
+                    Button(model.posted == nil ? "Cancel" : "Done", action: leave)
+                        .disabled(model.isPosting)
+                        .accessibilityIdentifier("reviewSheet.cancel")
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -70,7 +75,7 @@ struct BusinessReviewSheet: View {
                     title: model.posted == nil ? "Post review" : model.photos.isEmpty ? "Done" : "Send the photos again",
                     error: model.error,
                     isSending: model.isPosting,
-                    isEnabled: model.rating > 0 && !model.isReadingPhotos,
+                    isEnabled: model.rating > 0 && !model.isReadingPhotos && !isLoadingDrop,
                     identifier: "reviewSheet"
                 ) {
                     Keyboard.close()
@@ -80,11 +85,39 @@ struct BusinessReviewSheet: View {
                     case .stay: break
                     }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
             }
         }
         .interactiveDismissDisabled(model.isPosting || model.posted != nil)
-        .presentationDragIndicator(.visible)
+        .acceptsDroppedPhotos(
+            limit: max(1, model.photoRoom),
+            enabled: model.photoRoom > 0 && !model.isReadingPhotos && !model.isPosting,
+            isLoading: $isLoadingDrop
+        ) { dropped in
+            Task {
+                await model.addPhotos(of: dropped.count) {
+                    var photos: [ReviewPhoto] = []
+                    for photo in dropped {
+                        if let photo = await ReviewPhoto(picked: photo.data) { photos.append(photo) }
+                    }
+                    return photos
+                }
+            }
+        }
+        .quoteCardHeight(height + barHeight)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("reviewSheet")
+        .closesOnEscape(model.posted == nil ? "Cancel" : "Done", enabled: leavesByKey, perform: leave)
+    }
+
+    /// A review not posted yet is kept for the next time. Once it is, photos that didn't go with it are kept nowhere else.
+    private var leavesByKey: Bool {
+        guard !model.isPosting else { return false }
+        return model.posted == nil || (model.photos.isEmpty && !model.isReadingPhotos)
+    }
+
+    private func leave() {
+        if let posted = model.posted { onPosted(posted) } else { onClose(nil) }
     }
 }
 
@@ -104,6 +137,7 @@ struct ReviewStarPicker: View {
                     )
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("reviewSheet.star.\(value)")

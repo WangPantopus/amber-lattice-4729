@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -15,7 +14,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -24,6 +22,7 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -53,6 +52,9 @@ import app.pantopus.android.ui.theme.PantopusColors
 
 private val SECTION_KEYS = listOf("household", "medical", "pets", "utilities", "contacts", "notes")
 private const val MAX_ITEMS = 12
+private const val FIELDS_STACK_FONT_SCALE = 1.5f
+private const val NAME_SHARE = 2f
+private const val NOTE_SHARE = 3f
 
 private fun sectionMeta(key: String): Pair<String, FridgeCardItem> =
     when (key) {
@@ -79,7 +81,7 @@ fun PlaceFridgeCardSection(viewModel: PlaceDetailViewModel) {
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FridgeCardComposer(viewModel, isAvailable = state is FridgeCardsUiState.Loaded)
-        PlaceActionToastLine(viewModel, retainErrors = true)
+        PlaceActionToastLine(viewModel, PlacePanel.FRIDGE_CARD, retainErrors = true)
         when (val current = state) {
             is FridgeCardsUiState.Loading -> Unit
             is FridgeCardsUiState.Error ->
@@ -98,14 +100,15 @@ private fun FridgeCardComposer(
     viewModel: PlaceDetailViewModel,
     isAvailable: Boolean,
 ) {
-    var label by remember { mutableStateOf("") }
-    val drafts = remember { mutableStateMapOf<String, SnapshotStateList<FridgeCardItem>>() }
+    val draft = viewModel.drafts.fridgeCard
+    val drafts = draft.sections
     val seed by viewModel.utilitySeed.collectAsStateWithLifecycle()
     val isIssuing by viewModel.isIssuingCard.collectAsStateWithLifecycle()
 
     // Passive derivation: seed shutoffs once, only into an empty section.
     LaunchedEffect(seed) {
-        if (seed.isNotEmpty() && drafts["utilities"].isNullOrEmpty()) {
+        if (seed.isNotEmpty() && !draft.seeded && drafts["utilities"].isNullOrEmpty()) {
+            draft.seeded = true
             drafts["utilities"] = seed.toMutableStateList()
         }
     }
@@ -131,8 +134,8 @@ private fun FridgeCardComposer(
                 color = PantopusColors.appTextSecondary,
             )
             OutlinedTextField(
-                value = label,
-                onValueChange = { label = it },
+                value = draft.label,
+                onValueChange = { draft.label = it },
                 placeholder = { Text("Card name — e.g. Sitter card") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -150,7 +153,7 @@ private fun FridgeCardComposer(
                             val items = drafts[key].orEmpty().filter { it.label.isNotBlank() || it.note.isNotBlank() }
                             if (items.isEmpty()) null else IssueFridgeCardSection(key, items)
                         }
-                    viewModel.issueFridgeCard(IssueFridgeCardRequest(label.ifBlank { null }, sections))
+                    viewModel.issueFridgeCard(IssueFridgeCardRequest(draft.label.ifBlank { null }, sections))
                 },
             )
             Text(
@@ -213,21 +216,35 @@ private fun FridgeItemRow(
     onChange: (FridgeCardItem) -> Unit,
     onRemove: () -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    val name: @Composable (Modifier) -> Unit = { modifier ->
         OutlinedTextField(
             value = item.label,
             onValueChange = { onChange(item.copy(label = it)) },
             placeholder = { Text(placeholder.label, fontSize = 12.sp) },
             singleLine = true,
-            modifier = Modifier.width(120.dp),
+            modifier = modifier,
         )
+    }
+    val note: @Composable (Modifier) -> Unit = { modifier ->
         OutlinedTextField(
             value = item.note,
             onValueChange = { onChange(item.copy(note = it)) },
             placeholder = { Text(placeholder.note, fontSize = 12.sp) },
             singleLine = true,
-            modifier = Modifier.weight(1f),
+            modifier = modifier,
         )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Two fifths for the name and three for the note; at the largest text they stack, so neither shows a few letters.
+        if (LocalDensity.current.fontScale >= FIELDS_STACK_FONT_SCALE) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                name(Modifier.fillMaxWidth())
+                note(Modifier.fillMaxWidth())
+            }
+        } else {
+            name(Modifier.weight(NAME_SHARE))
+            note(Modifier.weight(NOTE_SHARE))
+        }
         // TalkBack read the bare "✕"; the row's remove control now says what it removes, and the tappable
         // area is larger than the glyph.
         val removeLabel = if (item.label.isEmpty()) "Remove this row" else "Remove ${item.label}"

@@ -328,6 +328,40 @@ function dayWords(spans) {
 // ─── The plan's time ───────────────────────────────────────────────────────
 
 /**
+ * When the place is open on the day before, the day and the day after, as minutes after the day's midnight, in order and
+ * joined where they touch. Null when the tag can't be read.
+ * @param {string} spec
+ * @param {import('luxon').DateTime} day  The start of the day, in the place's time zone.
+ * @param {{ latitude: number, longitude: number }} place  For sunrise and sunset.
+ */
+function openSpans(spec, day, place) {
+  const rules = parse(spec);
+  if (!rules) return null;
+  // The day before (open past midnight), the plan's day and the next day, on one line of minutes.
+  const spans = [];
+  for (const shift of [-1, 0, 1]) {
+    const on = intervalsOn(rules, day.plus({ days: shift }), place);
+    if (on == null) return null;
+    for (const span of on) {
+      spans.push({ ...span, from: span.from + shift * DAY_MINUTES, to: span.to == null ? null : span.to + shift * DAY_MINUTES });
+    }
+  }
+  spans.sort((a, b) => a.from - b.from);
+
+  // Join spans that touch ("10:00-14:00,14:00-18:00"), keeping the later end's words.
+  const joined = [];
+  for (const span of spans) {
+    const last = joined[joined.length - 1];
+    if (last && last.to != null && span.from <= last.to) {
+      if (span.to == null || span.to > last.to) Object.assign(last, { to: span.to, openEnd: span.openEnd, toEvent: span.toEvent });
+    } else {
+      joined.push({ ...span });
+    }
+  }
+  return joined;
+}
+
+/**
  * Whether the place is open for the plan, in the place's own time zone.
  *
  * @param {string} spec           The place's opening_hours tag.
@@ -340,38 +374,15 @@ function dayWords(spans) {
  * @returns {{ status: 'open'|'closes_early'|'opens_late'|'closed', text: string }|null}
  */
 function hoursDuring(spec, { startsAt, endsAt, timezone, latitude, longitude }) {
-  const rules = parse(spec);
-  if (!rules) return null;
   const start = DateTime.fromJSDate(new Date(startsAt), { zone: timezone });
   let end = endsAt ? DateTime.fromJSDate(new Date(endsAt), { zone: timezone }) : start.plus({ hours: 1 });
   if (!start.isValid || !end.isValid) return null;
   if (end <= start) end = start.plus({ hours: 1 });
   const day = start.startOf('day');
-  const place = { latitude: Number(latitude), longitude: Number(longitude) };
-
-  // The day before (open past midnight), the plan's day and the next day, on one line of minutes.
-  const spans = [];
-  for (const shift of [-1, 0, 1]) {
-    const on = intervalsOn(rules, day.plus({ days: shift }), place);
-    if (on == null) return null;
-    for (const span of on) {
-      spans.push({ ...span, from: span.from + shift * DAY_MINUTES, to: span.to == null ? null : span.to + shift * DAY_MINUTES });
-    }
-  }
-  spans.sort((a, b) => a.from - b.from);
+  const joined = openSpans(spec, day, { latitude: Number(latitude), longitude: Number(longitude) });
+  if (!joined) return null;
   const s = start.diff(day, 'minutes').minutes;
   const e = end.diff(day, 'minutes').minutes;
-
-  // Join spans that touch ("10:00-14:00,14:00-18:00"), keeping the later end's words.
-  const joined = [];
-  for (const span of spans) {
-    const last = joined[joined.length - 1];
-    if (last && last.to != null && span.from <= last.to) {
-      if (span.to == null || span.to > last.to) Object.assign(last, { to: span.to, openEnd: span.openEnd, toEvent: span.toEvent });
-    } else {
-      joined.push({ ...span });
-    }
-  }
 
   const covering = joined.find((span) => span.from <= s && (span.to == null || span.to > s));
   if (covering) {
@@ -402,4 +413,4 @@ function dayName(day) {
   return `on ${DAY_NAMES[day.weekday - 1]}`;
 }
 
-module.exports = { parse, hoursDuring, sunMinutes, clock };
+module.exports = { parse, openSpans, hoursDuring, sunMinutes, clock };

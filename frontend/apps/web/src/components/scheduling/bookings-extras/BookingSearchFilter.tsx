@@ -14,7 +14,6 @@ import {
   DATE_FACETS,
   STATUS_FACETS,
   type BookingFilters,
-  type OwnerScopeFacet,
   countActiveFilters,
 } from "./filters";
 
@@ -24,13 +23,7 @@ interface EventTypeOption {
 }
 
 // Per-semantic tint for the active-filter summary chips.
-// Status tones mirror STATUS_FACETS; scope uses pillar colors.
-const SCOPE_CHIP_CLS: Record<OwnerScopeFacet, string> = {
-  all: "bg-app-info-bg text-app-info",
-  personal: "bg-sky-50 text-sky-700",
-  home: "bg-green-50 text-green-700",
-  business: "bg-violet-50 text-violet-700",
-};
+// Status tones mirror STATUS_FACETS.
 
 const STATUS_CHIP_TONE: Record<string, ChipTone> = {
   upcoming: "success",
@@ -47,13 +40,6 @@ const CHIP_ACTIVE_CLS: Record<ChipTone, string> = {
   error: "bg-app-error-bg text-app-error",
   info: "bg-app-info-bg text-app-info",
 };
-
-const OWNER_SCOPE_OPTIONS: Array<{ id: OwnerScopeFacet; label: string }> = [
-  { id: "all", label: "All" },
-  { id: "personal", label: "Personal" },
-  { id: "home", label: "Home" },
-  { id: "business", label: "Business" },
-];
 
 export default function BookingSearchFilter({
   open,
@@ -89,8 +75,6 @@ export default function BookingSearchFilter({
     set({ date: filters.date === id ? "all" : id });
   const toggleEventType = (id: string) =>
     set({ eventTypeId: filters.eventTypeId === id ? null : id });
-  const toggleScope = (id: OwnerScopeFacet) =>
-    set({ scope: filters.scope === id ? "all" : id });
 
   // Active-filter summary chips with per-semantic tints.
   const activeChips: Array<{ label: string; cls: string; onRemove: () => void }> = [];
@@ -102,16 +86,6 @@ export default function BookingSearchFilter({
         cls: CHIP_ACTIVE_CLS[s.tone],
         onRemove: () => set({ status: "all" }),
       });
-  }
-  if (filters.scope !== "all") {
-    const scopeLabel =
-      OWNER_SCOPE_OPTIONS.find((o) => o.id === filters.scope)?.label ??
-      filters.scope;
-    activeChips.push({
-      label: scopeLabel,
-      cls: SCOPE_CHIP_CLS[filters.scope],
-      onRemove: () => set({ scope: "all" }),
-    });
   }
   if (filters.eventTypeId) {
     const et = eventTypes.find((e) => e.id === filters.eventTypeId);
@@ -171,10 +145,11 @@ export default function BookingSearchFilter({
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-app-border bg-app-surface-sunken px-3">
           <Search className="h-4 w-4 text-app-text-muted" aria-hidden />
           <input
+            autoCorrect="off"
             value={filters.q}
             onChange={(e) => set({ q: e.target.value })}
-            placeholder="Search invitee or intake text"
-            aria-label="Search invitee or intake text"
+            placeholder="Search by name or email"
+            aria-label="Search by name or email"
             className="w-full bg-transparent py-2.5 text-sm text-app-text placeholder:text-app-text-muted focus:outline-none"
           />
           {filters.q && (
@@ -246,40 +221,6 @@ export default function BookingSearchFilter({
                     onClick={() => toggleStatus(f.id)}
                   />
                 ))}
-              </div>
-            </div>
-
-            {/* Owner context */}
-            <div className="mb-4">
-              <SectionOverline className="mb-2">Owner context</SectionOverline>
-              <div className="flex flex-wrap gap-2">
-                {OWNER_SCOPE_OPTIONS.map((o) => {
-                  const active = filters.scope === o.id;
-                  // Pillar chips use the pillar color when active.
-                  const activeCls =
-                    o.id === "all"
-                      ? "bg-app-info-bg text-app-info"
-                      : SCOPE_CHIP_CLS[o.id];
-                  return (
-                    <button
-                      key={o.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => toggleScope(o.id)}
-                      className={clsx(
-                        "inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors",
-                        active
-                          ? activeCls
-                          : "border border-app-border bg-app-surface text-app-text-secondary hover:bg-app-hover",
-                      )}
-                    >
-                      {active && o.id !== "all" && (
-                        <span className="h-1.5 w-1.5 rounded-full bg-current opacity-70" aria-hidden />
-                      )}
-                      {o.label}
-                    </button>
-                  );
-                })}
               </div>
             </div>
 

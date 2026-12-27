@@ -24,7 +24,8 @@ import javax.inject.Inject
 internal const val CLAIM_SESSION_CHANGED = "Your session changed. Reopen the claim to continue."
 internal const val CLAIM_SNAPSHOT_CHANGED = "The claim changed. Reopen it and review the current evidence."
 internal const val CLAIM_PENDING_DECISION = "Retry the previous decision or reload the claim before choosing another action."
-internal const val CLAIM_DISPUTE_REVIEW = "This disputed claim needs the dedicated dispute review flow."
+internal const val CLAIM_DISPUTE_REVIEW =
+    "Only Pantopus can review this claim, because this home already has an owner or the claim is disputed."
 private const val HTTP_TOO_MANY_REQUESTS = 429
 
 class HomeClaimSessionScopeFactory

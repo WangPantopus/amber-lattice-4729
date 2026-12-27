@@ -25,6 +25,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -84,14 +87,25 @@ fun HostFlowScreen(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     // Anyone on Pantopus may host a playdate (founder decision, November 7).
     val choose: (PlanKind) -> Unit = { kind -> viewModel.choose(kind) }
-    BackHandler { if (!viewModel.back()) onClose() }
+    var asksToDiscard by rememberSaveable { mutableStateOf(false) }
+    val leave = { if (ui.hasOwnInput && ui.postedId == null) asksToDiscard = true else onClose() }
+    BackHandler { if (!viewModel.back()) leave() }
+    if (asksToDiscard) {
+        DiscardPlanDialog(
+            onDiscard = {
+                asksToDiscard = false
+                onClose()
+            },
+            onKeep = { asksToDiscard = false },
+        )
+    }
     LaunchedEffect(ui.postedId) { ui.postedId?.let { id -> if (ui.postedOpensPlan) onPostedOpenPlan(id) else onDoneToMap() } }
     Box(modifier = Modifier.fillMaxSize().testTag("plansHost")) {
         when (ui.step) {
             HostStep.Type ->
                 HostTypeStep(
                     ui,
-                    onClose = onClose,
+                    onClose = leave,
                     onChoose = choose,
                     onHostAs = viewModel::chooseHostAs,
                     onOccasion = viewModel::chooseOccasion,
@@ -109,7 +123,7 @@ fun HostFlowScreen(
                         onBack = viewModel::closeBringList,
                     )
                 } else {
-                    HostDetailsStep(ui, viewModel, onBack = { if (!viewModel.back()) onClose() })
+                    HostDetailsStep(ui, viewModel, onBack = { if (!viewModel.back()) leave() })
                 }
             // Business track B1 (D3): the deal, between a business's details and the preview.
             HostStep.Deal -> HostDealStep(ui, viewModel)

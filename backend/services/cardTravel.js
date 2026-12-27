@@ -33,6 +33,7 @@ const logger = require('../utils/logger');
 const { areLaunchFeaturesEnabled } = require('../utils/featureFlags');
 const mailDelivery = require('./mailDelivery');
 const holidayCards = require('./holidayCards');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 
 const PLACES = 2;
 const ABROAD = 'Abroad';
@@ -49,8 +50,8 @@ let towns = null;
 function loadTowns() {
   if (towns) return towns;
   const raw = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/travelTowns.json'), 'utf8'));
-  const places = raw.places.map(([geoid, name, state, lat, lon, rank, alias]) => ({
-    geoid, name, state, lat, lon, rank, alias: alias || null, key: norm(name), aliasKey: alias ? norm(alias) : null,
+  const places = raw.places.map(([geoid, name, state, lat, lon, rank, alias], i) => ({
+    geoid, name, state, lat, lon, rank, people: raw.people?.[i] ?? null, alias: alias || null, key: norm(name), aliasKey: alias ? norm(alias) : null,
   }));
   const byNameState = new Map();
   for (const p of places) {
@@ -62,8 +63,8 @@ function loadTowns() {
   }
   const byGeoid = new Map(places.map((p) => [p.geoid, p]));
   const zips = new Map(Object.entries(raw.zips).map(([zip, i]) => [zip, places[i]]));
-  // Searched in this order: the bigger town first, then by name.
-  const ranked = [...places].sort((a, b) => b.rank - a.rank || a.name.localeCompare(b.name));
+  // Searched in this order: where more people live first. A town without a number comes last, by its ZIP codes, then by name.
+  const ranked = [...places].sort((a, b) => (b.people ?? -1) - (a.people ?? -1) || b.rank - a.rank || a.name.localeCompare(b.name));
   towns = { places, ranked, byNameState, byGeoid, zips };
   return towns;
 }
@@ -130,13 +131,23 @@ const listed = (p, zip = null) => ({ id: zip ? `zip:${zip}` : p.geoid, town: p.n
 
 /**
  * Up to 8 towns for a few typed letters ("van", "vancouver wa", "Vancouver, Washington") or a ZIP code ("98660", or its
- * first three or four digits). Bigger towns first; with `state`, that state's towns first.
+ * first three or four digits). Bigger towns first; with `state`, that state's towns first. The list knows one town for a
+ * ZIP code, by its middle; with `around`, five more within ten miles follow, nearest first, since a code often reaches
+ * over several (98604 is Venersborg by its middle, and Battle Ground to who lives there).
  */
-function searchTowns(q, { state = null, limit = 8 } = {}) {
+function searchTowns(q, { state = null, limit = 8, around = false } = {}) {
   const t = loadTowns();
   const text = String(q || '').trim();
   if (/^\d{3,5}$/.test(text)) {
-    if (text.length === 5) return t.zips.has(text) ? [listed(t.zips.get(text), text)] : [];
+    if (text.length === 5) {
+      const own = t.zips.get(text);
+      if (!own) return [];
+      const near = around
+        ? t.ranked.filter((p) => p !== own && p.state === own.state).map((p) => [miles(own, p), p]).filter(([far]) => far <= 10)
+          .sort((x, y) => x[0] - y[0]).slice(0, 5).map(([, p]) => listed(p))
+        : [];
+      return [listed(own, text), ...near];
+    }
     const out = [];
     const seen = new Set();
     for (const [zip, p] of t.zips) {
@@ -200,7 +211,7 @@ async function travelTown(userId) {
   if (!userId) return null;
   const [occupancies, defaults, user] = await Promise.all([
     supabaseAdmin.from('HomeOccupancy').select('home_id, home:home_id(id, city, state, zipcode, country)')
-      .eq('user_id', userId).eq('is_active', true).order('created_at', { ascending: true }),
+      .eq('user_id', userId).eq('is_active', true).or(notEndedYet()).order('created_at', { ascending: true }),
     supabaseAdmin.from('UserNotificationPreferences').select('default_home_id').eq('user_id', userId).maybeSingle(),
     supabaseAdmin.from('User').select('city, state, zipcode').eq('id', userId).maybeSingle(),
   ]);

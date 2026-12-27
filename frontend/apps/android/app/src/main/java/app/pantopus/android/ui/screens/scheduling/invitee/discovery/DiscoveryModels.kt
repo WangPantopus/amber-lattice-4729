@@ -43,6 +43,8 @@ data class SlotPickerArgs(
     val pageTimezone: String?,
     val detectedTimezone: String,
     val pillar: SchedulingPillar,
+    /** The start of a time a link asked for: its day comes up with it picked, while it is free. */
+    val wantedStart: String? = null,
 )
 
 /**

@@ -19,7 +19,7 @@ const zipUrl = (year) => `https://www.dallascad.org/ViewPDFs.aspx?type=3&id=%5C%
 
 // The state's property categories, as the district's land table words them.
 const USES = {
-  A11: ['property', 'house'], A12: ['property', 'townhouse'], A13: ['unit', 'condo'], A20: ['property', 'mobile_home'],
+  A11: ['property', 'house'], A12: ['property', 'townhouse'], A13: ['unit', 'condo'], A20: ['property', 'mobile_home'], M31: ['property', 'mobile_home'],
   B11: ['building', 'apartment'], B12: ['building', 'multi_unit'],
   C11: ['parcel', null], C12: ['parcel', null], C13: ['parcel', null], C14: ['parcel', null], D10: ['parcel', null],
 };
@@ -108,6 +108,11 @@ async function build({ work, today = new Date() }) {
     }
     seenMain.add(row.ACCOUNT_NUM);
     const { facts } = record;
+    // Bedrooms in a building with a value, or rural land's living area: a home, of a kind the category doesn't say.
+    if ((record.kind === 'other' || record.kind === 'parcel') && facts.market_building_value && (positive(row.NUM_BEDROOMS) || (facts.county_use_code === 'E11' && positive(row.TOT_LIVING_AREA_SF)))) {
+      const kind = record.address.unit ? 'unit' : 'property';
+      Object.assign(record, { id: record.id.replace(/^pp:(other|parcel):/, `pp:${kind}:`), kind });
+    }
     put(facts, 'year_built', positive(row.YR_BUILT));
     put(facts, 'effective_year_built', positive(row.EFF_YR_BUILT));
     // One of the district's ratings is a note to its own appraisers.

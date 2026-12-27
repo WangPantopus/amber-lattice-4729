@@ -480,7 +480,7 @@ types per file (one row per file, primary type first):
 
 ## 7. Android color tokens
 
-**File:** `frontend/apps/android/app/src/main/java/app/pantopus/android/ui/theme/Color.kt`
+**File:** `frontend/apps/android/data/src/main/java/app/pantopus/android/ui/theme/Color.kt`
 **Accessor pattern:** `PantopusColors.<token>` — `object PantopusColors {}`
 holding `val <token> = Color(0xFF…)` properties. Same set of token names as
 iOS, dropped down one indirection (no asset-catalog lookup).

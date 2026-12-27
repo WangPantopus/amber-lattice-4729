@@ -225,9 +225,8 @@ family.
     "mine": { "state": "in", "name": "Dana Lee", "adults": 2, "kids": 1 }
   },
   "for_guest": {
-    "place": { "name": "Maya's place", "address": "…", "latitude": 0, "longitude": 0 },
+    "place": { "name": "Maya's place", "address": "…" },
     "guest_note": "Park in the driveway.",
-    "going": ["Sam", "Priya"],
     "bring": { }
   }
 }
@@ -237,7 +236,8 @@ family.
 - `answer.mine` needs a valid `guest`. `state` is `in`, `waiting_ok`, `maybe` or
   `cant`.
 - `for_guest` is null unless `guest` is valid and the row is in and not
-  waiting. `going` is first names only. `bring` is section 7's shape.
+  waiting. `bring` is section 7's shape. Since December 25, 2026 it has no names of
+  the others and no exact point: the page shows neither.
 - Nothing else in today's answer changes. A private plan with no live way in
   still answers `{ "private": true }`.
 

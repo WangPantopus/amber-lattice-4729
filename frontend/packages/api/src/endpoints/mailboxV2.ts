@@ -104,6 +104,8 @@ export interface MailItemV2 {
    * "Receipt") instead of naming it by `kind`; `delivery_id` opens the live offer. Absent on any other piece.
    */
   local_offer?: { kind: 'coupon' | 'receipt'; label: string; delivery_id: string };
+  /** Buttons under Pantopus's own letter, each an address in the app (the owner's week). Absent on any other piece. */
+  letter_actions?: { label: string; href: string }[];
   /** Bills from business invoices; the status is read live from the invoice. */
   invoice?: {
     id: string;
@@ -116,6 +118,7 @@ export interface MailItemV2 {
     state?: 'refunded' | 'partly_refunded' | null;
     paid_at?: string | null;
     refunded_cents?: number;
+    refund_note?: string | null;
   } | null;
   /** Detail only: what's in the envelope; fetch a short-lived link per enclosure. */
   enclosures?: { id: string; name: string; mime_type: string; size_bytes: number }[];

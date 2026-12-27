@@ -6,8 +6,10 @@ import * as api from '@pantopus/api';
 import type { ProfileShelfObject } from '@pantopus/api';
 import { extractApiError } from '@/lib/auth-utils';
 import Screen from './Screen';
+import { askBeforeLeaving, useBackAsks } from '@/components/takenCareOf/useSettling';
 
 const MAX = 5;
+const WAITING = 'Wait for the pictures to finish adding.';
 const CAPTION_MAX = 40;
 
 type Item = {
@@ -41,6 +43,9 @@ export default function ShelfEditor({ onClose, onSaved }: { onClose: () => void;
   const [items, setItems] = useState<Item[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const uploading = items.some((i) => i.uploading);
+  // The line about waiting goes once the pictures are in.
+  const shownError = error === WAITING && !uploading ? null : error;
   const picker = useRef<HTMLInputElement>(null);
   const live = useRef(true);
   const itemsRef = useRef(items);
@@ -72,12 +77,14 @@ export default function ShelfEditor({ onClose, onSaved }: { onClose: () => void;
     list.filter((i) => i.fresh && i.fileId).forEach((i) => { Promise.resolve().then(() => api.files.deleteFile(i.fileId!)).catch(() => {}); });
   };
 
-  const close = () => {
+  const close = async () => {
     if (saving) return;
-    if (changed && !window.confirm('Leave without saving your shelf?')) return;
+    if (changed && !(await askBeforeLeaving({ title: 'Leave without saving your shelf?', confirmLabel: 'Leave without saving', cancelLabel: 'Keep changing', variant: 'destructive' }))) return;
+    await leave();
     dropFresh(itemsRef.current);
     onClose();
   };
+  const leave = useBackAsks(changed, () => { void close(); });
 
   const focusLater = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
 
@@ -129,7 +136,7 @@ export default function ShelfEditor({ onClose, onSaved }: { onClose: () => void;
   };
 
   const save = async () => {
-    if (items.some((i) => i.uploading)) { setError('Wait for the pictures to finish adding.'); return; }
+    if (uploading) { setError(WAITING); return; }
     const empty = items.find((i) => !i.caption.trim());
     if (empty) {
       setError('Write a few words under each picture.');
@@ -140,6 +147,7 @@ export default function ShelfEditor({ onClose, onSaved }: { onClose: () => void;
     setError(null);
     try {
       await api.profilePage.saveShelf(items.map((i) => ({ file_id: i.fileId!, caption: i.caption.trim() })));
+      await leave();
       onSaved();
     } catch (err) {
       setError(extractApiError(err, 'Couldn’t save your shelf. Try again.'));
@@ -150,13 +158,13 @@ export default function ShelfEditor({ onClose, onSaved }: { onClose: () => void;
   return (
     <Screen
       open
-      onClose={close}
+      onClose={() => { void close(); }}
       close="close"
       z="z-[60]"
       title="Your shelf"
       footer={(
         <div className="flex flex-col gap-2">
-          {error ? <p role="alert" className="text-[0.875rem] leading-5 text-app-error">{error}</p> : null}
+          {shownError ? <p role="alert" className="text-[0.875rem] leading-5 text-app-error">{shownError}</p> : null}
           <button type="button" onClick={save} disabled={saving || read !== 'ready'} className="w-full min-h-[3rem] rounded-xl bg-primary-600 px-4 text-[1.0625rem] font-semibold text-white hover:bg-primary-700 disabled:opacity-60">
             {saving ? 'Saving…' : 'Save shelf'}
           </button>

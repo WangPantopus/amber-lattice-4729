@@ -24,8 +24,20 @@ public final class CreatorInboxViewModel {
     public private(set) var state: CreatorInboxState = .loading
     public var activeFilter: CreatorInboxFilter = .all
 
+    /// The thread showing beside the list.
+    @ObservationIgnored public var shownThreadId: String?
+    var toast: ToastMessage?
+
     private let api: APIClient
     private var threads: [PersonaThreadDTO] = []
+    /// The thread opened beside the list from the filter it shows: it keeps its row there though it is read now.
+    private var keptThreadId: String?
+    /// The threads opened beside the list: a reply typed in one and not sent is still there when it is opened again.
+    @ObservationIgnored private var threadModels: [String: PersonaDmThreadViewModel] = [:]
+    /// Counts the reads of the threads: an answer older than the newest read is dropped.
+    @ObservationIgnored private var threadReads = 0
+    /// A thread was read while the list loaded, which may have asked for its rows before that.
+    @ObservationIgnored private var refreshesAfterLoad = false
     /// Persona whose inbox this is — the `:id` path segment every
     /// `/api/personas/:id/dms/...` call from a row needs, and the Beacon
     /// the "Send a broadcast" prompt composes for.
@@ -45,6 +57,15 @@ public final class CreatorInboxViewModel {
     }
 
     public func load() async {
+        await read()
+        if refreshesAfterLoad {
+            refreshesAfterLoad = false
+            await refreshThreads()
+        }
+    }
+
+    private func read() async {
+        threadReads += 1
         state = .loading
         do {
             let me: PersonaMeResponse = try await api.request(AudienceProfileEndpoints.me)
@@ -79,8 +100,55 @@ public final class CreatorInboxViewModel {
         await load()
     }
 
+    /// Reads the threads again without the loading frame, for a thread that was read or answered beside the list. The
+    /// rows stay as they are when it fails.
+    public func refreshThreads() async {
+        guard case .loaded = state else {
+            if case .loading = state { refreshesAfterLoad = true }
+            return
+        }
+        threadReads += 1
+        let read = threadReads
+        guard let response: PersonaThreadsResponse =
+            try? await api.request(PersonaDmEndpoints.threads(personaId: personaId)) else { return }
+        guard read == threadReads, case .loaded = state else { return }
+        threads = response.threads
+        rebuild()
+    }
+
+    public func threadOpenedBeside(id: String) {
+        keptThreadId = id
+        // The others are kept only for what was typed in them or is being sent.
+        threadModels = threadModels.filter { $0.key == id || !$0.value.draft.isEmpty || $0.value.isSending }
+        rebuild()
+    }
+
+    /// The thread beside the list, the same one each time it is opened while something typed in it waits.
+    func threadModel(personaId: String, threadId: String) -> PersonaDmThreadViewModel {
+        if let kept = threadModels[threadId] { return kept }
+        let model = PersonaDmThreadViewModel(personaId: personaId, threadId: threadId, api: api)
+        model.onSendFailed = { [weak self] in self?.replyFailed(threadId: threadId) }
+        threadModels[threadId] = model
+        return model
+    }
+
+    /// Something typed in this thread beside the list waits, or is being sent. Never on a phone, which pushes threads.
+    func holdsWords(threadId: String) -> Bool {
+        threadModels[threadId].map { !$0.draft.isEmpty || $0.isSending } ?? false
+    }
+
+    /// A reply failed after another thread was opened: its own thread keeps the words and the reason, and the list says so.
+    private func replyFailed(threadId: String) {
+        guard shownThreadId != threadId else { return }
+        let row = threads.first { $0.id == threadId }.flatMap { Self.row($0, personaId: personaId) }
+        let name = [row?.displayName, row?.handle].compactMap(\.self).first { !$0.isEmpty }
+        let reply = name.map { "Your reply to \($0)" } ?? "A reply"
+        toast = ToastMessage(text: "\(reply) wasn't sent. It's still in the chat.", kind: .error)
+    }
+
     public func selectFilter(_ filter: CreatorInboxFilter) {
         activeFilter = filter
+        keptThreadId = nil
         rebuild()
     }
 
@@ -115,7 +183,7 @@ public final class CreatorInboxViewModel {
             flagged: rows.filter(\.flagged).count
         )
         let chips = Self.chips(rows: rows, counts: counts)
-        let filtered = rows.filter { Self.matches($0, filter: activeFilter) }
+        let filtered = rows.filter { Self.matches($0, filter: activeFilter) || $0.id == keptThreadId }
         let loaded = CreatorInboxLoaded(
             header: header,
             rows: filtered,
@@ -177,7 +245,8 @@ public final class CreatorInboxViewModel {
     }
 
     static func timeAgo(from iso: String?) -> String {
-        guard let iso, let date = ISO8601DateFormatter().date(from: iso) else { return "" }
+        // The server's times carry fractions of a second.
+        guard let date = MomentTime.parse(iso) else { return "" }
         let interval = Date().timeIntervalSince(date)
         let minutes = Int(interval / 60)
         if minutes < 1 { return "Just now" }

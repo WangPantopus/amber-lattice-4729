@@ -19,7 +19,8 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const directDb = require('../config/directDb');
 const logger = require('./logger');
 const { localDisplayNames } = require('./identityProfiles');
-const { currentOccupancy, resolveHomeRole, NON_RESIDENT_ROLES, UNPROVEN_SOURCES } = require('./homeAccessPolicy');
+const { namingFor } = require('./shownNames');
+const { currentOccupancy, resolveHomeRole, NON_RESIDENT_ROLES, UNPROVEN_SOURCES, notEndedYet } = require('./homeAccessPolicy');
 
 // The member who deleted or dismissed a Home letter, by the name they show their household (their Local Profile's),
 // or null when they have none or it can't be read.
@@ -48,6 +49,44 @@ async function householdName(userId) {
  * plus any that mean the residency has ended. Enum values: migration 065.
  */
 const MAIL_TRUSTED_VERIFICATION_STATUSES = ['verified', 'provisional', 'provisional_bootstrap'];
+
+/**
+ * Whether an active occupancy makes somebody part of the household. A request to join keeps an active row
+ * (pending_approval) while it waits and after it was turned down, so `is_active` alone doesn't.
+ */
+function inHousehold(occupancy) {
+  return Boolean(occupancy) && MAIL_TRUSTED_VERIFICATION_STATUSES.includes(occupancy.verification_status)
+    && occupancy.verification_source !== 'probation';
+}
+
+/**
+ * A HomeOccupancy read narrowed to people who belong to the household (inHousehold). `is_active` alone also finds
+ * somebody whose request to join waits or was turned down: they get nothing of the home, and the household nothing of
+ * theirs.
+ */
+function onlyHousehold(query) {
+  return query.eq('is_active', true).or(notEndedYet()).in('verification_status', MAIL_TRUSTED_VERIFICATION_STATUSES)
+    .neq('verification_source', 'probation');
+}
+
+/**
+ * A HomeOccupancy read narrowed to people who live there, for "does somebody already live at this address?". A claim that
+ * settles by itself (probation) counts: only somebody whose request waits, or was turned down, doesn't. As in SQL
+ * confirm_mail_verification.
+ */
+function onlyResidents(query) {
+  return query.eq('is_active', true).or(notEndedYet()).in('verification_status', MAIL_TRUSTED_VERIFICATION_STATUSES);
+}
+
+/**
+ * A home's own name ("Maya's home") as this person may read it: for its household and whoever added the home. Anybody
+ * else gets null; the address, which they gave themselves, can stand in for it.
+ */
+function homeNameFor(userId, home, occupancy) {
+  if (!home) return null;
+  const addedIt = Boolean(userId) && String(home.created_by_user_id || '') === String(userId);
+  return inHousehold(occupancy) || addedIt ? home.name || null : null;
+}
 
 /**
  * Home mail opens only once the address is proven (founder decision D1,
@@ -516,7 +555,7 @@ async function homeMailAudience(mail, excludeUserId) {
     .from('HomeOccupancy')
     .select('user_id')
     .eq('home_id', mail.recipient_home_id)
-    .eq('is_active', true);
+    .eq('is_active', true).or(notEndedYet());
   if (error) {
     logger.error('homeMailAudience: failing closed', { mailId: mail.id, error: error.message });
     return [];
@@ -569,7 +608,7 @@ async function sendHomeMailRemovedNotice(mail, actorId, action) {
     if (!userIds.length) return;
     const [{ data: letter }, actorName] = await Promise.all([
       supabaseAdmin.from('Mail').select('display_title, subject').eq('id', mail.id).maybeSingle(),
-      householdName(actorId),
+      namingFor(userIds, actorId, () => householdName(actorId)),
     ]);
     // Loaded here rather than at the top so this access module stays free of
     // service dependencies.
@@ -648,11 +687,16 @@ async function canSendToMailHome(homeId, userId) {
   return true;
 }
 
-module.exports = { hasVerifiedSenderHome, canSendToMailHome, MAIL_TRUSTED_VERIFICATION_STATUSES, MAIL_PROVEN_SOURCES, getAccessibleHomeIds, trustedHomeIdsOrThrow,
+module.exports = { hasVerifiedSenderHome, canSendToMailHome, inHousehold, onlyHousehold,
+  onlyResidents, homeNameFor, MAIL_TRUSTED_VERIFICATION_STATUSES, MAIL_PROVEN_SOURCES, getAccessibleHomeIds, trustedHomeIdsOrThrow,
   mailReaderIdsOrThrow, householdHomeIds, householdHomeIdsOrThrow, mailHomesOrThrow, mailboxHomesDirect, homeMailNeedsProof, sendMailUnavailable,
   onlyDelivered,
   isDeliveredMail,
+  householdName,
   MAIL_HOME_NEEDS_PROOF, MAIL_NOT_FOUND, canAccessMail, readableMail, restorableMail,
   isDeletedMail, removedMailInfo, homeMailAudience, sendHomeMailRemovedNotice, MAIL_RESTORE_DAYS, restoreWindowOver,
   homeMailVisibilityClauses, homeMailFilter, homesMailFilter, visibleMailFilter, visibleMailIds,
 };
+
+// The deal agent's (services/deals/household.js), on a line of their own.
+Object.assign(module.exports, { householdOccupancies, availableMailHome });

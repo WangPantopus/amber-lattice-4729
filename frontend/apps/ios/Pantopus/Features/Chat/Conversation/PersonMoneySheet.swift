@@ -19,6 +19,23 @@ struct PersonMoneySheet: View {
     let onClose: @MainActor () -> Void
     /// "Set up payouts": the Wallet, whose "Set up payouts" starts the personal Stripe sign-up.
     let onSetUpPayouts: @MainActor () -> Void
+    /// The form's height in the card an iPad shows it in: a stack doesn't pass its content's on.
+    @ScaledMetric(relativeTo: .body) private var formHeight: CGFloat = 440
+    /// What a request adds: the lines of what they pay and what you get.
+    @ScaledMetric(relativeTo: .body) private var quoteHeight: CGFloat = 100
+    /// A notice in the form's place (payouts first, they can't take payments) is short: the card is as tall as it says.
+    @State private var noticeHeight: CGFloat = 0
+
+    /// The form shows, not a notice in its place.
+    private var showsForm: Bool {
+        !viewModel.needsPayouts && viewModel.cannotReceiveText == nil && viewModel.blockedText == nil
+    }
+
+    /// The bar over what is shown, 56 pt, and no less than a card of a few lines.
+    private var cardHeight: CGFloat {
+        guard showsForm || noticeHeight == 0 else { return max(240, noticeHeight + 56) }
+        return viewModel.mode == .request ? formHeight + quoteHeight : formHeight
+    }
 
     var body: some View {
         NavigationStack {
@@ -35,6 +52,7 @@ struct PersonMoneySheet: View {
                     }
                 }
                 .padding(Spacing.s4)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { noticeHeight = $0 }
             }
             .background(Theme.Color.appBg)
             .navigationTitle(viewModel.title)
@@ -46,8 +64,14 @@ struct PersonMoneySheet: View {
                         .accessibilityIdentifier("personMoney.cancel")
                 }
             }
+            .mailClosesOnEscape(
+                "Cancel",
+                dropsWords: !viewModel.amountText.isEmpty || !viewModel.whatFor.isEmpty || viewModel.isSending,
+                perform: onClose
+            )
         }
-        .interactiveDismissDisabled(viewModel.isSending)
+        .frame(idealHeight: cardHeight)
+        .keepsTypedWords(!viewModel.amountText.isEmpty || !viewModel.whatFor.isEmpty, isBusy: viewModel.isSending)
         .accessibilityIdentifier("personMoney.sheet")
     }
 
@@ -147,6 +171,7 @@ struct PersonMoneySheet: View {
                     .background(Theme.Color.primarySolid, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
             .padding(.top, Spacing.s2)
             .accessibilityIdentifier("personMoney.setUpPayouts")
         }

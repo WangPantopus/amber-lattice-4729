@@ -68,13 +68,13 @@ class SetNewPasswordViewModelTest {
     @Test
     fun `strength hint switches from rule to praise when strong`() {
         val vm = buildVm(token = "tok")
-        assertEquals("Use 12+ characters with a number and a symbol.", vm.uiState.value.strengthHint)
-        vm.onPasswordChange("strongpass12") // 12 chars, no symbol → fair, still the rule
-        assertEquals("Use 12+ characters with a number and a symbol.", vm.uiState.value.strengthHint)
-        vm.onPasswordChange("river-otter-92!") // 15 chars + number + symbol → strong
+        assertEquals("Use at least 12 characters. A few words together are a strong choice.", vm.uiState.value.strengthHint)
+        vm.onPasswordChange("strongpass12") // 12 characters → fair
+        assertEquals("Good start. Longer is even better.", vm.uiState.value.strengthHint)
+        vm.onPasswordChange("river otter lamp") // 16 characters, no number → strong
         assertEquals(3, vm.uiState.value.passwordStrength)
         assertEquals("Strong", vm.uiState.value.passwordStrengthLabel)
-        assertEquals("Great — long, with a number and a symbol.", vm.uiState.value.strengthHint)
+        assertEquals("Strong password length.", vm.uiState.value.strengthHint)
     }
 
     @Test

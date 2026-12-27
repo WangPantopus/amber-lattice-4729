@@ -231,6 +231,7 @@ struct WaitingRoomApprovalCard: View {
                             .frame(height: 32)
                             .background(Theme.Color.primarySolid)
                             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                            .pointerLift(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .disabled(busyKey != nil)

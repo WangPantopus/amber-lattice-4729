@@ -6,9 +6,8 @@
 //  Per the stream scope correction, `/availability` is hard-scoped to req.user,
 //  so a member edits ONLY their own weekly hours (loaded from GET /availability,
 //  saved via PUT /availability/:id/rules). Opened from G3: your own row →
-//  editable; a teammate's row → read-only (their hours are private). Matches
-//  `memberhours-frames.jsx` (editing / override / saving / inherits-readonly /
-//  loading). Business violet accent.
+//  editable; a teammate's row → a note that their hours are private. Matches
+//  `memberhours-frames.jsx` (editing / override / saving / loading). Business violet accent.
 //
 
 import Foundation
@@ -53,7 +52,11 @@ final class MemberWorkingHoursViewModel {
 
     private(set) var phase: Phase = .loading
     private(set) var days: [DayHours] = []
+    /// The week as it is saved.
+    private var savedDays: [DayHours] = []
     private(set) var scheduleId: String?
+    /// The hours shown are the ones everyone is given at first: a business isn't booked by them until they are saved.
+    private(set) var neverSet = false
     var timezoneId: String = SchedulingTime.deviceTimeZoneIdentifier
     private var loadedTimezone: String = SchedulingTime.deviceTimeZoneIdentifier
     private(set) var upcomingException: DatedException?
@@ -81,6 +84,11 @@ final class MemberWorkingHoursViewModel {
         }
     }
 
+    /// Nothing here differs from what is saved.
+    var isUntouched: Bool {
+        isReadOnly || (days == savedDays && timezoneId == loadedTimezone)
+    }
+
     var formValid: Bool {
         days.allSatisfy { $0.ranges.allSatisfy(\.isValid) }
     }
@@ -94,13 +102,7 @@ final class MemberWorkingHoursViewModel {
 
     func load() async {
         if isReadOnly {
-            // `/availability` is hard-scoped to req.user, so a teammate's actual
-            // hours can't be fetched. Seed the 7-day scaffold so the dimmed
-            // read-only "inherits personal" grid (memberhours frame 4) renders
-            // its row structure; populating real ranges is a backend follow-up.
-            if days.isEmpty {
-                days = Weekday.displayOrder.map { DayHours(weekday: $0, ranges: []) }
-            }
+            // `/availability` is hard-scoped to req.user: a teammate's hours aren't ours to read, and the sheet says so.
             phase = .ready
             return
         }
@@ -113,9 +115,11 @@ final class MemberWorkingHoursViewModel {
                 return
             }
             scheduleId = schedule.id
+            neverSet = schedule.neverSet == true
             timezoneId = schedule.timezone ?? SchedulingTime.deviceTimeZoneIdentifier
             loadedTimezone = timezoneId
             days = Self.buildDays(from: response.rules.filter { $0.scheduleId == schedule.id })
+            savedDays = days
             upcomingException = Self.nextException(response.overrides.filter { $0.scheduleId == schedule.id })
             phase = .ready
         } catch let error as SchedulingError {
@@ -183,14 +187,16 @@ final class MemberWorkingHoursViewModel {
         isSaving = true
         saveError = nil
         defer { isSaving = false }
+        let sent = days
         do {
-            let rules = days.flatMap { day in
+            let rules = sent.flatMap { day in
                 day.ranges.map { RulesRequest.Rule(weekday: day.weekday, startTime: $0.start.hhmm, endTime: $0.end.hhmm) }
             }
             _ = try await client.request(
                 SchedulingEndpoints.setRules(scheduleId: scheduleId, RulesRequest(rules: rules)),
                 as: RulesResponse.self
             )
+            savedDays = sent
         } catch let error as SchedulingError {
             saveError = error.userMessage ?? "Couldn't save your hours. Try again."
             return false

@@ -519,7 +519,7 @@ describe('Business location onboarding', () => {
 describe('Gig creation with location', () => {
   beforeEach(() => {
     seedTable('User', [
-      { id: USER_ID, role: 'user', name: 'Test User', trust_level: 'established' },
+      { id: USER_ID, role: 'user', name: 'Test User', trust_level: 'established', adult_attested_at: '2026-01-01T00:00:00Z' },
     ]);
     seedTable('Gig', []);
   });

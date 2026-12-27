@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
@@ -369,15 +370,13 @@ fun searchTimezoneOptions(
 ): List<TimezoneOption> {
     val q = query.trim()
     if (q.isEmpty()) return curated
-    val curatedMatches = curated.filter { it.name.contains(q, ignoreCase = true) || it.id.contains(q, ignoreCase = true) }
+    val typed = TypedWords(q)
+    val curatedMatches = curated.filter { typed.foundIn(it.name, it.id) }
     val curatedIds = curatedMatches.map { it.id }.toSet()
     val extra =
         zoneIds.asSequence()
             .filter { it !in curatedIds }
-            .filter { id ->
-                id.contains(q, ignoreCase = true) ||
-                    id.substringAfterLast('/').replace('_', ' ').contains(q, ignoreCase = true)
-            }
+            .filter { typed.foundIn(it, it.replace('_', ' ')) }
             .sorted()
             .mapNotNull { timezoneOption(it, now) }
             .take((SEARCH_RESULT_CAP - curatedMatches.size).coerceAtLeast(0))

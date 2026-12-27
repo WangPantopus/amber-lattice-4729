@@ -21,6 +21,7 @@ const homeRecords = require('../propertyRecords/homeRecord');
 const floorPlans = require('../propertyRecords/floorPlans');
 const { planFacts, PLAN_SOURCE_WORD } = require('../propertyRecords/floorPlanFormat');
 const { usableFloorPlan } = require('../householdFacts');
+const { openToAi } = require('../pulse/aiSetting');
 
 const LLM_TIMEOUT_MS = 12000;
 // Several plausible records at an address: which one isn't for us to guess, so nothing fills in and the person is told why.
@@ -164,8 +165,12 @@ function normalizeLlmHomeType(v) {
  * @param {boolean} [options.floorPlans=false] A build that understands a building's floor-plan sheet is asking.
  * @param {boolean} [options.sharedFacts=false] A build that draws a record's label and the server's own words is asking:
  *   what all the records at a shared address agree on can fill in, labeled. Other builds get today's answer.
+ * @param {string|null} [options.aiFor=null] The person whose Pantopus AI setting lets the address go to the model; without
+ *   one, or with theirs closed (pulse/aiSetting.js), it isn't asked.
  */
-async function getPropertySuggestions(input, supabaseAdmin, { lookup = 'wait', floorPlans: wantsFloorPlans = false, sharedFacts: wantsSharedFacts = false } = {}) {
+async function getPropertySuggestions(input, supabaseAdmin, {
+  lookup = 'wait', floorPlans: wantsFloorPlans = false, sharedFacts: wantsSharedFacts = false, aiFor = null,
+} = {}) {
   const {
     address,
     unit_number: unitNumber,
@@ -338,7 +343,7 @@ async function getPropertySuggestions(input, supabaseAdmin, { lookup = 'wait', f
 
   // Guesses fill only what the county record lacks, so they wait for its
   // answer: filled first, they would keep the record's facts out of the form.
-  if (isLlmEnabled() && missingForLlm.length > 0 && attomLookup !== 'pending' && !checkOnly) {
+  if (isLlmEnabled() && missingForLlm.length > 0 && attomLookup !== 'pending' && !checkOnly && aiFor && await openToAi(aiFor)) {
     const line1 = unitNumber ? `${address} ${unitNumber}` : address;
     const fullAddress = `${line1}, ${city}, ${state} ${zipCode}`;
     const llm = await fetchLlmSuggestions(fullAddress, missingForLlm);

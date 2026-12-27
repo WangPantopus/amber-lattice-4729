@@ -16,13 +16,14 @@ const { isFeatureEnabled } = require('../featureFlagService');
 const { loadViewer } = require('../plans/planViewer');
 const planService = require('../plans/planService');
 const planActions = require('../plans/planActions');
-const { KINDS } = require('../plans/planRules');
+const { KINDS, needsMore } = require('../plans/planRules');
 const feedService = require('../feedService');
 const { canReadPost, onlyShownReplies } = require('../pulse/readAccess');
 const placeIntelligenceService = require('../placeIntelligenceService');
 const { PLACE_SECTION_IDS } = require('../../serializers/placeIntelligenceSerializer');
 const homeRecordService = require('../homeRecordService');
 const homeDetailService = require('../homeDetailService');
+const { quietFor } = require('../week/quiet');
 const { localDisplayNames } = require('../../utils/identityProfiles');
 const {
   OTHERS_WORDS, isUuid, clip, chosenHome, homesOf, zoneOr, whenLabel, dayLabel, todayIn, firstNameOf, distanceWords,
@@ -290,10 +291,12 @@ async function findGames(args, ctx) {
 
 async function findPlans(args, ctx) {
   if (!(await plansOn(ctx))) return { error: "Plans aren't available for this person yet." };
-  const viewer = await loadViewer({ id: ctx.userId, role: ctx.user?.role || null });
+  const user = { id: ctx.userId, role: ctx.user?.role || null };
   if (args.scope === 'mine') {
-    const mine = await planService.listMine(viewer);
-    const map = (list) => list.map((card) => planForModel(card, ctx.timeZone));
+    const mine = await planService.listMine(await loadViewer({ ...user, plansMore: true }));
+    // Their own plans of every kind. One of a newer kind that somebody else hosts isn't told: their app may not draw it.
+    const told = (card) => card.viewer?.role === 'host' || !needsMore(card);
+    const map = (list) => list.filter(told).map((card) => planForModel(card, ctx.timeZone));
     return {
       note: OTHERS_WORDS,
       hosting: map(mine.hosting),
@@ -303,6 +306,7 @@ async function findPlans(args, ctx) {
       recent: map(mine.recent),
     };
   }
+  const viewer = await loadViewer(user);
   if (!viewer.origin) return { error: 'They have no home, saved place or location yet, so nearby plans can\'t be found.' };
   const asked = Array.isArray(args.kinds) ? args.kinds.filter((kind) => KINDS.includes(kind)) : [];
   // Playdates only for people who see them on the map (the plans_playdates flag), as GET /api/plans:
@@ -317,12 +321,16 @@ async function findPlans(args, ctx) {
 async function getPlan(args, ctx) {
   if (!(await plansOn(ctx))) return { error: "Plans aren't available for this person yet." };
   if (!isUuid(args.plan_id)) return { error: 'That is not a plan id. Use find_plans to get one.' };
-  const viewer = await loadViewer({ id: ctx.userId, role: ctx.user?.role || null });
-  const { body } = await planService.getForViewer(args.plan_id, viewer);
-  if (!body) return { error: "That plan isn't available to them." };
+  const user = { id: ctx.userId, role: ctx.user?.role || null };
+  let { body } = await planService.getForViewer(args.plan_id, await loadViewer(user));
+  if (!body) {
+    // One of the newer kinds, or online: their own is read all the same, as in find_plans.
+    ({ body } = await planService.getForViewer(args.plan_id, await loadViewer({ ...user, plansMore: true })));
+    if (body?.viewer?.role !== 'host') return { error: "That plan isn't available to them." };
+  }
   const plan = planForModel(body, ctx.timeZone);
   if (body.viewer?.role === 'host') {
-    const requests = await planActions.listRequests({ id: ctx.userId, role: ctx.user?.role || null }, args.plan_id);
+    const requests = await planActions.listRequests({ ...user, plansMore: true }, args.plan_id);
     const view = (r) => ({
       request_id: r.id,
       name: r.user.display_name,
@@ -854,7 +862,8 @@ async function getToday(args, ctx) {
         .map((card) => planForModel(card, ctx.timeZone));
     })().catch(() => null),
   ]);
-  const due = tasks ? dueByToday(tasks.records, ctx.timeZone) : null;
+  // `ctx.alert`: written to go out as a notification, so without what was promised to alert nobody.
+  const due = tasks ? dueByToday(ctx.alert ? tasks.records.filter((task) => !quietFor(task, ctx.userId)) : tasks.records, ctx.timeZone) : null;
   const read = sectionsOf(intelligence);
   const zone = intelligence?.time_zone || ctx.timeZone;
   // The screen's cards come first, so a long day's context is cut in its plans and tasks

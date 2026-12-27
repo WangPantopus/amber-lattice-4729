@@ -19,6 +19,7 @@ import WithdrawModal from "../../../../../../components/wallet/WithdrawModal";
 import WalletTransactionList from "../../../../../../components/wallet/WalletTransactionList";
 import SchedulingConnectPanel from "@/components/scheduling/payments/SchedulingConnectPanel";
 import { launchFeatures, webFeatureFlags } from "@/lib/featureFlags";
+import RefundNote, { REFUND_CAME_BACK } from '@/components/money/RefundNote';
 
 function PaymentSettingsPageContent() {
   const router = useRouter();
@@ -580,7 +581,7 @@ function TransactionHistory() {
         <p className="text-4xl mb-3">&#128176;</p>
         <p className="font-medium text-app-text-strong">No transactions yet</p>
         <p className="text-sm text-app-text-secondary mt-1">
-          Your payment history will appear here after your first task.
+          What you pay by card appears here: tasks, tips and money you send to somebody.
         </p>
       </div>
     );
@@ -603,18 +604,28 @@ function TransactionHistory() {
                 const isPayout = tx.entry_type === "payout";
                 const isSent =
                   isPayout || tx.direction === "debit" || tx._isSender;
-                const iconWrapClass = isTip
+                const status =
+                  tx.status || tx.payment_status || tx.payout_status || "";
+                // Nothing moved: no sign, no arrow, no color.
+                const moved = isPayout || !NEVER_CHARGED.has(status);
+                const iconWrapClass = !moved
+                  ? "bg-app-surface-sunken text-app-text-muted"
+                  : isTip
                   ? "bg-yellow-100 text-yellow-600"
                   : isPayout
                     ? "bg-indigo-100 text-indigo-600"
                     : isSent
                       ? "bg-red-100 text-red-600"
                       : "bg-green-100 text-green-600";
-                const icon = isTip ? "★" : isPayout ? "⤴" : isSent ? "↑" : "↓";
+                const icon = !moved ? "–" : isTip ? "★" : isPayout ? "⤴" : isSent ? "↑" : "↓";
                 const amountCents =
                   tx.amount_cents ?? tx.amount_total ?? tx.amount ?? 0;
-                const status =
-                  tx.status || tx.payment_status || tx.payout_status || "";
+                // A part that came back is named, as on the orders' own rows.
+                const words = isPayout
+                  ? PAYOUT_WORDS[status]
+                  : status === "refunded_partial" && tx._isSender && Number(tx.refunded_amount) > 0
+                    ? `$${(Number(tx.refunded_amount) / 100).toFixed(2)} refunded`
+                    : PAYMENT_WORDS[status];
                 const title = isPayout
                   ? tx.description ||
                     `Payout${tx.destination_last4 ? ` to bank ••••${tx.destination_last4}` : ""}`
@@ -635,15 +646,16 @@ function TransactionHistory() {
                         {tx.created_at
                           ? new Date(tx.created_at).toLocaleDateString()
                           : ""}{" "}
-                        {status ? `· ${String(status).replace(/_/g, " ")}` : ""}
+                        {tx.refund_note ? `· ${REFUND_CAME_BACK.toLowerCase()}` : words ? `· ${words}` : ""}
                       </p>
+                      <RefundNote note={tx.refund_note} className="text-xs" />
                     </div>
                     <span
                       className={`ml-auto text-sm font-semibold ${
-                        isSent ? "text-red-600" : "text-green-600"
+                        !moved ? "text-app-text-muted" : isSent ? "text-red-600" : "text-green-600"
                       }`}
                     >
-                      {isSent ? "-" : "+"}$
+                      {!moved ? "" : isSent ? "-" : "+"}$
                       {(Number(amountCents || 0) / 100).toFixed(2)}
                     </span>
                   </>
@@ -656,6 +668,23 @@ function TransactionHistory() {
     </div>
   );
 }
+
+/** A payment that never took money: canceled, refused or not finished. */
+const NEVER_CHARGED = new Set([
+  "none", "setup_pending", "ready_to_authorize", "authorize_pending", "authorized", "authorization_failed", "capture_pending", "canceled", "failed",
+]);
+
+/** What became of a payment and of a payout, for the person whose money it is. */
+const PAYMENT_WORDS: Record<string, string> = {
+  setup_pending: "not charged", ready_to_authorize: "not charged", authorize_pending: "not charged yet",
+  authorized: "on hold, not charged yet", authorization_failed: "not charged", capture_pending: "not charged yet",
+  canceled: "not charged", failed: "not charged", captured_hold: "paid", transfer_scheduled: "paid", transfer_pending: "paid",
+  transferred: "paid", succeeded: "paid", refund_pending: "refund on the way", refunded_partial: "partly refunded",
+  refunded_full: "refunded", disputed: "in dispute",
+};
+const PAYOUT_WORDS: Record<string, string> = {
+  paid: "paid out", pending: "on the way", in_transit: "on the way", failed: "didn’t go through", canceled: "canceled",
+};
 
 export default function PaymentSettingsPage() {
   return (

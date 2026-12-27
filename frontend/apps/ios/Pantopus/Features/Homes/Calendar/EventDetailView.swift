@@ -242,20 +242,24 @@ private struct LoadingShell: View {
             title: "Event",
             onBack: onBack,
             header: {
-                VStack(alignment: .leading, spacing: Spacing.s2) {
-                    Shimmer(width: 180, height: 22, cornerRadius: Radii.sm)
-                    Shimmer(width: 130, height: 12, cornerRadius: Radii.sm)
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        Shimmer(width: 180, height: 22, cornerRadius: Radii.sm)
+                        Shimmer(width: 130, height: 12, cornerRadius: Radii.sm)
+                    }
+                    HomeDetailPart(.panel) { skeletonCard(rows: 4) { iconRow } }
                 }
                 .padding(.horizontal, Spacing.s4)
             },
             body: {
                 VStack(spacing: Spacing.s3) {
-                    skeletonCard(rows: 4) { iconRow }
+                    HomeDetailPart(.page) { skeletonCard(rows: 4) { iconRow } }
                     skeletonCard(rows: 3) { avatarRow }
                 }
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .headerBeside()
     }
 
     private func skeletonCard(
@@ -321,7 +325,7 @@ private struct ErrorShell: View {
                     tint: Theme.Color.errorBg,
                     accent: Theme.Color.error
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             }
         )
     }
@@ -352,77 +356,123 @@ private struct LoadedShell: View {
         requestsRsvp && (myRsvp == nil || myRsvp == .noReply)
     }
 
+    /// People, a reply or notes to show beside the panel. With none, the when and where stay in the body.
+    private var hasMoreThanFacts: Bool {
+        event.assignedTo?.isEmpty == false || requestsRsvp || event.description?.isEmpty == false
+    }
+
+    /// The server says what this person may do with the event: a member reads the calendar, and whoever changes it, or
+    /// wrote the event, edits it. An answer that doesn't say keeps the buttons.
+    private var canEdit: Bool {
+        event.capabilities?.canEdit != false
+    }
+
+    private var canDelete: Bool {
+        event.capabilities?.canDelete != false
+    }
+
     var body: some View {
-        let category = CalendarEventCategory.from(eventType: event.eventType)
-        return ContentDetailShell(
-            title: "Event",
-            onBack: onBack,
-            topBarAction: ContentDetailTopBarAction(
-                icon: .pencil,
-                accessibilityLabel: "Edit event"
+        page
+            .confirmationDialog(
+                "Delete this event?",
+                isPresented: $showsDeleteConfirm,
+                titleVisibility: .visible
             ) {
-                Task { @MainActor in onEdit() }
-            },
-            header: {
-                EventHeader(event: event, category: category)
-                    .padding(.horizontal, Spacing.s4)
-            },
-            body: {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    DetailGrid(event: event, category: category)
-                    if let assigned = event.assignedTo, !assigned.isEmpty {
-                        AttendeesSection(
-                            ids: assigned,
-                            nameLookup: attendeeNames,
-                            currentUserId: currentUserId,
-                            rsvpFor: rsvpFor
-                        )
-                    }
-                    if requestsRsvp {
-                        YourRsvpCard(
-                            selected: myRsvp,
-                            saving: rsvpSaving,
-                            enabled: rsvpEnabled,
-                            pending: rsvpPending,
-                            onSelect: onRsvp
-                        )
-                    }
-                    if let description = event.description, !description.isEmpty {
-                        NotesSection(text: description)
-                    }
-                    if let deleteError {
-                        Text(deleteError)
-                            .pantopusTextStyle(.small)
-                            .foregroundStyle(Theme.Color.error)
+                Button("Delete", role: .destructive) {
+                    Task { @MainActor in onDelete() }
+                }
+                Button("Keep", role: .cancel) {}
+            } message: {
+                Text("This can't be undone. Attendees won't see it on the calendar anymore.")
+            }
+    }
+
+    /// On a big screen: the event, its when and where and its buttons in a panel; who's coming and the notes beside it.
+    @ViewBuilder private var page: some View {
+        if canEdit || canDelete {
+            ContentDetailShell(
+                title: "Event",
+                onBack: onBack,
+                topBarAction: canEdit ? ContentDetailTopBarAction(
+                    icon: .pencil,
+                    accessibilityLabel: "Edit event"
+                ) {
+                    Task { @MainActor in onEdit() }
+                } : nil,
+                header: { header },
+                body: { details },
+                cta: {
+                    // JSX `StickyFooter` (event-detail-frames.jsx:112-115): a flex-1
+                    // secondary (outlined) "Edit" + a red text "Delete".
+                    HStack(spacing: Spacing.s3) {
+                        if canEdit {
+                            SecondaryEditButton(isEnabled: !isDeleting) {
+                                onEdit()
+                            }
+                        }
+                        if canDelete {
+                            DeleteTextButton(isEnabled: !isDeleting) {
+                                showsDeleteConfirm = true
+                            }
+                        }
                     }
                 }
-                .padding(.horizontal, Spacing.s4)
-            },
-            cta: {
-                // JSX `StickyFooter` (event-detail-frames.jsx:112-115): a flex-1
-                // secondary (outlined) "Edit" + a red text "Delete".
-                HStack(spacing: Spacing.s3) {
-                    SecondaryEditButton(isEnabled: !isDeleting) {
-                        onEdit()
-                    }
-                    DeleteTextButton(isEnabled: !isDeleting) {
-                        showsDeleteConfirm = true
-                    }
-                }
-            }
-        )
-        .confirmationDialog(
-            "Delete this event?",
-            isPresented: $showsDeleteConfirm,
-            titleVisibility: .visible
-        ) {
-            Button("Delete", role: .destructive) {
-                Task { @MainActor in onDelete() }
-            }
-            Button("Keep", role: .cancel) {}
-        } message: {
-            Text("This can't be undone. Attendees won't see it on the calendar anymore.")
+            )
+            .headerBeside()
+        } else {
+            ContentDetailShell(title: "Event", onBack: onBack, header: { header }, body: { details })
+                .headerBeside()
         }
+    }
+
+    private var category: CalendarEventCategory {
+        CalendarEventCategory.from(eventType: event.eventType)
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            EventHeader(event: event, category: category)
+            if hasMoreThanFacts {
+                HomeDetailPart(.panel) { DetailGrid(event: event, category: category) }
+            }
+        }
+        .padding(.horizontal, Spacing.s4)
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            if hasMoreThanFacts {
+                HomeDetailPart(.page) { DetailGrid(event: event, category: category) }
+            } else {
+                DetailGrid(event: event, category: category)
+            }
+            if let assigned = event.assignedTo, !assigned.isEmpty {
+                AttendeesSection(
+                    ids: assigned,
+                    nameLookup: attendeeNames,
+                    currentUserId: currentUserId,
+                    rsvpFor: rsvpFor
+                )
+            }
+            if requestsRsvp {
+                YourRsvpCard(
+                    selected: myRsvp,
+                    saving: rsvpSaving,
+                    enabled: rsvpEnabled,
+                    pending: rsvpPending,
+                    onSelect: onRsvp
+                )
+            }
+            if let description = event.description, !description.isEmpty {
+                NotesSection(text: description)
+            }
+            if let deleteError {
+                Text(deleteError)
+                    .pantopusTextStyle(.small)
+                    .foregroundStyle(Theme.Color.error)
+            }
+        }
+        .padding(.horizontal, Spacing.s4)
     }
 }
 
@@ -455,6 +505,7 @@ private struct SecondaryEditButton: View {
                     .stroke(Theme.Color.appBorderStrong, lineWidth: 1)
             )
             .opacity(isEnabled ? 1 : 0.5)
+            .pointerHighlight(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
@@ -484,6 +535,8 @@ private struct DeleteTextButton: View {
             .padding(.horizontal, Spacing.s2)
             .frame(minHeight: 44)
             .opacity(isEnabled ? 1 : 0.5)
+            .pointerClickArea()
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
@@ -839,7 +892,7 @@ private struct YourRsvpCard: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             SectionOverline(
                 text: "Your RSVP",
-                color: enabled ? Theme.Color.homeDark : Theme.Color.appTextMuted
+                color: enabled ? Theme.Color.home : Theme.Color.appTextMuted
             )
             if let selected, selected != .noReply {
                 recorded(selected)
@@ -847,10 +900,10 @@ private struct YourRsvpCard: View {
                 control
                 if emphasized {
                     HStack(spacing: 5) {
-                        Icon(.hand, size: 12, color: Theme.Color.homeDark)
+                        Icon(.hand, size: 12, color: Theme.Color.home)
                         Text("Tap to let everyone know")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Theme.Color.homeDark)
+                            .foregroundStyle(Theme.Color.home)
                     }
                 }
                 if !enabled {
@@ -892,6 +945,8 @@ private struct YourRsvpCard: View {
                         .frame(maxWidth: .infinity, minHeight: 34)
                         .background(selected == choice ? Theme.Color.homeSolid : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+                        .pointerClickArea()
+                        .pointerControl(filled: selected == choice, cornerRadius: Radii.sm)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("eventDetail_rsvp_\(choice.rawValue)")
@@ -925,11 +980,12 @@ private struct YourRsvpCard: View {
                 onSelect(.noReply)
             } label: {
                 HStack(spacing: 5) {
-                    Icon(.pencil, size: 14, color: Theme.Color.homeDark)
+                    Icon(.pencil, size: 14, color: Theme.Color.home)
                     Text("Change")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.Color.homeDark)
+                        .foregroundStyle(Theme.Color.home)
                 }
+                .pointerHighlight(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             // "Change" is disabled offline (the POST would fail and silently

@@ -25,6 +25,7 @@ const { capturedFeeCents } = require('../stripe/gigPaymentProof');
 const businessMoney = require('../services/businessMoney/shared');
 const invoicePayments = require('../services/businessMoney/invoicePayments');
 const businessRefunds = require('../services/businessMoney/refunds');
+const orderPayments = require('../services/businessCommerce/orderPayments');
 const { PAYMENT_STATES, transitionPaymentStatus } = require('../stripe/paymentStateMachine');
 const { createNotification } = require('../services/notificationService');
 const { paymentSubject } = require('../services/paymentSubject');
@@ -87,6 +88,10 @@ function saleWords(payment) {
   if (payment.payment_type === 'booking_payment') return 'A booking payment';
   if (payment.payment_type === 'package_payment') return 'A package payment';
   if (payment.sold_type === 'pay_link') return 'A pay-link payment';
+  if (payment.sold_type === 'catalog_order') return 'A storefront order';
+  if (payment.sold_type === 'gift_card') return 'A gift card sale';
+  if (payment.sold_type === 'dispatch') return 'A request payment';
+  if (payment.metadata?.way_in === 'crew_day') return 'A Crew Day payment';
   return 'An invoice payment';
 }
 
@@ -196,6 +201,24 @@ function isInvoicePayment(payment) {
   return payment.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'invoice_payment';
 }
 
+// A storefront order paid by card (Wave D, services/businessCommerce): also a gig_payment with no task behind it. It
+// is paid out only for an order its business accepted and did not cancel (orderPayments.releasable).
+function isOrderPayment(payment) {
+  return payment.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'catalog_order';
+}
+
+// A business's gift card bought by card (Phase C1, services/businessCommerce/giftCards.js): also a gig_payment with no
+// task behind it. It is paid out only for a card that was issued and not voided (giftCards.releasable).
+function isGiftCardPayment(payment) {
+  return payment.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'gift_card';
+}
+
+// A dispatch's own payment (Real-World Dispatch, services/dispatch/payments.js): also a gig_payment with no task behind
+// it. It is paid out only once its dispatch is confirmed or recorded, never while it is frozen (payments.releasable).
+function isDispatchPayment(payment) {
+  return payment.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'dispatch';
+}
+
 // A marketplace listing paid for by card (routes/pays.js): also a gig_payment with no task behind it.
 function isListingPayment(payment) {
   return payment.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'listing_offer_checkout';
@@ -204,8 +227,10 @@ function isListingPayment(payment) {
 /** The listing a captured payment bought, once its sale is completed (listingOfferService); null: not paid out. */
 async function soldListingOf(payment) {
   const { data: offer, error } = await supabaseAdmin.from('ListingOffer')
-    .select('id, status, buyer_id, seller_id, listing_id, listing:listing_id(id, title)')
+    .select('id, status, buyer_id, seller_id, listing_id, handover, listing:listing_id(id, title)')
     .eq('id', payment.metadata.offer_id).maybeSingle();
+  // The buyer said that something is wrong with it: the money waits until somebody has looked.
+  if (offer?.handover?.problem && !offer.handover.problem.solved_at) return null;
   // The payment itself says its sale was completed, also once the seller has deleted the listing and its offers.
   const sold = payment.metadata.sale_completed_at || (offer?.status === 'completed' && offer.buyer_id === payment.payer_id
     && offer.seller_id === payment.payee_id);
@@ -226,7 +251,7 @@ async function confirmInvoiceForRelease(payment) {
   const invoiceId = payment.metadata?.invoice_id;
   const { data: invoice, error } = invoiceId ? await supabaseAdmin
     .from('BusinessInvoice')
-    .select('id, status, payment_id, recipient_user_id, way_in, pay_link_token')
+    .select('id, status, payment_id, recipient_user_id, way_in, pay_link_token, crew_day_booking_id')
     .eq('id', invoiceId)
     .maybeSingle() : { data: null, error: null };
   if (error || !invoice || invoice.payment_id !== payment.id
@@ -244,6 +269,8 @@ async function confirmInvoiceForRelease(payment) {
     }
     return false;
   }
+  // A street day's home whose household reported a problem: the crew is paid once Pantopus has settled it.
+  if (invoice.crew_day_booking_id && !(await require('../services/crewDay/money').payable(invoice.crew_day_booking_id))) return false;
   // A business is paid itself only through its own payout account (the money goes straight on to it). Without one
   // that Stripe has enabled, an invoice sent before Wave A pays its owner, never a wallet nobody can open (a business
   // has no sign-in); a newer one (W4: sent only once payouts were set up) waits for the payout account to come back.
@@ -298,6 +325,19 @@ async function captureMissedHolds() {
     if (finished > 0) logger.info('processPendingTransfers: finished paid invoices left half done', { count: finished });
   } catch (err) {
     logger.warn('processPendingTransfers: paid-invoice follow-up sweep failed', { error: err.message });
+  }
+  // A paid gift card whose code email never went (Phase C1) has it sent now, and one whose purchase went back to
+  // its buyer in full is voided if the refund's own follow-up did not get to it.
+  try {
+    const giftCards = require('../services/businessCommerce/giftCards');
+    const sent = await giftCards.sweepCodes();
+    if (sent > 0) logger.info('processPendingTransfers: sent gift card codes left unsent', { count: sent });
+    await giftCards.sweepRefunded();
+    // A purchase nobody finished in a day has its payment let go and the code it would have had erased.
+    const closed = await giftCards.sweepAbandoned();
+    if (closed > 0) logger.info('processPendingTransfers: closed gift card purchases nobody finished', { count: closed });
+  } catch (err) {
+    logger.warn('processPendingTransfers: gift card sweep failed', { error: err.message });
   }
   // Counter payments a customer started and left a day ago are closed, and their unfinished payment let go.
   try {
@@ -458,11 +498,19 @@ async function processPendingTransfers() {
         // completed and confirmed) can never apply; it is released straight into the owner's wallet.
         const invoicePayment = isInvoicePayment(payment);
         const listingPayment = isListingPayment(payment);
-        const protectedWalletPayment = ['gig_payment', 'tip'].includes(payment.payment_type) && !invoicePayment && !listingPayment;
+        const orderPayment = isOrderPayment(payment);
+        const giftCardPayment = isGiftCardPayment(payment);
+        const dispatchPayment = isDispatchPayment(payment);
+        const protectedWalletPayment = ['gig_payment', 'tip'].includes(payment.payment_type) && !invoicePayment && !listingPayment && !orderPayment
+          && !giftCardPayment && !dispatchPayment;
         const partialBusinessPayment = isPartiallyRefundedBusinessPayment(payment, fresh?.payment_status);
+        // A dispatch payment refunded in part (a deposit kept in part) is paid out for what is left, by its own
+        // database function (services/dispatch/payments.releaseAfterPartRefund).
+        const partialDispatchPayment = dispatchPayment && fresh?.payment_status === PAYMENT_STATES.REFUNDED_PARTIAL;
         const admittedStates = protectedWalletPayment ? ['captured_hold', 'refunded_partial', 'refunded_full']
-          : partialBusinessPayment ? ['refunded_partial'] : ['captured_hold'];
-        const disputeSettled = !fresh?.dispute_id || fresh.dispute_status === 'won' || (partialBusinessPayment && fresh.dispute_status === 'lost');
+          : (partialBusinessPayment || partialDispatchPayment) ? ['refunded_partial'] : ['captured_hold'];
+        const disputeSettled = !fresh?.dispute_id || fresh.dispute_status === 'won'
+          || ((partialBusinessPayment || partialDispatchPayment) && fresh.dispute_status === 'lost');
         if (!fresh || !admittedStates.includes(fresh.payment_status) || !disputeSettled) {
           logger.info('processPendingTransfers: skipping (state changed)', {
             paymentId: payment.id,
@@ -498,9 +546,20 @@ async function processPendingTransfers() {
           continue;
         }
 
+        if (partialDispatchPayment) {
+          const paid = await require('../services/dispatch/payments').releaseAfterPartRefund(payment.id);
+          if (!paid) { skipCount++; continue; }
+          successCount++;
+          await collectDebtsAfterIncome(paid.payee_id, paid.id);
+          // A crew is a business: what it is paid goes straight on to its own payout account, as any business payment.
+          if ((await businessMoney.isBusinessAccount(paid.payee_id)) === true) await sendBusinessWalletToPayoutAccount(paid.payee_id);
+          continue;
+        }
+
         if (partialBusinessPayment) {
           // An invoice, pay-link or counter payment is paid out only for its own paid invoice, as below.
           if (invoicePayment && !(await confirmInvoiceForRelease(payment))) { skipCount++; continue; }
+          if (orderPayment && !(await orderPayments.releasable(payment))) { skipCount++; continue; }
           if (await releasePartiallyRefundedBusinessPayment(payment)) successCount++; else skipCount++;
           continue;
         }
@@ -519,6 +578,9 @@ async function processPendingTransfers() {
           continue;
         } else {
           if (invoicePayment && !(await confirmInvoiceForRelease(payment))) { skipCount++; continue; }
+          if (orderPayment && !(await orderPayments.releasable(payment))) { skipCount++; continue; }
+          if (giftCardPayment && !(await require('../services/businessCommerce/giftCards').releasable(payment))) { skipCount++; continue; }
+          if (dispatchPayment && !(await require('../services/dispatch/payments').releasable(payment))) { skipCount++; continue; }
           if (listingPayment) {
             payment.listing = await soldListingOf(payment);
             if (!payment.listing) { skipCount++; continue; }
@@ -568,6 +630,24 @@ async function processPendingTransfers() {
               payment.payer_id,
               { description: 'Invoice payment received' },
             );
+          } else if (orderPayment) {
+            await walletService.creditGigIncome(
+              payment.payee_id,
+              transferAmount,
+              payment.gig_id,
+              payment.id,
+              payment.payer_id,
+              { description: 'Storefront order paid' },
+            );
+          } else if (giftCardPayment) {
+            await walletService.creditGigIncome(
+              payment.payee_id,
+              transferAmount,
+              payment.gig_id,
+              payment.id,
+              payment.payer_id,
+              { description: 'Gift card sold' },
+            );
           } else if (isPlanPayment(payment)) {
             await walletService.creditGigIncome(
               payment.payee_id,
@@ -585,6 +665,15 @@ async function processPendingTransfers() {
               payment.id,
               payment.payer_id,
               { description: 'Marketplace sale' },
+            );
+          } else if (dispatchPayment) {
+            await walletService.creditGigIncome(
+              payment.payee_id,
+              transferAmount,
+              payment.gig_id,
+              payment.id,
+              payment.payer_id,
+              { description: 'Paid for a request' },
             );
           } else {
             await walletService.creditGigIncome(
@@ -658,7 +747,9 @@ async function processPendingTransfers() {
         // A guest who paid for a plan spot already had "You're in · Paid"; the payout is the business's news alone.
         // A package buyer's receipt is the package itself (My packages); there is no task page to send them to.
         // A guest who paid without an account has nobody to notify; their receipt went to their email.
-        if (planPayment || payment.payment_type === 'package_payment' || !payment.payer_id) continue;
+        // A storefront order's buyer heard of it when it was accepted and when it was ready; a gift card's, when its code
+        // was emailed.
+        if (planPayment || orderPayment || giftCardPayment || payment.payment_type === 'package_payment' || !payment.payer_id) continue;
         // Notify requester: payment complete
         createNotification({
           userId: payment.payer_id,

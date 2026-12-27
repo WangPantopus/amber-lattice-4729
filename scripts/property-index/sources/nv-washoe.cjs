@@ -27,13 +27,15 @@ const COLUMNS = ['ParcelID', 'CardNumber', 'Status', 'StreetNumber', 'StreetNumb
 // The Assessor's land use codes (lu_lnd_use.txt in the same zip): 200 single family residence, 210 condominium or townhouse, 250 the same
 // valued as an apartment, 220 and 230 mobile homes (real or personal property), 300 duplex, 310 two single family units, 320 three or four
 // units, 330 and 340 five or more units, 1xx vacant land.
-function useOf(code, unit) {
+function useOf(code, unit, bedrooms) {
   const c = String(code || '').trim();
   if (c === '200') return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (c === '210' || c === '250') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (c === '220' || c === '230') return ['property', 'mobile_home'];
   if (c === '300' || c === '310' || c === '320') return ['building', 'multi_unit'];
   if (c === '330' || c === '340') return ['building', 'apartment'];
+  // Bedrooms in a building with a value, on a business's, a park's or a farm's parcel or a lot still called vacant: a home, of a kind the code doesn't say.
+  if (bedrooms) return [unit ? 'unit' : 'property', null];
   if (/^1[0-7]\d$/.test(c)) return ['parcel', null];
   return ['other', null];
 }
@@ -63,7 +65,7 @@ function fromRow(row, legend) {
   const parcel = word(row.ParcelID);
   if (!site || !parcel) return null;
   const { street: address, line } = site;
-  const [kind, homeType] = useOf(row.LandUse, address.unit);
+  const [kind, homeType] = useOf(row.LandUse, address.unit, positive(row.AssessedImps) && inRange(row.Beds, 15));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(line, word(row.Unit) || ''));

@@ -34,8 +34,9 @@ extension MailCampaignComposerViewModel {
             cta: draftCTA
         )
         let customExpiry = isCoupon && usesCustomExpiry
-        return MailCampaignInput(
+        var input = MailCampaignInput(
             name: trimmedHeadline,
+            goal: goal,
             format: format,
             audienceMode: audienceMode,
             businessLocationId: isNote ? nil : locationId,
@@ -51,11 +52,13 @@ extension MailCampaignComposerViewModel {
             creative: creative,
             offer: isCoupon ? draftOffer : nil
         )
+        input.sendsGoal = help != nil
+        return input
     }
 
-    /// A postcard's button, when both its label and its link are there.
+    /// A postcard's or a note's button, when both its label and its link are there.
     private var draftCTA: MailCampaignInput.Creative.CallToAction? {
-        guard format == "postcard", !trimmedCTALabel.isEmpty, Self.isHTTPSLink(trimmedCTAURL) else { return nil }
+        guard !isCoupon, !trimmedCTALabel.isEmpty, Self.isHTTPSLink(trimmedCTAURL) else { return nil }
         return MailCampaignInput.Creative.CallToAction(label: trimmedCTALabel, url: trimmedCTAURL)
     }
 
@@ -155,6 +158,28 @@ extension MailCampaignComposerViewModel {
             stubLabel: isCoupon ? "Single use" : MailOffersFormat.formatLabel(format)
         )
         ticket.heroURL = heroImageURL.flatMap { URL(string: $0) }
+        return ticket
+    }
+
+    /// Something is written for the chosen format: a reopened draft, or a step back from the words.
+    var hasWords: Bool {
+        let words = isCoupon ? subline : bodyText
+        return !trimmedHeadline.isEmpty || !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The chosen format while its words are still to be written: the same ticket with sample words. Never sent.
+    var sampleTicket: LocalOfferTicketModel {
+        var ticket = previewTicket
+        guard !hasWords else { return ticket }
+        if isCoupon {
+            ticket.subline = "Your next visit"
+        } else if isNote {
+            ticket.amount = "Thank you"
+            ticket.subline = "From Monday we open at 7 in the morning."
+        } else {
+            ticket.amount = "Now open"
+            ticket.subline = "Come by this week and say hello."
+        }
         return ticket
     }
 

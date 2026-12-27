@@ -2,8 +2,9 @@
 //  ProfileHandshakeSheet.swift
 //  Pantopus
 //
-//  "Shake hands" (boards 18 and 19). This phone shows a code at once; the other person's camera reads it, or "Scan
-//  their code" reads theirs. The one who read sees who they are about to shake hands with and taps "We met"; the one
+//  "Shake hands" (boards 18 and 19). This phone shows a code at once; the other phone reads it when the two are held
+//  together (ProfileHandshakeTouch) or with its camera, or "Scan their code" reads theirs. The one who read sees who they are about to
+//  shake hands with and taps "We met"; the one
 //  who showed sees them and taps "Yes". Made, it says what is kept and who sees it, with Undo for 24 hours. The code
 //  is drawn exactly as the server sends it and turns over every 20 seconds; the whole offer ends after two minutes.
 //
@@ -15,7 +16,13 @@ struct ProfileHandshakeSheet: View {
     @State var model: ProfileHandshakeModel
     let onClose: () -> Void
 
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
+    /// The large code, asked for on a phone that can be held to another one.
+    @State private var wantsLarge = false
+    /// The card's height on an iPad: one for every step, so it doesn't jump while two people are shaking hands, and tall
+    /// enough for "Scan their code" under the code where all of it is one column (an iPad mini held upright). It grows with
+    /// the text and never gets shorter, because the code doesn't.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 680
 
     var body: some View {
         NavigationStack {
@@ -35,16 +42,34 @@ struct ProfileHandshakeSheet: View {
                         .accessibilityIdentifier("profileHandshakeClose")
                 }
             }
-            .navigationDestination(isPresented: $model.scanning) {
+            // Not while "We met" is on its way: closing ends the handshake for both phones.
+            .closesOnEscape(model.offer?.state == .made ? "Done" : "Not now", enabled: !model.working, perform: onClose)
+            .navigationDestination(item: $model.scanning.asPage) { opened in
                 ProfileHandshakeScanner(model: model)
+                    .pushedPage(opened)
             }
         }
+        .frame(idealHeight: max(cardHeight, 680))
         .task { if case .starting = model.phase { await model.open() } }
-        .onDisappear { model.close() }
+        .onChange(of: shownCode, initial: true) { _, code in model.holdTogether(showing: code) }
+        .onAppear { model.sheetAppeared() }
+        .onDisappear { model.sheetDisappeared() }
+        .sensoryFeedback(.success, trigger: model.touch.passed)
+        .onChange(of: model.problem) { _, problem in
+            if let problem { AccessibilityNotification.Announcement(problem).post() }
+        }
         .accessibilityIdentifier("profileHandshakeSheet")
     }
 
+    /// The code this sheet has up now, which is while this phone can be held to another: not over the camera.
+    private var shownCode: String? {
+        guard !model.scanning, let offer = model.offer, offer.state == .showing else { return nil }
+        return offer.code
+    }
+
     @ViewBuilder private var content: some View {
+        // Over a code it comes first: two people holding their phones together look at the top of the screen.
+        if model.offer?.state == .showing { problem }
         switch model.phase {
         case .starting:
             Shimmer(height: 28, cornerRadius: 6).frame(width: 200)
@@ -68,8 +93,11 @@ struct ProfileHandshakeSheet: View {
             case .waitingForYou:
                 confirm(offer, ask: "\(firstName(offer.them)) says you met. Did you?", yes: "Yes")
             case .waitingForThem:
-                person(offer.them)
-                waiting("Waiting for \(firstName(offer.them)) to say yes on their phone.")
+                ProfileHalves {
+                    person(offer.them)
+                } trailing: {
+                    waiting("Waiting for \(firstName(offer.them)) to say yes on their phone.")
+                }
             case .made:
                 if let met = offer.met { ProfileMetView(met: met, model: model, onDone: onClose) }
             case .ended, nil:
@@ -77,6 +105,10 @@ struct ProfileHandshakeSheet: View {
                 PrimaryButton(title: "Start again") { await model.start() }
             }
         }
+        if model.offer?.state != .showing { problem }
+    }
+
+    @ViewBuilder private var problem: some View {
         if let problem = model.problem {
             Text(problem)
                 .scaledFont(14)
@@ -90,16 +122,34 @@ struct ProfileHandshakeSheet: View {
 
     @ViewBuilder
     private func showing(_ offer: ProfileHandshakeOfferDTO) -> some View {
-        Text("Show this code")
-            .scaledFont(22, weight: .bold)
-            .foregroundStyle(Theme.Color.appText)
-            .accessibilityAddTraits(.isHeader)
-        words("Each of you confirms on your own phone. Pantopus keeps that you met, the day and the city, and nothing else.")
-        if let code = offer.code {
-            ProfileHandshakeCode(code: code)
-                .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 280)
-                .frame(maxWidth: .infinity)
+        let touch = model.touch
+        let holding = touch.isPossible && !touch.blocked && !wantsLarge
+        // What to do or show, and beside it, where both fit, the rest.
+        ProfileHalves {
+            if holding {
+                ProfileHoldTogether(touch: touch) { await model.readAndroid() }
+            } else {
+                // iOS's own question is up while the app isn't active: not yet an answer.
+                if touch.blocked, scenePhase == .active { ProfileTouchBlocked() }
+                largeCode(offer)
+                timeLeft(offer)
+            }
+        } trailing: {
+            if holding {
+                if let code = offer.code {
+                    ProfileCodeBeside(code: code) { wantsLarge = true }
+                }
+                timeLeft(offer)
+            } else {
+                words("The other person points a camera at it. It works for two minutes, and only while you are side by side.")
+            }
+            scanButton
+            notes
         }
+    }
+
+    @ViewBuilder
+    private func timeLeft(_ offer: ProfileHandshakeOfferDTO) -> some View {
         if let ends = offer.endsAt {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let left = max(0, Int(ends.timeIntervalSince(context.date)))
@@ -110,9 +160,18 @@ struct ProfileHandshakeSheet: View {
                     .frame(maxWidth: .infinity)
             }
         }
-        words("The other person points a camera at it. It works for two minutes, and only while you are side by side.")
-        scanButton
-        notes
+    }
+
+    @ViewBuilder
+    private func largeCode(_ offer: ProfileHandshakeOfferDTO) -> some View {
+        Text("Show this code")
+            .scaledFont(22, weight: .bold)
+            .foregroundStyle(Theme.Color.appText)
+            .accessibilityAddTraits(.isHeader)
+        words("Each of you confirms on your own phone. Pantopus keeps that you met, the day and the city, and nothing else.")
+        if let code = offer.code {
+            ProfileLargeHandshakeCode(code: code)
+        }
     }
 
     private var scanButton: some View {
@@ -126,6 +185,7 @@ struct ProfileHandshakeSheet: View {
             note(.home, "Both of you need a verified home. That is what makes it count.")
         }
         .padding(Spacing.s4)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
@@ -142,17 +202,19 @@ struct ProfileHandshakeSheet: View {
 
     // MARK: - Saying yes
 
-    @ViewBuilder
     private func confirm(_ offer: ProfileHandshakeOfferDTO, ask: String, yes: String) -> some View {
-        person(offer.them)
-        Text(ask)
-            .scaledFont(17, weight: .semibold)
-            .foregroundStyle(Theme.Color.appText)
-            .fixedSize(horizontal: false, vertical: true)
-        words("Only say yes if you are side by side now. Pantopus keeps that you met, the day and the city, and nothing else.")
-        PrimaryButton(title: yes, isLoading: model.working) { await model.sayYes() }
-            .accessibilityIdentifier("profileHandshakeYes")
-        GhostButton(title: "Not now") { onClose() }
+        ProfileHalves {
+            person(offer.them)
+        } trailing: {
+            Text(ask)
+                .scaledFont(17, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+            words("Only say yes if you are side by side now. Pantopus keeps that you met, the day and the city, and nothing else.")
+            PrimaryButton(title: yes, isLoading: model.working) { await model.sayYes() }
+                .accessibilityIdentifier("profileHandshakeYes")
+            GhostButton(title: "Not now") { onClose() }
+        }
     }
 
     private func waiting(_ text: String) -> some View {
@@ -208,22 +270,24 @@ struct ProfileHandshakeSheet: View {
 /// The code as a QR, on white so any camera reads it, in light and dark. Drawn exactly as sent.
 struct ProfileHandshakeCode: View {
     let code: String
+    var inset: CGFloat = Spacing.s4
+    var corner: CGFloat = 20
 
     @State private var image: CGImage?
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.white)
+            RoundedRectangle(cornerRadius: corner, style: .continuous).fill(.white)
             if let image {
                 Image(decorative: image, scale: 1)
                     .interpolation(.none)
                     .resizable()
                     .scaledToFit()
-                    .padding(Spacing.s4)
+                    .padding(inset)
             }
         }
         .aspectRatio(1, contentMode: .fit)
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         .task(id: code) { image = Self.render(code) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Your handshake code. The other person points their camera at it.")
@@ -249,11 +313,9 @@ struct ProfileMetView: View {
     let model: ProfileHandshakeModel
     let onDone: () -> Void
 
-    @State private var undone = false
-
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
-            if undone {
+            if model.undone {
                 Text("Undone. Nothing of it is kept, for either of you.")
                     .scaledFont(17)
                     .foregroundStyle(Theme.Color.appText)
@@ -266,7 +328,15 @@ struct ProfileMetView: View {
         .accessibilityIdentifier("profileHandshakeMade")
     }
 
-    @ViewBuilder private var made: some View {
+    private var made: some View {
+        ProfileHalves {
+            whatIsKept
+        } trailing: {
+            whoSeesIt
+        }
+    }
+
+    @ViewBuilder private var whatIsKept: some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
             Text(met.text)
                 .scaledFont(24, weight: .bold)
@@ -293,6 +363,9 @@ struct ProfileMetView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    @ViewBuilder private var whoSeesIt: some View {
         ProfileBlockCard(padded: false) {
             ProfileBlockTitle(title: "Who sees it")
                 .padding(.horizontal, Spacing.s4)
@@ -303,7 +376,7 @@ struct ProfileMetView: View {
         }
         if met.canUndo {
             GhostButton(title: "Undo", isLoading: model.working) {
-                if await model.undo() { undone = true }
+                await model.undo()
             }
             .accessibilityIdentifier("profileHandshakeUndo")
         }
@@ -316,5 +389,19 @@ struct ProfileMetView: View {
 
     private var theirName: String {
         met.them?.name?.split(separator: " ").first.map(String.init) ?? "Their"
+    }
+}
+
+/// The code to show the other person: larger where what to do next is beside it, a phone's size where that is under it,
+/// so "Scan their code" stays in view.
+private struct ProfileLargeHandshakeCode: View {
+    let code: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.wideColumnsSplit) private var split
+
+    var body: some View {
+        ProfileHandshakeCode(code: code)
+            .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : split ? 340 : 280)
+            .frame(maxWidth: .infinity)
     }
 }

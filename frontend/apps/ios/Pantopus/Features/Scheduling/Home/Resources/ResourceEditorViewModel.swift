@@ -159,6 +159,21 @@ final class ResourceEditorViewModel {
             hoursStart = Self.seedTime(hhmm: hours.start)
             hoursEnd = Self.seedTime(hhmm: hours.end)
         }
+        shownMaxHours = maxDurationHours
+        shownHours = availableHours
+    }
+
+    /// What the form was filled with, where the stored rule says less or more than the form can show: no maximum, an hour
+    /// and a half, no hours. Left as it was, it isn't sent, and stays what it is.
+    @ObservationIgnored private var shownMaxHours: Int?
+    @ObservationIgnored private var shownHours: AvailableHours?
+
+    private var changedMaxDuration: Int? {
+        maxDurationHours == shownMaxHours ? nil : maxDurationHours * 60
+    }
+
+    private var changedHours: JSONValue? {
+        availableHours == shownHours ? nil : availableHours.json
     }
 
     // MARK: Type selection → smart defaults
@@ -219,10 +234,10 @@ final class ResourceEditorViewModel {
                     name: trimmed,
                     resourceType: kind.rawValue,
                     whoCanBook: whoCanBook.rawValue,
-                    maxDurationMin: maxDurationHours * 60,
+                    maxDurationMin: changedMaxDuration,
                     bufferMin: bufferMin,
                     requiresApproval: requiresApproval,
-                    availableHours: availableHours.json
+                    availableHours: changedHours
                 )
                 _ = try await client.request(
                     SchedulingEndpoints.updateResource(owner: owner, resourceId: resourceId, request),

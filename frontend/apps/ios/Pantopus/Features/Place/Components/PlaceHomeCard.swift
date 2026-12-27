@@ -265,6 +265,7 @@ struct PlaceHomeCard: View {
                             }
                             .frame(maxWidth: .infinity, minHeight: 52)
                             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.Color.appBg))
+                            .pointerLift(cornerRadius: 10)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -308,6 +309,7 @@ struct PlaceHomeCard: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

@@ -141,6 +141,11 @@ export default function StatementView({ businessId }: { businessId: string }) {
           </tbody>
         </table>
         {t.refunded_cents > 0 && <p className="mt-4 text-sm text-app-text-secondary">Paid and kept are after refunds.</p>}
+        {data.gift_card_orders && data.gift_card_orders.orders > 0 && (
+          <p className="mt-4 text-sm text-app-text-secondary" data-testid="statement-gift-cards">
+            Gift cards also paid {formatCents(data.gift_card_orders.paid_cents)} on {data.gift_card_orders.orders} {data.gift_card_orders.orders === 1 ? 'order' : 'orders'}. It isn’t counted above: you were paid when the cards were bought.
+          </p>
+        )}
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[1fr_380px]">

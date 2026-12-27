@@ -14,4 +14,6 @@ public struct LinkPreviewDTO: Decodable, Sendable, Hashable {
     public let description: String?
     public let siteName: String?
     public let url: String?
+    /// The page's picture as Pantopus serves it, in chats only.
+    public let imageUrl: String?
 }

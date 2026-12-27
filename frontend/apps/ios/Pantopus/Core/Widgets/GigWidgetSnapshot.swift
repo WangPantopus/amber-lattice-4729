@@ -60,7 +60,7 @@ public enum GigWidgetSnapshotContract {
     public static let widgetKind = "TasksNearMeWidget"
     /// Snapshots older than this render the "Open Pantopus" placeholder.
     public static let stalenessSeconds: TimeInterval = 6 * 60 * 60
-    /// Cap on persisted rows (the widget renders at most 3).
+    /// Cap on persisted rows (an iPad's largest widget lists as many as fit, up to all of them).
     public static let maxTasks = 10
 
     public static func encode(_ snapshot: GigWidgetSnapshot) -> Data? {

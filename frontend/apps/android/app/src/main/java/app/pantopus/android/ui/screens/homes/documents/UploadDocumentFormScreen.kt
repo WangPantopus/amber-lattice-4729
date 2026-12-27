@@ -58,6 +58,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
+import app.pantopus.android.core.security.SecureScreenEffect
 import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Toast
@@ -130,6 +131,9 @@ fun UploadDocumentFormScreen(
                 }
             }
         }
+
+    // It opens empty, so it doesn't ask, as adding an access code doesn't; the file picked here is still private.
+    SecureScreenEffect()
 
     Box(
         modifier =

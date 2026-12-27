@@ -103,6 +103,7 @@ struct PlanTipLaterCard: View {
                     .stroke(selected ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: selected ? 1.5 : 1)
             )
             .contentShape(Rectangle())
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

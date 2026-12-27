@@ -15,6 +15,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Check, Info, RotateCcw, Search, SearchX } from "lucide-react";
 import clsx from "clsx";
 import BottomSheet from "@/components/ui/BottomSheet";
+import { matchesTyped } from "@/lib/searchText";
 import { pillarTokens, type Pillar } from "./pillarTokens";
 
 export const COMMON_ZONES = [
@@ -47,6 +48,46 @@ export const COMMON_ZONES = [
   "Pacific/Auckland",
   "UTC",
 ];
+
+/** Big cities people look for that have no zone of their own name. */
+const CITIES: Record<string, string> = {
+  "America/Los_Angeles": "Seattle, Portland, San Francisco, San Diego, Las Vegas",
+  "America/Chicago": "Dallas, Austin, Houston",
+  "America/New_York": "Miami, Boston, Atlanta, Philadelphia, Washington DC",
+};
+const MOST_RESULTS = 40;
+
+/** The device's zone, the common ones, then every other one the browser knows. */
+function allZones(detected: string): string[] {
+  let known: string[] = [];
+  try {
+    known = Intl.supportedValuesOf("timeZone");
+  } catch {
+    /* an older browser: the common ones */
+  }
+  return Array.from(new Set([detected, ...COMMON_ZONES, ...known]));
+}
+
+const namesKept = new Map<string, string>();
+/** "Pacific Time PT Pacific Standard Time PST": what people call a zone. Read once, when a search first needs it. */
+function zoneNames(tz: string): string {
+  let names = namesKept.get(tz);
+  if (names === undefined) {
+    names = (["longGeneric", "shortGeneric", "long", "short"] as const)
+      .map((timeZoneName) => {
+        try {
+          return new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName })
+            .formatToParts(new Date())
+            .find((p) => p.type === "timeZoneName")?.value;
+        } catch {
+          return "";
+        }
+      })
+      .join(" ");
+    namesKept.set(tz, names);
+  }
+  return names;
+}
 
 export function detectTimezone(): string {
   try {
@@ -179,14 +220,10 @@ export default function TimezoneSelector({
     () => COMMON_ZONES.filter((z) => z !== detected),
     [detected],
   );
-  const q = query.trim().toLowerCase();
-  const matchesQuery = (z: string) =>
-    z.toLowerCase().includes(q) || zoneLabel(z).toLowerCase().includes(q);
+  const q = query.trim();
+  // Every zone the browser knows, the common ones first.
   const searchResults = useMemo(
-    () =>
-      q
-        ? Array.from(new Set([detected, ...COMMON_ZONES])).filter(matchesQuery)
-        : [],
+    () => (q ? allZones(detected).filter((z) => matchesTyped(q, z.replace(/[/_]/g, " "), zoneNames(z), CITIES[z])).slice(0, MOST_RESULTS) : []),
     [q, detected],
   );
 
@@ -222,9 +259,15 @@ export default function TimezoneSelector({
             aria-hidden
           />
           <input
+            autoCorrect="off"
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || !searchResults.length) return;
+              e.preventDefault();
+              handlePick(searchResults[0]);
+            }}
             placeholder="Search city or time zone"
             aria-label="Search time zones"
             className="w-full rounded-lg border border-app-border bg-app-surface-sunken py-2 pl-9 pr-3 text-sm text-app-text placeholder:text-app-text-muted focus:border-app-info focus:bg-app-surface focus:outline-none focus:ring-1 focus:ring-app-info"
@@ -268,7 +311,7 @@ export default function TimezoneSelector({
                 No time zones match “{query}”
               </p>
               <p className="max-w-[190px] text-xs text-app-text-secondary">
-                Try a city name.
+                Try a bigger city nearby, or a name like Pacific.
               </p>
             </div>
           ) : (

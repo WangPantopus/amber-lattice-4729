@@ -59,8 +59,9 @@ export const EXPLORE_COLUMN: FooterColumn = {
     { href: '/home-safety', label: 'Home safety' },
     { href: '/businesses', label: 'Businesses' },
     { href: '/businesses/explore', label: 'Find a business' },
+    { href: '/crew-day', label: 'Crew Day' },
     { href: '/tax-check', label: 'Property tax check' },
-    { href: '/cards', label: 'Christmas cards' },
+    { href: '/cards', label: 'Cards to send' },
     { href: '/#how-it-works', label: 'How it works' },
     // The homepage's Plans section, until Plans has its own page in the Pantopus column.
     ...(PILLAR_PAGES.some((page) => page.path === '/plans') ? [] : [{ href: '/#plans', label: 'Plans' }]),
@@ -96,4 +97,28 @@ export const MAIN_FOOTER_COLUMNS: FooterColumn[] = live([
   START_COLUMN,
   COMPANY_COLUMN,
   TRUST_COLUMN,
+]);
+
+const linkTo = (column: FooterColumn, href: string) => column.links.filter((link) => link.href === href);
+
+/**
+ * The redesigned homepage's footer (docs/product/homepage-redesign): four short columns, the app's parts, the free
+ * tools people come for, getting started, and the company with its trust pages; one link to all the guides instead of
+ * each. Every other public page keeps MAIN_FOOTER_COLUMNS or FOOTER_COLUMNS, so their links are unchanged.
+ */
+export const HOME_FOOTER_COLUMNS: FooterColumn[] = live([
+  { head: 'Pantopus', links: PILLAR_PAGES.filter((page) => page.path !== '/chat').map((page) => ({ href: page.path, label: page.label })) },
+  {
+    head: 'Explore',
+    links: [
+      ...linkTo(EXPLORE_COLUMN, '/start'),
+      ...linkTo(EXPLORE_COLUMN, '/property-records'),
+      ...linkTo(EXPLORE_COLUMN, '/businesses'),
+      { href: '/cards', label: 'Cards' },
+      ...linkTo(EXPLORE_COLUMN, '/news'),
+      { href: '/guides', label: 'Guides' },
+    ],
+  },
+  START_COLUMN,
+  { head: 'Company', links: [...COMPANY_COLUMN.links, ...TRUST_COLUMN.links] },
 ]);

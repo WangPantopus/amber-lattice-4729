@@ -149,6 +149,9 @@ final class ReinventedMagazineModel {
 struct ReinventedMagazineView: View {
     @State private var model: ReinventedMagazineModel
     let onOpen: (String) -> Void
+    /// The pages' own width, read only where a big screen is possible.
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(circleId: String, onOpen: @escaping (String) -> Void) {
         _model = State(initialValue: ReinventedMagazineModel(circleId: circleId))
@@ -167,6 +170,8 @@ struct ReinventedMagazineView: View {
                 case .loaded: if let magazine = model.magazine { pages(magazine) }
                 }
             }
+            .frame(maxWidth: WideLayout.isBigScreen ? .infinity : nil, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if WideLayout.mayBeBigScreen { width = $0 } }
             .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
@@ -232,24 +237,36 @@ struct ReinventedMagazineView: View {
         .padding(.top, Spacing.s1)
     }
 
-    /// cover: one big item; one: full width; two: side by side; grid: two by two.
+    /// The pages are as wide as two phone-wide columns (a page sheet on an iPad): a spread, with taller pictures.
+    private var isSpread: Bool {
+        WideLayout.splits(width: width + 2 * Spacing.s4, dynamicTypeSize: dynamicTypeSize)
+    }
+
+    /// cover: one big item; one: full width; two: side by side; grid: two by two, or all in a row across a spread.
     @ViewBuilder
     private func page(_ page: ReinventedMagazineDTO.Page) -> some View {
         switch page.layout {
         case "two", "grid":
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.s3), count: 2), spacing: Spacing.s3) {
-                ForEach(page.items) { item in tile(item, height: 170) }
+            let across = isSpread ? min(max(page.items.count, 2), 4) : 2
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.s3), count: across), spacing: Spacing.s3) {
+                ForEach(page.items) { item in tile(item, height: across == 2 && isSpread ? 260 : 170) }
             }
         default:
-            ForEach(page.items) { item in tile(item, height: page.layout == "cover" ? 320 : 220) }
+            ForEach(page.items) { item in tile(item, height: height(page.layout == "cover")) }
         }
+    }
+
+    private func height(_ cover: Bool) -> CGFloat {
+        if isSpread { return cover ? 420 : 300 }
+        return cover ? 320 : 220
     }
 
     private func tile(_ item: ReinventedMagazineItemDTO, height: CGFloat) -> some View {
         Button { onOpen(item.type == "moment" ? "/moments/\(item.itemId)" : "/posts/\(item.itemId)") } label: {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 picture(item)
-                    .frame(maxWidth: .infinity)
+                    // On a big screen a landscape photo is cut to its place too, instead of widening it. Phones as before.
+                    .frame(minWidth: WideLayout.isBigScreen ? 0 : nil, maxWidth: .infinity)
                     .frame(height: height)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
                 HStack(alignment: .top, spacing: Spacing.s2) {
@@ -273,6 +290,7 @@ struct ReinventedMagazineView: View {
                 }
             }
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("reinventedMagazine.item")

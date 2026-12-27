@@ -23,13 +23,15 @@ const PARCEL_COLUMNS = ['OBJECTID', 'ParcelID', 'AprAccNum', 'PropertyAddress', 
 const BUILDING_COLUMNS = ['OBJECTID', 'PropertyID', 'BuildingTypeDescription', 'ExteriorWallDescription', 'FrameDescription', 'QualityDescription', 'StoryHeight', 'ResidentialUnits', 'YearBuilt', 'Baths', 'ThreeQuarterBaths', 'HalfBaths', 'FirePlaces', 'finishedarea'];
 const DWELLINGS = /^(Residential|Townhouse|RES CONDO|Attached Manufactured Home|Manufactured Home|Duplex)$/i;
 
-function useOf(type, improved, unit) {
+function useOf(type, improved, unit, dwelling) {
   const t = String(type || '').trim().toUpperCase();
   if (t === 'RESIDENTIAL' || t === 'TOWNHOUSE') return unit ? ['unit', 'condo'] : ['property', t === 'TOWNHOUSE' ? 'townhouse' : 'house'];
   if (t === 'RES CONDO') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (/MANUFACTURED HOME/.test(t)) return ['property', 'mobile_home'];
   if (t === 'DUPLEX') return ['building', 'multi_unit'];
-  if (/^APARTMENTS/.test(t)) return ['building', 'apartment'];
+  if (/^APARTMENTS|^MULTIPLE RESIDENCES/.test(t)) return ['building', 'apartment'];
+  // A house or a manufactured home among the buildings of a parcel whose own type is a garage's, a shop's or none: a home, of a kind that type doesn't say.
+  if (dwelling) return [unit ? 'unit' : 'property', null];
   if (!t && /^VACANT$/i.test(String(improved || '').trim())) return ['parcel', null];
   return ['other', null];
 }
@@ -45,7 +47,7 @@ function fromRow(row, building) {
   const address = parse(street, secondary);
   const parcel = word(row.ParcelID);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.BldgTypeDesc, row.ImprovedStatus, address.unit);
+  const [kind, homeType] = useOf(row.BldgTypeDesc, row.ImprovedStatus, address.unit, positive(row.AprBldgVal) && positive(building?.finishedarea));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(street, secondary.replace(/^(UNIT|APT|STE|SUITE)\s+/i, '')));

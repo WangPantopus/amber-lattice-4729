@@ -73,10 +73,14 @@ public struct CancellationPolicySheet: View {
                     .foregroundStyle(Theme.Color.appText)
                 Spacer()
                 if let onClose {
-                    Button("Done", action: onClose)
-                        .font(Theme.Font.body)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(Theme.Color.primaryInk)
+                    Button(action: onClose) {
+                        Text("Done")
+                            .pointerHighlightsWords()
+                            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 13)
+                    }
+                    .font(Theme.Font.body)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Theme.Color.primaryInk)
                 }
             }
 
@@ -105,6 +109,7 @@ public struct CancellationPolicySheet: View {
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurface)
+        .closesOnEscape("Done", enabled: onClose != nil) { onClose?() }
         .accessibilityIdentifier("scheduling.cancellationPolicySheet")
     }
 

@@ -430,6 +430,7 @@ private struct MomentsStudioPlacedCutout: View {
                 .background(Circle().fill(Color.black.opacity(0.75)))
                 .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
                 .contentShape(Circle().inset(by: -8))
+                .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .offset(x: 14, y: -14)

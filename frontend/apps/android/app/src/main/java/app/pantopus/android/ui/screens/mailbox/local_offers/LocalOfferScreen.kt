@@ -17,12 +17,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -48,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -68,7 +72,8 @@ import app.pantopus.android.ui.components.ProgressRing
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
-import app.pantopus.android.ui.components.shareText
+import app.pantopus.android.ui.screens.businesses.mail_offers.Over
+import app.pantopus.android.ui.screens.businesses.mail_offers.ResultsCard
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.scheduling.bookingpage.QrCanvas
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
@@ -84,13 +89,16 @@ data class LocalOfferRoutes(
     val onBack: () -> Unit,
     /** The existing invoice checkout, with the coupon attached. */
     val onOpenInvoice: (invoiceId: String, redemptionId: String, deliveryId: String) -> Unit,
-    val onOpenBusiness: (businessId: String) -> Unit,
+    /** The business's page; `fromNote`: opened from a note of its own, not an offer. */
+    val onOpenBusiness: (businessId: String, fromNote: Boolean) -> Unit,
     /** The coupon's letter in the Vault, once it is saved there. */
     val onOpenVaultMail: (mailId: String) -> Unit,
     /** The app's booking flow for one service of a booking page. */
     val onOpenBooking: (pageSlug: String, eventTypeSlug: String) -> Unit = { _, _ -> },
     /** Opens the counter's payment page in the app, the coupon on it; false when this isn't an address it can open. */
     val onOpenPayment: (url: String) -> Boolean = { false },
+    /** The business's storefront with the coupon on the bag, on [itemId] when there is one (Wave D). */
+    val onOpenStorefront: (businessId: String, itemId: String?, deliveryId: String) -> Unit = { _, _, _ -> },
 )
 
 /**
@@ -118,7 +126,8 @@ fun LocalOfferScreen(
         viewModel.events.collect { event ->
             when (event) {
                 is LocalOfferEvent.OpenInvoice -> routes.onOpenInvoice(event.invoiceId, event.redemptionId, event.deliveryId)
-                is LocalOfferEvent.OpenBusiness -> routes.onOpenBusiness(event.businessId)
+                is LocalOfferEvent.OpenBusiness -> routes.onOpenBusiness(event.businessId, false)
+                is LocalOfferEvent.OpenStorefront -> routes.onOpenStorefront(event.businessId, event.itemId, event.deliveryId)
                 is LocalOfferEvent.OpenBooking -> routes.onOpenBooking(event.pageSlug, event.eventTypeSlug)
                 // The counter is paid in the app; a checkout only the website has opens in the browser.
                 is LocalOfferEvent.OpenWeb ->
@@ -154,9 +163,15 @@ fun LocalOfferScreen(
                         content = shown.content,
                         viewModel = viewModel,
                         onOpenVaultMail = routes.onOpenVaultMail,
-                        onOpenBusiness = routes.onOpenBusiness,
-                        onDirections = { context.openDirections(shown.content.offer) },
-                        onShare = { viewModel.shareText()?.let { context.shareText(it, "Share with household") } },
+                        onOpenBusiness = { businessId ->
+                            viewModel.tapped("profile")
+                            routes.onOpenBusiness(businessId, shown.content.offer.creative.format == "customer_note")
+                        },
+                        onDirections = {
+                            viewModel.tapped("directions")
+                            context.openDirections(shown.content.offer)
+                        },
+                        onShare = viewModel::share,
                         onOpenSettings = { showSettings = shown.content.homeId },
                     )
             }
@@ -250,7 +265,10 @@ private fun OfferBody(
             val context = LocalContext.current
             GhostButton(
                 title = creative.ctaLabel,
-                onClick = { ExternalLinks.open(context, creative.ctaUrl) },
+                onClick = {
+                    viewModel.tapped("website")
+                    ExternalLinks.open(context, creative.ctaUrl)
+                },
                 modifier = Modifier.fillMaxWidth().testTag("localOffer.cta"),
             )
         }
@@ -283,11 +301,12 @@ private fun OfferBody(
                 onClick = onDirections,
             )
             // A piece that came to the Home is the household's; a note is the person's own.
-            if (content.homeId != null) {
+            if (live && content.homeId != null && creative.format != "customer_note") {
                 QuietAction(
                     PantopusIcon.Share,
                     "Share with household",
                     "localOffer.share",
+                    enabled = content.working == null,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     onClick = onShare,
                 )
@@ -301,6 +320,21 @@ private fun OfferBody(
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
                 modifier = Modifier.testTag("localOffer.finePrint"),
+            )
+        }
+
+        offer.why?.let { why ->
+            ResultsCard(Modifier.testTag("localOffer.why")) {
+                Over("Why am I seeing this?")
+                Text(why.text, color = PantopusColors.appText, fontSize = 14.sp, lineHeight = 21.sp)
+                Text(why.privacy, color = PantopusColors.appTextSecondary, fontSize = 14.sp, lineHeight = 21.sp)
+            }
+        }
+        if (offer.feedbackChoices.isNotEmpty()) {
+            UsefulCard(
+                offer = offer,
+                enabled = content.working == null,
+                onSay = viewModel::say,
             )
         }
 
@@ -336,6 +370,45 @@ private fun OfferBody(
                 )
             }
         }
+    }
+}
+
+/** "Is this useful?": a say in what comes next, which the business never sees. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UsefulCard(
+    offer: LocalOfferDto,
+    enabled: Boolean,
+    onSay: (String) -> Unit,
+) {
+    ResultsCard(Modifier.testTag("localOffer.useful")) {
+        Over("Is this useful?")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+            offer.feedbackChoices.forEach { choice ->
+                val on = offer.feedback == choice.key
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(Radii.pill))
+                            .background(if (on) PantopusColors.primary600 else PantopusColors.appSurface)
+                            .border(1.dp, if (on) PantopusColors.primary600 else PantopusColors.appBorder, RoundedCornerShape(Radii.pill))
+                            .clickable(enabled = enabled, role = Role.Button) { onSay(choice.key) }
+                            .semantics { selected = on }
+                            .heightIn(min = 40.dp)
+                            .padding(horizontal = 14.dp, vertical = Spacing.s2)
+                            .testTag("localOffer.say.${choice.key}"),
+                ) {
+                    Text(
+                        choice.label,
+                        color = if (on) PantopusColors.appTextInverse else PantopusColors.appText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+        Text("${offer.business.name} never sees this.", color = PantopusColors.appTextMuted, fontSize = 12.sp)
     }
 }
 
@@ -382,8 +455,8 @@ private fun ticketModel(
                 creative.format == "customer_note" -> null
                 offer.isRedeemed -> "Redeemed"
                 offer.isExpired -> "Expired"
-                offer.daysLeft <= 0 -> "Ends today"
-                offer.daysLeft == 1 -> "1 day left"
+                // The server counts today: at 1, this is its last day.
+                offer.daysLeft <= 1 -> "Last day"
                 else -> "${offer.daysLeft} days left"
             },
         code = qr?.manualCode,

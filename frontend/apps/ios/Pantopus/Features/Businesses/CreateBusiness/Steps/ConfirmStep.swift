@@ -51,8 +51,9 @@ struct ConfirmStep: View {
         let locationValue: String = {
             guard viewModel.hasLocation else { return "Not set" }
             let street = viewModel.address.trimmingCharacters(in: .whitespacesAndNewlines)
+            let suite = viewModel.suite.trimmingCharacters(in: .whitespacesAndNewlines)
             let city = viewModel.city.trimmingCharacters(in: .whitespacesAndNewlines)
-            return "\(street), \(city)"
+            return [street, suite, city].filter { !$0.isEmpty }.joined(separator: ", ")
         }()
         rows.append(ReviewSummaryRow(label: "Location", value: locationValue))
         rows.append(

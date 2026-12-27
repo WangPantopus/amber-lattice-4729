@@ -24,15 +24,17 @@ const said = (text) => {
   return value && !/^(no data|not applicable)$/i.test(value) ? value : null;
 };
 
-function useOf(use, hasUnit) {
+function useOf(use, hasUnit, bedrooms) {
   const u = String(use ?? '').trim();
   if (/^Condominium$/i.test(u)) return hasUnit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (/^Single Family Attached$/i.test(u)) return ['property', 'townhouse'];
   if (/^Single Family/i.test(u)) return ['property', 'house'];
-  if (/^Duplex|Triplex|Fourplex/i.test(u)) return ['building', 'multi_unit'];
+  if (/^Duplex|Triplex|Fourplex|Quadplex/i.test(u)) return ['building', 'multi_unit'];
   if (/Apartment/i.test(u)) return ['building', 'apartment'];
+  // A vacant lot can still list the bedrooms of a home that's gone: the city values those as it does its bare ones.
   if (/^Vacant/i.test(u)) return ['parcel', null];
-  return ['other', null];
+  // Bedrooms in a fraternity's house, a rooming house or a rectory: a home, of a kind the use doesn't say.
+  return bedrooms ? [hasUnit ? 'unit' : 'property', null] : ['other', null];
 }
 
 function fromBase(row, details, value, sale, parts) {
@@ -40,7 +42,7 @@ function fromBase(row, details, value, sale, parts) {
   const address = street ? parse(street, realUnit(row.Unit)) : null;
   const parcel = word(row.ParcelNumber);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(details?.UseCode, address.unit);
+  const [kind, homeType] = useOf(details?.UseCode, address.unit, positive(details?.Bedrooms));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(street, row.Unit));

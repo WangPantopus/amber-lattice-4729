@@ -35,6 +35,11 @@ visibility/viewers. Attachments, details, mail and Gig associations are not copi
 Mail/Gig-linked source tasks cannot activate this contract. Creating a task does
 not initiate a payment or publish a Gig.
 
+**Since December 25, 2026:** a new person or a new day on the first task counts for
+that task only. The repeat keeps the person ("no one yet" included) and the days it
+was started with (`HomeTaskRecurrence.notes`). Every other change still stops it, and
+whoever started it is told once when it stops (`homeTaskRecurrenceService.tellAllStopped`).
+
 Current Home authority and exact recipients are checked in the same established
 Home/authority → source mail → task lock order. Revoked/expired access, a banned or
 deleted activating account, canceled/deleted source tasks and changed source

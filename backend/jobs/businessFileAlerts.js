@@ -37,7 +37,7 @@ async function onForAnyone() {
 function words(row) {
   const label = require('../services/publicRecords').sourceLabel(row.source);
   const number = row.identifiers?.licence || row.identifiers?.npi || row.identifiers?.usdot || null;
-  const licence = row.kind === 'contractor_licence' ? 'contractor licence' : row.kind.replace('_', ' ');
+  const licence = row.kind === 'contractor_licence' ? 'contractor license' : row.kind.replace('_', ' ').replace('licence', 'license');
   return { label, number, licence };
 }
 
@@ -52,7 +52,7 @@ function endingNotices(rows, today, horizon) {
       notices.push({
         row, fact: 'licence', key: licenceEnds,
         title: `Your ${licence} ends ${longDate(licenceEnds)}`,
-        body: `${label} lists ${number ? `licence ${number}` : 'your licence'} for {business} as ending ${longDate(licenceEnds)}.`,
+        body: `${label} lists ${number ? `license ${number}` : 'your license'} for {business} as ending ${longDate(licenceEnds)}.`,
       });
     }
     for (const [fact, word] of [['bond', 'bond'], ['insurance', 'insurance policy']]) {
@@ -80,8 +80,8 @@ function changeNotices(changes, rowsById) {
       const to = change.to === 'NOT LISTED' ? 'no longer listed' : String(change.to || '').toLowerCase();
       notices.push({
         row, fact: 'status', key: `status-${change.to}`,
-        title: `Your ${licence} is now ${to}`,
-        body: `${label} now lists ${number ? `licence ${number}` : 'the licence'} for {business} as ${to}${change.from ? ` (it was ${String(change.from).toLowerCase()})` : ''}.`,
+        title: `Your ${licence} is ${change.to === 'NOT LISTED' ? '' : 'now '}${to}`,
+        body: `${label} now lists ${number ? `license ${number}` : 'the license'} for {business} as ${to}${change.from ? ` (it was ${String(change.from).toLowerCase()})` : ''}.`,
       });
     } else if ((change.fact === 'bond' || change.fact === 'insurance') && change.to?.status !== change.from?.status
       && change.to && ['cancelled', 'impaired', 'expired'].includes(change.to.status)) {
@@ -112,22 +112,24 @@ async function businessFileAlerts({ now = new Date() } = {}) {
     const horizon = isoDay(new Date(now.getTime() + WINDOW_DAYS * DAY_MS));
     const kept = (await readState(JOB)) || {};
     const rows = await db.read('file_alerts_linked', `
-      SELECT id, source, kind, business_user_id, identifiers, status, valid_until::text AS valid_until,
+      SELECT id, source, kind, business_user_id, identifiers, status, valid_until::text AS valid_until, gone_at,
              facts->'licence' AS licence, facts->'bond' AS bond, facts->'insurance' AS insurance
         FROM public."PublicBusinessRecord"
-       WHERE business_user_id IS NOT NULL AND gone_at IS NULL`);
+       WHERE business_user_id IS NOT NULL`);
     const changes = await records.changesSince(kept.cursor || null);
     const notices = [
-      ...endingNotices(rows, today, horizon),
+      // One the registry no longer lists has nothing left to end; that it is gone is one of the changes.
+      ...endingNotices(rows.filter((row) => !row.gone_at), today, horizon),
       ...changeNotices(changes, new Map(rows.map((row) => [row.id, row]))),
     ];
 
     let sent = 0;
     if (notices.length) {
       const businessIds = [...new Set(notices.map((notice) => notice.row.business_user_id))];
-      const { data: businesses, error } = await supabaseAdmin
-        .from('User').select('id, name, account_type').in('id', businessIds);
-      if (error) throw new Error(`businesses unavailable: ${error.message}`);
+      // A hundred ids at a time: hundreds in one address are refused, and then nobody would be told anything.
+      const { readByIds } = require('../services/businessMoney/shared');
+      const businesses = await readByIds(businessIds, (ids) => supabaseAdmin.from('User').select('id, name, account_type').in('id', ids))
+        .catch((error) => { throw new Error(`businesses unavailable: ${error.message}`); });
       const names = new Map((businesses || []).filter((b) => b.account_type === 'business').map((b) => [b.id, b.name]));
       const owners = new Map();
       for (const notice of notices) {

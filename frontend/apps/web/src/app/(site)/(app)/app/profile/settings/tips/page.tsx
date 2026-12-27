@@ -11,6 +11,7 @@ import { ArrowLeft, ChevronRight } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import { useMe } from '@/lib/me';
+import { queryKeys } from '@/lib/query-keys';
 import { launchFeatures } from '@/lib/featureFlags';
 import { myHomesQuery } from '@/lib/myHomes';
 import { mailCard, placeSavedCard, pulseCard, todayCard, welcomeCard, type CentreCardContent } from '@/components/guidance/cards';
@@ -40,7 +41,7 @@ export default function GuidanceTipsPage() {
   }, [user, guidance, on, router]);
 
   const saved = useQuery({
-    queryKey: ['place-entry', userId, 'saved'],
+    queryKey: queryKeys.savedPlaces(userId ?? null),
     queryFn: () => api.savedPlaces.getSavedPlaces(),
     enabled: !!userId && on,
     staleTime: 60_000,

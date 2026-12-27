@@ -1,12 +1,13 @@
 'use strict';
 
 /**
- * "Your coupon ends soon" (Wave E, spec section 2, surface 2): saving a Local Offer's coupon to the Vault sets one
- * reminder, three days before it ends, for the person who saved it. Run by the campaign lifecycle job.
+ * "Your coupon ends soon" (Wave E, spec section 2, surface 2): clipping a Local Offer's coupon sets one reminder, three
+ * days before it ends, for the person who saved it to the Vault, or else who clipped it (to show its code, or to order).
+ * Run by the campaign lifecycle job.
  *
  * Once per coupon (the notice's idempotency key), in the person's own daytime, and only while it would still be
  * welcome: the coupon is unused, the Home hasn't stopped the business or turned offers off, and the person can still
- * read that Home's mail. A coupon saved with less than three days left was just read, so it gets no reminder.
+ * read that Home's mail. A coupon clipped with less than three days left was just read, so it gets no reminder.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -51,13 +52,13 @@ async function campaignsEnding(now) {
   }
 }
 
-/** This campaign's saved, unused coupons nobody has been reminded of yet. */
-async function savedCoupons(campaignId) {
+/** This campaign's clipped, unused coupons nobody has been reminded of yet. */
+async function clippedCoupons(campaignId) {
   const found = [];
   let after = null;
   for (;;) {
-    let query = supabaseAdmin.from('CampaignDelivery').select('id, home_id, business_user_id, expires_at, vault_mail_id')
-      .eq('campaign_id', campaignId).not('vault_mail_id', 'is', null).is('redeemed_at', null).is('dismissed_at', null)
+    let query = supabaseAdmin.from('CampaignDelivery').select('id, home_id, business_user_id, expires_at, clipped_at, vault_mail_id')
+      .eq('campaign_id', campaignId).not('clipped_at', 'is', null).is('redeemed_at', null).is('dismissed_at', null)
       .order('id', { ascending: true }).limit(PAGE);
     if (after) query = query.gt('id', after);
     const rows = must(await query, 'reminders.deliveries');
@@ -71,12 +72,21 @@ async function savedCoupons(campaignId) {
   }
 }
 
+async function redemptionOf(deliveryId) {
+  const { data, error } = await supabaseAdmin.from('OfferRedemption').select('*').eq('delivery_id', deliveryId).order('created_at').limit(1);
+  if (error) throw new Error(`reminders.redemption: ${error.message}`);
+  return data?.[0] || null;
+}
+
 async function remind(row, now) {
-  const { data: mail } = await supabaseAdmin.from('Mail').select('id, created_at, deleted_at, mail_extracted')
-    .eq('id', row.vault_mail_id).maybeSingle();
-  if (!mail || mail.deleted_at || Date.parse(row.expires_at) - Date.parse(mail.created_at) <= BEFORE_MS) return false;
-  const saved = mail.mail_extracted?.local_offer || {};
-  const redemption = saved.redemption_id ? await readRedemption(saved.redemption_id) : null;
+  // A copy in the Vault says who saved it. One deleted from there is a coupon they threw away.
+  const { data: mail } = row.vault_mail_id
+    ? await supabaseAdmin.from('Mail').select('id, created_at, deleted_at, mail_extracted').eq('id', row.vault_mail_id).maybeSingle()
+    : { data: null };
+  if (row.vault_mail_id && (!mail || mail.deleted_at)) return false;
+  if (Date.parse(row.expires_at) - Date.parse(mail?.created_at || row.clipped_at) <= BEFORE_MS) return false;
+  const saved = mail?.mail_extracted?.local_offer || {};
+  const redemption = saved.redemption_id ? await readRedemption(saved.redemption_id) : await redemptionOf(row.id);
   if (!redemption || !['clipped', 'pending'].includes(redemption.status)) return false;
   const userId = saved.saved_by || redemption.user_id;
   if (!userId || !(await isFeatureEnabled(deliveries.FLAG, userId))) return false;
@@ -97,10 +107,11 @@ async function remind(row, now) {
     userId,
     type: 'mail_coupon_expiring',
     title: `Your ${label ? `${label} ` : ''}coupon ends ${dayOf(row.expires_at, loaded, { weekday: 'long', month: 'short', day: 'numeric' })}`,
-    body: `${business.name}. It's in your Vault, under Local Offers.`,
+    body: mail ? `${business.name}. It's in your Vault, under Local Offers.` : `${business.name}. It's with your Local Offers, in Mail.`,
     icon: '🎟',
-    link: `/app/mailbox/${row.vault_mail_id}`,
-    metadata: { delivery_id: row.id, mail_id: row.vault_mail_id },
+    // The phone apps open Mail from this link; none of them opens a link to one offer yet.
+    link: mail ? `/app/mailbox/${row.vault_mail_id}` : '/app/mailbox',
+    metadata: { delivery_id: row.id, ...(mail ? { mail_id: row.vault_mail_id } : {}) },
     idempotencyKey: keyOf(row.id),
   });
   return Boolean(made);
@@ -112,7 +123,7 @@ async function sendExpiryReminders({ now = new Date() } = {}) {
   lastRunAt = now.getTime();
   let reminded = 0;
   for (const campaignId of await campaignsEnding(now)) {
-    for (const row of await savedCoupons(campaignId)) {
+    for (const row of await clippedCoupons(campaignId)) {
       try {
         if (await remind(row, now)) reminded += 1;
       } catch (err) {

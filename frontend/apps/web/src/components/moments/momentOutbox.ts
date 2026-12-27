@@ -108,6 +108,18 @@ export async function keepJob(job: Job) {
   const saved: Stored = { id: job.id, account: job.account, created: job.created, key, body, media };
   await operation('readwrite', (s) => s.add(saved));
 }
+/** The ids of this account's kept Moments that nothing is sending now, here or in another tab; oldest first. */
+export async function unsentIds(account: string): Promise<string[]> {
+  if (typeof indexedDB === 'undefined') return [];
+  const kept: Stored[] = [];
+  for (const id of await operation('readonly', (s) => s.getAllKeys())) {
+    const entry = await operation<Stored | undefined>('readonly', (s) => s.get(id));
+    if (entry && entry.account === account && Date.now() - entry.created <= day) kept.push(entry);
+  }
+  const held = kept.length && navigator.locks ? (await navigator.locks.query()).held ?? [] : [];
+  const sending = new Set(held.map((lock) => lock.name));
+  return kept.filter((e) => !sending.has('moment-' + e.id)).sort((a, b) => a.created - b.created).map((e) => e.id);
+}
 export async function pendingJobs(account: string): Promise<Job[]> {
   const version = epoch,
     result: Job[] = [];

@@ -23,13 +23,15 @@ const COLUMNS = ['Parcel_Id', 'Parcel_Number', 'Tax_Year', 'Address_Number', 'Ad
 
 // Ohio's land use codes: 510-515 a one-family dwelling (by lot size), 550 a condominium unit (each with its own street number here), 560 a mobile
 // home, 520 and 530 two and three families, 401-403 apartments, 500-505 residential vacant land.
-function useOf(code, unit) {
+function useOf(code, unit, dwelling) {
   const c = String(code || '').trim();
   if (/^51[0-5]$/.test(c)) return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (c === '550') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (c === '560') return ['property', 'mobile_home'];
   if (c === '520' || c === '530') return ['building', 'multi_unit'];
   if (/^40[1-3]$/.test(c)) return ['building', 'apartment'];
+  // A farm, a lot called vacant or a shop whose card has a dwelling: a home, of a kind the class doesn't say.
+  if (dwelling) return unit ? ['unit', null] : ['property', null];
   if (/^50[0-5]$/.test(c)) return ['parcel', null];
   return ['other', null];
 }
@@ -59,7 +61,7 @@ function fromRow(row) {
   const address = streetParts({ ...numberOf(row.Address_Number), pre: word(row.Address_PreDirection) || '', name: word(row.Address_Street) || '', suffix: word(row.Address_StreetSuffix) || '', post: word(row.Address_PostDirection) || '', unit });
   const parcel = word(row.Parcel_Id);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.Land_Use_Code, address.unit);
+  const [kind, homeType] = useOf(row.Land_Use_Code, address.unit, positive(row.Living_Area) || positive(row.Bed_Rooms));
   const facts = { parcel_number: word(row.Parcel_Number) || parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord([row.Address_Number, row.Address_PreDirection, row.Address_Street, row.Address_StreetSuffix, row.Address_PostDirection].map(word).filter(Boolean).join(' '), unit));

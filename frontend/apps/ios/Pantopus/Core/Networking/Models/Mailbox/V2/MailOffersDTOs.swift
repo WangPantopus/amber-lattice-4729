@@ -47,6 +47,12 @@ public struct LocalOffersShelfDTO: Decodable, Sendable, Hashable {
         homes = try (c.decodeIfPresent([ShelfHome].self, forKey: .homes)) ?? []
     }
 
+    /// The shelf once this piece is taken off it.
+    func without(_ deliveryId: String) -> LocalOffersShelfDTO {
+        let left = items.filter { $0.deliveryId != deliveryId }
+        return LocalOffersShelfDTO(count: left.count, unreadCount: left.filter(\.unread).count, items: left, homes: homes)
+    }
+
     public init(count: Int, unreadCount: Int, items: [LocalOfferItemDTO], homes: [ShelfHome] = []) {
         self.count = count
         self.unreadCount = unreadCount
@@ -242,6 +248,20 @@ public struct LocalOfferOrderTargetDTO: Decodable, Sendable, Hashable {
     public let available: Bool?
     public let priceCents: Int?
     public let booking: Booking?
+    /// The business's storefront, and the item to open it at (Wave D); nil for any other checkout.
+    public let storefront: Storefront?
+
+    public struct Storefront: Decodable, Sendable, Hashable {
+        public let businessId: String
+        public let username: String?
+        public let itemId: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case username
+            case businessId = "business_id"
+            case itemId = "item_id"
+        }
+    }
 
     public struct Booking: Decodable, Sendable, Hashable {
         public let pageSlug: String
@@ -256,7 +276,7 @@ public struct LocalOfferOrderTargetDTO: Decodable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, id, label, url, username, available, booking
+        case kind, id, label, url, username, available, booking, storefront
         case priceCents = "price_cents"
     }
 
@@ -270,6 +290,7 @@ public struct LocalOfferOrderTargetDTO: Decodable, Sendable, Hashable {
         available = try? c.decodeIfPresent(Bool.self, forKey: .available)
         priceCents = try? c.decodeIfPresent(Int.self, forKey: .priceCents)
         booking = try? c.decodeIfPresent(Booking.self, forKey: .booking)
+        storefront = c.lenient(Storefront.self, forKey: .storefront)
     }
 }
 
@@ -385,13 +406,19 @@ public struct LocalOfferDTO: Decodable, Sendable, Hashable, Identifiable {
     /// From that Home to the business; nil for a note.
     public let distanceMiles: Double?
     public let hours: LocalOfferHoursDTO?
+    /// "Why am I seeing this?"; nil on a server that doesn't say.
+    public let why: OfferWhyDTO?
+    /// What this home said about it, and what it may say.
+    public let feedback: String?
+    public let feedbackChoices: [OfferSayDTO]
 
     public var id: String {
         deliveryId
     }
 
     private enum CodingKeys: String, CodingKey {
-        case status, business, creative, redemption, place, hours
+        case status, business, creative, redemption, place, hours, why, feedback
+        case feedbackChoices = "feedback_choices"
         case homeId = "home_id"
         case distanceMiles = "distance_miles"
         case deliveryId = "delivery_id"
@@ -420,6 +447,9 @@ public struct LocalOfferDTO: Decodable, Sendable, Hashable, Identifiable {
         place = try? c.decodeIfPresent(LocalOfferPlaceDTO.self, forKey: .place)
         distanceMiles = try? c.decodeIfPresent(Double.self, forKey: .distanceMiles)
         hours = try? c.decodeIfPresent(LocalOfferHoursDTO.self, forKey: .hours)
+        why = try? c.decodeIfPresent(OfferWhyDTO.self, forKey: .why)
+        feedback = try? c.decodeIfPresent(String.self, forKey: .feedback)
+        feedbackChoices = (try? c.decodeIfPresent([OfferSayDTO].self, forKey: .feedbackChoices)) ?? []
     }
 
     public var isExpired: Bool {

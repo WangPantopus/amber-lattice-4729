@@ -50,6 +50,7 @@ struct EditProfileAvatarBlock: View {
         VStack(spacing: 10) {
             Button { showsPicker = true } label: { avatarCircle }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.pill)
                 .disabled(isUploading)
                 .accessibilityIdentifier("editProfileAvatar")
                 .accessibilityLabel("Profile photo")
@@ -58,6 +59,7 @@ struct EditProfileAvatarBlock: View {
             // The 44 pt frame is inside the label: outside it only sized the layout, and the tap area was the text.
             Button { showsPicker = true } label: { changePhotoLabel.frame(minHeight: 44).contentShape(Rectangle()) }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .disabled(isUploading)
                 .accessibilityIdentifier("editProfileChangePhotoButton")
 
@@ -70,12 +72,20 @@ struct EditProfileAvatarBlock: View {
                     Button("Dismiss") { onDismissError() }
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .pointerHighlightsWords()
                 }
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("editProfileAvatarError")
             }
         }
         .frame(maxWidth: .infinity)
+        .addsDroppedPhotos(limit: 1, enabled: !isUploading) { photos, _ in
+            onPicked(
+                photos.first?.data,
+                Self.filename(isPNG: photos.first?.mimeType == "image/png"),
+                photos.first?.mimeType ?? "image/jpeg"
+            )
+        }
         .photosPicker(isPresented: $showsPicker, selection: $selection, matching: .images)
         .onChange(of: selection) { _, newValue in
             guard let newValue else { return }
@@ -145,10 +155,14 @@ struct EditProfileAvatarBlock: View {
     private func load(_ item: PhotosPickerItem) {
         let isPNG = item.supportedContentTypes.contains { $0.conforms(to: .png) }
         let mimeType = isPNG ? "image/png" : "image/jpeg"
-        let filename = "profile-\(Int(Date().timeIntervalSince1970)).\(isPNG ? "png" : "jpg")"
+        let filename = Self.filename(isPNG: isPNG)
         Task {
             let data = try? await item.loadTransferable(type: Data.self)
             onPicked(data, filename, mimeType)
         }
+    }
+
+    private static func filename(isPNG: Bool) -> String {
+        "profile-\(Int(Date().timeIntervalSince1970)).\(isPNG ? "png" : "jpg")"
     }
 }

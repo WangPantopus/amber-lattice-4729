@@ -42,6 +42,8 @@ public struct PulsePostDetailLoadedContent: View {
     private let onCommentLike: (@MainActor (String) -> Void)?
     private let onCommentDelete: (@MainActor (String) -> Void)?
     private let onCommentReport: (@MainActor (String) -> Void)?
+    /// What a reply's Report opens on a big screen, drawn behind it (`BodyReactionsBody`).
+    private let reportDialogs: (@MainActor (String) -> AnyView)?
     private let onRefresh: (@Sendable () async -> Void)?
     /// "Ask Pantopus" about this post, under its reactions; nil hides it.
     private let onAsk: (@MainActor () -> Void)?
@@ -79,6 +81,7 @@ public struct PulsePostDetailLoadedContent: View {
         onCommentLike: (@MainActor (String) -> Void)? = nil,
         onCommentDelete: (@MainActor (String) -> Void)? = nil,
         onCommentReport: (@MainActor (String) -> Void)? = nil,
+        reportDialogs: (@MainActor (String) -> AnyView)? = nil,
         onRefresh: (@Sendable () async -> Void)? = nil,
         onAsk: (@MainActor () -> Void)? = nil,
         onOpenQuotedPost: (@MainActor (String) -> Void)? = nil,
@@ -113,6 +116,7 @@ public struct PulsePostDetailLoadedContent: View {
         self.onCommentLike = onCommentLike
         self.onCommentDelete = onCommentDelete
         self.onCommentReport = onCommentReport
+        self.reportDialogs = reportDialogs
         self.onRefresh = onRefresh
         self.onAsk = onAsk
         self.onOpenQuotedPost = onOpenQuotedPost
@@ -179,9 +183,10 @@ public struct PulsePostDetailLoadedContent: View {
         PulseStory(aroundYou: detail.post.aroundYou, source: detail.post.source, text: detail.post.content)
     }
 
-    /// The post's kind as its chip names it.
+    /// The post's kind as its chip names it: the new Pulse's one name for it while that is on for the reader.
     private var intentLabel: String? {
-        PulseComposePurpose.allCases.first { $0.postType == detail.post.postType }?.label
+        if PulseReinventedFlags.shared.isOn { return ReinventedPostKind(detail.post).name }
+        return PulseComposePurpose.allCases.first { $0.postType == detail.post.postType }?.label
     }
 
     /// Who the post is from: the outlet that published a story, else its author.
@@ -219,6 +224,50 @@ public struct PulsePostDetailLoadedContent: View {
         return title?.isEmpty == false ? title : nil
     }
 
+    /// The post, its conversation, or both: the same words and actions wherever they are drawn.
+    private func reactionsBody(_ parts: BodyReactionsParts) -> some View {
+        BodyReactionsBody(
+            body: story?.summary ?? detail.post.content,
+            media: showsMedia ? detail.media : [],
+            intent: detail.intent,
+            reactions: detail.reactions,
+            onReactionTap: onReactionTap,
+            onReactionPick: onReactionPick,
+            mediaLocationBadge: detail.post.locationName,
+            detailLine: detail.post.dealDetailLine ?? detail.post.lostFoundDetailLine ?? detail.post.alertDetailLine,
+            eventDetails: detail.post.eventDetails,
+            source: detail.post.source,
+            composerAvatarURL: nil,
+            composerAvatarName: "You",
+            composerText: $composerText,
+            isSending: isSendingComment,
+            onSendTap: onSendTap,
+            comments: detail.comments,
+            commentsState: commentsState,
+            postedRecently: detail.postedWithinHour,
+            hiddenReplyCount: detail.hiddenReplyCount,
+            onShowMoreReplies: onShowMoreReplies,
+            onRetryComments: onRefresh.map { refresh in { Task { await refresh() } } },
+            replyingToName: replyingToName,
+            onCancelReply: onCancelReply,
+            onCommentReply: detail.post.isRemovedByModerator ? nil : onCommentReply,
+            onCommentLike: onCommentLike,
+            onCommentDelete: onCommentDelete,
+            onCommentReport: onCommentReport,
+            reportDialogs: reportDialogs,
+            aboveReactions: quotedCard,
+            belowReactions: belowReactions,
+            repliesClosedNote: detail.post.isRemovedByModerator ? "Replies are off for this post." : nil,
+            composerPrompt: story == nil ? nil : "What do you think? People around here can read your reply…",
+            aboveComposer: aboveComposer,
+            onCommentPenNameTap: replyPenNameTap,
+            onCommentBusinessTap: replyBusinessTap,
+            onCommentActionTap: onBusinessAction,
+            onCommentAvatarTap: onOpenProfile,
+            parts: parts
+        )
+    }
+
     public var body: some View {
         ContentDetailShell(
             title: "Post",
@@ -248,52 +297,18 @@ public struct PulsePostDetailLoadedContent: View {
                             .accessibilityAddTraits(.isHeader)
                             .accessibilityIdentifier("pulsePostDetail-title")
                     }
+                    // Where the post can stand beside its conversation it is here on one page too: the body is then the
+                    // same replies both ways, and a turn keeps the reader at the same one (`ScrollPlace`).
+                    if WideLayout.mayBeBigScreen { reactionsBody(.post) }
                 }
             },
             body: {
-                BodyReactionsBody(
-                    body: story?.summary ?? detail.post.content,
-                    media: showsMedia ? detail.media : [],
-                    intent: detail.intent,
-                    reactions: detail.reactions,
-                    onReactionTap: onReactionTap,
-                    onReactionPick: onReactionPick,
-                    mediaLocationBadge: detail.post.locationName,
-                    detailLine: detail.post.dealDetailLine ?? detail.post.lostFoundDetailLine ?? detail.post.alertDetailLine,
-                    eventDetails: detail.post.eventDetails,
-                    source: detail.post.source,
-                    composerAvatarURL: nil,
-                    composerAvatarName: "You",
-                    composerText: $composerText,
-                    isSending: isSendingComment,
-                    onSendTap: onSendTap,
-                    comments: detail.comments,
-                    commentsState: commentsState,
-                    postedRecently: detail.postedWithinHour,
-                    hiddenReplyCount: detail.hiddenReplyCount,
-                    onShowMoreReplies: onShowMoreReplies,
-                    onRetryComments: onRefresh.map { refresh in { Task { await refresh() } } },
-                    replyingToName: replyingToName,
-                    onCancelReply: onCancelReply,
-                    onCommentReply: detail.post.isRemovedByModerator ? nil : onCommentReply,
-                    onCommentLike: onCommentLike,
-                    onCommentDelete: onCommentDelete,
-                    onCommentReport: onCommentReport,
-                    aboveReactions: quotedCard,
-                    belowReactions: belowReactions,
-                    repliesClosedNote: detail.post.isRemovedByModerator ? "Replies are off for this post." : nil,
-                    composerPrompt: story == nil ? nil : "What do you think? People around here can read your reply…",
-                    aboveComposer: aboveComposer,
-                    onCommentPenNameTap: replyPenNameTap,
-                    onCommentBusinessTap: replyBusinessTap,
-                    onCommentActionTap: onBusinessAction
-                ) { userId in
-                    onOpenProfile(userId)
-                }
-                .focused($composerFocused)
+                reactionsBody(WideLayout.mayBeBigScreen ? .conversation : .all)
+                    .focused($composerFocused)
             },
             cta: { InlineReplyCTA() }
         )
+        .headerBeside()
         .onChange(of: composerFocused) { _, focused in onComposerFocusChange?(focused) }
         .task { await returnToComposer() }
     }
@@ -348,12 +363,11 @@ private struct RemovedPostNotice: View {
 }
 
 extension PostDetailDTO {
-    var alertDetailLine: String? {
+    /// What a Heads-up is about: "Alert type: Road hazard", or in the new Pulse's words "Heads-up · Road hazard".
+    @MainActor var alertDetailLine: String? {
         guard postType == "alert", let kind = safetyAlertKind?.trimmingCharacters(in: .whitespacesAndNewlines),
               !kind.isEmpty else { return nil }
-        // An older stored kind reads in sentence case, like the known labels and Android ("Crime incident").
-        let words = kind.replacingOccurrences(of: "_", with: " ")
-        let label = PulseSafetyAlertKind(rawValue: kind)?.label ?? words.prefix(1).uppercased() + words.dropFirst()
-        return "Alert type: \(label)"
+        if PulseReinventedFlags.shared.isOn { return ReinventedPostKind(self).headsUpLine }
+        return "Alert type: \(PulseSafetyAlertKind.words(for: kind) ?? PulseSafetyAlertKind.other.label)"
     }
 }

@@ -10,7 +10,6 @@
 //  here and the source's card flashes.
 //
 
-import SafariServices
 import SwiftUI
 
 struct StorySourcesSection: View {
@@ -145,6 +144,7 @@ private struct StorySourceCard: View {
                     }
                 }
                 .contentShape(Rectangle())
+                .pointerTextRowHover()
             }
             .buttonStyle(.plain)
             .disabled(link == nil)
@@ -181,6 +181,7 @@ private struct StorySourceCard: View {
             Icon(.moreHorizontal, size: 16, color: ink.textMuted)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .accessibilityLabel("More about \(source.outletName)")
         .accessibilityHint("Report a source that isn't local, is low quality or has a broken link.")
@@ -227,15 +228,4 @@ private struct StorySourceCard: View {
             }
         }
     }
-}
-
-/// A web page in Safari's view over the app (a story's source, an official page).
-struct MagazineSafari: UIViewControllerRepresentable {
-    let url: URL
-
-    func makeUIViewController(context _: Context) -> SFSafariViewController {
-        SFSafariViewController(url: url)
-    }
-
-    func updateUIViewController(_: SFSafariViewController, context _: Context) {}
 }

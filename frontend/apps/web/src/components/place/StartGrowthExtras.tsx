@@ -292,10 +292,8 @@ export function StartGrowthBar({
   );
 }
 
-function glanceValue(preview: PlacePreview, id: string): string {
-  const row = (preview.glance || []).find((g) => g.section_id === id);
-  return row ? row.value : '—';
-}
+// The checks two addresses are compared on, by the server's glance row ids.
+const COMPARED = ['flood', 'wildfire', 'radon', 'earthquake', 'water', 'air'];
 
 /** Side-by-side comparison of Address A vs Address B reusing existing getPublicPlacePreview. */
 export function CompareAddressesPanel({
@@ -358,15 +356,11 @@ export function CompareAddressesPanel({
           a: primaryPreview.aha?.headline || '—',
           b: previewB.aha?.headline || '—',
         },
-        ...(['flood_zone', 'wildfire_risk', 'radon_risk', 'seismic_risk', 'water_quality', 'air_quality'] as const)
-          .map((id) => {
-            const label = (primaryPreview.glance || []).find((g) => g.section_id === id)?.label
-              || (previewB.glance || []).find((g) => g.section_id === id)?.label;
-            const a = glanceValue(primaryPreview, id);
-            const b = glanceValue(previewB, id);
-            return label && (a !== '—' || b !== '—') ? { label, a, b } : null;
-          })
-          .filter((x): x is { label: string; a: string; b: string } => Boolean(x)),
+        ...COMPARED.flatMap((id) => {
+          const [a, b] = [primaryPreview, previewB].map((preview) => preview.glance?.find((row) => row.id === id));
+          const label = a?.label ?? b?.label;
+          return label ? [{ label, a: a?.value ?? '—', b: b?.value ?? '—' }] : [];
+        }),
       ]
     : [];
 
@@ -463,13 +457,13 @@ function suggestTradeForPreview(preview: PlacePreview): TradeSuggestion {
     ahaId,
     ...(preview.glance || []).filter((g) => g.tone === 'alert' || g.tone === 'watch').map((g) => g.section_id),
   ]);
-  if (alertIds.has('radon_risk')) {
+  if (alertIds.has('lead_radon')) {
     return { label: 'radon & home inspection', query: 'inspection', reason: 'Elevated radon potential in this county' };
   }
-  if (alertIds.has('flood_zone') || alertIds.has('wildfire_risk')) {
+  if (alertIds.has('flood') || alertIds.has('wildfire')) {
     return { label: 'roofing & exterior', query: 'roofing', reason: 'Weather, flood or wildfire exposure here' };
   }
-  if (alertIds.has('water_quality')) {
+  if (alertIds.has('drinking_water')) {
     return { label: 'plumbing & water', query: 'plumbing', reason: 'Local water & plumbing check' };
   }
   return { label: 'home service', query: 'contractor', reason: 'Checked against official state licensing registries' };

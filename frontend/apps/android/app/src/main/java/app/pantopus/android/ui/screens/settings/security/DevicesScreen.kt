@@ -109,10 +109,10 @@ private fun DevicesConfirmDialog(
                 )
             DevicesViewModel.Confirmation.Lockdown ->
                 Triple(
-                    "Lockdown your account?",
-                    "You'll be signed out everywhere — including this device — and every remembered " +
+                    "Sign out everywhere?",
+                    "Every device will be signed out, including this one, and every remembered " +
                         "device will need to sign in again.",
-                    "Lockdown",
+                    "Sign out everywhere",
                 )
         }
     AlertDialog(

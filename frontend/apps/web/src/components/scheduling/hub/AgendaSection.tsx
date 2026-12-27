@@ -6,7 +6,7 @@
 // and deep-link to the booking detail.
 
 import clsx from "clsx";
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import {
   CalendarClock,
   ChevronRight,

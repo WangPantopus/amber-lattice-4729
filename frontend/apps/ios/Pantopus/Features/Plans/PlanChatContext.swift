@@ -18,7 +18,8 @@ struct ChatPlanContext {
     let place: String
     /// Set once the chat is read-only (24 hours after the end, or cancelled).
     let closedNote: String?
-    let onOpenPlan: @MainActor () -> Void
+    /// Nil while the plan is beside its chat (`PlansPagesBeside`).
+    let onOpenPlan: (@MainActor () -> Void)?
 }
 
 private struct ChatPlanContextKey: EnvironmentKey {
@@ -52,27 +53,37 @@ struct PlanChatStrip: View {
     let context: ChatPlanContext
 
     var body: some View {
-        Button(action: context.onOpenPlan) {
-            HStack(spacing: 10) {
-                PlanSwatch(kind: context.kind)
-                (Text(context.when).fontWeight(.semibold) + Text(" · \(context.place)"))
-                    .planFont(.small)
-                    .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
+        Group {
+            if let onOpenPlan = context.onOpenPlan {
+                Button(action: onOpenPlan) { strip(opens: true) }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens the plan")
+            } else {
+                strip(opens: false)
+                    .accessibilityElement(children: .ignore)
             }
-            .padding(.horizontal, Spacing.s3)
-            .padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(context.kind.tint))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s4)
         .padding(.top, 10)
         .accessibilityLabel("\(context.kind.spokenTitle), \(context.when), \(context.place)")
-        .accessibilityHint("Opens the plan")
         .accessibilityIdentifier("planChatStrip")
+    }
+
+    private func strip(opens: Bool) -> some View {
+        HStack(spacing: 10) {
+            PlanSwatch(kind: context.kind)
+            (Text(context.when).fontWeight(.semibold) + Text(" · \(context.place)"))
+                .planFont(.small)
+                .foregroundStyle(Theme.Color.appText)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if opens { Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted) }
+        }
+        .padding(.horizontal, Spacing.s3)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(context.kind.tint))
+        .contentShape(Rectangle())
+        .placeCardHover(opens: opens, isCard: true, cornerRadius: 14)
     }
 }
 

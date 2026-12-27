@@ -27,6 +27,8 @@ import SwiftUI
 /// The selected tab was tapped again: its stack goes back to its root.
 struct RootTabReselection: Equatable {
     let tab: RootTab
+    /// "Discard changes?" was asked for this tap, and the answer was yes: nothing else asks again.
+    var agreed = false
     let id = UUID()
 }
 
@@ -68,6 +70,13 @@ struct RootTabBar: View {
     /// How far the bar slides down when it steps aside: past the screen's edge.
     static let awayDistance: CGFloat = 120
 
+    /// The floating capsule's widest on a big screen, 96 points a tab: stretched across an iPad window its few tabs would
+    /// sit far apart. Nil on phones and the closed Duo, where it runs the screen's width.
+    @MainActor
+    static func capsuleMaxWidth(tabs: Int) -> CGFloat? {
+        WideLayout.isBigScreen ? CGFloat(max(tabs, 3)) * 96 : nil
+    }
+
     /// The room this bar takes.
     static var space: RootTabBarSpace {
         isFloating
@@ -96,6 +105,8 @@ struct RootTabBar: View {
     var verticalEdge: HorizontalEdge?
     /// Mail wears the red envelope (November 1 to Christmas, cards open).
     var christmasMail = false
+    /// Business Mode's tabs: the selected one in the business violet (spec 3.1, R6).
+    var business = false
     let onSelect: @MainActor (RootTab) -> Void
 
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
@@ -105,6 +116,7 @@ struct RootTabBar: View {
 
     var body: some View {
         bar
+            .environment(\.rootTabBarBusiness, business)
             // VoiceOver reads each tab as "tab, 5 of 6", as on the system bar.
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isTabBar)
@@ -153,6 +165,7 @@ struct RootTabBar: View {
     private var floatingBar: some View {
         RootTabFloatingRow(tabs: tabs, selected: selected, badges: badges, christmasMail: christmasMail, onSelect: onSelect)
             .frame(height: Self.capsuleHeight)
+            .frame(maxWidth: Self.capsuleMaxWidth(tabs: tabs.count))
             .glassEffect(.regular.interactive(), in: Capsule())
             .padding(.horizontal, Self.edgeInset)
             .padding(.bottom, Self.edgeInset)
@@ -171,8 +184,11 @@ struct RootTabBar: View {
                 }
             }
         }
+        .id(tabs.count)
         .padding(.horizontal, 2)
         .padding(.top, 6)
+        // On a wide screen the tabs keep together in its middle, as the floating bar's do.
+        .frame(maxWidth: Self.capsuleMaxWidth(tabs: tabs.count))
         .frame(maxWidth: .infinity)
         .frame(height: Self.height, alignment: .top)
         .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
@@ -264,6 +280,7 @@ private struct RootTabFloatingColumn: View {
                         .frame(height: rowHeight)
                     }
                 }
+                .id(tabs.count)
                 .padding(.vertical, inset)
             }
             .frame(height: height)
@@ -345,6 +362,9 @@ private struct RootTabFloatingRow: View {
                         .frame(width: span.upperBound - span.lowerBound)
                     }
                 }
+                // Another number of tabs is another row: VoiceOver kept the first tab's old place, so "Home" lay over
+                // the whole bar once a business's other tabs had come (2026-12-21).
+                .id(tabs.count)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
@@ -370,6 +390,7 @@ private struct RootTabBarItem: View {
     /// The bar asks Mail for the red envelope (November 1 to Christmas, cards open).
     var christmasMail = false
     let action: @MainActor () -> Void
+    @Environment(\.rootTabBarBusiness) private var business
 
     /// Mail's red envelope, selected or not; the name keeps its usual color.
     private var wearsChristmasEnvelope: Bool {
@@ -392,6 +413,7 @@ private struct RootTabBarItem: View {
                 }
             }
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
@@ -464,19 +486,23 @@ private struct RootTabBarItem: View {
     }
 
     private var flatTint: Color {
-        isSelected ? Theme.Color.primaryInk : Theme.Color.appTextSecondary
+        isSelected ? (business ? Theme.Color.business : Theme.Color.primaryInk) : Theme.Color.appTextSecondary
     }
 
-    /// The system bar's colors: the app's tint for the selected tab.
+    /// The system bar's colors: the app's tint for the selected tab (the business violet in Business Mode).
     private var floatingTint: Color {
-        isSelected ? Theme.Color.primaryTint : Theme.Color.appText
+        isSelected ? (business ? Theme.Color.business : Theme.Color.primaryTint) : Theme.Color.appText
     }
 
     /// "Mail, 3 unopened", "Messages, 2 unread", or the tab's name.
     private var accessibilityLabel: String {
         guard badge > 0 else { return tab.label }
         if tab.badgeIsDot { return "\(tab.label), new" }
-        return tab == .mail ? "\(tab.label), \(badge) unopened" : "\(tab.label), \(badge) unread"
+        return switch tab {
+        case .mail: "\(tab.label), \(badge) unopened"
+        case .businessOrders: "\(tab.label), \(badge) new"
+        default: "\(tab.label), \(badge) unread"
+        }
     }
 }
 

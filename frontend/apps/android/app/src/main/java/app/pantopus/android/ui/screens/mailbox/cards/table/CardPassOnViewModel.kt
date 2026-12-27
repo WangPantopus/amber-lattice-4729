@@ -14,6 +14,7 @@ import app.pantopus.android.data.mailbox.MailboxRepository
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.screens.mailbox.cards.CardRecipient
 import app.pantopus.android.ui.screens.mailbox.cards.CardSearch
+import app.pantopus.android.ui.screens.mailbox.cards.hasPeople
 import app.pantopus.android.ui.screens.mailbox.cards.serverCode
 import app.pantopus.android.ui.screens.mailbox.cards.takeLetters
 import app.pantopus.android.ui.screens.mailbox.components.mailMessage
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -86,17 +88,20 @@ class CardPassOnViewModel
         private var requestId: String? = null
         private val typed = MutableStateFlow("")
 
+        /** Counts "Try again" after a search that failed, as "Who it's for" does. */
+        private val searchTries = MutableStateFlow(0)
+
         init {
             // The name search, a quarter second after the typing stops, as "Who it's for" does.
             viewModelScope.launch {
-                typed.collectLatest { raw ->
+                combine(typed, searchTries) { raw, _ -> raw }.collectLatest { raw ->
                     val q = raw.trim()
                     if (q.length < 2) {
                         _state.update { it.copy(search = CardSearch.Idle) }
                         return@collectLatest
                     }
+                    if (!_state.value.search.hasPeople) _state.update { it.copy(search = CardSearch.Looking) }
                     delay(SEARCH_PAUSE_MS)
-                    _state.update { it.copy(search = CardSearch.Looking) }
                     val found =
                         when (val result = cards.searchPeople(q)) {
                             is NetworkResult.Success -> CardSearch.Found(result.data)
@@ -133,6 +138,8 @@ class CardPassOnViewModel
             _state.update { it.copy(query = text) }
             typed.value = text
         }
+
+        fun retrySearch() = searchTries.update { it + 1 }
 
         fun showEmail(show: Boolean) {
             _state.update { it.copy(byEmail = show, problem = null) }

@@ -1,0 +1,258 @@
+//
+//  OrderTrackerModel.swift
+//  Pantopus
+//
+//  One storefront order as its buyer follows it (Wave D): read when it opens, again when the server says it moved
+//  (`order:status` on the person's socket), and every few seconds while it is open in case that word was missed.
+//
+
+import Foundation
+import Observation
+
+@Observable
+@MainActor
+final class OrderTrackerModel {
+    enum State: Equatable {
+        case loading
+        case loaded(StorefrontOrderDTO)
+        case gone
+        case failed(message: String)
+    }
+
+    let orderId: String
+    private(set) var state: State
+    private(set) var isCancelling = false
+    private(set) var isOpeningChat = false
+    var toast: ToastMessage?
+    var chat: BookingChat?
+    var review: BusinessReviewModel?
+    /// "Something was wrong".
+    let help: OrderHelpModel
+    /// It was reviewed here: the question isn't asked again.
+    private(set) var reviewed = false
+    /// Open beside My orders while another segment shows: the server's word still comes in, the asking rests.
+    @ObservationIgnored var isHidden = false
+    @ObservationIgnored private var reads = 0
+    private let api: APIClient
+
+    init(orderId: String, seed: StorefrontOrderDTO? = nil, api: APIClient = .shared) {
+        self.orderId = orderId
+        self.api = api
+        help = OrderHelpModel(api: api)
+        state = seed.map(State.loaded) ?? .loading
+        help.onOrder = { [weak self] in self?.answered($0) }
+        help.onRead = { [weak self] in await self?.readForTap() }
+    }
+
+    var order: StorefrontOrderDTO? {
+        if case let .loaded(order) = state { return order }
+        return nil
+    }
+
+    // MARK: - Reading
+
+    /// Runs while the screen shows.
+    func follow() async {
+        await read()
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await self.listen() }
+            group.addTask { await self.keepReading() }
+        }
+    }
+
+    private func listen() async {
+        let signals = SocketClient.shared.events(
+            named: "order:status", as: StorefrontOrderSignal.self, keyDecodingStrategy: .useDefaultKeys
+        )
+        for await signal in signals where signal.orderId == orderId {
+            await read()
+        }
+    }
+
+    private func keepReading() async {
+        while !Task.isCancelled {
+            let isMoving = order?.status.isOpen ?? true
+            try? await Task.sleep(for: .seconds(order?.status == .pendingPayment ? 4 : isMoving ? 12 : 30))
+            guard !Task.isCancelled else { return }
+            // Picked up long ago, and a refund may still be waiting for the business or for Stripe.
+            let waits = order?.help?.state == .asked || order?.help?.state == .agreed
+            if !isHidden, isMoving || waits { await read() }
+        }
+    }
+
+    func read() async {
+        _ = await readNow()
+    }
+
+    /// A read that began before a tap was answered is out of date: it must not take the answer back.
+    @discardableResult
+    private func readNow() async -> StorefrontOrderDTO? {
+        reads += 1
+        let mine = reads
+        do {
+            let answer: StorefrontOrderResponse = try await StorefrontAPI.send(StorefrontEndpoints.order(id: orderId), api: api)
+            guard !Task.isCancelled, mine == reads else { return nil }
+            show(answer.order)
+            return answer.order
+        } catch let failure as StorefrontFailure {
+            guard !Task.isCancelled, mine == reads else { return nil }
+            if failure.refusal?.status == 404 {
+                state = .gone
+            } else if order == nil {
+                // One already on screen stays there.
+                state = .failed(message: failure.message(or: "Couldn't load this order."))
+            }
+        } catch {}
+        return nil
+    }
+
+    /// The order as it is now, for a tap whose answer was lost. Overtaken by another read, it reads again: only a read of
+    /// its own can say.
+    private func readForTap() async -> StorefrontOrderDTO? {
+        for _ in 0..<3 {
+            let before = reads
+            if let now = await readNow() { return now }
+            guard reads > before + 1 else { return nil }
+        }
+        return nil
+    }
+
+    /// The whole order in the answer to a tap.
+    private func answered(_ new: StorefrontOrderDTO) {
+        reads += 1
+        show(new)
+        NotificationCenter.default.post(name: .storefrontOrdersChanged, object: nil)
+    }
+
+    private func show(_ new: StorefrontOrderDTO) {
+        let moved = order.map { $0.status != new.status } ?? false
+        state = .loaded(new)
+        help.shown(new)
+        // Its card on the Lock Screen says the same.
+        OrderLiveActivityController.shared.follow(new)
+        if moved { NotificationCenter.default.post(name: .storefrontOrdersChanged, object: nil) }
+    }
+
+    // MARK: - Doing
+
+    func cancel() async {
+        guard !isCancelling else { return }
+        isCancelling = true
+        defer { isCancelling = false }
+        do {
+            let answer: StorefrontOrderResponse = try await StorefrontAPI.send(StorefrontEndpoints.cancel(orderId: orderId), api: api)
+            answered(answer.order)
+            toast = ToastMessage(text: "Order cancelled.", kind: .success)
+        } catch let failure as StorefrontFailure {
+            // Accepted meanwhile, most likely: what it is now says it best.
+            if failure.code != .alreadyClosed {
+                toast = ToastMessage(text: failure.message(or: "Couldn't cancel this order. Try again."), kind: .error)
+            } else {
+                toast = ToastMessage(text: "It moved on just now, so it can't be cancelled here.", kind: .neutral)
+            }
+            await read()
+        } catch {}
+    }
+
+    /// The business's own chat, over the order.
+    func message() async {
+        guard let order, !isOpeningChat else { return }
+        isOpeningChat = true
+        defer { isOpeningChat = false }
+        do {
+            let answer: StartBusinessInquiryResponse = try await api.request(
+                BusinessesEndpoints.startInquiry(businessId: order.business.id, subject: "Order \(order.orderNumber)")
+            )
+            chat = BookingChat(personId: order.business.id, name: order.business.name, roomId: answer.roomId)
+        } catch {
+            toast = ToastMessage(text: MoneyErrorBody.message(for: error, fallback: "Couldn't open the chat. Try again."), kind: .error)
+        }
+    }
+
+    func writeReview() {
+        guard let order, let ask = order.review else { return }
+        review = BusinessReviewModel(ask: ask, businessName: order.business.name)
+    }
+
+    func reviewClosed(_ message: String?, posted: Bool) {
+        review = nil
+        if posted { reviewed = true }
+        guard let message else { return }
+        toast = ToastMessage(text: message, kind: posted ? .success : .neutral)
+        Task { await read() }
+    }
+}
+
+// MARK: - Order again
+
+@MainActor
+enum StorefrontReorder {
+    /// Puts an earlier order back in its business's bag, in place of what was there, and opens the business's page.
+    /// What isn't sold any more is named by checkout, which asks the server.
+    static func start(_ order: StorefrontOrderDTO) {
+        if fill(from: order) { StorefrontOpening.want(.bag, businessId: order.business.id) }
+        DeepLinkRouter.shared.handle(path: "/business/\(order.business.id)")
+    }
+
+    /// The order's items in its business's bag, in place of what was there; false when none of them can be named.
+    @discardableResult
+    static func fill(from order: StorefrontOrderDTO) -> Bool {
+        let lines = order.items.compactMap { item -> StorefrontBagLine? in
+            guard let itemId = item.catalogItemId else { return nil }
+            return StorefrontBagLine(
+                itemId: itemId,
+                name: item.name,
+                imageURL: nil,
+                priceCents: item.unitPriceCents,
+                options: item.modifiers.map {
+                    StorefrontBagOption(id: $0.optionId, name: $0.optionName, priceDeltaCents: $0.priceDeltaCents)
+                },
+                note: item.itemNote,
+                quantity: item.quantity
+            )
+        }
+        guard !lines.isEmpty else { return false }
+        StorefrontBags.shared.replace(
+            lines, businessId: order.business.id, businessName: order.business.name, wayIn: StorefrontWayIn.reorder
+        )
+        return true
+    }
+}
+
+/// What a business's page opens as soon as it is there: the bag ("Order again", a coupon from Mail), one item (a
+/// Moment, a search, a coupon for that item), or what a link named. Asked once, within a minute.
+@MainActor
+enum StorefrontOpening {
+    enum Wanted: Equatable {
+        case bag
+        case item(String)
+        case link(StorefrontLink)
+    }
+
+    private struct Asked {
+        /// The business's id, or its username in a link.
+        let business: String
+        let what: Wanted
+        let at = Date()
+    }
+
+    private static var wanted: Asked?
+
+    static func want(_ what: Wanted, businessId: String) {
+        wanted = Asked(business: businessId.lowercased(), what: what)
+    }
+
+    /// `/b/:username?…` was opened: where it came from is the page's source, and the rest waits for its storefront.
+    static func want(_ link: StorefrontLink, business: String) {
+        if let source = link.source { BusinessPageOpenSource.mark(source, businessKey: business) }
+        want(.link(link), businessId: business)
+    }
+
+    /// `names` are the page's own: its id and its username. `opened`: only a page opened for this takes it. The same
+    /// business's page under it wakes up as well, and would open the bag where nobody sees it.
+    static func take(for names: [String?], opened: Date) -> Wanted? {
+        guard let asked = wanted, asked.at <= opened, names.contains(where: { $0?.lowercased() == asked.business }) else { return nil }
+        wanted = nil
+        return Date().timeIntervalSince(asked.at) < 60 ? asked.what : nil
+    }
+}

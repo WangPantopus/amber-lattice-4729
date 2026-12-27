@@ -89,10 +89,13 @@ final class DateOverridesViewModel {
     var errorMessage: String?
 
     private let client: SchedulingClient
+    /// Tells the page it was opened from how many there are, each time they are read or saved.
+    private let onCount: (@MainActor (Int) -> Void)?
 
-    init(scheduleId: String, client: SchedulingClient = .shared) {
+    init(scheduleId: String, client: SchedulingClient = .shared, onCount: (@MainActor (Int) -> Void)? = nil) {
         self.scheduleId = scheduleId
         self.client = client
+        self.onCount = onCount
         // Snap displayedMonth to the first of the current month so the custom
         // calendar grid opens on the right page.
         let cal = Calendar.current
@@ -155,6 +158,7 @@ final class DateOverridesViewModel {
         do {
             let response: AvailabilityResponse = try await client.request(SchedulingEndpoints.getAvailability())
             overrides = Self.buildEntries(from: response.overrides.filter { $0.scheduleId == scheduleId })
+            onCount?(overrides.count)
             phase = .ready
         } catch let error as SchedulingError {
             phase = .error(message: error.userMessage ?? "Couldn't load your overrides.")
@@ -271,6 +275,7 @@ final class DateOverridesViewModel {
                 SchedulingEndpoints.setOverrides(scheduleId: scheduleId, OverridesRequest(overrides: payload))
             )
             overrides = Self.buildEntries(from: response.overrides)
+            onCount?(overrides.count)
         } catch let error as SchedulingError {
             // Keep the in-memory list and composer state intact on failure —
             // re-fetching here would flash the loading skeleton and discard

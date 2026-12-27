@@ -11,7 +11,6 @@ export { default as RosterSeats } from "./RosterSeats";
 export { default as BookingSearchFilter } from "./BookingSearchFilter";
 export { default as ManualBooking } from "./ManualBooking";
 export { default as WaitlistManager } from "./WaitlistManager";
-export type { WaitlistCapacity } from "./WaitlistManager";
 export { default as WaitlistJoinSheet } from "./WaitlistJoinSheet";
 export type { WaitlistJoinResult } from "./WaitlistJoinSheet";
 

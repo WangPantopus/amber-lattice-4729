@@ -42,7 +42,9 @@ export default function SeatPermissions({ businessId, seatId, seatName, plansBus
   };
 
   const shown = ROLE_PERMISSIONS.filter((p) => (p.needs !== 'plans_business' || plansBusiness)
-    && (p.needs !== 'public_scheduling' || launchFeatures.publicScheduling));
+    && (p.needs !== 'public_scheduling' || launchFeatures.publicScheduling)
+    // The server lists every permission it has for whoever holds them all; one without orders refuses this one.
+    && (p.needs !== 'orders' || me?.permissions.includes(p.key) || held.has(p.key)));
 
   return (
     <section aria-labelledby={headingId} data-testid="seat-permissions">

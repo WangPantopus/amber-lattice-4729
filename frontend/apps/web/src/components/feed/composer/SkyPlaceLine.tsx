@@ -29,10 +29,13 @@ function PinIcon() {
 export default function SkyPlaceLine({
   area,
   pinnedAt,
+  hidesStreet = false,
   onPin,
 }: {
   area: string;
   pinnedAt: string | null;
+  /** An address was picked: it isn't on the post, and the line says so. */
+  hidesStreet?: boolean;
   onPin: () => void;
 }) {
   return (
@@ -51,6 +54,7 @@ export default function SkyPlaceLine({
           {SKY_WORDS.pinAtPlace}
         </button>
       )}
+      {!pinnedAt && hidesStreet && <p className="w-full text-xs text-app-secondary">{SKY_WORDS.streetHidden}</p>}
     </div>
   );
 }

@@ -16,11 +16,12 @@ import { toast } from '@/components/ui/toast-store';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
 import { queryKeys } from '@/lib/query-keys';
 import { useHomeCenter } from '@/lib/myHomes';
-import type { PlaceIntelligence, PlaceBlockDensityData, PlaceCensusContextData } from '@pantopus/types';
+import type { PlaceIntelligence, PlaceCensusContextData } from '@pantopus/types';
 import { Map, HardHat, Calendar, Home, Award, Lock, Loader2, Send, Check, Mail } from 'lucide-react';
 import { SectionCard, DensityCard, DetailHeader, DetailSectionLabel, SourceNote, InfoNote } from '@/components/archetypes/place';
-import { findPlaceSection, detailAddress } from './sections';
-import { usdK, statusToState, apiErrorText } from './format';
+import { findPlaceSection, detailAddress, sectionReading } from './sections';
+import { usdK, apiErrorText } from './format';
+import SectionGap from './SectionGap';
 import MailProofCard, { isMailProofRequired } from '../fastVerify/MailProofCard';
 
 function CensusCard({ data }: { data: PlaceCensusContextData }) {
@@ -105,14 +106,12 @@ function InviteForm({ homeId, remaining, cap }: { homeId: string; remaining: num
     // Every refusal on this route is a CODED one the founder has to act
     // on differently — 429 WEEKLY_CAP, 502 SEND_FAILED, and the 400
     // BAD_ADDRESS / OPTED_OUT / ALREADY_MEMBER / RECENTLY_INVITED
-    // safeguards. The client rejects with a plain object, so an
-    // `instanceof Error` gate reads false every time and collapses all
-    // seven into one generic line the founder can only retry into.
+    // safeguards — so the server's own sentence is shown.
     onError: (err) => toast.error(apiErrorText(err, 'Could not send the invitation.')),
   });
 
   const complete = line1.trim() && city.trim() && state.trim().length === 2 && /^\d{5}(-\d{4})?$/.test(zip.trim());
-  const inputCls = 'h-[42px] px-3 text-[14px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-[10px] outline-none transition focus:border-primary-600 focus:ring-4 focus:ring-primary-600/10';
+  const inputCls = 'min-w-0 h-[42px] px-3 text-[16px] md:text-[14px] text-app-text bg-app-surface border-[1.5px] border-app-border rounded-[10px] outline-none transition focus:border-primary-600 focus:ring-4 focus:ring-primary-600/10';
 
   if (remaining <= 0) {
     return (
@@ -150,7 +149,7 @@ function InviteForm({ homeId, remaining, cap }: { homeId: string; remaining: num
           near={near}
           streetOnly
         />
-        <div className="grid grid-cols-[1fr_64px_92px] gap-2">
+        <div className="grid grid-cols-[minmax(0,1fr)_64px_92px] gap-2">
           <input aria-label="City" placeholder="City" value={city} onChange={(e) => setCity(e.target.value)} className={inputCls} />
           <input aria-label="State" placeholder="ST" maxLength={2} value={state} onChange={(e) => setState(e.target.value.toUpperCase())} className={`${inputCls} uppercase text-center`} />
           <input aria-label="ZIP code" placeholder="ZIP" value={zip} onChange={(e) => setZip(e.target.value)} className={inputCls} />
@@ -174,7 +173,7 @@ function InviteForm({ homeId, remaining, cap }: { homeId: string; remaining: num
 
 // The Founding Neighbor tier: first 5 in the block, within 21 days of the
 // first. A threshold makes a goal; the deadline makes a reason to act today.
-function FoundingLine({ founding }: { founding: NonNullable<BlockStatus['founding']> }) {
+function FoundingLine({ founding, canInvite }: { founding: NonNullable<BlockStatus['founding']>; canInvite: boolean }) {
   const ends = founding.window_ends_at ? new Date(founding.window_ends_at) : null;
   const daysLeft = ends ? Math.max(0, Math.ceil((ends.getTime() - Date.now()) / 86400000)) : null;
   if (founding.is_founding) {
@@ -189,7 +188,7 @@ function FoundingLine({ founding }: { founding: NonNullable<BlockStatus['foundin
     return (
       <div className="mt-3 rounded-xl bg-app-surface-sunken px-3 py-2 text-[13px] text-app-text-strong">
         <span className="font-semibold">{founding.slots_open} Block Founder {founding.slots_open === 1 ? 'slot' : 'slots'} still open on this block</span>
-        {daysLeft != null ? <span className="text-app-text-secondary"> · closes in {daysLeft} {daysLeft === 1 ? 'day' : 'days'}. Invite a home below.</span> : null}
+        {daysLeft != null ? <span className="text-app-text-secondary"> · closes in {daysLeft} {daysLeft === 1 ? 'day' : 'days'}.{canInvite ? ' Invite a home below.' : ''}</span> : null}
       </div>
     );
   }
@@ -197,6 +196,7 @@ function FoundingLine({ founding }: { founding: NonNullable<BlockStatus['foundin
 }
 
 function FoundersCard({ block, homeId }: { block: BlockStatus; homeId: string }) {
+  const canInvite = block.invites_by_mail !== false;
   const established = block.established_at
     ? new Date(block.established_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
     : null;
@@ -217,7 +217,7 @@ function FoundersCard({ block, homeId }: { block: BlockStatus; homeId: string })
           </div>
         </div>
       </div>
-      {block.founding ? <FoundingLine founding={block.founding} /> : null}
+      {block.founding ? <FoundingLine founding={block.founding} canInvite={canInvite} /> : null}
       {/* The two raw insider counts. `rent_reports` is deliberately its
           own reading rather than only a meter fill: it is what the Real
           Rent benchmark is waiting on, and a founder deciding whether to
@@ -240,7 +240,7 @@ function FoundersCard({ block, homeId }: { block: BlockStatus; homeId: string })
           ))}
         </div>
       )}
-      <InviteForm homeId={homeId} remaining={block.invites_remaining ?? 0} cap={block.invites_weekly_cap ?? null} />
+      {canInvite && <InviteForm homeId={homeId} remaining={block.invites_remaining ?? 0} cap={block.invites_weekly_cap ?? null} />}
     </div>
   );
 }
@@ -295,8 +295,8 @@ export default function BlockDetail({ intelligence, homeId }: { intelligence: Pl
   const density = findPlaceSection(intelligence, 'block_density');
   const census = findPlaceSection(intelligence, 'census_context');
 
-  const densityReady = density && (density.status === 'ready' || density.status === 'stale' || density.status === 'partial') && density.data;
-  const censusReady = census && (census.status === 'ready' || census.status === 'stale' || census.status === 'partial') && census.data;
+  const densityData = sectionReading(density);
+  const censusData = sectionReading(census);
 
   // The "be first to verify" nudge only makes sense before the viewer is
   // verified; a T4 resident already is, so we drop the CTA for them.
@@ -310,24 +310,24 @@ export default function BlockDetail({ intelligence, homeId }: { intelligence: Pl
       <DetailHeader title="Your block" address={detailAddress(intelligence.place)} />
       <div className="px-4 sm:px-5 pt-1 pb-16">
         <DetailSectionLabel>Verified homes nearby</DetailSectionLabel>
-        {densityReady ? (
+        {densityData ? (
           <DensityCard
-            bucket={(density!.data as PlaceBlockDensityData).bucket}
+            bucket={densityData.bucket}
             showCta={showVerifyCta}
-            onCta={() => homeId && router.push(`/app/homes/${homeId}/verify-postcard`)}
+            onCta={() => homeId && router.push(`/app/homes/${homeId}/verify-postcard?return=place`)}
           />
         ) : (
-          <SectionCard icon={Map} title="Verified homes nearby" state={density ? statusToState(density.status) : 'unavailable'} caption={density?.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
+          <SectionGap section={density} icon={Map} title="Verified homes nearby" />
         )}
 
         <DetailSectionLabel>Block founders</DetailSectionLabel>
         <FoundersSection homeId={homeId} verified={verified} canVerify={canVerify} />
 
         <DetailSectionLabel>This area</DetailSectionLabel>
-        {censusReady ? (
-          <CensusCard data={census!.data as PlaceCensusContextData} />
+        {censusData ? (
+          <CensusCard data={censusData} />
         ) : (
-          <SectionCard icon={Map} title="This area" state={census ? statusToState(census.status) : 'unavailable'} caption={census?.unavailable_reason ?? undefined} onRetry={() => window.location.reload()} />
+          <SectionGap section={census} icon={Map} title="This area" />
         )}
         {census?.source ? <SourceNote name={census.source} asOf="2020–2024" /> : null}
 

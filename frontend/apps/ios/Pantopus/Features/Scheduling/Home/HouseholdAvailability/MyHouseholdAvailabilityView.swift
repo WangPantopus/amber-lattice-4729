@@ -20,24 +20,23 @@ struct MyHouseholdAvailabilityView: View {
 
     var body: some View {
         content
+            .wideColumnsScreen()
             .navigationTitle("My availability")
             .navigationBarTitleDisplayMode(.inline)
             .background(Theme.Color.appBg)
             .accessibilityIdentifier("householdAvailability")
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .task { await viewModel.load() }
-            .confirmationDialog(
-                "Hide your free/busy from \(viewModel.homeName)?",
-                isPresented: $optOutConfirm,
-                titleVisibility: .visible
-            ) {
-                Button("Hide", role: .destructive) {
-                    Task { await viewModel.setExposure(.shareFreeBusy, to: false) }
-                }
-                Button("Keep sharing", role: .cancel) {}
-            } message: {
-                Text("They won't be able to include you in Find a time.")
-            }
+    }
+
+    private var hideQuestion: SchedulingQuestion {
+        SchedulingQuestion(
+            title: "Hide your free/busy from \(viewModel.homeName)?",
+            message: "They won't be able to include you in Find a time.",
+            yes: "Hide",
+            no: "Keep sharing",
+            isAsked: $optOutConfirm
+        ) { Task { await viewModel.setExposure(.shareFreeBusy, to: false) } }
     }
 
     @ViewBuilder private var content: some View {
@@ -59,23 +58,25 @@ struct MyHouseholdAvailabilityView: View {
 
     private var ready: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                ContextHeaderCard(homeName: viewModel.homeName)
+            // Where the screen holds two phone-wide columns: the home and where your hours come from on the left,
+            // what the household sees on the right; elsewhere one column in this order.
+            WideColumns {
+                ContextHeaderCard(homeName: viewModel.homeName).schedulingSection(.leading, order: 0, spacing: Spacing.s3)
 
                 if !viewModel.personalIsSetUp {
-                    notSetUp
+                    notSetUp.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
                 } else {
-                    sourceSection
+                    Group { sourceSection }.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
                 }
 
-                exposureSection
+                Group { exposureSection }.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
                 // The not-set-up frame (JSX FrameNotSetUp) omits the footnote —
                 // it only appears once a Personal source exists to scope.
                 if viewModel.personalIsSetUp {
-                    FootNote()
+                    FootNote().schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                 }
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.vertical, Spacing.s3)
         }
     }
@@ -109,6 +110,7 @@ struct MyHouseholdAvailabilityView: View {
                 .frame(maxWidth: .infinity, minHeight: 46)
                 .background(Theme.Color.homeSolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("householdAvailability_setUpCTA")
@@ -135,6 +137,7 @@ struct MyHouseholdAvailabilityView: View {
                             optOutConfirm = true
                         }
                     }
+                    .asks(hideQuestion)
                     HouseholdToggleRow(
                         icon: .arrowsRepeat,
                         label: "Include me in round-robin rotation",
@@ -168,14 +171,16 @@ struct MyHouseholdAvailabilityView: View {
     }
 
     private var loadingSkeleton: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            Shimmer(height: 64, cornerRadius: Radii.xl)
-            Shimmer(width: 80, height: 12)
-            Shimmer(height: 56, cornerRadius: Radii.xl)
-            Shimmer(width: 160, height: 12)
-            Shimmer(height: 180, cornerRadius: Radii.xl)
+        // In the page's two columns where the screen holds them; elsewhere one column in this order.
+        WideColumns {
+            Shimmer(height: 64, cornerRadius: Radii.xl).schedulingSection(.leading, order: 0)
+            Shimmer(width: 80, height: 12).schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+            Shimmer(height: 56, cornerRadius: Radii.xl).schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+            Shimmer(width: 160, height: 12).schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+            Shimmer(height: 180, cornerRadius: Radii.xl).schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
         }
-        .padding(Spacing.s3)
+        .wideColumnsMargins(Spacing.s3)
+        .padding(.vertical, Spacing.s3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
@@ -270,6 +275,8 @@ private struct DeepLinkRow: View {
                 Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
             }
             .contentShape(Rectangle())
+            .marginRowPointer()
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 6)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("householdAvailability_editSource")
@@ -353,6 +360,8 @@ private struct GreenSwitch: View {
                     .padding(.horizontal, 2)
                     .pantopusShadow(.sm)
             }
+            .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: Spacing.s3)
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -360,6 +369,7 @@ private struct GreenSwitch: View {
     }
 }
 
+/// Quiet hours. It opens nothing yet, so it stays flat under the pointer.
 private struct DisclosureRow: View {
     let icon: PantopusIcon
     let label: String

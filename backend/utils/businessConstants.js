@@ -184,7 +184,13 @@ const INTENT_TO_TYPE = {
  */
 const HIDDEN_ADDRESS_TYPES = new Set([INTENT_TO_TYPE.HOME_BASED_PRIVATE, INTENT_TO_TYPE.SERVICE_AREA_ONLY, INTENT_TO_TYPE.MAILING_ONLY]);
 
+/** Only the town or the ZIP was found: its middle is nobody's address, so it is never kept as a location's point. */
+const TOWN_GRANULARITY = new Set(['place', 'locality', 'postcode', 'neighborhood', 'district', 'region', 'country']);
+/** The point of a geocodeAddress answer, unless it is only a town's. */
+const pointOf = (geo) => (geo && !TOWN_GRANULARITY.has(geo.granularity) ? geo : null);
+
 module.exports = {
+  pointOf,
   INTENT_TO_TYPE,
   HIDDEN_ADDRESS_TYPES,
   RESERVED_USERNAMES,

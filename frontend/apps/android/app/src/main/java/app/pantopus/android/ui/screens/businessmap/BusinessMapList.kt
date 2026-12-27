@@ -44,6 +44,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -55,28 +56,36 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingSubmissionRequest
 import app.pantopus.android.data.businessdiscovery.BusinessMapFilters
+import app.pantopus.android.data.pulse.ReinventedPoint
+import app.pantopus.android.ui.components.AddressSuggestionList
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.InviteLinks
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.components.rememberAddressSuggestions
 import app.pantopus.android.ui.components.shareText
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.theme.BusinessMapPalette
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 /** The group chips, in the contract's order (CONTRACT 3): key and label. `other` has no chip. */
 internal val BUSINESS_GROUPS =
@@ -100,11 +109,14 @@ internal val BUSINESS_GROUPS =
 internal fun BusinessChips(
     filters: BusinessMapFilters,
     viewModel: BusinessMapViewModel,
+    /** Wave D: the sheet lists things to buy or book instead of businesses. */
+    showsItems: Boolean = false,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp).testTag("businessMap.chips"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Chip("Items nearby", showsItems, "businessMap.chip.items", viewModel::toggleItems)
         BUSINESS_GROUPS.forEach {
                 (key, label) ->
             Chip(label, key in filters.groups, "businessMap.chip.$key") { viewModel.toggleGroup(key) }
@@ -154,12 +166,17 @@ internal fun BusinessSheetBody(
     viewModel: BusinessMapViewModel,
     actions: BusinessCardActions,
     modifier: Modifier,
+    onSuggestBusiness: () -> Unit = {},
 ) {
     val card = state.card
     if (card != null) {
         Column(modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-            BusinessCardView(card, state.origin, actions)
+            BusinessCardView(card, state.distanceOrigin, actions)
         }
+        return
+    }
+    if (state.showsItems) {
+        BusinessItemResults(state, viewModel, actions, modifier)
         return
     }
     val context = LocalContext.current
@@ -189,25 +206,28 @@ internal fun BusinessSheetBody(
                 cta = "Invite a business",
             ) { context.shareText("${InviteLinks.BUSINESS_INVITE_MESSAGE} ${InviteLinks.businessInviteUrl("")}", "Invite to Pantopus") }
         list.rows.isEmpty() && searching ->
-            Notice(
-                modifier,
-                PantopusIcon.SearchX,
-                "Nothing for “${state.searched}” here",
-                "Zoom out to look wider, or try other words.",
-                "Zoom out",
-            ) {
-                viewModel.zoomOut()
+            Column(modifier.verticalScroll(rememberScrollState()).testTag("businessMap.empty")) {
+                EmptyState(
+                    icon = PantopusIcon.SearchX,
+                    headline = "Nothing for “${state.searched}” here",
+                    subcopy = "Zoom out to look wider, or try other words.",
+                    ctaTitle = "Zoom out",
+                    onCta = viewModel::zoomOut,
+                )
+                SuggestBusinessLink(onSuggestBusiness)
             }
         list.rows.isEmpty() ->
-            Notice(
-                modifier,
-                PantopusIcon.MapPin,
-                "Nothing in view",
-                "Move the map or zoom out to see more businesses.",
-                "Zoom out",
-                viewModel::zoomOut,
-            )
-        else -> Rows(state, viewModel, modifier)
+            Column(modifier.verticalScroll(rememberScrollState()).testTag("businessMap.empty")) {
+                EmptyState(
+                    icon = PantopusIcon.MapPin,
+                    headline = "Nothing in view",
+                    subcopy = "Move the map or zoom out to see more businesses.",
+                    ctaTitle = "Zoom out",
+                    onCta = viewModel::zoomOut,
+                )
+                SuggestBusinessLink(onSuggestBusiness)
+            }
+        else -> Rows(state, viewModel, actions, modifier, onSuggestBusiness)
     }
 }
 
@@ -230,7 +250,9 @@ private fun LoadFailed(
 private fun Rows(
     state: BusinessMapState,
     viewModel: BusinessMapViewModel,
+    actions: BusinessCardActions,
     modifier: Modifier,
+    onSuggestBusiness: () -> Unit,
 ) {
     val list = state.list
     val lazy = rememberLazyListState()
@@ -240,13 +262,20 @@ private fun Rows(
     val more by rememberUpdatedState(viewModel::more)
     LaunchedEffect(lazy) { snapshotFlow { atEnd }.distinctUntilChanged().collect { if (it) more() } }
     LazyColumn(state = lazy, modifier = modifier.testTag("businessMap.list"), contentPadding = PaddingValues(bottom = 24.dp)) {
+        list.closest?.let { words ->
+            item(key = "closest") { ClosestLine(words, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) }
+        }
         items(list.rows, key = { it.key }) { pin ->
-            BusinessRow(pin, state.origin) { viewModel.open(pin, glide = true) }
+            BusinessRow(pin, state.distanceOrigin) { viewModel.open(pin, glide = true) }
+            (pin as? BusinessPin.OnPantopus)?.business?.matchedItems?.takeIf { state.searched != null }?.let { items ->
+                MatchedItemRows(pin.business, items, actions)
+            }
             HorizontalDivider(color = PantopusColors.appBorderSubtle, modifier = Modifier.padding(start = 72.dp))
         }
         if (list.hasMore) {
             item(key = "more") { RowSkeleton() }
         }
+        item(key = "suggest") { SuggestBusinessLink(onSuggestBusiness) }
         state.attribution?.let { words ->
             item(key = "sources") {
                 Text(
@@ -257,6 +286,29 @@ private fun Rows(
                 )
             }
         }
+    }
+}
+
+/** "No matches right here — showing closest near Camas", over a widened search's rows here and in "Order, book & shop". */
+@Composable
+internal fun ClosestLine(
+    words: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.primary50)
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .testTag("businessMap.closest"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        PantopusIconImage(icon = PantopusIcon.MapPin, contentDescription = null, size = 15.dp, tint = PantopusColors.primary700)
+        Text(words, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.primary700)
     }
 }
 
@@ -329,12 +381,12 @@ private fun BusinessRow(
 
 /** The list while it is read: rows of the loaded list's shape. */
 @Composable
-private fun RowsLoading(modifier: Modifier) {
+internal fun RowsLoading(modifier: Modifier) {
     Column(modifier.testTag("businessMap.loading")) { repeat(4) { RowSkeleton() } }
 }
 
 @Composable
-private fun RowSkeleton() {
+internal fun RowSkeleton() {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Shimmer(width = 40.dp, height = 40.dp, cornerRadius = 20.dp)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -345,7 +397,7 @@ private fun RowSkeleton() {
 }
 
 @Composable
-private fun Notice(
+internal fun Notice(
     modifier: Modifier,
     icon: PantopusIcon,
     headline: String,
@@ -534,6 +586,226 @@ internal fun BusinessReportSheet(
                 primary = ready,
                 modifier = Modifier.padding(top = 16.dp).fillMaxWidth(),
                 onClick = { kind?.let { onSend(it, note) } },
+            )
+        }
+    }
+}
+
+/** Subtle footer link to suggest a missing physical commercial storefront (business-catalog-v2 Step 6a). */
+@Composable
+private fun SuggestBusinessLink(onClick: () -> Unit) {
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 20.dp, vertical = 10.dp)
+                .testTag("businessMap.list.suggest"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "Missing a local business? Suggest it",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.primary600,
+        )
+    }
+}
+
+private val SUGGEST_GROUPS = BUSINESS_GROUPS + ("other" to "Other business")
+
+private fun isWholeAddress(
+    street: String,
+    city: String,
+    state: String,
+    zipcode: String,
+): Boolean =
+    street.length >= 3 &&
+        city.length >= 2 &&
+        state.length == 2 &&
+        state.all { it.isLetter() } &&
+        zipcode.length == 5 &&
+        zipcode.all { it.isDigit() }
+
+/**
+ * Lightweight bottom sheet for suggesting a missing physical storefront (business-catalog-v2 Step 6a). The street field
+ * suggests addresses, the ones around [near] (the middle of the map) first; picking one fills the city, state and ZIP.
+ */
+@Composable
+@Suppress("LongMethod")
+internal fun BusinessSuggestSheet(
+    initialName: String?,
+    near: ReinventedPoint?,
+    onSubmit: suspend (BusinessListingSubmissionRequest) -> Result<Unit>,
+    onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val addressSuggestions = rememberAddressSuggestions(near = near?.let { it.latitude to it.longitude })
+    var name by rememberSaveable { mutableStateOf(initialName?.trim().orEmpty()) }
+    var categoryGroup by rememberSaveable { mutableStateOf("food_drink") }
+    var street by rememberSaveable { mutableStateOf("") }
+    var city by rememberSaveable { mutableStateOf("") }
+    var stateCode by rememberSaveable { mutableStateOf("") }
+    var zipcode by rememberSaveable { mutableStateOf("") }
+    var phone by rememberSaveable { mutableStateOf("") }
+    var website by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val cleanState = stateCode.trim().uppercase()
+    val cleanZip = zipcode.trim()
+    val ready = name.trim().length >= 2 && isWholeAddress(street.trim(), city.trim(), cleanState, cleanZip)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = PantopusColors.appSurface,
+        modifier = Modifier.sheetKeyboardRules().testTag("businessMap.suggest"),
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp)
+                    .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                "Suggest a missing business",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = PantopusColors.appText,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                "Add a public commercial storefront that isn't on the map yet. Residential addresses are not listed.",
+                fontSize = 14.sp,
+                color = PantopusColors.appTextSecondary,
+            )
+            SuggestField("Business name *", name, "e.g. Riverfront Roasters", "businessMap.suggest.name") {
+                name = it.take(160)
+            }
+            Text("Category *", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appTextSecondary)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SUGGEST_GROUPS.forEach { (key, label) ->
+                    Chip(label, categoryGroup == key, "businessMap.suggest.cat.$key") { categoryGroup = key }
+                }
+            }
+            SuggestField("Street address *", street, "e.g. 1700 Main St", "businessMap.suggest.street") {
+                street = it.take(200)
+                addressSuggestions?.onTextChanged(street)
+            }
+            AddressSuggestionList(
+                addressSuggestions,
+                testTagPrefix = "businessMap.suggest.addressSuggestion",
+                keepAboveKeyboard = true,
+            ) { picked ->
+                picked.address?.takeIf { it.isNotBlank() }?.let { street = it.take(200) }
+                picked.city?.takeIf { it.isNotBlank() }?.let { city = it.take(120) }
+                picked.state?.takeIf { it.isNotBlank() }?.let { stateCode = it.uppercase().filter { c -> c.isLetter() }.take(2) }
+                picked.zipcode?.takeIf { it.isNotBlank() }?.let { zipcode = it.filter { c -> c.isDigit() }.take(5) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(2f)) {
+                    SuggestField("City *", city, "Washougal", "businessMap.suggest.city") { city = it.take(120) }
+                }
+                Box(Modifier.weight(0.9f)) {
+                    SuggestField("State *", stateCode, "WA", "businessMap.suggest.state") { next ->
+                        stateCode = next.uppercase().filter { it.isLetter() }.take(2)
+                    }
+                }
+                Box(Modifier.weight(1.2f)) {
+                    SuggestField("ZIP *", zipcode, "98671", "businessMap.suggest.zip") { next ->
+                        zipcode = next.filter { it.isDigit() }.take(5)
+                    }
+                }
+            }
+            SuggestField("Phone (optional)", phone, "(360) 555-0100", "businessMap.suggest.phone") {
+                phone = it.take(30)
+            }
+            SuggestField("Website (optional)", website, "https://example.com", "businessMap.suggest.website") {
+                website = it.take(500)
+            }
+            SuggestField("Note (optional)", note, "Anything helpful", "businessMap.suggest.note") {
+                note = it.take(500)
+            }
+            errorMessage?.let { msg ->
+                Text(
+                    msg,
+                    fontSize = 13.sp,
+                    color = PantopusColors.error,
+                    modifier = Modifier.padding(top = 2.dp).testTag("businessMap.suggest.error"),
+                )
+            }
+            CardButton(
+                if (sending) "Sending…" else "Submit suggestion",
+                primary = ready && !sending,
+                modifier = Modifier.padding(top = 6.dp).fillMaxWidth(),
+                onClick = {
+                    if (!ready || sending) return@CardButton
+                    sending = true
+                    errorMessage = null
+                    val request =
+                        BusinessListingSubmissionRequest(
+                            name = name.trim(),
+                            categoryGroup = categoryGroup,
+                            street = street.trim(),
+                            city = city.trim(),
+                            state = cleanState,
+                            zipcode = cleanZip,
+                            phone = phone.trim().takeIf { it.isNotEmpty() },
+                            website = website.trim().takeIf { it.isNotEmpty() },
+                            note = note.trim().takeIf { it.isNotEmpty() },
+                        )
+                    scope.launch {
+                        val result = onSubmit(request)
+                        sending = false
+                        result
+                            .onSuccess { onDismiss() }
+                            .onFailure { errorMessage = it.message ?: "Could not submit right now. Please try again." }
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SuggestField(
+    label: String,
+    value: String,
+    placeholder: String,
+    tag: String,
+    onValueChange: (String) -> Unit,
+) {
+    val box = RoundedCornerShape(10.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appTextSecondary)
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clip(box)
+                    .border(1.dp, PantopusColors.appBorderStrong, box)
+                    .keepsKeyboard()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (value.isEmpty()) Text(placeholder, fontSize = 15.sp, color = PantopusColors.appTextMuted)
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = TextStyle(fontSize = 15.sp, color = PantopusColors.appText),
+                cursorBrush = SolidColor(PantopusColors.primary600),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = label }.testTag(tag),
             )
         }
     }

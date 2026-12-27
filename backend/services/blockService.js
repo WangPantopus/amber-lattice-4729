@@ -14,6 +14,7 @@ const { GeoCache } = require('../utils/geoCache');
 
 const CACHE_TTL_MS = 60_000; // 60 seconds
 const cache = new GeoCache(5000); // sorted user pair → blocked boolean
+const listCache = new GeoCache(5000); // user → every counterpart across a block (recentBlockedUserIds)
 let revision = 0;
 
 function blockCheckUnavailable() {
@@ -57,6 +58,7 @@ async function isBlocked(userId1, userId2) {
 
       if (started !== revision) continue;
       const blocked = count > 0;
+      hearBlocks();
       cache.set(key, blocked, CACHE_TTL_MS);
       return blocked;
     } catch (err) {
@@ -74,6 +76,34 @@ function invalidateBlockCache(userId1, userId2) {
   const key = cacheKey(String(userId1), String(userId2));
   revision++;
   cache.delete(key);
+  listCache.delete(String(userId1));
+  listCache.delete(String(userId2));
+}
+
+// A block or unblock committed by any process (the UserBlock change signal) clears what this one remembers of the pair.
+// Subscribed at the first remembered answer: at load time the listener's own modules may still be loading this one.
+let listening = false;
+function hearBlocks() {
+  if (listening) return;
+  listening = true;
+  require('./syncChangedService').onChange((change) => {
+    if (change.t === 'UserBlock' && change.u && change.b) invalidateBlockCache(change.u, change.b);
+  });
+}
+
+/**
+ * blockedUserIds as isBlocked remembers its answers: for up to 60 seconds, and never past a block or unblock made
+ * through this process. For a check on every message, where the database decides again as it stores the message.
+ */
+async function recentBlockedUserIds(userId) {
+  const key = String(userId);
+  const cached = listCache.get(key);
+  if (cached !== undefined) return cached;
+  const started = revision;
+  const ids = await blockedUserIds(userId);
+  hearBlocks();
+  if (started === revision) listCache.set(key, ids, CACHE_TTL_MS);
+  return ids;
 }
 
 /**
@@ -225,7 +255,7 @@ async function unblockNoteSender(userId, blockId) {
 }
 
 module.exports = {
-  isBlocked, hasBlocked, blockedUserIds, blockedIdsFromRows, notificationBlockFilter, invalidateBlockCache,
+  isBlocked, hasBlocked, blockedUserIds, recentBlockedUserIds, blockedIdsFromRows, notificationBlockFilter, invalidateBlockCache,
   blockCheckUnavailable, removeFollowsBetween,
   NOTE_SENDER_BLOCK, noteSenderBlockers, blockNoteSender, noteSenderBlocksOf, unblockNoteSender,
 };

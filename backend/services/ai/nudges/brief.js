@@ -25,12 +25,14 @@ const supabaseAdmin = require('../../../config/supabaseAdmin');
 const { DRAFT_MODEL } = require('../../../config/anthropic');
 const { composeForHomeId } = require('../../addressCalendarService');
 const { isFeatureEnabled } = require('../../featureFlagService');
+const { openToAi } = require('../../pulse/aiSetting');
 const { runReadTool } = require('../readTools');
 const { runNearbyReadTool } = require('../readToolsNearby');
 const { complete, describeNow } = require('../llm');
 const { toClaudeSchema } = require('../schemas');
 const { clip, isUuid, OTHERS_WORDS } = require('../assistantKit');
 const { backgroundCall } = require('../background');
+const homeAsks = require('../../homeAsks');
 const { nudgeCard } = require('./engine');
 
 const PROMPT_VERSION = 'brief-v3';
@@ -103,7 +105,8 @@ const read = (name, args, ctx) => runReadTool(name, args, ctx).then((result) => 
 async function confirmedPickups(homeId, userId, today, tomorrow) {
   if (!homeId) return [];
   try {
-    const calendar = await composeForHomeId(homeId, { userId });
+    // Not the ones somebody else at home has said they would do.
+    const calendar = await homeAsks.withoutTaken(await composeForHomeId(homeId, { userId }), userId);
     return (calendar.upcoming || [])
       .filter((entry) => entry.scope === 'home' && PICKUP_KINDS.has(entry.kind) && (entry.date === today || entry.date === tomorrow))
       .map((entry) => ({ title: entry.title, day: entry.date === today ? 'today' : 'tomorrow', date: entry.date }));
@@ -190,7 +193,7 @@ async function aroundYouFacts(userId) {
  */
 async function dayFacts(userId, { timeZone }) {
   const plansEnabled = await isFeatureEnabled('plans', userId).catch(() => false);
-  const ctx = { userId, user: { id: userId, role: null }, timeZone, plansEnabled, sessionScope: null, suggestions: true };
+  const ctx = { userId, user: { id: userId, role: null }, timeZone, plansEnabled, sessionScope: null, suggestions: true, alert: true };
   const today = await read('get_today', { home_id: null }, ctx);
   if (today.error || !today.home?.home_id) return null;
 
@@ -312,6 +315,8 @@ async function cardsFor(picked, offered, { userId, expiresAt }) {
  */
 async function composeBrief(userId, { timeZone, expiresAt }) {
   if (!isUuid(userId)) throw new TypeError('composeBrief: userId must be a uuid');
+  // Off for this person, or their app asks first and has no yes yet: the template briefing, written without the model.
+  if (!(await openToAi(userId))) return { fallback: 'pantopus_ai_off' };
   let day;
   try {
     day = await dayFacts(userId, { timeZone });

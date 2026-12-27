@@ -100,6 +100,7 @@ struct UseCreditSheet: View {
         }
         .background(Theme.Color.appBg)
         .task { await model.load() }
+        .closesOnEscape { dismiss() }
         .accessibilityIdentifier("scheduling.useCredit")
     }
 
@@ -112,7 +113,11 @@ struct UseCreditSheet: View {
             }
             Spacer()
             Button { dismiss() } label: {
-                Icon(.x, size: 18, color: Theme.Color.appTextSecondary).frame(width: 32, height: 32)
+                Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
+                    .frame(width: 32, height: 32)
+                    .clickTakesAll()
+                    .pointerHighlight()
+                    .hitAreaOnBigScreens(horizontal: 6, vertical: 6)
             }
             .accessibilityLabel("Close")
         }
@@ -183,6 +188,7 @@ struct UseCreditSheet: View {
             .background(Theme.Color.appSurface)
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(model.applyingId != nil)

@@ -9,7 +9,8 @@
  */
 
 const STATUSES = ['pass', 'miss', 'refused', 'error'];
-const KINDS = ['phone', 'location', 'document'];
+// id and title (the county's owner of record) are written only with home_verify_v2 on.
+const KINDS = ['phone', 'location', 'document', 'id', 'title'];
 
 function option(name, fallback) {
   const index = process.argv.indexOf(`--${name}`);

@@ -83,7 +83,7 @@ function shown(el: Element): boolean {
 }
 
 /** Something else is up (GUIDE SPEC §2 "Never covers something else"). */
-function pageIsBusy(): boolean {
+export function pageIsBusy(): boolean {
   if (document.fullscreenElement) return true;
   const open = document.querySelectorAll('[aria-modal="true"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-notification-panel], #mobile-navigation');
   for (const el of Array.from(open)) if (shown(el)) return true;

@@ -48,9 +48,13 @@ function pageReader(baseUrl) {
   let text = '';
   let textFull = false;
 
+  // Blank space isn't kept (it would fill the ceiling: one builder's page has 64 KB of it before its address), only
+  // whether there was any, and whether it had a line break.
   const addText = (value) => {
     if (textFull) return;
-    text += value;
+    let squeezed = value.replace(/\s+/g, (blank) => (blank.includes('\n') ? '\n' : ' '));
+    if (text.endsWith('\n')) squeezed = squeezed.trimStart();
+    text += squeezed;
     if (text.length >= MAX_TEXT_CHARS) {
       text = text.slice(0, MAX_TEXT_CHARS);
       textFull = true;

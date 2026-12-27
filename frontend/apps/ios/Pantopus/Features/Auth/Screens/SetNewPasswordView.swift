@@ -49,6 +49,7 @@ struct SetNewPasswordView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, Spacing.s10)
+            .fillsRoomBesideAuthBrand()
         }
         .background(Theme.Color.appSurface)
         .navigationBarHidden(true)
@@ -61,8 +62,11 @@ struct SetNewPasswordView: View {
 
     private var formBody: some View {
         VStack(spacing: Spacing.s0) {
+            // Room only beside the brand panel, where the form is centred: the one before the footer shares it.
+            Spacer(minLength: Spacing.s0)
             SetPasswordBrandLockup()
                 .padding(.bottom, Spacing.s10)
+                .hiddenBesideAuthBrand()
 
             VStack(spacing: Spacing.s2) {
                 Text("Almost done", style: .overline)
@@ -127,6 +131,7 @@ struct SetNewPasswordView: View {
                         .fontWeight(.semibold)
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
+                .pointerHighlightsWords()
                 .padding(.top, Spacing.s1)
                 .accessibilityIdentifier("setPassword.backLink")
             }
@@ -176,6 +181,7 @@ struct SetNewPasswordView: View {
         }
         .background(viewModel.canSubmit ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .pointerLift(cornerRadius: Radii.lg)
         .disabled(!viewModel.canSubmit)
         .accessibilityIdentifier("setPassword.submit")
         .accessibilityLabel(viewModel.isLoading ? "Updating password" : "Update password")
@@ -228,6 +234,7 @@ struct SetNewPasswordView: View {
             }
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift(cornerRadius: Radii.lg)
             .padding(.top, Spacing.s4)
             .accessibilityIdentifier("setPassword.continueBtn")
             .accessibilityLabel("Continue to sign in")
@@ -313,6 +320,7 @@ private struct SecurePasswordField: View {
                         .frame(width: 28, height: 28)
                         .hitArea(horizontal: 8, vertical: 8)
                 }
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel(isRevealed ? "Hide password" : "Show password")
             }
             .padding(.horizontal, Spacing.s3)

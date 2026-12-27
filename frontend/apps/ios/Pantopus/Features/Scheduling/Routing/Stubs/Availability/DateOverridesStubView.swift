@@ -37,7 +37,8 @@ struct DateOverridesStubView: View {
 
     var body: some View {
         DateOverridesView(
-            viewModel: DateOverridesViewModel(scheduleId: viewModel.scheduleId)
+            viewModel: DateOverridesViewModel(scheduleId: viewModel.scheduleId),
+            isPushed: true
         )
     }
 }

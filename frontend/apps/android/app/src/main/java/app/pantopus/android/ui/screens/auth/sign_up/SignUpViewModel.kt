@@ -20,7 +20,7 @@ import app.pantopus.android.data.auth.OAuthBrowserCommand
 import app.pantopus.android.data.auth.OAuthProvider
 import app.pantopus.android.data.auth.OAuthSessionStore
 import app.pantopus.android.ui.screens.auth.AuthValidation
-import app.pantopus.android.ui.screens.token_accept.parkedInvitationEmail
+import app.pantopus.android.ui.screens.token_accept.parkedInvitation
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -39,27 +39,6 @@ import java.util.UUID
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 
-/** Two-segment Personal / Business picker choice. */
-enum class SignUpAccountTypeChoice {
-    Personal,
-    Business,
-    ;
-
-    val label: String
-        get() =
-            when (this) {
-                Personal -> "Personal"
-                Business -> "Business"
-            }
-
-    val asAccountType: AccountType
-        get() =
-            when (this) {
-                Personal -> AccountType.Personal
-                Business -> AccountType.Business
-            }
-}
-
 /** Fields tracked by the signup form. */
 enum class SignUpField {
     Email,
@@ -70,7 +49,6 @@ enum class SignUpField {
     MiddleName,
     LastName,
     DateOfBirth,
-    PhoneNumber,
     Address,
     City,
     State,
@@ -115,12 +93,10 @@ class SignUpViewModel
             val middleName: String = "",
             val lastName: String = "",
             val dateOfBirth: LocalDate? = null,
-            val phoneNumber: String = "",
             val address: String = "",
             val city: String = "",
             val state: String = "",
             val zipcode: String = "",
-            val accountType: SignUpAccountTypeChoice = SignUpAccountTypeChoice.Personal,
             val inviteCode: String = "",
             val agreedToTerms: Boolean = false,
             val fieldErrors: Map<SignUpField, String> = emptyMap(),
@@ -134,6 +110,8 @@ class SignUpViewModel
             val suggestedInviteCode: String = "",
             /** `null` until the link's code is read, and when the read fails (the general invited line stays). */
             val inviteSender: InviteSender? = null,
+            /** Who sent the invitation waiting for sign-in, and to which address. */
+            val invitationNote: String? = null,
         ) {
             val passwordStrength: Int get() = AuthValidation.passwordStrength(password)
 
@@ -158,7 +136,6 @@ class SignUpViewModel
                     firstName,
                     middleName,
                     lastName,
-                    phoneNumber,
                     inviteCode.takeIf { it != suggestedInviteCode }.orEmpty(),
                 )
                     .any { it.isNotEmpty() } || dateOfBirth != null || agreedToTerms
@@ -181,7 +158,6 @@ class SignUpViewModel
                     // so the form has no username field; anything set is still checked.
                     SignUpField.Username -> AuthValidation.usernameOptional(username)
                     SignUpField.DateOfBirth -> AuthValidation.dateOfBirthOptional(dateOfBirth)
-                    SignUpField.PhoneNumber -> AuthValidation.phoneOptional(phoneNumber)
                     SignUpField.Address -> {
                         val trimmed = address.trim()
                         if (trimmed.isEmpty() || trimmed.length >= 5) null else "Address must be at least 5 characters."
@@ -248,12 +224,16 @@ class SignUpViewModel
                     _uiState.update { it.copy(inviteSender = sender) }
                 }
             }
-            // An emailed household invitation waiting for sign-in only works for its address, so Email starts with it
-            // (never over something the person already typed).
+            // An emailed invitation waiting for sign-in only works for its address: the note says who sent it and where,
+            // and Email starts with that address (never over something the person already typed).
             invitations?.let { api ->
                 viewModelScope.launch {
-                    val email = parkedInvitationEmail(api) ?: return@launch
-                    _uiState.update { if (it.email.isEmpty()) it.copy(email = email, suggestedEmail = email) else it }
+                    val invitation = parkedInvitation(api) ?: return@launch
+                    val email = invitation.email
+                    _uiState.update {
+                        val noted = it.copy(invitationNote = invitation.note)
+                        if (email != null && it.email.isEmpty()) noted.copy(email = email, suggestedEmail = email) else noted
+                    }
                 }
             }
         }
@@ -323,8 +303,6 @@ class SignUpViewModel
                 )
             }
 
-        fun onPhoneChange(value: String) = update { it.copy(phoneNumber = value, fieldErrors = it.fieldErrors - SignUpField.PhoneNumber) }
-
         fun onAddressChange(value: String) = update { it.copy(address = value, fieldErrors = it.fieldErrors - SignUpField.Address) }
 
         fun onCityChange(value: String) = update { it.copy(city = value, fieldErrors = it.fieldErrors - SignUpField.City) }
@@ -332,8 +310,6 @@ class SignUpViewModel
         fun onStateChange(value: String) = update { it.copy(state = value, fieldErrors = it.fieldErrors - SignUpField.State) }
 
         fun onZipcodeChange(value: String) = update { it.copy(zipcode = value, fieldErrors = it.fieldErrors - SignUpField.Zipcode) }
-
-        fun onAccountTypeChange(value: SignUpAccountTypeChoice) = update { it.copy(accountType = value) }
 
         fun onInviteCodeChange(value: String) = update { it.copy(inviteCode = value) }
 
@@ -345,7 +321,7 @@ class SignUpViewModel
 
         /**
          * The subset of [submit]'s validation the OAuth path can still
-         * honour: account type (the backend hardcodes Personal), the 18+
+         * honour: the 18+
          * date-of-birth gate, and the Terms agreement. Nothing else on the
          * form is sent by the browser flow, so nothing else is gated.
          * Returns the banner copy when the attempt must not start, and
@@ -354,7 +330,6 @@ class SignUpViewModel
          */
         private fun oauthPrerequisiteMessage(): String? {
             val snapshot = _uiState.value
-            if (snapshot.accountType == SignUpAccountTypeChoice.Business) return OAUTH_BUSINESS_MESSAGE
             val dateOfBirthError = AuthValidation.dateOfBirthOptional(snapshot.dateOfBirth)
             if (dateOfBirthError != null) {
                 update {
@@ -474,6 +449,22 @@ class SignUpViewModel
                 }
         }
 
+        /** "Change email" opens the form as it was sent, for a new address. Never over anything typed since. */
+        fun startFrom(form: UiState) =
+            _uiState.update { now ->
+                if (now.hasInput) {
+                    now
+                } else {
+                    form.copy(
+                        fieldErrors = emptyMap(),
+                        hasAttemptedSubmit = false,
+                        isSubmitting = false,
+                        topLevelError = null,
+                        didSucceed = false,
+                    )
+                }
+            }
+
         /**
          * Runs validation, then submits to `AuthRepository.signUp`. On
          * success flips `didSucceed = true` so the screen can route to the
@@ -496,7 +487,8 @@ class SignUpViewModel
                     authRepository.signUp(
                         email = snapshot.email.trim().lowercase(),
                         password = snapshot.password,
-                        phoneNumber = snapshot.phoneNumber.ifBlank { null },
+                        // Not asked for here; Edit Profile takes one.
+                        phoneNumber = null,
                         username = snapshot.username.trim().lowercase().ifBlank { null },
                         firstName = snapshot.firstName.trim().ifBlank { null },
                         middleName = snapshot.middleName.ifBlank { null }?.trim(),
@@ -506,7 +498,8 @@ class SignUpViewModel
                         city = snapshot.city.trim().ifBlank { null },
                         state = snapshot.state.trim().ifBlank { null },
                         zipcode = snapshot.zipcode.trim().ifBlank { null },
-                        accountType = snapshot.accountType.asAccountType,
+                        // Everybody signs up as themselves; a business is added later (List your business).
+                        accountType = AccountType.Personal,
                         inviteCode = snapshot.inviteCode.ifBlank { null }?.trim(),
                     )
                     update { it.copy(isSubmitting = false, didSucceed = true) }
@@ -534,17 +527,6 @@ class SignUpViewModel
             /** "Sam invited you to Pantopus", as web's join page says; [INVITED_MESSAGE] until the name is known. */
             fun invitedLine(sender: InviteSender?): String =
                 (sender as? InviteSender.Named)?.let { "${it.name} invited you to Pantopus" } ?: INVITED_MESSAGE
-
-            /**
-             * Blocked because the OAuth callback can only ever produce a
-             * Personal account: `backend/routes/users.js`
-             * `ensureOAuthUserProfile` inserts `account_type: 'individual'`
-             * unconditionally. Mirrors iOS
-             * `SignUpViewModel.oauthBusinessMessage`.
-             */
-            const val OAUTH_BUSINESS_MESSAGE =
-                "Business accounts must be created with email. " +
-                    "Switch Account type to Personal to continue with Google or Apple."
 
             /**
              * Blocked because the browser flow never sends the form, so the

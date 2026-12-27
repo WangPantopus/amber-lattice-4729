@@ -73,7 +73,7 @@ function PropertyCard({
   onClick: () => void;
 }) {
   const home = property.home;
-  const homeName = home?.name || 'Property ' + property.home_id.slice(0, 8);
+  const homeName = home?.name || [home?.address, home?.address2].filter(Boolean).join(' ') || 'Property ' + property.home_id.slice(0, 8);
 
   return (
     <button

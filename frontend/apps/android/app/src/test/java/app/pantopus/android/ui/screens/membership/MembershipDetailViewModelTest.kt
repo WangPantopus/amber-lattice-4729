@@ -126,7 +126,7 @@ class MembershipDetailViewModelTest {
             assertEquals("Lara Chen", content.persona.name)
             assertEquals("LC", content.persona.initials)
             assertTrue(content.persona.verified)
-            assertEquals(MembershipTier.Silver, content.tier)
+            assertEquals(MembershipTier.Bronze, content.tier)
             assertEquals("\$8", content.priceLabel)
             assertEquals("month", content.periodLabel)
             assertTrue(content.benefits.isNotEmpty())

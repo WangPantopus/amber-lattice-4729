@@ -30,9 +30,14 @@ function quoteFilterValue(value) {
   return `"${String(value).replace(/[\\"]/g, '\\$&')}"`;
 }
 
-/** The quoted `%text%` pattern for an `ilike` inside `.or(...)`: `text` anywhere in the column, as typed. */
+/**
+ * The quoted `%text%` pattern for an `ilike` inside `.or(...)`: `text` anywhere in the column, as typed. An apostrophe
+ * matches any apostrophe (iPhones type ’, keyboards '), and an accented letter also its plain one.
+ */
 function ilikeContains(text) {
-  return quoteFilterValue(`%${escapeIlike(text)}%`);
+  const loose = escapeIlike(String(text).normalize('NFC')).replace(/['‘’ʼ`´]/g, '_')
+    .replace(/[^\x00-\x7F]/g, (letter) => (/\p{M}/u.test(letter.normalize('NFD')) ? '_' : letter));
+  return quoteFilterValue(`%${loose}%`);
 }
 
 module.exports = { escapeIlike, quoteFilterValue, ilikeContains };

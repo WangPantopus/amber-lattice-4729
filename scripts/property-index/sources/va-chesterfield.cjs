@@ -17,19 +17,20 @@ const LAYER = 'https://services3.arcgis.com/TsynfzBSE6sXfoLq/ArcGIS/rest/service
 const COLUMNS = ['OBJECTID', 'GPIN', 'Tax_ID', 'House_Num', 'StreetDir', 'StreetName', 'StreetType', 'Zip', 'UseCode', 'Year_Built', 'FinishedArea', 'Bedrooms', 'FullBath', 'HalfBath', 'Stories', 'Rooms', 'DeededAcres', 'FairMarketValue', 'ImprovementValue', 'AssessmentYear', 'SaleDate', 'SalePrice'];
 
 // The Assessor's use codes: SD a single detached house, TH and TN townhouses, CD and CN condominiums, DU a duplex; numbers are commercial.
-function useOf(code) {
+function useOf(code, bedrooms) {
   const c = String(code || '').trim().toUpperCase();
   if (c === 'SD') return ['property', 'house'];
   if (c === 'TH' || c === 'TN' || c === 'CD' || c === 'CN') return ['property', 'townhouse'];
   if (c === 'DU') return ['building', 'multi_unit'];
-  return ['other', null];
+  // Bedrooms under a commercial code or none: a home, of a kind the code doesn't say.
+  return bedrooms ? ['property', null] : ['other', null];
 }
 
 function fromRow(row) {
   const address = streetParts({ number: row.House_Num, pre: row.StreetDir, name: word(row.StreetName), suffix: word(row.StreetType) });
   const parcel = word(row.GPIN) || word(row.Tax_ID);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.UseCode);
+  const [kind, homeType] = useOf(row.UseCode, positive(row.Bedrooms));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property';
   put(facts, 'address_on_record', onRecord([row.House_Num, row.StreetDir, row.StreetName, row.StreetType].map(word).filter(Boolean).join(' ')));

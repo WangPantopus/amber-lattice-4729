@@ -28,6 +28,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import javax.inject.Inject
 
@@ -60,6 +61,9 @@ class SlotPickerViewModel
         private var monthSlots: List<SlotDto> = emptyList()
         private var fetchJob: Job? = null
         private var started = false
+
+        /** The first read says a customer's page opened (`asked`, [SchedulingRepository.publicGetSlots]). */
+        private var opened = false
         private var takenSlotStart: String? = null
         private var hosts: List<BookableHostDto> = emptyList()
         private var selectedHostId: String? = null
@@ -67,6 +71,7 @@ class SlotPickerViewModel
         fun start(pickerArgs: SlotPickerArgs) {
             if (started && this::args.isInitialized && args == pickerArgs) return
             started = true
+            opened = false
             args = pickerArgs
             tzId = pickerArgs.detectedTimezone
             visibleMonth = YearMonth.now(zone())
@@ -74,8 +79,36 @@ class SlotPickerViewModel
             selectedSlotStart = null
             hosts = emptyList()
             selectedHostId = null
-            fetchMonth()
+            val wanted = pickerArgs.wantedStart?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
+            // A time already gone, or further off than anybody books, is no time to look up: this month as usual.
+            val now = Instant.now()
+            val near = wanted != null && wanted.isAfter(now) && wanted.isBefore(now.plus(WANTED_WITHIN_DAYS, ChronoUnit.DAYS))
+            if (wanted != null && near) fetchWanted(wanted) else fetchMonth()
         }
+
+        /** The month a link's time is in, with that time picked; this month as usual when it can't be had any more. */
+        private fun fetchWanted(wanted: Instant) {
+            val thisMonth = visibleMonth
+            visibleMonth = YearMonth.from(wanted.atZone(zone()))
+            fetchJob?.cancel()
+            fetchJob =
+                viewModelScope.launch {
+                    emitContent(slotsLoading = true)
+                    val slots = loadSlots(visibleMonth) ?: return@launch
+                    val slot = slots.firstOrNull { startOf(it) == wanted }
+                    if (slot == null && visibleMonth != thisMonth) {
+                        visibleMonth = thisMonth
+                        fetchMonth()
+                        return@launch
+                    }
+                    monthSlots = slots
+                    selectedDay = slot?.let(::localDateOf)?.dayOfMonth ?: availableDaysIn(visibleMonth, slots).minOrNull()
+                    selectedSlotStart = slot?.start
+                    emitContent(slotsLoading = false)
+                }
+        }
+
+        private fun startOf(slot: SlotDto): Instant? = runCatching { OffsetDateTime.parse(slot.start).toInstant() }.getOrNull()
 
         /** Only the times this person is free; null for anyone. The day and time picked stay when they still can. */
         fun selectHost(hostId: String?) {
@@ -95,9 +128,29 @@ class SlotPickerViewModel
         }
 
         fun selectDay(day: Int) {
+            val repeated = day == selectedDay
             selectedDay = day
             selectedSlotStart = null
             emitContent(slotsLoading = false)
+            if (!repeated && day !in availableDaysIn(visibleMonth, offered(monthSlots))) askFor(visibleMonth.atDay(day))
+        }
+
+        /**
+         * A day with no time was tapped: the business learns which days people want, never who asked. Only a count, so
+         * nothing here waits for it or fails with it.
+         */
+        private fun askFor(day: LocalDate) {
+            if (args.oneOffToken != null) return
+            viewModelScope.launch {
+                repo.publicGetSlots(
+                    slug = args.slug.orEmpty(),
+                    eventTypeSlug = args.eventTypeSlug.orEmpty(),
+                    from = day.minusDays(1).toString(),
+                    to = day.plusDays(2).toString(),
+                    tz = tzId,
+                    asked = day.toString(),
+                )
+            }
         }
 
         fun selectSlot(slot: SlotDto) {
@@ -217,7 +270,9 @@ class SlotPickerViewModel
                     }
                 }
             } else {
-                when (val r = repo.publicGetSlots(args.slug.orEmpty(), args.eventTypeSlug.orEmpty(), from, to, tzId)) {
+                val asked = "page".takeUnless { opened }
+                opened = true
+                when (val r = repo.publicGetSlots(args.slug.orEmpty(), args.eventTypeSlug.orEmpty(), from, to, tzId, asked)) {
                     is NetworkResult.Success -> {
                         readHosts(r.data.hosts)
                         if (r.data.status == STATUS_PAUSED) emptyList() else r.data.slots
@@ -317,6 +372,9 @@ class SlotPickerViewModel
 
         private companion object {
             const val STATUS_PAUSED = "paused"
+
+            /** A link's time further off than this is not looked up: nobody books past a year ahead. */
+            const val WANTED_WITHIN_DAYS = 366L
             const val DAYS_IN_WEEK = 7
             const val MAX_FORWARD_MONTHS = 12
             val MONTH_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)

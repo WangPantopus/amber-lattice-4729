@@ -343,6 +343,11 @@ public struct PostDetailDTO: Decodable, Sendable, Hashable, Identifiable {
     public let safetyAlertKind: String?
     /// Post place label, preferred over the creator locality in the header.
     public let locationName: String?
+    /// "photo" for a post its author's own photo or video placed, and when that was taken (`PostPhotoMark`).
+    public let locationBasis: String?
+    public let photoTakenAt: String?
+    /// Posted far from the author's homes: the feed marks it "Visitor".
+    public let isVisitorPost: Bool
     /// `moderation` when a moderator removed the post. Only its author can
     /// still open it then.
     public let archiveReason: String?
@@ -428,6 +433,9 @@ public struct PostDetailDTO: Decodable, Sendable, Hashable, Identifiable {
         case dealExpiresAt = "deal_expires_at"
         case safetyAlertKind = "safety_alert_kind"
         case locationName = "location_name"
+        case locationBasis = "location_basis"
+        case photoTakenAt = "photo_taken_at"
+        case isVisitorPost = "is_visitor_post"
         case archiveReason = "archive_reason"
         case state, resolution
         case expiresAt = "expires_at"
@@ -492,6 +500,9 @@ public struct PostDetailDTO: Decodable, Sendable, Hashable, Identifiable {
         dealExpiresAt = c.lenient(String.self, forKey: .dealExpiresAt)
         safetyAlertKind = c.lenient(String.self, forKey: .safetyAlertKind)
         locationName = c.lenient(String.self, forKey: .locationName)
+        locationBasis = c.lenient(String.self, forKey: .locationBasis)
+        photoTakenAt = c.lenient(String.self, forKey: .photoTakenAt)
+        isVisitorPost = c.lenient(Bool.self, forKey: .isVisitorPost) ?? false
         archiveReason = c.lenient(String.self, forKey: .archiveReason)
         state = c.lenient(String.self, forKey: .state)
         resolution = c.lenient(String.self, forKey: .resolution)
@@ -561,6 +572,9 @@ extension PostDetailDTO {
         dealExpiresAt = nil
         safetyAlertKind = nil
         locationName = post.locationName
+        locationBasis = post.locationBasis
+        photoTakenAt = post.photoTakenAt
+        isVisitorPost = post.isVisitorPost
         archiveReason = nil
         state = post.state
         resolution = post.resolution

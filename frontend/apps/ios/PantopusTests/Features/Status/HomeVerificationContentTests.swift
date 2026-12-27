@@ -67,7 +67,7 @@ final class HomeVerificationContentTests: XCTestCase {
         let content = HomeVerificationContent.make(status: .suspendedChallenged)
         XCTAssertEqual(content.headline, "Access suspended")
         XCTAssertEqual(content.halo.icon, .alertCircle)
-        XCTAssertTrue(content.body.contains("challenged by a household member"))
+        XCTAssertTrue(content.body.contains("said you don\u{2019}t live here"))
     }
 
     func testUnverifiedFallbackFrame() {

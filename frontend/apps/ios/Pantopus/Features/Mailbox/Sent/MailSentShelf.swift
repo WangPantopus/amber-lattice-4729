@@ -33,8 +33,8 @@ struct MailSentShelf: View {
     private var content: some View {
         switch viewModel.state {
         case .loading:
-            VStack(spacing: Spacing.s4) {
-                ForEach(0..<3, id: \.self) { _ in
+            MailPieceGrid {
+                ForEach(0..<(WideLayout.isBigScreen ? 6 : 3), id: \.self) { _ in
                     Shimmer(height: 150, cornerRadius: Radii.sm)
                 }
             }
@@ -65,47 +65,90 @@ struct MailSentShelf: View {
     }
 
     private var loaded: some View {
-        LazyVStack(alignment: .leading, spacing: 22) {
-            let waiting = viewModel.waiting
-            if !waiting.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    dayTitle("Waiting for pickup")
-                    VStack(alignment: .leading, spacing: Spacing.s4) {
-                        ForEach(waiting) { piece in
-                            row(piece)
-                        }
-                    }
-                    .padding(Spacing.s3)
-                    .background(MailPaper.counter, in: RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
-                    .overlay(alignment: .top) {
-                        // The well's lit lip, as on the Counter.
-                        RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous)
-                            .strokeBorder(.white.opacity(0.7), lineWidth: 1)
-                            .mask(alignment: .top) { Rectangle().frame(height: 2) }
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("mailSentWaiting")
-                }
-            }
-            ForEach(viewModel.days) { day in
-                VStack(alignment: .leading, spacing: 10) {
-                    dayTitle(day.title)
-                    VStack(alignment: .leading, spacing: 22) {
-                        ForEach(day.pieces) { piece in
-                            row(piece)
-                                .onAppear {
-                                    if piece.id == viewModel.items.last?.id {
-                                        Task { await viewModel.loadMoreIfNeeded() }
+        Group {
+            if WideLayout.mayBeBigScreen {
+                VStack(alignment: .leading, spacing: Spacing.s0) {
+                    waitingWell
+                    let days = viewModel.days
+                    if !days.isEmpty {
+                        MailPieceGrid(spacing: Self.gap) {
+                            ForEach(days) { day in
+                                // The grid's gap runs under a title too; a title sits nearer its first piece.
+                                mailDay(title: dayTitle(day.title).padding(.bottom, Self.underTitle - Self.gap)) {
+                                    ForEach(day.pieces) { piece in
+                                        dayRow(piece)
                                     }
                                 }
+                            }
+                        }
+                        .padding(.top, viewModel.waiting.isEmpty ? 0 : Self.gap)
+                    }
+                    footer
+                        .padding(.top, Self.gap)
+                }
+            } else {
+                LazyVStack(alignment: .leading, spacing: Self.gap) {
+                    waitingWell
+                    ForEach(viewModel.days) { day in
+                        VStack(alignment: .leading, spacing: Self.underTitle) {
+                            dayTitle(day.title)
+                            VStack(alignment: .leading, spacing: Self.gap) {
+                                ForEach(day.pieces) { piece in
+                                    dayRow(piece)
+                                }
+                            }
                         }
                     }
+                    footer
                 }
             }
-            footer
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s4)
+    }
+
+    /// Between the pieces.
+    private static let gap: CGFloat = 22
+    /// Between a day's title and its first piece.
+    private static let underTitle: CGFloat = 10
+
+    /// The cards the 7 a.m. pickup hasn't taken yet, in their sunken well.
+    @ViewBuilder
+    private var waitingWell: some View {
+        let waiting = viewModel.waiting
+        if !waiting.isEmpty {
+            VStack(alignment: .leading, spacing: Self.underTitle) {
+                dayTitle("Waiting for pickup")
+                Group {
+                    let rows = ForEach(waiting) { row($0) }
+                    if WideLayout.mayBeBigScreen {
+                        MailPieceGrid { rows }
+                    } else {
+                        VStack(alignment: .leading, spacing: Spacing.s4) { rows }
+                    }
+                }
+                .padding(Spacing.s3)
+                .background(MailPaper.counter, in: RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
+                .overlay(alignment: .top) {
+                    // The well's lit lip, as on the Counter.
+                    RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous)
+                        .strokeBorder(.white.opacity(0.7), lineWidth: 1)
+                        .mask(alignment: .top) { Rectangle().frame(height: 2) }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("mailSentWaiting")
+            }
+        }
+    }
+
+    /// A day's piece; the last one asks for the next page.
+    private func dayRow(_ piece: MailSentPiece) -> some View {
+        row(piece)
+            .onAppear {
+                if piece.id == viewModel.items.last?.id {
+                    Task { await viewModel.loadMoreIfNeeded() }
+                }
+            }
     }
 
     private func dayTitle(_ title: String) -> some View {
@@ -144,6 +187,7 @@ struct MailSentShelf: View {
                 Button("Try again") { Task { await viewModel.retryLoadMore() } }
                     .font(.system(size: 14, weight: .semibold))
                     .frame(minHeight: 44)
+                    .mailWordHighlight()
                     .accessibilityIdentifier("mailSentLoadMoreRetry")
             }
             .frame(maxWidth: .infinity)
@@ -211,6 +255,7 @@ private struct MailSentRow: View {
                 .accessibilityAddTraits(.isButton)
                 .mailOpenSelection(id: piece.id)
                 .accessibilityIdentifier("mailSentRow.\(piece.id)")
+                .mailRowEffects(id: piece.id)
                 if piece.canTakeBack {
                     Button(action: onTakeBack) {
                         ZStack {
@@ -222,6 +267,7 @@ private struct MailSentRow: View {
                         .padding(.horizontal, 14)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .disabled(isTakingBack)

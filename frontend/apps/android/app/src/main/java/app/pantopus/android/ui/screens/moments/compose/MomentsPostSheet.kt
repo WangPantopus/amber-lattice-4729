@@ -78,6 +78,7 @@ import app.pantopus.android.data.api.models.moments.BusinessMomentDailyCapDto
 import app.pantopus.android.data.api.models.moments.BusinessMomentPlacePreviewDto
 import app.pantopus.android.data.api.models.moments.MomentBusinessActionRefBody
 import app.pantopus.android.data.moments.MomentHeight
+import app.pantopus.android.ui.components.switchName
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentExploreRow
 import app.pantopus.android.ui.screens.feed.reinvented.after.TogetherStudioRows
 import app.pantopus.android.ui.screens.moments.components.LiveGlyph
@@ -336,6 +337,7 @@ fun MomentsPostSheet(
                                         uncheckedBorderColor = PantopusColors.momentSwitchTrack,
                                         uncheckedThumbColor = Color.White,
                                     ),
+                                modifier = Modifier.switchName("Show the area instead"),
                             )
                         }
                     }
@@ -806,6 +808,7 @@ private fun NoLocationRow(
                     uncheckedBorderColor = PantopusColors.momentSwitchTrack,
                     uncheckedThumbColor = Color.White,
                 ),
+            modifier = Modifier.switchName("Don't show where"),
         )
     }
 }
@@ -851,6 +854,7 @@ private fun HeightRow(
                     uncheckedBorderColor = PantopusColors.momentSwitchTrack,
                     uncheckedThumbColor = Color.White,
                 ),
+            modifier = Modifier.switchName("Show elevation"),
         )
     }
 }
@@ -938,6 +942,7 @@ private fun WeatherRow(
                     uncheckedBorderColor = PantopusColors.momentSwitchTrack,
                     uncheckedThumbColor = Color.White,
                 ),
+            modifier = Modifier.switchName("Show the weather"),
         )
     }
 }
@@ -1194,7 +1199,7 @@ private fun businessCapLine(
     return "$used. You can share another$day at ${next.format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()))}."
 }
 
-/** Wave B: Attach up to one verified action chip (Message, Catalog item, Plan, Pay link, Booking, Coupon). */
+/** Wave B: Attach up to one verified action chip (Message, Order, Catalog item, Plan, Pay link, Booking, Coupon). */
 @Composable
 private fun BusinessMomentActionPicker(
     preview: BusinessMomentPlacePreviewDto?,
@@ -1234,6 +1239,16 @@ private fun BusinessMomentActionPicker(
                 isBusiness = true,
                 tag = "moments.post.action.coupon.${item.id}",
                 onClick = { onSelect(MomentBusinessActionRefBody(type = "coupon", id = item.id)) },
+            )
+        }
+        // Wave D: people order it for pickup without leaving the Moment.
+        choices?.orderItems.orEmpty().forEach { item ->
+            BusinessOptionChip(
+                label = "Order: ${item.label}" + if (item.inStock == false) " · sold out" else "",
+                selected = selected?.type == "order_item" && selected.id == item.id,
+                isBusiness = true,
+                tag = "moments.post.action.order.${item.id}",
+                onClick = { onSelect(MomentBusinessActionRefBody(type = "order_item", id = item.id)) },
             )
         }
         choices?.catalogItems.orEmpty().forEach { item ->

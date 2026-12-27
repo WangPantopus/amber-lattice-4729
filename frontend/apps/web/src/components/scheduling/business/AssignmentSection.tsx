@@ -7,7 +7,7 @@
 // editing W2's frozen editor.
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import { CalendarClock, Plus, Repeat, User, UsersRound } from "lucide-react";
 import * as api from "@pantopus/api";
 import type {

@@ -14,6 +14,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessMoneyRepository
 import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.businesses.withFirstPage
 import app.pantopus.android.data.chats.ChatRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -163,8 +164,9 @@ class BusinessCustomersViewModel
         private var nextCursor: String? = null
         private var loaded = false
 
+        /** On every arrival: the list as it was left, read again behind it. */
         fun load() {
-            if (loaded) return
+            if (loaded) return readAgain()
             loaded = true
             reload(debounce = false)
             viewModelScope.launch { (money.hub(businessId) as? NetworkResult.Success)?.let { _hub.value = it.data } }
@@ -198,6 +200,30 @@ class BusinessCustomersViewModel
                 viewModelScope.launch {
                     if (debounce) delay(SEARCH_DEBOUNCE_MS)
                     fetchPage(request, emptyList())
+                }
+        }
+
+        /** The first page again, for the counts and whoever is new; the pages after it stay as they were read. */
+        private fun readAgain() {
+            if (_state.value is BusinessCustomersUiState.Error) return refresh()
+            if (listJob?.isActive == true) return
+            val request = generation
+            listJob =
+                viewModelScope.launch {
+                    val result = money.customers(businessId, _query.value.trim(), _filter.value.key, null, PAGE_SIZE, tag = _tag.value)
+                    val fresh = (result as? NetworkResult.Success)?.data
+                    val list = _state.value as? BusinessCustomersUiState.Loaded
+                    if (request != generation || fresh == null || list == null) return@launch
+                    val all = list.customers.withFirstPage(fresh.customers, PAGE_SIZE) { it.userId }
+                    val onlyFirst = all.size == fresh.customers.size
+                    if (onlyFirst) nextCursor = fresh.nextCursor
+                    _state.value =
+                        list.copy(
+                            customers = all,
+                            counts = fresh.counts,
+                            hasMore = if (onlyFirst) fresh.nextCursor != null else list.hasMore,
+                            tagsUsed = fresh.tagsUsed?.filter { it.isNotBlank() } ?: list.tagsUsed,
+                        )
                 }
         }
 

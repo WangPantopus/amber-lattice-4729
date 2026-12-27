@@ -47,6 +47,7 @@ import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.StatusChip
 import app.pantopus.android.ui.components.StatusChipVariant
+import app.pantopus.android.ui.components.rememberWaitingSheet
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -473,8 +474,10 @@ private fun TierPickerSheet(
     onPick: (MembershipTierOption) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val sheet = rememberWaitingSheet(busy = isChanging, skipPartiallyExpanded = false, onDismiss = onDismiss)
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = sheet.onDismissRequest,
+        sheetState = sheet.state,
         containerColor = PantopusColors.appSurface,
         modifier = Modifier.testTag("membershipTierPicker"),
     ) {
@@ -525,7 +528,7 @@ private fun TierPickerSheet(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = 44.dp)
-                        .clickable(onClick = onDismiss)
+                        .clickable(enabled = !isChanging, onClick = onDismiss)
                         .padding(vertical = Spacing.s3)
                         .testTag("membershipTierPickerDismiss"),
             )
@@ -598,8 +601,10 @@ private fun RefundRequestSheet(
     onSubmit: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val sheet = rememberWaitingSheet(busy = isSubmitting, skipPartiallyExpanded = false, onDismiss = onDismiss)
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = sheet.onDismissRequest,
+        sheetState = sheet.state,
         containerColor = PantopusColors.appSurface,
         modifier = Modifier.testTag("membershipRefundSheet"),
     ) {
@@ -672,7 +677,7 @@ private fun RefundRequestSheet(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = 44.dp)
-                        .clickable(onClick = onDismiss)
+                        .clickable(enabled = !isSubmitting, onClick = onDismiss)
                         .padding(vertical = Spacing.s3)
                         .testTag("membershipDetailRefundDismiss"),
             )

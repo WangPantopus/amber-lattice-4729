@@ -147,16 +147,20 @@ struct PenNameSetupView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.Color.appBg)
+            .mailClosesOnEscape("Cancel", dropsWords: viewModel.isSaving || !viewModel.trimmed.isEmpty) { dismiss() }
             .navigationTitle("Made-up name")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                        .disabled(viewModel.isSaving)
                         .accessibilityIdentifier("penNameSetupCancel")
                 }
             }
         }
         .task { await viewModel.load() }
+        // While it is being saved it stays, on a phone too: only it says when that failed.
+        .keepsTypedWords(!viewModel.trimmed.isEmpty, isBusy: viewModel.isSaving)
         .accessibilityIdentifier("penNameSetup")
     }
 
@@ -243,6 +247,7 @@ struct PenNameSetupView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .disabled(viewModel.isShuffling)
                     .accessibilityIdentifier("penNameShuffle")
                 }
@@ -259,13 +264,16 @@ struct PenNameSetupView: View {
                 .accessibilityIdentifier("penNameError")
             }
             promise
-            PrimaryButton(title: "Use this name", isLoading: viewModel.isSaving) {
-                guard let taken = await viewModel.use() else { return }
-                onDone(taken)
-                dismiss()
-            }
-            .accessibilityIdentifier("penNameUse")
+            PrimaryButton(title: "Use this name", isLoading: viewModel.isSaving) { await use() }
+                .sendsOnCommandReturn("Use this name", isSending: viewModel.isSaving) { Task { await use() } }
+                .accessibilityIdentifier("penNameUse")
         }
+    }
+
+    private func use() async {
+        guard let taken = await viewModel.use() else { return }
+        onDone(taken)
+        dismiss()
     }
 
     private var nameField: some View {

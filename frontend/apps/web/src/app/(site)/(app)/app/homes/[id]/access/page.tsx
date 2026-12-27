@@ -149,6 +149,9 @@ function AccessContent() {
         <ShieldCheck className="w-4 h-4 text-emerald-600 flex-shrink-0" />
         <p className="text-xs text-emerald-700 font-medium">Values auto-hide after 30 seconds</p>
       </div>
+      {!loading && !loadError && secrets.length > 0 && (
+        <p className="text-xs text-app-text-secondary mb-4">To add or change one, use the Pantopus app on your phone. It shows up here.</p>
+      )}
 
       {loading ? (
         <div role="status" aria-label="Loading access codes" className="flex items-center justify-center min-h-[50vh]">

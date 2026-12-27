@@ -33,6 +33,8 @@ struct MailLetterActions: View {
     let restoreInFlight: Bool
     let onAction: (MailLetterAction) -> Void
     let onRestore: () -> Void
+    /// In the panel beside a letter on a big screen.
+    @Environment(\.mailItemSidePanel) private var inPanel
 
     var body: some View {
         if let removed {
@@ -91,6 +93,7 @@ struct MailLetterActions: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .accessibilityIdentifier("mailLetterRefunded")
+                RefundNote(letter.invoice?.refundNote)
             }
             if letter.asksAcknowledgement {
                 if letter.isAcknowledged {
@@ -113,7 +116,9 @@ struct MailLetterActions: View {
                         .accessibilityIdentifier("mailLetterAcknowledge")
                 }
             }
-            HStack(spacing: Spacing.s2) {
+            // Three across; in a panel one under the other, as wide as it is, each on one line.
+            let row = inPanel ? AnyLayout(VStackLayout(spacing: Spacing.s2)) : AnyLayout(HStackLayout(spacing: Spacing.s2))
+            row {
                 if letter.isFiled {
                     // Filed mail comes back to Incoming before the counter.
                     tile(.unfile, icon: .undo2, title: "Take out of the Vault", isPressed: false)
@@ -135,22 +140,23 @@ struct MailLetterActions: View {
 
     private func tile(_ action: MailLetterAction, icon: PantopusIcon, title: String, isPressed: Bool) -> some View {
         let ink = isPressed ? Theme.Color.info : Theme.Color.appTextStrong
+        let content = inPanel ? AnyLayout(HStackLayout(spacing: Spacing.s3)) : AnyLayout(VStackLayout(spacing: 3))
         return Button { onAction(action) } label: {
-            VStack(spacing: 3) {
+            content {
                 if inFlight == action {
                     ProgressView().frame(width: 18, height: 18)
                 } else {
                     Icon(icon, size: 18, color: ink)
                 }
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: inPanel ? 14 : 12, weight: .semibold))
                     .foregroundStyle(ink)
-                    .multilineTextAlignment(.center)
+                    .multilineTextAlignment(inPanel ? .leading : .center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
             }
-            .padding(.horizontal, Spacing.s1)
-            .frame(maxWidth: .infinity, minHeight: 52)
+            .padding(.horizontal, inPanel ? 14 : Spacing.s1)
+            .frame(maxWidth: .infinity, minHeight: inPanel ? 44 : 52, alignment: inPanel ? .leading : .center)
             .background(
                 isPressed ? Theme.Color.infoBg : Theme.Color.appSurface,
                 in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
@@ -160,6 +166,7 @@ struct MailLetterActions: View {
                     .strokeBorder(isPressed ? Theme.Color.infoLight : Theme.Color.appBorder, lineWidth: 1)
             )
             .contentShape(Rectangle())
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .disabled(inFlight != nil)

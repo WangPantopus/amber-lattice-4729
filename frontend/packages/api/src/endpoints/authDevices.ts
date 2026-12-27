@@ -23,6 +23,8 @@ export type StepUpPurpose =
   | 'revoke_device'
   | 'revoke_sessions'
   | 'change_security_prefs'
+  /** One automatic hold for one search: it takes a proof of its own, never `generic`. */
+  | 'allow_item_hold'
   | 'generic';
 
 export type StepUpMethod = 'password' | 'device_key';

@@ -41,6 +41,7 @@ import app.pantopus.android.ui.screens.place.components.PlaceChip
 import app.pantopus.android.ui.screens.place.components.PlaceChipModel
 import app.pantopus.android.ui.screens.place.components.PlaceChipTone
 import app.pantopus.android.ui.screens.place.components.placeCard
+import app.pantopus.android.ui.screens.place.components.placeColumn
 import app.pantopus.android.ui.screens.place.detail.PlaceDetailHeader
 import app.pantopus.android.ui.screens.place.detail.PlaceDetailSectionLabel
 import app.pantopus.android.ui.theme.PantopusColors
@@ -129,6 +130,7 @@ internal fun NeighborReceivedContent(
         modifier =
             modifier
                 .verticalScroll(rememberScrollState())
+                .placeColumn()
                 .padding(horizontal = 16.dp)
                 .padding(top = 8.dp, bottom = 40.dp),
     ) {
@@ -499,7 +501,7 @@ private fun ManageRow(
 @Composable
 private fun ReceivedSkeleton() {
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 8.dp),
+        modifier = Modifier.fillMaxSize().placeColumn().padding(horizontal = 16.dp).padding(top = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth().placeCard().padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

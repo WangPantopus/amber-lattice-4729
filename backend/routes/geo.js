@@ -24,6 +24,8 @@ const venues = require('../services/geo/venues');
 const verifyToken = require('../middleware/verifyToken');
 const optionalAuth = require('../middleware/optionalAuth');
 const { geocodeLimiter } = require('../middleware/rateLimiter');
+const { namesAgree } = require('../utils/businessTieRule');
+const { stillThere, metersApart, SAME_PLACE_M } = require('../services/geo/stillThere');
 const router = express.Router();
 
 /** Label for geo provider in log events. */
@@ -56,8 +58,8 @@ function logResponse(startTime, fields) {
 }
 
 // ── GET /geo/autocomplete?q=...[&lat=..&lng=..][&kind=address] ──
-// lat/lng (optional) favor suggestions near a point, e.g. the caller's own
-// home when they type a neighbor's address. They are rounded to about a
+// lat/lng (optional) favor suggestions near a point, e.g. the caller's own home;
+// a typed street address lists the nearest first. They are rounded to about a
 // kilometer before they reach the cache key or the provider: a bias needs no
 // more, and the exact point stays here. kind=address (optional) keeps street
 // addresses only, for fields that hold a house number and street.
@@ -129,7 +131,8 @@ router.get('/autocomplete', optionalAuth, geocodeLimiter, async (req, res) => {
     // Back-compat: map NormalizedSuggestion → legacy shape so existing
     // clients that expect { place_id, label, center: [lng,lat], context, ... }
     // continue to work during the migration window.
-    const legacySuggestions = result.suggestions.map((s) => ({
+    const { nearestFirst } = require('../services/businessMap/suggest');
+    const legacySuggestions = nearestFirst(result.suggestions, { q, near }).map((s) => ({
       place_id: s.suggestion_id,
       label: s.label,
       center: s.center ? [s.center.lng, s.center.lat] : undefined,
@@ -381,7 +384,7 @@ router.get('/places/nearby', verifyToken, geocodeLimiter, async (req, res) => {
 
     const nearby = found.status === 'fulfilled' ? found.value : { places: [], loading: false, attribution: null };
     const responseBody = {
-      places: nearby.places,
+      places: await stillThere(nearby.places),
       locality: town.status === 'fulfilled' ? town.value ?? null : null,
       loading: nearby.loading,
       attribution: nearby.attribution,
@@ -412,21 +415,16 @@ router.get('/places/nearby', verifyToken, geocodeLimiter, async (req, res) => {
 });
 
 // ── GET /geo/places/search?q=..&lat=..&lng=.. ────────────────
-// Place-tag picker search: the first venues near the point whose name matches (services/geo/venues.js), then
+// Place-tag picker search: the first venues near the point whose name matches (services/geo/venues.js) and the
+// businesses there that hold the words (on Pantopus, and the listings: businessMap/suggest.js, placesToTag), then
 // Mapbox's towns, addresses and any points of interest it still has, then the rest of the venues. lat/lng are
 // optional proximity hints; without them only Mapbox answers.
 
-const SAME_PLACE_M = 150;
+const SIDE_BY_SIDE_M = 60;
+// A business farther than this (about 31 miles) isn't where somebody is.
+const TAG_WITHIN_M = 50_000;
 // How many venues a search lists ahead of Mapbox's towns and addresses (all a search listed until November 17, 2026).
 const VENUES_BEFORE_MAPBOX = 8;
-
-function metersApart(a, b) {
-  const toRad = (deg) => (deg * Math.PI) / 180;
-  const dLat = toRad(b.lat - a.lat);
-  const dLng = toRad(b.lng - a.lng);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(h)));
-}
 
 router.get('/places/search', verifyToken, geocodeLimiter, async (req, res) => {
   const startTime = process.hrtime.bigint();
@@ -474,9 +472,11 @@ router.get('/places/search', verifyToken, geocodeLimiter, async (req, res) => {
       return res.json(cached);
     }
 
-    const [named, mapbox] = await Promise.allSettled([
+    const { placesToTag, nearestFirst } = require('../services/businessMap/suggest');
+    const [named, mapbox, businesses] = await Promise.allSettled([
       hasProximity ? venues.searchVenues({ q, latitude: lat, longitude: lng }) : { places: [], attribution: null },
       geoProvider.searchPlaces(q, hasProximity ? { lat, lng, limit: 8 } : { limit: 8 }),
+      hasProximity ? placesToTag({ q, center: { lat, lng }, withinM: TAG_WITHIN_M }) : { places: [], complete: true },
     ]);
     if (named.status === 'rejected') {
       logger.warn('geo_failure', { endpoint: '/geo/places/search', source: 'venues', error: named.reason?.message });
@@ -484,13 +484,25 @@ router.get('/places/search', verifyToken, geocodeLimiter, async (req, res) => {
     if (mapbox.status === 'rejected') {
       logger.warn('geo_failure', { endpoint: '/geo/places/search', source: 'mapbox', error: mapbox.reason?.message });
     }
+    if (businesses.status === 'rejected') {
+      logger.warn('geo_failure', { endpoint: '/geo/places/search', source: 'businesses', error: businesses.reason?.message });
+    }
     // Mapbox failing is an error unless the venues search ran and answered.
     if (mapbox.status === 'rejected' && (!hasProximity || named.status === 'rejected')) throw mapbox.reason;
 
-    const venueRows = named.status === 'fulfilled' ? named.value.places : [];
+    const baseVenues = named.status === 'fulfilled' ? await stillThere(named.value.places) : [];
+    // One shop under two spellings ("Starbucks", "Starbucks Coffee Company") is one row, when they stand side by side.
+    const more = (businesses.status === 'fulfilled' ? businesses.value.places : []).filter((b) => !baseVenues.some((v) => {
+      const apart = metersApart(v.center, b.center);
+      return (apart < SAME_PLACE_M && v.name.toLowerCase() === String(b.name).toLowerCase())
+        || (apart < SIDE_BY_SIDE_M && namesAgree(v.name, b.name));
+    }));
+    const venueRows = [...baseVenues, ...more]
+      .sort((a, b) => (a.distance_m ?? Infinity) - (b.distance_m ?? Infinity));
     // A Mapbox point of interest the venues already list (same name, a few doors away) is shown once, and a
     // street address reads as one ("Address · Portland, Oregon 97205", a house icon), never like a venue.
-    const mapboxRows = (mapbox.status === 'fulfilled' ? mapbox.value.places : []).filter((place) => !(
+    const mapboxPlaces = nearestFirst(mapbox.status === 'fulfilled' ? mapbox.value.places : [], { q, near: hasProximity ? { lat, lng } : null });
+    const mapboxRows = mapboxPlaces.filter((place) => !(
       place.kind === 'poi' && venueRows.some((venue) => venue.name.toLowerCase() === String(place.name).toLowerCase()
         && metersApart(venue.center, place.center) < SAME_PLACE_M)))
       .map((place) => (place.kind === 'address' ? { ...place, category: 'Address', icon: 'address' } : place));
@@ -499,8 +511,9 @@ router.get('/places/search', verifyToken, geocodeLimiter, async (req, res) => {
     const responseBody = {
       places: [...venueRows.slice(0, VENUES_BEFORE_MAPBOX), ...mapboxRows, ...venueRows.slice(VENUES_BEFORE_MAPBOX)],
     };
-    if (venueRows.length > 0) responseBody.attribution = named.value.attribution;
-    geoCache.set(cacheKey, responseBody, 60_000); // 60s TTL
+    if (venueRows.length > 0) responseBody.attribution = named.value?.attribution ?? null;
+    // Businesses that came too late are there for the next ask.
+    if (businesses.status === 'fulfilled' && businesses.value.complete) geoCache.set(cacheKey, responseBody, 60_000); // 60s TTL
 
     logResponse(startTime, {
       endpoint: '/geo/places/search',

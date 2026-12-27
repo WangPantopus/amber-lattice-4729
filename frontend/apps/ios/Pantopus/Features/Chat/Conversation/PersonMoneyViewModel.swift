@@ -18,11 +18,15 @@
 import Foundation
 import Observation
 
-public enum PersonMoneyMode: String, Sendable, Hashable {
+public enum PersonMoneyMode: String, Sendable, Hashable, Identifiable {
     /// "Request money": I ask you.
     case request
     /// "Pay": I pay you.
     case pay
+
+    public var id: String {
+        rawValue
+    }
 }
 
 @Observable
@@ -52,8 +56,12 @@ public final class PersonMoneyViewModel: Identifiable {
     private let checkout: CheckoutCoordinator
     private var quoteTask: Task<Void, Never>?
     /// One id per draft, so a retry (a lost answer, a second tap, a Pay
-    /// resumed after the card sheet closed) is the same request.
-    private var pending: (draft: PersonMoneyRequest, id: String)?
+    /// resumed after the card sheet closed) is the same request. It outlives
+    /// the sheet: a Pay nobody could confirm, closed to look at the chat and
+    /// made again, is still that payment and never a second charge.
+    private static var pending: (draft: PersonMoneyRequest, id: String)?
+    /// The payment may have gone through, so nothing is claimed either way. The same words as Android's.
+    private static let unconfirmedText = "We couldn't confirm this payment yet. Check the chat before paying again."
 
     public convenience init(mode: PersonMoneyMode, otherUserId: String, otherName: String, people: MoneyPeopleDTO) {
         self.init(mode: mode, otherUserId: otherUserId, otherName: otherName, people: people, api: .shared, checkout: CheckoutCoordinator())
@@ -192,19 +200,19 @@ public final class PersonMoneyViewModel: Identifiable {
             return nil
         }
         let draft = PersonMoneyRequest(toUserId: otherUserId, amountCents: cents, whatFor: what, clientRequestId: "")
-        if pending?.draft != draft { pending = (draft, UUID().uuidString) }
+        if Self.pending?.draft != draft { Self.pending = (draft, UUID().uuidString) }
         return PersonMoneyRequest(
             toUserId: otherUserId,
             amountCents: cents,
             whatFor: what,
-            clientRequestId: pending?.id ?? UUID().uuidString
+            clientRequestId: Self.pending?.id ?? UUID().uuidString
         )
     }
 
     private func sendRequest(_ body: PersonMoneyRequest) async -> Outcome {
         do {
             let made: PersonRequestCreatedResponse = try await api.request(MoneyEndpoints.createRequest(body))
-            pending = nil
+            Self.pending = nil
             return .done(card: made.card, message: "Request sent to \(otherName).")
         } catch {
             show(error, fallback: "Couldn't send this request. Try again.")
@@ -217,6 +225,8 @@ public final class PersonMoneyViewModel: Identifiable {
         do {
             started = try await api.request(MoneyEndpoints.startPay(body))
         } catch {
+            // That payment is over (it went through after all, or was closed): the next one is new.
+            if ["ALREADY_PAID", "ALREADY_CLOSED"].contains(MoneyErrorBody.from(error)?.code ?? "") { Self.pending = nil }
             show(error, fallback: "Couldn't start this payment. Try again.")
             return .stay
         }
@@ -224,8 +234,10 @@ public final class PersonMoneyViewModel: Identifiable {
         case .paid:
             // The server marks it paid and writes the card into the chat. It
             // may refuse at this moment (a total would be passed): nothing was
-            // taken then, and its sentence says so. Any other failed confirm is
-            // reconciled by Stripe's webhook.
+            // taken then, and its sentence says so. Any other failed confirm
+            // leaves the answer open (Stripe's webhook also reconciles): it
+            // was paid only if the card, read once more, says so.
+            var isUnheard = false
             do {
                 _ = try await api.request(
                     BusinessInvoicesEndpoints.confirmInvoicePayment(id: started.invoiceId),
@@ -236,9 +248,14 @@ public final class PersonMoneyViewModel: Identifiable {
                     self.error = message
                     return .stay
                 }
+                isUnheard = true
             }
-            pending = nil
             let card = await (try? api.request(MoneyEndpoints.card(invoiceId: started.invoiceId), as: MoneyCardResponse.self))?.card
+            if isUnheard, card?.state != "paid" {
+                error = Self.unconfirmedText
+                return .stay
+            }
+            Self.pending = nil
             return .done(card: card, message: "You paid \(otherName).")
         case .canceled:
             canceledNote = "Payment canceled. Nothing was charged."

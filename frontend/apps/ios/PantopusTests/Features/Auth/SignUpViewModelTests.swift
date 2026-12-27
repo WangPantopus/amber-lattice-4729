@@ -44,17 +44,15 @@ final class SignUpViewModelTests: XCTestCase {
         XCTAssertNil(vm.validate(.email))
     }
 
-    func test_password_required_min_length_letter_digit() {
+    func test_password_required_and_length_only() {
         let vm = SignUpViewModel()
         XCTAssertEqual(vm.validate(.password), "Password is required.")
         vm.password = "short1"
         XCTAssertEqual(vm.validate(.password), "Password must be at least 12 characters.")
-        vm.password = "123456789012"
-        XCTAssertEqual(vm.validate(.password), "Password must include at least one letter.")
-        vm.password = "abcdefghijkl"
-        XCTAssertEqual(vm.validate(.password), "Password must include at least one number.")
-        vm.password = "strongpass12"
+        vm.password = "river otter lamp" // no number: the server doesn't ask for one
         XCTAssertNil(vm.validate(.password))
+        vm.password = String(repeating: "a", count: 129)
+        XCTAssertEqual(vm.validate(.password), "Password must be 128 characters or fewer.")
     }
 
     func test_confirmPassword_must_match() {
@@ -117,18 +115,6 @@ final class SignUpViewModelTests: XCTestCase {
         XCTAssertNil(vm.validate(.dateOfBirth))
     }
 
-    func test_phone_optional_but_must_be_e164_when_present() {
-        let vm = SignUpViewModel()
-        XCTAssertNil(vm.validate(.phoneNumber)) // optional
-        vm.phoneNumber = "555-1234"
-        XCTAssertEqual(
-            vm.validate(.phoneNumber),
-            "Phone must be in E.164 format, e.g. +15555550123."
-        )
-        vm.phoneNumber = "+15555550123"
-        XCTAssertNil(vm.validate(.phoneNumber))
-    }
-
     func test_address_city_state_zip_optional_but_min_length_when_given() {
         let vm = SignUpViewModel()
         XCTAssertNil(vm.validate(.address))
@@ -189,7 +175,7 @@ final class SignUpViewModelTests: XCTestCase {
         XCTAssertEqual(vm.passwordStrength, 1)
         vm.password = "passw0rdpass"
         XCTAssertEqual(vm.passwordStrength, 2)
-        vm.password = "strongerpass1!"
+        vm.password = "a much longer one"
         XCTAssertEqual(vm.passwordStrength, 3)
     }
 
@@ -334,7 +320,6 @@ final class SignUpViewModelTests: XCTestCase {
         vm.city = "Cambridge"
         vm.state = "MA"
         vm.zipcode = "02139"
-        vm.accountType = .personal
         vm.agreedToTerms = true
     }
 }

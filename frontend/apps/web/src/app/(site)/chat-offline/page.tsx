@@ -57,5 +57,5 @@ function OfflineChatContent() {
 /** The same frame as the chat routes' layouts: the message list scrolls inside
  * the viewport, opens at the newest message and keeps the composer on screen. */
 function ThreadFrame({ children }: { children: React.ReactNode }) {
-  return <div className="flex flex-col overflow-hidden flex-1 min-h-0" style={{ height: 'calc(100vh - 3.5rem)' }}>{children}</div>;
+  return <div className="flex flex-col overflow-hidden flex-1 min-h-0" style={{ height: 'calc(100dvh - 3.5rem)' }}>{children}</div>;
 }

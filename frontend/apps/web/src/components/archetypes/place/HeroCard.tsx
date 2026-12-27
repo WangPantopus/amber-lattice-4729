@@ -57,7 +57,7 @@ export default function HeroCard({ variant = 'allclear', title, chip, mainIcon: 
     <div className={`bg-app-surface border border-app-border rounded-2xl shadow-sm p-4 ${className}`}>
       <div className="flex items-center justify-between mb-3">
         <span className="text-[11px] font-bold uppercase tracking-[0.07em] text-app-text-secondary">
-          Today&apos;s pulse
+          Your address today
         </span>
         <Chip label={chip.label} variant={chip.tone ?? (alert ? 'warning' : 'success')} icon={chip.icon} />
       </div>
@@ -66,7 +66,7 @@ export default function HeroCard({ variant = 'allclear', title, chip, mainIcon: 
         <button
           type="button"
           onClick={onOpen}
-          aria-label="See your full Today's Pulse"
+          aria-label="See everything about your address today"
           className="w-full flex items-start gap-3 mb-3.5 text-left cursor-pointer"
         >
           {titleRow}

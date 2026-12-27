@@ -9,7 +9,8 @@ module.exports = pacsCounty({
   publisher: 'Liberty County Central Appraisal District',
   source: 'tx-liberty',
   page: 'https://libertycad.com/',
-  pattern: String.raw`href="([^"]*CERTIFIED-APPRAISAL-ROLL-ALL-ENTITIES[^"]*\.zip)"`,
+  // Named "ALL-ENTITIES" at certification and, since December 2026, for the last supplement in it ("AS-OF-SUPP-15").
+  pattern: String.raw`href="([^"]*CERTIFIED-APPRAISAL-ROLL-(?:ALL-ENTITIES|AS-OF-SUPP)[^"]*\.zip)"`,
   bedrooms: ['Number of Bedrooms'],
   baths: [],
   uses: { A3: 'house', E: 'parcel', E3: 'house', M2: 'other', M3: 'other' },

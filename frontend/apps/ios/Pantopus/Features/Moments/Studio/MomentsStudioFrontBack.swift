@@ -34,6 +34,17 @@ enum MomentsFrontBack {
         CGRect(x: 16, y: safeTop + 140, width: 118, height: 157)
     }
 
+    /// The same in a tall frame `width` wide on a wide screen (an iPad window, the open Duo), which is wider or narrower
+    /// than a phone: sized and placed by the frame, so on a phone it shows as big as one taken there. 28 more from the
+    /// top: a 9:16 picture reaches the very top of the shortest phones, under their status bar.
+    static func smallFrame(inFrame width: CGFloat) -> CGRect {
+        let scale = width / phoneWidth
+        return smallFrame(safeTop: 28).applying(CGAffineTransform(scaleX: scale, y: scale))
+    }
+
+    /// The phone the small picture's numbers were drawn on.
+    private static let phoneWidth: CGFloat = 393
+
     /// The picture exactly as the screen showed it: `big` cut to the screen's shape (centred, as the preview fills
     /// the screen), and `small` filling `inset` (in the screen's points) with rounded corners and a white edge. So the
     /// viewer, which fills the screen the same way, shows all of it, the small picture included.
@@ -91,6 +102,10 @@ final class MomentsFrontBackCamera: NSObject, @unchecked Sendable {
     private var outputs: [AVCaptureDevice.Position: AVCapturePhotoOutput] = [:]
     private var configured: Bool?
     private var shots: [Shot] = []
+    /// Keep each camera's live picture, and its half of the shot, upright on an iPad or the open Duo held sideways.
+    @MainActor private(set) lazy var turns: [AVCaptureDevice.Position: MomentsCameraTurn] = [
+        .back: turn(.back), .front: turn(.front)
+    ]
 
     override init() {
         backPreview = AVCaptureVideoPreviewLayer(sessionWithNoConnection: session)
@@ -107,6 +122,7 @@ final class MomentsFrontBackCamera: NSObject, @unchecked Sendable {
             queue.async { [self] in
                 if configured == nil { configured = configure() }
                 if configured == true, !session.isRunning { session.startRunning() }
+                if configured == true { turnsWithCameras() }
                 continuation.resume(returning: configured == true)
             }
         }
@@ -115,6 +131,28 @@ final class MomentsFrontBackCamera: NSObject, @unchecked Sendable {
     func stop() {
         queue.async { [self] in
             if session.isRunning { session.stopRunning() }
+        }
+    }
+
+    /// On `queue`, once both run: each is kept upright from now on.
+    private func turnsWithCameras() {
+        let devices = session.inputs.compactMap { ($0 as? AVCaptureDeviceInput)?.device }
+        Task { @MainActor in
+            for device in devices {
+                turns[device.position]?.use(device)
+            }
+        }
+    }
+
+    @MainActor
+    private func turn(_ position: AVCaptureDevice.Position) -> MomentsCameraTurn {
+        MomentsCameraTurn { [weak self] angle in
+            guard let self else { return }
+            queue.async {
+                guard let connection = self.outputs[position]?.connection(with: .video),
+                      connection.isVideoRotationAngleSupported(angle) else { return }
+                connection.videoRotationAngle = angle
+            }
         }
     }
 
@@ -171,9 +209,11 @@ final class MomentsFrontBackCamera: NSObject, @unchecked Sendable {
         return session.hardwareCost <= 1
     }
 
-    /// Portrait, as the screen is held; the front camera as a mirror, as today's camera shows it.
+    /// Portrait to start with (an iPad and the open Duo then turn with the screen, `turns`); the front camera as a
+    /// mirror, as today's camera shows it.
     private func upright(_ connection: AVCaptureConnection, front: Bool) {
-        if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
+        let angle = MomentsCameraTurn.upright
+        if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
         if front, connection.isVideoMirroringSupported {
             connection.automaticallyAdjustsVideoMirroring = false
             connection.isVideoMirrored = true
@@ -210,6 +250,8 @@ struct MomentsStudioFrontBackEntry: View {
     let model: MomentsComposerModel
     @State private var flags = PulseReinventedFlags.shared
     @State private var open = false
+    @Environment(\.appSceneID) private var sceneID
+    @Environment(\.momentsDuoScreen) private var duo
 
     var body: some View {
         // Only once today's camera is running (the simulator's stand-in needs none): with the camera not allowed, the
@@ -217,7 +259,13 @@ struct MomentsStudioFrontBackEntry: View {
         if flags.isOn, MomentsFrontBack.available, model.wantsCamera, !model.camera.recording,
            model.camera.ready == true || MomentsFrontBackStandIn.isOn {
             VStack {
-                Spacer()
+                // In two halves (a big screen held sideways) it stands in the controls' half, under the flash: a third of
+                // the way down the screen it lay over the button that switches cameras, or over the shutter.
+                if duo.pose.isWide {
+                    Color.clear.frame(height: max(duo.card.minY + 76 - duo.insets.top, 0))
+                } else {
+                    Spacer()
+                }
                 HStack {
                     Spacer()
                     Button { pick() } label: {
@@ -231,6 +279,7 @@ struct MomentsStudioFrontBackEntry: View {
                                 .background(Circle().fill(Color.black.opacity(0.42)))
                         }
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .ignore)
@@ -238,7 +287,7 @@ struct MomentsStudioFrontBackEntry: View {
                     .accessibilityHint("Takes the back and front cameras in one shot")
                     .accessibilityIdentifier("moments.studio.frontBack.open")
                 }
-                .padding(.trailing, Spacing.s4)
+                .padding(.trailing, duo.pose.isWide ? duo.size.width - duo.insets.trailing - duo.card.maxX : Spacing.s4)
                 Spacer()
                 Spacer()
             }
@@ -254,6 +303,11 @@ struct MomentsStudioFrontBackEntry: View {
             .onDisappear {
                 guard open else { return }
                 open = false
+                // Its window was closed: nothing shows the camera until the Studio comes up in another, which starts it.
+                if let sceneID, AppScenes.scene(withID: sceneID) == nil { return }
+                // Or the Studio was brought to another window, where the camera has started already.
+                let studio = ReinventedStudioPresenter.shared
+                if let open = studio.composing, open.model === model, !studio.isOver(sceneID) { return }
                 if model.wantsCamera { Task { await model.camera.start() } }
             }
         }
@@ -274,214 +328,5 @@ private struct MomentsFrontBackGlyph: View {
             RoundedRectangle(cornerRadius: 2.5).fill(.white).frame(width: 8, height: 10).offset(x: 3.5, y: 3.5)
         }
         .frame(width: 20, height: 22)
-    }
-}
-
-/// Front and back together, full screen: the big picture, the small one at the top left (a tap on it swaps them),
-/// the shutter, and close. `done` gets the one picture, exactly as the screen showed it, or nil when the person closes it.
-struct MomentsFrontBackScreen: View {
-    let done: (UIImage?) -> Void
-    /// Made only on a phone that can run two cameras at once (never on a simulator).
-    @State private var camera: MomentsFrontBackCamera?
-    /// nil while starting; false where it can't run here.
-    @State private var ready: Bool?
-    /// The front camera is the big picture.
-    @State private var frontBig = false
-    @State private var taking = false
-    /// The screen's safe area (a reader that ignores it sees none, so it is read behind the screen).
-    @State private var safe = EdgeInsets()
-
-    var body: some View {
-        GeometryReader { geo in
-            let inset = MomentsFrontBack.smallFrame(safeTop: safe.top)
-            ZStack(alignment: .top) {
-                Color.black
-                // The big picture fills the screen centred, as the viewer will show the shot, and is never wider.
-                Color.clear
-                    .overlay { big }
-                    .clipped()
-                if ready == true || MomentsFrontBackStandIn.isOn {
-                    small.position(x: inset.midX, y: inset.midY)
-                }
-                controls(screen: geo.size, inset: inset)
-                    .padding(.top, safe.top)
-                    .padding(.bottom, safe.bottom)
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
-        }
-        .ignoresSafeArea()
-        .background {
-            GeometryReader { area in
-                Color.clear
-                    .onAppear { safe = area.safeAreaInsets }
-                    .onChange(of: area.safeAreaInsets) { _, insets in safe = insets }
-            }
-        }
-        .environment(\.colorScheme, .dark)
-        .task {
-            guard !MomentsFrontBackStandIn.isOn else { return }
-            guard AVCaptureMultiCamSession.isMultiCamSupported else {
-                ready = false
-                return
-            }
-            let made = camera ?? MomentsFrontBackCamera()
-            camera = made
-            ready = await made.start()
-        }
-        .onDisappear { camera?.stop() }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("moments.studio.frontBack")
-    }
-
-    private func controls(screen: CGSize, inset: CGRect) -> some View {
-        VStack(spacing: 0) {
-            HStack {
-                Spacer()
-                Button { done(nil) } label: {
-                    Icon(.x, size: 22, strokeWidth: 2.4, color: .white)
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(Color.black.opacity(0.42)))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close front and back")
-                .accessibilityIdentifier("moments.studio.frontBack.close")
-            }
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s2)
-            Spacer(minLength: 0)
-            if ready == false, !MomentsFrontBackStandIn.isOn {
-                Text("This phone can't use both cameras at once.")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, Spacing.s6)
-                    .accessibilityIdentifier("moments.studio.frontBack.unavailable")
-                Spacer(minLength: 0)
-            }
-            Text(MomentsFrontBackStandIn.isOn ? "Stand-in pictures: this build has no camera." : "Front and back together")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.6), radius: 1.5, x: 0, y: 1)
-                .padding(.bottom, Spacing.s4)
-            HStack {
-                Color.clear.frame(width: 86, height: 1)
-                Spacer(minLength: 0)
-                shutter(screen: screen, inset: inset)
-                Spacer(minLength: 0)
-                Button { swap() } label: {
-                    Icon(.switchCamera, size: 24, color: .white)
-                        .frame(width: 48, height: 48)
-                        .background(Circle().fill(Color.black.opacity(0.42)))
-                }
-                .buttonStyle(.plain)
-                .frame(width: 86)
-                .accessibilityLabel(frontBig ? "Show the back camera big" : "Show the front camera big")
-                .accessibilityIdentifier("moments.studio.frontBack.swap")
-            }
-            .padding(.horizontal, Spacing.s1)
-            .padding(.bottom, 24)
-        }
-    }
-
-    private var big: some View {
-        picture(front: frontBig)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(frontBig ? "Front camera" : "Back camera")
-    }
-
-    private var small: some View {
-        Button { swap() } label: {
-            Color.clear
-                .overlay { picture(front: !frontBig) }
-                .frame(width: 118, height: 157)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white, lineWidth: 3))
-                .shadow(color: .black.opacity(0.35), radius: 6, x: 0, y: 2)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(frontBig ? "Back camera, small. Tap to swap" : "Front camera, small. Tap to swap")
-        .accessibilityIdentifier("moments.studio.frontBack.small")
-    }
-
-    @ViewBuilder
-    private func picture(front: Bool) -> some View {
-        if MomentsFrontBackStandIn.isOn {
-            Image(uiImage: MomentsFrontBackStandIn.picture(front: front))
-                .resizable()
-                .scaledToFill()
-        } else if ready == true, let camera {
-            MomentsFrontBackPreview(layer: front ? camera.frontPreview : camera.backPreview)
-        } else {
-            Color.black
-        }
-    }
-
-    private func shutter(screen: CGSize, inset: CGRect) -> some View {
-        Button { shoot(screen: screen, inset: inset) } label: {
-            ZStack {
-                Circle().stroke(.white, lineWidth: 4).frame(width: 80, height: 80)
-                Circle().fill(.white).frame(width: 66, height: 66)
-            }
-            .opacity(taking ? 0.5 : 1)
-        }
-        .buttonStyle(.plain)
-        .disabled(taking || !(ready == true || MomentsFrontBackStandIn.isOn))
-        .accessibilityLabel("Take front and back")
-        .accessibilityIdentifier("moments.studio.frontBack.shutter")
-    }
-
-    private func swap() {
-        withAnimation(.easeInOut(duration: 0.2)) { frontBig.toggle() }
-    }
-
-    private func shoot(screen: CGSize, inset: CGRect) {
-        guard !taking, screen.width > 0, screen.height > 0 else { return }
-        taking = true
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        Task {
-            let pair: (back: UIImage, front: UIImage)? = MomentsFrontBackStandIn.isOn
-                ? (MomentsFrontBackStandIn.picture(front: false), MomentsFrontBackStandIn.picture(front: true))
-                : await camera?.take()
-            taking = false
-            guard let pair else { return }
-            let big = frontBig ? pair.front : pair.back
-            let small = frontBig ? pair.back : pair.front
-            done(MomentsFrontBack.compose(big: big, small: small, screen: screen, inset: inset))
-        }
-    }
-}
-
-/// One camera's live picture, edge to edge.
-private struct MomentsFrontBackPreview: UIViewRepresentable {
-    let layer: AVCaptureVideoPreviewLayer
-
-    func makeUIView(context _: Context) -> Host {
-        let view = Host()
-        view.backgroundColor = .black
-        view.preview = layer
-        return view
-    }
-
-    func updateUIView(_ view: Host, context _: Context) {
-        if view.preview !== layer { view.preview = layer }
-    }
-
-    final class Host: UIView {
-        var preview: AVCaptureVideoPreviewLayer? {
-            didSet {
-                // After a swap the other host may already hold the old layer: take it off only if it's still here.
-                if let oldValue, oldValue.superlayer === layer { oldValue.removeFromSuperlayer() }
-                if let preview { layer.addSublayer(preview) }
-                setNeedsLayout()
-            }
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            preview?.frame = bounds
-            CATransaction.commit()
-        }
     }
 }

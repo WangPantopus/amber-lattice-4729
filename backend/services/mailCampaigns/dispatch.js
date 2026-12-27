@@ -290,7 +290,7 @@ async function deliverChunk(job, { deps = queueDeps(), now = new Date() } = {}) 
   }
   const where = audienceWhere(target, p);
   const reason = suppressionCase({
-    business_user_id: campaign.business_user_id, categories: campaign.categories, campaign_id: campaign.id,
+    business_user_id: campaign.business_user_id, categories: campaign.categories, campaign_id: campaign.id, audience_segment: campaign.audience_segment,
     cap_window_start: new Date(startsAt.getTime() - C.WEEKLY_CAP_DAYS * DAY_MS).toISOString(),
     cooldown_window_start: new Date(startsAt.getTime() - C.BUSINESS_COOLDOWN_DAYS * DAY_MS).toISOString(),
   }, p);

@@ -65,6 +65,8 @@ final class BookingLimitsViewModel {
 
     let owner: SchedulingOwner
     let eventTypeId: String
+    /// Opened from Working hours, for the person's first service, rather than from a service.
+    private let fromWorkingHours: Bool
 
     // Editable fields (always-present steppers, per the design).
     var minNoticeHours = 4
@@ -95,13 +97,20 @@ final class BookingLimitsViewModel {
     private var initialDailyCap = 8
     private var initialPerBookerCap = 2
 
-    init(owner: SchedulingOwner, eventTypeId: String, client: SchedulingClient = .shared) {
+    init(owner: SchedulingOwner, eventTypeId: String, fromWorkingHours: Bool = false, client: SchedulingClient = .shared) {
         self.owner = owner
         self.eventTypeId = eventTypeId
+        self.fromWorkingHours = fromWorkingHours
         self.client = client
     }
 
     // MARK: Derived
+
+    /// The line over the cards: whose service this is and its name ("Business \u{00B7} Oil change").
+    var overline: String {
+        let what = fromWorkingHours ? "Working hours" : eventTypeName
+        return what.isEmpty ? owner.theme.title : "\(owner.theme.title) \u{00B7} \(what)"
+    }
 
     /// The booking window can't be shorter than the minimum notice, or no
     /// times would ever show.

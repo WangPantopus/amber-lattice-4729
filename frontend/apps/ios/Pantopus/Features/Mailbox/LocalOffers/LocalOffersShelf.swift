@@ -15,6 +15,8 @@ import SwiftUI
 struct LocalOffersShelf: View {
     let shelf: LocalOffersShelfDTO
     let onOpen: @MainActor (LocalOfferItemDTO) -> Void
+    /// Takes a piece off the shelf.
+    let onRemove: @MainActor (LocalOfferItemDTO) -> Void
     let onManage: @MainActor () -> Void
 
     /// Folded away by the person; kept across launches.
@@ -24,9 +26,11 @@ struct LocalOffersShelf: View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             header
             if !collapsed {
-                VStack(spacing: Spacing.s2) {
+                // Two across where the Mailbox has a big screen to itself, a phone's width each.
+                MailCardGrid(minimum: 280, spacing: Spacing.s2) {
                     ForEach(shelf.items) { item in
-                        LocalOfferRow(item: item) { onOpen(item) }
+                        LocalOfferRow(item: item, onOpen: { onOpen(item) }, onRemove: { onRemove(item) })
+                            .notesOfferOnScreen(item.deliveryId)
                     }
                 }
                 .padding(.top, Spacing.s3)
@@ -85,6 +89,7 @@ struct LocalOffersShelf: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .mailRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Local Offers, \(subtitle)")
@@ -96,6 +101,7 @@ struct LocalOffersShelf: View {
                 Icon(.settings, size: 17, color: Theme.Color.appTextSecondary)
                     .frame(width: 40, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Household offer settings")
@@ -121,8 +127,38 @@ struct LocalOffersShelf: View {
 private struct LocalOfferRow: View {
     let item: LocalOfferItemDTO
     let onOpen: @MainActor () -> Void
+    let onRemove: @MainActor () -> Void
 
     var body: some View {
+        HStack(spacing: Spacing.s0) {
+            openButton
+            removeButton
+        }
+        // As tall as the one beside it on a big screen.
+        .frame(maxHeight: WideLayout.isBigScreen ? .infinity : nil)
+        .background(Theme.Color.appBg)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(item.unread ? Theme.Color.warningLight : Theme.Color.appBorder, lineWidth: 1)
+        )
+        .accessibilityElement(children: .contain)
+    }
+
+    private var removeButton: some View {
+        Button { onRemove() } label: {
+            Icon(.x, size: 15, color: Theme.Color.appTextMuted)
+                .frame(width: 40)
+                .frame(minHeight: 44, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.sm)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Remove the offer from \(item.business.name)")
+        .accessibilityIdentifier("localOffer.remove.\(item.deliveryId)")
+    }
+
+    private var openButton: some View {
         Button {
             onOpen()
         } label: {
@@ -141,7 +177,7 @@ private struct LocalOfferRow: View {
                         Text(item.business.name)
                             .font(.system(size: 13, weight: item.unread ? .bold : .semibold))
                             .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(1)
+                            .lineLimit(Self.lines)
                         if item.business.verified {
                             Icon(.badgeCheck, size: 13, strokeWidth: 2.2, color: Theme.Color.success)
                         }
@@ -149,8 +185,9 @@ private struct LocalOfferRow: View {
                     Text(detail)
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .lineLimit(Self.lines)
                 }
+                .multilineTextAlignment(.leading)
                 Spacer(minLength: Spacing.s1)
                 VStack(alignment: .trailing, spacing: 3) {
                     if let pill = item.offerPill {
@@ -173,21 +210,21 @@ private struct LocalOfferRow: View {
                 }
             }
             .padding(.vertical, 10)
-            .padding(.trailing, Spacing.s3)
             .padding(.leading, Spacing.s2)
-            .background(Theme.Color.appBg)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                    .stroke(item.unread ? Theme.Color.warningLight : Theme.Color.appBorder, lineWidth: 1)
-            )
+            .frame(maxHeight: WideLayout.isBigScreen ? .infinity : nil)
             .contentShape(Rectangle())
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("localOffer.\(item.deliveryId)")
+    }
+
+    /// A name and an offer take two lines on a big screen before they are cut; one on phones.
+    private static var lines: Int {
+        WideLayout.isBigScreen ? 2 : 1
     }
 
     /// "25% off your next visit · ★ 4.8".
@@ -244,6 +281,13 @@ struct LocalOfferOpen: Hashable, Identifiable {
     var id: String {
         deliveryId
     }
+
+    /// The person's own savings, open where an offer would be.
+    static let savings = LocalOfferOpen(deliveryId: "savings", homeId: nil, savedMailId: nil)
+
+    var isSavings: Bool {
+        self == .savings
+    }
 }
 
 /// The Home whose offer settings are shown, and the person's Homes the sheet can switch between.
@@ -274,6 +318,7 @@ private struct LocalOffersEmptyLine: View {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .mailWordHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("localOffersShelf.off.manage")
@@ -296,18 +341,25 @@ struct MailLocalOffersSection: View {
                 LocalOffersShelf(
                     shelf: shelf,
                     onOpen: { viewModel.openLocalOffer($0) },
+                    onRemove: { item in Task { await viewModel.removeLocalOffer(item) } },
                     onManage: { viewModel.openOfferSettings() }
                 )
+                if let line = viewModel.savings?.line { MailSavingsLine(text: line) { viewModel.openSavings() } }
                 if let earn = viewModel.earnSummary {
                     MailEarnWalletCard(summary: earn) { viewModel.showsEarnWallet = true }
                 }
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s5)
+            // The last piece's × clears the round "Write a letter" button over the end of the list.
+            .padding(.bottom, Spacing.s16)
         } else if let line = viewModel.emptyShelfLine {
-            LocalOffersEmptyLine(text: line) { viewModel.openOfferSettings() }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s5)
+            VStack(spacing: Spacing.s1) {
+                if let saved = viewModel.savings?.line { MailSavingsLine(text: saved) { viewModel.openSavings() } }
+                LocalOffersEmptyLine(text: line) { viewModel.openOfferSettings() }
+            }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s5)
         }
     }
 }
@@ -317,22 +369,40 @@ struct MailLocalOffersSection: View {
 @MainActor
 struct MailLocalOffersNavigation: ViewModifier {
     @Bindable var viewModel: MailboxRootViewModel
+    @Environment(\.appSceneID) private var sceneID
+    @Environment(\.mailHingeMargin) private var hingeMargin
 
     func body(content: Content) -> some View {
         content
             .navigationDestination(item: $viewModel.openOffer) { open in
-                LocalOfferDetailView(
-                    deliveryId: open.deliveryId,
-                    homeId: open.homeId,
-                    onOpenSavedCopy: open.savedMailId.map { mailId in { viewModel.openSavedCopy(mailId) } }
-                ) { ordering in
-                    viewModel.isOrderingWithOffer = ordering
+                Group {
+                    // The savings take an offer's place here, not a destination of their own: one shown by a flag was made anew
+                    // each time the Mailbox beside it was drawn, without an end, and the open Duo stood still.
+                    if open.isSavings {
+                        MailSavingsView(seed: viewModel.savings) { viewModel.openReadyOffer($0) }
+                    } else {
+                        LocalOfferDetailView(
+                            deliveryId: open.deliveryId,
+                            homeId: open.homeId,
+                            onOpenSavedCopy: open.savedMailId.map { mailId in { viewModel.openSavedCopy(mailId) } }
+                        ) { ordering in
+                            viewModel.isOrderingWithOffer = ordering
+                        }
+                    }
                 }
                 // Beside the Mailbox one offer can take another's place: each reads its own.
                 .id(open.id)
+                // A pushed screen gets no column from the Mailbox's: on the open Duo it ran edge to edge.
+                .readableColumn()
+                .safeAreaPadding(.leading, hingeMargin)
             }
-            .navigationDestination(isPresented: $viewModel.showsEarnWallet) {
+            .navigationDestination(item: $viewModel.showsEarnWallet.asPage) { _ in
                 MailEarnWalletView(seed: viewModel.earnSummary)
+                    .readableColumn()
+                    .safeAreaPadding(.leading, hingeMargin)
+                    // For the Wallet it opens: a pushed screen reads nothing from the Mailbox's half.
+                    .environment(\.mailHingeMargin, hingeMargin)
+                    .pushedPage(hingeMargin)
             }
             .sheet(item: $viewModel.offerSettingsHome) { home in
                 HomeOfferSettingsSheet(homeId: home.id, homes: home.homes)
@@ -342,8 +412,8 @@ struct MailLocalOffersNavigation: ViewModifier {
             }
             // A coupon on a business's Moment: the Home drawer, where the offers are.
             .onReceive(NotificationCenter.default.publisher(for: .mailboxShowOffers)) { _ in
-                viewModel.showOffersIfPending()
+                viewModel.showOffersIfPending(in: sceneID)
             }
-            .onAppear { viewModel.showOffersIfPending() }
+            .onAppear { viewModel.showOffersIfPending(in: sceneID) }
     }
 }

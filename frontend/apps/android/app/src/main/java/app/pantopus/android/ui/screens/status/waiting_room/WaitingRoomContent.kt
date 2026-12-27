@@ -4,7 +4,9 @@ package app.pantopus.android.ui.screens.status.waiting_room
 
 import androidx.compose.runtime.Immutable
 import app.pantopus.android.data.api.models.homes.ClaimApprovalProgressDto
+import app.pantopus.android.data.api.models.homes.RefusedClaimDto
 import app.pantopus.android.ui.components.HaloCircleTone
+import app.pantopus.android.ui.screens.homes.allWords
 import app.pantopus.android.ui.screens.status.StatusCta
 import app.pantopus.android.ui.screens.status.StatusHalo
 import app.pantopus.android.ui.screens.status.StatusPillTone
@@ -59,8 +61,10 @@ data class WaitingRoomNotice(
     val body: String,
     val ctaLabel: String,
     val isRetry: Boolean,
+    /** The CTA opens My homes, wherever the room was opened from. */
+    val opensMyHomes: Boolean = false,
 ) {
-    fun leavingToMyHomes(): WaitingRoomNotice = if (isRetry) this else copy(ctaLabel = "Back to My homes")
+    fun leavingToMyHomes(): WaitingRoomNotice = if (isRetry) this else copy(ctaLabel = "Back to My homes", opensMyHomes = true)
 
     companion object {
         /**
@@ -73,6 +77,16 @@ data class WaitingRoomNotice(
                 body = "We couldn't reach Pantopus. Check your connection and try again.",
                 ctaLabel = "Try again",
                 isRetry = true,
+            )
+
+        /** Pantopus turned the claim down: why, and from when another document can be sent. My homes has the way to send it. */
+        internal fun refused(claim: RefusedClaimDto): WaitingRoomNotice =
+            WaitingRoomNotice(
+                headline = "${claim.home?.street ?: "Your home"}: not approved",
+                body = claim.allWords(),
+                ctaLabel = "Back to My homes",
+                isRetry = false,
+                opensMyHomes = true,
             )
 
         /**
@@ -158,6 +172,8 @@ data class WaitingRoomContent(
     val secondaryCta: StatusCta,
     /** Why the claim isn't approved yet and what to do; empty when the server didn't say. */
     val approvalSteps: List<WaitingRoomApprovalStep> = emptyList(),
+    /** The owner's check by ID and the county record (VERIFY2): in place of the checklist, the timeline and the pill. */
+    val owner: WaitingRoomOwnerFrame? = null,
 ) {
     companion object {
         const val ROOM_TITLE = "Waiting for approval"

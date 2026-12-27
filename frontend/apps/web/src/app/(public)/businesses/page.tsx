@@ -2,7 +2,9 @@
 // /businesses: public landing page for local businesses on Pantopus (claiming your business, official licence/bond/
 // insurance verification, your Business File, free public pages at pantopus.com/b/<name>, invoicing, Plans and Mail).
 // Describes ONLY live features (business_claim and business_file turned on globally Dec 4, 2026; business pages,
-// invoices, Plans and Mail live). The directory (/businesses/explore) is linked only
+// invoices, Plans and Mail live; importing a catalog and orders for pickup since Wave D, December 2026, and pickup at a
+// chosen time, punch cards and a verified phone for paying at pickup since Phase C1, December 2026, with no switch:
+// they are live wherever this page is. Gift cards are not named while their switch is off. Square and Shopify are not named until the server has their keys). The directory (/businesses/explore) is linked only
 // while its launch key is on.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -10,15 +12,15 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import BusinessLookupHero from '@/components/business/BusinessLookupHero';
 import { isLaunchCutPath } from '@/lib/featureFlags';
-import { feeAnswer, fetchBusinessFees, type BusinessFees } from '@/lib/site/businessFees';
+import { feeAnswer, fetchBusinessFees, saleLine, type BusinessFees } from '@/lib/site/businessFees';
 import { jsonLd, ORGANIZATION_ID, SITE_URL, WEBSITE_ID } from '@/lib/site/jsonLd';
 import { AppButtons, Breadcrumb, Close, Deeper, FeatureGroups, Kicker, MorePillars, Privacy, Questions, Section, Steps } from '../_components/parts';
 import styles from '../_components/public.module.css';
 import { pageMetadata } from '../_lib/seo';
 
-const TITLE = 'Local businesses on Pantopus: verified pages, licenses and invoicing | Pantopus';
+const TITLE = 'Local businesses on Pantopus: verified pages, pickup orders and invoicing | Pantopus';
 const DESCRIPTION =
-  'Claim your business on Pantopus, verify state licenses, bonds and insurance from public records, publish a free page at pantopus.com/b/your-name, send invoices and reach real homes.';
+  'Claim your business on Pantopus, verify state licenses, bonds and insurance from public records, publish a free page at pantopus.com/b/your-name, take orders for pickup and send invoices.';
 
 export const metadata = pageMetadata({ path: '/businesses', title: TITLE, description: DESCRIPTION });
 
@@ -58,12 +60,41 @@ const GROUPS = [
     ],
   },
   {
+    title: 'Open for pickup orders',
+    items: [
+      {
+        text: 'Bring in your menu or catalog in about a minute',
+        small: 'From your website, up to six photos of a menu or price list, a PDF, a spreadsheet or a starter list for your trade. You check every item and price before it goes on your page.',
+      },
+      {
+        text: 'Take orders ahead, by card or paid at pickup',
+        small: 'Customers choose options, leave a note and order from your page. A card is held when they order and charged only when you accept. Paying at pickup is for people with a verified home or a verified phone number.',
+      },
+      {
+        text: 'Pickup now, or at a time they choose',
+        small: 'Offer pickup times from your opening hours, up to 14 days ahead, also while you’re closed. You set how much notice you need and how many orders each time takes.',
+      },
+      {
+        text: 'One queue for the counter',
+        small: 'Your team accepts, gets ready and hands over each order by its number, marks an item sold out with a tap, and pauses orders in a rush.',
+      },
+    ],
+  },
+  {
     title: 'Get paid and stay local',
     biz: true,
     items: [
       {
+        text: 'Fill a day on one street',
+        small: 'Open a Crew Day around a job you already have. Nearby homes get their own price from one link, reserve with a card and pay after the work is done.',
+      },
+      {
         text: 'Send invoices and get paid by card',
         small: 'Bill households directly through Pantopus after a job or a street Crew Day. Invoices arrive in their digital Mail with a Pay button.',
+      },
+      {
+        text: 'A punch card that brings people back',
+        small: 'Give something off after a number of orders, or an amount spent. Orders paid by card count by themselves, and the customer uses the reward with one tap.',
       },
       {
         text: 'Host local Plans and classes',
@@ -97,6 +128,18 @@ const questions = (fees: BusinessFees | null) => [
     a: `Yes. Claiming your business, your Business File and your public page at pantopus.com/b/your-name are $0 forever, and nobody can pay to rank higher. ${feeAnswer(fees)}`,
   },
   {
+    q: 'Can customers order ahead from my Pantopus page?',
+    a: `Yes. Turn on pickup orders and people can order the products and menu items on your page. They pay by card, held when they order and charged only when you accept, or at pickup if you allow it (up to $50 an order unless you change it).${fees ? ['', ...saleLine(fees, 'orders'), fees.summary.pickup_paid_there].filter((part) => part !== undefined).join(' ') : ''}`,
+  },
+  {
+    q: 'Can customers schedule a pickup for another day?',
+    a: 'Yes, if you turn it on. They choose a day and time from your opening hours, up to 14 days ahead, and can order while you’re closed. You set how much notice you need and how many orders each time takes. They pay by card, or at pickup if you allow it: for that they need a verified home, or a phone number verified with a code.',
+  },
+  {
+    q: 'How do I put my menu or price list on Pantopus?',
+    a: 'Paste your website, take up to six photos of your menu or price list, or upload a PDF or a spreadsheet. Pantopus reads the items and the prices printed on them, you check the list, and one tap publishes it. A price that isn’t printed is left blank, never guessed.',
+  },
+  {
     q: 'How do I verify my business on Pantopus?',
     a: 'You can prove ownership with a code sent to the phone number on record, an email at your business domain, a DNS TXT record or meta tag on your website, or a postcard mailed to your commercial address. You can also link official state license, bond, insurance and registration records.',
   },
@@ -115,6 +158,7 @@ const questions = (fees: BusinessFees | null) => [
 ];
 
 const DEEPER = [
+  { href: '/crew-day', label: 'Crew Day', text: 'Serve several homes on one street in one trip.' },
   ...(isLaunchCutPath('/businesses/explore') ? [] : [{ href: '/businesses/explore', label: 'Find a business', text: 'Businesses with a page on Pantopus, by place and kind, with hours and reviews.' }]),
   { href: '/pricing', label: 'Pricing', text: 'What is free on Pantopus and what costs money.' },
   { href: '/mail', label: 'Mail', text: 'Bills, notices and offers delivered to verified homes at 7 a.m.' },

@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
 import app.pantopus.android.data.api.models.moments.MomentDotDto
 import app.pantopus.android.data.api.models.moments.MomentDotKinds
 import app.pantopus.android.data.api.models.moments.drawable
@@ -72,6 +73,8 @@ import app.pantopus.android.ui.screens.moments.components.MomentDotMarker
 import app.pantopus.android.ui.screens.moments.components.kindWords
 import app.pantopus.android.ui.screens.moments.components.stampFrame
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeUiState
+import app.pantopus.android.ui.screens.moments.fieldcard.MomentsStudioThingsViewModel
+import app.pantopus.android.ui.screens.moments.fieldcard.studioOffersThings
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -274,7 +277,8 @@ private fun IlluminateBody(
         }
     }
     // "A thing to name" (CONTRACT 7d): a photo of its own, while the author keeps Pantopus AI on.
-    val offersThings = app.pantopus.android.ui.screens.moments.fieldcard.studioOffersThings()
+    val things: MomentsStudioThingsViewModel = hiltViewModel()
+    val offersThings = studioOffersThings(things)
     if (dots.size < MomentDotDto.MOST) {
         Text("Add a dot", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -287,9 +291,12 @@ private fun IlluminateBody(
             ).filterNotNull().filterNot { madeUp && (it.first == MomentDotKinds.LINK || it.first == MomentDotKinds.WHISPER) }
                 .forEach { (kind, words) ->
                     Pill(words, tag = "moments.studio.dot.add.$kind") {
-                        val dot = newDot(kind, dots)
-                        onDots(dots + dot)
-                        onPick(dot.id)
+                        val add = {
+                            val dot = newDot(kind, dots)
+                            onDots(dots + dot)
+                            onPick(dot.id)
+                        }
+                        if (kind == MomentDotKinds.THING) things.beforeNaming(add) else add()
                     }
                 }
         }

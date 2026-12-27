@@ -154,14 +154,18 @@ public enum PlanRepeatChange: Encodable, Sendable, Hashable {
 /// or nil when the series is over (or the server couldn't post it).
 public struct PlanCancelResponse: Decodable, Sendable {
     public let nextPlanId: String?
+    /// A café has a table for the plan (contract 15, section 6.3).
+    public let tableQuestion: TableQuestionDTO?
 
     enum CodingKeys: String, CodingKey {
         case nextPlanId = "next_plan_id"
+        case tableQuestion = "table_question"
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         nextPlanId = container.lenient(String.self, forKey: .nextPlanId).flatMap { $0.isEmpty ? nil : $0 }
+        tableQuestion = container.lenient(TableQuestionDTO.self, forKey: .tableQuestion)
     }
 }
 

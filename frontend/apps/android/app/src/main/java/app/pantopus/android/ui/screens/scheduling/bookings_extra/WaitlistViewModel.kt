@@ -10,6 +10,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.bookings_extra
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.EventTypeDto
@@ -19,6 +20,7 @@ import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
+import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.pillar
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,14 +45,6 @@ data class WaitlistData(
     val pillar: SchedulingPillar,
     val seatTotal: Int,
     val entries: List<RosterPerson>,
-    // Seated-fill is not derivable here: the host waitlist endpoint is keyed on
-    // the event type (not a specific slot), so there is no single slot whose
-    // filled count we can read. We surface the seat total in the capacity strip
-    // and keep promote enabled; an accurate "N of M filled" + capacity-full
-    // (disabled promote) state needs a per-slot fill the API doesn't return.
-    val filled: Int = 0,
-    val isFull: Boolean = false,
-    val seatsOpen: Int = seatTotal,
 )
 
 /**
@@ -66,7 +60,13 @@ class WaitlistViewModel
         private val repo: SchedulingRepository,
         private val homes: HomesRepository,
         private val auth: AuthRepository,
+        savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
+        /** Whose service, from the menu that opened it; null finds the first owner with services, as before. */
+        private val asked: SchedulingOwner? =
+            savedStateHandle.get<String>(SchedulingRoutes.ARG_OWNER_KIND)?.let { kind ->
+                SchedulingOwner.fromRoute(kind, savedStateHandle[SchedulingRoutes.ARG_OWNER_ID])
+            }
         private val _state = MutableStateFlow<WaitlistUiState>(WaitlistUiState.Loading)
         val state: StateFlow<WaitlistUiState> = _state.asStateFlow()
 
@@ -81,7 +81,7 @@ class WaitlistViewModel
         private var owner: SchedulingOwner = SchedulingOwner.Personal
         private var options: List<EventTypeOption> = emptyList()
         private var eventTypesById: Map<String, EventTypeDto> = emptyMap()
-        private var selectedId: String? = null
+        private var selectedId: String? = savedStateHandle[SchedulingRoutes.ARG_EVENT_TYPE_ID]
         private var started = false
 
         fun start() {
@@ -100,7 +100,7 @@ class WaitlistViewModel
                 // each pillar in order and picking the first that has active event
                 // types. This replaces the prior hardcoded Personal owner so that
                 // Business and Home hosts see their pillar accent correctly.
-                owner = resolveOwner()
+                owner = asked ?: resolveOwner()
                 when (val r = repo.getEventTypes(owner)) {
                     is NetworkResult.Failure -> _state.value = WaitlistUiState.Error("Couldn't load your event types.")
                     is NetworkResult.Success -> {
@@ -132,7 +132,7 @@ class WaitlistViewModel
         }
 
         fun refresh() {
-            if (selectedId == null) load() else loadWaitlist()
+            if (options.isEmpty()) load() else loadWaitlist()
         }
 
         fun select(id: String) {

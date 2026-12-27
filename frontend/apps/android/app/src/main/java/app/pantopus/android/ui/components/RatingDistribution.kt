@@ -135,7 +135,7 @@ private fun SummaryColumn(
             }
         }
         Text(
-            text = if (hasReviews) "$count reviews" else "No reviews",
+            text = if (hasReviews) reviewsWords(count) else "No reviews",
             color = PantopusColors.appTextSecondary,
             fontSize = 10.5.sp,
         )
@@ -196,6 +196,8 @@ private fun StarGlyph(
 
 private fun formatAverage(average: Double): String = String.format(Locale.US, "%.1f", average)
 
+private fun reviewsWords(count: Int): String = if (count == 1) "1 review" else "$count reviews"
+
 private fun accessibility(
     hasReviews: Boolean,
     average: Double,
@@ -204,7 +206,7 @@ private fun accessibility(
     if (!hasReviews) {
         "No reviews yet"
     } else {
-        "Rated ${formatAverage(average)} out of 5 stars from $count reviews"
+        "Rated ${formatAverage(average)} out of 5 stars from ${reviewsWords(count)}"
     }
 
 @Preview(showBackground = true, widthDp = 360, heightDp = 320, backgroundColor = 0xFFF6F7F9)

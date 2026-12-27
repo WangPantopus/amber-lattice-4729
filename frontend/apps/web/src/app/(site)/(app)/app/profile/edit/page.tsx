@@ -314,7 +314,11 @@ export default function EditProfilePage() {
                   className={inputClass + (neighborNameError || serverNameError ? inputErrorClass : '')}
                 />
                 {neighborNameError || serverNameError ? <p className={fieldErrorClass} role="alert">{neighborNameError || serverNameError}</p> : null}
-                <p id="profile-neighbor-name-help" className={helpClass}>A first name or nickname is fine. Your account name stays private.</p>
+                <p id="profile-neighbor-name-help" className={helpClass}>
+                  {view?.shownToOthers && trimmedNeighborName === savedNeighborName
+                    ? `Your connections and the people you live with see the whole name. Others see “${view.shownToOthers}”`
+                    : 'A first name or nickname is fine. Your account name stays private.'}
+                </p>
                 {view && accountName && trimmedNeighborName !== accountName ? (
                   <button
                     type="button"
@@ -594,6 +598,8 @@ export default function EditProfilePage() {
                   }}
                   placeholder="123 Main St"
                   near={homeCenter}
+                  streetOnly
+                  quietUntilTyped
                   inputClassName="w-full px-4 py-2 border border-app-strong rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 text-app bg-surface"
                 />
                 {fieldErrors.address ? <p className={fieldErrorClass}>{fieldErrors.address}</p> : null}

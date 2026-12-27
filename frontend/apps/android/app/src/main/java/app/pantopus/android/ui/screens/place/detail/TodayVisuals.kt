@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,7 +43,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -58,12 +56,10 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.place.AirQualityCategory
 import app.pantopus.android.data.api.models.place.GoodDayVerdict
 import app.pantopus.android.data.api.models.place.PlaceCalendarEvent
-import app.pantopus.android.data.api.models.place.PlaceGoodDayTile
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.SkyPalette
-import kotlinx.coroutines.delay
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -197,71 +193,6 @@ private fun verdictTone(verdict: GoodDayVerdict) =
         GoodDayVerdict.CAUTION -> VerdictTone(PantopusColors.warning, PantopusColors.warningBg, PantopusIcon.Info)
         GoodDayVerdict.NO -> VerdictTone(PantopusColors.appTextMuted, PantopusColors.appSurfaceSunken, PantopusIcon.X)
         GoodDayVerdict.UNKNOWN -> VerdictTone(PantopusColors.appTextMuted, PantopusColors.appSurfaceSunken, PantopusIcon.Minus)
-    }
-
-/** One verdict: the activity in a tinted bubble, a verdict mark, the question, the answer in the verdict's colour. */
-@Composable
-fun TodayGoodDayTile(
-    tile: PlaceGoodDayTile,
-    open: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val tone = verdictTone(tile.verdict)
-    val shape = RoundedCornerShape(16.dp)
-    Column(
-        modifier =
-            modifier
-                .fillMaxHeight()
-                .clip(shape)
-                .background(PantopusColors.appSurface)
-                .border(if (open) 1.5.dp else 1.dp, if (open) tone.fg else PantopusColors.appBorder, shape)
-                .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Box(
-                modifier = Modifier.size(40.dp).clip(CircleShape).background(tone.bg),
-                contentAlignment = Alignment.Center,
-            ) { Text(tile.glyph, fontSize = (21 / LocalDensity.current.fontScale).sp) }
-            Spacer(modifier = Modifier.weight(1f))
-            Box(
-                modifier = Modifier.size(19.dp).clip(CircleShape).background(tone.fg),
-                contentAlignment = Alignment.Center,
-            ) { PantopusIconImage(tone.mark, null, size = 11.dp, strokeWidth = 3.2f, tint = PantopusColors.appSurface) }
-        }
-        Text(tile.label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appTextSecondary)
-        Text(tile.answer, fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = tone.fg)
-    }
-}
-
-/**
- * A tile's pop-in: from 88 % scale and clear to full size, staggered by [index], once per [key].
- * Returns the progress for [popIn]; it starts at full size when [animate] is false.
- */
-@Composable
-fun rememberPopIn(
-    key: Any,
-    index: Int,
-    animate: Boolean,
-): Float {
-    val pop = remember(key) { Animatable(if (animate) POP_FROM else 1f) }
-    LaunchedEffect(key) {
-        if (pop.value < 1f) {
-            delay(index * 70L)
-            pop.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 300f))
-        }
-    }
-    return pop.value
-}
-
-private const val POP_FROM = 0.88f
-
-/** Scales and fades a tile by its [rememberPopIn] progress. */
-fun Modifier.popIn(progress: Float): Modifier =
-    graphicsLayer {
-        scaleX = progress
-        scaleY = progress
-        alpha = ((progress - POP_FROM) / (1f - POP_FROM)).coerceIn(0f, 1f)
     }
 
 // ─── Two-week strip of the address calendar ─────────────────

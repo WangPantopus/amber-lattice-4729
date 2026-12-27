@@ -73,7 +73,7 @@ final class PlacePresentationTests: XCTestCase {
     func testDerivePulseFloatsCapturedHeatWarning() throws {
         let intel = try intelligence()
         let pulse = PlacePresentation.derivePulse(intel)
-        XCTAssertEqual(pulse.variant, .alert)
+        XCTAssertEqual(pulse.chip.tone, .warning)
         XCTAssertEqual(pulse.title, "Extreme Heat Warning")
     }
 
@@ -93,7 +93,7 @@ final class PlacePresentationTests: XCTestCase {
           "onset": null, "ends": null } ] }
         """)
         let pulse = PlacePresentation.derivePulse(intel)
-        XCTAssertEqual(pulse.variant, .alert)
+        XCTAssertEqual(pulse.chip.tone, .warning)
         XCTAssertEqual(pulse.title, "Wind Advisory until 6 PM")
         XCTAssertEqual(pulse.nudgeText, "Secure loose objects.")
     }
@@ -104,7 +104,7 @@ final class PlacePresentationTests: XCTestCase {
           "dominant_pollutant": "pm25", "health_message": "Limit time outdoors." }
         """)
         let pulse = PlacePresentation.derivePulse(intel)
-        XCTAssertEqual(pulse.variant, .alert)
+        XCTAssertEqual(pulse.chip.tone, .warning)
         XCTAssertTrue(pulse.title.contains("unhealthy"))
         XCTAssertEqual(pulse.nudgeText, "Limit time outdoors.")
     }

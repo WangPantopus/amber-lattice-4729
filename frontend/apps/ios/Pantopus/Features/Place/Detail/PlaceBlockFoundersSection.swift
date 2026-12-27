@@ -62,10 +62,11 @@ final class PlaceBlockFoundersViewModel {
                 BlockFoundersEndpoints.status(homeId: homeId)
             )
             state = .loaded(response.block)
-        } catch let error as APIError {
-            state = .error(message: error.errorDescription ?? "Couldn't load your block.")
         } catch {
-            state = .error(message: "Couldn't load your block.")
+            // Left before the answer, or a re-read that failed: what shows stays.
+            if Task.isCancelled { return }
+            if case .loaded = state { return }
+            state = .error(message: (error as? APIError)?.errorDescription ?? "Couldn't load your block.")
         }
     }
 
@@ -108,6 +109,8 @@ final class PlaceBlockFoundersViewModel {
             inviteError = "Enter the home's street address, city, two-letter state, and ZIP."
             return
         }
+        // One real card a tap: a second tap waits for the first card's answer.
+        guard !isSending else { return }
         isSending = true
         inviteError = nil
         inviteSent = nil
@@ -158,8 +161,6 @@ final class PlaceBlockFoundersViewModel {
 
 struct PlaceBlockFoundersSection: View {
     let vm: PlaceBlockFoundersViewModel
-    /// Opens the postcard screen for someone verified by a fast check (block invites need a mailed code).
-    var onMailCode: (() -> Void)?
 
     var body: some View {
         switch vm.state {
@@ -173,7 +174,16 @@ struct PlaceBlockFoundersSection: View {
                     Text(message)
                         .font(.system(size: 13.5))
                         .foregroundStyle(Theme.Color.appTextMuted)
-                    PlaceMailCodeRetry(homeId: vm.homeId, onMailCode: onMailCode) { await vm.load() }
+                    Button {
+                        Task { await vm.load() }
+                    } label: {
+                        Text("Try again")
+                            .font(.system(size: 13, weight: .semibold))
+                            .pointerHighlightsWords()
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .accessibilityIdentifier("place.tryAgain")
                 }
             }
             .accessibilityIdentifier("place.blockFounders.error")
@@ -182,7 +192,9 @@ struct PlaceBlockFoundersSection: View {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     BlockFounderRankCard(status: status)
                     BlockFounderMetersCard(meters: status.meters ?? [])
-                    BlockInviteForm(vm: vm, status: status)
+                    if status.invitesByMail != false {
+                        BlockInviteForm(vm: vm, status: status)
+                    }
                 }
             } else {
                 BlockFoundersUnavailableCard()

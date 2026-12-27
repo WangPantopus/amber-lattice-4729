@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.gigs.tasks_map.taskCategoryGlyph
 import app.pantopus.android.ui.screens.shared.wizard.blocks.HeadlineBlock
 import app.pantopus.android.ui.screens.shared.wizard.blocks.SubcopyBlock
@@ -168,8 +169,8 @@ data class GigModulePrompt(
 
 /**
  * A12.8 — live module prompts derived from the form: When ← schedule,
- * Where ← location, Effort ← estimatedHours, Photos ← photoIds, Budget ←
- * budget fields. Empty until an archetype is detected.
+ * Where ← location, Effort ← length, Photos ← photoIds, Price ← the price
+ * step. Empty until an archetype is detected.
  */
 fun gigMagicModulePrompts(form: GigComposeFormState): List<GigModulePrompt> {
     if (form.detectedArchetype == null && form.category == null) return emptyList()
@@ -179,14 +180,9 @@ fun gigMagicModulePrompts(form: GigComposeFormState): List<GigModulePrompt> {
     val whereFilled =
         form.locationMode != null &&
             (form.locationMode != GigComposeLocationMode.APlace || form.placeAddress.isComplete)
-    val effortFilled = form.estimatedHours.isNotBlank()
+    val length = form.length
     val photosFilled = form.photoIds.isNotEmpty()
-    val budgetFilled =
-        when (form.budgetType) {
-            null -> false
-            GigComposeBudgetType.Offers -> true
-            else -> form.budgetMin.isNotBlank()
-        }
+    val price = form.priceValue
     return listOf(
         GigModulePrompt(
             id = "when",
@@ -206,8 +202,8 @@ fun gigMagicModulePrompts(form: GigComposeFormState): List<GigModulePrompt> {
             id = "effort",
             icon = PantopusIcon.Timer,
             label = "Effort",
-            value = if (effortFilled) "~${form.estimatedHours} hours" else "Add an estimate",
-            isFilled = effortFilled,
+            value = length?.label ?: "Add an estimate",
+            isFilled = length != null,
         ),
         GigModulePrompt(
             id = "photos",
@@ -215,7 +211,7 @@ fun gigMagicModulePrompts(form: GigComposeFormState): List<GigModulePrompt> {
             label = "Photos",
             value =
                 when (form.photoIds.size) {
-                    0 -> "Recommended for better bids"
+                    0 -> "Recommended for better offers"
                     1 -> "1 photo"
                     else -> "${form.photoIds.size} photos"
                 },
@@ -224,9 +220,9 @@ fun gigMagicModulePrompts(form: GigComposeFormState): List<GigModulePrompt> {
         GigModulePrompt(
             id = "budget",
             icon = PantopusIcon.Wallet,
-            label = "Budget",
-            value = if (budgetFilled) modulePromptBudgetValue(form) else "Set a budget",
-            isFilled = budgetFilled,
+            label = "Price",
+            value = if (form.way.asksPrice) price?.let(::gigMoney) ?: "Set a price" else form.way.label,
+            isFilled = price != null || !form.way.asksPrice,
         ),
     )
 }
@@ -245,15 +241,6 @@ private fun modulePromptWhereValue(form: GigComposeFormState): String =
         GigComposeLocationMode.Virtual -> "Remote / Online"
         GigComposeLocationMode.APlace -> form.placeAddress.line1.ifBlank { "A place" }
         null -> "Add a location"
-    }
-
-private fun modulePromptBudgetValue(form: GigComposeFormState): String =
-    when (form.budgetType) {
-        GigComposeBudgetType.Offers -> "Open to bids"
-        GigComposeBudgetType.Hourly -> "$${form.budgetMin}/hr"
-        GigComposeBudgetType.Fixed ->
-            if (form.budgetMax.isNotBlank()) "$${form.budgetMin}–$${form.budgetMax}" else "$${form.budgetMin}"
-        null -> "Set a budget"
     }
 
 /** Module-prompt row id → the wizard step that owns the missing detail. */
@@ -383,7 +370,7 @@ internal fun MagicDescribeStep(
     val focusManager = LocalFocusManager.current
     ComposeIdentityChip(state, vm)
     HeadlineBlock("What do you need done?")
-    SubcopyBlock("Describe it in your own words. Pantopus figures out the category, fills in the details, and posts it for bids.")
+    SubcopyBlock("Describe it in your own words. Pantopus figures out the category and fills in the details. You set the price.")
     MagicDescribeCard(
         text = state.form.describeText,
         onTextChange = vm::setDescribeText,
@@ -1052,10 +1039,8 @@ object GigComposeMagicSampleData {
             detectedArchetype = GigComposeCategory.Handyman,
             taskArchetype = "home_service",
             category = GigComposeCategory.Handyman,
-            budgetType = GigComposeBudgetType.Fixed,
-            budgetMin = "80",
-            budgetMax = "120",
-            estimatedHours = "2",
+            price = "80",
+            length = GigTaskLength.TwoHours,
             scheduleType = GigComposeScheduleType.Flexible,
             locationMode = GigComposeLocationMode.YourAddress,
         )

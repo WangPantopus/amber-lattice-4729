@@ -14,9 +14,17 @@ import SwiftUI
 struct HomeDashboardView: View {
     @Environment(AuthManager.self) private var auth
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
     @State private var viewModel: HomeDashboardViewModel
     @State private var showsInviteOwner = false
+    /// The invitation as a page, its fields beside what it says (`HomeSheetWay.fillsWindow`). It covers this screen, so
+    /// unlike the sheet it stays when this one goes off the screen.
+    @State private var invitePage: HomeFormOpening?
     @State private var isVisible = false
+    /// The + stands in the bar: on a page this small it would float over the tiles (`isSmall`).
+    @State private var plusInBar = false
+    @State private var showsCreate = false
 
     private static let actionLabels: [String: String] = [
         "add_task": "Add Task",
@@ -72,6 +80,8 @@ struct HomeDashboardView: View {
     /// Push onto the host stack when the user taps the Access codes
     /// onboarding step. Receives this home's id and optional display name.
     private let onOpenAccessCodes: ((String, String?) -> Void)?
+    /// Pushed onto the host stack from the "Guest passes" tile.
+    private let onOpenGuestPasses: ((String) -> Void)?
     /// Push onto the host stack when the user taps the Tasks (T6.3c)
     /// quick-action tile. Receives this home's id so the destination
     /// can pre-fetch.
@@ -117,6 +127,13 @@ struct HomeDashboardView: View {
     private let onOpenOwnership: ((String) -> Void)?
     /// "Your home's record" near the top — the host's record page for this home.
     private let onOpenRecord: ((String) -> Void)?
+    /// "Residency status", for someone who can't open this home yet: what happens next with their request.
+    private let onOpenResidencyStatus: ((String) -> Void)?
+    /// After a recorded sale (VERIFY2): the leave-this-home step, and the verify sheet. Without both, the question isn't
+    /// asked here.
+    private let onMovedOut: ((String) -> Void)?
+    private let onConfirmHome: ((String) -> Void)?
+    @State private var sale: SaleQuestionModel
 
     init(
         homeId: String,
@@ -132,6 +149,7 @@ struct HomeDashboardView: View {
         onOpenEmergency: ((String) -> Void)? = nil,
         onOpenPackages: ((String) -> Void)? = nil,
         onOpenAccessCodes: ((String, String?) -> Void)? = nil,
+        onOpenGuestPasses: ((String) -> Void)? = nil,
         onOpenTasks: ((String) -> Void)? = nil,
         onOpenMaintenance: ((String) -> Void)? = nil,
         onOpenIssues: ((String) -> Void)? = nil,
@@ -144,7 +162,10 @@ struct HomeDashboardView: View {
         onTrackPackage: ((String) -> Void)? = nil,
         onSendMail: ((String) -> Void)? = nil,
         onOpenOwnership: ((String) -> Void)? = nil,
-        onOpenRecord: ((String) -> Void)? = nil
+        onOpenRecord: ((String) -> Void)? = nil,
+        onOpenResidencyStatus: ((String) -> Void)? = nil,
+        onMovedOut: ((String) -> Void)? = nil,
+        onConfirmHome: ((String) -> Void)? = nil
     ) {
         _viewModel = State(initialValue: HomeDashboardViewModel(homeId: homeId))
         self.homeId = homeId
@@ -160,6 +181,7 @@ struct HomeDashboardView: View {
         self.onOpenEmergency = onOpenEmergency
         self.onOpenPackages = onOpenPackages
         self.onOpenAccessCodes = onOpenAccessCodes
+        self.onOpenGuestPasses = onOpenGuestPasses
         self.onOpenTasks = onOpenTasks
         self.onOpenMaintenance = onOpenMaintenance
         self.onOpenIssues = onOpenIssues
@@ -173,6 +195,10 @@ struct HomeDashboardView: View {
         self.onSendMail = onSendMail
         self.onOpenOwnership = onOpenOwnership
         self.onOpenRecord = onOpenRecord
+        self.onOpenResidencyStatus = onOpenResidencyStatus
+        self.onMovedOut = onMovedOut
+        self.onConfirmHome = onConfirmHome
+        _sale = State(initialValue: SaleQuestionModel(homeId: homeId))
     }
 
     /// Current signed-in user's email; used by the Invite Owner form
@@ -206,6 +232,11 @@ struct HomeDashboardView: View {
             Analytics.track(.screenHomeDashboardViewed)
         }
         .task { await viewModel.activate(ifCurrent: viewModel.activationRevision) }
+        // The notice about a recorded sale opens this page.
+        .task {
+            guard onMovedOut != nil, onConfirmHome != nil else { return }
+            await sale.follow(HomeVerifyOptionsStore.shared.load(homeId: homeId))
+        }
         .onDisappear { isVisible = false
             showsInviteOwner = false
             // A sub-screen on top: an owner's or household member's dashboard
@@ -232,10 +263,15 @@ struct HomeDashboardView: View {
         }
         .onChange(of: viewModel.isCurrent) { _, current in
             if !current { showsInviteOwner = false
+                invitePage = nil
                 viewModel.retireSession()
             }
         }
-        .toolbar(onBack == nil ? .automatic : .hidden, for: .navigationBar)
+        .homeFormPage(item: $invitePage) { _ in
+            InviteOwnerFormView(homeId: homeId, currentUserEmail: currentUserEmail) { invitePage = nil }
+        }
+        // Beside My homes the bar is that list's, with its title and Back.
+        .toolbar(onBack == nil || isOpenedBesideList ? .automatic : .hidden, for: .navigationBar)
     }
 
     /// Room below the last card for the floating + button and its margin.
@@ -254,25 +290,98 @@ struct HomeDashboardView: View {
 
     private func limitedEntry(_ content: HomeDashboardLimitedContent) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
-            if let onBack { Button("Back", action: onBack) }
-            Text(content.title).font(.title2).bold()
-            Text(content.message)
-            if content.canOpenTasks {
-                Button("Open your Home tasks") { if viewModel.isCurrent { onOpenTasks?(homeId) } }
-                    .accessibilityIdentifier("homeDashboard_limitedTasks")
+            if let onBack, !isOpenedBesideList {
+                // Back in the window's top-left corner on an iPad, where the system's bar puts it, not mid-screen at
+                // the reading column's edge. The bar carries the page's margin inside it (and gives it back outside),
+                // so on an iPad Back keeps that margin from the window's edge; on a phone the two cancel.
+                HStack {
+                    Button("Back", action: onBack)
+                    Spacer(minLength: 0)
+                    if isInMenu { NavigationMenuButton(accessibilityIdentifier: "homeDashboard_menu") }
+                }
+                .padding(.horizontal, Spacing.s4)
+                .topBarSpansWindow()
+                .padding(.horizontal, -Spacing.s4)
             }
-            if content.verificationKind == "ownership" {
-                Button("Continue ownership verification") { if viewModel.isCurrent { onClaimOwnership?() } }
-                    .accessibilityIdentifier("homeDashboard_verifyOwnership")
-                Button("View your ownership claims") { if viewModel.isCurrent { onOpenClaimsList?() } }
+            // Picked by device, which a fold doesn't change: on a big screen what it says is a card in the middle of the
+            // page; phones keep the page as it is.
+            if WideLayout.mayBeBigScreen {
+                ScrollView {
+                    limitedWords(content)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .shortPageCard(padding: Spacing.s5)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            } else {
+                limitedWords(content)
             }
-            Button("Reload current Home access") { Task { await viewModel.refresh() } }
-                .accessibilityIdentifier("homeDashboard_accessRetry")
         }
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("homeDashboard_limited")
+    }
+
+    private func limitedWords(_ content: HomeDashboardLimitedContent) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            Text(content.title).font(.title2).bold()
+            Text(content.message)
+            if content.canOpenTasks {
+                Button("Open your Home tasks") { if viewModel.isCurrent { onOpenTasks?(homeId) } }
+                    .shortPageButton(.primary)
+                    .accessibilityIdentifier("homeDashboard_limitedTasks")
+            }
+            if content.verificationKind == "residency", let onOpenResidencyStatus {
+                Button("Residency status") { if viewModel.isCurrent { onOpenResidencyStatus(homeId) } }
+                    .shortPageButton(content.canOpenTasks ? .secondary : .primary)
+                    .accessibilityIdentifier("homeDashboard_residencyStatus")
+            }
+            if content.verificationKind == nil, let refused = content.refused, refused.waits() == nil {
+                Button("Send another document") {
+                    guard viewModel.isCurrent else { return }
+                    if refused.isResident { onOpenResidencyStatus?(homeId) } else { onClaimOwnership?() }
+                }
+                .shortPageButton(.primary)
+                .accessibilityIdentifier("homeDashboard_sendAnotherDocument")
+            }
+            if content.verificationKind == "ownership" {
+                Button("Continue ownership verification") { if viewModel.isCurrent { onClaimOwnership?() } }
+                    .shortPageButton(content.canOpenTasks ? .secondary : .primary)
+                    .accessibilityIdentifier("homeDashboard_verifyOwnership")
+                Button("View your ownership claims") { if viewModel.isCurrent { onOpenClaimsList?() } }
+                    .shortPageButton()
+            }
+            Button("Reload current Home access") { Task { await viewModel.refresh() } }
+                .shortPageButton()
+                .accessibilityIdentifier("homeDashboard_accessRetry")
+        }
+    }
+
+    /// This home is the one chosen in the side menu.
+    private var isInMenu: Bool {
+        rootTabs?.menuHomeId == homeId
+    }
+
+    /// The closed iPhone Duo's page, and the smallest iPhones': a phone's width and less than 700 pt high.
+    private static func isSmall(_ page: GeometryProxy) -> Bool {
+        let around = page.safeAreaInsets
+        return page.size.width < 500 && page.size.height + around.top + around.bottom < 700
+    }
+
+    /// The + in the bar, where the page is too small for it to float.
+    private var createAction: ContentDetailTopBarAction? {
+        guard plusInBar, !createActions.isEmpty else { return nil }
+        return ContentDetailTopBarAction(icon: .plus, accessibilityLabel: "Create") {
+            Task { @MainActor in showsCreate = true }
+        }
+    }
+
+    /// `☰`: a home's menu opens from its own page. Past the home's pages the menu is the person's own again (2026-12-26).
+    private var menuAction: ContentDetailTopBarAction? {
+        guard isInMenu, let rootTabs else { return nil }
+        return ContentDetailTopBarAction(icon: .menu, accessibilityLabel: "Menu") {
+            Task { @MainActor in rootTabs.showsNavigationMenu = true }
+        }
     }
 
     // swiftlint:disable:next function_body_length
@@ -292,6 +401,8 @@ struct HomeDashboardView: View {
                     Task { @MainActor in handler(id) }
                 }
             },
+            topBarSecondaryAction: menuAction,
+            topBarThirdAction: createAction,
             header: {
                 HomeHeroHeader(
                     address: content.address,
@@ -301,6 +412,11 @@ struct HomeDashboardView: View {
             },
             body: {
                 VStack(spacing: Spacing.s4) {
+                    if sale.stage != .none {
+                        SaleQuestionCard(model: sale, onMovedOut: { onMovedOut?(homeId) }, onConfirm: { onConfirmHome?(homeId) })
+                            .padding(.horizontal, Spacing.s4)
+                            .besideFold()
+                    }
                     recordEntry
                     if let notice = viewModel.staleNotice {
                         RefreshNotice(text: notice) { Task { await viewModel.refresh() } }
@@ -310,10 +426,12 @@ struct HomeDashboardView: View {
                             handleSecurityBannerCTA(security.action)
                         }
                         .padding(.horizontal, Spacing.s4)
+                        .besideFold()
                     }
                     if let attention = content.attentionSummary {
                         NeedsAttentionBanner(summary: attention) { handleQuickAction($0) }
                             .padding(.horizontal, Spacing.s4)
+                            .besideFold()
                     }
                     GridTabsBody(
                         quickActions: content.quickActions,
@@ -326,9 +444,10 @@ struct HomeDashboardView: View {
                         overview: {
                             if let brandNew {
                                 BrandNewHomeSection(brandNew: brandNew) { handleQuickAction($0) }
-                            } else if WideLayout.isPad {
-                                // On an iPad the home's intelligence cards and its overview sit side by side where
-                                // the page holds two columns; one column, in this order, where it doesn't.
+                            } else if WideLayout.mayBeBigScreen, showsIntelligence {
+                                // On an iPad and the open Duo the home's intelligence cards and its overview sit side
+                                // by side where the page holds two columns; one column, in this order, where it
+                                // doesn't.
                                 WideColumns {
                                     VStack(alignment: .leading, spacing: Spacing.s4) {
                                         homeIntelligenceStack
@@ -338,6 +457,8 @@ struct HomeDashboardView: View {
                                         .padding(.top, Spacing.s4)
                                         .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                                 }
+                                // Only while there are two columns to fill it: the overview alone keeps a reading width.
+                                .wideColumnsScreen()
                             } else {
                                 VStack(alignment: .leading, spacing: Spacing.s4) {
                                     homeIntelligenceStack
@@ -358,27 +479,31 @@ struct HomeDashboardView: View {
         // behind it took a fifth of the screen and kept the bar from sliding
         // away.
         .overlay(alignment: .bottomTrailing) {
-            if !createActions.isEmpty {
+            if !createActions.isEmpty, !plusInBar {
                 FABCreateCTA(actions: createActions) { handleFabAction($0) }
                     .padding(Spacing.s4)
             }
         }
+        .onGeometryChange(for: Bool.self) { Self.isSmall($0) } action: { plusInBar = $0 }
+        .createSheet(isPresented: $showsCreate, actions: createActions) { handleFabAction($0) }
         .sheet(isPresented: $showsInviteOwner) {
             InviteOwnerFormView(
                 homeId: homeId,
                 currentUserEmail: currentUserEmail
             ) { showsInviteOwner = false }
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+                .presentationSizingPageOnIPad()
         }
     }
 
     private func overviewSection(_ content: HomeDashboardContent) -> some View {
         HomeOverviewSection(
             content: content,
-            onOpenEmergency: { if viewModel.can("sensitive.view") { onOpenEmergency?(homeId) } },
+            onOpenEmergency: { if viewModel.can("emergency.view") { onOpenEmergency?(homeId) } },
             onOpenIssues: viewModel.can("maintenance.view")
                 ? onOpenIssues.map { openIssues in { openIssues(homeId) } } : nil,
             canViewActivity: viewModel.shows("security.manage"),
-            canViewEmergency: viewModel.shows("sensitive.view")
+            canViewEmergency: viewModel.shows("emergency.view")
         )
     }
 
@@ -396,6 +521,14 @@ struct HomeDashboardView: View {
             .padding(.horizontal, Spacing.s4)
             .accessibilityIdentifier("homeDashboard.record")
         }
+    }
+
+    /// This person has an intelligence card. Someone who may read none of them has the overview alone, rather than
+    /// beside an empty column.
+    private var showsIntelligence: Bool {
+        if case .forbidden = viewModel.healthScore, case .forbidden = viewModel.checklist,
+           case .forbidden = viewModel.billTrends, viewModel.access?.isOwner != true { return false }
+        return true
     }
 
     /// H1 — health-score ring + seasonal checklist + property value +
@@ -457,7 +590,7 @@ struct HomeDashboardView: View {
         switch action {
         case .inviteCoOwner:
             guard viewModel.can("ownership.manage") else { return }
-            showsInviteOwner = true
+            inviteOwner()
         case .openSecuritySettings:
             if let onOpenSettings {
                 let id = homeId
@@ -545,10 +678,16 @@ struct HomeDashboardView: View {
             "view_emergency": { onOpenEmergency?(homeId) },
             "view_packages": { onOpenPackages?(homeId) },
             "access_codes": { onOpenAccessCodes?(homeId, currentAddress) },
+            "guest_passes": { onOpenGuestPasses?(homeId) },
+            "view_owners": { onOpenOwnership?(homeId) },
             "view_tasks": { onOpenTasks?(homeId) },
             "view_claims": { onOpenClaimsList?() },
             "view_property_details": { onOpenPropertyDetails?(homeId) }
         ]
+    }
+
+    private func inviteOwner() {
+        if HomeSheetWay.fillsWindow { invitePage = HomeFormOpening() } else { showsInviteOwner = true }
     }
 
     private func openMembersOrInvite() {
@@ -557,7 +696,7 @@ struct HomeDashboardView: View {
         if let onOpenMembers {
             onOpenMembers(homeId)
         } else if viewModel.access?.can("ownership.manage") == true {
-            showsInviteOwner = true
+            inviteOwner()
         }
     }
 

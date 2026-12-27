@@ -103,6 +103,8 @@ async function authorizeUpcomingGigs() {
       .eq('status', 'assigned')
       .in('payment_status', [PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.CANCELED])
       .not('payment_id', 'is', null)
+      // A Need now task starts as it is accepted: leave its owner a quarter of an hour to fix a refused card.
+      .lte('accepted_at', new Date(now.getTime() - 15 * 60 * 1000).toISOString())
       .lte('scheduled_start', twoHoursFromNow.toISOString());
 
     if (failedErr) {
@@ -118,6 +120,7 @@ async function authorizeUpcomingGigs() {
       try {
         const result = await recover({ gigId: gig.id, scheduler: true, mode: 'cancel', expectedPaymentId: gig.payment_id });
         if (!result.cancelled) continue;
+        require('../services/liveCards').followTask(gig.id, 'status-change');
 
         // Notify both parties
         createNotification({

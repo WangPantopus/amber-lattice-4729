@@ -195,7 +195,8 @@ public struct ReportedCard: Sendable, Equatable {
 }
 
 /// Sheet content presented from `PublicProfileView` when the overflow's
-/// Report row is tapped.
+/// Report row is tapped (and from business profiles, reviews and mail).
+/// It sizes its own sheet: callers present it with no size.
 @MainActor
 public struct ReportUserSheet: View {
     @State private var viewModel: ReportUserSheetViewModel
@@ -245,7 +246,7 @@ public struct ReportUserSheet: View {
                 }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s3)
-                .padding(.bottom, Spacing.s10)
+                .modifier(ReportFormBottomPadding())
             }
             .background(Theme.Color.appBg.ignoresSafeArea())
             .navigationTitle(titleText)
@@ -253,14 +254,23 @@ public struct ReportUserSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Cancel", action: onClose)
+                        .disabled(viewModel.state == .submitting)
                         .accessibilityIdentifier("reportUser_cancel")
                 }
             }
+            .sendsOnCommandReturn("Report", enabled: viewModel.canSubmit, isSending: viewModel.state == .submitting) {
+                Task { await viewModel.submit() }
+            }
+            .mailClosesOnEscape("Cancel", dropsWords: !viewModel.details.isEmpty || viewModel.state == .submitting, perform: onClose)
             .accessibilityIdentifier("reportUserSheet")
             .onChange(of: viewModel.state) { _, newState in
                 if newState == .succeeded { onSubmitted() }
             }
         }
+        .modifier(ReportCardSize())
+        // A report on its way keeps the sheet, on a phone too: only it says when that failed.
+        .keepsTypedWords(!viewModel.details.isEmpty, isBusy: viewModel.state == .submitting)
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 
     @ViewBuilder private var intro: some View {
@@ -378,6 +388,26 @@ public struct ReportUserSheet: View {
     }
 }
 
+/// NavigationStack around a scroll view has no useful ideal height. Allow for the inline bar,
+/// intro, six reasons, four lines of details and both actions. The scroll view handles overflow.
+private struct ReportCardSize: ViewModifier {
+    @Environment(\.sheetFollowsContent) private var followsContent
+    @ScaledMetric(relativeTo: .body) private var formHeight: CGFloat = 760
+
+    func body(content: Content) -> some View {
+        content.frame(idealHeight: followsContent ? formHeight : nil)
+    }
+}
+
+/// The phone sheet's room under the buttons; a card in the middle of an iPad window ends closer to them.
+private struct ReportFormBottomPadding: ViewModifier {
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
+
+    func body(content: Content) -> some View {
+        content.padding(.bottom, isFittedCard ? Spacing.s5 : Spacing.s10)
+    }
+}
+
 /// One tappable row in the reason radio group.
 private struct ReportReasonRow: View {
     let reason: ReportReason
@@ -401,6 +431,7 @@ private struct ReportReasonRow: View {
                 .frame(minHeight: 48)
             }
             .buttonStyle(.plain)
+            .pointerRowHover()
             .accessibilityIdentifier("reportUser_reason_\(reason.rawValue)")
             .accessibilityLabel(label)
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)

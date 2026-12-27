@@ -39,7 +39,7 @@ async function wasMade(key) {
 
 /**
  * Store one Pantopus letter unless it is already there. `letter`: recipient fields, subject, content, summary,
- * key_facts, and optionally enclosures, drawer, privacy fields, category, `immediate` (in the box now, not special),
+ * key_facts, and optionally `actions` (up to three buttons under it: { label, href }, an address in the app), enclosures, drawer, privacy fields, category, `immediate` (in the box now, not special),
  * `delivered_at` (a given round instead of the next one), `round_from` (the time its round is counted from, for letters
  * written together) and `filed_folder_id` (it goes straight into that Vault folder, a receipt in Receipts).
  * Answers { id, created }.
@@ -87,6 +87,7 @@ async function send(key, letter) {
       summary_source: 'sender',
       summary_at: now.toISOString(),
       ...(letter.enclosures?.length ? { enclosures: letter.enclosures } : {}),
+      ...(letter.actions?.length ? { letter_actions: letter.actions.slice(0, 3) } : {}),
     },
   };
   const delivery = letter.delivered_at

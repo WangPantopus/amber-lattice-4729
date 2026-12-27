@@ -16,6 +16,7 @@ import type { MailActionName } from '@/lib/mailbox-api';
 import { useMailAction, useVaultFolders } from '@/lib/mailbox-queries';
 import { toast } from '@/components/ui/toast-store';
 import { mailLoadMessage } from './mailLoadMessage';
+import RefundNote from '@/components/money/RefundNote';
 
 function money(cents: number, currency: string): string {
   try {
@@ -106,10 +107,11 @@ export default function LetterActions({ piece, atEnd = false }: { piece: MailIte
       <div className="mx-auto max-w-2xl space-y-2">
         {error ? <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
 
-        {invoice?.state ? (
+        <RefundNote note={invoice?.refund_note} className="text-center text-sm" />
+        {invoice?.state && invoice.refund_note && !invoice.refunded_cents ? null : invoice?.state ? (
           <p className="flex items-center justify-center gap-1.5 rounded-xl border border-app-border bg-app-surface py-3 text-sm font-semibold text-app-text-strong">
             <RotateCcw className="h-4 w-4" aria-hidden />{' '}
-            {invoice.state === 'refunded' ? `Refunded · ${money(invoice.total_cents, invoice.currency)}`
+            {invoice.state === 'refunded' && !invoice.refund_note ? `Refunded · ${money(invoice.total_cents, invoice.currency)}`
               : `Partly refunded · ${money(invoice.refunded_cents || 0, invoice.currency)} of ${money(invoice.total_cents, invoice.currency)}`}
           </p>
         ) : invoice?.status === 'paid' ? (
@@ -132,7 +134,7 @@ export default function LetterActions({ piece, atEnd = false }: { piece: MailIte
           <div role="alertdialog" aria-label="Shred this mail?" className="rounded-xl border border-red-200 bg-red-50 p-3">
             <p className="text-sm font-semibold text-red-800">Shred this mail?</p>
             <p className="mt-0.5 text-sm text-red-700">
-              {piece.recipient_home_id ? 'It goes for everyone in your household. ' : ''}You can bring it back from Recently shredded for 30 days.
+              {piece.recipient_home_id && !piece.recipient_user_id ? 'It goes for everyone in your household. ' : ''}You can bring it back from Recently shredded for 30 days.
             </p>
             <div className="mt-2.5 flex gap-2">
               <button type="button" onClick={() => run('shred')} disabled={busy} className="min-h-[44px] flex-1 rounded-lg bg-red-700 px-3 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-60">

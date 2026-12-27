@@ -25,6 +25,8 @@ function safeRedirectPath(redirectTo, fallback = '/app/place') {
       /^\/book\/[a-zA-Z0-9_-]{1,128}(?:\/[a-zA-Z0-9_-]{1,128}(?:\/confirm)?)?$/.test(path) ||
       // "List your business": make an account from a customer's invitation and come back to it.
       path === '/list-your-business' ||
+      // A Crew Day's invitation: sign in to reserve and come back to it. (A visit's private link is never a target.)
+      /^\/crew-day\/[a-hjkmnp-z2-9]{8}$/.test(path) ||
       // Saving a receipt paid for without an account. Its token stays in the browser: an address that carries one is refused.
       (path === '/claim-receipt' && !suffix) ||
       /^\/@[a-zA-Z0-9_-]+$/.test(path) ||

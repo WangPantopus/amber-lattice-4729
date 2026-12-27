@@ -2,10 +2,10 @@
 //  ProfileHandshakeModel.swift
 //  Pantopus
 //
-//  The handshake (CONTRACT P4.2, board 18) from this phone's side. The sheet opens showing a code at once (phone-to-
-//  phone tap is a later step); the other phone's camera reads it, or this phone reads theirs. Both phones read the
-//  offer every 2 seconds while the sheet is open: the code turns over every 20 seconds, and each side sees the other
-//  say yes. Both yeses within two minutes make it. Nothing is read about where the phones are.
+//  The handshake (CONTRACT P4.2, board 18) from this phone's side. The sheet opens showing a code at once; the other
+//  phone reads it when the two are held together (ProfileHandshakeTouch) or with its camera, or this phone reads theirs.
+//  Both phones read the offer every 2 seconds while the sheet is open: the code turns over every 20 seconds, and each
+//  side sees the other say yes. Both yeses within two minutes make it. Nothing is read about where the phones are.
 //
 
 import Foundation
@@ -25,10 +25,16 @@ final class ProfileHandshakeModel {
     let withUserId: String?
     private(set) var phase: Phase = .starting
     private(set) var working = false
+    /// "Undo" went through. Kept here, not by the sheet: a window that turns narrow or wide draws the sheet anew.
+    private(set) var undone = false
     var problem: String?
     /// The camera is open over the code.
     var scanning = false
+    /// Holding the two phones together, as far as this one can.
+    let touch = ProfileHandshakeTouch()
     @ObservationIgnored private var polling: Task<Void, Never>?
+    /// The copies of the sheet on screen (`sheetDisappeared()`).
+    @ObservationIgnored private var sheets = 0
 
     init(withUserId: String?) {
         self.withUserId = withUserId
@@ -56,6 +62,7 @@ final class ProfileHandshakeModel {
     func start() async {
         phase = .starting
         problem = nil
+        undone = false
         do {
             let offer: ProfileHandshakeOfferDTO = try await APIClient.shared.request(
                 ProfilePageEndpoints.startHandshake(withUserId: withUserId)
@@ -70,10 +77,26 @@ final class ProfileHandshakeModel {
         }
     }
 
-    /// The code read off the other phone, exactly as scanned.
-    func read(code: String) async {
+    /// Looks for the phone beside this one while `code` is on screen, and stops when it isn't.
+    func holdTogether(showing code: String?) {
+        if let code {
+            touch.look(code: code) { [weak self] theirs in
+                Task { await self?.read(code: theirs, touched: true) }
+            }
+        } else {
+            touch.stop()
+        }
+    }
+
+    /// "Their phone is an Android": this iPhone reads the other phone's code over NFC.
+    func readAndroid() async {
+        if let code = await touch.readAndroid() { await read(code: code, touched: true) }
+    }
+
+    /// The code read off the other phone, exactly as scanned, or as it came when the phones were held together.
+    func read(code: String, touched: Bool = false) async {
         let text = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, !working else { return }
         working = true
         problem = nil
         defer { working = false }
@@ -84,7 +107,12 @@ final class ProfileHandshakeModel {
             scanning = false
             show(offer)
         } catch {
-            problem = Self.sentence(error, otherwise: "That code didn't work. Ask them to show it again.")
+            problem = Self.sentence(
+                error,
+                otherwise: touched
+                    ? "That didn't work. Hold your phones together again, or use the code."
+                    : "That code didn't work. Ask them to show it again."
+            )
         }
     }
 
@@ -111,25 +139,36 @@ final class ProfileHandshakeModel {
     }
 
     /// "Undo" within 24 hours of it being made: gone with no trace for either person.
-    func undo() async -> Bool {
-        guard let offer, let met = offer.met else { return false }
+    func undo() async {
+        guard let offer, let met = offer.met else { return }
         working = true
         problem = nil
         defer { working = false }
         do {
             _ = try await APIClient.shared.request(ProfilePageEndpoints.deleteHandshake(id: met.id), as: EmptyResponse.self)
             ProfilePageChange.post()
-            return true
+            undone = true
         } catch {
             problem = Self.sentence(error, otherwise: "Couldn't undo it. Try again.")
-            return false
         }
+    }
+
+    func sheetAppeared() {
+        sheets += 1
+    }
+
+    /// Making an iPad window narrow or wide again draws the sheet anew, and the new copy can come before or after the
+    /// old one goes. The handshake ends only once no copy is left.
+    func sheetDisappeared() {
+        sheets -= 1
+        Task { if sheets == 0 { close() } }
     }
 
     /// The sheet went away ("Not now", Done, or swiped down): no more reading, and an unfinished one stops for
     /// both phones.
-    func close() {
+    private func close() {
         polling?.cancel()
+        touch.stop()
         if let offer, offer.state != .made, offer.state != .ended { stopUnfinished(offer.id) }
     }
 

@@ -1,0 +1,87 @@
+'use strict';
+
+/**
+ * Which items of a business people can order, for its team: how many can be now, how many could be but aren't, and
+ * turning those on. An item typed in by hand starts off ("People can order it for pickup" is its own box), so a business
+ * can take orders while nothing on its page can be ordered; the team is told, and nothing turns on without their tap.
+ */
+
+const supabaseAdmin = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+
+const TABLE = 'BusinessCatalogItem';
+const ORDERABLE_KINDS = ['product', 'menu_item'];
+const MIN_ORDERABLE_CENTS = 50;
+// Items one filter may name: their ids travel in the address.
+const CHUNK = 100;
+
+/**
+ * An item on the page that could be ordered as it is (storefront.js checkItem's own rule) and isn't. Not one whose sizes
+ * or colors an import couldn't bring over (catalogImport/autoWire.js): people would order it without saying which, until
+ * its choices are added or the owner ticks its own box.
+ */
+const oneAndOff = (query) => query.eq('status', 'active').not('is_orderable', 'is', true).in('kind', ORDERABLE_KINDS)
+  .gte('price_cents', MIN_ORDERABLE_CENTS).or('price_max_cents.is.null,price_max_cents.eq.0');
+const couldBe = (query) => oneAndOff(query).or('details->>choices_left_out.is.null,modifiers.neq."[]"');
+const needsChoices = (query) => oneAndOff(query).eq('details->>choices_left_out', 'true').eq('modifiers', '[]');
+
+/**
+ * @returns {Promise<{ orderable_items: number, items_to_turn_on: number, items_needing_choices: number }|null>} null when they can't be counted, so
+ *   nobody is told a number that isn't so
+ */
+async function counts(businessId) {
+  const from = () => supabaseAdmin.from(TABLE).select('id', { count: 'exact', head: true }).eq('business_user_id', businessId);
+  try {
+    const read = await Promise.all([from().eq('status', 'active').eq('is_orderable', true), couldBe(from()), needsChoices(from())]);
+    const failed = read.find((one) => one.error || one.count == null);
+    if (failed) throw new Error(failed.error?.message || 'no count');
+    const [on, off, choices] = read.map((one) => one.count);
+    return { orderable_items: on, items_to_turn_on: off, items_needing_choices: choices };
+  } catch (err) {
+    logger.warn('businessCommerce.orderable_items_uncounted', { businessId, error: err.message });
+    return null;
+  }
+}
+
+/**
+ * Whether a customer never sees the street they pick up at: every open location keeps its address private (a business that
+ * works from a home). Null when it couldn't be read.
+ */
+async function addressPrivate(businessId) {
+  const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../businessAddressService');
+  const { data, error } = await supabaseAdmin.from('BusinessLocation').select(PUBLIC_LOCATION_COLUMNS).eq('business_user_id', businessId).eq('is_active', true);
+  if (error) {
+    logger.warn('businessCommerce.address_private_unread', { businessId, error: error.message });
+    return null;
+  }
+  return data.length > 0 && data.every((row) => toPublicBusinessLocation(row).address === null);
+}
+
+/**
+ * The settings as the team sees them, with those counts while the business takes orders (only then do they matter), and
+ * what its customers meet: `address_private`, and `pay_at_pickup_needs`, what somebody must have confirmed to pay there.
+ */
+async function withCounts(businessId, view) {
+  const [counted, address] = await Promise.all([view.ordering_enabled ? counts(businessId) : null, addressPrivate(businessId)]);
+  return { ...view, ...counted, ...(address === null ? {} : { address_private: address }),
+    pay_at_pickup_needs: require('../accountPhone').ready() ? 'phone_or_home' : 'home' };
+}
+
+/**
+ * Lets people order these items. One that can't be ordered as it stands by now (hidden, a price range, a service) stays
+ * as it is, so asking twice changes nothing more.
+ * @returns {Promise<number>} how many were turned on
+ */
+async function turnOn(businessId, itemIds) {
+  let updated = 0;
+  for (let i = 0; i < itemIds.length; i += CHUNK) {
+    // eslint-disable-next-line no-await-in-loop
+    const { data, error } = await couldBe(supabaseAdmin.from(TABLE).update({ is_orderable: true, updated_at: new Date().toISOString() })
+      .eq('business_user_id', businessId).in('id', itemIds.slice(i, i + CHUNK))).select('id');
+    if (error) throw new Error(error.message);
+    updated += data.length;
+  }
+  return updated;
+}
+
+module.exports = { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS, withCounts, turnOn };

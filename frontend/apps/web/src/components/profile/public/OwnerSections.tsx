@@ -182,9 +182,9 @@ function AccountRow({ icon, label, value, onClick }: { icon: ReactNode; label: s
 
 /**
  * Your account: the places the old profile dashboard opened, as one short list (Connections with a count, Support
- * Trains, My tasks, Wallet, Saved places, My homes, Invite neighbors, Settings & privacy, Help), then Log out.
+ * Trains, My tasks, Wallet, Saved places, My homes, Invite neighbors, Settings & privacy, Help), then Sign out.
  */
-export function AccountSection() {
+export function AccountSection({ saved = false }: { saved?: boolean } = {}) {
   const router = useRouter();
   const iconClass = 'w-5 h-5';
   const connections = useQuery({
@@ -225,9 +225,9 @@ export function AccountSection() {
 
   const logOut = async () => {
     const yes = await confirmStore.open({
-      title: 'Log out of Pantopus?',
+      title: 'Sign out of Pantopus?',
       description: 'You can sign in again any time.',
-      confirmLabel: 'Log out',
+      confirmLabel: 'Sign out',
       variant: 'destructive',
     });
     if (yes) await signOut();
@@ -244,7 +244,7 @@ export function AccountSection() {
           onClick={() => router.push('/app/connections')}
         />
         <AccountRow icon={<HandHeart className={iconClass} />} label="Support trains" onClick={() => router.push('/app/support-trains')} />
-        <AccountRow icon={<ClipboardList className={iconClass} />} label="My tasks" onClick={() => router.push('/app/my-gigs')} />
+        <AccountRow icon={<ClipboardList className={iconClass} />} label={launchFeatures.openGigs ? 'My tasks' : 'Tasks you posted'} onClick={() => router.push('/app/my-gigs')} />
         {/* Launch cuts #4 and #3: bids and listings come back with their features. */}
         {launchFeatures.openGigs && (
           <AccountRow icon={<Briefcase className={iconClass} />} label="My bids" onClick={() => router.push('/app/my-bids')} />
@@ -253,6 +253,8 @@ export function AccountSection() {
           <AccountRow icon={<Briefcase className={iconClass} />} label="My listings" onClick={() => router.push('/app/my-listings')} />
         )}
         <AccountRow icon={<Wallet className={iconClass} />} label="Wallet" onClick={() => router.push('/app/wallet')} />
+        {/* On the page without a Record tab, where Saved is otherwise (components/saved/SavedRecordCard). */}
+        {saved && <AccountRow icon={<Bookmark className={iconClass} />} label="Saved" onClick={() => router.push('/app/saved')} />}
         <AccountRow icon={<Bookmark className={iconClass} />} label="Saved places" onClick={() => router.push('/app/place?savedPlace=all')} />
         <AccountRow icon={<Home className={iconClass} />} label="My homes" onClick={() => router.push('/app/homes')} />
         <AccountRow
@@ -262,7 +264,7 @@ export function AccountSection() {
           onClick={() => void invite()}
         />
         <AccountRow icon={<Settings className={iconClass} />} label="Settings & privacy" onClick={() => router.push('/app/profile/settings')} />
-        <AccountRow icon={<CircleHelp className={iconClass} />} label="Help" onClick={() => router.push('/contact')} />
+        <AccountRow icon={<CircleHelp className={iconClass} />} label="Help" onClick={() => router.push('/help')} />
       </ul>
       <button
         type="button"
@@ -270,7 +272,7 @@ export function AccountSection() {
         className="mt-4 w-full min-h-[3.25rem] px-4 rounded-2xl border border-app bg-surface flex items-center gap-3 text-left text-base font-semibold text-red-700 hover-bg-app"
       >
         <LogOut aria-hidden="true" className="w-5 h-5" />
-        Log out
+        Sign out
       </button>
     </section>
   );

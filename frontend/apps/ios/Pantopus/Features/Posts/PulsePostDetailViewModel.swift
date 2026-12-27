@@ -161,6 +161,7 @@ public final class PulsePostDetailViewModel {
         didSet {
             if composerText != oldValue { composerRevision &+= 1 }
             if composerText.isEmpty { pendingComment = nil }
+            UnsentReplies.shared.typed(in: self)
         }
     }
 
@@ -687,6 +688,7 @@ public final class PulsePostDetailViewModel {
             // A stale card's next tap would undo this save: lists showing the post change its card.
             var change = PulsePostChange(postId: postId)
             change.isSaved = response.saved
+            SavedChange.tell("post", postId, saved: response.saved)
             PulsePostsRefresh.notifyPostChanged(change)
             showToast(response.saved ? "Saved." : "Removed from Saved.", kind: .success)
             toastOffersSaved = response.saved
@@ -783,6 +785,8 @@ public final class PulsePostDetailViewModel {
                 composerText = ""
                 replyTarget = nil
                 selectedReplyAttachment = nil
+            } else {
+                UnsentReplies.shared.went(body, from: self)
             }
             await fetch(force: true)
             if bizId != nil {

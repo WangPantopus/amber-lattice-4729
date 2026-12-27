@@ -111,15 +111,7 @@ extension AppleSignInCoordinator: ASAuthorizationControllerDelegate {
 extension AppleSignInCoordinator: ASAuthorizationControllerPresentationContextProviding {
     nonisolated func presentationAnchor(for _: ASAuthorizationController) -> ASPresentationAnchor {
         MainActor.assumeIsolated {
-            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            let activeScene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-            if let window = activeScene?.windows.first(where: \.isKeyWindow) ?? activeScene?.windows.first {
-                return window
-            }
-            if let activeScene {
-                return ASPresentationAnchor(windowScene: activeScene)
-            }
-            return UIWindow()
+            AppScenes.currentWindow ?? AppScenes.current.map { ASPresentationAnchor(windowScene: $0) } ?? UIWindow()
         }
     }
 }

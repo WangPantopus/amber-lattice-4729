@@ -75,7 +75,7 @@ function interactiveCue(m: LayeredMoment): { kind: CueKind; label: string } | nu
       case 'slider':
         return { kind: 'slider', label: 'Rate' };
       case 'question':
-        return { kind: 'question', label: 'Ask' };
+        return { kind: 'question', label: 'Question' };
       case 'before_after':
         return { kind: 'before_after', label: 'Before / After' };
       default:

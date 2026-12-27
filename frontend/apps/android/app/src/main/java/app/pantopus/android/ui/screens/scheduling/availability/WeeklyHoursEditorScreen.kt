@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -45,6 +48,7 @@ import app.pantopus.android.ui.screens.scheduling._shared.defaultTimezoneOptions
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
+import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 
 private data class EditingBlock(
@@ -124,6 +128,9 @@ fun WeeklyHoursEditorScreen(
                     verticalArrangement = Arrangement.spacedBy(Spacing.s3),
                 ) {
                     PersonalHeaderPill()
+                    if (form.zoneMoved) {
+                        ZoneMovedCard(city = form.timezoneLabel, onOk = viewModel::acknowledgeZoneMoved)
+                    }
                     if (form.isUnset) {
                         // Design Frame 4: empty/unset hero — CompositionGapCard then EmptyHero.
                         A3InfoCard(
@@ -133,6 +140,7 @@ fun WeeklyHoursEditorScreen(
                         )
                         UnsetEmptyHero(onQuickDefault = viewModel::useQuickDefault)
                         LinksCard(
+                            overrideCount = form.overrideCount,
                             onOverrides = { onNavigate(viewModel.overridesRoute()) },
                             onLimits = { onNavigate(viewModel.bookingLimitsRoute()) },
                         )
@@ -168,6 +176,7 @@ fun WeeklyHoursEditorScreen(
                             onCopy = { copyFrom = it },
                         )
                         LinksCard(
+                            overrideCount = form.overrideCount,
                             onOverrides = { onNavigate(viewModel.overridesRoute()) },
                             onLimits = { onNavigate(viewModel.bookingLimitsRoute()) },
                         )
@@ -236,6 +245,31 @@ private fun NameCard(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+    }
+}
+
+/** The hours were made in New York time and moved to the zone of this person's home. Said once. */
+@Composable
+private fun ZoneMovedCard(
+    city: String,
+    onOk: () -> Unit,
+) {
+    A3Card(modifier = Modifier.testTag("scheduling.weeklyHours.zoneMoved")) {
+        Text(
+            text =
+                "Your hours are in $city time now, where your home is. They were in New York time. " +
+                    "Bookings you already have keep their times.",
+            style = PantopusTextStyle.small,
+            color = PantopusColors.appText,
+        )
+        TextButton(
+            onClick = onOk,
+            // In line with the words above it.
+            contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.testTag("scheduling.weeklyHours.zoneMovedOK"),
+        ) {
+            Text(text = "OK", style = PantopusTextStyle.small, fontWeight = FontWeight.SemiBold, color = PantopusColors.primary700)
+        }
     }
 }
 
@@ -353,16 +387,17 @@ private fun DayRow(
 
 @Composable
 private fun LinksCard(
+    overrideCount: Int,
     onOverrides: () -> Unit,
     onLimits: () -> Unit,
 ) {
-    // Design: exactly two link rows — "Date overrides & holidays" (value "None set")
+    // Design: exactly two link rows — "Date overrides & holidays" (value "None set", or how many are)
     // and "Booking limits & notice rules" (value "Defaults"). No "Block off time" row.
     A3Card {
         A3LinkRow(
             icon = PantopusIcon.CalendarX,
             label = "Date overrides & holidays",
-            value = "None set",
+            value = if (overrideCount > 0) "$overrideCount set" else "None set",
             onClick = onOverrides,
             showDivider = true,
         )

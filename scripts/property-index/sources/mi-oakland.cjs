@@ -37,9 +37,11 @@ const CLASSES = { 401: 'Residential, improved', 402: 'Residential, vacant', 403:
 const APARTMENT = /APART|MULTI ?TENANT/i;
 const TWO_FAMILY = /DUPLEX/i;
 
-function useOf(code, structure, unit) {
+function useOf(code, structure, unit, bedrooms) {
   const n = Number(code);
   if (n === 407 || (n === 401 && unit)) return ['unit', 'condo'];
+  // Bedrooms on a business's or an exempt parcel, or on a lot still classed vacant (a home since built): a home, of a kind the class doesn't say.
+  if (bedrooms && n !== 401 && n !== 101) return [unit ? 'unit' : 'property', null];
   if (n === 402 || n === 403 || n === 102 || n === 202 || n === 302) return ['parcel', null];
   if (n === 401 || n === 101) {
     if (APARTMENT.test(structure)) return ['building', 'apartment'];
@@ -62,7 +64,7 @@ function fromRow(row, asOf) {
   const address = line ? parse(line) : null;
   const parcel = word(row.PIN) || word(row.KEYPIN);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.CLASSCODE, row.STRUCTURE_DESC || '', address.unit);
+  const [kind, homeType] = useOf(row.CLASSCODE, row.STRUCTURE_DESC || '', address.unit, positive(row.NUM_BEDS));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', line);
