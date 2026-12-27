@@ -258,10 +258,18 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
 
     public var tabs: [ListOfRowsTab] {
         [
-            ListOfRowsTab(id: NotificationsTab.all, label: "All", count: notifications.count),
+            ListOfRowsTab(id: NotificationsTab.all, label: "All", count: holdsWholeList ? notifications.count : nil),
             ListOfRowsTab(id: NotificationsTab.unread, label: "Unread", count: unreadCount),
-            ListOfRowsTab(id: NotificationsTab.read, label: "Read", count: readCount)
+            ListOfRowsTab(id: NotificationsTab.read, label: "Read", count: holdsWholeList ? readCount : nil)
         ]
+    }
+
+    /// The server counts what is unread. How many there are in all, and read, is known once the last page is here.
+    private var holdsWholeList: Bool {
+        switch state {
+        case .loaded, .empty: selectedTab != NotificationsTab.unread && !hasMore
+        default: false
+        }
     }
 
     public var selectedTab: String = NotificationsTab.all {
