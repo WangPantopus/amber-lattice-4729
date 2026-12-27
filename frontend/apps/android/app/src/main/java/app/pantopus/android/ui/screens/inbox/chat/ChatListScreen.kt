@@ -151,7 +151,7 @@ fun ChatListScreen(
                         // A message that still waits on this phone stands where the last one does.
                         rows =
                             remember(s.rows, unsent) {
-                                s.rows.map { row -> unsent[row.storageKey]?.let { row.copy(preview = it) } ?: row }
+                                s.rows.map { row -> unsent.lineOf(row)?.let { row.copy(preview = it) } ?: row }
                             },
                         onTap = onOpenConversation,
                         onMute = viewModel::toggleMute,

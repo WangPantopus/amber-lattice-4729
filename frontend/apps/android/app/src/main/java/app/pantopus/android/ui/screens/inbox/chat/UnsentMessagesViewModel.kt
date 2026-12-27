@@ -33,6 +33,10 @@ class UnsentMessagesViewModel
         }
     }
 
+/** The waiting line of [row]'s chat, written to the person or in any of their rooms. */
+internal fun Map<String, String>.lineOf(row: ConversationRowContent): String? =
+    if (isEmpty()) null else this[row.storageKey] ?: row.roomIds.firstNotNullOfOrNull { this["room:$it"] }
+
 /** "Not sent yet: See you at five", or "Not sent: …" once it stopped trying; nothing for one on its way right now. */
 internal fun unsentLines(
     entries: List<ChatOutboxEntry>,
