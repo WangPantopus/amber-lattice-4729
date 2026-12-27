@@ -165,8 +165,8 @@ function view(listing, offer, { reader, held = null, ended = false, name = null,
     // Fetched as soon as there is a hold and kept hidden, so that it is on the phone at a door without a connection. Shown from the handover time.
     code: problem || asked ? null : { label: 'No connection at the door? Use a code', enabled: open && left > 0 && !outdated, fetch: left > 0 && !outdated, show_from: from, why: outdated ? 'The seller corrected something. Look at your offer again first.' : left <= 0 ? 'Too many wrong codes were typed. Confirm here instead.' : open ? null : early, warning: CODE_WARNING(price, facts.nounOf(listing)) },
     // (That they weren't charged is only what the clock noted: they can still say what is wrong.)
-    problem: (problem && problem.what !== 'not_charged') || asked ? null : { label: 'Something is wrong', enabled: open, why: open ? null : early, title: 'What’s wrong?', warning: looked ? null : DOOR_WARNING, choices: listed(given ? [NOT_RECEIVED, ...PROBLEMS.slice(0, 3)] : PROBLEMS),
-      has_it: { question: 'Do you have it?', yes: 'Yes, I took it', no: given ? 'No' : 'No, I didn’t take it', yes_line: LOOKS, no_line: looked ? LOOKS : asksLine }, line: looked ? LOOKS : asksLine },
+    problem: (problem && problem.what !== 'not_charged') || asked ? null : { label: 'Something is wrong', enabled: open, why: open ? null : early, title: 'What’s wrong?', warning: looked ? null : DOOR_WARNING, choices: listed(looked ? [NOT_RECEIVED, ...PROBLEMS.slice(0, 3)] : PROBLEMS),
+      has_it: { question: 'Do you have it?', yes: 'Yes, I took it', no: looked ? 'No' : 'No, I didn’t take it', yes_line: LOOKS, no_line: looked ? LOOKS : asksLine }, line: looked ? LOOKS : asksLine },
   };
 }
 
