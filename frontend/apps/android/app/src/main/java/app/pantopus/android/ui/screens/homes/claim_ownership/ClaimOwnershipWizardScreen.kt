@@ -718,6 +718,10 @@ private fun UploadStep(
         }
     val canTakePhoto = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
 
+    state.waitWords?.let {
+        InfoBanner(it)
+        Spacer(Modifier.height(Spacing.s4))
+    }
     UploadStepContent(
         homeLabel = state.startContent.homeLabel,
         slots =

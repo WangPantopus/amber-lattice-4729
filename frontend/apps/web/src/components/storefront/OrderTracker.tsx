@@ -171,7 +171,7 @@ export default function OrderTracker({ id }: { id: string }) {
     setBusy('message');
     try {
       const room = await businesses.startBusinessInquiry(shop.id, `Order ${order.order_number}`, null);
-      router.push(chatFromHere(`/app/chat/${room.roomId}`));
+      router.push(chatFromHere(`/app/chat/${room.roomId}?start=${encodeURIComponent(`About order ${order.order_number}: `)}`));
     } catch (error) {
       toast.error(orderProblem(error).text);
       setBusy(null);

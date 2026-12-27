@@ -61,6 +61,8 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
     private(set) var startContent: ClaimOwnershipStartContent
     private(set) var isSubmitting: Bool = false
     private(set) var submitError: String?
+    /// The last document for this Home wasn't approved, and from when another can be sent; nil once it can.
+    private(set) var waitWords: String?
     var pendingEvent: ClaimOwnershipOutboundEvent?
 
     // MARK: - Start-step method picker (A12.3)
@@ -523,7 +525,8 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
         submitError = nil
         async let billCheckAsked: Void = askForBillCheck()
         do {
-            _ = try await client.claims()
+            let claims = try await client.claims()
+            waitWords = claims.refused?.first { $0.homeId == homeId && $0.isResident == (verificationType == .residency) }?.waitsOnUpload
             // Nothing can be picked before the page knows who reads it.
             await billCheckAsked
             try client.requireCurrent()

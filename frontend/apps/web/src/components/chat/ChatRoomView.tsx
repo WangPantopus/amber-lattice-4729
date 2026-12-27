@@ -48,6 +48,7 @@ export default function ChatRoomView({
   returnTo = '/app/chat',
   initialMessageId,
   openQuote = false,
+  initialText,
 }: {
   roomId: string;
   asBusinessUserId?: string;
@@ -55,6 +56,8 @@ export default function ChatRoomView({
   initialMessageId?: string;
   /** Open the quote form once, as soon as this member may send a quote here ("Send Quote" from Customers). */
   openQuote?: boolean;
+  /** Put in an empty message box, unsent ("About order P-105: "). */
+  initialText?: string;
 }) {
   const router = useRouter();
 
@@ -600,6 +603,7 @@ export default function ChatRoomView({
       <ChatInput
         key={chat.composerDraft.key}
         draft={chat.composerDraft}
+        initialText={initialText}
         onSend={handleSend}
         sending={chat.sending}
         typingPeerCount={chat.typingPeerCount}

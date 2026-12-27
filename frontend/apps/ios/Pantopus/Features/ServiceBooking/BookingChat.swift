@@ -15,6 +15,8 @@ struct BookingChat: Identifiable, Hashable {
     var roomId: String?
     /// The business its team member writes as.
     var asBusinessId: String?
+    /// Put in an empty message box, unsent: what the chat was opened about ("About order P-105: ").
+    var firstWords = ""
 
     var id: String {
         personId
@@ -38,6 +40,7 @@ struct BookingChatScreen: View {
                     online: false
                 ),
                 currentUserId: viewerId,
+                initialComposerText: chat.firstWords,
                 asBusinessUserId: chat.asBusinessId
             ),
             mode: .dm

@@ -4726,7 +4726,9 @@ public struct HubTabRoot: View {
             )
         case let .cardPage(page):
             CardPageView(
-                model: mailScreenModels.model(for: route) { CardPageModel(page: page, account: currentUserId) },
+                model: mailScreenModels.model(for: route) {
+                    CardPageModel(page: page, account: currentUserId, fromName: HolidayCardWords.ownFirstName)
+                },
                 onSheet: {
                     pop()
                     if path.last != .cardSheet { push(.cardSheet) }

@@ -3470,7 +3470,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 openBusiness = { business -> navController.navigate(ChildRoutes.businessProfile(business)) },
                 openPlan = { planId -> navController.navigate(PlansRoutes.plan(planId)) },
                 openChat = { chat ->
-                    navController.navigate(ChildRoutes.chatConversationRoom(chat.roomId, chat.name, chat.initials, verified = true))
+                    val room = ChildRoutes.chatConversationRoom(chat.roomId, chat.name, chat.initials, verified = true)
+                    navController.navigate(ChildRoutes.withDraft(room, chat.firstWords))
                 },
                 openPayment = { url -> navController.openPayment(url) },
                 openItem = { business, item ->

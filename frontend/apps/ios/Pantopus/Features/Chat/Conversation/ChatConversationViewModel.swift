@@ -2725,10 +2725,11 @@ public final class ChatConversationViewModel {
     }
 
     /// A block made since this chat was last read shows its sentence, and one that ended gives the message box back.
-    private func takeBlock(_ refusal: ChatSendRefusal?) {
-        guard refusal != nil || hasBlockedCounterparty else { return }
-        sendRefusalNote = refusal?.error
-        hasBlockedCounterparty = refusal != nil
+    /// Nothing changes when the server couldn't tell.
+    private func takeBlock(_ block: ChatBlock?) {
+        guard let block, block.refusal != nil || hasBlockedCounterparty else { return }
+        sendRefusalNote = block.refusal?.error
+        hasBlockedCounterparty = block.refusal != nil
     }
 
     /// Whether this chat is muted, as the list last heard from the server or as it was changed here.
@@ -3772,7 +3773,7 @@ public final class ChatConversationViewModel {
             return false
         }
         guard let finalPage else { return false }
-        takeBlock(finalPage.blockRefusal)
+        takeBlock(finalPage.block)
         let rooms = Set(finalPage.roomIds)
         mergeChanges(staged: staged, deleted: deleted, rooms: rooms)
         retireConfirmedClientIds(in: Array(confirmations.values))

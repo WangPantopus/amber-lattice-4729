@@ -176,7 +176,7 @@ public struct ChatListView: View {
                         ConversationRow(content: row) { onOpenConversation(row) }
                     } else {
                         SwipeableConversationRow(
-                            content: row,
+                            content: viewModel.shown(row),
                             onTap: { onOpenConversation(row) },
                             onMute: { viewModel.toggleMute(storageKey: row.storageKey) },
                             onHide: { viewModel.hideConversation(storageKey: row.storageKey) }
