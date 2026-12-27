@@ -83,7 +83,7 @@ runs on a test server), a printed card on paper, and anything in the founder's l
 - [x] New dates, extra work, a card that needs attention, the arrival time
 - [x] Review with photos and the exact deadline; looks good, or something's wrong; receipt and any refund
 - [x] Your Crew Days, a card on Today, asking one crew for a day ("Waiting for the crew")
-- [ ] Asking any local crew: how many crews it was sent to, when one is setting up a day, and asked first before a request is taken back
+- [x] Asking any local crew: how many crews it was sent to, when one is setting up a day, and asked first before a request is taken back
 
 **Crew** (Business Mode, Orders, Crew Days)
 - [x] Create a day, or fill what is left of a day that already has a job
@@ -94,7 +94,7 @@ runs on a test server), a printed card on paper, and anything in the founder's l
 - [x] Route in order, on our way, running late, can't get in, start, extra work, photos and summary
 - [x] Projected net, collected and paid out shown apart
 - [x] Repeat a day; past customers; a request from a street
-- [ ] Streets that want a crew: a line on Business Home, how far, how many homes, set up a day or pass; with none, how one gets there
+- [x] Streets that want a crew: a line on Business Home, how far, how many homes, set up a day or pass; with none, how one gets there
 
 **Pantopus** (web only)
 - [x] Days waiting for a look, set a day up for a crew, problems, requests with no crew and how many crews heard, the pilot's numbers
