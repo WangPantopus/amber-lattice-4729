@@ -926,7 +926,10 @@ class PublicProfileViewModel
                         inCommon.clear()
                         pins.clear()
                         sources.drop()
-                        _toastMessage.value = "User blocked"
+                        // The way out of a task they still share waits on the task and among the notices.
+                        val shared = !result.data.tasks.isNullOrEmpty()
+                        _toastMessage.value =
+                            if (shared) "Blocked. You still have a task together: see your notifications." else "User blocked"
                     }
                     is NetworkResult.Failure -> {
                         val message = friendlyMessage(result.error)

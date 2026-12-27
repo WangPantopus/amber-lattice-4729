@@ -938,9 +938,9 @@ public final class PublicProfileViewModel {
         guard blockState != .inFlight else { return }
         blockState = .inFlight
         do {
-            _ = try await client.request(
+            let response = try await client.request(
                 BlocksEndpoints.block(userId: resolvedUserId),
-                as: EmptyResponse.self
+                as: BlockUserResponse.self
             )
             blockState = .succeeded
             // Blocked lists, the profile's block count and chats change.
@@ -952,7 +952,9 @@ public final class PublicProfileViewModel {
             connection = .blocked
             isBlockedByViewer = true
             profileChanged()
-            toastMessage = "User blocked"
+            // The way out of a task they still share waits on the task and among the notices.
+            let sharesTask = response.tasks?.isEmpty == false
+            toastMessage = sharesTask ? "Blocked. You still have a task together: see your notifications." : "User blocked"
         } catch let error as APIError {
             let message = friendlyMessage(for: error)
             blockState = .failed(message: message)
