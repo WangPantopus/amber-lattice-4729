@@ -379,7 +379,7 @@ private extension ListingDetailView {
         if let toast {
             ToastView(message: toast, action: toastOpensSaved ? SavedDoor.toastAction("items") : nil)
                 // Over the page's buttons, not on them.
-                .padding(.bottom, DealItemsFlags.shared.isOn ? 104 : Spacing.s8)
+                .padding(.bottom, viewModel.isOffSale ? 156 : DealItemsFlags.shared.isOn ? 104 : Spacing.s8)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .dismissToast(after: toast, minimum: toastOpensSaved ? 6 : 2.5) {
                     self.toast = nil
