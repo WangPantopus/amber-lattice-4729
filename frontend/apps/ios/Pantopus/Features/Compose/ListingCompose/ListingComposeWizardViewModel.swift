@@ -72,6 +72,8 @@ final class ListingComposeWizardViewModel: WizardModel {
     /// Drops whose photos are being made smaller.
     var dropsPreparing = 0
 
+    /// The phone closed the app, and the photos went with it: said until one is added again.
+    private(set) var photosGone: PhotosGone?
     /// How many times photos were chosen from the library that are still coming in.
     var picksLoading = 0
 
@@ -154,6 +156,7 @@ final class ListingComposeWizardViewModel: WizardModel {
         if restored.photos.isEmpty, !snapshot.photos.isEmpty,
            restored.step != ListingComposeStep.success.rawValue {
             restored.step = ListingComposeStep.photos.rawValue
+            photosGone = PhotosGone(isAll: true)
         }
         form = restored
         item.isPrivate = isPrivate
@@ -248,6 +251,7 @@ final class ListingComposeWizardViewModel: WizardModel {
     ) {
         guard form.photos.count < ListingComposeFormState.maxPhotos else { return }
         form.photos.append(ListingComposePhoto(token: token, localImageData: imageData))
+        photosGone = nil
     }
 
     /// Remove the photo with the given id.

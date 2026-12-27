@@ -438,6 +438,8 @@ public struct GigComposeFormState: Codable, Sendable, Equatable {
     public var title: String
     public var description: String
     public var photoIds: [String]
+    /// How many more photos aren't up yet: they go with the app when the phone closes it, and the form then says so.
+    public var photosWaiting: Int?
     /// The price step: how long, who names the price, the price and the card.
     public var pricing: GigPriceChoice
     public var scheduleType: GigComposeScheduleType?
