@@ -36,9 +36,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.gigs.GigBlockedDto
 import app.pantopus.android.data.api.models.gigs.GigDto
 import app.pantopus.android.data.api.models.gigs.GigEndingDto
+import app.pantopus.android.data.api.models.gigs.GigNewTimeDto
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.theme.PantopusColors
@@ -89,6 +91,82 @@ internal fun GigBlockedCard(
                 modifier = Modifier.fillMaxWidth().testTag("gigDetail.blocked.act"),
                 onClick = { onAct(step) },
             )
+        }
+    }
+}
+
+/** Where a new time for this task stands, with its answers. */
+@Composable
+internal fun GigNewTime(
+    viewModel: GigDetailViewModel,
+    /** Only while it waits for an answer, at the top of the page; or only what became of it, below. */
+    asked: Boolean,
+    onSuggest: () -> Unit,
+) {
+    val gig by viewModel.gig.collectAsStateWithLifecycle()
+    val newTime = gig?.newTime?.takeIf { (it.state == "asked") == asked } ?: return
+    GigNewTimeCard(newTime, onSuggest) { answer, submit ->
+        val id = newTime.id
+        if (id != null && submit.begin()) viewModel.answerNewTime(id, answer, onFailure = submit::fail) { submit.end() }
+    }
+}
+
+/** A new time for a booked task: the helper says yes or no, the poster reads what became of it and can suggest another. */
+@Composable
+internal fun GigNewTimeCard(
+    newTime: GigNewTimeDto,
+    onSuggest: () -> Unit,
+    onAnswer: (answer: String, submit: SheetSubmit) -> Unit,
+) {
+    val line = newTime.line ?: return
+    val can = newTime.can.orEmpty()
+    val submit = remember(newTime) { SheetSubmit() }
+    Column(
+        modifier = Modifier.padding(horizontal = Spacing.s5, vertical = Spacing.s2).testTag("gigDetail.newTime"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+    ) {
+        Text(
+            text =
+                when {
+                    newTime.state != "asked" -> "The time of this task"
+                    newTime.mine == true -> "You suggested a new time"
+                    else -> "Does another time work for you?"
+                },
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = PantopusColors.appText,
+        )
+        GigNoteBox(line) {
+            if ("yes" in can) {
+                SheetPrimaryButton(
+                    label = "Yes, that works",
+                    enabled = !submit.inFlight,
+                    modifier = Modifier.fillMaxWidth().testTag("gigDetail.newTime.yes"),
+                    onClick = { onAnswer("yes", submit) },
+                )
+            }
+            if ("no" in can) {
+                SheetGhostButton(
+                    label = "I can’t then",
+                    modifier = Modifier.fillMaxWidth().testTag("gigDetail.newTime.no"),
+                    onClick = { onAnswer("no", submit) },
+                )
+            }
+            if ("suggest" in can) {
+                SheetGhostButton(
+                    label = "Suggest another time",
+                    modifier = Modifier.fillMaxWidth().testTag("gigDetail.newTime.suggest"),
+                    onClick = onSuggest,
+                )
+            }
+            if ("withdraw" in can) {
+                SheetGhostButton(
+                    label = "Take it back",
+                    modifier = Modifier.fillMaxWidth().testTag("gigDetail.newTime.withdraw"),
+                    onClick = { onAnswer("withdraw", submit) },
+                )
+            }
+            SheetInlineError(submit.error, testTag = "gigDetail.newTime.error")
         }
     }
 }

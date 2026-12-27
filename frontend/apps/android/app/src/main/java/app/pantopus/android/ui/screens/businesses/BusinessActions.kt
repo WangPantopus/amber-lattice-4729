@@ -34,6 +34,8 @@ data class BusinessActionLink(
     val href: String? = null,
     /** Wave F: where the chip was tapped (`business_moment`, `pulse_reply`, `business_map`), the chat's way in. */
     val source: String? = null,
+    /** Words for an empty message box, unsent: what the chat is about ("About order P-105: "). */
+    val firstWords: String? = null,
 )
 
 /** Where a business's action chips lead, given by the host's navigation: each opens over the post or the Moment. */
@@ -55,6 +57,7 @@ data class BusinessActionRoutes(
 data class BusinessChat(
     val roomId: String,
     val name: String,
+    val firstWords: String? = null,
 ) {
     val initials: String
         get() = name.split(" ").mapNotNull { it.firstOrNull()?.toString() }.take(2).joinToString("").uppercase().ifEmpty { "?" }
@@ -88,7 +91,7 @@ class BusinessActionViewModel
                         asksForQuote = link.type == "message_quote",
                     )
                 when (result) {
-                    is NetworkResult.Success -> _chats.emit(BusinessChat(result.data.roomId, link.businessName))
+                    is NetworkResult.Success -> _chats.emit(BusinessChat(result.data.roomId, link.businessName, link.firstWords))
                     is NetworkResult.Failure -> _problems.emit(result.error.displayMessage("Couldn't open the chat. Try again."))
                 }
                 starting = false

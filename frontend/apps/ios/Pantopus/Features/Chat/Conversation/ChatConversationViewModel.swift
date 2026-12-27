@@ -575,7 +575,7 @@ public final class ChatConversationViewModel {
     public var headerCounterparty: ChatCounterparty {
         // A group goes by its name now, not the one it was opened with.
         if let group, let name = group.name, !name.isEmpty { return .group(name: name, memberCount: group.group?.memberCount) }
-        guard case let .person(name, initials, locality, verified, _) = counterparty else {
+        guard case let .person(name, initials, locality, verified, _, isBusiness) = counterparty else {
             return counterparty
         }
         return .person(
@@ -583,7 +583,8 @@ public final class ChatConversationViewModel {
             initials: initials,
             locality: locality,
             verified: verified,
-            online: counterpartyOnline == true
+            online: counterpartyOnline == true,
+            isBusiness: isBusiness
         )
     }
 
@@ -2730,10 +2731,11 @@ public final class ChatConversationViewModel {
     }
 
     /// A block made since this chat was last read shows its sentence, and one that ended gives the message box back.
-    private func takeBlock(_ refusal: ChatSendRefusal?) {
-        guard refusal != nil || hasBlockedCounterparty else { return }
-        sendRefusalNote = refusal?.error
-        hasBlockedCounterparty = refusal != nil
+    /// Nothing changes when the server couldn't tell.
+    private func takeBlock(_ block: ChatBlock?) {
+        guard let block, block.refusal != nil || hasBlockedCounterparty else { return }
+        sendRefusalNote = block.refusal?.error
+        hasBlockedCounterparty = block.refusal != nil
     }
 
     /// Whether this chat is muted, as the list last heard from the server or as it was changed here.
@@ -3777,7 +3779,7 @@ public final class ChatConversationViewModel {
             return false
         }
         guard let finalPage else { return false }
-        takeBlock(finalPage.blockRefusal)
+        takeBlock(finalPage.block)
         let rooms = Set(finalPage.roomIds)
         mergeChanges(staged: staged, deleted: deleted, rooms: rooms)
         retireConfirmedClientIds(in: Array(confirmations.values))
@@ -4013,7 +4015,7 @@ public final class ChatConversationViewModel {
     /// The same for a chat with one person, by the name the header has. Only between a person's longer and shorter name
     /// ("Lena Hart", "Lena H."): a header can also hold a placeholder.
     private func nameThePersonAsInTheHeader() {
-        guard case let .person(otherUserId) = mode, case let .person(name, _, _, _, _) = counterparty,
+        guard case let .person(otherUserId) = mode, case let .person(name, _, _, _, _, _) = counterparty,
               let kept = messages.last(where: { $0.sender?.id == otherUserId }).flatMap(Self.senderName(of:)),
               kept.split(separator: " ").first == name.split(separator: " ").first else { return }
         nameSenders([otherUserId: name])

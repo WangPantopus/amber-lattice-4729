@@ -74,6 +74,12 @@ public struct OwnershipClaimDTO: Decodable, Sendable, Hashable, Identifiable {
         return infoRequest
     }
 
+    /// The bill or lease that shows they live here is with a person at Pantopus, and nothing more was asked (the
+    /// website's `billInReview`).
+    var isDocumentBeingRead: Bool {
+        isInReview && claimType == "resident" && hasEvidence == true && openInfoRequest == nil
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id
         case homeId = "home_id"

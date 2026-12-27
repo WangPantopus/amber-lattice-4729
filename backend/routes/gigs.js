@@ -3836,7 +3836,12 @@ router.get('/:id', optionalAuth, async (req, res) => {
     const ending = require('../services/gigEnding');
     if (canViewPrivateWork && ending.hasStarted(gig)) shown.ending = await endingView(gig, currentUserId);
     // Before the start: a new time that was suggested, or the way to suggest one.
-    if (canViewPrivateWork && gig.status === 'assigned' && gig.accepted_by) shown.new_time = await require('../services/gigNewTime').viewFor(gig, { worker: isHelper });
+    if (canViewPrivateWork && gig.status === 'assigned' && gig.accepted_by) {
+      // Without it the page still opens, only without this line.
+      const newTime = await require('../services/gigNewTime').viewFor(gig, { worker: isHelper })
+        .catch((err) => { logger.warn('A task is shown without its suggested time', { gigId: gig.id, error: err.message }); return undefined; });
+      if (newTime !== undefined) shown.new_time = newTime;
+    }
     // Whoever blocked the other side of the task reads their way out of it; nobody else learns of the block.
     if (canViewPrivateWork && gig.accepted_by && ['assigned', 'in_progress', 'completed'].includes(gig.status) && !gig.owner_confirmed_at) {
       const blocked = await require('../services/blockedTasks').onTask(gig, currentUserId).catch(() => null);

@@ -842,7 +842,7 @@ fun ChatConversationScreen(
                 }
             }
 
-            val otherName = (activeCounterparty as? ChatCounterparty.Person)?.displayName?.firstWord()
+            val otherName = (activeCounterparty as? ChatCounterparty.Person)?.called
             if (showAttachSheet) {
                 val billable = invoiceCustomer != null && invoiceBusinessId != null
                 // What this person may send was read when the chat opened; a read that failed then is made again now.
@@ -1384,7 +1384,7 @@ private fun composerPlaceholder(
                 is ChatCounterparty.Ai -> "Ask Pantopus AI…"
                 // A business's name is said whole: its first word may be anybody's ("Message The…").
                 is ChatCounterparty.Group -> "Message ${c.displayName}…"
-                is ChatCounterparty.Person -> "Message ${c.displayName.firstWord()}…"
+                is ChatCounterparty.Person -> "Message ${c.called}…"
             }
         }
     }

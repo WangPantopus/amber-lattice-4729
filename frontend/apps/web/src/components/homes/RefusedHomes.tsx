@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
 import type { MyHome, RefusedClaim } from '@pantopus/api';
-import { claimAddress } from '@/lib/myHomes';
+import { claimAddress, myClaimsQuery } from '@/lib/myHomes';
 
 /** Homes whose household turned down your request to join. */
 export const refusedRequests = (homes: MyHome[]) => homes.filter((h) => h.access_kind === 'verification' && h.request?.status === 'rejected'
@@ -19,6 +20,18 @@ const day = (value: string | null | undefined) => {
 const BUTTON = 'rounded-lg px-3 py-2 text-sm font-semibold';
 const SOLID = `${BUTTON} bg-black text-white hover:bg-gray-900 dark:bg-app-text dark:text-app-surface dark:hover:bg-app-text/90`;
 const OUTLINE = `${BUTTON} border border-app-border text-app-text hover:bg-app-hover`;
+
+/** On the page that takes the next document: that the last one wasn't approved, and from when another can be sent, while it waits. */
+export function NextDocumentNote({ homeId, claimType, className = '' }: { homeId: string; claimType: 'resident' | 'owner'; className?: string }) {
+  const { data } = useQuery(myClaimsQuery());
+  const claim = data?.refused?.find((c) => c.home_id === homeId && (c.claim_type === 'resident') === (claimType === 'resident'));
+  if (!claim || !(Date.parse(claim.can_claim_again_at) > Date.now())) return null;
+  return (
+    <p role="status" data-testid="next-document-note" className={`rounded-xl border border-app-border bg-app-surface-sunken px-4 py-3 text-sm text-app-text ${className}`}>
+      Your last document for this home wasn’t approved. You can send another document from {day(claim.can_claim_again_at)}.
+    </p>
+  );
+}
 
 /** What was turned down, why, and the way on: on My Homes, where the notice about it leads. */
 export default function RefusedHomes({ requests, claims, onRemove }: { requests: MyHome[]; claims: RefusedClaim[]; onRemove: (homeId: string) => void }) {

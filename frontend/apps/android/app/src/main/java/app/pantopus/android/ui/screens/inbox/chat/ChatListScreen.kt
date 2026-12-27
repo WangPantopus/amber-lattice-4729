@@ -82,8 +82,10 @@ fun ChatListScreen(
     onBack: (() -> Unit)? = null,
     backLabel: String = "",
     viewModel: ChatListViewModel = hiltViewModel(),
+    unsentMessages: UnsentMessagesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val unsent by unsentMessages.lines.collectAsStateWithLifecycle()
     ReportContentShown("messages", state is ChatListUiState.Loaded || state == ChatListUiState.Empty)
     val activeFilter by viewModel.activeFilter.collectAsStateWithLifecycle()
     val unreadByFilter by viewModel.unreadByFilter.collectAsStateWithLifecycle()
@@ -146,7 +148,11 @@ fun ChatListScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     PopulatedFrame(
-                        rows = s.rows,
+                        // A message that still waits on this phone stands where the last one does.
+                        rows =
+                            remember(s.rows, unsent) {
+                                s.rows.map { row -> unsent.lineOf(row)?.let { row.copy(preview = it) } ?: row }
+                            },
                         onTap = onOpenConversation,
                         onMute = viewModel::toggleMute,
                         onHide = viewModel::hideConversation,
