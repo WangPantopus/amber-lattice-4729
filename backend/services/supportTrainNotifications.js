@@ -475,8 +475,8 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
             members.map((h) => ({
               userId: h.userId,
               type: 'support_train_slot_changes',
-              title: 'A Support Train was closed',
-              body: `The organizer closed ${supportTrainReference(title)}. ${released(h.slots)} Thank you for offering to help.`,
+              title: payload.taken_down ? 'A Support Train was taken down' : 'A Support Train was closed',
+              body: `${payload.taken_down ? 'Pantopus took down' : 'The organizer closed'} ${supportTrainReference(title)}. ${released(h.slots)} Thank you for offering to help.`,
               icon: '🚂',
               link,
               metadata: { support_train_id: supportTrainId },
@@ -492,9 +492,11 @@ async function emitSupportTrainEvent({ event, supportTrainId, actorUserId, paylo
               .sort((a, b) => a.slot_date.localeCompare(b.slot_date))
               .map((s) => ({ slotLabel: s.slot_label || 'Your signup', slotDate: formatSlotDate(s.slot_date) })),
             confirmed: h.confirmed,
+            takenDown: payload.taken_down === true,
           });
         }
         // Letters in their Mail (SRV-9): a thank-you to each helper, the summary to the person helped and organizers.
+        if (payload.taken_down) break;
         await doneLetters(supportTrainId, { endedBySchedule: payload.ended_by_schedule === true });
         // Ended by the reminders job: the letters need Mail, so the organizers and the person it's for also get
         // one notification in the app.
