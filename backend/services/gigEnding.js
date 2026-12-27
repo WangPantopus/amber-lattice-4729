@@ -208,7 +208,7 @@ async function emailOwner(gig, heading, body) {
 }
 
 const escapeHtml = (value) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-/** Support hears which task waits for them, from whom and why, and by when the hold ends. */
+/** Support hears which task waits for them, from whom and why, and by when the hold ends. Answers whether the email went out. */
 async function tellSupport(gig, why, { founder = false } = {}) {
   const { data: payment } = gig.payment_id ? await db.from('Payment').select('id, payment_status, amount_total, authorization_expires_at').eq('id', gig.payment_id).maybeSingle() : { data: null };
   const { data: both } = await db.from('User').select('id, email').in('id', [gig.user_id, gig.accepted_by]);
@@ -224,12 +224,14 @@ async function tellSupport(gig, why, { founder = false } = {}) {
     text: `${why} Nothing is charged by itself before you decide.\n\n${details.map(([k, v]) => `${k}: ${v}`).join('\n')}`,
     html: `<p>${escapeHtml(why)} Nothing is charged by itself before you decide.</p><p>${details.map(([k, v]) => `<strong>${escapeHtml(k)}:</strong> ${k === 'Decide here' ? `<a href="${escapeHtml(v)}">${escapeHtml(v)}</a>` : escapeHtml(v)}`).join('<br>')}</p>` });
   if (!sent?.success) logger.error('A task to decide did not reach support by email', { gigId: gig.id, error: sent?.error });
+  return Boolean(sent?.success);
 }
 
 /**
  * Finished work that never counts as confirmed by itself, because its hold ends too soon after it was marked done: when
  * nobody has confirmed it on the last day of the hold, support gets it, once. Nothing is charged by itself; the poster can
- * still confirm it, report a problem, or suggest ending it, and both sides read that support looks at it.
+ * still confirm it, report a problem, or suggest ending it, and both sides read that support looks at it. The email to
+ * support is the one that goes out a day before any hold ends (sweep).
  */
 async function passLastDays(now) {
   const { data: rows, error } = await db.from('Gig').select('*, hold:Payment!gig_payment_id_fkey!inner(payment_status, authorization_expires_at)')
@@ -248,7 +250,6 @@ async function passLastDays(now) {
     for (const side of ['owner', 'worker']) {
       await quietly(gig.id, tell(marked, side, `last_day:${ends}`, (other) => ({ title: `Support looks at ${titleOf(marked)}`, body: confirmNote(marked, { worker: side === 'worker', other }, now) })));
     }
-    await quietly(gig.id, tellSupport(marked, 'This work is done and nobody has confirmed it. The hold on the card ends within a day, too soon for it to count by itself; after that nothing can be charged from it.', { founder: true }));
     passed += 1;
   }
   return passed;
@@ -305,11 +306,15 @@ async function sweep(now = Date.now()) {
   for (const row of await list()) {
     if (!row.held || Date.parse(row.hold_ends_at) - now > DAY_MS) continue;
     const { gig } = await read(row.id);
-    if (gig.ending?.support_reminded || gig.ending?.last_day === row.hold_ends_at) continue;
-    const { data: marked } = await db.from('Gig').update({ ending: { ...(gig.ending || {}), support_reminded: true } }).eq('id', gig.id).eq('updated_at', gig.updated_at).select('id').maybeSingle();
+    if (gig.ending?.support_reminded) continue;
+    const { data: marked } = await db.from('Gig').update({ ending: { ...(gig.ending || {}), support_reminded: true } }).eq('id', gig.id).eq('updated_at', gig.updated_at).select('*').maybeSingle();
     if (!marked) continue;
-    await quietly(gig.id, tellSupport(gig, 'The hold on the card ends within a day, and this task still waits for a decision. After that nothing can be charged from it.', { founder: true }));
-    reminded += 1;
+    const why = row.last_day ? 'This work is done and nobody has confirmed it. The hold on the card ends within a day, too soon for it to count by itself; after that nothing can be charged from it.'
+      : 'The hold on the card ends within a day, and this task still waits for a decision. After that nothing can be charged from it.';
+    const sent = await tellSupport(gig, why, { founder: true }).catch((err) => { logger.warn('Support was not told of a hold that ends', { gigId: gig.id, error: err.message }); return false; });
+    if (sent) reminded += 1;
+    // An email that didn't go out is sent by the next run.
+    else await db.from('Gig').update({ ending: { ...marked.ending, support_reminded: false } }).eq('id', gig.id).eq('updated_at', marked.updated_at);
   }
   return { passed: passed?.length || 0, finished: agreed?.length || 0, reminded, lastDays };
 }

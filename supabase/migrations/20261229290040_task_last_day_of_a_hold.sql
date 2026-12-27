@@ -55,4 +55,7 @@ BEGIN
  RETURN jsonb_build_object('gig',to_jsonb(g),'first',true);
 END $function$;
 
+REVOKE ALL ON FUNCTION public.decide_gig_ending(uuid,uuid,text,text,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.decide_gig_ending(uuid,uuid,text,text,text) TO service_role;
+
 COMMIT;
