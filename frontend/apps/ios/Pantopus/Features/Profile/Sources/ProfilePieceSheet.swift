@@ -83,6 +83,7 @@ struct ProfilePieceSheet: View {
                     changing = nil
                     if case .removed = outcome { onClose() }
                 }
+                .pushedPage(pieceId)
             }
         }
         .accessibilityIdentifier("profilePieceSheet")
