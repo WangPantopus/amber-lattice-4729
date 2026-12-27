@@ -111,17 +111,21 @@ async function* dueTasks(now) {
 async function confirmByTime(now = Date.now()) {
   let confirmed = 0;
   let due = 0;
+  const stay = [];
   for await (const gig of dueTasks(now)) {
     due += 1;
     if (['asked', 'with_support', 'agreed'].includes(gig.ending?.state)) continue; // they talk about ending it
     try {
       if (!gig.confirm_told_at) await giveNewTime(gig, now);
       else if (!(await remindedTooLate(gig, now)) && (await confirmOne(gig))) confirmed += 1;
+      else if (now - Date.parse(gig.confirm_by) > DAY_MS) stay.push(gig.id);
     } catch (err) {
       logger.error('[confirmByTime] A task was left for the next run', { gigId: gig.id, paymentId: gig.payment_id, error: err.message });
     }
   }
   await tellPosters(now);
+  // Due for more than a day and still not confirmed: mostly a hold that has ended and wasn't placed again. Somebody should look.
+  if (stay.length) logger.error('[confirmByTime] Due tasks stay unconfirmed', { tasks: stay.length, gigIds: stay.slice(0, 10) });
   if (confirmed) logger.info('[confirmByTime] Counted as confirmed', { tasks: confirmed });
   return { due, confirmed };
 }
