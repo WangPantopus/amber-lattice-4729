@@ -293,7 +293,7 @@ class HandoverViewModel
             viewModelScope.launch {
                 // Whoever leaves the page meanwhile has still sent it.
                 withContext(NonCancellable) {
-                    val before = _ui.value.offer.standing
+                    val before = _ui.value.offer.mark
                     val title = _ui.value.now?.title
                     val went = handover.send(listingId, offerId, step)
                     // The seller may have typed it, or the bank said no: another code counts from here on.
@@ -301,7 +301,7 @@ class HandoverViewModel
                     reading?.cancel()
                     val now = read()
                     // Somebody was first, or only the answer got lost: then the page as it is now says it all.
-                    val moved = now != null && now.standing != before
+                    val moved = now != null && now.mark != before
                     val about = step as? HandoverStep.NewTime
                     // A suggestion that is gone may have been answered or taken back: only the hour itself says which.
                     val done = went == HandoverWent.Went || if (about != null) about.arrived(went, now) else moved
@@ -311,8 +311,7 @@ class HandoverViewModel
                             went is HandoverWent.Refused && !moved -> went.words
                             !done -> DealWords.UNHEARD
                             now == null -> UNREAD
-                            step.isToldUnder(title, now) -> TOLD
-                            else -> null
+                            else -> step.toldUnder(title, now)
                         }
                     _ui.update { it.copy(busy = null, said = words?.let { line -> HandoverSaid(what, line) }) }
                     onDone(done)
@@ -451,7 +450,6 @@ class HandoverViewModel
             private const val HOLD_LOOKS = 8
             private const val HOLD_LOOK_EVERY = 1_500L
             private const val UNREAD = "That arrived, but I couldn’t read this page again. Pull down to see how it stands."
-            private const val TOLD = "You’ve told us what’s wrong."
             private val REFUSED = 400..499
 
             /** Only these say that there is no code: a sign-in that ran out or too many tries say nothing about it. */
@@ -465,17 +463,20 @@ internal val KeptOfferDto?.mark: String?
     get() = this?.let { "${it.status}:${it.reservation?.state}:${it.reservation?.now?.mark}:${it.view?.outdated != null}" }
 
 /**
- * The same for a step that was sent. "They have it and haven’t confirmed" changes only its own button where somebody looks at it
- * already: that shows that it arrived, and is no reason to leave the button for the top of the page.
+ * The server has it, and the page keeps the title it had: by itself it wouldn't say so. Under "Checking payment" the server's own
+ * line changes and says it.
  */
-private val KeptOfferDto?.standing: String
-    get() = "$mark:${this?.reservation?.now?.handedOver?.done}"
-
-/** The server has what the buyer said is wrong, and the page keeps the title it had: by itself it wouldn't say so. */
-private fun HandoverStep.isToldUnder(
+private fun HandoverStep.toldUnder(
     title: String?,
     now: KeptOfferDto,
-): Boolean = this is HandoverStep.Problem && now.reservation?.now?.let { it.problem == null && it.title == title } == true
+): String? {
+    val page = now.reservation?.now?.takeIf { it.title == title } ?: return null
+    return when {
+        this is HandoverStep.Problem && page.problem == null -> "You’ve told us what’s wrong."
+        this == HandoverStep.HandedOver && page.handedOver?.done == true -> "You’ve told us that they have it."
+        else -> null
+    }
+}
 
 /** Its answer got lost, and the page has it. */
 private fun HandoverStep.NewTime.arrived(
