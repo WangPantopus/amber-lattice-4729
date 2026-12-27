@@ -38,6 +38,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.deals.AutomaticBookingDto
 import app.pantopus.android.data.api.models.deals.BookedBidDto
 import app.pantopus.android.data.api.models.deals.CompareBidsResponse
 import app.pantopus.android.data.api.models.deals.ComparedBidDto
@@ -66,11 +67,13 @@ import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.ResultCard
 import app.pantopus.android.ui.screens.deals.ResultRow
+import app.pantopus.android.ui.screens.deals.hold.HoursEnded
 import app.pantopus.android.ui.screens.deals.talk.TalkLink
 import app.pantopus.android.ui.screens.deals.talk.TalkPersonCard
 import app.pantopus.android.ui.screens.deals.talk.TalkWriterSheets
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutHost
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutPhase
+import app.pantopus.android.ui.screens.gigs.stop.GigStopSheet
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
 import app.pantopus.android.ui.theme.PantopusColors
@@ -93,6 +96,7 @@ class CompareRoutes(
     val onPayouts: () -> Unit,
     /** The one sheet, for this task: null while the deal agent is off. */
     val onHandleIt: (() -> Unit)?,
+    val booking: BookingRoutes,
 )
 
 /** "Compare bids" (02B): the bids in the server's order, which one fits best and why, and the way to book it. */
@@ -135,6 +139,7 @@ fun CompareBidsScreen(
                     routes.onHandleIt?.let { InstructionsCard(page.deal.runs, it) }
                 }
                 else -> {
+                    BookingHere(page, ui, online, viewModel, routes.booking)
                     page.reservation?.let { ReservedCard(it, ui, page, online && ui.takingBack == null, viewModel) }
                     EndedOverBids(page, ui)
                     ComparedBids(page, best, best?.reviewed(online, viewModel), ui, routes)
@@ -162,7 +167,7 @@ private fun ComparedBids(
     routes: CompareRoutes,
 ) {
     DealHeading(page.title, Modifier.testTag("compare.title"))
-    page.booked?.let {
+    page.booked?.takeIf { page.automaticBooking == null }?.let {
         BookedBid(it, routes)
         ReceiptLink(it.bidId, page.nameFor(it.bidId), ui)
     }
@@ -186,6 +191,39 @@ private fun ComparedBids(
         routes.onHandleIt?.let { InstructionsCard(page.deal.runs, it) }
     }
     TalksWithoutBid(page, routes)
+}
+
+/** Over everything else: whom Pantopus booked, or what it waits for before it books. */
+@Composable
+private fun BookingHere(
+    page: CompareBidsResponse,
+    ui: CompareUi,
+    online: Boolean,
+    viewModel: CompareBidsViewModel,
+    routes: BookingRoutes,
+) {
+    page.automaticBooking?.let { BookedHere(it, page, online, viewModel, routes) }
+    ui.hoursEnd?.let { HoursEnded(it) }
+    page.beforeBooking?.let { BeforeBooking(it, routes.onHours) }
+}
+
+/** Pantopus booked somebody by itself. Its way out is the task's own sheet, open over this page. */
+@Composable
+private fun BookedHere(
+    booking: AutomaticBookingDto,
+    page: CompareBidsResponse,
+    online: Boolean,
+    viewModel: CompareBidsViewModel,
+    routes: BookingRoutes,
+) {
+    BookedForMe(
+        booking,
+        onCancel = { action: String -> viewModel.taskStop.open(viewModel.gigId, action) }.takeIf { online },
+        onReceipt = page.booked?.bidId?.let { id -> { routes.onReceipt(id) } },
+        onSeen = viewModel::bookingSeen,
+        onTime = viewModel::load,
+    )
+    GigStopSheet(viewModel.taskStop)
 }
 
 /** Somebody is booked: it stands where the recommendation stood. */
@@ -377,7 +415,7 @@ internal fun ComparePageLife(
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val checkout by viewModel.checkout.state.collectAsStateWithLifecycle()
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.shown() }
     DisposableEffect(Unit) {
         viewModel.follow()
         onDispose { viewModel.unfollow() }

@@ -63,6 +63,10 @@ data class GigStopPreview(
     val reasons: List<GigStopReason>? = null,
     /** What only Pantopus reads. */
     @Json(name = "private_reasons") val privateReasons: PrivateReasonsDto? = null,
+    /** Whether one has to be chosen; a server from before asks for one always. */
+    @Json(name = "reason_needed") val reasonNeeded: Boolean? = null,
+    /** It would count as a late cancellation, with the chosen reason. */
+    @Json(name = "late_line") val lateLine: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

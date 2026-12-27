@@ -314,6 +314,9 @@ data class DealPageResponse(
     val repeat: StartedByRepeatDto? = null,
     /** A weekend plan's, null while it is paused or over. */
     val schedule: WeekendScheduleDto? = null,
+    /** A poster's (`deal_auto_hire`): what Pantopus may book by itself, or that it can be allowed. */
+    val permission: HoldPermissionDto? = null,
+    @Json(name = "before_booking") val beforeBooking: BeforeBookingDto? = null,
 ) {
     val isHelper: Boolean get() = role == ROLE_HELPER
 

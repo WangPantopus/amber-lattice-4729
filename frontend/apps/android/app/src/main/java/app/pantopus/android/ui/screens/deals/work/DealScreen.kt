@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.ai.AICareControlDto
 import app.pantopus.android.data.api.models.deals.DealLevelDto
@@ -27,7 +28,6 @@ import app.pantopus.android.data.api.models.deals.DealMatchDto
 import app.pantopus.android.data.api.models.deals.DealPageResponse
 import app.pantopus.android.data.api.models.deals.DealYesDto
 import app.pantopus.android.data.api.models.deals.LabeledValueDto
-import app.pantopus.android.data.api.models.deals.WouldOfferDto
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareRowsPlaceholder
@@ -55,6 +55,10 @@ import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.WhatYouAllow
 import app.pantopus.android.ui.screens.deals.WhatYouGet
 import app.pantopus.android.ui.screens.deals.bid.otherClockName
+import app.pantopus.android.ui.screens.deals.compare.BeforeBooking
+import app.pantopus.android.ui.screens.deals.compare.BookingRoutes
+import app.pantopus.android.ui.screens.deals.hold.HoursEnded
+import app.pantopus.android.ui.screens.deals.hold.SearchPermission
 import app.pantopus.android.ui.screens.deals.learning.StartedByRepeat
 import app.pantopus.android.ui.screens.deals.learning.WeekendSchedule
 import app.pantopus.android.ui.screens.deals.talk.TalkWriterSheets
@@ -77,6 +81,8 @@ class DealRoutes(
     val onPayouts: () -> Unit,
     /** "Plan my weekend", with what is saved. */
     val onEditPlan: (dealId: String) -> Unit,
+    /** What Pantopus may book by itself for a poster's task, and in which hours. */
+    val booking: BookingRoutes,
 )
 
 /** A deal's own page: the jobs that fit a search (15), a search with none yet (16), or a comparison of bids. */
@@ -90,7 +96,11 @@ fun DealScreen(
     val online by viewModel.online.collectAsStateWithLifecycle()
     var asksKind by rememberSaveable { mutableStateOf<String?>(null) }
     val page = ui.page
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.shown() }
+    LifecycleStartEffect(Unit) {
+        viewModel.follow()
+        onStopOrDispose { viewModel.unfollow() }
+    }
     LaunchedEffect(ui.closed) { if (ui.closed) routes.onBack() }
     val edit: () -> Unit = {
         if (page != null) {
@@ -119,7 +129,7 @@ fun DealScreen(
     ) {
         ui.said?.let { DealSaid(it, Modifier.testTag("deal.said")) }
         when {
-            page != null -> DealBody(page, ui, online, routes, press, onLook = viewModel::look)
+            page != null -> DealBody(page, ui, online, routes, press, viewModel)
             ui.gone ->
                 DealGroup {
                     DealCard("This is no longer here", "It was deleted, or it has finished.", Modifier.testTag("deal.gone"))
@@ -200,7 +210,7 @@ private fun DealBody(
     online: Boolean,
     routes: DealRoutes,
     press: (AICareControlDto) -> Unit,
-    onLook: (WouldOfferDto) -> Unit,
+    viewModel: DealViewModel,
 ) {
     val (fits, ask) = page.matches.partition { it.fit != "ask" }
     val none = page.none
@@ -212,7 +222,7 @@ private fun DealBody(
     }
     page.schedule?.let { WeekendSchedule(it, page.statusLine, routes.onOpenLink) }
     when {
-        page.state != DealPageResponse.ON || !page.isHelper -> Standing(page, ui, routes, onLook)
+        page.state != DealPageResponse.ON || !page.isHelper -> Standing(page, ui, online, routes, viewModel)
         page.nothingYet && none != null -> {
             DealGroup {
                 DealHeading(none.title, Modifier.testTag("deal.none"))
@@ -262,8 +272,9 @@ private fun WhoseClock(page: DealPageResponse) {
 private fun Standing(
     page: DealPageResponse,
     ui: DealUi,
+    online: Boolean,
     routes: DealRoutes,
-    onLook: (WouldOfferDto) -> Unit,
+    viewModel: DealViewModel,
 ) {
     DealGroup {
         page.statusLine?.let { DealLabel(it.lowercase().replaceFirstChar { c -> c.uppercase() }, Modifier.testTag("deal.status")) }
@@ -278,13 +289,40 @@ private fun Standing(
             )
         }
     }
-    WouldOffer(page.wouldOffer, ui.opening, onLook)
+    BookingAllowed(page, ui, online, routes, viewModel)
+    WouldOffer(page.wouldOffer, ui.opening, viewModel::look)
     if (page.isHelper) SaidYes(page.yeses, routes.onOpenLink)
     DealTalks(page, routes.onOpenLink)
     val rows = page.summary.ifEmpty { page.rows }
     if (page.state != DealPageResponse.OVER) DealRows(rows, Modifier.testTag("deal.summary"))
     // Its line can end with the same words.
     page.promise?.takeIf { page.state == DealPageResponse.ON && it !in page.line.orEmpty() }?.let { DealNote(it) }
+}
+
+/** A poster's: what Pantopus may book by itself, what that waits for, or that it can be allowed (21-hiring-hold-contract.md). */
+@Composable
+private fun BookingAllowed(
+    page: DealPageResponse,
+    ui: DealUi,
+    online: Boolean,
+    routes: DealRoutes,
+    viewModel: DealViewModel,
+) {
+    page.beforeBooking?.let { BeforeBooking(it, routes.booking.onHours) }
+    val permission = page.permission
+    if (permission == null) {
+        ui.hoursEnd?.let { HoursEnded(it) }
+        return
+    }
+    SearchPermission(
+        permission,
+        ui.permissionSaid,
+        ui.hoursEnd,
+        onOpen = { routes.booking.onPermission(page.id, page.terms.gigId) },
+        onHours = { routes.booking.onHours(page.id) },
+        onTakeBack = viewModel::takeBack.takeIf { online && ui.working == null },
+    )
+    if (permission.hours == null) ui.hoursEnd?.let { HoursEnded(it) }
 }
 
 /** What Pantopus said yes to for a helper, also while the search is paused or over. The poster still picks, and each can be withdrawn. */

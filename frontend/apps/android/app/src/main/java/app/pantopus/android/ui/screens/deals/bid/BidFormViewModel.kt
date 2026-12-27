@@ -122,6 +122,9 @@ class BidFormViewModel
         network: NetworkMonitor,
     ) : ViewModel() {
         val gigId: String = checkNotNull(saved[GIG_KEY])
+
+        /** The task as it was shown when this form opened. A task that changed under it doesn't change what they read. */
+        private val readKey: String? = saved[READ_KEY]
         val online: StateFlow<Boolean> = network.isOnline
 
         private val _ui = MutableStateFlow(BidFormUi(reviewing = saved[REVIEWING] ?: false))
@@ -371,6 +374,7 @@ class BidFormViewModel
                         startsAt = form.startsAt,
                         endsAt = form.endsAt,
                         scope = scope,
+                        readKey = readKey,
                     ),
                 )
             } else {
@@ -383,6 +387,7 @@ class BidFormViewModel
                         startsAt = form.startsAt,
                         endsAt = form.endsAt,
                         scope = scope,
+                        readKey = readKey,
                     ),
                 )
             }
@@ -423,6 +428,7 @@ class BidFormViewModel
         companion object {
             const val GIG_KEY = "gigId"
             const val PURPOSE_KEY = "purpose"
+            const val READ_KEY = "read"
             private const val FORM = "bid.form"
 
             /** In a draft: the bid it was written over, by when that was last changed; empty before there was one. */

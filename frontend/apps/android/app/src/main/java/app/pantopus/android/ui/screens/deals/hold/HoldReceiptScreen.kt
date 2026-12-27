@@ -19,6 +19,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.HoldsRepository
 import app.pantopus.android.ui.components.CareRowsPlaceholder
+import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
 import app.pantopus.android.ui.screens.deals.DealGroup
@@ -105,10 +106,11 @@ private fun HoldReceiptPage(
 @Composable
 private fun Receipt(receipt: HoldReceiptDto) {
     DealHeading("${receipt.title} · ${receipt.price}")
+    DealBadge(receipt.badge)
     receipt.why?.let { DealNote(it, Modifier.testTag("receipt.why")) }
     val sums =
         listOfNotNull(
-            receipt.parts?.let { LabeledValueDto("Price and delivery", it) },
+            receipt.parts?.let { LabeledValueDto(receipt.headings?.price ?: "Price and delivery", it) },
             receipt.month?.let { LabeledValueDto(it.line, it.text) },
         )
     if (sums.isNotEmpty()) DealRows(sums, Modifier.testTag("receipt.sums"))
@@ -126,7 +128,7 @@ private fun Receipt(receipt: HoldReceiptDto) {
     }
     if (receipt.confirmed.isNotEmpty()) {
         DealGroup(Modifier.testTag("receipt.confirmed")) {
-            DealLabel("What it had to have")
+            DealLabel(receipt.headings?.confirmed ?: "What it had to have")
             receipt.confirmed.forEach { TickRow(it.label) }
         }
     }

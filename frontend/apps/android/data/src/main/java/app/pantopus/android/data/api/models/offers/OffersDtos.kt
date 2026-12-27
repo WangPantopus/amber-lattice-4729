@@ -129,6 +129,8 @@ data class UpdateBidBody(
     @Json(name = "starts_at") val startsAt: String? = null,
     @Json(name = "ends_at") val endsAt: String? = null,
     val scope: BidScopeDto? = null,
+    /** The task as it was shown when the form opened. Left out, the offer keeps the one it has. */
+    @Json(name = "read_key") val readKey: String? = null,
 )
 
 /**

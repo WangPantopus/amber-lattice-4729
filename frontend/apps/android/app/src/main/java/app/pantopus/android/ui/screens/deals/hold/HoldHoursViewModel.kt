@@ -162,7 +162,7 @@ class HoldHoursViewModel
             _ui.update { it.copy(working = true, problem = null) }
             viewModelScope.launch {
                 val outcome =
-                    proof.ask({ nowStand(asked) }) { token, verifiedBy ->
+                    proof.ask({ nowStand(asked) }, now.sheet?.labels?.proof) { token, verifiedBy ->
                         holds.changeHours(dealId, asked.copy(verifiedBy = verifiedBy), token)
                     }
                 when (outcome) {

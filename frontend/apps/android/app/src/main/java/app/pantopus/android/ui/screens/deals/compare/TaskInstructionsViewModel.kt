@@ -33,9 +33,19 @@ class TaskInstructionsViewModel
         private val _runs = MutableStateFlow(false)
         val runs: StateFlow<Boolean> = _runs.asStateFlow()
 
+        private val _before = MutableStateFlow<String?>(null)
+
+        /** What a permission to book waits for, in one line. */
+        val before: StateFlow<String?> = _before.asStateFlow()
+
         /** Without an answer the card stays as it is: the sheet it opens reads them again. */
         fun read(gigId: String) {
-            viewModelScope.launch { (deals.compare(gigId) as? NetworkResult.Success)?.let { _runs.value = it.data.deal.runs } }
+            viewModelScope.launch {
+                (deals.compare(gigId) as? NetworkResult.Success)?.let {
+                    _runs.value = it.data.deal.runs
+                    _before.value = it.data.beforeBooking?.line?.takeIf(String::isNotBlank)
+                }
+            }
         }
     }
 
@@ -47,10 +57,13 @@ internal val DealRefDto?.runs: Boolean get() = this != null && state != "over"
 internal fun TaskInstructionsCard(
     gigId: String,
     onOpen: () -> Unit,
+    onCompare: () -> Unit,
     viewModel: TaskInstructionsViewModel = hiltViewModel(),
 ) {
     val runs by viewModel.runs.collectAsStateWithLifecycle()
+    val before by viewModel.before.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.read(gigId) }
+    before?.let { DealCard(it, null, Modifier.testTag("gigDetail.beforeBooking"), tone = DealTone.Info, onClick = onCompare) }
     InstructionsCard(runs, onOpen)
 }
 

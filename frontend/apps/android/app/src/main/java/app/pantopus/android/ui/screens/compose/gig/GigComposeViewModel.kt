@@ -304,7 +304,8 @@ open class GigComposeViewModel
             }
 
         /** The deal that was made for the task just posted: an undo takes it along. */
-        private var postedDeal: String? = null
+        internal var postedDeal: String? = null
+            private set
 
         init {
             // What came with a draft counts from now on as if it was set here.

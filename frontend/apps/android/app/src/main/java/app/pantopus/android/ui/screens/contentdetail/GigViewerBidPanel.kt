@@ -215,6 +215,8 @@ fun GigViewerBidPanel(
                         )
                     }
             }
+            // Until they are booked they can still say no; the server decides which of the two was first.
+            WithdrawWhileBooked(viewModel, enabled = !inFlight) { confirmWithdraw = true }
         }
     }
 
@@ -285,6 +287,24 @@ private fun settledNote(
             "They’re booking you now. Wait for confirmation before preparing or leaving.".takeUnless { isReserved }
         else -> "This task is no longer taking $word changes."
     }
+
+@Composable
+private fun WithdrawWhileBooked(
+    viewModel: GigDetailViewModel,
+    enabled: Boolean,
+    onWithdraw: () -> Unit,
+) {
+    if (!viewModel.viewerIsBeingBooked()) return
+    ViewerBidButton(
+        label = "Withdraw",
+        icon = PantopusIcon.Trash2,
+        primary = false,
+        enabled = enabled,
+        testTag = "gigDetail.yourBid.withdraw",
+        onClick = onWithdraw,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
 
 /** Pending / Countered / Accepted chip, tinted like the My Bids rows. */
 @Composable

@@ -6,6 +6,7 @@ import androidx.compose.runtime.saveable.Saver
 import app.pantopus.android.data.api.models.deals.CardHoldSheetDto
 import app.pantopus.android.data.api.models.deals.HoldCardDto
 import app.pantopus.android.data.api.models.deals.HoldChoice
+import app.pantopus.android.data.api.models.deals.HoldLabelsDto
 import app.pantopus.android.data.api.models.deals.HoldRangeDto
 import app.pantopus.android.ui.screens.deals.bid.asTyped
 import app.pantopus.android.ui.screens.deals.bid.dollarsToCents
@@ -35,9 +36,13 @@ data class HoldDraft(
     /** Less than the server's own most, never more. */
     fun purchaseProblem(sheet: CardHoldSheetDto): String? = limitProblem(purchase, sheet.perPurchase.mostCents ?: sheet.perPurchase.cents)
 
-    fun monthProblem(sheet: CardHoldSheetDto): String? =
+    /** [tooLittle]: the server's words for a month under one purchase, or under one booking. */
+    fun monthProblem(
+        sheet: CardHoldSheetDto,
+        tooLittle: String = HoldLabelsDto().tooLittle,
+    ): String? =
         limitProblem(month, sheet.month.mostCents ?: sheet.month.cents)
-            ?: "The month can’t be less than one purchase.".takeIf { (dollarsToCents(month) ?: 0) < (dollarsToCents(purchase) ?: 0) }
+            ?: tooLittle.takeIf { (dollarsToCents(month) ?: 0) < (dollarsToCents(purchase) ?: 0) }
 
     /** What the server says about the month is about its own numbers. For others, the page with the words says it. */
     fun monthLine(sheet: CardHoldSheetDto): String? =
@@ -130,14 +135,22 @@ internal val HoldRangeDto.problem: String?
 /** They end on the next morning. "Until midnight" is still the end of the same day. */
 internal val HoldRangeDto.isPastMidnight: Boolean get() = !any && to.time() < from.time() && to.time() != LocalTime.MIDNIGHT
 
-/** What waits for the hours, with the last moment a hold can still begin; null where nothing waits. */
+private val NIGHT_BEGINS = LocalTime.of(21, 0)
+private val NIGHT_ENDS = LocalTime.of(8, 0)
+
+/** Some of it lies between 9 PM and 8 AM. */
+internal val HoldRangeDto.isAtNight: Boolean
+    get() = any || to.time() <= from.time() || from.time() < NIGHT_ENDS || to.time() > NIGHT_BEGINS
+
+/** What waits for the hours, with the last moment a hold can still begin; null where nothing waits. [first]: how the server begins it. */
 internal fun waitsWords(
     week: HoldRangeDto,
     weekend: HoldRangeDto,
+    first: String? = null,
 ): String? {
     val until = listOf(week, weekend).firstOrNull { !it.any }?.to?.time() ?: return null
     val last = until.minusMinutes(CANCEL_MINUTES)
-    return "Every hold, with all of its 30 minutes. With “until ${until.asHour()}” the last one is at ${last.asHour()}."
+    return "${first ?: "Every hold, with all of its 30 minutes."} With “until ${until.asHour()}” the last one is at ${last.asHour()}."
 }
 
 /** While the hours are chosen: kept through a turn of the phone, as "09:00-19:00", with the times behind an "Any time" too. */

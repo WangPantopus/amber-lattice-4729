@@ -237,12 +237,17 @@ class GigsRepository
             safeApiCall { api.counterBid(gigId, bidId, CounterBidBody(amount = amount, message = message, include = include)) }
 
         /** `POST .../counter/accept` — bidder takes the poster's counter amount. */
+
+        /** The poster has read the card of a booking that Pantopus made. Once for each booking; twice changes nothing. */
+        suspend fun bookingSeen(gigId: String): NetworkResult<Unit> = safeApiCall { api.bookingSeen(gigId).close() }
+
         suspend fun acceptCounterOffer(
             gigId: String,
             bidId: String,
             /** What the counter also asks for, as it was shown. */
             include: List<String>? = null,
-        ): NetworkResult<GigBidMutationResponse> = safeApiCall { api.acceptCounterOffer(gigId, bidId, AcceptCounterBody(include)) }
+            readKey: String? = null,
+        ): NetworkResult<GigBidMutationResponse> = safeApiCall { api.acceptCounterOffer(gigId, bidId, AcceptCounterBody(include, readKey)) }
 
         /** `POST .../counter/decline` — bidder declines; original bid stands. */
         suspend fun declineCounterOffer(

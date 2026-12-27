@@ -294,6 +294,8 @@ internal fun GigMyOfferPanel(
                         },
                     )
                 }
+            }
+            if ((open && viewModel.viewerCanEditBid()) || viewModel.viewerIsBeingBooked()) {
                 BidActionButton(
                     label = "Withdraw offer",
                     prominent = false,

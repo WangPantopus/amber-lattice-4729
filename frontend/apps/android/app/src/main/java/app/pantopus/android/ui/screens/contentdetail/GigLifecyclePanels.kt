@@ -145,6 +145,7 @@ fun GigLifecycleSections(
             }
         }
     }
+    gig?.automaticBooking?.let { AutomaticBookingSection(it, gig, bids, viewModel, deals) }
     // Single source of truth with the projection: whenever this panel
     // renders, the read-only "N bids" module is suppressed above it.
     // Launch cut #4 (Open Gigs): the owner's bids panel (accept / counter / reject) is hidden.
@@ -268,6 +269,7 @@ fun GigLifecycleSections(
             onWorkerAck = { viewModel.workerAck() },
             onRunningLate = { runningLateSheetVisible = true },
             onStartTask = { viewModel.startTask() },
+            startLine = gig?.automaticBooking?.takeIf { it.startIsAhead }?.startLine,
             startWaits = newPrice is GigNewPrice.Waiting,
             onConfirmCompletion = { completionPrompt = viewModel.completionConfirmation() },
             confirmingCompletion = confirmingCompletion,
@@ -975,6 +977,8 @@ private fun GigActiveTaskPanel(
     onConfirmCompletion: () -> Unit,
     onReportNoShow: () -> Unit,
     onCantMakeIt: () -> Unit,
+    /** From when the helper can start, in the place of the button. */
+    startLine: String? = null,
     /** The helper asked for a new price: Start waits for the answer. */
     startWaits: Boolean = false,
     /** Owner's confirm-completion request is running; the button shows it. */
@@ -1088,6 +1092,7 @@ private fun GigActiveTaskPanel(
                     onClick = onRunningLate,
                 )
             }
+            startLine?.let { GigNoteBox(it, Modifier.testTag("gigDetail.startLine")) }
             if (panel.showStartTask) {
                 ActivePanelButton(
                     label = "Start task",

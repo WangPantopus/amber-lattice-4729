@@ -26,6 +26,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -103,6 +104,8 @@ fun GigDetailScreen(
     val tipState by tipRecovery.state.collectAsStateWithLifecycle()
     val saved by viewModel.saved.collectAsStateWithLifecycle()
     val stopState by viewModel.taskStop.state.collectAsStateWithLifecycle()
+    // What a bid says they read is what stands on this page.
+    SideEffect { deals?.readKey = { viewModel.gigSnapshot()?.readKey } }
     // Bidder side — the viewer's own live bid, if any.
     val viewerBid by viewModel.viewerBid.collectAsStateWithLifecycle()
     val context = LocalContext.current

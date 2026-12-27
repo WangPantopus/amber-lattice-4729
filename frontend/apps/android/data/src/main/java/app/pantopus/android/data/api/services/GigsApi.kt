@@ -52,6 +52,7 @@ import app.pantopus.android.data.api.models.gigs.ReportNoShowResponse
 import app.pantopus.android.data.api.models.gigs.StartGigBody
 import app.pantopus.android.data.api.models.gigs.WorkerAckBody
 import app.pantopus.android.data.api.models.gigs.WorkerAckResponse
+import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -284,6 +285,12 @@ interface GigsApi {
         @Path("bidId") bidId: String,
         @Body body: CounterBidBody,
     ): GigBidMutationResponse
+
+    /** `POST /api/gigs/:gigId/booking-seen`: the card "I booked Alex for you" stood on the poster's screen. Twice changes nothing. */
+    @POST("api/gigs/{gigId}/booking-seen")
+    suspend fun bookingSeen(
+        @Path("gigId") gigId: String,
+    ): ResponseBody
 
     /**
      * `POST /api/gigs/:gigId/bids/:bidId/counter/accept` — bidder accepts

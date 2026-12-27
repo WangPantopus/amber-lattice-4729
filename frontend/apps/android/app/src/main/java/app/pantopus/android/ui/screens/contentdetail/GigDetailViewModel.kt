@@ -651,6 +651,8 @@ class GigDetailViewModel
         /** True when the dock primary is "Start task": the assigned worker, before starting. */
         fun canStartTask(): Boolean {
             val gig = rawGig ?: return false
+            // Not before the time that was agreed, for somebody whom Pantopus booked: then the line says from when.
+            if (gig.automaticBooking?.startIsAhead == true) return false
             return gig.status == "assigned" && gig.acceptedBy != null && gig.acceptedBy == currentUserId()
         }
 
@@ -1223,9 +1225,9 @@ class GigDetailViewModel
             val waiting = _viewerBid.value?.takeIf { viewerCanEditBid() }
             sendOffer(done = "You said yes to ${gigMoney(price)}.") {
                 if (waiting != null) {
-                    offersRepo.updateBid(gigId, waiting.id, UpdateBidBody(bidAmount = price))
+                    offersRepo.updateBid(gigId, waiting.id, UpdateBidBody(bidAmount = price, readKey = rawGig?.readKey))
                 } else {
-                    repo.placeBid(gigId, PlaceBidBody(bidAmount = price, atPostedPrice = true))
+                    repo.placeBid(gigId, PlaceBidBody(bidAmount = price, atPostedPrice = true, readKey = rawGig?.readKey))
                 }
             }
         }
@@ -1237,7 +1239,7 @@ class GigDetailViewModel
             onFailure: (String) -> Unit,
             onResult: (Boolean) -> Unit,
         ) = sendOffer(done = "They'll see your price.", onFailure = onFailure, onResult = onResult) {
-            repo.placeBid(gigId, PlaceBidBody(bidAmount = amount, message = why))
+            repo.placeBid(gigId, PlaceBidBody(bidAmount = amount, message = why, readKey = rawGig?.readKey))
         }
 
         private fun sendOffer(
@@ -1300,6 +1302,19 @@ class GigDetailViewModel
             return status in ViewerBidStatus.MUTABLE
         }
 
+        /** The poster, or Pantopus for them, is paying for it at this moment: it can still be withdrawn. */
+        fun viewerIsBeingBooked(): Boolean =
+            rawGig?.status?.lowercase() == "open" && _viewerBid.value?.status?.lowercase() == ViewerBidStatus.PAYING
+
+        private var sayingSeen = false
+
+        /** "I booked Alex for you" stood on the poster's screen. When it couldn't be said, it is said the next time it does. */
+        fun bookingSeen() {
+            if (sayingSeen || !viewerIsOwner) return
+            sayingSeen = true
+            viewModelScope.launch { if (repo.bookingSeen(gigId) is NetworkResult.Failure) sayingSeen = false }
+        }
+
         /**
          * True when the poster sent a counter-offer the viewer has not
          * answered yet — surfaces Accept / Decline instead of Update /
@@ -1342,7 +1357,13 @@ class GigDetailViewModel
                     offersRepo.updateBid(
                         gigId = gigId,
                         bidId = bidId,
-                        body = UpdateBidBody(bidAmount = amount, message = message, proposedTime = proposedTime),
+                        body =
+                            UpdateBidBody(
+                                bidAmount = amount,
+                                message = message,
+                                proposedTime = proposedTime,
+                                readKey = rawGig?.readKey,
+                            ),
                     )
                 _viewerBidActionInFlight.value = false
                 when (result) {
@@ -1367,6 +1388,8 @@ class GigDetailViewModel
          */
         fun withdrawViewerBid(reason: String? = null) {
             val bidId = _viewerBid.value?.id ?: return
+            // While they are being booked the server says what became of it.
+            val isBeingBooked = viewerIsBeingBooked()
             if (_viewerBidActionInFlight.value) return
             _viewerBidActionInFlight.value = true
             viewModelScope.launch {
@@ -1375,7 +1398,8 @@ class GigDetailViewModel
                 when (result) {
                     is NetworkResult.Success -> {
                         _viewerBid.value = null
-                        val done = if (isSetPrice()) "You took your offer back." else "${viewerOfferWord()} withdrawn."
+                        val usual = if (isSetPrice()) "You took your offer back." else "${viewerOfferWord()} withdrawn."
+                        val done = result.data.message?.takeIf { isBeingBooked && it.isNotBlank() } ?: usual
                         _lifecycleEvents.emit(GigLifecycleEvent.Toast(done))
                         load()
                     }
@@ -1397,7 +1421,7 @@ class GigDetailViewModel
             respondToViewerCounter(success = "Counter-offer accepted.") { bidId ->
                 // A yes counts for everything it asks for, exactly as it is on the screen.
                 val include = _viewerBid.value?.counterInclude?.map { it.key }?.takeIf { DealSwitches.isScopeOn && it.isNotEmpty() }
-                repo.acceptCounterOffer(gigId, bidId, include)
+                repo.acceptCounterOffer(gigId, bidId, include, readKey = rawGig?.readKey)
             }
 
         /**
@@ -1448,7 +1472,7 @@ class GigDetailViewModel
                 viewerIsWorker = isWorker,
                 showWorkerAck = isWorker && status == "assigned" && gig.workerAckStatus.isNullOrEmpty(),
                 acked = isWorker && gig.workerAckStatus == "starting_now",
-                showStartTask = isWorker && status == "assigned",
+                showStartTask = isWorker && status == "assigned" && gig.automaticBooking?.startIsAhead != true,
                 showMarkDelivered = canMarkDelivered,
                 showConfirmCompletion = ownerCanConfirmCompletion(gig, uid),
                 showNoShow = noShowEligible,
@@ -1456,7 +1480,8 @@ class GigDetailViewModel
                 showRunningLate = isWorker && status == "assigned" && gig.workerAckStatus != "running_late",
                 runningLate = runningLate,
                 lateEtaMinutes = if (runningLate) gig.workerAckEtaMinutes else null,
-                showCantMakeIt = workerCanRelease(gig, uid),
+                // The card of an automatic booking has it, with what it costs.
+                showCantMakeIt = workerCanRelease(gig, uid) && gig.automaticBooking?.cancel == null,
                 needNowLine = helperNeedNowLine(gig, uid),
             )
         }
@@ -1933,6 +1958,7 @@ class GigDetailViewModel
                                 bidAmount = amount,
                                 message = message,
                                 proposedTime = proposedTime,
+                                readKey = rawGig?.readKey,
                             ),
                     )
                 when (result) {
@@ -2675,7 +2701,8 @@ class GigDetailViewModel
         /** Overflow gate for "Replace worker" — poster, assigned, pre-start. */
         fun canReplaceWorker(): Boolean {
             val gig = rawGig ?: return false
-            return ownerCanReplaceWorker(gig, currentUserId())
+            // "Cancel this booking" is the same request.
+            return ownerCanReplaceWorker(gig, currentUserId()) && gig.automaticBooking?.cancel == null
         }
 
         /** Fetch the zone + fee preview when the cancel sheet opens. */

@@ -26,6 +26,7 @@ import app.pantopus.android.ui.screens.deals.bid.BidFormViewModel
 import app.pantopus.android.ui.screens.deals.bid.BidPurpose
 import app.pantopus.android.ui.screens.deals.compare.AskForChangeScreen
 import app.pantopus.android.ui.screens.deals.compare.BidPageScreen
+import app.pantopus.android.ui.screens.deals.compare.BookingRoutes
 import app.pantopus.android.ui.screens.deals.compare.CompareBidsScreen
 import app.pantopus.android.ui.screens.deals.compare.CompareBidsViewModel
 import app.pantopus.android.ui.screens.deals.compare.CompareRoutes
@@ -64,7 +65,8 @@ object DealPages {
     const val BID_PAGE = "gigs/{$GIG}/bids/{$BID}"
     const val ASK = "gigs/{$GIG}/bids/{$BID}/change"
     const val TALK_PAGE = "gigs/{$GIG}/talks/{$TALK}"
-    const val BID_FORM = "gigs/{$GIG}/bid?$PURPOSE={$PURPOSE}"
+    private const val READ = BidFormViewModel.READ_KEY
+    const val BID_FORM = "gigs/{$GIG}/bid?$PURPOSE={$PURPOSE}&$READ={$READ}"
     const val HANDLE_IT = "gigs/{$GIG}/handle-it"
     const val DEAL_PAGE = "deals/{$DEAL}?$REVIEW={$REVIEW}"
     private const val REPEAT = FindWorkViewModel.REPEAT_KEY
@@ -94,7 +96,9 @@ object DealPages {
     fun bidForm(
         gigId: String,
         purpose: BidPurpose = BidPurpose.Bid,
-    ) = "gigs/${Uri.encode(gigId)}/bid?$PURPOSE=${purpose.wire}"
+        /** Of the task as the page shows it; none from a page that doesn't show it. */
+        readKey: String? = null,
+    ) = "gigs/${Uri.encode(gigId)}/bid?$PURPOSE=${purpose.wire}" + readKey?.let { "&$READ=${Uri.encode(it)}" }.orEmpty()
 
     fun handleIt(gigId: String) = "gigs/${Uri.encode(gigId)}/handle-it"
 
@@ -161,6 +165,13 @@ internal fun WhileDealing(
 /** On the page under the bid form: what it says once the form is closed. */
 private const val SAID = "bidFormSaid"
 
+private fun NavHostController.bookingRoutes() =
+    BookingRoutes(
+        onPermission = { dealId, gigId -> openOnce(HoldPages.permission(dealId, gigId)) },
+        onHours = { dealId -> openOnce(HoldPages.hours(dealId)) },
+        onReceipt = { bidId -> openOnce(HoldPages.receipt(bidId)) },
+    )
+
 /** The way from a task's own page to the deal agent's; null while `gig_scope` is off, and the page is as it was. */
 @Composable
 internal fun rememberGigDealRoutes(
@@ -177,7 +188,7 @@ internal fun rememberGigDealRoutes(
             null
         } else {
             GigDealRoutes(
-                onBid = { purpose -> nav.openOnce(DealPages.bidForm(gigId, purpose)) },
+                bid = { purpose, readKey -> nav.openOnce(DealPages.bidForm(gigId, purpose, readKey)) },
                 onCompare = { nav.openOnce(DealPages.compare(gigId)) },
                 onAskForChange = { bidId -> nav.openOnce(DealPages.ask(gigId, bidId)) },
                 onHandleIt = if (deals) ({ nav.openOnce(DealPages.handleIt(gigId)) }) else null,
@@ -185,6 +196,7 @@ internal fun rememberGigDealRoutes(
                 onPayouts = { nav.openOnce(settingsPaymentsRoute()) },
                 said = page?.savedStateHandle?.getStateFlow<String?>(SAID, null) ?: MutableStateFlow(null),
                 onSaid = { page?.savedStateHandle?.set<String?>(SAID, null) },
+                onReceipt = { bidId -> nav.openOnce(HoldPages.receipt(bidId)) },
             )
         }
     }
@@ -219,6 +231,34 @@ internal fun rememberDraftOpener(
     val scope by gate.scopeOn.collectAsStateWithLifecycle()
     return onOpen.takeIf { scope }
 }
+
+private fun NavGraphBuilder.bidForm(nav: NavHostController) =
+    composable(
+        route = DealPages.BID_FORM,
+        arguments =
+            textArguments(BidFormViewModel.GIG_KEY) +
+                navArgument(BidFormViewModel.PURPOSE_KEY) {
+                    type = NavType.StringType
+                    defaultValue = BidPurpose.Bid.wire
+                } +
+                navArgument(BidFormViewModel.READ_KEY) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+    ) {
+        val back: () -> Unit = { nav.popBackStack() }
+        WhileDealing(Need.Scope, onOff = { nav.popBackStack(DealPages.BID_FORM, inclusive = true) }) {
+            BidFormScreen(
+                onBack = back,
+                onSent = { said ->
+                    nav.previousBackStackEntry?.savedStateHandle?.set(SAID, said)
+                    back()
+                },
+                onOpenPayouts = { nav.openOnce(settingsPaymentsRoute()) },
+            )
+        }
+    }
 
 /** The page of a link of the deal agent's, or null for any other link. Its own gate leaves it when a switch is off. */
 internal fun DeepLinkRouter.Destination.dealRoute(): String? =
@@ -255,28 +295,8 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
     talkPage(nav)
     handoverPage(nav)
     holdPages(nav)
-    composable(
-        route = DealPages.BID_FORM,
-        arguments =
-            textArguments(BidFormViewModel.GIG_KEY) +
-                navArgument(BidFormViewModel.PURPOSE_KEY) {
-                    type = NavType.StringType
-                    defaultValue = BidPurpose.Bid.wire
-                },
-    ) {
-        val back: () -> Unit = { nav.popBackStack() }
-        WhileDealing(Need.Scope, onOff = { nav.popBackStack(DealPages.BID_FORM, inclusive = true) }) {
-            BidFormScreen(
-                onBack = back,
-                onSent = { said ->
-                    nav.previousBackStackEntry?.savedStateHandle?.set(SAID, said)
-                    back()
-                },
-                onOpenPayouts = { nav.openOnce(settingsPaymentsRoute()) },
-            )
-        }
-    }
-    sheetOver(DealPages.HANDLE_IT, textArguments(HandleItViewModel.GIG_KEY)) {
+    bidForm(nav)
+    sheetOver(DealPages.HANDLE_IT, textArguments(HandleItViewModel.GIG_KEY)) { entry ->
         val close: () -> Unit = { nav.popBackStack(DealPages.HANDLE_IT, inclusive = true) }
         WhileDealing(Need.Deals, onOff = close) {
             HandleItTaskSheet(
@@ -287,6 +307,7 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
                     close()
                     nav.openRepeat(RepeatRole.Poster, terms, repeat)
                 },
+                onPermission = { nav.openOnce(HoldPages.permission(it, entry.text(HandleItViewModel.GIG_KEY))) },
             )
         }
     }
@@ -311,6 +332,7 @@ fun NavGraphBuilder.dealPages(nav: NavHostController) {
                     onTalk = { gigId, talkId -> nav.openOnce(DealPages.talk(gigId, talkId)) },
                     onPayouts = { nav.openOnce(settingsPaymentsRoute()) },
                     onEditPlan = { id -> nav.openOnce(LearningPages.planWeekend(id)) },
+                    booking = nav.bookingRoutes(),
                 )
             }
         WhileDealing(Need.AnyDeal, onOff = { nav.popBackStack(DealPages.DEAL_PAGE, inclusive = true) }) {
@@ -443,6 +465,7 @@ private fun ComparePage(
                 onTalk = { talkId -> nav.openOnce(DealPages.talk(gigId, talkId)) },
                 onPayouts = { nav.openOnce(settingsPaymentsRoute()) },
                 onHandleIt = if (deals) ({ nav.openOnce(DealPages.handleIt(gigId)) }) else null,
+                booking = nav.bookingRoutes(),
             )
         }
     WhileDealing(Need.Scope, onOff = routes.onTask) { page(routes) }

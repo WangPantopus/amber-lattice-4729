@@ -792,6 +792,8 @@ internal fun publicProfileRoute(userId: String): String = ChildRoutes.publicProf
 
 internal fun settingsPaymentsRoute(): String = ChildRoutes.SETTINGS_PAYMENTS
 
+internal fun editTaskRoute(gigId: String): String = ChildRoutes.editGig(gigId)
+
 internal fun addHomeRoute(): String = ChildRoutes.ADD_HOME
 
 internal fun listingDetailPattern(): String = ChildRoutes.LISTING_DETAIL
@@ -9077,6 +9079,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 navController.popBackStack()
                                 navController.navigate(ChildRoutes.gigDetail(gigId))
                             },
+                            onPermission = { dealId, gigId ->
+                                // Back from there leads to the task: it is posted, and stays so.
+                                navController.popBackStack()
+                                navController.navigate(ChildRoutes.gigDetail(gigId))
+                                navController.openOnce(HoldPages.permission(dealId, gigId))
+                            },
                             preselectedCategoryKey = raw,
                         )
                     }
@@ -9393,6 +9401,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             onOpenGigDetail = { gigId ->
                                 navController.popBackStack()
                                 navController.navigate(ChildRoutes.gigDetail(gigId))
+                            },
+                            onPermission = { dealId, gigId ->
+                                // Back from there leads to the task: it is posted, and stays so.
+                                navController.popBackStack()
+                                navController.navigate(ChildRoutes.gigDetail(gigId))
+                                navController.openOnce(HoldPages.permission(dealId, gigId))
                             },
                             preselectedCategoryKey = null,
                         )

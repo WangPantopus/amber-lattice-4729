@@ -129,6 +129,8 @@ data class CounterIncludeDto(
 @JsonClass(generateAdapter = true)
 data class AcceptCounterBody(
     val include: List<String>? = null,
+    /** The task as it was shown with the counter; left out where it wasn't. */
+    @Json(name = "read_key") val readKey: String? = null,
 )
 
 /** With `accept`: the bid as it was on the screen, so one that moved since is never booked. */

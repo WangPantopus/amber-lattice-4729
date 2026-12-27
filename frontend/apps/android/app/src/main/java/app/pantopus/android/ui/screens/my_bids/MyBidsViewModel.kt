@@ -14,10 +14,12 @@ package app.pantopus.android.ui.screens.my_bids
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.gigs.ViewerBidStatus
 import app.pantopus.android.data.api.models.offers.BidDto
 import app.pantopus.android.data.api.models.offers.BidGigDto
 import app.pantopus.android.data.api.models.offers.UpdateBidBody
 import app.pantopus.android.data.api.models.offers.WithdrawBidReason
+import app.pantopus.android.data.api.models.offers.WithdrawBidResponse
 import app.pantopus.android.data.api.models.reviews.CreateReviewBody
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
@@ -196,6 +198,13 @@ data class MyBidsToast(
     val text: String,
     val isError: Boolean = false,
 )
+
+/** What the server says of a withdrawal that came while they were being booked. */
+private fun NetworkResult<WithdrawBidResponse>.answer(): MyBidsToast? =
+    when (this) {
+        is NetworkResult.Success -> data.message?.takeIf { it.isNotBlank() }?.let { MyBidsToast(text = it) }
+        is NetworkResult.Failure -> MyBidsToast(text = error.message, isError = true)
+    }
 
 private fun offerFooter(
     id: String,
@@ -518,16 +527,17 @@ class MyBidsViewModel
             val previous = bids
             val index = bids.indexOfFirst { it.id == target.id }
             if (index < 0) return
+            // While they are being booked the server says what became of it.
+            val isBeingBooked = bids[index].status?.lowercase(Locale.ROOT) == ViewerBidStatus.PAYING
             bids = bids.toMutableList().also { it[index] = withdrawnCopy(bids[index], reason) }
             applyState()
             viewModelScope.launch {
-                when (offersRepo.withdrawBid(target.gigId, target.id, reason?.wireValue)) {
-                    is NetworkResult.Success -> Unit
-                    is NetworkResult.Failure -> {
-                        bids = previous
-                        applyState()
-                    }
+                val result = offersRepo.withdrawBid(target.gigId, target.id, reason?.wireValue)
+                if (result is NetworkResult.Failure) {
+                    bids = previous
+                    applyState()
                 }
+                if (isBeingBooked) result.answer()?.let { _toast.value = it }
             }
         }
 

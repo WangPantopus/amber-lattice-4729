@@ -81,14 +81,22 @@ private fun currentGigDock(
         when {
             status == "completed" && canTip -> dock.primary
             status == "in_progress" && canDeliver -> ContentDetailDockButton("Mark as done", PantopusIcon.CheckCheck)
+            // Booked by Pantopus, and not before the agreed time: the line under it says from when.
+            startWaits(gig, viewer) -> ContentDetailDockButton("Assigned", PantopusIcon.Lock, enabled = false)
             // The assigned worker's next step, as in the Task progress panel.
             status == "assigned" && viewer != null && viewer == gig.acceptedBy ->
                 ContentDetailDockButton("Start task", PantopusIcon.Play)
             status == "open" && !owner -> dock.primary
             else -> ContentDetailDockButton(lockedDockLabel(gig, status, owner, viewer), PantopusIcon.Lock, enabled = false)
         }
-    return ContentDetailDock(secondary, primary, dock.quiet.takeIf { status == "open" && !owner })
+    val note = gig.automaticBooking?.startLine.takeIf { startWaits(gig, viewer) }
+    return ContentDetailDock(secondary, primary, dock.quiet.takeIf { status == "open" && !owner }, note)
 }
+
+private fun startWaits(
+    gig: GigDto,
+    viewer: String?,
+): Boolean = gig.status?.lowercase() == "assigned" && viewer == gig.acceptedBy && gig.automaticBooking?.startIsAhead == true
 
 /**
  * The locked dock names where the task stands for this viewer. Bidding is a launch cut, so
