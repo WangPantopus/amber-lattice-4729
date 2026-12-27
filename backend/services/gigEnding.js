@@ -21,6 +21,8 @@ const REASONS = {
   owner: [['not_as_agreed', 'The work isn’t what we agreed'], ['stopped', 'My helper stopped or didn’t come back'], ['changed_plans', 'My plans changed'], ['other', 'Something else']],
   worker: [['cant_finish', 'I can’t finish it'], ['not_as_described', 'The job isn’t as described'], ['cant_reach', 'I can’t get in or reach them'], ['other', 'Something else']],
 };
+/** Why support looks at it. */
+const WHY = { no_answer: 'Nobody answered within a day', declined: 'You don’t agree on ending this task', again: 'This was suggested before and taken back' };
 const reasonWords = (side, key) => (key === 'other' ? null : REASONS[side]?.find(([k]) => k === key)?.[1] || null);
 const isOpen = (gig) => OPEN.includes(gig?.ending?.state);
 const hasStarted = (gig) => gig?.status === 'in_progress' || isWaiting(gig);
@@ -72,7 +74,7 @@ function viewFor(gig, { side, other }) {
   const mine = ending.side === side;
   const words = said(ending);
   const line = ending.state === 'agreed' ? `This task is being ended${priceOf(gig) ? ', and the held money goes back' : ''}.`
-    : ending.state === 'with_support' ? `${ending.why === 'no_answer' ? 'Nobody answered within a day' : 'You don’t agree on ending this task'}, so support looks at it and decides. Nothing is ${priceOf(gig) ? 'charged' : 'confirmed'} meanwhile.${mine || !words ? '' : ` ${other} said: ${words}`}`
+    : ending.state === 'with_support' ? `${WHY[ending.why] || WHY.declined}, so support looks at it and decides. Nothing is ${priceOf(gig) ? 'charged' : 'confirmed'} meanwhile.${mine || !words ? '' : ` ${other} said: ${words}`}`
       : mine ? `You suggested ending this task. ${other} has until ${timeWords(answerBy(ending))} to answer. Without an answer support decides.`
         : `${other} suggests ending this task.${words ? ` ${words}` : ''} ${moneyIfAgreed(gig, side, other)} Answer by ${timeWords(answerBy(ending))}; without an answer support decides.`;
   return { state: ending.state, mine, line, answer_by: ending.state === 'asked' ? answerBy(ending) : null,
@@ -104,6 +106,7 @@ async function ask({ gigId, actor, reason, note }) {
   if (first) {
     const side = otherSide(gig.ending.side);
     await quietly(gigId, tell(gig, side, 'asked', (other) => ({ title: `${other} suggests ending ${titleOf(gig)}`, body: viewFor(gig, { side, other }).line })));
+    if (gig.ending.state === 'with_support') await quietly(gigId, tellSupport(gig, 'The same side suggested ending it before and took it back.'));
   }
   return gig;
 }
