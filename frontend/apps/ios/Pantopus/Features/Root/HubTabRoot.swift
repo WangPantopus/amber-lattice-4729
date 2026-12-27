@@ -1706,8 +1706,8 @@ public struct HubTabRoot: View {
             navDrawerIdentityCenter = LaunchFeatures.personas
         case .notifications:
             openMenuRow(.notifications)
-        case let .christmasCard(toUserId, toName):
-            openMenuRow(.christmasCards(toUserId: toUserId, toName: toName))
+        case let .christmasCard(toUserId, toName, draft):
+            openMenuRow(.christmasCards(toUserId: toUserId, toName: toName, draft: draft))
         }
         // At once, not on the next pass: the briefings notice comes up only over Place's own page.
         if !path.routes.isEmpty { rootTabs.placeAtRoot = false }
@@ -2322,8 +2322,8 @@ public struct HubTabRoot: View {
             openSentCard(id)
             _ = router.consume()
         case let .mailCards(design):
-            // A public card page's link: the card flow with its picture chosen, over the Mailbox.
-            openMailboxScreen(.christmasCards(design: design))
+            // A public card page's link, or a photo shared into a card: the card flow, with its picture chosen.
+            path.append(.christmasCards(design: design))
             _ = router.consume()
         case let .cards(slug):
             // The sheet, and that card over it: Back is all the cards.
@@ -2440,9 +2440,11 @@ public struct HubTabRoot: View {
         case .pulse:
             return tab == .place && !LaunchFeatures.pulseRedesign
         case .vacationHold, .mailDay, .stamps, .mailTask,
-             .mailTranslation, .unboxing, .packageGig, .earn, .mailbox, .mailItem, .mailSentCard, .mailCards:
+             .mailTranslation, .unboxing, .packageGig, .earn, .mailbox, .mailItem, .mailSentCard:
             // With Mailbox off for launch, the Place stack shows the placeholder.
             return tab == (LaunchFeatures.mailbox ? .mail : .place)
+        case .mailCards:
+            return tab == .place
         default:
             return tab == .place
         }
@@ -4671,6 +4673,7 @@ public struct HubTabRoot: View {
                         draft: draft
                     )
                 },
+                asksForSent: mode != .mailbox,
                 onSeeInSent: { cardId in Task { @MainActor in seeInSent(cardId) } },
                 onDone: {
                     Task { @MainActor in
@@ -5539,14 +5542,15 @@ extension HubRoute {
     }
 }
 
-/// Personal mail asks who's holding the phone first (founder, 2026-11-06).
+/// Personal mail asks who's holding the phone first (founder, 2026-11-06). Writing a card shows none: `.christmasCards`
+/// doesn't ask (founder, 2026-12-26), and what was sent does.
 extension HubRoute {
     static let mailGuardReason = "Verify to open Mail"
 
     var isMailScreen: Bool {
         switch self {
         case .mailItemDetail, .mailboxVault, .mailboxSearch, .mailboxRoot, .mailboxMap, .vacationHold, .ceremonialMail,
-             .ceremonialMailOpen, .mailWelcome, .mailRoutingQueue, .christmasCards, .mailSentCard, .mailParty, .mailDay,
+             .ceremonialMailOpen, .mailWelcome, .mailRoutingQueue, .mailSentCard, .mailParty, .mailDay,
              .stamps, .mailTask, .mailTaskList, .mailTranslation, .unboxing, .packageGig, .communityMail, .homeRecords, .earn:
             true
         default:

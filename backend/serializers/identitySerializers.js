@@ -2,6 +2,7 @@
 
 const { computeQuotaRemaining } = require('../utils/personaQuotas');
 const { chosenUsernameOrNull, isKnownMadeUpUsername } = require('../utils/personalUsername');
+const { shownName, isWritten } = require('../utils/shownNames');
 
 // Phase 0 / P0.3 — replace raw `creator:user_id (name, city, state, ...)`
 // nested-select patterns with a safe column set. Audience Profile design v2
@@ -23,6 +24,9 @@ const SAFE_CREATOR_SELECT = 'id, username, profile_picture_url, account_type, ve
 function stripNullish(obj) {
   return Object.fromEntries(Object.entries(obj).filter(([, value]) => value !== undefined));
 }
+
+// What somebody without a name goes by (never shortened: utils/shownNames.js).
+const NO_NAME = 'Pantopus member';
 
 function cleanIdentityText(value) {
   const text = String(value || '').trim();
@@ -47,7 +51,7 @@ function nameText(value) {
 // name/name, not by handle, unless no name is available (and then only by a
 // handle the person chose).
 function displayNameFromUser(user) {
-  if (!user) return 'Pantopus member';
+  if (!user) return NO_NAME;
   return (
     nameText(user.display_name) ||
     nameText(user.public_display_name) ||
@@ -55,7 +59,7 @@ function displayNameFromUser(user) {
     fullNameFromUserParts(user) ||
     cleanIdentityText(user.first_name) ||
     chosenUsernameOrNull(user.username) ||
-    'Pantopus member'
+    NO_NAME
   );
 }
 
@@ -65,7 +69,24 @@ function displayNameFromLocalProfile(profile, user, handle) {
   return nameText(profile.display_name)
     || (user ? displayNameFromUser(user) : null)
     || chosenUsernameOrNull(handle)
-    || 'Pantopus member';
+    || NO_NAME;
+}
+
+// Whose whole name is shown to whom (utils/shownNames.js), here for everything that names a person through these
+// serializers. A name they wrote for themself stays; the copy of the account's name is shortened for a stranger. Where the
+// account's names weren't read it can't be told apart, and counts as the copy: read them with the profile
+// (identityProfiles.withAccountNames). `asGiven` leaves the name as it is: one already
+// written for whoever reads it, or a whole one that only a search compares with and that is never sent.
+function nameForLooker(profile, user, displayName, { because = null, asGiven = false } = {}) {
+  if (asGiven) return displayName;
+  if (profile.account_type === 'business') return displayName;
+  return shownName(profile.user_id || user?.id, displayName, { chosen: isOwnName(user, displayName), because });
+}
+
+/** Whether a shown name stays as it is: a business's, one the person wrote and not the account's copy. */
+function isOwnName(user, displayName) {
+  if (!user) return false;
+  return user.account_type === 'business' || isWritten(displayName, user);
 }
 
 // Whole-month difference between two Dates, never negative. Used by
@@ -166,7 +187,7 @@ function serializeLocalProfileForViewer(profile, options = {}) {
   if (!profile) return null;
   const user = profile.user || profile.owner || null;
   const handle = profile.handle || user?.username || '';
-  const displayName = displayNameFromLocalProfile(profile, user, handle);
+  const displayName = nameForLooker(profile, user, displayNameFromLocalProfile(profile, user, handle), options);
   const badges = [];
   // Only an explicit residency fact (identityProfiles.verifiedResidentUserIds) earns the badge. User.verified is an
   // email confirmation and must never read as "verified resident".
@@ -561,6 +582,7 @@ module.exports = {
   serializeFollowingRow,
   serializeMembershipForFan,
   serializeUserAsLocalIdentity,
+  isOwnName,
   serializeUserIdentityForViewer,
   serializeBusinessSeatForViewer,
   serializeHomeIdentityForViewer,

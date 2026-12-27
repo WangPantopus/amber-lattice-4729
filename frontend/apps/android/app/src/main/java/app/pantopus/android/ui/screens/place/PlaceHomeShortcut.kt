@@ -1,6 +1,7 @@
 package app.pantopus.android.ui.screens.place
 
 import app.pantopus.android.data.api.models.homedashboard.HomeDashboardAuthorityDto
+import app.pantopus.android.data.api.models.homes.holdsHomePermission
 import app.pantopus.android.ui.theme.PantopusIcon
 
 /**
@@ -16,12 +17,12 @@ enum class PlaceHomeShortcut(
     TASKS("Tasks", PantopusIcon.ListChecks, "tasks.view", "tasks"),
     MEMBERS("Members", PantopusIcon.Users, "members.view", "members"),
     DOCUMENTS("Documents", PantopusIcon.FileText, "docs.view", "documents"),
-    EMERGENCY("Emergency", PantopusIcon.Siren, "sensitive.view", "emergency"),
+    EMERGENCY("Emergency", PantopusIcon.Siren, "emergency.view", "emergency"),
     ;
 
     companion object {
         /** The shortcuts [authority] allows, in this order; none without access. */
         fun allowedBy(authority: HomeDashboardAuthorityDto?): List<PlaceHomeShortcut> =
-            if (authority?.hasAccess == true) entries.filter { it.permission in authority.permissions } else emptyList()
+            if (authority?.hasAccess == true) entries.filter { holdsHomePermission(it.permission, authority.permissions) } else emptyList()
     }
 }

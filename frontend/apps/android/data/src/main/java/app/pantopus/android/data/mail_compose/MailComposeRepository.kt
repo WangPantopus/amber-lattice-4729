@@ -1,6 +1,7 @@
 package app.pantopus.android.data.mail_compose
 
 import app.pantopus.android.data.api.models.mail_compose.MailComposeRecipientsResponse
+import app.pantopus.android.data.api.models.mail_compose.MailComposeSenderResponse
 import app.pantopus.android.data.api.models.mail_compose.MailHomeContextResponse
 import app.pantopus.android.data.api.models.mail_compose.SendMailBody
 import app.pantopus.android.data.api.models.mail_compose.SendMailResponse
@@ -17,6 +18,8 @@ class MailComposeRepository
     constructor(
         private val api: MailComposeApi,
     ) {
+        suspend fun sender(): NetworkResult<MailComposeSenderResponse> = safeApiCall { api.sender() }
+
         suspend fun recipients(
             query: String,
             homeId: String? = null,

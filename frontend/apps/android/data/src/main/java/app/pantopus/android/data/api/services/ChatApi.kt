@@ -2,6 +2,7 @@ package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.chats.ChatChangesBody
 import app.pantopus.android.data.api.models.chats.ChatChangesResponse
+import app.pantopus.android.data.api.models.chats.ChatHiddenBody
 import app.pantopus.android.data.api.models.chats.ChatMessagesResponse
 import app.pantopus.android.data.api.models.chats.ChatNotificationPreferencesBody
 import app.pantopus.android.data.api.models.chats.ChatNotificationPreferencesResponse
@@ -84,6 +85,13 @@ interface ChatApi {
         @Path("otherUserId") otherUserId: String,
         @Body body: ChatNotificationPreferencesBody,
     ): ChatNotificationPreferencesResponse
+
+    /** Nothing is deleted, and the other person isn't told. Answers the same `hidden`. */
+    @PUT("api/chat/conversations/{otherUserId}/hidden")
+    suspend fun conversationHidden(
+        @Path("otherUserId") otherUserId: String,
+        @Body body: ChatHiddenBody,
+    ): ChatHiddenBody
 
     @PATCH("api/chat/rooms/{roomId}/preferences")
     suspend fun roomPreferences(

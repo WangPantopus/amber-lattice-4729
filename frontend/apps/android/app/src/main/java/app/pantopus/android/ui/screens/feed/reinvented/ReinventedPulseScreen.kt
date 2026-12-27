@@ -1156,7 +1156,7 @@ private fun ReinventedMapItem.runOf(viewer: String?): MomentRingDto? =
 
 private const val ZOOM_OUT_STEP = 1.5f
 private const val MIN_ZOOM_OUT = 2f
-private val ADD_SIZE = 58.dp
+internal val ADD_SIZE = 58.dp
 private val GUESS_LIFT = 60.dp
 private val LOOK_UNDER_PILL = 48.dp
 private const val MINUTE_MS = 60_000L

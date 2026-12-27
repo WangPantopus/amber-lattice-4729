@@ -72,7 +72,7 @@ async function officialLines(record) {
     const since = yearOf(licence?.since || record.valid_from);
     lines.push({
       kind: 'licence',
-      text: `${issuingState(record.source) ? `${issuingState(record.source)} ` : ''}contractor licence ${licence?.number || record.identifiers.licence}`
+      text: `${issuingState(record.source) ? `${issuingState(record.source)} ` : ''}contractor license ${licence?.number || record.identifiers.licence}`
         + `${status ? ` · ${status[0].toUpperCase()}${status.slice(1)}` : ''}${since ? ` since ${since}` : ''}`,
       state: status === 'active' ? 'good' : 'warn',
       source_label: label,

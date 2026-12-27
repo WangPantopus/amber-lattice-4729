@@ -276,7 +276,7 @@ function PrivacyProof() {
     <div className="mt-4 flex items-start gap-2 px-1" data-testid="start-privacy-proof">
       <ShieldCheck size={15} strokeWidth={2.1} className="mt-[3px] text-app-home shrink-0" />
       <span className="text-[13px] leading-[19px] text-app-text-secondary">
-        Others see a first name and a street.{' '}
+        Others see a first name, a last initial and a street.{' '}
         <span className="font-semibold text-app-text">Never your house number.</span>
       </span>
     </div>

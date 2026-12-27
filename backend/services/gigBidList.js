@@ -8,6 +8,7 @@ const logger = require('../utils/logger');
 const { haversineMiles } = require('../utils/geo');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
 const { hydrateTaskPeople, serializeTaskPerson } = require('../utils/listingCreatorIdentity');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 const gigPriceRules = require('./gigPriceRules');
 const scope = require('./deals/scope');
 const badges = require('./deals/badge');
@@ -121,7 +122,7 @@ async function load(gig, { whole = false } = {}) {
             .from('HomeOccupancy')
             .select('user_id, home:home_id(map_center_lat, map_center_lng, location)')
             .in('user_id', bidderIds)
-            .eq('is_active', true)
+            .eq('is_active', true).or(notEndedYet())
             .order('created_at', { ascending: true })
             .then(({ data }) => data || [])
         : Promise.resolve([]),

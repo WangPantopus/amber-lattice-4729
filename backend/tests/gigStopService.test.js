@@ -218,7 +218,7 @@ describe('reserved poster no-show fee recovery', () => {
     expect(mockStripe.paymentIntents.capture).not.toHaveBeenCalled();
     expect(notifications.createNotification).toHaveBeenCalledTimes(1);
     expect(notifications.createNotification).toHaveBeenCalledWith(expect.objectContaining({ userId: 'payer', type: 'no_show_reported',
-      idempotencyKey: 'gig-no-show:gig:payer', body: 'Synthetic worker reported you as a no-show. This affects your reliability score.' }));
+      idempotencyKey: 'gig-no-show:gig:payer', body: 'Synthetic W. reported you as a no-show. This affects your reliability score.' }));
   });
   test('a webhook never captures a live reserved hold; the scheduled replay completes the same capture once', async () => {
     db.seedTable('Payment', [reserved()]);
@@ -235,7 +235,7 @@ describe('reserved poster no-show fee recovery', () => {
     expect(recorded.p_proof).toEqual(expect.objectContaining({ status: 'succeeded', amount_received: 250, amount_captured: 250, charge_amount: 1000 }));
     expect(result.outcome).toEqual({ status: 'charged', feeCents: 250, releasedCents: 750 });
     expect(notifications.createNotification).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: 'gig-no-show:gig:payer',
-      body: 'Synthetic worker reported you as a no-show. No-show fee $2.50 charged · $7.50 released. This affects your reliability score.' }));
+      body: 'Synthetic W. reported you as a no-show. No-show fee $2.50 charged · $7.50 released. This affects your reliability score.' }));
   });
   test.each([['captured_hold'], ['refunded_full']])('a recorded or unrelated %s payment is not recovered again', async status => {
     db.seedTable('Payment', [reserved({ payment_status: status })]);

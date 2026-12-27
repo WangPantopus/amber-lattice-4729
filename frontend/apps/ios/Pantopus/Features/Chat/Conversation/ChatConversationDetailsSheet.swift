@@ -18,11 +18,14 @@ struct ChatConversationDetailsSheet: View {
     /// Called after a successful block — the host dismisses the drawer
     /// and pops the thread.
     let onBlocked: @MainActor () -> Void
+    /// Called once the chat is hidden: the host closes the details and goes back to the list, which says so.
+    let onHidden: @MainActor () -> Void
     /// "Send a Christmas card" with this person chosen; nil leaves the row out.
     var onSendCard: (@MainActor () -> Void)?
 
     @State private var blockConfirmPresented = false
     @State private var blockFailedPresented = false
+    @State private var hideFailedPresented = false
     @Environment(\.isInPanel) private var isInPanel
 
     var body: some View {
@@ -32,6 +35,7 @@ struct ChatConversationDetailsSheet: View {
                 VStack(alignment: .leading, spacing: Spacing.s5) {
                     if let onSendCard { sendCardRow(onSendCard) }
                     topicsSection
+                    hideRow
                     safetySection
                 }
                 .padding(.top, Spacing.s2)
@@ -56,6 +60,11 @@ struct ChatConversationDetailsSheet: View {
             Text("You won't be able to message each other or see each other's posts.")
         }
         .alert("Couldn't block \(firstName)", isPresented: $blockFailedPresented) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Please try again.")
+        }
+        .alert("Couldn't hide this chat", isPresented: $hideFailedPresented) {
             Button("OK", role: .cancel) {}
         } message: {
             Text("Please try again.")
@@ -177,6 +186,40 @@ struct ChatConversationDetailsSheet: View {
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("chatDetailsTopic_\(topic.id)")
+    }
+
+    // MARK: - Hide
+
+    private var hideRow: some View {
+        Button {
+            Task {
+                if await viewModel.hideChat() { onHidden() } else { hideFailedPresented = true }
+            }
+        } label: {
+            HStack(spacing: Spacing.s3) {
+                Icon(.archive, size: 14, strokeWidth: 2.4, color: Theme.Color.appTextSecondary)
+                    .frame(width: 30, height: 30)
+                    .background(Theme.Color.appSurfaceSunken)
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Hide this chat")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appText)
+                    Text("Nothing is deleted. It comes back with a new message, and search still finds it.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: Spacing.s0)
+                if viewModel.isHidingChat { ProgressView() }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerRowHoverPastEdges()
+        .disabled(viewModel.isBlocking || viewModel.isHidingChat)
+        .accessibilityIdentifier("chatDetailsHide")
     }
 
     // MARK: - Safety

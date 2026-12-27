@@ -363,6 +363,8 @@ public struct PlansTabRoot: View {
                 showList()
                 plansPath = [.plan(id: id, intent: .view)]
             }
+        } else {
+            rootTabs.leftChatForm(in: .plans)
         }
         consumePlansHandOff()
     }

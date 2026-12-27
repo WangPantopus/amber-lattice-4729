@@ -178,6 +178,8 @@ private struct MailCardTablePage: View {
     @State private var senderBlocked = false
     /// Write back (experience plan Part 3): the sheet to write on, and the joined card once written.
     @State private var writingBack = false
+    /// What's written of it stays when the sheet is put away, as on Android and the web.
+    @State private var answer = ""
     @State private var joined: CardReplyPair?
 
     private var letter: MailLetter? {
@@ -248,7 +250,7 @@ private struct MailCardTablePage: View {
             .onDisappear { GuidanceCenter.shared.joinedForCardOnScreen = false }
             .task(id: senderPersonId) { await readBlocked() }
             .fullScreenCover(isPresented: $writingBack) {
-                CardTableReplySheet(cardId: viewModel.mailId, content: model.content) { sent in
+                CardTableReplySheet(cardId: viewModel.mailId, content: model.content, text: $answer) { sent in
                     writingBack = false
                     if sent { Task { await readExchange() } }
                 }

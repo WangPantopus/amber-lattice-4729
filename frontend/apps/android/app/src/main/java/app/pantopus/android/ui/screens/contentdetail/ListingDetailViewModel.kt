@@ -22,6 +22,7 @@ import app.pantopus.android.data.payments.PaymentsRepository
 import app.pantopus.android.ui.screens.compose.listing.showsArea
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.marketplace.ListingGradient
+import app.pantopus.android.ui.screens.marketplace.LookedFor
 import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -578,6 +579,8 @@ class ListingDetailViewModel
                             title = listing.title ?: "Listing",
                             priceLine = priceLine,
                             priceCaption = if (listing.layer == "rentals") "per week" else null,
+                            priceBeside = LookedFor.besideOnPage(listing),
+                            priceSpoken = LookedFor.spokenOnPage(listing),
                             priceStrikethrough = sold,
                             inlinePills = inlinePills(listing, isFree),
                         ),
@@ -691,7 +694,7 @@ class ListingDetailViewModel
                 listing: ListingDto,
                 isViewerOwner: Boolean,
                 hasOwn: Boolean,
-            ): Boolean = listing.listingType == "wanted_request" && listing.status == "active" && !isViewerOwner && !hasOwn
+            ): Boolean = LookedFor.isIt(listing) && listing.status == "active" && !isViewerOwner && !hasOwn
 
             /** To everybody but its seller, in the website's word. */
             private fun gonePill(
@@ -742,6 +745,7 @@ class ListingDetailViewModel
                 isFree: Boolean,
             ): String =
                 when {
+                    LookedFor.isIt(listing) -> LookedFor.WANTED
                     isFree -> "Free"
                     listing.price == null -> "—"
                     listing.price % 1.0 == 0.0 -> "$${listing.price.toInt()}"

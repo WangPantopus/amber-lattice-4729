@@ -300,7 +300,7 @@ class MailTaskListViewModel
          */
         private suspend fun firstHomeId(): String? =
             when (val result = homesRepository.myHomes()) {
-                is NetworkResult.Success -> result.data.homes.firstOrNull()?.id
+                is NetworkResult.Success -> result.data.livingIn?.id
                 is NetworkResult.Failure -> null
             }
 

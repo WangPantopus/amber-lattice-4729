@@ -69,6 +69,8 @@ data class MemberClaimReviewDto(
     @Json(name = "set_aside") val setAside: Boolean = false,
     @Json(name = "can_confirm") val canConfirm: Boolean = false,
     @Json(name = "can_remove") val canRemove: Boolean = false,
+    /** `unanswered`: they proved the address by mail and nobody at home answered in the seven days. Absent for a claim. */
+    @Json(name = "reason") val reason: String? = null,
 )
 
 /** Pending invite mapped to a member-like shape by the backend. */

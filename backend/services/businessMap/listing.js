@@ -28,13 +28,13 @@ const { ATTRIBUTION } = require('./map');
 const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../businessAddressService');
 
 const LINE_LABELS = {
-  licence: 'Licence',
+  licence: 'License',
   bond: 'Bond',
   insurance: 'Insurance',
   nonprofit: 'Nonprofit',
   health_credential: 'Health credential',
-  childcare_licence: 'Childcare licence',
-  liquor_licence: 'Liquor licence',
+  childcare_licence: 'Childcare license',
+  liquor_licence: 'Liquor license',
   carrier: 'Carrier',
   registration: 'Registration',
   inspection: 'Food inspection',

@@ -22,7 +22,7 @@ struct AddEmergencyInfoPreview: View {
             let title = viewModel.titleField.value.trimmingCharacters(in: .whitespacesAndNewlines)
             HomeFormPreview(
                 title: "How it reads in Emergency info",
-                caption: "Shared with people who can see this home's private details.",
+                caption: "Shared with everyone who lives here or manages this home. Children, guests and helpers can't see it.",
                 identifier: "addEmergencyInfoPreview"
             ) {
                 EmergencyItemPicture(

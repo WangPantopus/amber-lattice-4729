@@ -22,6 +22,8 @@ const OLD_TO_NEW_PERM = Object.freeze({
   can_manage_home: ['home.edit'], can_manage_finance: ['finance.manage'],
   can_manage_access: ['access.manage', 'members.manage'],
   can_manage_tasks: ['tasks.edit', 'tasks.manage'], can_view_sensitive: ['sensitive.view'],
+  // Repairs and upkeep: whoever edits the home, and a manager, who has the repairs without the home's details.
+  can_manage_maintenance: ['home.edit', 'maintenance.manage'],
 });
 const HOME_PERMISSIONS = Object.freeze([
   'home.view', 'home.edit', 'members.view', 'members.manage', 'access.view_wifi',
@@ -41,6 +43,31 @@ const CHILD_PERMISSIONS = new Set([
 const TEEN_PERMISSIONS = new Set([
   ...CHILD_PERMISSIONS, 'tasks.edit', 'calendar.edit', 'docs.upload', 'maintenance.edit', 'packages.edit',
 ]);
+
+// Emergency information (shutoffs, contacts, medical and legal details) is a right of its own, worked out from the role.
+// It isn't a database permission: `sensitive.view` also opens the tasks, documents and calendar entries marked
+// "sensitive", which living somewhere doesn't. Everybody who lives in the home reads it, and whoever has
+// `sensitive.view`; never somebody that right was taken from, a child, or a claim that stepped back for a proof. `agreed`:
+// the agreed rows of the roles are in the database; before that only `sensitive.view` opens it.
+const EMERGENCY_VIEW = 'emergency.view';
+const EMERGENCY_ROLES = new Set(['owner', 'admin', 'manager', 'member', 'lease_resident']);
+function seesEmergencyInfo({ role, age, permissions, refused = false, setAside = false, agreed = true }) {
+  if (refused) return false;
+  if (permissions.includes('sensitive.view')) return true;
+  return agreed && !setAside && EMERGENCY_ROLES.has(role) && age !== 'child' && permissions.includes('home.view');
+}
+
+// What somebody keeps of their role until a person who lives there says yes to them: the home's overview and Tasks, never
+// the names, documents or calendar of the household. It is for a claim that steps back for somebody who proved the address
+// (homePermissions claimSetAside), and for somebody who proved it themselves and whom nobody at home answered
+// (newcomerUnanswered). Keep it aligned with home_effective_access in SQL. The other roles keep their defaults.
+const SET_ASIDE_ROLES = new Set(['admin', 'manager', 'lease_resident', 'member']);
+const SET_ASIDE_PERMISSIONS = new Set(['home.view', 'tasks.view', 'tasks.edit', 'ownership.view', 'dispute.view', 'quorum.vote', 'quorum.propose']);
+const stepsAside = role => SET_ASIDE_ROLES.has(role);
+const claimKeeps = (role, permission) => !stepsAside(role) || SET_ASIDE_PERMISSIONS.has(permission);
+
+/** A permission list as the database knows it (home_effective_access), for comparing the two readings. */
+const permissionsKey = permissions => JSON.stringify(permissions.filter(permission => permission !== EMERGENCY_VIEW).sort());
 
 function resolveHomeRole(occupancy) {
   if (!occupancy) return null;
@@ -63,6 +90,17 @@ function currentOccupancy(occupancy, now = Date.now()) {
     if (!Number.isFinite(time) || time <= now) return false;
   }
   return true;
+}
+
+// A household place somebody can call their own: confirmed (never a request that waits, which anyone can send for any
+// address, nor probation, which is provisional without proof), current, and as somebody who lives there, not a guest or a
+// service provider. Plans hosts at "My place" by it. LIVES_IN_COLUMNS are the HomeOccupancy columns it reads.
+const TRUSTED_STATUSES = Object.freeze(new Set(['verified', 'provisional', 'provisional_bootstrap']));
+const LIVES_IN_COLUMNS = 'role, role_base, is_active, verification_status, verification_source, start_at, end_at, access_start_at, access_end_at';
+function livesIn(occupancy) {
+  const role = resolveHomeRole(occupancy);
+  return Boolean(role) && !NON_RESIDENT_ROLES.has(role) && TRUSTED_STATUSES.has(occupancy.verification_status)
+    && occupancy.verification_source !== 'probation' && currentOccupancy(occupancy);
 }
 
 // Project the same saved end boundaries used by currentOccupancy so mounted
@@ -93,6 +131,14 @@ function withoutVerifyChecks(row) {
   return row;
 }
 
+/**
+ * For a HomeOccupancy read of who belongs to a home now: `.or(notEndedYet())` beside `is_active`. Access can end on a day
+ * (given with an invitation or a lease, or set by whoever manages the members), and the row stays active after it.
+ */
+const notEndedYet = () => `access_end_at.is.null,access_end_at.gt.${new Date().toISOString()}`;
+
 module.exports = {
-  withoutVerifyChecks, ROLE_RANK, OLD_TO_NEW_PERM, HOME_PERMISSIONS, resolveHomeRole,
-  currentOccupancy, homeAccessExpiresAt, ageAllows, effectiveRole, NON_RESIDENT_ROLES, UNPROVEN_SOURCES };
+  notEndedYet,
+  withoutVerifyChecks, ROLE_RANK, OLD_TO_NEW_PERM, HOME_PERMISSIONS, EMERGENCY_VIEW, seesEmergencyInfo, claimKeeps, stepsAside, permissionsKey, resolveHomeRole,
+  currentOccupancy, homeAccessExpiresAt, ageAllows, effectiveRole, NON_RESIDENT_ROLES, UNPROVEN_SOURCES,
+  livesIn, LIVES_IN_COLUMNS };

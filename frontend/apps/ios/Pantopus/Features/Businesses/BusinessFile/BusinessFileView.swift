@@ -203,7 +203,7 @@ public struct BusinessFileView: View {
         HStack(alignment: .top, spacing: Spacing.s2) {
             Icon(.info, size: 16, color: Theme.Color.appTextSecondary).accessibilityHidden(true)
             Text("Fixing a line changes what your page says, and it's shown as your answer. It doesn't change "
-                + "the state's record. Licence, bond and insurance lines always show what the state says; you "
+                + "the state's record. License, bond and insurance lines always show what the state says; you "
                 + "can add your own answer under one.")
                 .scaledFont(16)
                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -229,7 +229,7 @@ private struct BusinessFileOfficialCard: View {
     var body: some View {
         BusinessFileCard {
             HStack(alignment: .firstTextBaseline) {
-                Text("Licence, bond and insurance", style: .overline)
+                Text("License, bond and insurance", style: .overline)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Spacing.s2)

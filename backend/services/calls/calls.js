@@ -20,6 +20,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const syncChanged = require('../syncChangedService');
 const { loadChatPeople } = require('../chatPeople');
+const { lookAs } = require('../../utils/shownNames');
 const { incCounter } = require('../chatMetrics');
 const { canCall, unavailable } = require('./callAccess');
 const iceServers = require('./iceServers');
@@ -106,7 +107,11 @@ function view(row, userId, people) {
   };
 }
 
-const peopleOf = (row) => loadChatPeople([row.metadata.caller_id, row.metadata.callee_id]);
+// The two are connected (callAccess.js), so each reads the other's whole name, also where a sweep or a signal tells the phones.
+const peopleOf = (row) => {
+  const both = [row.metadata.caller_id, row.metadata.callee_id];
+  return lookAs(both, () => loadChatPeople(both));
+};
 async function viewFor(row, userId) {
   return view(row, userId, await peopleOf(row));
 }

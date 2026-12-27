@@ -12,6 +12,7 @@ import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.data.location.LocationProvider
 import app.pantopus.android.data.location.UserCoordinate
 import app.pantopus.android.ui.screens.gigs.GigsCategory
+import app.pantopus.android.ui.screens.marketplace.LookedFor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -329,7 +330,7 @@ class NearbyMapViewModel
                         longitude = coord.second,
                         title = listing.title ?: "Listing",
                         summary = null,
-                        price = priceLabel(listing.price, null),
+                        price = LookedFor.onMap(listing) ?: priceLabel(listing.price, null),
                         distanceLabel = distanceLabel(distance),
                         bidCount = 0,
                     )

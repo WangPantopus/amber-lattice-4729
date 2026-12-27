@@ -304,10 +304,9 @@ final class HandoverModel {
 
     func report(_ what: String, hasIt: Bool) async {
         guard let id = offer?.id else { return }
-        let (title, body) = (now?.title, HandoverProblemBody(what: what, hasIt: hasIt))
-        let went = await send(.problem, ListingOffersEndpoints.problem(listingId: listingId, offerId: id, body: body))
+        let body = HandoverProblemBody(what: what, hasIt: hasIt)
+        await send(.problem, ListingOffersEndpoints.problem(listingId: listingId, offerId: id, body: body))
         sheet = nil
-        if went, now?.title == title { said = Said(step: .problem, words: "You\u{2019}ve told us what\u{2019}s wrong.") }
     }
 
     /// The seller typed the buyer's digits.
@@ -370,16 +369,16 @@ final class HandoverModel {
         }
         busy = step
         defer { busy = nil }
-        let before = Self.key(now)
+        let (before, title) = (Self.key(now), now?.title)
         do {
             let _: ListingOfferResponse = try await GigAdultAsk.send(endpoint, api: api)
             await read()
-            return true
+            return arrived(step, under: title)
         } catch {
             let words = Self.words(for: error)
             await read()
             // Somebody was first, or only the answer got lost: then the page as it is now says it all.
-            if now != nil, Self.key(now) != before { return true }
+            if now != nil, Self.key(now) != before { return arrived(step, under: title) }
             said = Said(step: step, words: words)
             return false
         }

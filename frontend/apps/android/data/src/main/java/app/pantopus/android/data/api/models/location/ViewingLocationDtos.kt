@@ -70,6 +70,8 @@ data class HomeLocationDto(
     val state: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
+    /** A plan can be at it, as "My place": the person lives there. Older servers don't send it. */
+    val canHost: Boolean? = null,
 )
 
 /**

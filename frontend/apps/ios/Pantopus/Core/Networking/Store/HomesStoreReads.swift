@@ -94,6 +94,14 @@ enum HomesStoreReads {
     }
 }
 
+extension MyHomesResponse {
+    /// Where the person lives: their default Home, else the first with a place on the map. The list is newest first, so
+    /// its first Home may be one they rent out.
+    var livingAt: HomeLocation? {
+        homes.first { $0.id == defaultHomeId }?.location ?? homes.lazy.compactMap(\.location).first
+    }
+}
+
 extension MyHome {
     /// Owners and household roles with open-ended access, and the person's
     /// own private setup, may see a copy before the re-check. Guests, service

@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { plans } from '@pantopus/api';
+import { chatItems, plans } from '@pantopus/api';
 import { useDebouncedText } from '@/hooks/useDebouncedText';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
 import { searchFailedText } from '@/lib/searchText';
@@ -73,22 +73,22 @@ export function InviteFriend({ plan }: { plan: plans.Detail }) {
   );
 }
 
-export default function PlanInvitations({ plan, previousId }: { plan: plans.Detail; previousId?: string }) {
-  const [open, setOpen] = useState(!!previousId);
+export default function PlanInvitations({ plan, previousId, agreedId }: { plan: plans.Detail; previousId?: string; agreedId?: string }) {
+  const [open, setOpen] = useState(!!previousId || !!agreedId);
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (previousId && window.location.hash === '#invitations') section.current?.scrollIntoView();
-  }, [previousId]);
+    if ((previousId || agreedId) && window.location.hash === '#invitations') section.current?.scrollIntoView();
+  }, [previousId, agreedId]);
   return (
     <section ref={section} id="invitations" className="space-y-3 border-t border-app pt-4">
       <button className={secondaryClass} aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? 'Close invitations' : 'Manage invitations'}
       </button>
-      {open && <Invitations plan={plan} previousId={previousId} />}
+      {open && <Invitations plan={plan} previousId={previousId} agreedId={agreedId} />}
     </section>
   );
 }
-function Invitations({ plan, previousId }: { plan: plans.Detail; previousId?: string }) {
+function Invitations({ plan, previousId, agreedId }: { plan: plans.Detail; previousId?: string; agreedId?: string }) {
   const id = plan.id,
     client = useQueryClient();
   const [search, setSearch] = useState(''),
@@ -98,6 +98,20 @@ function Invitations({ plan, previousId }: { plan: plans.Detail; previousId?: st
     [message, setMessage] = useState(''),
     [previous, setPrevious] = useState(previousId || ''),
     [skip, setSkip] = useState<string[]>([]);
+  // The one they agreed on the time with is picked; they press Send themselves.
+  const agreed = useQuery({
+    queryKey: ['plans', 'agreed', agreedId],
+    queryFn: () => chatItems.getAgreedTime(agreedId!),
+    enabled: !!agreedId,
+    retry: false,
+  });
+  const agreedWith = agreed.data?.with;
+  const [agreedPicked, setAgreedPicked] = useState(false);
+  useEffect(() => {
+    if (!agreedWith || agreedPicked) return;
+    setAgreedPicked(true);
+    setPicked((now) => (now.some((p) => p.id === agreedWith.id) ? now : [...now, agreedWith]));
+  }, [agreedWith, agreedPicked]);
   const pastEnabled = useFeatureFlag('plans_same_people');
   const list = useQuery({
     queryKey: ['plans', 'invites', id],

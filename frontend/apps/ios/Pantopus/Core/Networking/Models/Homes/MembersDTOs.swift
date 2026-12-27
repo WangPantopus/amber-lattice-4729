@@ -126,17 +126,22 @@ public struct MemberClaimReviewDTO: Decodable, Sendable, Hashable {
     public let setAside: Bool
     public let canConfirm: Bool
     public let canRemove: Bool
+    /// `unanswered`: they proved the address by mail and nobody at home
+    /// answered in the seven days. Absent for a claim.
+    public let reason: String?
 
-    public init(setAside: Bool, canConfirm: Bool, canRemove: Bool) {
+    public init(setAside: Bool, canConfirm: Bool, canRemove: Bool, reason: String? = nil) {
         self.setAside = setAside
         self.canConfirm = canConfirm
         self.canRemove = canRemove
+        self.reason = reason
     }
 
     private enum CodingKeys: String, CodingKey {
         case setAside = "set_aside"
         case canConfirm = "can_confirm"
         case canRemove = "can_remove"
+        case reason
     }
 }
 

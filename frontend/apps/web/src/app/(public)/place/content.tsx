@@ -173,10 +173,10 @@ export const PLACE: PillarContent = {
         Who sees <em>your address?</em>
       </>
     ),
-    quote: 'Only you see the address you type, others see your first name, never your address',
+    quote: 'Only you see the address you type, others see your first name and last initial, never your address',
     items: [
       { title: 'Never sold, never used for ads.', text: 'Your address stays yours.' },
-      { title: 'Nobody sees your house number or unit.', text: 'A first name and a street, at most.' },
+      { title: 'Nobody sees your house number or unit.', text: 'A first name, a last initial and a street, at most.' },
       { title: 'Verified homes are counted in ranges,', text: 'never shown as dots on a map.' },
       { title: 'See your home the way an outsider sees it,', text: 'before anyone else does.' },
       { title: 'Take your address off data-broker sites,', text: 'from the same place you look it up.' },

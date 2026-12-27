@@ -60,13 +60,15 @@ public enum HomeAssignableRole: String, CaseIterable, Sendable, Hashable {
         displayRole.icon
     }
 
-    /// Short description shown under the label in the picker.
+    /// Short description shown under the label in the picker. Bills and the calendar are named only where the app shows
+    /// them (launch cut #7, Household extras).
     public var summary: String {
-        switch self {
+        let extras = LaunchFeatures.householdExtras
+        return switch self {
         case .owner: "Full control, including deleting the home."
-        case .admin: "Manages members, access, bills, and tasks."
-        case .manager: "Runs day-to-day tasks and access for the home."
-        case .member: "A regular household member."
+        case .admin: "Everything except ownership: settings, members, door codes, repairs\(extras ? ", bills" : "")."
+        case .manager: extras ? "Repairs, bills and the calendar, and what a member sees." : "Repairs, and what a member sees."
+        case .member: "Tasks. Sees members, documents\(extras ? ", emergency info and the calendar" : " and emergency info")."
         case .restrictedMember: "Limited view — no finance or sensitive info."
         case .guest: "Short-term, time-boxed access only."
         }

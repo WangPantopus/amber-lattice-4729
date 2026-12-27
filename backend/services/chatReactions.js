@@ -42,7 +42,7 @@ async function react({ userId, messageId, reaction, reacted }) {
   if (room.type === 'direct') {
     const others = room.members.filter((member) => String(member.user_id) !== String(userId));
     if ((await Promise.all(others.map((member) => isBlocked(userId, member.user_id)))).some(Boolean)) {
-      return refuse(403, 'Unable to message this user');
+      return refuse(403, "You can't message this person.");
     }
   }
   if (existingError) throw existingError;

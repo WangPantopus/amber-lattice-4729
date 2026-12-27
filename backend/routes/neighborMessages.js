@@ -51,6 +51,7 @@ const {
   serializeReceived,
   serializeSent,
 } = require('../serializers/neighborMessageSerializer');
+const { notEndedYet } = require('../utils/homeAccessPolicy');
 
 // Gentle limits keep the channel low-volume and calm (design: "a few
 // messages a week"). The burst limiter stops abuse; the weekly cap is the
@@ -168,7 +169,7 @@ async function findVerifiedResident(homeId, { excludeUserId } = {}) {
     .from('HomeOccupancy')
     .select(`home_id, user_id, is_active, verification_status, verification_source, ${FAST_CHECK_COLUMNS}`)
     .eq('home_id', homeId)
-    .eq('is_active', true)
+    .eq('is_active', true).or(notEndedYet())
     .eq('verification_status', 'verified');
   if (error) {
     logger.warn('neighborMessages.recipient_lookup_error', { homeId, error: error.message });

@@ -311,8 +311,7 @@ class HandoverViewModel
                             went is HandoverWent.Refused && !moved -> went.words
                             !done -> DealWords.UNHEARD
                             now == null -> UNREAD
-                            step.isToldUnder(title, now) -> TOLD
-                            else -> null
+                            else -> step.toldUnder(title, now)
                         }
                     _ui.update { it.copy(busy = null, said = words?.let { line -> HandoverSaid(what, line) }) }
                     onDone(done)
@@ -451,7 +450,6 @@ class HandoverViewModel
             private const val HOLD_LOOKS = 8
             private const val HOLD_LOOK_EVERY = 1_500L
             private const val UNREAD = "That arrived, but I couldn’t read this page again. Pull down to see how it stands."
-            private const val TOLD = "You’ve told us what’s wrong."
             private val REFUSED = 400..499
 
             /** Only these say that there is no code: a sign-in that ran out or too many tries say nothing about it. */
@@ -464,11 +462,21 @@ class HandoverViewModel
 internal val KeptOfferDto?.mark: String?
     get() = this?.let { "${it.status}:${it.reservation?.state}:${it.reservation?.now?.mark}:${it.view?.outdated != null}" }
 
-/** The server has what the buyer said is wrong, and the page keeps the title it had: by itself it wouldn't say so. */
-private fun HandoverStep.isToldUnder(
+/**
+ * The server has it, and the page keeps the title it had: by itself it wouldn't say so. Under "Checking payment" the server's own
+ * line changes and says it.
+ */
+private fun HandoverStep.toldUnder(
     title: String?,
     now: KeptOfferDto,
-): Boolean = this is HandoverStep.Problem && now.reservation?.now?.let { it.problem == null && it.title == title } == true
+): String? {
+    val page = now.reservation?.now?.takeIf { it.title == title } ?: return null
+    return when {
+        this is HandoverStep.Problem && page.problem == null -> "You’ve told us what’s wrong."
+        this == HandoverStep.HandedOver && page.handedOver?.done == true -> "You’ve told us that they have it."
+        else -> null
+    }
+}
 
 /** Its answer got lost, and the page has it. */
 private fun HandoverStep.NewTime.arrived(

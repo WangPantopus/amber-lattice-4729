@@ -14,6 +14,7 @@ const logger = require('../../utils/logger');
 const ngeohash = require('ngeohash');
 const { timezoneFromCoordinates: inferTimezone, validTimezone, coordinates } = require('../../utils/timezone');
 const parseHomeLocation = require('../../utils/parsePostGISPoint');
+const { notEndedYet } = require('../../utils/homeAccessPolicy');
 
 const GEOHASH_PRECISION = 5;
 const HOME_LOCATION_SELECT = 'id, name, address, city, state, map_center_lat, map_center_lng, location';
@@ -423,7 +424,7 @@ async function apiLocation(userId, report) {
           .from('HomeOccupancy')
           .select(`home_id, home:home_id(${HOME_LOCATION_SELECT})`)
           .eq('user_id', userId)
-          .eq('is_active', true)
+          .eq('is_active', true).or(notEndedYet())
           .order('created_at', { ascending: true }),
         loadFallbackHomeCandidates(userId, report),
       ])),
@@ -532,7 +533,7 @@ async function resolveNotificationTimezones(userIds) {
       .from('HomeOccupancy')
       .select(`user_id, home_id, home:home_id(${HOME_LOCATION_SELECT})`, { count: 'exact' })
       .in('user_id', ids)
-      .eq('is_active', true)
+      .eq('is_active', true).or(notEndedYet())
       .order('created_at', { ascending: true })),
     settle(supabaseAdmin
       .from('HomeOwner')

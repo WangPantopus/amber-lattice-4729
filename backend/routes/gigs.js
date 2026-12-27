@@ -83,6 +83,7 @@ const {
   serializeTaskPerson,
   withoutAccountPoster,
 } = require('../utils/listingCreatorIdentity');
+const { namingFor } = require('../utils/shownNames');
 
 // ============ HELPERS ============
 
@@ -4169,7 +4170,7 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
 
     // ─── Notify gig poster: new bid received ───
     const [bidderName, bidCountResult] = await Promise.all([
-      loadTaskPersonName(userId, 'Someone'),
+      loadTaskPersonName(userId, 'Someone', gig.user_id),
       supabaseAdmin
         .from('GigBid')
         .select('id', { count: 'exact', head: true })
@@ -5079,7 +5080,7 @@ router.post('/:gigId/bids/:bidId/counter/accept', verifyToken, validate(acceptCo
 
     // Notify the requester
     if (gig) {
-      const bidderName = await loadTaskPersonName(userId, 'The bidder');
+      const bidderName = await loadTaskPersonName(userId, 'The bidder', gig.user_id);
 
       createNotification({
         userId: gig.user_id,
@@ -5160,7 +5161,7 @@ router.post('/:gigId/bids/:bidId/counter/decline', verifyToken, async (req, res)
 
     // Notify the requester
     if (gig) {
-      const bidderName = await loadTaskPersonName(userId, 'The bidder');
+      const bidderName = await loadTaskPersonName(userId, 'The bidder', gig.user_id);
 
       createNotification({
         userId: gig.user_id,
@@ -5324,7 +5325,7 @@ router.delete('/:gigId/bids/:bidId', verifyToken, async (req, res) => {
       .single();
 
     if (gigData) {
-      const bidderName = await loadTaskPersonName(userId, 'A bidder');
+      const bidderName = await loadTaskPersonName(userId, 'A bidder', gigData.user_id);
 
       createNotification({
         userId: gigData.user_id,
@@ -5448,9 +5449,8 @@ router.post('/:gigId/start', verifyToken, async (req, res) => {
     }
 
     // ─── Notify gig poster: worker started ───
-    const workerName = await loadTaskPersonName(userId, 'The worker');
-
     const ownerRecipients = await getGigOwnerNotificationRecipients(gig.user_id, userId);
+    const workerName = await loadTaskPersonName(userId, 'The worker', ownerRecipients);
     if (ownerRecipients.length > 0) {
       createBulkNotifications(
         ownerRecipients.map((recipientId) => ({
@@ -6360,7 +6360,7 @@ router.post('/:gigId/change-orders', verifyToken, async (req, res) => {
 
     // Notify the other party
     const otherUserId = isPoster ? gig.accepted_by : gig.user_id;
-    const requesterName = await loadTaskPersonName(userId, isPoster ? 'The poster' : 'The worker');
+    const requesterName = await loadTaskPersonName(userId, isPoster ? 'The poster' : 'The worker', otherUserId);
     const gigTitle = gig.title || 'a gig';
 
     const changeLabel =
@@ -6801,7 +6801,7 @@ router.get('/:gigId/timeline', optionalAuth, async (req, res) => {
  * List all questions for a gig (public).
  * Pinned first, then by upvote_count desc, then newest.
  */
-router.get('/:gigId/questions', async (req, res) => {
+router.get('/:gigId/questions', optionalAuth, async (req, res) => {
   try {
     const { gigId } = req.params;
     const { data: gig } = await supabaseAdmin
@@ -6942,7 +6942,7 @@ router.post('/:gigId/questions', verifyToken, async (req, res) => {
     // Notify gig poster, naming the asker as the question does
     await hydrateTaskPeople([q], ['asker']);
     if (String(gig.user_id) !== String(userId)) {
-      const askerName = serializeTaskPerson(q.asker)?.displayName || 'Someone';
+      const askerName = await namingFor(gig.user_id, userId, () => serializeTaskPerson(q.asker)?.displayName || 'Someone');
 
       createNotification({
         userId: gig.user_id,
@@ -7562,7 +7562,7 @@ router.post('/:gigId/report-no-show', verifyToken, async (req, res) => {
     // 4) Notify the no-show party. The worker's report shares one notice per
     // task with its recovery paths, so a retry or a recorded webhook never repeats it.
     if (isPoster) {
-      const reporterName = await loadTaskPersonName(userId, 'The other party');
+      const reporterName = await loadTaskPersonName(userId, 'The other party', reportedAgainst);
       createNotification({
         userId: reportedAgainst,
         type: 'no_show_reported',
@@ -7886,7 +7886,7 @@ async function taskBusinessChatContext(gig) {
   if (!gig.accepted_by) return context;
   try {
     const [{ data: worker }, { data: profile }] = await Promise.all([
-      supabaseAdmin.from('User').select('id, username, name, first_name, middle_name, last_name')
+      supabaseAdmin.from('User').select('id, username, name, first_name, middle_name, last_name, account_type')
         .eq('id', gig.accepted_by).maybeSingle(),
       supabaseAdmin.from('LocalProfile').select('id, user_id, handle, display_name')
         .eq('user_id', gig.accepted_by).maybeSingle(),

@@ -108,7 +108,8 @@ export default function ChatRoomView({
     return participants.length === 2 && peers.length === 1 ? peers[0].user_id || peers[0].user?.id : null;
   }, [roomInfo, currentUserId, asBusinessUserId]);
 
-  const chat = useChatMessages({ roomId, asBusinessUserId, currentUserId, initialMessageId, receiptPeerId });
+  const people = useMemo(() => (roomInfo?.participants || []).map((participant) => participant.user as Record<string, any> | undefined), [roomInfo]);
+  const chat = useChatMessages({ roomId, asBusinessUserId, currentUserId, initialMessageId, receiptPeerId, people });
   const ownMembership = roomInfo?.participants?.find((participant) =>
     (participant.user_id || participant.user?.id) === (asBusinessUserId || currentUserId));
   // Room details are refreshed even when history restores through a cached delta. A closed room, or a group the

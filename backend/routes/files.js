@@ -882,8 +882,9 @@ router.get('/home/:homeId', verifyToken, async (req, res) => {
 
     if (visibility === 'private') {
       // The permission helper checks active membership, time windows and IAM
-      // overrides. A historical occupancy row is not an access grant.
-      const fileViewAccess = await checkHomePermission(homeId, userId, 'docs.view');
+      // overrides. A historical occupancy row is not an access grant. This list knows nothing of who a document is
+      // for (members, managers, sensitive), so it needs the right to manage documents, not only to read them.
+      const fileViewAccess = await checkHomePermission(homeId, userId, 'docs.manage');
       if (fileViewAccess.readFailed) {
         return res.status(503).json({ error: 'Could not check home access. Try again.' });
       }

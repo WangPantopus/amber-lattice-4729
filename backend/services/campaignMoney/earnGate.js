@@ -20,6 +20,7 @@ const logger = require('../../utils/logger');
 const { getFlag } = require('../featureFlagService');
 const { MAIL_PROVEN_SOURCES } = require('../../utils/homeMailAccess');
 const { EARN_FLAG } = require('./shared');
+const { notEndedYet } = require('../../utils/homeAccessPolicy');
 
 const CACHE_MS = 5 * 60 * 1000;
 const CACHE_MAX = 2000;
@@ -132,7 +133,7 @@ async function areaOpen(area) {
 async function areasOfUser(userId) {
   const { data, error } = await supabaseAdmin.from('HomeOccupancy')
     .select('home_id, Home!inner(id, zipcode, city, state, home_status)')
-    .eq('user_id', userId).eq('is_active', true).eq('verification_status', 'verified')
+    .eq('user_id', userId).eq('is_active', true).or(notEndedYet()).eq('verification_status', 'verified')
     .in('verification_source', MAIL_PROVEN_SOURCES).limit(10);
   if (error) throw new Error(error.message);
   return (data || []).map((row) => row.Home).filter((home) => home && home.home_status === 'active')

@@ -229,7 +229,7 @@ extension EditProfileView {
                 identifier: "editProfileNeighborName"
             )
             .disabled(neighbors.loaded == nil)
-            Text("A first name or nickname is fine. Your account name stays private.")
+            Text(neighbors.nameHelp)
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)

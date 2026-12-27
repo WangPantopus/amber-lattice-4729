@@ -171,5 +171,26 @@ public struct ClaimIdentityCheckResponse: Decodable, Sendable, Hashable {
 public struct MyOwnershipClaimsResponse: Decodable, Sendable, Hashable {
     public let claims: [OwnershipClaimDTO]
     let uploadSession: ClaimUploadSession?
-    enum CodingKeys: String, CodingKey { case claims, uploadSession = "upload_session" }
+    /// The claims Pantopus turned down, with the reviewer's reason. Older servers don't send them.
+    public var refused: [RefusedClaimDTO]?
+    enum CodingKeys: String, CodingKey { case claims, refused, uploadSession = "upload_session" }
+}
+
+/// A claim whose document Pantopus turned down: "Not approved" in My homes.
+public struct RefusedClaimDTO: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let homeId: String
+    public let claimType: String?
+    public let refusedAt: String?
+    /// What the reviewer wrote for the person.
+    public let reason: String?
+    /// Another document can be sent from then on.
+    public let canClaimAgainAt: String?
+    public let home: OwnershipClaimDTO.ClaimedHome?
+
+    enum CodingKeys: String, CodingKey {
+        case id, reason, home
+        case homeId = "home_id", claimType = "claim_type"
+        case refusedAt = "refused_at", canClaimAgainAt = "can_claim_again_at"
+    }
 }

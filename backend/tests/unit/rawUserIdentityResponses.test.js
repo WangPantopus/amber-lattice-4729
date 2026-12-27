@@ -117,7 +117,7 @@ describe('raw User response audit', () => {
     expect(res.body.post.comments[0].author).toMatchObject({
       type: 'local',
       handle: 'raw-commenter',
-      displayName: 'Commenter Name',
+      displayName: 'Commenter N.',
     });
     expectNoPrivateUserPayload(res.body);
   });
@@ -382,7 +382,7 @@ describe('raw User response audit', () => {
     expect(res.body.listing.creator).toMatchObject({
       type: 'local',
       handle: 'raw-seller',
-      displayName: 'Seller Name',
+      displayName: 'Seller N.',
       avatarUrl: 'https://cdn.example.com/seller.jpg',
     });
     expect(res.body.listing.creator).not.toHaveProperty('username');
@@ -431,7 +431,7 @@ describe('raw User response audit', () => {
     expect(res.body.gig.creator).toMatchObject({
       type: 'local',
       handle: 'raw-poster',
-      displayName: 'Poster Name',
+      displayName: 'Poster N.',
     });
     // Someone outside the task never learns who the worker is.
     expect(res.body.gig.acceptedBy).toBeNull();
@@ -446,7 +446,7 @@ describe('raw User response audit', () => {
     expect(posterRes.body.gig.acceptedBy).toMatchObject({
       type: 'local',
       handle: 'raw-worker',
-      displayName: 'Worker Public',
+      displayName: 'Worker P.',
     });
     expectNoPrivateUserPayload(posterRes.body);
   });
@@ -488,7 +488,7 @@ describe('raw User response audit', () => {
     expect(res.body.messages[0].sender).toMatchObject({
       type: 'local',
       handle: 'raw-sender',
-      displayName: 'Sender Name',
+      displayName: 'Sender N.',
     });
     expect(res.body.messages[0]).not.toHaveProperty('actor_user_id');
     expectNoPrivateUserPayload(res.body);
@@ -533,12 +533,12 @@ describe('raw User response audit', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.reactions[0].users[0]).toMatchObject({
-      name: 'Reactor Name',
+      name: 'Reactor N.',
       username: 'raw-reactor',
       identity: {
         type: 'local',
         handle: 'raw-reactor',
-        displayName: 'Reactor Name',
+        displayName: 'Reactor N.',
       },
     });
     expectNoPrivateUserPayload(res.body);

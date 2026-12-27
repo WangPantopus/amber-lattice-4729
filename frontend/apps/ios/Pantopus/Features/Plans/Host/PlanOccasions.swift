@@ -101,10 +101,10 @@ extension PlanComposerModel {
         privacy.kidsWelcome = fills.kidsWelcome && offersGuestAnswers
         // The occasion's room (server #4227), within what this form allows once who it's for is set.
         if let room = fills.spots, room > 0 { spots = min(room, spotsLimit) }
-        if let bring = fills.bring, offersBringList, !bring.labels.isEmpty {
-            privacy.bring = PlanBringEditor(labels: bring.labels, guestsCanAdd: bring.guestsCanAdd)
-        } else {
-            privacy.bring = nil
+        // A bring list of the host's own stays, as on Android.
+        if !hasOwnBringList {
+            let list = fills.bring.flatMap { offersBringList && !$0.labels.isEmpty ? $0 : nil }
+            privacy.bring = list.map { PlanBringEditor(labels: $0.labels, guestsCanAdd: $0.guestsCanAdd) }
         }
         if let starts = PlanTime.parse(fills.startsAt), starts > Date() {
             start = starts

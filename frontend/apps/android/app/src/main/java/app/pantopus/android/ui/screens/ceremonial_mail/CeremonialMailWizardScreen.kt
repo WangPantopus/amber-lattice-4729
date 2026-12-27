@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +26,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.api.models.mail_compose.MailRecipientDto
 import app.pantopus.android.ui.components.SearchFailedLine
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
@@ -58,6 +61,7 @@ fun CeremonialMailWizardScreen(
     val selectedRecipient by viewModel.selectedRecipient.collectAsStateWithLifecycle()
     val isSearching by viewModel.isSearching.collectAsStateWithLifecycle()
     val recipientSearch by viewModel.recipientSearch.collectAsStateWithLifecycle()
+    val needsHome by viewModel.needsHome.collectAsStateWithLifecycle()
     val voiceStatus by viewModel.voiceStatus.collectAsStateWithLifecycle()
     val submitError by viewModel.submitError.collectAsStateWithLifecycle()
     val pendingEvent by viewModel.pendingEvent.collectAsStateWithLifecycle()
@@ -87,6 +91,11 @@ fun CeremonialMailWizardScreen(
                     onSelectIntent = viewModel::selectIntent,
                     searchAnswer = recipientSearch,
                     onRetrySearch = viewModel::retryRecipientSearch,
+                    needsHome = needsHome,
+                    onOpenPlace = {
+                        onDismiss()
+                        DeepLinkRouter.handle("/place")
+                    },
                 )
             CeremonialMailStep.Compose ->
                 ComposeStep(
@@ -150,8 +159,12 @@ internal fun DecideStep(
     /** Nobody by that name, or a search that failed; null while there is nothing to say. */
     searchAnswer: RecipientSearchAnswer? = null,
     onRetrySearch: () -> Unit = {},
+    /** Without a verified home the send is refused: said here, with the way to it. */
+    needsHome: Boolean = false,
+    onOpenPlace: () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+        if (needsHome) NeedsHomeNote(onOpenPlace)
         Text(text = "Who are you writing to?", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
         Text(
             text =
@@ -255,6 +268,28 @@ internal fun DecideStep(
             CeremonialMailIntent.values().forEach { intent ->
                 IntentRow(intent = intent, isSelected = form.intent == intent, onSelect = onSelectIntent)
             }
+        }
+    }
+}
+
+@Composable
+private fun NeedsHomeNote(onOpenPlace: () -> Unit) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.md))
+                .background(PantopusColors.warningBg)
+                .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
+                .testTag("ceremonialNeedsHome"),
+    ) {
+        Text(
+            text = "A letter goes out from a verified home. Verify yours first, or add it.",
+            fontSize = 14.sp,
+            color = PantopusColors.appText,
+        )
+        TextButton(onClick = onOpenPlace, contentPadding = PaddingValues(0.dp)) {
+            Text(text = "Open Place", fontWeight = FontWeight.SemiBold, color = PantopusColors.primary600)
         }
     }
 }

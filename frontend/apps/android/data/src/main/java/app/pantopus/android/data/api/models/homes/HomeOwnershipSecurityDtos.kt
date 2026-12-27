@@ -37,6 +37,8 @@ data class HomeOwnershipSecurityDto(
     @Json(name = "tenure_mode") val tenureMode: String? = null,
     @Json(name = "claim_window_active") val claimWindowActive: Boolean? = null,
     @Json(name = "owner_count") val ownerCount: Int? = null,
+    /** Whether this person may change `owner_claim_policy` (owners only). Null from a server before it. */
+    @Json(name = "can_change_owner_claims") val canChangeOwnerClaims: Boolean? = null,
 )
 
 /**

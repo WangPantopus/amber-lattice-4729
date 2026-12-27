@@ -271,7 +271,8 @@ const INVOICE_RECIPIENT_RESULT_LIMIT = 20;
 
 /**
  * GET /:businessId/invoice-recipients?q= — the people this crew can pick when sending an invoice, each by their Local
- * Profile (services/chatPeople.js) and matched by that name or handle. Never an open member search. Without q, the most
+ * Profile (services/chatPeople.js) and matched by that name or handle. Someone who made something with the business is
+ * shown by the whole name; who only wrote to it, by the short one (utils/shownNames.js). Never an open member search. Without q, the most
  * recent ones. For those who send invoices (finance.manage).
  */
 router.get('/:businessId/invoice-recipients', verifyToken, async (req, res) => {
@@ -292,20 +293,26 @@ router.get('/:businessId/invoice-recipients', verifyToken, async (req, res) => {
     // Looked up (and named) in chunks so a crew that knows many people doesn't send one huge id list.
     const chunks = [];
     for (let i = 0; i < order.length; i += 100) chunks.push(order.slice(i, i + 100));
-    const [lookups, namedChunks] = await Promise.all([
+    const madeSomething = (id) => !['messaged', 'connection'].includes(relationById.get(id));
+    const [lookups, namedChunks, compared] = await Promise.all([
       Promise.all(chunks.map((ids) => supabaseAdmin.from('User').select('id, name, username, profile_picture_url, account_type').in('id', ids))),
-      Promise.all(chunks.map((ids) => loadChatPeople(ids))),
+      Promise.all([
+        ...chunks.map((ids) => loadChatPeople(ids.filter((id) => !madeSomething(id)))),
+        ...chunks.map((ids) => loadChatPeople(ids.filter(madeSomething), { because: 'madeWithABusiness' })),
+      ]),
+      query ? Promise.all(chunks.map((ids) => loadChatPeople(ids, { asGiven: true }))) : [],
     ]);
     const failed = lookups.find((r) => r.error);
     if (failed) throw failed.error;
 
     const byId = new Map(lookups.flatMap((r) => r.data || []).map((u) => [u.id, u]));
     const named = new Map(namedChunks.flatMap((chunk) => [...chunk]));
+    const wholeNames = new Map(compared.flatMap((chunk) => [...chunk]));
     const people = order
       .map((id) => byId.get(id))
       .filter((u) => u && u.account_type !== 'business')
       .map((u) => chatPersonRow(u, named))
-      .filter((u) => !query || namesHold([u.name, u.username], query))
+      .filter((u) => !query || namesHold([wholeNames.get(String(u.id))?.displayName || u.name, u.username], query))
       .slice(0, INVOICE_RECIPIENT_RESULT_LIMIT)
       .map((u) => ({
         id: u.id,
@@ -430,7 +437,8 @@ async function businessRows(invoices) {
   const otherIds = (invoices || []).filter((inv) => invoicePayments.wayOf(inv) !== 'invoice' && inv.recipient_user_id).map((inv) => inv.recipient_user_id);
   const [{ data: accounts }, people, short] = await Promise.all([
     namedIds.length ? supabaseAdmin.from('User').select('id, name, username, profile_picture_url').in('id', namedIds) : { data: [] },
-    loadChatPeople(namedIds),
+    // An invoice made out to somebody by name (utils/shownNames.js).
+    loadChatPeople(namedIds, { because: 'madeWithABusiness' }),
     shared.personNames(otherIds),
   ]);
   const accountOf = new Map((accounts || []).map((u) => [u.id, u]));

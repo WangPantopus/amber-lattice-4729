@@ -272,7 +272,7 @@ final class LogMaintenanceFormViewModel {
     /// check couldn't complete: the draft stays and the next Save checks again before writing.
     func confirmPermission() async -> Bool? {
         do {
-            let canManage = try await authority.read().access?.can("home.edit") == true
+            let canManage = try await authority.read().access?.canManageMaintenance == true
             if !canManage { submitError = "You don't have permission to manage maintenance." }
             return canManage
         } catch {

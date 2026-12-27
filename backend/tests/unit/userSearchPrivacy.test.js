@@ -303,7 +303,8 @@ describe('user search privacy', () => {
     expect(usernameRes.body.users.map((user) => user.id)).toEqual(['visible-user']);
     expect(usernameRes.body.users[0]).toMatchObject({
       username: 'river-neighbor',
-      name: 'River Neighbor',
+      // As somebody they don't know reads it (utils/shownNames.js).
+      name: 'River N.',
       city: null,
       state: null,
       type: 'local_profile',

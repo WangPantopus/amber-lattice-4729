@@ -121,6 +121,16 @@ async function chatReadReceipts(roomIds) {
     throughCreatedAt: row.last_read_message_at }));
 }
 
+/** Somebody who reacted, as a reaction summary lists them. */
+function reactionUser(userId, identity) {
+  return {
+    id: identity?.id || userId,
+    name: identity?.displayName || 'Unknown',
+    username: identity?.handle || null,
+    identity,
+  };
+}
+
 /**
  * Build a reaction summary array for the given message IDs.
  * Returns a Map<messageId, ReactionSummary[]> where each entry is:
@@ -172,15 +182,7 @@ async function buildReactionSummary(messageIds, requestingUserId, peopleRead = n
     const summary = [...reactionMap].map(([reaction, uids]) => ({
       reaction,
       count: uids.length,
-      users: uids.map((uid) => {
-        const identity = people.get(String(uid)) || null;
-        return {
-          id: identity?.id || uid,
-          name: identity?.displayName || 'Unknown',
-          username: identity?.handle || null,
-          identity,
-        };
-      }),
+      users: uids.map((uid) => reactionUser(uid, people.get(String(uid)) || null)),
       reacted_by_me: uids.includes(requestingUserId),
     }));
     result.set(msgId, summary);
@@ -188,4 +190,4 @@ async function buildReactionSummary(messageIds, requestingUserId, peopleRead = n
   return result;
 }
 
-module.exports = { parseSyncCursor, chatSyncSnapshot, chatChanges, chatReadReceipts, readChatRoomBatches, readChatParticipants, buildReactionSummary };
+module.exports = { parseSyncCursor, chatSyncSnapshot, chatChanges, chatReadReceipts, readChatRoomBatches, readChatParticipants, reactionUser, buildReactionSummary };

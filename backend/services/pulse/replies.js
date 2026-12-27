@@ -10,6 +10,7 @@ const { createHash } = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const postReportService = require('../postReportService');
+const { nameFor } = require('../chatPeople');
 
 const PAGE = 30;
 const MAX_TEXT = 500;
@@ -239,7 +240,7 @@ async function create(id, user, text, requestId = null, actingAsBusinessId = nul
       });
     }
     if (isBusinessMoment && momentBusinessId && !actingAsBusinessId) {
-      const replierName = replyAuthor?.name || 'Someone nearby';
+      const replierName = await nameFor(momentBusinessId, authorId, 'Someone nearby');
       const preview = words.length > 100 ? `${words.substring(0, 100)}…` : words;
       notifyBusinessTeam(momentBusinessId, {
         permissions: ['moments.post', 'pulse.reply'],

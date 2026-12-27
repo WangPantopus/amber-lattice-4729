@@ -650,6 +650,7 @@ public final class ChatConversationViewModel {
 
     /// True while the block-user call is in flight.
     public private(set) var isBlocking = false
+    private(set) var isHidingChat = false
 
     /// True while `POST /api/users/:userId/report` is in flight.
     public private(set) var isReporting = false
@@ -2075,16 +2076,16 @@ public final class ChatConversationViewModel {
     /// (`backend/routes/chats.js:1573`). The HTTP client surfaces 4xx
     /// bodies as the raw string on `APIError.clientError`, so we match
     /// the marker rather than re-decoding.
-    /// A 403 refusal of the send itself (`chats.js` "Unable to message this
-    /// user" / "Not a participant" / "cannot send messages").
+    /// A 403 refusal of the send itself (`chats.js` "You can't message this
+    /// person." / "Not a participant" / "cannot send messages").
     private static func isSendRefused(_ error: any Error) -> Bool {
         if case APIError.forbidden = error { return true }
         if case let APIError.clientError(status, _) = error, status == 403 { return true }
         return false
     }
 
-    /// The server's own sentence for a refused send ("Unable to message
-    /// this user"), or a plain fallback when the 403 carried none.
+    /// The server's own sentence for a refused send ("You can't message
+    /// this person."), or a plain fallback when the 403 carried none.
     private static func sendRefusedNotice(_ error: any Error) -> String {
         if case let APIError.forbidden(message?) = error { return message }
         return "You can't send messages in this conversation."
@@ -2706,6 +2707,14 @@ public final class ChatConversationViewModel {
             logger.warning("block user failed: \(error)")
             return false
         }
+    }
+
+    /// "Hide this chat": out of the list until a new message arrives. False when it couldn't be saved.
+    func hideChat() async -> Bool {
+        guard case let .person(otherUserId) = mode, !isHidingChat else { return false }
+        isHidingChat = true
+        defer { isHidingChat = false }
+        return await HiddenChats.shared.hide(otherUserId: otherUserId, api: api)
     }
 
     /// Report the person counterparty — `POST /api/users/:userId/report`
@@ -3933,6 +3942,31 @@ public final class ChatConversationViewModel {
         }
     }
 
+    /// Kept messages name their people as they were read then. A room's people are read anew each time it opens or
+    /// catches up: their names, as this reader may read them now, go before the kept ones (the website's `namedAsNow`).
+    private func nameSenders(_ names: [String: String]) {
+        var renamed = false
+        let named = messages.map { message -> ChatMessageDTO in
+            guard let sender = message.sender, let name = names[sender.id]?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !name.isEmpty, Self.senderName(of: message) != name else { return message }
+            renamed = true
+            return message.namingSender(name)
+        }
+        guard renamed else { return }
+        messages = named
+        rebuild()
+        scheduleHistorySave()
+    }
+
+    /// The same for a chat with one person, by the name the header has. Only between a person's longer and shorter name
+    /// ("Lena Hart", "Lena H."): a header can also hold a placeholder.
+    private func nameThePersonAsInTheHeader() {
+        guard case let .person(otherUserId) = mode, case let .person(name, _, _, _, _) = counterparty,
+              let kept = messages.last(where: { $0.sender?.id == otherUserId }).flatMap(Self.senderName(of:)),
+              kept.split(separator: " ").first == name.split(separator: " ").first else { return }
+        nameSenders([otherUserId: name])
+    }
+
     /// Delta history still includes a departed member's readable history. Refresh
     /// membership as well as room status so cached conversations become read-only.
     private func refreshRoomAvailability(roomId: String) async {
@@ -3942,6 +3976,9 @@ public final class ChatConversationViewModel {
             )
             let membership = response.room.participants?.first { $0.userId == sendingIdentityId }
             noteBusinessCustomer(in: response.room)
+            nameSenders((response.room.participants ?? []).reduce(into: [:]) { names, person in
+                if let id = person.userId, let name = person.user?.displayName { names[id] = name }
+            })
             group = response.room.group != nil && !isBusinessReply ? response.room : nil
             if response.room.isActive == false {
                 // A Plan's chat and a group have no one person to message instead.
@@ -5465,6 +5502,7 @@ extension ChatConversationViewModel {
         }
         activeRoomIds = Set(messages.map(\.roomId))
         rebuild()
+        nameThePersonAsInTheHeader()
         return true
     }
 

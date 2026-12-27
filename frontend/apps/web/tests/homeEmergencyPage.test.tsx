@@ -120,7 +120,7 @@ test('deleting removes the row through the API; a failed delete keeps the row', 
 });
 
 test('the dashboard card buckets rows by their real type and its Add Info opens the Emergency page', () => {
-  render(<EmergencyCard emergencies={rows} home={{}} homeId="home" onBack={() => {}} />);
+  render(<EmergencyCard emergencies={rows} home={{}} homeId="home" onBack={() => {}} canManage />);
   expect(screen.getByText('Water shutoff')).toBeInTheDocument();
   expect(screen.queryByText('No shutoff locations documented')).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: '+1 800 222 1222' })).toBeInTheDocument();

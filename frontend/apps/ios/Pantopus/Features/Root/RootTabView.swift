@@ -438,10 +438,11 @@ public final class RootTabModel {
     /// `toUserId`, that person already chosen (as "Send one back" does).
     /// Today's countdown, a person's page, a chat's details and the side menu
     /// open it (TABCARD), over the screen it was asked for on: Back returns there.
-    func openChristmasCard(toUserId: String? = nil, toName: String? = nil) {
+    /// `draft` is a card the assistant wrote.
+    func openChristmasCard(toUserId: String? = nil, toName: String? = nil, draft: AIChristmasCardDraft? = nil) {
         guard LaunchFeatures.mailbox, LaunchFeatures.holidayCards else { return }
         comesBackHere()
-        pendingMenuAction = .christmasCard(toUserId: toUserId, toName: toName)
+        pendingMenuAction = .christmasCard(toUserId: toUserId, toName: toName, draft: draft)
         selected = .place
     }
 
@@ -787,9 +788,10 @@ extension RootTabView {
         // "not in the app yet" placeholder for them instead.
         case .vacationHold, .mailDay,
              .stamps, .mailTask, .mailTranslation, .unboxing, .packageGig, .earn,
-             .mailbox, .mailItem, .mailSentCard, .mailCards:
+             .mailbox, .mailItem, .mailSentCard:
             model.selected = LaunchFeatures.mailbox ? .mail : .place
-        case .supportTrain, .supportTrainManage, .user, .beaconProfile,
+        // `mailCards` too: writing a card shows no mail, so it opens outside the Mail tab, which asks who's holding the phone.
+        case .supportTrain, .supportTrainManage, .user, .beaconProfile, .mailCards,
              .connections, .beacons, .discoverHub,
              .homeDetail, .homeDashboard, .homeTask, .homeTasks, .homeMemberRequests, .homeResidency,
              .homeMembers, .homeOwners, .homeClaimReview, .homeOwnersTransfer, .gigTalk,
@@ -837,8 +839,8 @@ extension RootTabView {
         case let .planRequests(id):
             openPlans(.requests(planId: id))
         case .planGuests, .planCheck, .planChange: openPlans(PlansRoute.screen(over: pending))
-        case .planNew:
-            openPlans(nil)
+        case let .planNew(agreed):
+            startPlan(agreed: agreed)
         // The Moments tab, and one Moment in the viewer over it (the "added a
         // Moment" push). While the `moments` switch is off the link is dropped.
         case .moments:
@@ -857,6 +859,20 @@ extension RootTabView {
     /// Hands a Plans link to the Plans tab's stack (`route` nil: the composer).
     /// Right after a first sign-in the switch isn't known yet: wait for it rather
     /// than dropping the plan someone was sent.
+    /// The composer, or the one filled from a time two people agreed on in their chat.
+    private func startPlan(agreed: String?) {
+        guard let agreed else { return openPlans(nil) }
+        _ = router.consume()
+        Task {
+            switch await PlanAgreedStart.open(messageId: agreed) {
+            case .form: model.chatReturn?.opensForm = true
+            case .plan: break
+            // What Plans says stays there, and Back is its own.
+            case .nothing: model.chatReturn = nil
+            }
+        }
+    }
+
     private func openPlans(_ route: PlansRoute?) {
         _ = router.consume()
         AppScenes.shared.handsOver { [account = signedInUserID] in
@@ -1487,8 +1503,9 @@ extension RootTabView {
 
     /// "Open in Moments", "Open in Mail" or "Open the card" on a draft the assistant wrote: the app's own composer with
     /// the draft filled in, where the person sends it. A Moment opens where Moments are for this person: Pulse's Studio
-    /// while "Pulse, reinvented" is on, else the composer over the Moments tab. A letter and a card open in the Mail
-    /// tab, behind its Face ID, as every way into Mail does. Choosing one of those tabs closes Business Mode.
+    /// while "Pulse, reinvented" is on, else the composer over the Moments tab. A letter opens in the Mail tab, behind its
+    /// Face ID, as every way into Mail does; a card, which shows no mail, opens outside it. Choosing one of those tabs closes
+    /// Business Mode.
     private func openAssistantDraft(_ draft: AIComposerDraft) {
         // The profile cover sits above every tab: it closes, or the composer would open hidden under it.
         showProfile = false
@@ -1506,8 +1523,7 @@ extension RootTabView {
             model.pendingMailRequest = .route(.ceremonialMail(draft: letter))
             model.selected = .mail
         case let .christmasCard(card):
-            model.pendingMailRequest = .route(.christmasCards(draft: card))
-            model.selected = .mail
+            model.openChristmasCard(draft: card)
         }
     }
 }

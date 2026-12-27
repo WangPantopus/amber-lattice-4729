@@ -760,7 +760,7 @@ function DashboardTab({
 
   const cardPermissions: Record<string, string> = {
     tasks: 'tasks.view', bills: 'finance.view', calendar: 'calendar.view', deliveries: 'packages.view',
-    maintenance: 'maintenance.view', documents: 'docs.view', emergency: 'sensitive.view', vendors: 'vendors.view',
+    maintenance: 'maintenance.view', documents: 'docs.view', emergency: 'emergency.view', vendors: 'vendors.view',
   };
   const cardEntities: Record<string, keyof UseHomeDataReturn['entityErrors']> = {
     homehelp: 'homeGigs', access: 'secrets', emergency: 'emergencies', pets: 'pets', polls: 'polls',
@@ -855,6 +855,7 @@ function DashboardTab({
             homeId={homeId}
             onBack={onBack}
             highlightDocumentId={linkedType === 'document' ? linkedId : undefined}
+            canShare={can('home.edit')}
           />
         )}
         {expandedCard === 'access' && (
@@ -872,6 +873,7 @@ function DashboardTab({
             home={home}
             homeId={homeId}
             onBack={onBack}
+            canManage={can('home.edit')}
           />
         )}
         {expandedCard === 'pets' && (
@@ -1001,7 +1003,7 @@ function DashboardTab({
             <HomeSummaryBoundary title="Access information" error={entityErrors.secrets || null} loading={false} onRetry={onReloadData}><AccessCardPreview secrets={secrets} onExpand={() => onExpandCard('access')} /></HomeSummaryBoundary>
           ))}
 
-          {can('sensitive.view') && (fromCopy ? <SensitiveCardPending {...SENSITIVE_CARDS.emergency} /> : <HomeSummaryBoundary title="Emergency information" error={entityErrors.emergencies || null} loading={false} onRetry={onReloadData}><EmergencyCardPreview emergencies={emergencies} onExpand={() => onExpandCard('emergency')} /></HomeSummaryBoundary>)}
+          {can('emergency.view') && (fromCopy ? <SensitiveCardPending {...SENSITIVE_CARDS.emergency} /> : <HomeSummaryBoundary title="Emergency information" error={entityErrors.emergencies || null} loading={false} onRetry={onReloadData}><EmergencyCardPreview emergencies={emergencies} onExpand={() => onExpandCard('emergency')} /></HomeSummaryBoundary>)}
 
           {launchFeatures.householdExtras && <HomeSummaryBoundary title="Pets" error={entityErrors.pets || null} loading={false} onRetry={onReloadData}><PetsCardPreview pets={pets} onExpand={() => onExpandCard('pets')} /></HomeSummaryBoundary>}
 

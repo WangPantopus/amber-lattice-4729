@@ -3,6 +3,7 @@ package app.pantopus.android.ui.components
 import app.pantopus.android.data.api.models.businesses.BusinessAccessDto
 import app.pantopus.android.data.api.models.businesses.BusinessMoneyHubDto
 import app.pantopus.android.data.api.models.homes.HomeAccessDto
+import app.pantopus.android.data.api.models.homes.holdsHomePermission
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessClaimRepository
@@ -51,7 +52,8 @@ data class NavigationDrawerAccess(
     val isPublished: Boolean? = null,
 ) {
     /** A Home section the web sidebar shows: a verified member who may see the Home (`home.view`) and holds [permission]. */
-    fun home(permission: String): Boolean = hasAccess && isVerified && "home.view" in permissions && permission in permissions
+    fun home(permission: String): Boolean =
+        hasAccess && isVerified && "home.view" in permissions && holdsHomePermission(permission, permissions)
 
     /** A business permission as the web reads it: the owner holds every one. */
     fun business(permission: String): Boolean = hasAccess && (isOwner || permission in permissions)
