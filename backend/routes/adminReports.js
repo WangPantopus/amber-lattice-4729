@@ -624,7 +624,7 @@ router.post('/listing/:reportId/remove', async (req, res) => {
       logger.error('Admin item removal: closing reports failed', { reportId, error: closeError.message });
       return res.status(500).json({ error: 'The item was taken down, but its reports could not be closed' });
     }
-    logger.info('admin.listing_removed', { report_id: reportId, listing_id: report.listing_id, listing_found: Boolean(listing), reports_closed: (closed || []).length, admin_id: req.user.id });
+    logger.warn('[AUDIT] admin.listing_removed', { report_id: reportId, listing_id: report.listing_id, listing_found: Boolean(listing), reports_closed: (closed || []).length, admin_id: req.user.id });
     return res.json({ removed: Boolean(listing), listing_id: report.listing_id, reports_closed: (closed || []).length });
   } catch (err) {
     if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
