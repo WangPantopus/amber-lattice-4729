@@ -14,6 +14,7 @@
  *      time has passed the money is taken and the dispatch confirmed (services/dispatch/afterDone.js: a day for a Crew
  *      Day, three for paid help); a free favor is closed after three days (no money). Never for a dispatch that needs
  *      attention, and never for a 2A quote (its money is Wave C's).
+ *      What is booked between two people one of whom blocked the other ends too, where the block itself didn't get through.
  *   6. A confirmed dispatch whose hold was never taken (a stop between the two): taken.
  *   7. A Crew Day whose day was moved and that a home has not approved again in time (a day before the new start,
  *      and never less than twelve hours after the move): called off for that home, its hold let go.
@@ -190,6 +191,12 @@ async function runDispatchSweep({ now = Date.now() } = {}) {
     await rows((query) => query.eq('status', 'reported_done').eq('route_mode', 'favor').is('linked_quote_id', null)
       .lte('updated_at', new Date(now - FAVOR_MS).toISOString()), { oldestFirst: true }),
     async (row) => { await lifecycle.completeBySystem(row); return true; }, 'auto_confirm_favor');
+
+  // Booked between two people one of whom has blocked the other since: ended as with the block itself (lifecycle.endBetween).
+  const { blocked } = require('../services/dispatch/goods/people');
+  result.blocked = await each(
+    await rows((query) => query.eq('dispatch_kind', 'service').eq('accepted_fulfiller_type', 'person').in('status', ['scheduled', 'changed', 'in_motion'])),
+    async (row) => { if (!(await blocked(row.origin_user_id, row.accepted_fulfiller_id))) return false; await lifecycle.endForBlock(row); return true; }, 'blocked');
 
   result.taken = await each(
     await rows((query) => onRail(query).in('status', ['confirmed', 'recorded'])),

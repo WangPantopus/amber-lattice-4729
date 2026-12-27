@@ -155,7 +155,7 @@ function Body({ value, answer, businessId }: {
 
       {status === 'drafting' && !fulfiller ? (
         <>
-          <div className={CARD}><ScopeSummary scope={value.scope} areaLabel={value.area_label} licenseRequired={value.license_required} hideSummary={value.actions?.route === true} /></div>
+          <div className={CARD}><ScopeSummary scope={value.scope} areaLabel={value.area_label} licenseRequired={value.license_required} hideSummary={value.actions?.route === true && !(answer?.candidates_preview ?? []).some(api.dispatch.isPeopleCount)} /></div>
           <DispatchPicker answer={{ ...(answer ?? {}), dispatch: value }} />
         </>
       ) : (

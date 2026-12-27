@@ -780,6 +780,37 @@ async function refund({ user, dispatchId, businessId = null }) {
   return { dispatchId: dispatch.id, actedFor: actedFor(dispatch) };
 }
 
+/**
+ * One of two people blocked the other (marketplace/listingOfferService.letGoBetween, and the sweep for one that didn't get
+ * through): what the two booked as a favor or as paid help doesn't go on. Not started yet, it is called off and its hold let
+ * go. Under way with money held, it is paused, which closes the address, and support decides. Reported done, it goes on as
+ * always: the address is closed by then. Nobody reads that it was a block. A business's job is not a person's: untouched.
+ */
+async function endBetween(first, second) {
+  const pair = (asked, does) => `and(origin_user_id.eq.${asked},accepted_fulfiller_id.eq.${does})`;
+  const { data, error } = await supabaseAdmin.from('Dispatch').select('*').eq('dispatch_kind', 'service').eq('accepted_fulfiller_type', 'person')
+    .in('status', ['scheduled', 'changed', 'in_motion']).or(`${pair(first, second)},${pair(second, first)}`).limit(100);
+  if (error) throw unavailable();
+  for (const row of data || []) await endForBlock(row).catch((err) => logger.error('dispatch.block_not_followed', { dispatchId: row.id, error: err.message }));
+}
+
+async function endForBlock(row) {
+  const paused = row.status === 'in_motion' && onRail(row);
+  const why = 'One of the two blocked the other while the work was under way.';
+  const moved = await store.transition(row.id, [row.status], paused ? 'needs_attention' : 'cancelled', { actor: 'system',
+    ...(paused ? { completion_proof: { ...(row.completion_proof || {}), problem: { by: 'system', kind: 'block', from: row.status, at: new Date().toISOString(), notes: why } } } : {}) });
+  if (moved.replayed) return;
+  const both = (text, key) => Promise.all([notices.toRequester(row, { ...text, idempotencyKey: `${key}:${row.id}` }), notices.toPerson(row.accepted_fulfiller_id, row, { ...text, idempotencyKey: `${key}-helper:${row.id}` })]);
+  if (paused) {
+    await payments().freeze(row.id);
+    await require('./problems').tellSupport(moved.dispatch, { side: 'the app', notes: why });
+    await both({ type: 'dispatch_attention', title: `Support looks at it: ${notices.what(row)}`, body: 'This one is paused, and nobody is paid or charged before support has decided. Write to them if they should know something.' }, 'dispatch-paused');
+    return;
+  }
+  await releaseHolds(moved.dispatch);
+  await both({ type: 'dispatch_cancelled', title: 'Request called off', body: `${notices.what(row)} was called off.${row.payment_id ? ' Any hold on the card was released.' : ''}` }, 'dispatch-cancelled');
+}
+
 /** Lets every uncaptured hold of a dispatch go. Never throws: the sweep tries again. */
 async function releaseHolds(dispatch) {
   return payments().voidAll(dispatch);
@@ -885,7 +916,7 @@ async function payConfirm({ user, dispatchId }) {
 }
 
 module.exports = {
-  decline, quote, preview, approve, setAccess, status, complete, completeBySystem, record, releaseAfterConfirm, attention, cancel, refund, pay, payConfirm, releaseHolds,
+  decline, quote, preview, approve, setAccess, status, complete, completeBySystem, record, releaseAfterConfirm, attention, cancel, endBetween, endForBlock, refund, pay, payConfirm, releaseHolds,
   captureFor, onRail, landConfirm, captureConfirmed, RAIL_MODES,
   ACCESS_KINDS, trades,
 };
