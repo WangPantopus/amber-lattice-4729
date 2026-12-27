@@ -107,8 +107,8 @@ async function tellBoth(offer, key, { icon = '🔎', buyer, seller }) {
 /** With an end of its own, so that another one can follow. */
 const sentence = (words) => (/[.!?…”]$/.test(words) ? words : `${words}.`);
 
-/** What an admin does with one of them. `what`: begin, ask, new_time, let_go, give_back or settle. Answers its row as the list has it. */
-async function act({ offerId, adminId, what, note = null, startsAt = null, endsAt = null, requestId = null }) {
+/** What an admin does with one of them. `what`: begin, ask, new_time, let_go, give_back or settle. `toBoth`: the note is for the buyer and the seller, once the hold has ended. Answers its row as the list has it. */
+async function act({ offerId, adminId, what, note = null, toBoth = false, startsAt = null, endsAt = null, requestId = null }) {
   const title = async () => (await list({ id: offerId }))[0]?.title || 'the item';
   if (what === 'begin') {
     const { offer, title: item } = await look(offerId, adminId, 'begin', note);
@@ -140,9 +140,11 @@ async function act({ offerId, adminId, what, note = null, startsAt = null, endsA
     await tellBoth(settled, 'buyer', { icon: '↩️', buyer: [`Your money for ${item} is on its way back`, 'We looked at it. All of it goes back to your card. Your bank may take a few days.'], seller: [`The sale of ${item} was undone`, 'We looked at it, and the buyer gets their money back. If it’s still with them, ask them to give it back.'] });
   } else if (what === 'settle') {
     const { offer, title: item } = await look(offerId, adminId, 'settle', note, { for: 'seller' });
+    // A page from before told its admin that only admins read the note: it goes out only when the page said that both will.
+    const settledWords = toBoth ? sentence(note) : 'It’s settled now.';
     if (offer.ending === 'charged') await tellBoth(offer, 'seller', { icon: '✅', buyer: [`We looked at it: ${item}`, 'The sale stands. If you see it differently, contact support.'], seller: [`We looked at it: ${item}`, 'The sale stands, and your money goes on its way.'] });
     // Nothing is held any more, so nothing "goes on as before": both read what the admin wrote for them, and that nothing was charged.
-    else if (offer.ending) await tellBoth(offer, `settled:${offer.handover.problem.log.length}`, { buyer: [`We looked at it: ${item}`, `${sentence(note)} Your card wasn’t charged, and nothing is held on it.`], seller: [`We looked at it: ${item}`, `${sentence(note)} The hold on the buyer’s card has ended, and nothing was charged.`] });
+    else if (offer.ending) await tellBoth(offer, `settled:${offer.handover.problem.log.length}`, { buyer: [`We looked at it: ${item}`, `${settledWords} Your card wasn’t charged, and nothing is held on it.`], seller: [`We looked at it: ${item}`, `${settledWords} The hold on the buyer’s card has ended, and nothing was charged.`] });
     else await tellBoth(offer, `settled:${offer.handover.problem.log.length}`, { buyer: [`We looked at it: ${item}`, 'It goes on as before. Your card is still held, and you’re charged when you confirm that you have it.'], seller: [`We looked at it: ${item}`, 'It goes on as before. The buyer’s card is still held. Don’t hand it over until its page says Paid.'] });
   } else throw new DealError(400, 'INVALID_REQUEST', 'That isn’t something you can do here.');
   return (await list({ id: offerId }))[0];

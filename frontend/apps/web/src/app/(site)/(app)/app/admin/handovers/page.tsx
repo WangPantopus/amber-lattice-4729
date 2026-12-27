@@ -125,7 +125,7 @@ function OneProblem({ problem, onChanged, onStale }: { problem: Problem; onChang
     setBusy(true); setRefused('');
     try {
       const { problem: next } = await api.admin.lookAtHandoverProblem(problem.offer_id, {
-        what, ...(step.note && note.trim() ? { note: note.trim() } : {}), ...(what === 'new_time' ? { starts_at: new Date(from).toISOString(), ends_at: new Date(to).toISOString() } : {}), ...(what === 'give_back' && refundKey.current ? { request_id: refundKey.current } : {}),
+        what, ...(step.note && note.trim() ? { note: note.trim() } : {}), ...(what === 'settle' && toBoth ? { to_both: true } : {}), ...(what === 'new_time' ? { starts_at: new Date(from).toISOString(), ends_at: new Date(to).toISOString() } : {}), ...(what === 'give_back' && refundKey.current ? { request_id: refundKey.current } : {}),
       });
       onChanged(next);
       if (next.refund === 'pending') { setRefused('The money isn’t back yet. Press “Give the money back” again in a few minutes.'); return; }
