@@ -60,6 +60,8 @@ fun FirstVisitPage(
     refused: Boolean,
     onUseLocation: () -> Unit,
     onTypeAddress: () -> Unit,
+    /** "Sell something" and "Find help", under "Or say it in your own words". */
+    starts: @Composable () -> Unit = {},
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 32.dp).testTag("firstVisit.page"),
@@ -67,7 +69,7 @@ fun FirstVisitPage(
     ) {
         // Before the question only what can't wait; a letter comes after it.
         if (simplerToday.cantWait) simplerToday.Card(Modifier, onlyWaiting = true)
-        FirstVisitToday(ideas.today, ideas.routes)
+        FirstVisitToday(ideas.today, ideas.routes, underAsk = starts)
         if (!simplerToday.cantWait) simplerToday.Card(Modifier, onlyWaiting = true)
         CareCard {
             CareRow(
