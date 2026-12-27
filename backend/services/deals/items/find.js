@@ -179,9 +179,10 @@ function orderFor(priority, prefer, weigh = false) {
  * Rules alone: the same items and the same goal always give the same answer. `plain`: without what they let Pantopus remember, for whoever writes
  * to a seller: a preference never shapes an offer, and nor does what something is worth to them, which `weighed` has for what only they read. `others`: for the people the owner lives with (../household.js), as if the owner had asked nobody and
  * offered nothing. All of it is public; what is private stands beside it in `private` (private/find.js), or null
- * without that switch. `strict`: a job stops when that can't be read; a page does without.
+ * without that switch. `strict`: a job stops when that can't be read; a page does without. `fresh`: for whoever sends offers or begins discussions for them. All that fit, not only the
+ * twenty of a page, and without those that this person ever made an offer on or discussed: else twenty old ones would stand before a new one for good.
  */
-async function matchesFor(row, { now = Date.now(), plain = false, strict = true, others = false } = {}) {
+async function matchesFor(row, { now = Date.now(), plain = false, strict = true, others = false, fresh = false } = {}) {
   const terms = row.config;
   const home = await places.homeOf(row.user_id);
   const beside = await privately().matchesFor(row, { now, home, mustsOf, strict, others }).catch((err) => {
@@ -193,7 +194,7 @@ async function matchesFor(row, { now = Date.now(), plain = false, strict = true,
   const near = await nearby(row.user_id, home, terms, now);
   const ids = near.map(({ listing }) => listing.id);
   const [heard, own] = await Promise.all([others ? new Map() : questions.mineFor(row.user_id, ids), offersOf(row, terms)]);
-  const offered = new Set(others ? [] : own.map((offer) => offer.listing_id));
+  const offered = fresh ? await hadBefore(row.user_id, ids) : new Set(others ? [] : own.map((offer) => offer.listing_id));
   const prefer = plain ? null : await require('../learn/use').tieOf(row, 'item_way');
   const all = near.filter(({ listing }) => !offered.has(listing.id));
   const judgeAll = (way, weigh) => all.map((one) => judge(one, home, terms, heard.get(one.listing.id), now, way, weigh));
@@ -206,7 +207,7 @@ async function matchesFor(row, { now = Date.now(), plain = false, strict = true,
   const [first = null] = prefer ? inOrder(null, weigh) : [];
   // And without what something is worth to them (worthLine).
   const [cheapest = null] = weigh ? inOrder(prefer, false) : [];
-  return { compared: all.map((one) => one.listing.id), first, weigh, cheapest, weighed: plain && !others && weighs(terms) ? inOrder(null, true) : null, fits: fits.slice(0, SHOWN), ask: of('ask').sort((a, b) => (a.total ?? Infinity) - (b.total ?? Infinity) || cameFirst(a, b)).slice(0, SHOWN), outside: of('no'), mine: own, home, tie: prefer, private: beside };
+  return { compared: all.map((one) => one.listing.id), first, weigh, cheapest, weighed: plain && !others && weighs(terms) ? inOrder(null, true) : null, fits: fresh ? fits : fits.slice(0, SHOWN), ask: of('ask').sort((a, b) => (a.total ?? Infinity) - (b.total ?? Infinity) || cameFirst(a, b)).slice(0, SHOWN), outside: of('no'), mine: own, home, tie: prefer, private: beside };
 }
 /** Whether this goal has what it looked for: an offer the seller said yes to, or one that is theirs already, public or private. */
 const AGREED = ['accepted', 'completed'];
@@ -240,6 +241,22 @@ function worthLine(found, terms, { all = false } = {}) {
   if (!delivery && !today) return null;
   const more = best.total - without.total;
   return `${more ? `${words.dollars(more)} more` : 'The same price'}, and ${brought ? `it’s delivered${today ? ' today' : ''}` : 'you can pick it up today'}. You said ${delivery && today ? `delivery is worth ${words.dollars(delivery)} and today ${words.dollars(today)}` : `that’s worth ${words.dollars(delivery || today)}`}.`;
+}
+/** Which of these this person ever made an offer on, however it ended, or discussed with its seller: that is between the two of them. */
+async function hadBefore(userId, listingIds) {
+  const had = new Set();
+  // A hundred at a time: all of them in one address would be too long for it.
+  for (let i = 0; i < listingIds.length; i += 100) {
+    const some = listingIds.slice(i, i + 100);
+    const [offers, threads] = await Promise.all([
+      supabaseAdmin.from('ListingOffer').select('listing_id').eq('buyer_id', userId).in('listing_id', some),
+      supabaseAdmin.from('DealThread').select('subject_id').eq('subject_kind', 'listing').in('subject_id', some).or(`opener_id.eq.${userId},responder_id.eq.${userId}`),
+    ]);
+    if (offers.error || threads.error) throw new Error(`Earlier offers read failed: ${(offers.error || threads.error).message}`);
+    for (const one of offers.data) had.add(one.listing_id);
+    for (const one of threads.data) had.add(one.subject_id);
+  }
+  return had;
 }
 /** What this person did by themself about such an item since the goal began: open offers, a yes, a purchase. */
 async function offersOf(row, terms) {

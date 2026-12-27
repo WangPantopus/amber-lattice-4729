@@ -19,7 +19,7 @@ extension DeepLinkRouter.Destination {
     var businessLinkId: String? {
         switch self {
         case let .businessOwner(id), let .businessOrders(id, _), let .businessDispatch(id, _),
-             let .businessTables(id, _),
+             let .businessTables(id, _), let .businessCrewDay(id, _, _),
              let .businessConversation(id, _), let .businessOwnerSection(id, _), let .editBusinessPage(id):
             id
         case let .bookingDetail(_, .business(id)):
@@ -96,7 +96,7 @@ struct BusinessTabRequest: Equatable {
 /// A sub-tab inside a Business Mode tab (R7's labels).
 enum BusinessSubTab: String, CaseIterable, Hashable {
     /// Orders
-    case orders, bookings, quotes, inbox
+    case orders, bookings, crewDays = "crew-days", quotes, inbox
     /// Catalog
     case items, hours, registers
     /// Money (only while the Money hub is off: invoices and payments)
@@ -108,6 +108,7 @@ enum BusinessSubTab: String, CaseIterable, Hashable {
         switch self {
         case .orders: "Orders"
         case .bookings: "Bookings"
+        case .crewDays: "Crew Days"
         case .quotes: "Quotes"
         case .inbox: "Inbox"
         case .items: "Items & stock"
@@ -128,6 +129,7 @@ enum BusinessSubTab: String, CaseIterable, Hashable {
         switch self {
         case .orders: .shoppingBag
         case .bookings: .calendarCheck
+        case .crewDays: .truck
         case .quotes: .fileText
         case .inbox: .inbox
         case .items: .tag
@@ -146,7 +148,7 @@ enum BusinessSubTab: String, CaseIterable, Hashable {
     /// The Business Mode tab this sub-tab is in.
     var tab: RootTab {
         switch self {
-        case .orders, .bookings, .quotes, .inbox: .businessOrders
+        case .orders, .bookings, .crewDays, .quotes, .inbox: .businessOrders
         case .items, .hours, .registers: .businessCatalog
         case .money, .invoices, .payments: .businessMoney
         case .customers, .reviews, .loyalty, .insights: .businessCustomers
@@ -165,7 +167,7 @@ extension RootTab {
     /// The sub-tabs of a Business Mode tab, in order (R7).
     var businessSubTabs: [BusinessSubTab] {
         switch self {
-        case .businessOrders: [.orders, .bookings, .quotes, .inbox]
+        case .businessOrders: [.orders, .bookings, .crewDays, .quotes, .inbox]
         case .businessCatalog: [.items, .hours, .registers]
         case .businessMoney: [.money, .invoices, .payments]
         case .businessCustomers: [.customers, .reviews, .loyalty, .insights]
@@ -198,6 +200,8 @@ extension NavigationDrawerAccess {
     func allows(_ subTab: BusinessSubTab) -> Bool {
         // The server lists the registers for whoever may edit the catalog only.
         if subTab == .registers, !business("catalog.edit") { return false }
+        // Anyone on the team works a crew's day; the server says what each may do there.
+        if subTab == .crewDays { return hasAccess }
         return (Self.rows[subTab] ?? []).contains { destination in
             destination.isAvailableAtLaunch && destination.isSwitchedOn && destination.isAllowed(by: self)
         }

@@ -1,0 +1,313 @@
+//
+//  CrewDayHomeDetails.swift
+//  Pantopus
+//
+//  Only what the crew needs for a price: which home, what fits it, and anything worth saying. The total shows as soon as
+//  it is known. What is still missing is said when the button is pressed, never by a button that can't be.
+//
+
+import Foundation
+import Observation
+import SwiftUI
+
+@Observable
+@MainActor
+final class CrewDayHomeDetailsModel {
+    struct Home: Identifiable, Hashable {
+        let id: String
+        let line: String
+    }
+
+    static let pick = "Pick your address from the list so we can check the street."
+
+    let code: String
+    let options: [CrewDayOptionDTO]
+    let addOns: [CrewDayOptionDTO]
+    private(set) var homes: [Home] = []
+    /// One of the person's own homes; nil for an address they type.
+    var homeId: String? {
+        didSet { if homeId != oldValue { ask() } }
+    }
+
+    var typed = ""
+    var unit = ""
+    private(set) var address: CrewDayAddressBody?
+    /// The address the visit already has, left as it is: it isn't sent again.
+    private(set) var isKept = false
+    var optionId = "" {
+        didSet { if optionId != oldValue { ask() } }
+    }
+
+    var addOnIds: [String] = [] {
+        didSet { if addOnIds != oldValue { ask() } }
+    }
+
+    var note = ""
+    private(set) var answer: CrewDayPriceDTO?
+    private(set) var problem: String?
+    private(set) var isAsking = false
+    /// The button was pressed with something missing: the fields point at it.
+    private(set) var pressed = false
+    private var asking: Task<Void, Never>?
+
+    init(offer: CrewDayOfferDTO, visit: CrewDayVisitDTO? = nil) {
+        code = offer.code
+        options = offer.priceOptions
+        addOns = offer.addOns
+        if let visit {
+            optionId = visit.request?.optionId ?? ""
+            addOnIds = visit.request?.addOnIds ?? []
+            note = visit.request?.note ?? ""
+            if let kept = visit.address {
+                typed = kept.line
+                isKept = true
+                address = CrewDayAddressBody(
+                    line: kept.line,
+                    unit: nil,
+                    city: kept.city,
+                    state: kept.state,
+                    zip: kept.zip,
+                    latitude: kept.latitude,
+                    longitude: kept.longitude
+                )
+            }
+        }
+        if options.count == 1, optionId.isEmpty { optionId = options[0].id }
+    }
+
+    var isPicked: Bool {
+        address != nil
+    }
+
+    /// The person's own homes, the first one picked for them: most ask for the home they live in.
+    func readHomes() async {
+        guard homes.isEmpty, !isKept else { return ask() }
+        let mine = try? await HomesStoreReads.myHomes().value.homes
+        homes = (mine ?? []).compactMap { mine in
+            guard let line = mine.home.address, !line.isEmpty else { return nil }
+            return Home(id: mine.id, line: line)
+        }
+        if address == nil, typed.isEmpty, let first = homes.first { homeId = first.id }
+        ask()
+    }
+
+    func picked(_ found: NormalizedAddress) {
+        isKept = false
+        address = CrewDayAddressBody(
+            line: found.address ?? typed,
+            unit: nil,
+            city: found.city,
+            state: found.state,
+            zip: found.zipcode,
+            latitude: found.latitude,
+            longitude: found.longitude
+        )
+        ask()
+    }
+
+    func edited() {
+        guard address != nil || isKept else { return }
+        address = nil
+        isKept = false
+        ask()
+    }
+
+    func toggle(_ addOn: CrewDayOptionDTO) {
+        if addOnIds.contains(addOn.id) { addOnIds.removeAll { $0 == addOn.id } } else { addOnIds.append(addOn.id) }
+    }
+
+    /// The button was pressed: answers whether everything is there, and from now on says what isn't.
+    func press() -> Bool {
+        pressed = true
+        // A check that failed (no connection, say) is made again.
+        if problem != nil { ask() }
+        return missing == nil
+    }
+
+    /// What is still missing before it can be sent; nil once nothing is.
+    private var missing: String? {
+        if homeId == nil, address == nil { return typed.isEmpty ? "Enter your address, then pick it from the list." : Self.pick }
+        if let answer, !answer.inArea { return answer.message ?? "This address is outside the route." }
+        if optionId.isEmpty { return "Pick what fits your home." }
+        if isAsking { return "One moment. We're checking your price." }
+        return problem
+    }
+
+    /// `missing`, once the button was pressed; it goes as soon as it is put right.
+    var asksFor: String? {
+        pressed ? missing : nil
+    }
+
+    var body: CrewDayDetailsBody {
+        var body = CrewDayDetailsBody(optionId: optionId, addOnIds: addOnIds)
+        let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !words.isEmpty { body.note = words }
+        if isKept { return body }
+        if let homeId {
+            body.homeId = homeId
+        } else if let address {
+            let door = unit.trimmingCharacters(in: .whitespaces)
+            body.address = CrewDayAddressBody(
+                line: address.line,
+                unit: door.isEmpty ? nil : door,
+                city: address.city,
+                state: address.state,
+                zip: address.zip,
+                latitude: address.latitude,
+                longitude: address.longitude
+            )
+        }
+        return body
+    }
+
+    /// The price for what is picked. The first option stands in while none is, so an address outside the area is said at
+    /// once.
+    private func ask() {
+        asking?.cancel()
+        problem = nil
+        let option = optionId.isEmpty ? options.first?.id ?? "" : optionId
+        guard !option.isEmpty, homeId != nil || address?.latitude != nil else {
+            answer = nil
+            isAsking = false
+            return
+        }
+        let body = CrewDayPriceBody(
+            homeId: homeId,
+            latitude: homeId == nil ? address?.latitude : nil,
+            longitude: homeId == nil ? address?.longitude : nil,
+            addressLine: homeId == nil ? address?.line : nil,
+            optionId: option,
+            addOnIds: addOnIds
+        )
+        isAsking = true
+        asking = Task {
+            do {
+                let price: CrewDayPriceDTO = try await APIClient.shared.request(CrewDayEndpoints.price(code: code, body))
+                guard !Task.isCancelled else { return }
+                answer = price
+            } catch {
+                guard !Task.isCancelled else { return }
+                answer = nil
+                problem = CrewDayErrors.message(error)
+            }
+            isAsking = false
+        }
+    }
+}
+
+struct CrewDayHomeDetails: View {
+    @Bindable var model: CrewDayHomeDetailsModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s5) {
+            if !model.homes.isEmpty { ownHomes }
+            if model.homeId == nil { address }
+            if let answer = model.answer, !answer.inArea {
+                CrewDayStateCard(tone: "warn", title: "Outside this route", words: answer.message)
+                    .accessibilityIdentifier("crewDay.outside")
+            }
+            CrewDayProblemNote(text: model.problem)
+            CrewDayField(
+                label: "What fits your home?",
+                problem: model.pressed && model.optionId.isEmpty ? "Pick what fits your home." : nil,
+                isGroup: true
+            ) {
+                VStack(spacing: Spacing.s2) {
+                    ForEach(model.options) { option in
+                        CrewDayChoice(
+                            title: option.label,
+                            detail: option.needsLook ? "The crew sends you a private price" : nil,
+                            aside: option.priceCents.map(CrewDayMoney.text) ?? "Quote",
+                            isOn: model.optionId == option.id
+                        ) { model.optionId = option.id }
+                            .accessibilityIdentifier("crewDay.option.\(option.id)")
+                    }
+                }
+            }
+            if !model.addOns.isEmpty { extras }
+            CrewDayTextBox(
+                label: "Note for the crew (optional)",
+                text: $model.note,
+                hint: "Save gate codes for after you book.",
+                lines: 2...6,
+                identifier: "crewDay.note"
+            )
+            if let answer = model.answer, answer.inArea, !model.optionId.isEmpty { total(answer) }
+        }
+        .task { await model.readHomes() }
+    }
+
+    private var ownHomes: some View {
+        CrewDayField(label: "Which home?", isGroup: true) {
+            VStack(spacing: Spacing.s2) {
+                ForEach(model.homes) { home in
+                    CrewDayChoice(title: home.line, isOn: model.homeId == home.id) { model.homeId = home.id }
+                }
+                CrewDayChoice(title: "Another address", isOn: model.homeId == nil) { model.homeId = nil }
+                    .accessibilityIdentifier("crewDay.home.another")
+            }
+        }
+    }
+
+    private var address: some View {
+        FittingColumns(minimum: 220, most: 2, spacing: Spacing.s4) {
+            CrewDayAddressField(
+                label: "Your address",
+                hint: "Only the crew and Pantopus see it.",
+                unpicked: CrewDayHomeDetailsModel.pick,
+                isMissing: model.pressed && !model.isPicked,
+                typed: $model.typed,
+                isPicked: model.isPicked,
+                identifier: "crewDay.address",
+                onPick: model.picked,
+                onEdit: model.edited
+            )
+            if !model.isKept {
+                CrewDayTextBox(label: "Unit", text: $model.unit, placeholder: "If any", limit: 20, identifier: "crewDay.unit")
+            }
+        }
+    }
+
+    private var extras: some View {
+        CrewDayField(label: "Anything else?", isGroup: true) {
+            VStack(spacing: Spacing.s2) {
+                ForEach(model.addOns) { extra in
+                    CrewDayChoice(
+                        title: extra.label,
+                        aside: extra.priceCents.map { "+\(CrewDayMoney.text($0))" } ?? "Quote",
+                        isBox: true,
+                        isOn: model.addOnIds.contains(extra.id)
+                    ) { model.toggle(extra) }
+                }
+            }
+        }
+    }
+
+    private func total(_ answer: CrewDayPriceDTO) -> some View {
+        CrewDayBeside(spacing: Spacing.s3, alignment: .center) {
+            VStack(alignment: .leading, spacing: 2) {
+                if answer.priceCents == nil {
+                    CrewDayWords(text: answer.message ?? "", isQuiet: true)
+                } else {
+                    CrewDayWords(text: "Your total", isQuiet: true)
+                    if answer.taxCents > 0 {
+                        Text("Includes \(CrewDayMoney.text(answer.taxCents)) sales tax")
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
+                }
+            }
+            if let price = answer.priceCents {
+                Text(CrewDayMoney.text(price))
+                    .scaledFont(24, weight: .bold)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Color.appText)
+                    .wholePrice()
+            }
+        }
+        .padding(Spacing.s4)
+        .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("crewDay.total")
+    }
+}

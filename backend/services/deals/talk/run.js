@@ -361,10 +361,12 @@ async function everBid(gigId, userId) {
 
 async function beginHelper(rule, now, room) {
   if (room <= 0 || rule.config.start_talks === false) return 0;
-  const { fits } = await work.matchesFor(rule, { now });
+  const { fits } = await work.matchesFor(rule, { now, fresh: true });
   let begun = 0;
-  for (const { gig: { id } } of fits) {
+  for (const { gig: found } of fits) {
     if (begun >= room) break;
+    if (!(await work.mayTake(rule.user_id, found))) continue;
+    const { id } = found;
     const gig = await compare.readGig(id);
     if (!view.talkable(gig) || (await store.ofPair(id, rule.user_id)) || !(await talks.talkOnOrThrow(await talks.accountOf(gig.user_id)))) continue;
     if (await talks.helperRefusal(gig, rule.user_id) || await everBid(id, rule.user_id)) continue;
