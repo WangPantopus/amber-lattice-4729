@@ -10,7 +10,7 @@ struct AddHomeCreationRecoveryView: View {
             SubcopyBlock(explanation)
             if let draft = viewModel.pendingCreation {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
-                    Text(draft.residencyHomeId != nil ? "Your residency request" : draft.form.details.nickname
+                    Text(draft.residencyHomeId != nil ? "Your request to join" : draft.form.details.nickname
                         .isEmpty ? "Your Home request" : draft.form.details.nickname)
                         .pantopusTextStyle(.body)
                         .foregroundStyle(Theme.Color.appText)
@@ -70,12 +70,12 @@ struct AddHomeCreationRecoveryView: View {
     private var headline: String {
         if viewModel.creationStorageUnavailable { return "Recover your saved request" }
         switch viewModel.creationOutcome?.state {
-        case .completed: return viewModel.pendingCreation?.residencyHomeId != nil ? "Residency request saved" : "Home saved"
+        case .completed: return viewModel.pendingCreation?.residencyHomeId != nil ? "Request sent" : "Home saved"
         case .cancelled: return "Request cancelled"
         case .rejected:
-            return viewModel.pendingCreation?.residencyHomeId != nil ? "Review your residency request" : "Review your Home details"
+            return viewModel.pendingCreation?.residencyHomeId != nil ? "Check your request to join" : "Review your Home details"
         case .pending, nil:
-            return viewModel.pendingCreation?.residencyHomeId != nil ? "Recover your residency request" : "Finish adding your Home"
+            return viewModel.pendingCreation?.residencyHomeId != nil ? "Finish your request to join" : "Finish adding your Home"
         }
     }
 
@@ -86,15 +86,14 @@ struct AddHomeCreationRecoveryView: View {
         switch viewModel.creationOutcome?.state {
         case .completed:
             if viewModel.pendingCreation?.residencyHomeId != nil {
-                return "Your residency request is recorded. Open My Homes to check its current status, "
-                    + "household access and verification steps."
+                return "We told the people who live there. You’ll get a notice when they answer. My Homes shows where it stands."
             }
             return viewModel.completionOpensYourPlace
                 ? "Open Your Place to see your Home and its verification options. Saving a Home does not verify residency or ownership."
                 : "Open My Homes to see your current setup and verification options. Saving a Home does not verify residency or ownership."
         case .cancelled:
             if viewModel.pendingCreation?.residencyHomeId != nil {
-                return "This request cannot submit a residency claim. Check the street, apartment and relationship before starting again."
+                return "This request wasn’t sent. Check the address and how you live there, then start again."
             }
             return "This request can no longer create a Home. You can edit its details and start again."
         case .rejected:
@@ -123,7 +122,7 @@ private struct CancelRequestQuestion: ViewModifier {
         } message: {
             Text(
                 "We’ll check whether it has finished. If the request was already saved, you’ll see that result. "
-                    + "Cancellation cannot undo a saved Home or residency request."
+                    + "A home or a request that was already saved stays."
             )
         }
     }

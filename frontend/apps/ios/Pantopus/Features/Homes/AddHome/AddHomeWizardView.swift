@@ -270,56 +270,37 @@ private struct AddressClaimedModal: View {
         .accessibilityIdentifier("addHomeAddressClaimedModal")
     }
 
-    @ViewBuilder
+    /// Asked once, with the address: somebody is at it on Pantopus already.
     private var card: some View {
-        if viewModel.showsConfirmAddressSheet {
-            modalCard {
-                Text("Confirm this is your address")
-                    .pantopusTextStyle(.h3)
-                    .foregroundStyle(Theme.Color.appText)
-                    .multilineTextAlignment(.center)
-                Text("Checked address:")
-                    .pantopusTextStyle(.caption)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .multilineTextAlignment(.center)
-                Text(viewModel.claimedAddressLabel)
-                    .pantopusTextStyle(.body)
-                    .foregroundStyle(Theme.Color.appText)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .padding(Spacing.s3)
-                    .background(Theme.Color.appSurfaceSunken)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                    .accessibilityIdentifier("addHomeClaimedAddressLabel")
-                primaryButton("Confirm address", identifier: "addHomeClaimedConfirmAddress") {
-                    viewModel.confirmClaimedAddress()
+        modalCard {
+            Circle()
+                .fill(Theme.Color.personalBg)
+                .frame(width: 56, height: 56)
+                .overlay {
+                    Icon(.shieldCheck, size: 28, color: Theme.Color.primaryInk)
                 }
-                secondaryButton("Edit", identifier: "addHomeClaimedEditAddress") {
-                    viewModel.dismissClaimedModal()
-                }
+            Text("Somebody already added this home")
+                .pantopusTextStyle(.h3)
+                .foregroundStyle(Theme.Color.appText)
+                .multilineTextAlignment(.center)
+            Text(viewModel.claimedAddressLabel)
+                .pantopusTextStyle(.body)
+                .foregroundStyle(Theme.Color.appText)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(Spacing.s3)
+                .background(Theme.Color.appSurfaceSunken)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .accessibilityIdentifier("addHomeClaimedAddressLabel")
+            Text("If you live here too, ask to join. The people who live there decide.")
+                .pantopusTextStyle(.small)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .multilineTextAlignment(.center)
+            primaryButton("Ask to join", identifier: "addHomeClaimedConfirmAddress") {
+                viewModel.confirmClaimedAddress()
             }
-        } else {
-            modalCard {
-                Circle()
-                    .fill(Theme.Color.personalBg)
-                    .frame(width: 56, height: 56)
-                    .overlay {
-                        Icon(.shieldCheck, size: 28, color: Theme.Color.primaryInk)
-                    }
-                Text("This address has an existing Home")
-                    .pantopusTextStyle(.h3)
-                    .foregroundStyle(Theme.Color.appText)
-                    .multilineTextAlignment(.center)
-                Text("Confirm your address and relationship to request household access.")
-                    .pantopusTextStyle(.caption)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .multilineTextAlignment(.center)
-                primaryButton("This address is correct", identifier: "addHomeClaimedCorrect") {
-                    viewModel.showConfirmAddressStep()
-                }
-                secondaryButton("Change address", identifier: "addHomeClaimedChangeAddress") {
-                    viewModel.dismissClaimedModal()
-                }
+            secondaryButton("Change address", identifier: "addHomeClaimedChangeAddress") {
+                viewModel.dismissClaimedModal()
             }
         }
     }
@@ -555,8 +536,10 @@ private struct ReviewStep: View {
         // A big screen: what will be saved, and the Home on its map beside it.
         WideColumns {
             VStack(alignment: .leading, spacing: Spacing.s5) {
-                HeadlineBlock("Review and submit")
-                SubcopyBlock("Make sure everything below looks right before submitting.")
+                HeadlineBlock(viewModel.asksToJoin ? "Ask to join" : "Review and submit")
+                SubcopyBlock(viewModel.asksToJoin
+                    ? "We tell the people who live there. You see nothing of the home until they let you in."
+                    : "Make sure everything below looks right before submitting.")
                 if viewModel.lateDetailsAdded, !viewModel.isClaimingExistingHome {
                     AddedDetailsLine { viewModel.reviewAddedDetails() }
                 }
@@ -565,11 +548,11 @@ private struct ReviewStep: View {
             ReviewSummaryBlock(summaryRows)
                 .padding(.top, Spacing.s5)
                 .placeColumn(.leading, order: 1)
-            SubcopyBlock(viewModel.isClaimingExistingHome
-                ? "Submitting saves a residency request. It does not request mail or grant household access."
-                : "Saving starts your private Home setup. Residency and ownership require verification.")
-                .padding(.top, Spacing.s5)
-                .placeColumn(.leading, order: 2)
+            if !viewModel.isClaimingExistingHome {
+                SubcopyBlock("Saving starts your private Home setup. Residency and ownership require verification.")
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(.leading, order: 2)
+            }
             if let address = viewModel.geocodedAddress, address.latitude != nil, address.longitude != nil {
                 AddHomeCheckedMap(address: address, isChecking: false)
                     .placeColumn(.trailing, order: 3)

@@ -49,7 +49,7 @@ final class HomeResidencyRecoveryJourneyUITests: XCTestCase {
         keepScreen("Lost submission keeps its selected Home and unit")
         app.terminate()
         try openWizard()
-        try reveal(label("Residency request saved"))
+        try reveal(label("Request sent"))
         keepScreen("Restart recovers the same submitted request")
         try press(element("wizardPrimaryCTA"))
         let homeId = try XCTUnwrap(home["id"] as? String)
@@ -142,7 +142,7 @@ final class HomeResidencyRecoveryJourneyUITests: XCTestCase {
         try openWizard()
         try completeJoining(unit: "604", role: "householdMember")
         try press(element("wizardPrimaryCTA"))
-        try reveal(label("Residency request saved"))
+        try reveal(label("Request sent"))
         let home = try await homeRow(fixture("state"), unit: "604")
         let claims = try XCTUnwrap(home["claims"] as? [[String: Any]])
         XCTAssertEqual(claims.count, 1)
@@ -187,8 +187,7 @@ final class HomeResidencyRecoveryJourneyUITests: XCTestCase {
             try fill(field, value)
         }
         try press(element("wizardPrimaryCTA"))
-        if element("addHomeClaimedCorrect").waitForExistence(timeout: 8) {
-            try press(element("addHomeClaimedCorrect"))
+        if element("addHomeClaimedConfirmAddress").waitForExistence(timeout: 8) {
             try reveal(element("addHomeClaimedAddressLabel"))
             XCTAssertTrue(element("addHomeClaimedAddressLabel").label.contains(unit))
             try press(element("addHomeClaimedConfirmAddress"))
@@ -199,7 +198,7 @@ final class HomeResidencyRecoveryJourneyUITests: XCTestCase {
         try press(element("addHome_role_" + role))
         XCTAssertFalse(element("addHome_accessSecret").exists)
         try press(element("wizardPrimaryCTA"))
-        try reveal(label("Review and submit"))
+        try reveal(label("Ask to join"))
         keepScreen("Review selected Home, apartment and residency relationship")
     }
 
@@ -342,7 +341,7 @@ extension HomeResidencyRecoveryJourneyUITests {
             }
             try press(element("wizardPrimaryCTA"))
             try reveal(label("This address does not match the Home you opened."))
-            XCTAssertFalse(element("addHomeClaimedCorrect").exists)
+            XCTAssertFalse(element("addHomeClaimedConfirmAddress").exists)
             let state = try await fixture("state")
             let database = try XCTUnwrap(state["database"] as? [String: Any])
             XCTAssertEqual((database["commands"] as? [Any])?.count, 0)
@@ -352,8 +351,7 @@ extension HomeResidencyRecoveryJourneyUITests {
         try press(element("wizardLeadingButton"))
         try replaceUnit("606")
         try press(element("wizardPrimaryCTA"))
-        if element("addHomeClaimedCorrect").waitForExistence(timeout: 8) {
-            try press(element("addHomeClaimedCorrect"))
+        if element("addHomeClaimedConfirmAddress").waitForExistence(timeout: 8) {
             try press(element("addHomeClaimedConfirmAddress"))
         } else {
             try reveal(label("Address recognized"))
@@ -361,7 +359,7 @@ extension HomeResidencyRecoveryJourneyUITests {
         }
         try press(element("addHome_role_tenant"))
         try press(element("wizardPrimaryCTA"))
-        try reveal(label("Review and submit"))
+        try reveal(label("Ask to join"))
         _ = try await fixture("mode", method: "POST", body: ["mode": "residency_lost_reply"])
         try press(element("wizardPrimaryCTA"))
         try reveal(label("Recover your residency request"))
@@ -374,7 +372,7 @@ extension HomeResidencyRecoveryJourneyUITests {
         XCTAssertFalse(app.buttons["Open Home"].exists)
         try press(app.navigationBars["Residency status"].buttons.firstMatch)
         try press(app.buttons["Add a home"].firstMatch)
-        try reveal(label("Residency request saved"))
+        try reveal(label("Request sent"))
         try press(element("wizardPrimaryCTA"))
         let final = try await fixture("state")
         let home = try homeRow(final, unit: "606")
