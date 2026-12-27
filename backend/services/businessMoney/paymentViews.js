@@ -19,6 +19,8 @@ const refunds = require('./refunds');
 const CAPTURED = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full', 'refund_pending', 'disputed'];
 const KIND_LABEL = { invoice: 'Invoice', pay_link: 'Pay-link', counter_qr: 'Counter QR', booking: 'Booking', package: 'Package',
   plan_spot: 'Plan spot', plan_bill: 'Plan bill', plan_tip: 'Plan tip' };
+// What it was for, of the sales that keep the kind 'sale'.
+const SOLD_LABEL = { catalog_order: 'Order', gift_card: 'Gift card' };
 
 function kindOf(payment) {
   const kind = refunds.kindOf(payment);
@@ -101,7 +103,7 @@ function summary(p, names, houses) {
   return {
     id: p.id,
     kind,
-    kind_text: row ? 'Crew Day' : KIND_LABEL[kind] || 'Sale',
+    kind_text: row ? 'Crew Day' : KIND_LABEL[kind] || SOLD_LABEL[p.sold_type] || 'Sale',
     customer: { user_id: p.payer_id, name: row ? shared.withHouse(row, name) : name },
     brought_by: p.fee_basis === 'pantopus' ? 'pantopus' : 'own',
     paid_cents: f.paid, paid_text: shared.money(f.paid),

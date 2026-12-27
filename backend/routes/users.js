@@ -6978,6 +6978,9 @@ router.post('/:userId/report', verifyToken, validate(reportUserSchema), async (r
       .select('id')
       .eq('reported_user_id', targetUser.id)
       .eq('reported_by', reporterId)
+      // One about a review or a Support Train of theirs isn't one about the person.
+      .is('review_id', null)
+      .is('support_train_id', null)
       .limit(1);
     const existingReport = existingReports?.[0] || null;
 

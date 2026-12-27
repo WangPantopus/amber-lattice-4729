@@ -12,7 +12,8 @@
  *               `return_confirmed`  the owner has it back and it is fine (`confirmed`: the rent captured, the deposit
  *                                   released)
  *   cancel      before the handoff, either of the two: every card hold is released in full first, no reason asked.
- *               The item goes back on offer unless the owner took it down.
+ *               The item goes back on offer unless the owner took it down. Something paid whose pickup time has begun
+ *               may be gone already: there the owner is asked first whether they still have it (`call_off`).
  *   askWindow / answerWindow   the other person asks for another of the owner's pickup times (`changed`); the owner
  *               agrees or keeps the old one. The address is locked meanwhile; holds do not change.
  *   attention   either of the two reports a problem: capture and payout are frozen at once, the Pantopus team is told
@@ -135,6 +136,10 @@ async function handoff({ user, dispatchId, step, mediaFileIds = [], notes = null
     const proof = proofWith(row, 'handoff', { by: 'owner', at, media_file_ids: media, ...(note ? { notes: note } : {}) });
     const first = !row.completion_proof?.handoff;
     const saved = await saveProof(row, proof);
+    // "They have it", to somebody who called it off: neither word decides, and no clock does. A person looks.
+    if (first && row.completion_proof?.call_off) {
+      return attention({ user, dispatchId, kind: 'other', notes: 'They called it off after the pickup time began. The owner says they have it.' });
+    }
     if (first) {
       await notices.update(saved, 'other', { key: 'handed-off', title: 'Did you get it?', body: `The owner says the ${notices.titleOf(saved)} was handed off. Confirm you have it, or tell us about a problem.` });
     }
@@ -254,6 +259,78 @@ async function reopen(row, actor) {
   return moved.dispatch;
 }
 
+/** From its pickup time on (or the one before it, while another is asked for) somebody may have it already. */
+function pickupBegan(row) {
+  return [row.scheduled_start_at, row.status === 'changed' ? row.scope_packet?.window_ask?.previous?.start_at : null].some((at) => at && Date.parse(at) <= Date.now());
+}
+
+/**
+ * The person getting something they pay for calls it off once its pickup time has begun: a hold let go on their word
+ * alone could leave the owner with neither the thing nor the money (as for the Marketplace's items, end_item_offer).
+ * So nothing moves yet: the owner is asked, once. "Call it off" says that they still have it, and the hold is
+ * released; "Handed off" (or a problem, for a rental) that they don't, and a person looks. When they say nothing, the
+ * sweeper lets it go a day after the pickup time, as it does for every pickup nobody confirmed. → throws what the person reads
+ */
+async function askOwner(row) {
+  const now = await noteCallOff(row);
+  if (!now) throw invalidState(row.id);
+  const by = Date.parse(now.access_expires_at) + DAY;
+  throw invalidState(now.id, `The pickup time has begun, so we asked the owner whether they still have it. The hold on your card is released as soon as they say so${Number.isFinite(by) ? `, and by ${coreScope.dayLabel(new Date(by).toISOString(), coreScope.zoneOf(now.scope_packet))} if they say nothing` : ''}. If you do have it, tap “Picked up”.`);
+}
+
+/** It is noted, whoever was collecting it is stood down, and the owner is asked, once. → the row, or null when it moved on meanwhile */
+async function noteCallOff(row) {
+  // eslint-disable-next-line global-require
+  await require('./runner').endRuns(row);
+  const now = await store.readDispatch(row.id);
+  if (!now || !['scheduled', 'changed'].includes(now.status) || (now.completion_proof?.handoff && !comesBack(now.route_mode))) return null;
+  if (now.completion_proof?.call_off) return now;
+  const at = new Date().toISOString();
+  const saved = await saveProof(now, { ...(now.completion_proof || {}), call_off: { by: 'other', at } });
+  const title = notices.titleOf(saved);
+  await notices.toOwner(saved, { type: 'dispatch_item_update', title: `Do you still have the ${title}?`, idempotencyKey: `dispatch-item-call-off:${saved.id}:${at}`,
+    body: `They called off the pickup after its time began. If you still have it, tap “Call it off” and their card hold is released. If they have it, ${comesBack(saved.route_mode) ? 'tell us about a problem' : 'tap “Handed off”'}.` });
+  return saved;
+}
+
+/**
+ * One of two people blocked the other (blocks.js and relationships.js, with the Marketplace's own): what is booked
+ * between them ends as if the person getting it had called it off. Nobody reads that it was a block. Something that is
+ * out already goes on until it is back, and a problem stays with whoever looks at it.
+ */
+async function endBetween(first, second) {
+  const pair = (owner, other) => `and(origin_user_id.eq.${owner},accepted_fulfiller_id.eq.${other})`;
+  const { data, error } = await supabaseAdmin.from('Dispatch').select('*').eq('dispatch_kind', 'item').in('status', ['scheduled', 'changed'])
+    .or(`${pair(first, second)},${pair(second, first)}`).limit(100);
+  if (error) throw unavailable();
+  for (const row of (data || []).filter(scope.isOffer)) {
+    // One that can't be ended now doesn't keep the others: the sweeper comes back to it.
+    await endForBlock(row).catch((err) => logger.error('dispatch.goods.block_not_followed', { dispatchId: row.id, error: err.message }));
+  }
+}
+
+async function endForBlock(row) {
+  const paid = isPaid(row.route_mode);
+  if (row.completion_proof?.handoff && !comesBack(row.route_mode)) {
+    // Given away and handed over: it is theirs. Handed over and not paid for yet: a person looks.
+    if (paid) {
+      await attention({ user: { id: row.origin_user_id }, dispatchId: row.id, kind: 'other', notes: 'One of the two blocked the other after the owner handed it off, before it was confirmed.' });
+    }
+    return;
+  }
+  if (paid && !comesBack(row.route_mode) && await money().mainTaken(row)) { await finishPickup(row); return; }
+  if (paid && pickupBegan(row)) { await noteCallOff(row); return; }
+  if (paid) await money().releaseAll(row, 'called_off');
+  // eslint-disable-next-line global-require
+  await require('./runner').endRuns(row);
+  const after = await reopen(row, { actor: 'system' });
+  const title = notices.titleOf(row);
+  const key = `dispatch-item-cancelled:${row.id}:${row.terms_digest || ''}`;
+  await notices.send(row.accepted_fulfiller_id, after, { type: 'dispatch_item_update', title: 'The pickup was called off',
+    body: `The pickup of the ${title} was called off.${paid ? ' Your card hold was released in full.' : ''}`, idempotencyKey: key });
+  await notices.toOwner(after, { type: 'dispatch_item_update', title: "They can't make it", body: `The pickup of your ${title} was called off. It is back up for others.`, idempotencyKey: `${key}:owner` });
+}
+
 /**
  * POST /goods/:id/cancel. Before anything is booked the owner's cancel takes the item down. Once a pickup is booked,
  * either of the two may call it off until the handoff: every card hold is released in full first, then the item goes
@@ -275,7 +352,7 @@ async function cancel({ user, dispatchId, relist = false }) {
       ? "It is out already. Tell us about a problem if something is wrong." : "This can't be called off any more.");
   }
   if (row.completion_proof?.handoff && !comesBack(row.route_mode)) {
-    throw invalidState(row.id, 'The owner says it was handed off. Confirm it, or tell us about a problem.');
+    throw invalidState(row.id, `${row.completion_proof.handoff.by === 'runner' ? 'It was collected for you already. Confirm it when you have it' : 'The owner says it was handed off. Confirm it'}, or tell us about a problem.`);
   }
   // A sale whose card was already charged with no handoff noted is one that was picked up and whose confirmation
   // stopped half way: it is finished, not called off.
@@ -283,6 +360,8 @@ async function cancel({ user, dispatchId, relist = false }) {
     await finishPickup(row);
     throw invalidState(row.id, 'This was picked up and paid for. Tell us about a problem if something is wrong.');
   }
+  if (party.side === 'other' && isPaid(row.route_mode) && pickupBegan(row)) return askOwner(row);
+  const asked = Boolean(row.completion_proof?.call_off);
   // The money first: the database cannot see a card hold, and a deal is never reopened or closed with one still held.
   if (isPaid(row.route_mode)) await money().releaseAll(row, party.side === 'owner' ? 'owner_cancelled' : 'buyer_cancelled');
   const other = row.accepted_fulfiller_id;
@@ -300,7 +379,7 @@ async function cancel({ user, dispatchId, relist = false }) {
   const title = notices.titleOf(row);
   if (party.side === 'owner') {
     await notices.send(other, after, { type: 'dispatch_item_update', title: 'The pickup was called off',
-      body: `The owner called off the pickup of the ${title}.${isPaid(row.route_mode) ? ' Your card hold was released in full.' : ''}`,
+      body: `${asked ? `The owner still has the ${title}, so the pickup is off.` : `The owner called off the pickup of the ${title}.`}${isPaid(row.route_mode) ? ' Your card hold was released in full.' : ''}`,
       idempotencyKey: `dispatch-item-cancelled:${row.id}:${row.terms_digest || ''}` });
   } else {
     await notices.toOwner(after, { type: 'dispatch_item_update', title: "They can't make it",
@@ -350,6 +429,8 @@ async function askWindow({ user, dispatchId, window }) {
   };
   const moved = await store.transition(row.id, ['scheduled'], 'changed', {
     ...actorOf(party, user), terms_digest: digest, scheduled_start_at: next.start_at, scheduled_end_at: next.end_at, scope_packet: packet,
+    // Another time is no calling off any more.
+    ...(row.completion_proof?.call_off ? { completion_proof: { ...row.completion_proof, call_off: undefined } } : {}),
   });
   // Whoever offered to collect it agreed to the old time: they are stood down and told (the person can ask again).
   // eslint-disable-next-line global-require
@@ -584,7 +665,7 @@ async function resolve({ user, dispatchId, outcome }) {
   if (row.completion_proof?.problem?.kind === 'dispute') throw invalidState(row.id, "The card's bank is looking at this payment. The Pantopus team will be in touch.");
   const confirmedBefore = Boolean(row.confirmed_at);
   const note = { by: party.side, outcome, at: new Date().toISOString() };
-  const proof = { ...(row.completion_proof || {}), resolved: note };
+  const proof = { ...(row.completion_proof || {}), resolved: note, call_off: undefined };
 
   if (outcome === 'sorted') {
     if (paid ? party.side !== 'other' : party.side !== 'owner') throw notFound();
@@ -702,6 +783,6 @@ async function answerDeposit({ user, dispatchId, accept, termsDigest = null }) {
 }
 
 module.exports = {
-  ATTENTION_KINDS, partyOf, handoff, cancel, reopen, finishPickup, unfreezeUnlessPaused, stoodAt, disputed, disputeClosed, settleRecorded, askWindow, answerWindow, attention, resolve, proposeDeposit, answerDeposit, depositDigest,
+  ATTENTION_KINDS, partyOf, handoff, cancel, reopen, finishPickup, unfreezeUnlessPaused, stoodAt, disputed, disputeClosed, settleRecorded, askWindow, answerWindow, attention, resolve, endBetween, endForBlock, proposeDeposit, answerDeposit, depositDigest,
   record, saveProof, proofWith,
 };

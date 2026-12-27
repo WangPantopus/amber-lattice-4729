@@ -38,6 +38,8 @@ export interface GiftCard {
   from_name: string | null;
   claimed_at: string | null;
   created_at: string;
+  /** In a person's own list: an order nobody has accepted yet holds part of it, in words. */
+  held_note?: string | null;
 }
 
 export interface GiftCardPurchase {

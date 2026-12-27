@@ -126,8 +126,8 @@ async function authorizeUpcomingGigs() {
         createNotification({
           userId: gig.user_id,
           type: 'gig_auto_cancelled',
-          title: `"${gig.title || 'Your gig'}" was auto-cancelled`,
-          body: 'Your gig was cancelled because payment authorization could not be completed in time.',
+          title: `“${gig.title || 'Your task'}” was called off`,
+          body: 'The money for it couldn’t be held on your card in time. Nothing was charged.',
           icon: '🚫',
           link: `/gigs/${gig.id}`,
           metadata: { gig_id: gig.id, reason: 'payment_failed' },
@@ -137,8 +137,8 @@ async function authorizeUpcomingGigs() {
           createNotification({
             userId: gig.accepted_by,
             type: 'gig_auto_cancelled',
-            title: `"${gig.title || 'A gig'}" was cancelled`,
-            body: 'This gig was cancelled due to a payment issue. We apologize for the inconvenience.',
+            title: `“${gig.title || 'A task'}” was called off`,
+            body: 'The money for it couldn’t be held on the poster’s card in time, so please don’t start. We’re sorry.',
             icon: '🚫',
             link: `/gigs/${gig.id}`,
             metadata: { gig_id: gig.id, reason: 'payment_failed' },

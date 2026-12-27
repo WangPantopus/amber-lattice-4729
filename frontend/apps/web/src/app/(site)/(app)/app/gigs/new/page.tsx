@@ -1042,7 +1042,7 @@ function PostTaskPageContent() {
               {[
                 { value: 'flexible', label: 'Flexible', desc: 'Free cancellation anytime before work starts.', icon: '🟢' },
                 { value: 'standard', label: 'Standard', desc: 'Free within 1 hour of acceptance. 5% fee after.', icon: '🟡' },
-                { value: 'strict', label: 'Strict', desc: '10% fee after acceptance. 50% after work starts.', icon: '🔴' },
+                { value: 'strict', label: 'Strict', desc: 'Free within 10 minutes of acceptance. 10% fee after.', icon: '🔴' },
               ].map((p) => (
                 <button
                   key={p.value}

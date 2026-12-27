@@ -9,6 +9,7 @@ import type { dispatchGoods } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { useRouter } from 'next/navigation';
 import { apiError, formatCents, requestId } from '@/components/money/money';
+import { askingAdult } from '@/lib/askingAdult';
 import { dispatchKeys, dispatchPath } from '@/lib/dispatch';
 import { useDealPrivate, useItemDeals } from '@/lib/takenCareOf';
 import { CARD, PRIMARY, QUIET, modeWords } from './itemParts';
@@ -100,7 +101,7 @@ export default function WantView({ value, initial }: {
   const toggle = async (on: boolean) => {
     setBusy(true);
     try {
-      const answer = on ? await api.dispatchGoods.watch(value.id) : await api.dispatchGoods.stopWatching(value.id);
+      const answer = on ? await askingAdult(() => api.dispatchGoods.watch(value.id)) : await api.dispatchGoods.stopWatching(value.id);
       if (answer?.dispatch?.id) queryClient.setQueryData(dispatchKeys.one(value.id), { dispatch: answer.dispatch });
       // The offer to watch is the server's to give again once watching stops (a read while watching carries none).
       await queryClient.invalidateQueries({ queryKey: ['dispatch', 'goods', 'matches', value.id] });

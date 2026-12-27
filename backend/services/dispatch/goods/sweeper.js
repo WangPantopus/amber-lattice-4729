@@ -367,6 +367,18 @@ async function sweepNoShows() {
   });
 }
 
+/** What is still booked between two people one of whom blocked the other: ended as with the block itself, where that didn't get through (handoff.endBetween). */
+async function sweepBlocked() {
+  const booked = (await itemsIn(['scheduled', 'changed'])).filter((row) => scope.isOffer(row) && row.accepted_fulfiller_id && !row.completion_proof?.call_off && !row.completion_proof?.handoff);
+  // eslint-disable-next-line global-require
+  const { blocked } = require('./people');
+  return each(booked, 'blocked', async (row) => {
+    if (!(await blocked(row.origin_user_id, row.accepted_fulfiller_id))) return false;
+    await handoff.endForBlock(row);
+    return true;
+  });
+}
+
 /** A confirmed item whose money is now settled. */
 async function sweepRecording() {
   const rows = (await itemsIn(['confirmed'], (query) => query.lt('updated_at', ago(2 * 60 * 1000)))).filter(scope.isOffer);
@@ -437,7 +449,7 @@ async function sweepWatchers() {
 }
 
 const STEPS = [['offers', sweepOffers], ['deals', sweepDeals], ['bookings', sweepBookings], ['broken', sweepBrokenBookings], ['holds', sweepHolds], ['handoffs', sweepHandoffs], ['no_shows', sweepNoShows],
-  ['recording', sweepRecording], ['lapsed', sweepLapsed], ['watchers', sweepWatchers]];
+  ['blocked', sweepBlocked], ['recording', sweepRecording], ['lapsed', sweepLapsed], ['watchers', sweepWatchers]];
 
 /** Every step once; one that fails is logged and the others still run. → { step: count } */
 async function sweep() {
@@ -453,4 +465,4 @@ async function sweep() {
   return done;
 }
 
-module.exports = { sweep, sweepWatchers, sweepOffers, sweepDeals, sweepHolds, sweepBrokenBookings, sweepBookings, sweepHandoffs, sweepNoShows, sweepRecording, sweepLapsed, items };
+module.exports = { sweep, sweepWatchers, sweepOffers, sweepDeals, sweepHolds, sweepBrokenBookings, sweepBookings, sweepHandoffs, sweepNoShows, sweepBlocked, sweepRecording, sweepLapsed, items };

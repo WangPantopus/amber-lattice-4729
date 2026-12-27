@@ -22,6 +22,10 @@ DO $$ DECLARE d jsonb;result jsonb;proof jsonb;invalid jsonb;expected jsonb;oper
  'amount_captured',0,'amount_received',0,'charge_refunded',false,'charge_amount_refunded',0,'charge_id','ch_expiry','capture_before',seconds);
  IF NOT (public.claim_gig_expiry_scan(100) @> '["aaff0000-0000-4000-8000-000000000301"]'::jsonb) THEN RAISE EXCEPTION 'Guessed future deadline hid actually due candidate'; END IF;
  IF public.claim_gig_expiry_scan(100) @> '["aaff0000-0000-4000-8000-000000000301"]'::jsonb THEN RAISE EXCEPTION 'Candidate scan did not rotate'; END IF;
+ -- Work with a date that is still ahead isn't called off because its hold ends: the poster holds the amount again.
+ result:=public.begin_gig_authorization_expiry('aaff0000-0000-4000-8000-000000000301',expected,proof);
+ IF result->>'notDue' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Planned work was called off with its hold %',result; END IF;
+ UPDATE public."Gig" SET scheduled_start=NULL WHERE id='aaff0000-0000-4000-8000-000000000101';
  FOREACH invalid IN ARRAY ARRAY[proof-'capture_before',proof||'{"capture_before":"1234"}',proof||'{"capture_before":253402300800}',
  proof||'{"amount_received":1}',proof||'{"amount_captured":1}',proof||'{"charge_refunded":true,"charge_amount_refunded":1000}',proof||'{"amount":999}',proof||'{"customer":"cus_other"}',proof||'{"charge_id":null}'] LOOP
   result:=public.begin_gig_authorization_expiry('aaff0000-0000-4000-8000-000000000301',expected,invalid);
