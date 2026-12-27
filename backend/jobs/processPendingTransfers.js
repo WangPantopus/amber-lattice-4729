@@ -334,6 +334,7 @@ async function captureMissedHolds() {
     if (sent > 0) logger.info('processPendingTransfers: sent gift card codes left unsent', { count: sent });
     await giftCards.sweepRefunded();
     await giftCards.sweepGiveBacks();
+    await giftCards.sweepFees();
     // A purchase nobody finished in a day has its payment let go and the code it would have had erased.
     const closed = await giftCards.sweepAbandoned();
     if (closed > 0) logger.info('processPendingTransfers: closed gift card purchases nobody finished', { count: closed });
