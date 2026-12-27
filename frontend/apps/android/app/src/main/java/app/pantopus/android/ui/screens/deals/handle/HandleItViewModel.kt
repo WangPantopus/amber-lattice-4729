@@ -261,8 +261,7 @@ class HandleItViewModel
                     // What was read is what is turned on, and nothing else.
                     when (val result = saver.turnOn(DealRole.Poster, now, terms, gigId, ruleId, revision)) {
                         is DealSaved.Done -> {
-                            val level = sheet.levels.firstOrNull { it.id == sheet.level }
-                            val asksNext = level?.then?.kind == DealLevelThenDto.HOLD_PERMISSION
+                            val asksNext = sheet.next?.kind == DealLevelThenDto.HOLD_PERMISSION
                             _ui.update { it.copy(done = true, next = result.dealId.takeIf { asksNext }) }
                         }
                         is DealSaved.Problems -> still { it.copy(problems = result.list) }
