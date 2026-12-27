@@ -84,6 +84,8 @@ export interface CommerceSettings {
   sms_alert_phone_e164?: string | null;
   /** Stripe has turned on the business's charges and payouts. */
   payout_ready: boolean;
+  /** `getCommerceSettings` only: what its gift cards still hold and for how many, in words, for whoever may turn card orders off. */
+  gift_cards_note?: string;
   prepaid_available: boolean;
   pay_at_pickup_available: boolean;
   /** Phase C1; all five absent from an older server. Times come from the pickup location's opening hours. */
