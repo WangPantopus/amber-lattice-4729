@@ -1,5 +1,6 @@
 package app.pantopus.android.data.businesses
 
+import app.pantopus.android.data.api.models.businesses.BusinessCrewDayRequestsDto
 import app.pantopus.android.data.api.models.businesses.BusinessRefundAsksDto
 import app.pantopus.android.data.api.models.businesses.BusinessTableRequestsDto
 import app.pantopus.android.data.api.models.dispatch.DispatchInviteCardDto
@@ -25,6 +26,8 @@ data class BusinessWaiting(
     val refunds: BusinessRefundAsksDto? = null,
     /** Tables asked for, in the server's words; null while nobody waits. */
     val tables: BusinessTableRequestsDto? = null,
+    /** Streets that want a Crew Day, in the server's words; null while none waits. */
+    val crewDays: BusinessCrewDayRequestsDto? = null,
 )
 
 /**
@@ -77,6 +80,12 @@ open class BusinessWaitingRepository
             businessId: String,
             requests: BusinessTableRequestsDto?,
         ) = note(businessId) { it.copy(tables = requests?.takeIf { one -> one.count > 0 }) }
+
+        /** As the business's dashboard says it. */
+        open fun noteCrewDays(
+            businessId: String,
+            requests: BusinessCrewDayRequestsDto?,
+        ) = note(businessId) { it.copy(crewDays = requests?.takeIf { one -> one.count > 0 }) }
 
         /** Signing out: the next person starts from nothing. */
         open fun clear() {

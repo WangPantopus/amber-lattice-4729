@@ -3,6 +3,7 @@
 package app.pantopus.android.data.crewday
 
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
+import app.pantopus.android.data.api.models.crewday.CrewDayDeclineBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDoneBody
 import app.pantopus.android.data.api.models.crewday.CrewDayEtaBody
@@ -67,8 +68,9 @@ open class CrewDayCrewRepository
 
         open suspend fun declineRequest(
             requestId: String,
+            businessId: String,
             note: String,
-        ): NetworkResult<Unit> = crewDayCall { api.declineRequest(requestId, CrewDayNoteBody(note)).close() }
+        ): NetworkResult<Unit> = crewDayCall { api.declineRequest(requestId, CrewDayDeclineBody(note, businessId)).close() }
 
         // ── One day ──
 

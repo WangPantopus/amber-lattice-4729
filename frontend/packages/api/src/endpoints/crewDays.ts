@@ -185,10 +185,17 @@ export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add
   rain: (CrewDayDates & { accepted: number; waiting: number; declined: number }) | null;
   can: { confirm_early: boolean; open: boolean; move: boolean; message_all: boolean; cancel: boolean; repeat: boolean; share: boolean }; cancel_text: string | null; past_customers: number; invitations_opened: number;
 }
+/** A street this crew could take: it asked for them by name, or (`any_crew`) for any local crew. `detail` is the server's line. */
+export interface CrewDayStreet {
+  id: string; title: string; service: string; service_label: string; street_label: string; city: string; state: string; months: string[]; note: string | null; created_at: string;
+  any_crew: boolean; /** Homes on this street that asked. */ homes: number; detail: string; center: { latitude: number; longitude: number };
+}
 export interface CrewDayList {
   can_edit: boolean; readiness: { ready: boolean; missing: string[]; documents_verified: boolean }; fee_pct: number;
   needs_you: CrewDayCard[]; active: CrewDayCard[]; drafts: CrewDayCard[]; past: CrewDayCard[];
-  requests: { id: string; title: string; service: string; service_label: string; street_label: string; city: string; state: string; months: string[]; note: string | null; created_at: string; center: { latitude: number; longitude: number } }[];
+  requests: CrewDayStreet[];
+  /** With no street waiting: how one gets here. */
+  requests_note: string | null;
   usual_prices: { id: string; name: string; price_cents: number }[]; services: { key: string; label: string; day_title: string; included: string[] }[];
   limits: { capacity: number; horizon_days: number; decide_before_hours: number };
 }
@@ -218,7 +225,8 @@ export const messageAll = (dayId: string, text: string) => post<Day & { result: 
 export const invitePast = (dayId: string) => post<Day & { result: { invited: number } }>(`${day(dayId)}/invite-past`, {});
 export const setRouteOrder = (dayId: string, bookingIds: string[]) => post<Day>(`${day(dayId)}/route/order`, { booking_ids: bookingIds });
 export const runningLate = (dayId: string, minutes: number, date: string) => post<Day & { result: { moved: number } }>(`${day(dayId)}/running-late`, { minutes, date });
-export const declineRequest = (requestId: string, note: string) => post<{ declined: boolean }>(`${base}/requests/${id(requestId)}/decline`, { note });
+/** The crew asked by name can't come (the household hears), or this business passes on an open request (nobody does). */
+export const declineRequest = (requestId: string, businessId: string, note: string) => post<{ declined: boolean }>(`${base}/requests/${id(requestId)}/decline`, { note, business_id: businessId });
 
 export const readHome = (homeId: string) => get<Home>(home(homeId));
 export const messageHome = (homeId: string, text: string) => post<Home>(`${home(homeId)}/messages`, { text });
@@ -243,7 +251,7 @@ export interface AdminCrewDayVisit {
   problem: { status: string; kind_label: string; note: string | null; opened_at: string; due_text: string | null; resolution: string | null } | null; can_refund: boolean; photos?: CrewDayPhoto[]; problem_photos?: CrewDayPhoto[];
 }
 export type AdminCrewDayCard = CrewDayCard & { crew: (CrewDayCrew & { published: boolean; payouts_enabled: boolean }) | null };
-export interface AdminCrewDayRequest { id: string; title: string; city: string; state: string; months: string[]; note: string | null; status: string; created_at: string }
+export interface AdminCrewDayRequest { id: string; title: string; city: string; state: string; months: string[]; note: string | null; status: string; created_at: string; crews_told: number; crews_passed: number; crews_started: number }
 export type AdminCrewDayTab = 'waiting' | 'problems' | 'open' | 'requests' | 'done';
 export interface AdminCrewDayList {
   tab: AdminCrewDayTab; counts: Record<AdminCrewDayTab, number>; items: (AdminCrewDayCard | AdminCrewDayVisit | AdminCrewDayRequest)[]; summary: Record<string, number>;

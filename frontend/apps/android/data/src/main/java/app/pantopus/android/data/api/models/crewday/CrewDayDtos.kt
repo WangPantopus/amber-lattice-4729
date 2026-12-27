@@ -337,6 +337,10 @@ data class CrewDayRequestDto(
     val crew: CrewDayCrewDto? = null,
     val offer: CrewDayRequestOfferDto? = null,
     val center: CrewDayPointDto? = null,
+    /** To a crew: it asked for any local crew, not this one by name. */
+    @Json(name = "any_crew") val anyCrew: Boolean = false,
+    /** To a crew: how far it is, and how many homes close by want the same. */
+    val detail: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -457,6 +461,12 @@ data class CrewDayCardBody(
 @JsonClass(generateAdapter = true)
 data class CrewDayNoteBody(
     val note: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayDeclineBody(
+    val note: String,
+    @Json(name = "business_id") val businessId: String,
 )
 
 @JsonClass(generateAdapter = true)
