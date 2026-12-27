@@ -113,10 +113,7 @@ internal fun AllowedHours(
     onChange: () -> Unit,
 ) {
     val words = hours?.text?.takeIf { it.isNotBlank() } ?: return
-    DealRowsCard(
-        rows =
-            listOf {
-                DealRow("Hours", words, Modifier.testTag(tag), onClick = onChange.takeIf { hours.change != null }, does = hours.change?.label)
-            },
-    )
+    val change = hours.change
+    val onClick = if (change != null) onChange else null
+    DealRowsCard(rows = listOf { DealRow("Hours", words, Modifier.testTag(tag), onClick = onClick, does = change?.label) })
 }

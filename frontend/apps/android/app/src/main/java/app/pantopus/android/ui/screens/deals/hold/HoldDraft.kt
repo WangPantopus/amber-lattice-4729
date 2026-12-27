@@ -103,7 +103,10 @@ internal val HoldRangeDto.words: String get() = if (any) ANY_TIME else "${from.t
 internal fun hoursWords(
     week: HoldRangeDto,
     weekend: HoldRangeDto,
-): String = if (week.sameAs(weekend)) week.words else "${week.words}, weekends ${if (weekend.any) weekend.words.lowercase() else weekend.words}"
+): String {
+    val ends = if (weekend.any) ANY_TIME.lowercase() else weekend.words
+    return if (week.sameAs(weekend)) week.words else "${week.words}, weekends $ends"
+}
 
 /** To the quarter before it: the server takes no other minutes. */
 internal fun LocalTime.toQuarter(): String = withMinute(minute / QUARTER * QUARTER).format(WIRE)
