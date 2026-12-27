@@ -800,6 +800,7 @@ class ConnectionsViewModel
                 body = "New request $timeFragment",
                 subtitleIcon = if (locality != null) PantopusIcon.MapPin else null,
                 bodyIcon = PantopusIcon.UserPlus,
+                note = request.note?.takeIf { it.isNotEmpty() },
             )
         }
 

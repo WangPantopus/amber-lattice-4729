@@ -12,13 +12,21 @@ extension EditProfileViewModel {
     /// A save the server refused because of the username (taken since the
     /// check, reserved, or malformed) shows on the username field.
     func markUsernameError(_ error: Error) {
+        if case let .clientError(_, message)? = error as? APIError, message == "Phone number already in use" {
+            return mark(.phoneNumber, message)
+        }
         guard case let .clientError(status, message)? = error as? APIError,
               let message, status == 409 || message.localizedCaseInsensitiveContains("username")
-              || message.hasPrefix("Use 3 to 30"),
-              var snapshot = fields[.username], snapshot.isDirty else { return }
+              || message.hasPrefix("Use 3 to 30") else { return }
+        mark(.username, message)
+    }
+
+    /// The refusal stands at the field it is about until that field changes, not only in a message that goes away.
+    private func mark(_ field: EditProfileField, _ message: String?) {
+        guard var snapshot = fields[field], snapshot.isDirty else { return }
         snapshot.error = message
         snapshot.touched = true
-        fields[.username] = snapshot
+        fields[field] = snapshot
     }
 
     /// Bridge between the string-valued form machinery and the two boolean

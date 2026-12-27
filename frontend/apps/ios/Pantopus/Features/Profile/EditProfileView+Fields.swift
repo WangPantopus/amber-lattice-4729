@@ -296,7 +296,8 @@ extension EditProfileView {
         let snapshot = viewModel.fields[.dateOfBirth]
             ?? FormFieldState(id: "dateOfBirth", originalValue: "")
         let dateBinding = Binding<Date>(
-            get: { Self.parseISO(snapshot.value) ?? Date() },
+            // Where the wheel starts for somebody who hasn't given one; nobody was born today.
+            get: { Self.parseISO(snapshot.value) ?? Calendar.current.date(byAdding: .year, value: -30, to: Date()) ?? Date() },
             set: { viewModel.update(.dateOfBirth, to: Self.formatISO($0)) }
         )
         VStack(alignment: .leading, spacing: Spacing.s1) {
@@ -318,6 +319,19 @@ extension EditProfileView {
                 displayedComponents: .date
             )
             .labelsHidden()
+            // A date that isn't theirs is never shown as if it were.
+            .opacity(snapshot.value.isEmpty ? 0.02 : 1)
+            .overlay(alignment: .leading) {
+                if snapshot.value.isEmpty {
+                    Text("Choose a date")
+                        .pantopusTextStyle(.body)
+                        .foregroundStyle(Theme.Color.appTextMuted)
+                        .fixedSize()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .accessibilityValue(snapshot.value.isEmpty ? "Not given" : snapshot.value)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Spacing.s3)
             .frame(minHeight: 44)

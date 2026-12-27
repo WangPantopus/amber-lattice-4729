@@ -1341,7 +1341,8 @@ private fun composerPlaceholder(
         else -> {
             when (c) {
                 is ChatCounterparty.Ai -> "Ask Pantopus AI…"
-                is ChatCounterparty.Group -> "Message ${c.displayName.firstWord()}…"
+                // A business's name is said whole: its first word may be anybody's ("Message The…").
+                is ChatCounterparty.Group -> "Message ${c.displayName}…"
                 is ChatCounterparty.Person -> "Message ${c.displayName.firstWord()}…"
             }
         }

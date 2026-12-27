@@ -25,6 +25,8 @@ data class EventTypeRowUi(
     val facts: List<String> = emptyList(),
     val locationIcon: PantopusIcon,
     val durationMin: Int?,
+    /** It happens at a place, so its times start in that place's clock. */
+    val isVisit: Boolean = false,
 )
 
 /**
@@ -40,7 +42,11 @@ data class SlotPickerArgs(
     val hostName: String?,
     val durationMin: Int?,
     val locationIcon: PantopusIcon,
-    val pageTimezone: String?,
+    /**
+     * The clock where a visit takes place: somebody booking from far away arrives by that one. A call goes by the
+     * person's own, so it has none.
+     */
+    val placeTimezone: String?,
     val detectedTimezone: String,
     val pillar: SchedulingPillar,
     /** The start of a time a link asked for: its day comes up with it picked, while it is free. */
@@ -131,5 +137,6 @@ fun PublicEventTypeView.toRowUi(): EventTypeRowUi {
         locationIcon = if (whereText.isNullOrBlank()) locationIconFor(locationMode) else PantopusIcon.MapPin,
         durationMin = minutes,
         facts = listOfNotNull(whereText, payText).filter { it.isNotBlank() },
+        isVisit = locationMode == "in_person",
     )
 }

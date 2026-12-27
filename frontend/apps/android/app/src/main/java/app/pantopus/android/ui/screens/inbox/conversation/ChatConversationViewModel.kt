@@ -306,10 +306,12 @@ class ChatConversationViewModel
 
         val emptyChips: List<ChatPromptChip> =
             listOfNotNull(
-                ChatPromptChip("intro", "Introduce yourself", PantopusIcon.Hand),
+                ChatPromptChip("intro", "Introduce yourself", PantopusIcon.Hand, opening = "Hi, I'm "),
                 // Launch cuts #4 (Open Gigs) / #3 (Marketplace): no gig or listing openers.
-                ChatPromptChip("gig", "Ask about the gig", PantopusIcon.Briefcase).takeIf { LaunchFeatures.openGigs },
-                ChatPromptChip("listing", "Share a listing", PantopusIcon.Tag).takeIf { LaunchFeatures.marketplace },
+                ChatPromptChip("gig", "Ask about the gig", PantopusIcon.Briefcase, opening = "Hi, I have a question about the gig: ")
+                    .takeIf { LaunchFeatures.openGigs },
+                ChatPromptChip("listing", "Share a listing", PantopusIcon.Tag, opening = "Hi, I'm selling something you might like: ")
+                    .takeIf { LaunchFeatures.marketplace },
             )
 
         private var mode: ChatThreadMode = ChatThreadMode.Ai
@@ -1052,7 +1054,7 @@ class ChatConversationViewModel
         }
 
         fun tapPrompt(chip: ChatPromptChip) {
-            _composerText.value = chip.label
+            _composerText.value = chip.opening ?: chip.label
         }
 
         fun queueSamplePhotoAttachment() {

@@ -8,6 +8,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const blockService = require('./blockService');
+const logger = require('../utils/logger');
 
 const REQUESTER_SELECT = 'id, username, name, first_name, last_name, profile_picture_url, city, state';
 
@@ -32,4 +33,30 @@ async function pendingReceived(userId) {
   return data || [];
 }
 
-module.exports = { pendingReceived, REQUESTER_SELECT };
+/**
+ * What people wrote with their requests: a Map from the request's id to its note. The words stand in the notice the
+ * request made (routes/relationships.js), nowhere else. A read that fails leaves the requests without them.
+ */
+async function notesOf(userId, requestIds) {
+  const notes = new Map();
+  if (!requestIds.length) return notes;
+  const { data, error } = await supabaseAdmin
+    .from('Notification')
+    .select('body, metadata, created_at')
+    .eq('user_id', userId)
+    .eq('type', 'connection_request')
+    .in('metadata->>relationship_id', requestIds)
+    .order('created_at', { ascending: true });
+  if (error) {
+    logger.warn('connection_requests.notes_not_read', { error: error.message });
+    return notes;
+  }
+  for (const { body, metadata } of data || []) {
+    const note = typeof body === 'string' ? body.trim() : '';
+    if (note) notes.set(metadata.relationship_id, note);
+    else notes.delete(metadata.relationship_id);
+  }
+  return notes;
+}
+
+module.exports = { pendingReceived, notesOf, REQUESTER_SELECT };

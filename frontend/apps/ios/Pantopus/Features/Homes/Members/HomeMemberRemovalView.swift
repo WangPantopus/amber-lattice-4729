@@ -76,7 +76,10 @@ struct HomeMemberRemovalView: View {
                 } else if !model.opened || model.errorMessage != nil {
                     control("Reload", "homeMemberRemovalReopen") { await model.open() }
                 }
-                Button("Close") { onClose(nil) }.frame(minHeight: 44).accessibilityIdentifier("homeMemberRemovalClose")
+                // Once it is over, Done is the way out.
+                if model.pending?.outcome?.isTerminal != true {
+                    Button("Close") { onClose(nil) }.frame(minHeight: 44).accessibilityIdentifier("homeMemberRemovalClose")
+                }
             }
             .padding(Spacing.s5)
             .frame(maxWidth: .infinity, alignment: .leading)

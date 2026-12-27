@@ -141,8 +141,9 @@ async function awakeBetween(userId, from, to, zone) {
 }
 
 /**
- * The others who live here, those who have lived there longest first: [{ user_id, name, picture_url, may_ask, may_give }]. `may_ask`:
- * a question in a chat may go to them; `may_give`: a task may be suggested for them. Guests and helpers aren't in it.
+ * The others who live here, those who have lived there longest first: [{ user_id, name, picture_url, may_ask, may_give, connect_first }].
+ * `may_ask`: a question in a chat may go to them; `may_give`: a task may be suggested for them; `connect_first`: they could be asked if the two were
+ * connected. Guests and helpers aren't in it.
  */
 async function peopleAtHome(homeId, userId) {
   const homeDetailService = require('./homeDetailService');
@@ -165,12 +166,14 @@ async function peopleAtHome(homeId, userId) {
   const bandOf = new Map((ages || []).map((row) => [String(row.user_id), row.age_band]));
   return Promise.all(others.map(async (one) => {
     const id = String(one.user_id);
-    const person = { user_id: id, name: firstNameOf({ name: names.get(id) }), picture_url: one.avatar_url || null, may_ask: false, may_give: false };
+    const person = { user_id: id, name: firstNameOf({ name: names.get(id) }), picture_url: one.avatar_url || null, may_ask: false, may_give: false, connect_first: false };
     if (!person.name || !mayBeAsked(bandOf.get(id)) || blocked.has(id)) return person;
     const [connected, access] = await Promise.all([areConnected(userId, id), getUserAccess(homeId, id)]);
     person.may_give = access.hasAccess && access.permissions.includes('tasks.view');
     // Their yes makes a task of their own, so they must be able to add one.
-    person.may_ask = connected && person.may_give && ['tasks.edit', 'tasks.manage'].some((permission) => access.permissions.includes(permission));
+    const able = person.may_give && ['tasks.edit', 'tasks.manage'].some((permission) => access.permissions.includes(permission));
+    person.may_ask = connected && able;
+    person.connect_first = !connected && able;
     return person;
   }));
 }

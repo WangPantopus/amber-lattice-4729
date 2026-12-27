@@ -267,11 +267,12 @@ final class MyBookingsViewModel {
         toPay = unique.filter { $0.money?.waitsToBePaid == true }
         let rest = unique.filter { $0.money?.waitsToBePaid != true }
         let now = Date()
+        let isPast = { [self] (booking: BookingDTO) in isOver(booking) || startDate(booking).map { $0 < now } ?? false }
         let upcoming = rest
-            .filter { startDate($0).map { $0 >= now } ?? true }
+            .filter { !isPast($0) }
             .sorted { (startDate($0) ?? .distantFuture) < (startDate($1) ?? .distantFuture) }
         let past = rest
-            .filter { startDate($0).map { $0 < now } ?? false }
+            .filter(isPast)
             .sorted { (startDate($0) ?? .distantPast) > (startDate($1) ?? .distantPast) }
 
         upcomingGroups = groupUpcoming(upcoming, now: now)
@@ -326,6 +327,11 @@ final class MyBookingsViewModel {
 
     private func isPending(_ booking: BookingDTO) -> Bool {
         booking.status.lowercased() == "pending"
+    }
+
+    /// Canceled, turned down or done: nothing of it is still to come, whatever its day.
+    private func isOver(_ booking: BookingDTO) -> Bool {
+        [.cancelled, .declined, .noShow, .completed].contains(SchedulingPillStatus(backend: booking.status))
     }
 
     private func startDate(_ booking: BookingDTO) -> Date? {

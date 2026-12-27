@@ -826,6 +826,7 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
             body: body,
             subtitleIcon: Self.localityText(user) == nil ? nil : .mapPin,
             bodyIcon: .userPlus,
+            note: request.note?.isEmpty == false ? request.note : nil,
             momentsUserId: user?.id
         )
     }

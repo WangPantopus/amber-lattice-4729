@@ -709,9 +709,9 @@ public final class ChatConversationViewModel {
 
     /// Quick-start chips for a human DM's empty state.
     public static let defaultEmptyChips: [ChatPromptChip] = [
-        ChatPromptChip(id: "intro", label: "Introduce yourself", icon: .hand),
-        ChatPromptChip(id: "gig", label: "Ask about the gig", icon: .briefcase),
-        ChatPromptChip(id: "listing", label: "Share a listing", icon: .tag)
+        ChatPromptChip(id: "intro", label: "Introduce yourself", icon: .hand, opening: "Hi, I'm "),
+        ChatPromptChip(id: "gig", label: "Ask about the gig", icon: .briefcase, opening: "Hi, I have a question about the gig: "),
+        ChatPromptChip(id: "listing", label: "Share a listing", icon: .tag, opening: "Hi, I'm selling something you might like: ")
     ]
 
     /// First-launch scope. Launch cut #4 (Open gigs): the assistant doesn't price tasks, so
