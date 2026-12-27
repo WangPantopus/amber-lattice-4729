@@ -214,6 +214,8 @@ export interface DispatchDTO {
   /** What happens by itself without an answer to finished work, and when; what support decided. Whole sentences for this viewer. */
   confirm_note?: string | null;
   support_note?: string | null;
+  /** A paid deposit: how to call the job off, or that it goes back. */
+  money_note?: string | null;
 
   // The requester only:
   home_id?: string | null;

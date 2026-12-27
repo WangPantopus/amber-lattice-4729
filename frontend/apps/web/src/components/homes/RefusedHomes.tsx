@@ -8,9 +8,9 @@ import { claimAddress } from '@/lib/myHomes';
 export const refusedRequests = (homes: MyHome[]) => homes.filter((h) => h.access_kind === 'verification' && h.request?.status === 'rejected'
   && !h.pending_claim_id && h.ownership_status !== 'pending');
 
-/** Claims Pantopus turned down, unless you own that home by now or your request there says the same. */
+/** Claims Pantopus turned down, unless you own that home or are known to live there by now, or your request there says the same. */
 export const refusedClaims = (refused: RefusedClaim[], homes: MyHome[]) => refused.filter((claim) => !homes.some((h) => h.id === claim.home_id
-  && (h.ownership_status === 'verified' || (claim.claim_type === 'resident' && h.access_kind === 'shared'))));
+  && (h.ownership_status === 'verified' || (claim.claim_type === 'resident' && h.access_kind === 'shared' && !claim.needs_proof))));
 
 const day = (value: string | null | undefined) => {
   const date = value ? new Date(value) : null;

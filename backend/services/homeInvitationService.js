@@ -154,7 +154,7 @@ async function deliverEmailInvitations(userId) {
     // A concurrent sign-in that saved this notice first wins (null here); the unused capability opens nothing more
     // than the invitation's own email link does.
     const notice = await require('./notificationService').notifyHomeInvite({ inviteeUserId: userId,
-      inviterName: await personName(invite.invited_by, 'Someone', userId), homeName: invite.home?.name || 'A home',
+      inviterName: await personName(invite.invited_by, 'Someone', userId), homeName: invite.home?.name || 'a home',
       homeId: invite.home_id, inviteToken: token, idempotencyKey: key(invite), sendPush: false });
     if (notice && !newest) newest = token;
   }

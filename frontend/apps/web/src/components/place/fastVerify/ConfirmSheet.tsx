@@ -38,8 +38,7 @@ export default function ConfirmSheet({ open, onClose, homeId, address, verifyOpt
 
   const main = mainWay(verifyOptions);
   // A bill a person reads takes longer than the sheet's minute.
-  const quick = main === 'phone' || main === 'id'
-    || (main === 'document' && verifyOptions.options.some((o) => o.id === 'document' && o.fast !== false));
+  const byAPerson = main === 'document' && verifyOptions.options.some((o) => o.id === 'document' && o.fast === false);
   const others = waysLeft(verifyOptions, main, documentInReview);
   const owner = verifyOptions.owner && verifyOptions.owner.state !== 'confirmed' ? verifyOptions.owner : null;
   const footer = (
@@ -69,7 +68,7 @@ export default function ConfirmSheet({ open, onClose, homeId, address, verifyOpt
             <X size={16} strokeWidth={2.5} />
           </button>
         </div>
-        {quick ? <p className="text-[14px] text-app-text-secondary leading-[20px] mb-4">{CONFIRM_WORDS.sheetBody}</p> : null}
+        {main ? <p className="text-[14px] text-app-text-secondary leading-[20px] mb-4">{byAPerson ? CONFIRM_WORDS.sheetBodyByAPerson : CONFIRM_WORDS.sheetBody}</p> : null}
         {main && isOffered(verifyOptions, main) ? (
           <button
             type="button"

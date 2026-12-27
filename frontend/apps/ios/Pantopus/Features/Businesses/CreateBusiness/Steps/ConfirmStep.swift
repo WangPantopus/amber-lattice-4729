@@ -74,7 +74,8 @@ struct ConfirmStep: View {
     private var hoursSummary: String {
         guard viewModel.hasLocation, !viewModel.hoursSkipped else { return "Not set" }
         let rows = viewModel.hours.map { day in
-            let time = day.isClosed ? "Closed" : "\(day.openTime)–\(day.closeTime)"
+            let hours = [day.openTime, day.closeTime].map(BusinessHolidayRow.clock).joined(separator: " – ")
+            let time = day.isClosed ? "Closed" : hours
             return "\(day.shortLabel): \(time)"
         }
         return rows.joined(separator: "\n")

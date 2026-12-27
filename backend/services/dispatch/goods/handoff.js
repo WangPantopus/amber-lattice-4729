@@ -28,7 +28,7 @@ const logger = require('../../../utils/logger');
 const coreScope = require('../scope');
 const store = require('../store');
 const { fail, notFound, unavailable, invalidState, same } = require('../errors');
-const { LIMITS, isPaid, comesBack, pickupDays, feeOf, stoodAt, depositSettleable } = require('./policy');
+const { LIMITS, isPaid, comesBack, pickupDays, feeOf, stoodAt, depositSettleable, pickupBegan } = require('./policy');
 const scope = require('./scope');
 const slots = require('./slots');
 const floor = require('./floor');
@@ -259,11 +259,6 @@ async function reopen(row, actor) {
   return moved.dispatch;
 }
 
-/** From its pickup time on (or the one before it, while another is asked for) somebody may have it already. */
-function pickupBegan(row) {
-  return [row.scheduled_start_at, row.status === 'changed' ? row.scope_packet?.window_ask?.previous?.start_at : null].some((at) => at && Date.parse(at) <= Date.now());
-}
-
 /**
  * The person getting something they pay for calls it off once its pickup time has begun: a hold let go on their word
  * alone could leave the owner with neither the thing nor the money (as for the Marketplace's items, end_item_offer).
@@ -275,7 +270,7 @@ async function askOwner(row) {
   const now = await noteCallOff(row);
   if (!now) throw invalidState(row.id);
   const by = Date.parse(now.access_expires_at) + DAY;
-  throw invalidState(now.id, `The pickup time has begun, so we asked the owner whether they still have it. The hold on your card is released as soon as they say so${Number.isFinite(by) ? `, and by ${coreScope.dayLabel(new Date(by).toISOString(), coreScope.zoneOf(now.scope_packet))} if they say nothing` : ''}. If you do have it, tap “Picked up”.`);
+  throw invalidState(now.id, `The pickup time has begun, so we asked the owner whether they still have it. The hold on your card is released as soon as they say so${Number.isFinite(by) ? `, and by ${coreScope.dayLabel(new Date(by).toISOString(), coreScope.zoneOf(now.scope_packet))} if they say nothing` : ''}. If you do have it, confirm that instead.`);
 }
 
 /** It is noted, whoever was collecting it is stood down, and the owner is asked, once. → the row, or null when it moved on meanwhile */
@@ -289,7 +284,7 @@ async function noteCallOff(row) {
   const saved = await saveProof(now, { ...(now.completion_proof || {}), call_off: { by: 'other', at } });
   const title = notices.titleOf(saved);
   await notices.toOwner(saved, { type: 'dispatch_item_update', title: `Do you still have the ${title}?`, idempotencyKey: `dispatch-item-call-off:${saved.id}:${at}`,
-    body: `They called off the pickup after its time began. If you still have it, tap “Call it off” and their card hold is released. If they have it, ${comesBack(saved.route_mode) ? 'tell us about a problem' : 'tap “Handed off”'}.` });
+    body: `They called off the pickup after its time began. If you still have it, call it off too and their card hold is released. If they have it, ${comesBack(saved.route_mode) ? 'tell us about a problem' : 'say that it was handed off'}.` });
   return saved;
 }
 

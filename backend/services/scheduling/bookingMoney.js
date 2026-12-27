@@ -50,11 +50,23 @@ function canPayNow(booking, payment, viewerId) {
     && ['authorize_pending', 'authorization_failed'].includes(payment?.payment_status) && Date.now() < payUntilMs(booking);
 }
 
+/** A visit paid with a session of a package: nothing to pay or collect, and in words where the session is. */
+function paidWithSession(booking, price, viewer) {
+  const whose = viewer === 'business' ? 'their' : 'your';
+  const back = ['cancelled', 'declined'].includes(booking.status);
+  return {
+    price_cents: price, price_text: money(price), paid_cents: 0, paid_text: money(0), refunded_cents: 0, refunded_text: null, refund_note: null,
+    balance_cents: 0, balance_text: money(0), balance_state: 'none', balance_invoice_id: null, pay_url: null, pay_now_text: null,
+    text: back ? `The session went back to ${whose} package` : `Paid with a session of ${whose} package`,
+  };
+}
+
 /** One booking's money, for its customer or its business (pure). Null when there is none to speak of. */
 function describe(booking, payment, invoice, viewer, viewerId = null, returned = new Map()) {
   const price = priceOf(booking);
-  // A visit made from a quote: the quote has its money. A session from a package is already paid for.
-  if (booking.owner_type !== 'business' || booking.policy_snapshot?.quote_id || booking.package_credit_id) return null;
+  // A visit made from a quote: the quote has its money.
+  if (booking.owner_type !== 'business' || booking.policy_snapshot?.quote_id) return null;
+  if (booking.package_credit_id) return paidWithSession(booking, price, viewer);
   if (!payment && price < MIN_CARD_CENTS) return null;
   const mine = viewer === 'business';
   const charged = payment ? payment.amount_total : 0;
@@ -182,6 +194,7 @@ async function cancelText(booking) {
     paidBillOf(booking).then((found) => (found && businessRefunds().refundableOf(found.payment).can_refund ? found.left : 0)).catch(() => 0),
   ]);
   const who = String(booking.invitee_name || '').trim().split(/\s+/)[0] || 'The customer';
+  if (booking.package_credit_id) return `${who === 'The customer' ? 'The' : `${who}'s`} session goes back to their package.`;
   // A payment its payer disputes can't be refunded here: nothing is promised for it.
   const charged = payment && CHARGED.has(payment.payment_status) && payment.payment_status !== 'disputed';
   const back = (charged ? payment.amount_total - (payment.refunded_amount || 0) : 0) + billBack;
@@ -403,6 +416,7 @@ const billStands = (cents) => `The ${money(cents)} bill you paid is between you 
  * @returns {Promise<{ refund_estimate_cents?: number, cancel_text?: string }>} neither, when there is no money in it or it can't be read
  */
 async function ifCancelled(booking, payment, { priced = false } = {}) {
+  if (booking.package_credit_id) return { cancel_text: 'The session goes back to your package.' };
   try {
     const found = await paidBillOf(booking);
     const bill = found?.left > 0 && isTheirs(booking, found.invoice) ? found : null;

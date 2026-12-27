@@ -14,6 +14,8 @@ enum HomeVerifyWords {
 
     static let sheetTitle = "Confirm you live here"
     static let sheetText = "It takes about a minute. We check your name and this address against records, only when you ask."
+    /// While a bill or lease is the only way: a person reads it, so no minute and no records.
+    static let sheetTextByAPerson = "A bill or lease works. It needs your name and this address, and a person at Pantopus reviews it."
     static let mainButton = "Confirm I live here"
     static let otherWays = "Other ways to confirm"
     static let privateLink = "I need to keep my address private"

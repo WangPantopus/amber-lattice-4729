@@ -100,19 +100,29 @@ const isTime = (value) => value != null && Number.isFinite(Date.parse(value));
 /** Empty for a time that can't be read (a stored value gone wrong never fails a read). */
 const dayLabel = (time, zone = DEFAULT_ZONE) => (isTime(time) ? dayFormatFor(validTimezone(zone) || DEFAULT_ZONE).format(new Date(time)) : '');
 
+const HALF_DAY = 12 * 60 * 60 * 1000;
+/** "Tue, Dec 22, 9 AM to 12 PM" for a window of hours; the day alone for a longer one (a week, a whole day). */
+function whenLabel(start, end, zone = DEFAULT_ZONE) {
+  const day = dayLabel(start, zone);
+  if (!isTime(end) || !(Date.parse(end) - Date.parse(start) <= HALF_DAY)) return day;
+  const timeZone = validTimezone(zone) || DEFAULT_ZONE;
+  const clock = (at) => new Date(at).toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+  return `${day}, ${clock(start)} to ${clock(end)}`;
+}
+
 // The day label the server used to store with a window, written in UTC: recognised so it is written again rightly.
 const utcDay = (time) => (isTime(time) ? dayFormatFor('UTC').format(new Date(time)) : '');
 
 /**
  * A stored window as it is answered: its times, and a label that is the sender's own words when they gave some, else
- * the day of its start at the home.
+ * the day of its start at the home, with its hours when it is a window of hours.
  */
 function labelled(window, zone = DEFAULT_ZONE) {
   if (!window) return null;
   // A start that can't be read as a time is no time: the label alone, if there is one.
   if (!isTime(window.start_at)) return window.label ? { start_at: null, end_at: null, label: window.label } : null;
-  const own = window.label && window.label !== utcDay(window.start_at) ? window.label : null;
-  return { start_at: new Date(window.start_at).toISOString(), end_at: isTime(window.end_at) ? new Date(window.end_at).toISOString() : null, label: own || dayLabel(window.start_at, zone) };
+  const own = window.label && ![utcDay(window.start_at), dayLabel(window.start_at, zone)].includes(window.label) ? window.label : null;
+  return { start_at: new Date(window.start_at).toISOString(), end_at: isTime(window.end_at) ? new Date(window.end_at).toISOString() : null, label: own || whenLabel(window.start_at, window.end_at, zone) };
 }
 
 /**
@@ -263,5 +273,5 @@ function forViewer(packet, role, photos = []) {
 
 module.exports = {
   SCHEMA_VERSION, MAX_PROMPT, MAX_SUMMARY, MAX_PHOTOS, PHOTO_PURPOSE, URGENCIES, scrub, urgencyOf, windowFrom, homeFacts, ownPhotos, photosOf, build, edited, forViewer,
-  zoneOf, zoneOfHome, dayLabel, labelled,
+  zoneOf, zoneOfHome, dayLabel, whenLabel, labelled,
 };

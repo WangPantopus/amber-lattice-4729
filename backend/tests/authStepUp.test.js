@@ -112,8 +112,8 @@ describe('mintStepUpToken / verifyStepUpToken', () => {
     const tampered = JSON.parse(Buffer.from(p, 'base64url').toString('utf8'));
     tampered.purpose = 'delete_account';
     expect(stepUp.verifyStepUpToken(`${Buffer.from(JSON.stringify(tampered)).toString('base64url')}.${s}`)).toBeNull();
-    // damaged signature
-    expect(stepUp.verifyStepUpToken(`${p}.${s.slice(0, -2)}xx`)).toBeNull();
+    // damaged signature: a character in the middle, since the last one also holds bits that aren't read
+    expect(stepUp.verifyStepUpToken(`${p}.${s.slice(0, 20)}${s[20] === 'A' ? 'B' : 'A'}${s.slice(21)}`)).toBeNull();
     // other secret
     process.env.STEP_UP_SECRET = 'another-secret';
     authPolicy._resetForTests();
