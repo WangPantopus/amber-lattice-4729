@@ -316,7 +316,8 @@ function base(dispatch, role, scopeView) {
     route_mode: routeModeFor(dispatch, role),
     license_required: Boolean(dispatch.license_required),
     area_label: dispatch.area_label || null,
-    scope: scopeView,
+    // Once somebody has it, the time they agreed on is `scheduled_window`: the one first wished for isn't shown beside it.
+    scope: scopeView?.preferred_window && dispatch.accepted_fulfiller_id && dispatch.scheduled_start_at && role !== 'invited' && role !== 'released' ? { ...scopeView, preferred_window: null } : scopeView,
     created_at: iso(dispatch.created_at),
     updated_at: iso(dispatch.updated_at),
   };
