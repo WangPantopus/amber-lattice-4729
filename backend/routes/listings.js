@@ -192,6 +192,7 @@ const createListingSchema = Joi.object({
   isAddressAttached: Joi.boolean().default(false),
   isWanted: Joi.boolean().default(false),
   budgetMax: Joi.number().min(0).optional().allow(null),
+  isNegotiable: Joi.boolean().default(false),
   // Geocode provenance (optional, threaded from geo.resolve)
   geocodeProvider: Joi.string().max(50).allow('', null).optional(),
   geocodeAccuracy: Joi.string().max(50).allow('', null).optional(),
@@ -256,6 +257,7 @@ const updateListingSchema = Joi.object({
   description: Joi.string().max(5000).allow(null, ''),
   price: Joi.number().min(0).allow(null),
   budgetMax: Joi.number().min(0).allow(null),
+  isNegotiable: Joi.boolean(),
   isFree: Joi.boolean(),
   category: Joi.string().valid(...LISTING_CATEGORIES),
   subcategory: Joi.string().max(100).allow(null, ''),
@@ -324,6 +326,7 @@ const FIELD_MAP = {
   isAddressAttached: 'is_address_attached',
   isWanted: 'is_wanted',
   budgetMax: 'budget_max',
+  isNegotiable: 'is_negotiable',
   geocodeProvider: 'geocode_provider',
   geocodeAccuracy: 'geocode_accuracy',
   geocodePlaceId: 'geocode_place_id',
@@ -401,6 +404,8 @@ function normalizeListing(row) {
     context_tags: row.context_tags || [],
     is_wanted: row.is_wanted || false,
     budget_max: (row.is_wanted ? budgetOf(row) : row.budget_max) || null,
+    // Only beside a price: something given away has none to talk about.
+    is_negotiable: Boolean(row.is_negotiable && !row.is_free && !row.is_wanted),
     expires_at: row.expires_at || null,
     carousel_score: row.carousel_score || null,
     // What a seller of food has to give, for buyers to read. A listing moved out of food keeps them stored, not shown.
@@ -636,6 +641,7 @@ router.post('/', verifyToken, validate(createListingSchema), async (req, res) =>
       is_address_attached: Boolean(homeId && isAddressAttached),
       is_wanted: isWanted || false,
       budget_max: budgetMax || null,
+      is_negotiable: Boolean(req.body.isNegotiable),
       expires_at: expiresAt,
       // Trade fields
       open_to_trades: openToTrades || false,
@@ -1423,7 +1429,7 @@ router.post('/:id/refresh', verifyToken, async (req, res) => {
       if (Date.now() - lastRefresh < cooldownMs) {
         const nextRefresh = new Date(lastRefresh + cooldownMs);
         return res.status(429).json({
-          error: `Refresh cooldown active. Try again after ${nextRefresh.toISOString()}`,
+          error: `You can refresh a listing once every ${REFRESH_COOLDOWN_DAYS} days.`,
           next_refresh_at: nextRefresh.toISOString(),
         });
       }
@@ -1614,7 +1620,8 @@ router.get('/:id', optionalAuth, async (req, res) => {
         .eq('listing_id', id)
         .eq('grantee_user_id', viewerUserId)
         .maybeSingle();
-      if (grant) {
+      // It was given for this sale: it ends with it.
+      if (grant && await boughtBy(id, viewerUserId)) {
         grantedUserIds = new Set([String(viewerUserId)]);
       }
     }
@@ -2707,7 +2714,7 @@ router.delete('/:listingId/questions/:questionId', verifyToken, async (req, res)
 
 /**
  * POST /api/listings/:id/reveal-address
- * Listing author reveals exact address to a specific buyer.
+ * Listing author reveals the exact address to the buyer of an agreed sale.
  * Body: { userId: string }
  */
 router.post('/:id/reveal-address', verifyToken, async (req, res) => {
@@ -2727,7 +2734,7 @@ router.post('/:id/reveal-address', verifyToken, async (req, res) => {
     // Verify listing exists and requester is the author
     const { data: listing, error: listingErr } = await supabaseAdmin
       .from('Listing')
-      .select('id, user_id, title, location_address')
+      .select('id, user_id, title, location_address, location_name, location_precision')
       .eq('id', listingId)
       .single();
 
@@ -2737,6 +2744,15 @@ router.post('/:id/reveal-address', verifyToken, async (req, res) => {
 
     if (String(listing.user_id) !== String(authorId)) {
       return res.status(403).json({ error: 'Only the listing author can reveal the address' });
+    }
+    // One posted without an address has none to share: nobody is told that they have it.
+    if (!listing.location_address) {
+      return res.status(409).json({ error: 'This listing has no address. Add it under Edit, or write it here in the chat.', code: 'NO_ADDRESS' });
+    }
+
+    // Only to whom they agreed to sell it: where somebody lives is nothing to hand out to whoever writes.
+    if (!(await boughtBy(listingId, granteeUserId))) {
+      return res.status(409).json({ error: 'You can share the address once you’ve accepted their offer.', code: 'NOT_AGREED' });
     }
 
     const { data: existingGrant, error: existingGrantErr } = await supabaseAdmin
@@ -2787,7 +2803,7 @@ router.post('/:id/reveal-address', verifyToken, async (req, res) => {
       // Send system message in the seller and buyer's direct chat (the one only the two of them are in, opened
       // as a first message would open it), on the listing's topic when there is one.
       try {
-        const address = listing.location_address || 'the exact address';
+        const address = listing.location_address;
         const u1 = authorId < granteeUserId ? authorId : granteeUserId;
         const u2 = authorId < granteeUserId ? granteeUserId : authorId;
 
@@ -2869,20 +2885,18 @@ router.get('/:id/address-grants', verifyToken, async (req, res) => {
 
     const { data: grants, error: grantsErr } = await supabaseAdmin
       .from('ListingAddressGrant')
-      .select(`
-        id, grantee_user_id, granted_at,
-        grantee:grantee_user_id (id, username, name, profile_picture_url)
-      `)
+      .select('id, grantee_user_id, granted_at')
       .eq('listing_id', listingId)
       .order('granted_at', { ascending: false });
-    const people = await loadChatPeople((grants || []).map((grant) => grant.grantee?.id));
 
     if (grantsErr) {
       logger.error('Error fetching address grants', { error: grantsErr.message, listingId });
       return res.status(500).json({ error: 'Failed to fetch address grants' });
     }
 
-    res.json({ grants: (grants || []).map((grant) => ({ ...grant, grantee: chatPersonRow(grant.grantee, people) })) });
+    // (Its key is to auth.users, so the person is read here and not joined.)
+    const people = await loadChatPeople((grants || []).map((grant) => grant.grantee_user_id));
+    res.json({ grants: (grants || []).map((grant) => ({ ...grant, grantee: chatPersonRow({ id: grant.grantee_user_id, username: null, name: null, profile_picture_url: null }, people) })) });
   } catch (err) {
     logger.error('Fetch address grants error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch address grants' });

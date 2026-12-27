@@ -29,6 +29,7 @@ L.Icon.Default.mergeOptions({
 // ── Types ────────────────────────────────────────────────────
 import { useCluster } from '@/components/map';
 import type { ClusterPoint } from '@/components/map';
+import { listingDollars } from '@/lib/listingPrice';
 
 type Bounds = { south: number; west: number; north: number; east: number };
 
@@ -52,8 +53,8 @@ const LAYER_COLORS: Record<string, string> = {
 function makePriceIcon(listing: Listing, isSelected: boolean): L.DivIcon {
   const isFree = listing?.is_free;
   const isWanted = listing?.is_wanted;
-  const price = Number(listing?.price || 0);
-  const label = isWanted ? 'WANTED' : isFree ? 'FREE' : `$${price.toFixed(0)}`;
+  // One without a price says so: "$0" would say that it's free.
+  const label = isWanted ? 'WANTED' : isFree ? 'FREE' : Number(listing?.price) > 0 ? listingDollars(listing.price!) : 'No price';
   const layerColor = listing?.layer ? (LAYER_COLORS[listing.layer] || '#7c3aed') : '#7c3aed';
   const bg = isFree ? '#16a34a' : isWanted ? '#d97706' : layerColor;
   const trusted = sellerIsVerifiedNeighbor(listing?.creator);
@@ -484,7 +485,7 @@ export default function MarketplaceMap({
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-semibold text-app-text truncate">{item.title}</p>
                       <p className="text-xs font-bold text-purple-600">
-                        {item.is_free ? 'FREE' : `$${Number(item.price || 0).toFixed(0)}`}
+                        {item.is_wanted ? 'WANTED' : item.is_free ? 'FREE' : Number(item.price) > 0 ? listingDollars(item.price!) : 'No price set'}
                       </p>
                     </div>
                   </div>
@@ -532,7 +533,7 @@ export default function MarketplaceMap({
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold text-app-text truncate">{selectedPin.title}</p>
               <p className="text-sm font-bold text-purple-600">
-                {selectedPin.is_free ? 'FREE' : selectedPin.price != null ? `$${Number(selectedPin.price).toFixed(0)}` : ''}
+                {selectedPin.is_wanted ? 'WANTED' : selectedPin.is_free ? 'FREE' : Number(selectedPin.price) > 0 ? listingDollars(selectedPin.price!) : 'No price set'}
               </p>
               <div className="flex items-center gap-2 mt-0.5">
                 {selectedPin.condition && (

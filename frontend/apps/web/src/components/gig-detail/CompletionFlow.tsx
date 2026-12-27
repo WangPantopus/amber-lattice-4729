@@ -479,7 +479,10 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
           <h3 className="text-lg font-semibold text-green-900 mb-2"><Wrench className="w-4 h-4 inline-block" /> You&apos;re the worker</h3>
           <p className="text-sm text-green-800 mb-4">
             {/* An instant-accept task goes to the first helper who accepts; nobody selected them. */}
-            {gig?.engagement_mode === 'instant_accept' ? 'You accepted this task.' : 'The owner selected you.'} Coordinate timing and complete the task.
+            {gigStatus === 'cancelled' ? 'This task was called off. There is nothing left to do.'
+              : gig?.owner_confirmed_at ? 'The owner confirmed your work.'
+                : `${gig?.engagement_mode === 'instant_accept' ? 'You accepted this task.' : 'The owner selected you.'} ${isCompleted
+                  ? 'You marked it as done, and the owner confirms it next.' : 'Coordinate timing and complete the task.'}`}
           </p>
           <div className="flex gap-2">
             <button
@@ -516,7 +519,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
 
             {iAmWorkerCompleted ? (
               <div className="flex-1 flex items-center justify-center text-sm font-semibold text-green-900 bg-app-surface border border-green-300 rounded-lg">
-                Waiting for owner <CheckCircle className="w-4 h-4 inline-block" />
+                {gig?.owner_confirmed_at ? 'Confirmed' : 'Waiting for owner'} <CheckCircle className="w-4 h-4 inline-block" />
               </div>
             ) : null}
           </div>
@@ -558,9 +561,9 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
       {/* Not open notice */}
       {!isOwner && gigStatus !== 'open' && !isWorker && (
         <div className="bg-app-surface-raised rounded-xl p-6 border border-app-border">
-          <h3 className="text-lg font-semibold text-app-text mb-2">Not accepting bids</h3>
+          <h3 className="text-lg font-semibold text-app-text mb-2">Not taking offers</h3>
           <p className="text-sm text-app-text-strong">
-            This gig is currently <span className="font-semibold">{gigStatus}</span>.
+            {gigStatus === 'cancelled' ? 'This task was called off.' : gigStatus === 'completed' ? 'This task is done.' : 'Somebody has this task.'}
           </p>
         </div>
       )}

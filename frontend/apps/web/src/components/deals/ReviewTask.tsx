@@ -35,7 +35,7 @@ export interface PublicTask {
 }
 
 const POLICIES: Record<string, string> = {
-  flexible: 'Flexible: free any time before work starts', standard: 'Standard: free within 1 hour of accepting, 5% after', strict: 'Strict: 10% after accepting, 50% after work starts',
+  flexible: 'Flexible: free any time before work starts', standard: 'Standard: free within 1 hour of accepting, 5% after', strict: 'Strict: free within 10 minutes of accepting, 10% after',
 };
 /** What else goes out with a task, in the composer's own words. */
 export const alsoPublic = ({ category, tags = [], policy, urgent = false, items = [] }: { category: string; tags?: string[]; policy?: string | null; urgent?: boolean; items?: string[] }): { label: string; value: string }[] => [
