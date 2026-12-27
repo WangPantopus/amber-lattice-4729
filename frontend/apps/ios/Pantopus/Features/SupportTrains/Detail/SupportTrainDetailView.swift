@@ -719,14 +719,10 @@ public struct SupportTrainDetailView: View {
             }
             // Directions and a copy, so a helper doesn't retype the address (B16).
             HStack(spacing: Spacing.s2) {
-                rowActionButton(title: "Directions", icon: .navigation, identifier: "supportTrainAddressDirections") {
-                    // URLComponents encodes "&" and "#" inside the value (.urlQueryAllowed left them in); "+" is
-                    // encoded by hand, or Maps reads it as a space.
-                    var components = URLComponents(string: "https://maps.apple.com/")
-                    components?.queryItems = [URLQueryItem(name: "daddr", value: address)]
-                    let encoded = components?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-                    components?.percentEncodedQuery = encoded
-                    if let url = components?.url { UIApplication.shared.open(url) }
+                MapsAsk { ask in
+                    rowActionButton(title: "Directions", icon: .navigation, identifier: "supportTrainAddressDirections") {
+                        ask(.words(address))
+                    }
                 }
                 rowActionButton(title: "Copy", icon: .copy, identifier: "supportTrainAddressCopy") {
                     UIPasteboard.general.string = address

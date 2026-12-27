@@ -20,6 +20,8 @@ struct RightNowIdea: Identifiable, Equatable {
     let no: String?
     /// Where its facts come from: always shown.
     var source: IdeaDTO.Source?
+    /// Where its yes leads outside Pantopus: the button asks which maps app.
+    var maps: MapsPlace?
 }
 
 struct RightNowCard: View {
@@ -81,7 +83,7 @@ struct RightNowCard: View {
 
     private var acts: [NeedsYouActLabel] {
         [
-            idea.yes.map { NeedsYouActLabel(title: $0, isMain: true, identifier: "rightNow.yes", action: onYes) },
+            idea.yes.map { NeedsYouActLabel(title: $0, isMain: true, identifier: "rightNow.yes", maps: idea.maps, action: onYes) },
             idea.no.map { NeedsYouActLabel(title: $0, isMain: false, identifier: "rightNow.no", action: onNo) }
         ].compactMap(\.self)
     }

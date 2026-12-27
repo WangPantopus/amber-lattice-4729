@@ -5,13 +5,14 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowDown, ArrowLeft, ArrowUp, ChevronRight, CloudRain, Lock, MessageSquare, Navigation, Pencil, QrCode, Repeat, Users } from 'lucide-react';
 import { businessIam, crewDays } from '@pantopus/api';
+import MapsButton from '@/components/map/MapsMenu';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError } from '@/components/money/money';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { toast } from '@/components/ui/toast-store';
 import { Busy, Card, Chip, Choice, Field, Problem, Progress, Rows, StateCard, TextArea, When, crewButton, dollars, longSheet, quietButton, secondaryButton } from '../parts';
 import DatesForm from './DatesForm';
-import HomePanel, { EtaPicker, mapsLink, sayOnTheWay, type Step } from './HomePanel';
+import HomePanel, { EtaPicker, mapsPlaceOf, sayOnTheWay, type Step } from './HomePanel';
 import OfferPreview from './OfferPreview';
 import ShareCard from './ShareCard';
 
@@ -53,7 +54,7 @@ function NextStop({ home, onChanged, onOpen }: { home: crewDays.CrewDayHome; onC
       {next?.key === 'on_the_way' && <EtaPicker value={eta} onChange={setEta} />}
       <Problem>{problem}</Problem>
       {next && <button type="button" className={`${crewButton} min-h-14 text-base`} disabled={busy} onClick={() => void go()}><Busy on={busy}>{next.label}</Busy></button>}
-      <div className="flex flex-wrap gap-2">{home.address && <a href={mapsLink(home.address)} target="_blank" rel="noreferrer" className={`${secondaryButton} !w-auto flex-1`}><Navigation className="h-4 w-4" aria-hidden />Directions</a>}<button type="button" className={`${secondaryButton} !w-auto flex-1`} onClick={() => onOpen()}>Open this home</button></div>
+      <div className="flex flex-wrap gap-2">{home.address && <MapsButton place={mapsPlaceOf(home.address)} className={`${secondaryButton} !w-auto flex-1`}><Navigation className="h-4 w-4" aria-hidden />Directions</MapsButton>}<button type="button" className={`${secondaryButton} !w-auto flex-1`} onClick={() => onOpen()}>Open this home</button></div>
     </section>
   );
 }

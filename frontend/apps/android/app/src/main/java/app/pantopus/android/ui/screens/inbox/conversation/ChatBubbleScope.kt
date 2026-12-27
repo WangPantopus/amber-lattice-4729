@@ -35,7 +35,7 @@ internal class ChatBubbleScope(
     val aiReplyActions: ChatAIReplyActions,
     val onOpenGig: (String) -> Unit,
     val onOpenListing: (String) -> Unit,
-    val onOpenLocation: (Double, Double) -> Unit,
+    val onOpenLocation: (ChatLocationCard) -> Unit,
     val onOpenUrl: (String) -> Unit,
     val onOpenPhotos: ((List<PostMediaItem>, Int) -> Unit)?,
     val onOpenAttachment: ((ChatBubbleBody.Attachment) -> Unit)?,

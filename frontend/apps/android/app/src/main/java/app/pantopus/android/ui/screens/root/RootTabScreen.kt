@@ -804,6 +804,9 @@ internal fun privateItemRoute(itemId: String): String = ChildRoutes.item(itemId)
 /** The form for a new listing. */
 internal fun composeListingRoute(): String = ChildRoutes.COMPOSE_LISTING
 
+/** Posting a task, as Create or ask's "Post a task" opens it. */
+internal fun postTaskRoute(): String = ChildRoutes.composeGig(GigsCategory.All.key)
+
 /** A seller's offers on an item. */
 internal fun listingOffersRoute(listingId: String): String = ChildRoutes.listingOffers(listingId)
 
@@ -9271,6 +9274,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 onOpenBag = { navController.openBag(it) },
                                 onOpenRewards = { navController.navigate(ChildRoutes.myOrders(ActivitySegment.Rewards)) },
                                 onAddHome = { navController.navigate(ChildRoutes.ADD_HOME) },
+                                onMarketplace =
+                                    ({ navController.navigate(ChildRoutes.MARKETPLACE) }).takeIf { LaunchFeatures.marketplace },
                                 onInviteBusiness = {
                                     inviteShare.withLink { link ->
                                         appContext.composeEmail(
@@ -12074,6 +12079,8 @@ private fun routeForDrawer(
         NavigationDrawerDestination.PickupOrders -> ChildRoutes.PICKUP_ORDERS
         NavigationDrawerDestination.Rewards -> ChildRoutes.REWARDS
         NavigationDrawerDestination.OrderBookShop -> ChildRoutes.ORDER_BOOK_SHOP
+        NavigationDrawerDestination.Marketplace -> ChildRoutes.MARKETPLACE
+        NavigationDrawerDestination.OpenTasks -> ChildRoutes.GIGS_FEED
         // The host opens the Create or ask sheet for it; this is only its fallback, the Pulse composer.
         NavigationDrawerDestination.PostOrAsk -> ChildRoutes.composePost(PulseIntent.All.key)
         NavigationDrawerDestination.MyHomes -> ChildRoutes.MY_HOMES

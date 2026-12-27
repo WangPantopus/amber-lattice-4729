@@ -169,7 +169,7 @@ struct IdeaOpener {
     func run(_ action: IdeaActionDTO) {
         switch action.known {
         case .directions:
-            IdeaDirections.open(action)
+            break // Its button asks which maps app.
         case .checkout, .choose, .orderFrom:
             // Over what it was tapped in, which stays as it is.
             guard let link = action.link, !SuggestedShop.open(link, tabs: tabs) else { return }

@@ -67,7 +67,7 @@ export default function OrderAnswer({ ideas, headingId, bare = false, onChange, 
     const idea = answer?.idea;
     if (idea?.order) {
       const { order } = idea;
-      const yes = buttonsOf(idea.actions).find((button) => button.href);
+      const yes = buttonsOf(idea.actions).find((button) => button.href || button.maps);
       const others: DecisionButton[] = [
         ...(another ? [{ ...another, label: WORDS.anotherOrder, working: another.working ? WORDS.anotherOrder : undefined, onPress: act(another.onPress) }] : []),
       ];
@@ -75,7 +75,7 @@ export default function OrderAnswer({ ideas, headingId, bare = false, onChange, 
         look: ideaLook(idea.look), title: idea.title, line: idea.line, facts: factsOf(idea),
         status: looking ?? (trouble && !busy && isOnline ? <TroubleLine trouble={trouble} /> : null),
         warning: isOnline ? undefined : WORDS.offlineOrder,
-        yes: yes ? { label: yes.label, href: yes.href, disabled: !isOnline } : undefined,
+        yes: yes ? { label: yes.label, href: yes.href, maps: yes.maps, disabled: !isOnline } : undefined,
         others, nothing: order.nothing_line ?? undefined,
       };
       return <>{near}<div className={card} data-testid="order.idea"><p role="status" className="sr-only">{`${idea.title}, ${order.total_text}`}</p><Decision view={view} headingId={headingId} /></div></>;
