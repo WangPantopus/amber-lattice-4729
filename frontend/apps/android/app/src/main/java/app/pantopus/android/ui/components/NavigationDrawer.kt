@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.components
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -25,13 +27,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -780,35 +785,39 @@ fun NavigationDrawer(
             business = business,
             onToggle = { switcher.onOpenChange(!switcher.open) },
         )
-        Column(
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-        ) {
-            if (switcher.open) {
-                SwitcherList(context = context, switcher = switcher, onSwitch = onSwitch)
-            } else {
-                val personal = context is NavigationDrawerContext.Personal
-                if (personal) ownerChip?.let { OwnerChipRow(it) }
-                if (!personal) onBackToPersonal?.let { BackToPersonalRow(it) }
-                if (personal && personalLeadingRow != null) {
-                    Spacer(Modifier.height(Spacing.s1))
-                    personalLeadingRow()
+        val scroll = rememberScrollState()
+        Box(Modifier.weight(1f)) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scroll),
+            ) {
+                if (switcher.open) {
+                    SwitcherList(context = context, switcher = switcher, onSwitch = onSwitch)
+                } else {
+                    val personal = context is NavigationDrawerContext.Personal
+                    if (personal) ownerChip?.let { OwnerChipRow(it) }
+                    if (!personal) onBackToPersonal?.let { BackToPersonalRow(it) }
+                    if (personal && personalLeadingRow != null) {
+                        Spacer(Modifier.height(Spacing.s1))
+                        personalLeadingRow()
+                    }
+                    if (personal) activeNow?.takeIf { it.total > 0 }?.let { ActiveNowRow(it) }
+                    val sections = context.sections(toPayCount, access, businessMap, rewards, counts)
+                    sections.filterNot { it.folded }.forEach { section ->
+                        DrawerSection(section = section, onSelect = onSelect)
+                    }
+                    sections.filter { it.folded }.flatMap { it.items }.takeIf { it.isNotEmpty() }?.let { more ->
+                        MoreGroup(items = more, onSelect = onSelect)
+                    }
+                    if (context.showsBackToHub() && onBackToPersonal == null) {
+                        BackToHubRow(onClick = onBackToHub)
+                    }
                 }
-                if (personal) activeNow?.takeIf { it.total > 0 }?.let { ActiveNowRow(it) }
-                val sections = context.sections(toPayCount, access, businessMap, rewards, counts)
-                sections.filterNot { it.folded }.forEach { section ->
-                    DrawerSection(section = section, onSelect = onSelect)
-                }
-                sections.filter { it.folded }.flatMap { it.items }.takeIf { it.isNotEmpty() }?.let { more ->
-                    MoreGroup(items = more, onSelect = onSelect)
-                }
-                if (context.showsBackToHub() && onBackToPersonal == null) {
-                    BackToHubRow(onClick = onBackToHub)
-                }
+                Spacer(Modifier.height(Spacing.s4))
             }
-            Spacer(Modifier.height(Spacing.s4))
+            MoreBelow(scroll, Modifier.align(Alignment.BottomCenter))
         }
         // Settings | Help (spec 2.2's footer, BRIEF R7): one line pinned under the personal menu, so Help and the
         // in-app Send feedback behind it stay one tap from the menu (Google Play's child-safety contact, Dec 3).
@@ -817,6 +826,24 @@ fun NavigationDrawer(
             SettingsHelpFooter(onSelect = onSelect)
         }
     }
+}
+
+/** The rows fade out at the bottom while there are more below, so that it is plain the menu goes on (as on the web). */
+@Composable
+private fun MoreBelow(
+    scroll: ScrollState,
+    modifier: Modifier,
+) {
+    // The empty room after the last row isn't more to see.
+    val room = with(LocalDensity.current) { Spacing.s5.roundToPx() }
+    val more by remember(scroll, room) { derivedStateOf { scroll.maxValue - scroll.value > room } }
+    if (!more) return
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(Spacing.s12)
+            .background(Brush.verticalGradient(listOf(PantopusColors.appSurface.copy(alpha = 0f), PantopusColors.appSurface))),
+    )
 }
 
 /** "Open Sunrise Bakery · 2 new": one tap into the business (or the switcher, for "2 businesses"). */
