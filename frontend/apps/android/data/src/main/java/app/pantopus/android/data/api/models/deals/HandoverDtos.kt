@@ -184,8 +184,11 @@ data class HandoverNowDto(
     /** Another time, before the agreed one begins. Null: nothing about it is drawn. */
     val time: HandoverTimeDto? = null,
 ) {
-    /** What a step is about: when this is another one, the page has moved on. */
-    val mark: String get() = "$state:$title:${time?.open?.id}"
+    /**
+     * What a step is about: when this is another one, the page has moved on. "We’re looking at it" can stand there before the
+     * buyer says what is wrong, and keeps its name then: only that nothing can be reported any more tells the two apart.
+     */
+    val mark: String get() = "$state:${problem != null}:$title:${time?.open?.id}"
 
     companion object {
         const val HELD = "held"
