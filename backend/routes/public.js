@@ -34,6 +34,7 @@ const { resolveUsState } = require('../utils/usState');
 const featureFlagService = require('../services/featureFlagService');
 const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const { applyLocationPrivacy } = require('../services/marketplace/locationPrivacy');
+const { budgetOf } = require('../utils/wantedBudget');
 const ballotSummary = require('../services/ballot/summary');
 const ballotGovernments = require('../services/ballot/governments');
 const { publicPlan } = require('../services/plans/planPublic');
@@ -340,7 +341,7 @@ router.get('/listings/:id', async (req, res) => {
     if (!isLaunchFeatureEnabled('marketplace')) return res.status(404).json({ error: 'Not found' });
     const { data: row, error } = await supabaseAdmin
       .from('Listing')
-      .select('id, title, description, price, is_free, condition, location_name, location_precision, reveal_policy, status, media_urls, media_types, expires_at, created_at')
+      .select('id, title, description, price, is_free, is_wanted, budget_max, condition, location_name, location_precision, reveal_policy, status, media_urls, media_types, expires_at, created_at')
       .eq('id', req.params.id)
       .maybeSingle();
 
@@ -359,6 +360,8 @@ router.get('/listings/:id', async (req, res) => {
       price: listing.price,
       currency: 'USD',
       is_free: Boolean(listing.is_free),
+      is_wanted: Boolean(listing.is_wanted),
+      budget_max: listing.is_wanted ? budgetOf(listing) : null,
       condition: listing.condition,
       location_name: listing.location_name,
       status: listing.status,
