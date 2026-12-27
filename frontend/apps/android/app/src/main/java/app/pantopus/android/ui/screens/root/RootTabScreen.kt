@@ -5779,6 +5779,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onVerifyResidency = { homeId ->
                             navController.navigate(ChildRoutes.homeResidency(homeId))
                         },
+                        onSendResidencyDocument = { homeId -> navController.navigate(ChildRoutes.verifyResidency(homeId)) },
                         onOpenWaitingRoom = { homeId -> navController.navigate(ChildRoutes.waitingRoom(homeId)) },
                     )
                 }
@@ -11657,6 +11658,7 @@ private fun PlaceTabRoot(
                     onFindHome = { navController.navigate(ChildRoutes.FIND_HOME) },
                     onUploadOwnershipEvidence = { homeId -> navController.navigate(ChildRoutes.claimOwnership(homeId)) },
                     onVerifyResidency = { homeId -> navController.navigate(ChildRoutes.homeResidency(homeId)) },
+                    onSendResidencyDocument = { homeId -> navController.navigate(ChildRoutes.verifyResidency(homeId)) },
                     onOpenWaitingRoom = { homeId -> navController.navigate(ChildRoutes.waitingRoom(homeId)) },
                     onOpenNotifications = openNotifications,
                     unreadCount = unreadCount,
