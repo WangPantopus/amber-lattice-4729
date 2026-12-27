@@ -73,6 +73,7 @@ struct DealPageView: View {
         .wideColumnsScreen()
         .task { await readAndAsk() }
         .task { await GigRoom.hearReservations { await model.read() } }
+        .task(id: model.page?.gigId) { await GigRoom.hearStatus(of: model.page?.gigId) { await model.read() } }
         .task { await GigRoom.hearItemOffers { if model.page?.item != nil { await model.read() } } }
         // Started again, or paused, from the list.
         .onChange(of: known) { Task { await model.read() } }
