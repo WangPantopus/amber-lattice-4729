@@ -63,7 +63,7 @@ struct HomeIssuePage: View {
             VStack(spacing: Spacing.s3) {
                 switch status {
                 case .open:
-                    step("Schedule", to: "scheduled")
+                    step("Mark as scheduled", to: "scheduled")
                 case .scheduled, .inProgress:
                     step("Mark complete", to: "resolved")
                 case .completed, .dismissed, .unknown:
@@ -98,7 +98,7 @@ extension HomeIssuesListViewModel {
     /// which a row leaves out.
     static func facts(_ issue: HomeIssueDTO) -> [KeyFactRow] {
         let facts: [(String, String?)] = [
-            ("Severity", issue.severity?.capitalized),
+            ("Severity", saidSeverity(issue)),
             ("Estimate", issue.estimatedCost?.formatted(.currency(code: "USD"))),
             ("Reported", formatDateShort(iso: issue.createdAt, format: "MMM d, yyyy")),
             ("Resolved", formatDateShort(iso: issue.resolvedAt, format: "MMM d, yyyy"))

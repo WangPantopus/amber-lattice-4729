@@ -179,9 +179,9 @@ public final class TransferOwnershipViewModel {
         return initials.isEmpty ? "YOU" : initials
     }
 
-    /// Whether the typed phrase matches the literal "TRANSFER" exactly.
+    /// Whether the typed phrase is the literal "TRANSFER". The space a keyboard's suggestion adds doesn't count.
     public var confirmationMatches: Bool {
-        confirmationField.value == confirmationPhrase
+        confirmationField.value.trimmingCharacters(in: .whitespaces) == confirmationPhrase
     }
 
     /// Whether the sticky CTA is active. The context strip failing to

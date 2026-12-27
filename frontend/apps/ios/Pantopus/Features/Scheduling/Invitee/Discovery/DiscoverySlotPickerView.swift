@@ -100,8 +100,11 @@ struct DiscoverySlotPickerView: View {
                 if !viewModel.hosts.isEmpty {
                     hostPicker.schedulingSection(.leading, order: 1)
                 }
+                if viewModel.showsPlaceTimes {
+                    placeTimesLine.schedulingSection(.leading, order: 2)
+                }
                 SlotPicker(
-                    firstOrder: 2,
+                    firstOrder: 3,
                     state: viewModel.slotPickerState,
                     slots: viewModel.daySlots,
                     timeZoneIdentifier: viewModel.timezoneId,
@@ -124,6 +127,14 @@ struct DiscoverySlotPickerView: View {
             .padding(.vertical, Spacing.s4)
         }
         .wideColumnsScreen()
+    }
+
+    private var placeTimesLine: some View {
+        Text("These are the times where it takes place, not where you are now.")
+            .pantopusTextStyle(.caption)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("scheduling.slotPicker.placeTimes")
     }
 
     /// "Who would you like?": anyone first, then each person who does this service.

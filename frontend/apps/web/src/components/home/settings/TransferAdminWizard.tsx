@@ -60,7 +60,7 @@ export default function TransferAdminWizard({
   };
 
 	  const handleTransfer = async () => {
-	    if (confirmText !== 'TRANSFER') return;
+	    if (confirmText.trim() !== 'TRANSFER') return;
 	    if (!selectedMember) return;
 	    setTransferring(true);
     setError('');
@@ -293,7 +293,7 @@ export default function TransferAdminWizard({
               </button>
               <button
                 onClick={handleTransfer}
-                disabled={confirmText !== 'TRANSFER' || transferring}
+                disabled={confirmText.trim() !== 'TRANSFER' || transferring}
                 className="px-4 py-2 bg-amber-600 text-white text-sm font-semibold rounded-lg hover:bg-amber-700 disabled:opacity-40 transition"
               >
                 {transferring ? 'Transferring...' : 'Transfer Ownership'}

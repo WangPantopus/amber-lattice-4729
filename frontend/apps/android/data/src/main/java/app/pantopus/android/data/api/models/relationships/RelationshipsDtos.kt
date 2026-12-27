@@ -67,6 +67,8 @@ data class PendingRequestDto(
     val id: String,
     val status: String? = null,
     @Json(name = "created_at") val createdAt: String? = null,
+    /** What the person wrote with it; missing from an older server. */
+    val note: String? = null,
     val requester: RelationshipUserDto? = null,
 )
 

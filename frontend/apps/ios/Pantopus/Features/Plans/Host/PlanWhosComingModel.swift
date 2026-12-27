@@ -42,6 +42,8 @@ struct PlanWhoRow: Identifiable, Hashable {
     var userId: String?
     /// What they wrote with their answer ("I'll bring bread"), for someone who is in.
     var note: String?
+    /// A guest without an account who said yes.
+    var isGuestIn = false
 }
 
 struct PlanWhoSection: Identifiable, Hashable {
@@ -251,7 +253,8 @@ final class PlanWhosComingModel {
             answersAsk: linkAsk,
             chipIn: chipIn,
             userId: invite.person?.userId,
-            note: person?.note
+            note: person?.note,
+            isGuestIn: invite.isGuestIn
         )
     }
 

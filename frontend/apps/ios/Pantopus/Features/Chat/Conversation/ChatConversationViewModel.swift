@@ -653,6 +653,12 @@ public final class ChatConversationViewModel {
     /// The task this person and the one they have just blocked still have together.
     private(set) var taskAfterBlock: BlockUserResponse.Task?
     private(set) var isHidingChat = false
+    public private(set) var isChangingMute = false
+    /// This person blocked the other one: the details offer no second block.
+    private(set) var hasBlockedCounterparty = false
+    private static let youBlockedThem = "YOU_BLOCKED_THEM"
+    /// What the details changed, for as long as this chat is open.
+    private var mutedHere: Bool?
 
     /// True while `POST /api/users/:userId/report` is in flight.
     public private(set) var isReporting = false
@@ -711,9 +717,9 @@ public final class ChatConversationViewModel {
 
     /// Quick-start chips for a human DM's empty state.
     public static let defaultEmptyChips: [ChatPromptChip] = [
-        ChatPromptChip(id: "intro", label: "Introduce yourself", icon: .hand),
-        ChatPromptChip(id: "gig", label: "Ask about the gig", icon: .briefcase),
-        ChatPromptChip(id: "listing", label: "Share a listing", icon: .tag)
+        ChatPromptChip(id: "intro", label: "Introduce yourself", icon: .hand, opening: "Hi, I'm "),
+        ChatPromptChip(id: "gig", label: "Ask about the gig", icon: .briefcase, opening: "Hi, I have a question about the gig: "),
+        ChatPromptChip(id: "listing", label: "Share a listing", icon: .tag, opening: "Hi, I'm selling something you might like: ")
     ]
 
     /// First-launch scope. Launch cut #4 (Open gigs): the assistant doesn't price tasks, so
@@ -2723,6 +2729,45 @@ public final class ChatConversationViewModel {
         return await HiddenChats.shared.hide(otherUserId: otherUserId, api: api)
     }
 
+    /// A block made since this chat was last read shows its sentence, and one that ended gives the message box back.
+    private func takeBlock(_ refusal: ChatSendRefusal?) {
+        guard refusal != nil || hasBlockedCounterparty else { return }
+        sendRefusalNote = refusal?.error
+        hasBlockedCounterparty = refusal != nil
+    }
+
+    /// Whether this chat is muted, as the list last heard from the server or as it was changed here.
+    var isMuted: Bool {
+        guard case let .person(otherUserId) = mode else { return false }
+        return mutedHere ?? ChatConversationPreferences.shared.mutedKeys().contains(ChatConversationPreferences.personKey(otherUserId))
+    }
+
+    /// Mute or unmute from the details, on every device. False when the server couldn't be asked: nothing changed.
+    func toggleMute() async -> Bool {
+        guard case let .person(otherUserId) = mode, !isChangingMute else { return true }
+        isChangingMute = true
+        defer { isChangingMute = false }
+        let key = ChatConversationPreferences.personKey(otherUserId)
+        let session = AuthManager.shared.requestSessionGeneration
+        ChatConversationPreferences.shared.beginUserChange(key)
+        defer { ChatConversationPreferences.shared.endUserChange(key) }
+        do {
+            let response = try await api.request(
+                ChatEndpoints.setPreferences(conversationId: otherUserId, isRoom: false, notificationsEnabled: isMuted),
+                as: ChatPreferencesResponse.self
+            )
+            guard session == AuthManager.shared.requestSessionGeneration else { return true }
+            ChatConversationPreferences.shared.confirmServerMute(key)
+            ChatConversationPreferences.shared.setMuted(key, muted: !response.notificationsEnabled)
+            mutedHere = !response.notificationsEnabled
+            ScreenStore.shared.markStale(topics: [ScreenTopic.chats])
+            return true
+        } catch {
+            logger.warning("mute from details failed: \(error)")
+            return false
+        }
+    }
+
     /// Report the person counterparty — `POST /api/users/:userId/report`
     /// (route `backend/routes/users.js:4153`, validator `:4137`).
     /// `reason` must be one of the backend's six reason codes; `details`
@@ -3732,6 +3777,7 @@ public final class ChatConversationViewModel {
             return false
         }
         guard let finalPage else { return false }
+        takeBlock(finalPage.blockRefusal)
         let rooms = Set(finalPage.roomIds)
         mergeChanges(staged: staged, deleted: deleted, rooms: rooms)
         retireConfirmedClientIds(in: Array(confirmations.values))
@@ -4208,7 +4254,9 @@ public final class ChatConversationViewModel {
         authorizedRooms: Set<String>?
     ) {
         switch kind {
-        case .reload, .merge: sendRefusalNote = response.sendRefusal?.error
+        case .reload, .merge:
+            sendRefusalNote = response.sendRefusal?.error
+            hasBlockedCounterparty = response.sendRefusal?.code == Self.youBlockedThem
         case .older: break
         }
         // Events received after the request started are newer than its snapshot.

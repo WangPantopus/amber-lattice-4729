@@ -238,7 +238,7 @@ public struct EditAccessCodeFormView: View {
                     }
                     .disabled(!viewModel.availableVisibilities.contains(scope))
                 }
-                Text("These choices do not grant new Home permissions. Access follows each person’s current permissions.")
+                Text("This gives nobody a new right: who may see which codes depends on their role here.")
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }

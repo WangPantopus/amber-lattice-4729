@@ -623,7 +623,7 @@ private fun SentRow(
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
-                        text = { Text("Take back invitation", color = PantopusColors.error) },
+                        text = { Text(if (row.isGuestIn) "Remove guest" else "Take back invitation", color = PantopusColors.error) },
                         onClick = {
                             menu = false
                             onCancel()

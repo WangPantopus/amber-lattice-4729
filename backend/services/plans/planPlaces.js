@@ -153,6 +153,8 @@ function categoryOf(tags) {
   if (tags.amenity === 'bar' || tags.amenity === 'pub') return 'bar';
   if (tags.amenity === 'restaurant') return 'restaurant';
   if (tags.amenity === 'community_centre') return 'community_center';
+  // A shooting range is tagged as a pitch, and nobody means one by a walk, a game or a coffee.
+  if (/(^|;)\s*shooting/i.test(String(tags.sport || ''))) return null;
   if (tags.leisure === 'playground') return 'playground';
   if (tags.leisure === 'pitch') return tags.sport ? 'court' : null;
   if (tags.highway) return /\btrail\b/i.test(tags.name || '') ? 'trail' : null;

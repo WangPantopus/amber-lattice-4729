@@ -22,6 +22,9 @@ const LOOK_BACK_MS = 10 * DAY_MS;
 // The runs are up to 19 hours apart: this leaves the poster most of a day at least.
 const LAST_CALL_MS = 36 * 60 * 60 * 1000;
 const JUST_DONE_MS = 2 * 60 * 60 * 1000;
+// Nothing counts by itself sooner than this after the last reminder (start_gig_confirmation_by_time), nor later than two hours before the hold ends.
+const AFTER_LAST_MS = 12 * 60 * 60 * 1000;
+const BEFORE_END_MS = 2 * 60 * 60 * 1000;
 const PAGE = 200;
 const GIG = 'id, title, price, user_id, accepted_by, payment_id, worker_completed_at, confirm_by, confirm_told_at, ending';
 
@@ -87,11 +90,31 @@ async function emailLast(gig, { title, helper }, people) {
 }
 
 /**
+ * The task with a time that this reminder can keep. One that is less than half a day away (an earlier try to send it failed)
+ * moves to half a day from now. When the hold doesn't last that long, the task has no time any more: it never counts by
+ * itself, support gets it on the last day of the hold (services/gigEnding.js), and null says that there is nothing to announce.
+ */
+async function withRoom(gig, now) {
+  const { data: payment, error } = gig.payment_id
+    ? await supabaseAdmin.from('Payment').select('payment_status, authorization_expires_at').eq('id', gig.payment_id).maybeSingle() : { data: null };
+  if (error) throw new Error(`The payment could not be read: ${error.message}`);
+  const soonest = now + AFTER_LAST_MS;
+  const lasts = !gig.payment_id || holdEnds(payment) - BEFORE_END_MS >= soonest;
+  if (lasts && Date.parse(gig.confirm_by) >= soonest) return gig;
+  const { data: moved, error: moveError } = await supabaseAdmin.from('Gig').update({ confirm_by: lasts ? new Date(soonest).toISOString() : null })
+    .eq('id', gig.id).eq('confirm_by', gig.confirm_by).is('confirm_told_at', null).is('owner_confirmed_at', null).is('completion_problem_at', null).select('*').maybeSingle();
+  if (moveError) throw new Error(`The new time could not be written down: ${moveError.message}`);
+  return moved?.confirm_by ? moved : null;
+}
+
+/**
  * The last reminder before a task counts as confirmed. Nothing is charged without it, so it is written down on the task
  * only once the notice is read back as stored for its poster (for a business, for somebody who may manage the task) and
  * the email is on its way. Until then the next run tries again.
  */
-async function remindLast(gig, now = Date.now()) {
+async function remindLast(finished, now = Date.now()) {
+  const gig = await withRoom(finished, now);
+  if (!gig) return;
   const told = await remind(gig, null, 'last', now);
   const { data: stored, error: readError } = await supabaseAdmin.from('Notification').select('user_id').in('idempotency_key', told.people.map((id) => `${told.key}:${id}`));
   if (readError) throw new Error(`The last reminder could not be read back: ${readError.message}`);
@@ -137,4 +160,4 @@ async function remindToConfirm(now = Date.now()) {
   return { tasks: sent };
 }
 
-module.exports = Object.assign(remindToConfirm, { posters, remindLast });
+module.exports = Object.assign(remindToConfirm, { posters, remindLast, AFTER_LAST_MS });
