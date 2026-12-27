@@ -214,11 +214,20 @@ async function payLinkFor(booking, described, serviceName) {
   return { booking_id: booking.id, amount_cents: cents, label: `${(serviceName || 'Visit').slice(0, 200)}, ${DateTime.fromISO(booking.start_at, { zone }).toFormat('LLL d')}` };
 }
 
-/** Puts the bill on its booking, in place of none or a cancelled one, while it stands. Answers the id of the bill it has. */
+/** The bill of a booking that isn't cancelled, or null. */
+async function standingBill(booking) {
+  if (!booking.balance_invoice_id) return null;
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, status').eq('id', booking.balance_invoice_id).maybeSingle();
+  if (error) throw error;
+  return data && data.status !== 'void' ? data : null;
+}
+
+/** Puts the bill on its booking, in place of none or a cancelled one, while it stands and no session of a package pays
+ * for it. Answers the id of the bill it has. */
 async function linkBill(booking, invoiceId) {
   const before = booking.balance_invoice_id ? `,balance_invoice_id.eq.${booking.balance_invoice_id}` : '';
   const { data, error } = await supabaseAdmin.from('Booking').update({ balance_invoice_id: invoiceId })
-    .eq('id', booking.id).in('status', ['confirmed', 'completed'])
+    .eq('id', booking.id).in('status', ['confirmed', 'completed']).is('package_credit_id', null)
     .or(`balance_invoice_id.is.null,balance_invoice_id.eq.${invoiceId}${before}`).select('id');
   if (error) throw error;
   return data.length ? invoiceId : null;
@@ -734,5 +743,5 @@ async function remindToCollect(booking) {
   }
 }
 
-module.exports = { CHECKOUT_HOLD_MS, payUntilMs, moneyFor, moneyShown, waitingToBePaid, priceOf, cancelText, canCollect, payLinkFor, payLinkBill, collectBalance,
+module.exports = { CHECKOUT_HOLD_MS, payUntilMs, moneyFor, moneyShown, waitingToBePaid, priceOf, cancelText, canCollect, payLinkFor, payLinkBill, collectBalance, standingBill,
   ifCancelled, cancelOutcome, settleBillOnCancel, dropUnpaidBill, sweepCancelledBills, refundNotMade, saleOfBill, billPayoutText, BILL_BEFORE_VISIT_TEXT, remindToCollect };
