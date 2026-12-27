@@ -290,6 +290,9 @@ December 26, 2026, in an emulator against local servers, with a stand-in for Str
 - Why nothing is held stands on the purchase: the hours, too late for the handover, a declined card. The hold, its receipt, a free and a late cancellation.
 - A take-back, a pause, a stop and a deletion that the server couldn't do: its sentence stands on the page, and nothing else has changed. A stop that
   only canceled the offer says that. A search that is paused or over keeps the way to what is still reserved.
+- The end: "Confirm receipt and pay $190" in the app, "Paid", and the search reads "You bought one. I stopped looking." at once, on its page and in Taken
+  care of, and "Ended" after the server's next look. New things that fit, from two sellers, before and after that look: no offer, no hold, no notice.
+  "Find it for me" there begins a new search, which can be allowed a hold of its own.
 - With the switch off, and with a server that doesn't know it, there is no trace.
 
 **A new handover time** (09, section 11.1; `deal_reserve`)
