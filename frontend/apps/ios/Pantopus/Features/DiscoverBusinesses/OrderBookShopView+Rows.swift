@@ -204,6 +204,13 @@ extension OrderBookShopView {
         .accessibilityIdentifier("orderBookShop.needsPlace")
     }
 
+    /// Under "No businesses nearby yet.": the way on. It never says that something is for sale, because this page hasn't looked.
+    @ViewBuilder var marketplace: some View {
+        if let open = actions.openMarketplace {
+            link(icon: .tag, "See what people sell in the Marketplace", identifier: "orderBookShop.marketplace", action: open)
+        }
+    }
+
     func link(icon: PantopusIcon, _ words: String, identifier: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: Spacing.s2) {

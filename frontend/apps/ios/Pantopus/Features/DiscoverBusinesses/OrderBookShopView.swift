@@ -356,13 +356,6 @@ struct OrderBookShopView: View {
         }
     }
 
-    /// Under "No businesses nearby yet.": the way on. It never says that something is for sale, because this page hasn't looked.
-    @ViewBuilder var marketplace: some View {
-        if let open = actions.openMarketplace {
-            link(icon: .tag, "See what people sell in the Marketplace", identifier: "orderBookShop.marketplace", action: open)
-        }
-    }
-
     var globalSearch: some View {
         link(icon: .search, "Search people, homes and more", identifier: "orderBookShop.globalSearch") {
             actions.openSearch(model.query.trimmingCharacters(in: .whitespacesAndNewlines))
