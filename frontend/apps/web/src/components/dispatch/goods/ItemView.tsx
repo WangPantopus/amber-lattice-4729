@@ -11,6 +11,7 @@ import BottomSheet from '@/components/ui/BottomSheet';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { apiError, formatCents, parseDollars, requestId } from '@/components/money/money';
+import { askingAdult } from '@/lib/askingAdult';
 import { CLOSED_STATUSES, dispatchKeys, dispatchPath, putRefusalDispatch, windowText } from '@/lib/dispatch';
 import { CARD, FIELD, ItemSummary, PRIMARY, QUIET, usePhotoPicker } from './itemParts';
 import { askFirst } from '@/components/takenCareOf/useSettling';
@@ -167,7 +168,7 @@ function OwnerPart({ value }: { value: Item }) {
   const [payoutsNote, setPayoutsNote] = useState<string | null>(() => queryClient.getQueryData<string>(notListedKey(value.id)) ?? null);
   const publish = async () => {
     try {
-      await api.dispatchGoods.publish(value.id, floorCents ? { floor_cents: floorCents } : {}).then((answer) => {
+      await askingAdult(() => api.dispatchGoods.publish(value.id, floorCents ? { floor_cents: floorCents } : {})).then((answer) => {
         if (answer?.dispatch?.id) queryClient.setQueryData(dispatchKeys.one(value.id), { dispatch: answer.dispatch });
       });
       queryClient.removeQueries({ queryKey: notListedKey(value.id) });
@@ -269,6 +270,11 @@ function OwnerPart({ value }: { value: Item }) {
           <button type="button" data-testid="item.confirmReturn" disabled={!!busy}
             onClick={() => void run('return', () => api.dispatchGoods.handoff(value.id, { step: 'return_confirmed', client_request_id: requestId() }), (value.rental?.deposit?.cents ?? value.deposit_cents ?? 0) > 0 ? 'Back with you. The deposit goes back to them.' : 'Back with you.')}
             className={`${PRIMARY} w-full`}>Returned fine</button>
+        ) : null}
+        {value.rental?.deposit?.proposal ? (
+          <p data-testid="item.deposit.asked" className="text-[15px] text-app-text">
+            {`You asked to keep ${value.rental.deposit.proposal.kept_text || formatCents(value.rental.deposit.proposal.kept_cents)}${value.rental.deposit.proposal.back_text ? `; ${value.rental.deposit.proposal.back_text} goes back` : ''}. Waiting for their answer.`}
+          </p>
         ) : null}
         {actions.propose_deposit || (actions.propose_deposit === undefined && value.status === 'needs_attention' && value.route_mode === 'item_rent') ? (
           <button type="button" data-testid="item.proposeDeposit" disabled={!!busy} onClick={() => setProposing(true)} className={`${QUIET} w-full`}>
@@ -397,7 +403,9 @@ function CloseButtons({ value, busy, run, owner = false }: { value: Item; busy: 
         <button type="button" data-testid="item.cancel" disabled={!!busy}
           onClick={async () => {
             const theirs = owner && scheduled;
-            if (!(await askFirst({ title: 'Call it off?', description: `Any hold on ${theirs ? 'their' : 'a'} card is released in full.`, confirmLabel: 'Call it off', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
+            // From the pickup time on it may be gone already: the server asks the owner before a hold goes (goods/handoff.js).
+            const asksOwner = !owner && scheduled && ['item_sale', 'item_rent'].includes(value.route_mode ?? '') && Date.parse(value.scheduled_window?.start_at ?? '') <= Date.now();
+            if (!(await askFirst({ title: 'Call it off?', description: asksOwner ? 'The pickup time has begun, so we ask the owner first whether they still have it. The hold on your card is released as soon as they say so.' : `Any hold on ${theirs ? 'their' : 'a'} card is released in full.`, confirmLabel: 'Call it off', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
             const relist = theirs ? await askFirst({ title: 'List it again for others?', confirmLabel: 'List it again', cancelLabel: 'Don’t list it' }) : false;
             await run('cancel', () => api.dispatchGoods.cancel(value.id, { ...(owner ? { relist } : {}), client_request_id: requestId() }), 'Called off.');
           }}
@@ -590,10 +598,10 @@ function OfferSheet({ value, start = null, onClose }: { value: Item; /** A time 
     if (!picked?.start_at || !picked?.end_at || (sale && !cents)) return;
     let under: string | null = null;
     const ok = await run('offer', async () => {
-      const answer = await api.dispatchGoods.makeOffer(value.id, {
+      const answer = await askingAdult(() => api.dispatchGoods.makeOffer(value.id, {
         ...(sale ? { amount_cents: cents } : {}), window: { start_at: picked.start_at as string, end_at: picked.end_at as string },
         ...(lending ? { days } : {}), client_request_id: attempt.current,
-      });
+      }));
       // Under the floor: answered kindly at once; nothing was written and the owner never hears of it.
       if (!answer.offer?.id) under = answer.offer?.message || 'The seller isn’t taking offers at that price.';
       return answer;
