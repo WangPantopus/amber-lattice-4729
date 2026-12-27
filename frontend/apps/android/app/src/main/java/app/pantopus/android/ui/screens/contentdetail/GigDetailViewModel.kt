@@ -661,7 +661,7 @@ class GigDetailViewModel
         fun viewerIsOwner(): Boolean = viewerIsOwner
 
         /** Wave 4 (Step 6b): true when the gig is completed and the signed-in viewer was the assigned worker. */
-        fun isCompletedWorker(): Boolean = rawGig?.status == "completed" && viewerIsWorker
+        fun isCompletedWorker(): Boolean = rawGig?.status == "completed" && rawGig?.ownerConfirmedAt != null && viewerIsWorker
 
         /** Wave 4 (Step 6b): true when the gig is completed and the signed-in viewer posted the gig. */
         fun isCompletedOwner(): Boolean = rawGig?.status == "completed" && rawGig?.ownerConfirmedAt != null && viewerIsOwner

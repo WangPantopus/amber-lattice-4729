@@ -1228,9 +1228,9 @@ public final class GigDetailViewModel {
         return pendingReview != nil || reviewSubmitted
     }
 
-    /// Wave 4 (Step 6b): true when the gig is completed and the viewer was the assigned worker.
+    /// Wave 4 (Step 6b): true when the work is confirmed and the viewer was the assigned worker.
     public var isCompletedWorker: Bool {
-        (rawGig?.status ?? "").lowercased() == "completed" && viewerIsWorker
+        (rawGig?.status ?? "").lowercased() == "completed" && rawGig?.ownerConfirmedAt != nil && viewerIsWorker
     }
 
     /// Wave 4 (Step 6b): true when the work is confirmed and the viewer posted the gig.
