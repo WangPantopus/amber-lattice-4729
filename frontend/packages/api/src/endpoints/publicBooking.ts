@@ -42,11 +42,15 @@ export function getPublicPage(slug: string, tz?: string) {
   );
 }
 
-/** GET /public/book/:slug/:eventTypeSlug/slots — availability (fetch client-side, no-store). */
+/**
+ * GET /public/book/:slug/:eventTypeSlug/slots — availability (fetch client-side, no-store). `asked`, from a customer's
+ * page only: 'page' as it opens, or the day (YYYY-MM-DD) somebody tapped that has no time. A business is told how many
+ * asked and had none, never who.
+ */
 export function getPublicSlots(
   slug: string,
   eventTypeSlug: string,
-  params: { from: string; to: string; tz?: string },
+  params: { from: string; to: string; tz?: string; asked?: string },
 ) {
   return get<PublicSlotsResponse>(
     `${PUBLIC}/book/${encodeURIComponent(slug)}/${encodeURIComponent(eventTypeSlug)}/slots`,

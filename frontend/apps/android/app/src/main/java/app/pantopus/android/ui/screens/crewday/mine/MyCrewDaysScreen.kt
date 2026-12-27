@@ -1,0 +1,168 @@
+package app.pantopus.android.ui.screens.crewday.mine
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
+import app.pantopus.android.data.api.models.crewday.MyCrewDaysResponse
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.crewday.CrewDaysRepository
+import app.pantopus.android.ui.components.EmptyState
+import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.screens.crewday.CrewDayButton
+import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
+import app.pantopus.android.ui.screens.crewday.CrewDayCard
+import app.pantopus.android.ui.screens.crewday.CrewDayChip
+import app.pantopus.android.ui.screens.crewday.CrewDayColumn
+import app.pantopus.android.ui.screens.crewday.CrewDayHeading
+import app.pantopus.android.ui.screens.crewday.CrewDayPage
+import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
+import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.semibold
+import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusTextStyle
+import app.pantopus.android.ui.theme.Spacing
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** Your Crew Days: the person's visits, the days they asked for, and days near their home that a crew chose to show. */
+@HiltViewModel
+class MyCrewDaysViewModel
+    @Inject
+    constructor(
+        private val repository: CrewDaysRepository,
+    ) : CrewDayStepsViewModel<MyCrewDaysResponse>() {
+        override suspend fun read(): NetworkResult<MyCrewDaysResponse> = repository.mine()
+
+        fun withdraw(requestId: String) =
+            step(requestId, "Taken back.") {
+                when (val result = repository.withdrawRequest(requestId)) {
+                    is NetworkResult.Success -> repository.mine()
+                    is NetworkResult.Failure -> result
+                }
+            }
+
+        fun arrive() {
+            viewModelScope.launch { refresh(quiet = false) }
+        }
+    }
+
+data class MyCrewDaysActions(
+    val onBack: () -> Unit,
+    val onOpenVisit: (bookingId: String) -> Unit,
+    val onOpenInvitation: (code: String) -> Unit,
+    val onAsk: () -> Unit,
+)
+
+@Composable
+fun MyCrewDaysScreen(
+    actions: MyCrewDaysActions,
+    viewModel: MyCrewDaysViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val problem by viewModel.problem.collectAsStateWithLifecycle()
+    val toast = remember { ToastController() }
+    LifecycleResumeEffect(Unit) {
+        viewModel.arrive()
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(Unit) { viewModel.done.collect { done -> done.notice?.let(toast::success) } }
+    LaunchedEffect(problem) { problem?.let(toast::error) }
+    CrewDayPage(
+        title = "Your Crew Days",
+        onBack = actions.onBack,
+        state = state,
+        onRetry = viewModel::load,
+        tag = "crewDays.mine",
+        toast = toast,
+    ) { list ->
+        CrewDayColumn {
+            val empty = list.upcoming.isEmpty() && list.requests.isEmpty() && list.past.isEmpty()
+            if (empty) {
+                EmptyState(
+                    icon = PantopusIcon.CalendarDays,
+                    headline = "One crew, several homes, one trip",
+                    subcopy =
+                        "Ask a crew you like to spend a day on your street. Each home gets its own price and pays only for " +
+                            "its own work.",
+                    ctaTitle = "Ask for a day",
+                    onCta = actions.onAsk,
+                )
+            } else {
+                CrewDayButton(
+                    "Ask for a day",
+                    actions.onAsk,
+                    Modifier.testTag("crewDays.ask"),
+                    CrewDayButtonStyle.Secondary,
+                    PantopusIcon.Plus,
+                )
+            }
+            Section("Coming up", list.upcoming) { CrewDayVisitRow(it, { actions.onOpenVisit(it.id) }) }
+            Section("Days you asked for", list.requests) { request ->
+                RequestCard(request, withdrawing = busy == request.id, actions.onOpenInvitation) { viewModel.withdraw(request.id) }
+            }
+            Section("Coming near your home", list.nearby) { CrewDayNearbyRow(it, { actions.onOpenInvitation(it.code) }) }
+            Section("Past", list.past) { CrewDayVisitRow(it, { actions.onOpenVisit(it.id) }) }
+        }
+    }
+}
+
+@Composable
+internal fun <T> Section(
+    title: String,
+    items: List<T>,
+    row: @Composable (T) -> Unit,
+) {
+    if (items.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        CrewDayHeading(title)
+        items.forEach { row(it) }
+    }
+}
+
+@Composable
+private fun RequestCard(
+    request: CrewDayRequestDto,
+    withdrawing: Boolean,
+    onOpenInvitation: (String) -> Unit,
+    onWithdraw: () -> Unit,
+) {
+    val offer = request.offer
+    CrewDayCard {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+            Text("${request.serviceLabel} on ${request.streetLabel}", style = semibold, color = PantopusColors.appText)
+            CrewDayQuiet(request.crew?.name ?: "Any local crew")
+        }
+        request.statusText?.let {
+            CrewDayChip(
+                it,
+                when {
+                    offer != null -> "good"
+                    request.status == "no_crew" -> "neutral"
+                    else -> "info"
+                },
+            )
+        }
+        request.answerNote?.takeIf(
+            String::isNotBlank,
+        )?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
+        if (offer != null) {
+            CrewDayButton("Check my price and share", { onOpenInvitation(offer.code) })
+        } else if (request.status == "requested") {
+            CrewDayButton("Take back this request", onWithdraw, style = CrewDayButtonStyle.Quiet, busy = withdrawing)
+        }
+    }
+}

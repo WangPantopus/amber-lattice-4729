@@ -2,8 +2,9 @@
 //  ProfileInsightCards.swift
 //  Pantopus
 //
-//  The Monthly Receipt — earnings / spending / neighbors helped / posts, an
-//  expandable detail block, and a share sheet. Your profile opens it from its
+//  Your month — people helped, posts, connections and reviews, an expandable
+//  detail block, and a share sheet. Never money: that is in Pay & Wallet, and
+//  only there, so nothing about it is on a profile or in what is shared. Your profile opens it from its
 //  "Your <month>" line, expanded, and at once from the `monthly_receipt` push.
 //  Mirrors RN `components/profile/MonthlyReceiptCard.tsx`. (The invite card
 //  became your profile's "Invite neighbors" row.)
@@ -33,14 +34,9 @@ public struct MonthlyReceiptCard: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             header
-            if let highlight = receipt.highlight, !highlight.isEmpty {
-                Text(highlight)
-                    .pantopusTextStyle(.small)
-                    .italic()
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-            }
             statsGrid
             if isExpanded { details }
+            moneyRow
             shareButton
         }
         .padding(Spacing.s4)
@@ -85,22 +81,6 @@ public struct MonthlyReceiptCard: View {
             spacing: Spacing.s2
         ) {
             statBox(
-                icon: .briefcase,
-                tint: Theme.Color.success,
-                background: Theme.Color.successBg,
-                value: Self.dollars(receipt.earnings.totalCents),
-                label: "Earned",
-                identifier: "monthlyReceipt.earned"
-            )
-            statBox(
-                icon: .creditCard,
-                tint: Theme.Color.primary600,
-                background: Theme.Color.primary50,
-                value: Self.dollars(receipt.spending.totalCents),
-                label: "Spent",
-                identifier: "monthlyReceipt.spent"
-            )
-            statBox(
                 icon: .users,
                 tint: Theme.Color.business,
                 background: Theme.Color.appSurfaceSunken,
@@ -115,6 +95,22 @@ public struct MonthlyReceiptCard: View {
                 value: "\(receipt.community.postsCreated)",
                 label: "Posts",
                 identifier: "monthlyReceipt.posts"
+            )
+            statBox(
+                icon: .userPlus,
+                tint: Theme.Color.primary600,
+                background: Theme.Color.primary50,
+                value: "\(receipt.community.connectionsMade)",
+                label: "New connections",
+                identifier: "monthlyReceipt.connections"
+            )
+            statBox(
+                icon: .star,
+                tint: Theme.Color.success,
+                background: Theme.Color.successBg,
+                value: "\(receipt.reputation.reviewsReceived)",
+                label: "Reviews",
+                identifier: "monthlyReceipt.reviews"
             )
         }
     }
@@ -157,16 +153,12 @@ public struct MonthlyReceiptCard: View {
                     ("Free items claimed", "\(receipt.marketplace.freeItemsClaimed)")
                 ])
             }
-            detailSection("Earnings breakdown", rows: [
-                ("Gigs completed (as worker)", "\(receipt.earnings.gigCount)"),
-                ("Top category", receipt.earnings.topCategory ?? "N/A")
-            ])
-            detailSection("Community", rows: [
-                ("Connections made", "\(receipt.community.connectionsMade)")
+            detailSection("Tasks", rows: [
+                ("Tasks you were paid for", "\(receipt.earnings.gigCount)"),
+                ("What you did most", receipt.earnings.topCategory ?? "Nothing yet")
             ])
             detailSection("Reputation", rows: [
                 ("Current rating", Self.rating(receipt.reputation.currentRating)),
-                ("Reviews received", "\(receipt.reputation.reviewsReceived)"),
                 ("Rating change", Self.signedRating(receipt.reputation.ratingChange))
             ])
         }
@@ -193,6 +185,31 @@ public struct MonthlyReceiptCard: View {
         }
     }
 
+    private var moneyRow: some View {
+        Button { DeepLinkRouter.shared.handle(path: "/wallet") } label: {
+            HStack(spacing: Spacing.s3) {
+                Icon(.wallet, size: 18, color: Theme.Color.appTextSecondary).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Pay & Wallet")
+                        .scaledFont(14, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                    Text("Your money is there, and only there.")
+                        .scaledFont(12.5)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                Spacer(minLength: Spacing.s2)
+                Icon(.chevronRight, size: 16, color: Theme.Color.appTextSecondary).accessibilityHidden(true)
+            }
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+            .pointerRowHover()
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("monthlyReceipt.wallet")
+    }
+
     private var shareButton: some View {
         Button(action: onShare) {
             HStack(spacing: Spacing.s2) {
@@ -216,10 +233,6 @@ public struct MonthlyReceiptCard: View {
 
     // MARK: Formatting — the server owns the numbers; we only format.
 
-    static func dollars(_ cents: Int) -> String {
-        String(format: "$%.2f", Double(cents) / 100)
-    }
-
     static func rating(_ value: Double?) -> String {
         guard let value, value > 0 else { return "N/A" }
         return String(format: "%.1f", value)
@@ -230,11 +243,16 @@ public struct MonthlyReceiptCard: View {
         return (value >= 0 ? "+" : "") + String(format: "%.2f", value)
     }
 
-    /// The message RN's `handleShareReceipt` composes.
+    /// What Share sends: what they did, never what it paid.
     static func shareMessage(_ receipt: MonthlyReceiptDTO) -> String {
-        let earned = String(format: "%.2f", Double(receipt.earnings.totalCents) / 100)
-        let highlight = receipt.highlight.map { "\($0) " } ?? ""
-        return "My \(receipt.period.label) on Pantopus: \(highlight)"
-            + "I earned $\(earned) and helped \(receipt.community.neighborsHelped) people."
+        let helped = receipt.community.neighborsHelped
+        let posts = receipt.community.postsCreated
+        let connections = receipt.community.connectionsMade
+        let facts = [
+            helped > 0 ? "\(helped) \(helped == 1 ? "person" : "people") helped" : nil,
+            posts > 0 ? "\(posts) \(posts == 1 ? "post" : "posts")" : nil,
+            connections > 0 ? "\(connections) new \(connections == 1 ? "connection" : "connections")" : nil
+        ].compactMap(\.self)
+        return "My \(receipt.period.label) on Pantopus" + (facts.isEmpty ? "." : ": \(facts.joined(separator: ", ")).")
     }
 }

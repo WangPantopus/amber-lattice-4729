@@ -346,6 +346,13 @@ public final class GigDetailViewModel {
         viewerIsOwner && question.isAnswered
     }
 
+    /// Your own insights for this task: one you posted has its page; one you did is among the tasks you did.
+    var insightsPath: String? {
+        guard let me = currentUserId, !me.isEmpty, let gig = rawGig else { return nil }
+        if gig.userId == me { return "task/\(gigId)" }
+        return gig.acceptedBy == me ? "tasks?view=did" : nil
+    }
+
     /// Upvote gate — any signed-in viewer.
     public var canUpvoteQuestion: Bool {
         currentUserId != nil

@@ -1,0 +1,271 @@
+package app.pantopus.android.ui.screens.crewday.crew
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.crewday.CrewDayListDto
+import app.pantopus.android.data.api.models.crewday.CrewDayProgressDto
+import app.pantopus.android.data.api.models.crewday.CrewDayRequestDto
+import app.pantopus.android.data.api.models.crewday.CrewDayRowDto
+import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.crewday.CrewDayCrewRepository
+import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.screens.crewday.CrewDayButton
+import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
+import app.pantopus.android.ui.screens.crewday.CrewDayCard
+import app.pantopus.android.ui.screens.crewday.CrewDayChip
+import app.pantopus.android.ui.screens.crewday.CrewDayColumn
+import app.pantopus.android.ui.screens.crewday.CrewDayField
+import app.pantopus.android.ui.screens.crewday.CrewDayPage
+import app.pantopus.android.ui.screens.crewday.CrewDayProblem
+import app.pantopus.android.ui.screens.crewday.CrewDayProgress
+import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
+import app.pantopus.android.ui.screens.crewday.CrewDaySheet
+import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
+import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.mine.CrewDayRowCard
+import app.pantopus.android.ui.screens.crewday.mine.Section
+import app.pantopus.android.ui.screens.crewday.semibold
+import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusTextStyle
+import app.pantopus.android.ui.theme.Spacing
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.launch
+import java.time.YearMonth
+import java.time.format.TextStyle
+import java.util.Locale
+import javax.inject.Inject
+
+/** A business's Crew Days: what needs the crew first, then its days. */
+@HiltViewModel
+class CrewDaysTabViewModel
+    @Inject
+    constructor(
+        private val repository: CrewDayCrewRepository,
+        kept: SavedStateHandle,
+    ) : CrewDayStepsViewModel<CrewDayListDto>() {
+        val businessId: String = kept.get<String>(BUSINESS_ID_KEY).orEmpty()
+
+        override suspend fun read(): NetworkResult<CrewDayListDto> = repository.list(businessId)
+
+        fun arrive() {
+            viewModelScope.launch { refresh(quiet = false) }
+        }
+
+        fun decline(
+            requestId: String,
+            note: String,
+        ) = step(DECLINE, "Sent.") {
+            when (val result = repository.declineRequest(requestId, note.trim())) {
+                is NetworkResult.Success -> repository.list(businessId)
+                is NetworkResult.Failure -> result
+            }
+        }
+
+        companion object {
+            const val BUSINESS_ID_KEY = "businessId"
+            const val DECLINE = "decline"
+        }
+    }
+
+data class CrewDaysTabActions(
+    val onBack: () -> Unit,
+    val onOpenDay: (businessId: String, dayId: String) -> Unit,
+    val onCreate: (businessId: String, requestId: String?, fill: Boolean) -> Unit,
+    /** The business's page, to publish it. */
+    val onPublish: (businessId: String) -> Unit,
+    val onPayouts: (businessId: String) -> Unit,
+)
+
+@Composable
+fun CrewDaysTab(
+    actions: CrewDaysTabActions,
+    viewModel: CrewDaysTabViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val problem by viewModel.problem.collectAsStateWithLifecycle()
+    val toast = remember { ToastController() }
+    var declining by rememberSaveable { mutableStateOf<String?>(null) }
+    val businessId = viewModel.businessId
+    LifecycleResumeEffect(Unit) {
+        viewModel.arrive()
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(Unit) {
+        viewModel.done.collect { done ->
+            declining = null
+            done.notice?.let(toast::success)
+        }
+    }
+    CrewDayPage("Crew Days", actions.onBack, state, viewModel::load, "crewDays.crew", toast, crew = true) { list ->
+        val open: (CrewDayRowDto) -> Unit = { actions.onOpenDay(businessId, it.id) }
+        val empty = (list.needsYou + list.active + list.drafts + list.past).isEmpty()
+        CrewDayColumn {
+            val keeps = percent(list.feePct)
+            CrewDayQuiet("Serve several homes on one trip. Pantopus keeps $keeps of each price before tax, card processing included.")
+            Readiness(list, businessId, actions)
+            val canCreate = list.canEdit && list.readiness.ready
+            if (canCreate && !empty) CreateButton(businessId, actions)
+            Section("Streets asking for you", list.requests) { request ->
+                AskingStreet(
+                    request,
+                    onSetUp = { actions.onCreate(businessId, request.id, false) }.takeIf { list.readiness.ready },
+                    onDecline = {
+                        viewModel.clearProblem()
+                        declining = request.id
+                    },
+                )
+            }
+            Section("Needs you", list.needsYou) { DayRow(it, open) }
+            if (canCreate && empty) FirstDay(businessId, actions)
+            Section("Open", list.active) { DayRow(it, open) }
+            Section("Drafts", list.drafts) { DayRow(it, open) }
+            Section("Past", list.past) { DayRow(it, open) }
+            if (canCreate && !empty) FillButton("Fill my remaining schedule", businessId, actions)
+            if (empty && !list.canEdit) CrewDayQuiet("No Crew Days yet.")
+        }
+    }
+    declining?.let { requestId ->
+        CrewPane {
+            var note by rememberSaveable { mutableStateOf("") }
+            CrewDaySheet("Tell them you can't make it", { declining = null }, "crewDays.decline") {
+                CrewDayField("A short note (optional)", note, { note = it }, placeholder = "We're full until April.", lines = 2, max = 300)
+                CrewDayProblem(problem)
+                CrewDayButton("Send", { viewModel.decline(requestId, note) }, busy = busy == CrewDaysTabViewModel.DECLINE)
+            }
+        }
+    }
+}
+
+/** "15%", "2.5%". */
+internal fun percent(value: Double): String = (if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()) + "%"
+
+@Composable
+private fun Readiness(
+    list: CrewDayListDto,
+    businessId: String,
+    actions: CrewDaysTabActions,
+) {
+    if (list.readiness.ready || !list.canEdit) return
+    CrewDayStateCard("warn", "Before you open a Crew Day", "Homes reserve with a card, so your page and payouts have to be ready first.") {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+            if ("publish_page" in list.readiness.missing) {
+                CrewDayButton("Publish your page", { actions.onPublish(businessId) }, style = CrewDayButtonStyle.Secondary)
+            }
+            if ("set_up_payouts" in list.readiness.missing) {
+                CrewDayButton("Set up payouts", { actions.onPayouts(businessId) }, style = CrewDayButtonStyle.Secondary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AskingStreet(
+    request: CrewDayRequestDto,
+    onSetUp: (() -> Unit)?,
+    onDecline: () -> Unit,
+) {
+    CrewDayCard {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+            Text("${request.serviceLabel} on ${request.streetLabel}, ${request.city}", style = semibold, color = PantopusColors.appText)
+            CrewDayQuiet(request.months.joinToString(", ", transform = ::monthName))
+            request.note?.takeIf(
+                String::isNotBlank,
+            )?.let { Text("“$it”", style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
+        }
+        onSetUp?.let { CrewDayButton("Set up a day", it, style = CrewDayButtonStyle.Secondary) }
+        CrewDayButton("Can't make it", onDecline, style = CrewDayButtonStyle.Quiet)
+    }
+}
+
+private fun monthName(key: String): String =
+    if (key == "any") "Any time" else runCatching { YearMonth.parse(key).month.getDisplayName(TextStyle.FULL, Locale.US) }.getOrDefault(key)
+
+@Composable
+private fun CreateButton(
+    businessId: String,
+    actions: CrewDaysTabActions,
+) = CrewDayButton(
+    "Create a Crew Day",
+    { actions.onCreate(businessId, null, false) },
+    Modifier.testTag("crewDays.create"),
+    icon = PantopusIcon.Plus,
+)
+
+@Composable
+private fun FillButton(
+    label: String,
+    businessId: String,
+    actions: CrewDaysTabActions,
+) = CrewDayButton(
+    label,
+    { actions.onCreate(businessId, null, true) },
+    Modifier.testTag("crewDays.fill"),
+    CrewDayButtonStyle.Secondary,
+    PantopusIcon.Clock,
+)
+
+/** While there is nothing yet: what a day is, and offering only what is left of one. */
+@Composable
+private fun FirstDay(
+    businessId: String,
+    actions: CrewDaysTabActions,
+) {
+    CrewDayCard(title = "Create a Crew Day") {
+        CrewDayQuiet("Pick a street and a date, set your prices, then share one link or a card with a QR code.")
+        CreateButton(businessId, actions)
+    }
+    CrewDayCard(title = "Fill my remaining schedule") {
+        CrewDayQuiet("Already have a job nearby? Offer only the time that's left. Your customer stays private.")
+        FillButton("Fill a day", businessId, actions)
+    }
+}
+
+/** A day in the list: the date and the street first, then how many homes. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DayRow(
+    day: CrewDayRowDto,
+    onOpen: (CrewDayRowDto) -> Unit,
+) {
+    CrewDayRowCard({ onOpen(day) }, Modifier.testTag("crewDays.day.${day.id}")) {
+        Text("${day.dateText}, ${day.streetLabel}", style = semibold, color = PantopusColors.appText)
+        CrewDayQuiet("${day.title}, ${day.windowText}")
+        Text(
+            if (day.state.key == "open") "${day.committed} of ${day.capacity} homes reserved" else day.state.title,
+            style = PantopusTextStyle.small,
+            color = PantopusColors.appTextStrong,
+        )
+        FlowRow(
+            modifier = Modifier.padding(top = Spacing.s1),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
+            verticalArrangement = Arrangement.spacedBy(Spacing.s1),
+        ) {
+            CrewDayChip(day.state.label, day.state.tone)
+            if (day.needsReply > 0) CrewDayChip("${day.needsReply} ${if (day.needsReply == 1) "needs" else "need"} a reply", "warn")
+        }
+        val minimum = day.minHomes
+        if (day.state.key == "forming" && minimum != null) {
+            CrewDayProgress(CrewDayProgressDto(minOf(day.committed, minimum), minimum), Modifier.padding(top = Spacing.s2))
+        }
+    }
+}

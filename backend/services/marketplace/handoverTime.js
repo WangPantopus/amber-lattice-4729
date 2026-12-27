@@ -106,6 +106,9 @@ function refusal(done, { side, name, zone }) {
   }
 }
 
+/** The first name, as its page has it. */
+const firstOf = (userId) => require('../deals/talk/tell').firstOf(userId);
+
 /** `what`: suggest, yes, no or take_back. Answers { offer }. */
 async function change({ offerId, userId, listing, what, id = null, ...given }) {
   const offer = await sales.fetchOffer(offerId);
@@ -114,13 +117,13 @@ async function change({ offerId, userId, listing, what, id = null, ...given }) {
   const more = what === 'suggest' ? read(given) : { id };
   const { data: done, error } = await supabaseAdmin.rpc('change_item_time', { p_offer_id: offerId, p_what: what, p_by: side, p_actor_id: userId, p_more: more });
   if (error) {
-    if (/^(40|55P03|57014)/.test(error.code || '')) throw new DealError(503, 'TRY_AGAIN', 'Something else was happening with this sale. Try again.');
+    if (/^(40|55P03|57014)/.test(error.code || '')) throw new DealError(409, 'TRY_AGAIN', 'Something else was happening with this sale. Try again in a moment.');
     throw Object.assign(new Error(`change_item_time: ${error.message}`), { code: error.code });
   }
   const zone = handoff.zoneOf(listing);
   const other = side === 'buyer' ? offer.seller_id : offer.buyer_id;
-  if (done.error) throw refusal(done, { side, zone, name: done.error === 'OPEN' ? await sales.getUserName(other) : null });
-  if (!done.again) await tell(done, { what, zone, who: await sales.getUserName(userId), to: other });
+  if (done.error) throw refusal(done, { side, zone, name: done.error === 'OPEN' ? await firstOf(other) : null });
+  if (!done.again) await tell(done, { what, zone, who: await firstOf(userId), to: other });
   return { offer: done.offer };
 }
 

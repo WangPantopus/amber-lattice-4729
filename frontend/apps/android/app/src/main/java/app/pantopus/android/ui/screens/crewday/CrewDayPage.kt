@@ -1,0 +1,199 @@
+@file:Suppress("MatchingDeclarationName", "LongParameterList", "MagicNumber")
+
+package app.pantopus.android.ui.screens.crewday
+
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.ui.components.EmptyState
+import app.pantopus.android.ui.components.ErrorState
+import app.pantopus.android.ui.components.LocalHostedInTab
+import app.pantopus.android.ui.components.OfflineBannerHost
+import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.ToastController
+import app.pantopus.android.ui.components.ToastHost
+import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
+import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBarAction
+import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusTextStyle
+import app.pantopus.android.ui.theme.Radii
+import app.pantopus.android.ui.theme.Spacing
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.StateFlow
+import javax.inject.Inject
+
+/** Whether the phone is online, for the strip over every Crew Day page. */
+@HiltViewModel
+class CrewDayConnectionViewModel
+    @Inject
+    constructor(
+        monitor: NetworkMonitor,
+    ) : ViewModel() {
+        val isOnline: StateFlow<Boolean> = monitor.isOnline
+    }
+
+/** Wide enough to read, and never stretched across a tablet. */
+private val PAGE_WIDTH = 640.dp
+
+/**
+ * A Crew Day page: its bar, what it shows ([state]) and its notices. [crew]: one of the crew's own pages, whose buttons
+ * are Business Mode's violet.
+ */
+@Composable
+fun <T> CrewDayPage(
+    title: String,
+    onBack: () -> Unit,
+    state: CrewDayUiState<T>,
+    onRetry: () -> Unit,
+    tag: String,
+    toast: ToastController,
+    crew: Boolean = false,
+    action: ContentDetailTopBarAction? = null,
+    secondaryAction: ContentDetailTopBarAction? = null,
+    connection: CrewDayConnectionViewModel = hiltViewModel(),
+    content: @Composable (T) -> Unit,
+) {
+    val online by connection.isOnline.collectAsStateWithLifecycle()
+    Box(modifier = Modifier.fillMaxSize().background(PantopusColors.appBg).testTag(tag)) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            ContentDetailTopBar(title = title, onBack = onBack, action = action, secondaryAction = secondaryAction)
+            OfflineBannerHost(isOffline = !online) {
+                CompositionLocalProvider(LocalHostedInTab provides crew) {
+                    when (state) {
+                        CrewDayUiState.Loading -> CrewDaySkeleton()
+                        is CrewDayUiState.Error ->
+                            if (state.closed) {
+                                EmptyState(
+                                    icon = PantopusIcon.Info,
+                                    headline = "You can't open this",
+                                    subcopy = state.message,
+                                    ctaTitle = "Go back",
+                                    onCta = onBack,
+                                )
+                            } else {
+                                ErrorState(message = state.message, onRetry = onRetry)
+                            }
+                        is CrewDayUiState.Loaded -> content(state.data)
+                    }
+                }
+            }
+        }
+        ToastHost(controller = toast)
+    }
+}
+
+/**
+ * A page's scrolling column, in the middle of a wide window. When [stands] changes (the visit is paid, the day is
+ * confirmed), the page goes back to its top, where it says so.
+ */
+@Composable
+fun CrewDayColumn(
+    modifier: Modifier = Modifier,
+    scroll: ScrollState = rememberScrollState(),
+    padded: Boolean = true,
+    stands: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var shown by rememberSaveable { mutableStateOf(stands) }
+    LaunchedEffect(stands) {
+        if (stands != shown) {
+            shown = stands
+            scroll.animateScrollTo(0)
+        }
+    }
+    Box(modifier = modifier.fillMaxSize().verticalScroll(scroll), contentAlignment = Alignment.TopCenter) {
+        Column(
+            modifier =
+                Modifier
+                    .widthIn(max = PAGE_WIDTH)
+                    .fillMaxWidth()
+                    .then(
+                        if (padded) Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s4, bottom = Spacing.s10) else Modifier,
+                    ),
+            verticalArrangement = Arrangement.spacedBy(Spacing.s4),
+            content = content,
+        )
+    }
+}
+
+/** The shape of a page while it is read: its title, where it stands, its buttons and cards. */
+@Composable
+fun CrewDaySkeleton(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(Spacing.s4).testTag("crewDay.loading"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s4),
+    ) {
+        Shimmer(width = 220.dp, height = 28.dp, cornerRadius = Radii.md)
+        listOf(96, 48, 160, 120).forEach {
+            Shimmer(width = 328.dp, height = it.dp, cornerRadius = Radii.xl, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+/** A sheet for one step: its title, what it means, then the step. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CrewDaySheet(
+    title: String,
+    onDismiss: () -> Unit,
+    tag: String,
+    subhead: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.sheetKeyboardRules(),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = PantopusColors.appSurface,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = Spacing.s4)
+                    .padding(bottom = Spacing.s5)
+                    .testTag(tag),
+            verticalArrangement = Arrangement.spacedBy(Spacing.s4),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+                CrewDayHeading(title, style = PantopusTextStyle.h3)
+                subhead?.let { CrewDayQuiet(it) }
+            }
+            content()
+        }
+    }
+}

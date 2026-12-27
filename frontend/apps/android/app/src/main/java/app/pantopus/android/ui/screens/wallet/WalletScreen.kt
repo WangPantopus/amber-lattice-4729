@@ -788,7 +788,8 @@ private fun Hero(content: WalletContent) {
                 ),
                 BalanceHeroSplitCell(
                     icon = PantopusIcon.TrendingUp,
-                    overline = "This month",
+                    // What reached the wallet this month: the summary under it counts everything earned.
+                    overline = "Into wallet",
                     value = content.monthValue,
                     note = content.monthMeta,
                 ),

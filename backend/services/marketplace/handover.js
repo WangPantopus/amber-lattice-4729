@@ -47,7 +47,7 @@ const reasonLine = (why) => { const found = [...REASONS.buyer, ...REASONS.seller
 const leftLine = (who, why) => { const said = reasonLine(why); return said && { did: PROBLEMS.some(([key]) => key === why) ? `${who} didn’t take it` : `${who} canceled`, said }; };
 
 /** What was said, for the person who looks at it. */
-const saidOf = (problem) => ({ pantopus: 'Pantopus held the card in a way the buyer hadn’t allowed', no_answer: 'The seller says the buyer has it, and the buyer hasn’t answered for a day', blocked: 'One of them blocked the other after the seller said it was handed over', canceled: 'The buyer canceled after the seller said it was handed over' }[problem.what]
+const saidOf = (problem) => ({ not_charged: 'The buyer says they have it, and the charge didn’t go through', pantopus: 'Pantopus held the card in a way the buyer hadn’t allowed', no_answer: 'The seller says the buyer has it, and the buyer hasn’t answered for a day', blocked: 'One of them blocked the other after the seller said it was handed over', canceled: 'The buyer canceled after the seller said it was handed over' }[problem.what]
   || [...PROBLEMS, NOT_RECEIVED, ...REASONS.buyer].find(([key]) => key === problem.what)?.[1] || privately.forAdmin(problem.what) || problem.what);
 
 const CODE_WARNING = (price, noun) => `Giving this code to the seller pays them ${price}. Give it only when the ${noun} is in front of you and you’ve looked it over.`;
@@ -152,7 +152,7 @@ function view(listing, offer, { reader, held = null, ended = false, name = null,
     const net = held.payment.amount_total - (held.payment.amount_platform_fee || 0);
     return {
       state, title: { problem: problem?.what === 'no_answer' ? `${who} hasn’t answered` : buyerSaysSo(problem) ? 'The buyer says something is wrong' : 'We’re looking at it', asked: 'Do you still have it?', held: given ? `Waiting for ${who} to confirm` : `${price} is held on ${name ? `${name}’s` : 'the buyer’s'} card` }[state],
-      line: { problem: 'You haven’t been paid. We’re looking at it. If you still have it, don’t hand it over.', asked: `${reason ? `${reason.did}. “${reason.said}”` : 'This was canceled.'} If you still have it, we release the hold on their card now. If you don’t answer, it’s released by ${asked ? clock(until) : ''}.`, held: `Not paid yet. You receive ${words.dollars(net)} when they confirm that they have it.${Date.parse(freeUntil) > ms && !open && !given ? ` ${who} can cancel freely until ${clock(freeUntil)}: wait until then before you prepare or leave.` : ''}` }[state],
+      line: { problem: problem?.what === 'not_charged' ? `You haven’t been paid. ${who} said that they have it, and the payment didn’t go through. We’re looking at it.` : 'You haven’t been paid. We’re looking at it. If you still have it, don’t hand it over.', asked: `${reason ? `${reason.did}. “${reason.said}”` : 'This was canceled.'} If you still have it, we release the hold on their card now. If you don’t answer, it’s released by ${asked ? clock(until) : ''}.`, held: `Not paid yet. You receive ${words.dollars(net)} when they confirm that they have it.${Date.parse(freeUntil) > ms && !open && !given ? ` ${who} can cancel freely until ${clock(freeUntil)}: wait until then before you prepare or leave.` : ''}` }[state],
       you_receive_cents: net, time, warning: SELLER_WARNING, cancel: asked ? null : cancel, still_have: asked ? { label: 'Yes, I still have it' } : null, handed_over: theyHaveIt,
       code: problem || asked ? null : { label: 'Enter the buyer’s code', enabled: open && Boolean(code?.opened_at) && left > 0 && !outdated, why: outdated ? 'They have to look at what you corrected first.' : left <= 0 ? 'Too many wrong codes. They can still confirm on their own phone.' : !open ? early : code?.opened_at ? null : 'It’s on the buyer’s phone, for a door without a connection.', tries_left: Math.max(left, 0) },
     };
@@ -160,11 +160,12 @@ function view(listing, offer, { reader, held = null, ended = false, name = null,
   const state = problem ? 'problem' : asked ? 'asked' : 'held';
   return {
     state, title: { problem: 'We’re looking at it', asked: `We asked ${name || 'the seller'} whether they still have it`, held: given ? 'The seller says you have it' : `${price} is held on your card` }[state],
-    line: { problem: 'Your card stays held and isn’t charged meanwhile. If it’s solved, you can still confirm.', asked: `The hold on your card goes as soon as they say yes, and by ${asked ? clock(until) : ''} if they say nothing. If you do have it, confirm instead.`, held: given ? 'Confirm if that’s so. If not, or if something is wrong, tell us.' : 'You’re charged when you confirm that you have it, never because time passed.' }[state],
+    line: { problem: problem?.what === 'not_charged' ? 'You said that you have it, and your card wasn’t charged. You can still confirm it once more: it’s charged then.' : 'Your card stays held and isn’t charged meanwhile. If it’s solved, you can still confirm.', asked: `The hold on your card goes as soon as they say yes, and by ${asked ? clock(until) : ''} if they say nothing. If you do have it, confirm instead.`, held: given ? 'Confirm if that’s so. If not, or if something is wrong, tell us.' : 'You’re charged when you confirm that you have it, never because time passed.' }[state],
     warning: null, time, cancel,
     // Fetched as soon as there is a hold and kept hidden, so that it is on the phone at a door without a connection. Shown from the handover time.
     code: problem || asked ? null : { label: 'No connection at the door? Use a code', enabled: open && left > 0 && !outdated, fetch: left > 0 && !outdated, show_from: from, why: outdated ? 'The seller corrected something. Look at your offer again first.' : left <= 0 ? 'Too many wrong codes were typed. Confirm here instead.' : open ? null : early, warning: CODE_WARNING(price, facts.nounOf(listing)) },
-    problem: problem || asked ? null : { label: 'Something is wrong', enabled: open, why: open ? null : early, title: 'What’s wrong?', warning: looked ? null : DOOR_WARNING, choices: listed(given ? [NOT_RECEIVED, ...PROBLEMS.slice(0, 3)] : PROBLEMS),
+    // (That they weren't charged is only what the clock noted: they can still say what is wrong.)
+    problem: (problem && problem.what !== 'not_charged') || asked ? null : { label: 'Something is wrong', enabled: open, why: open ? null : early, title: 'What’s wrong?', warning: looked ? null : DOOR_WARNING, choices: listed(given ? [NOT_RECEIVED, ...PROBLEMS.slice(0, 3)] : PROBLEMS),
       has_it: { question: 'Do you have it?', yes: 'Yes, I took it', no: given ? 'No' : 'No, I didn’t take it', yes_line: LOOKS, no_line: looked ? LOOKS : asksLine }, line: looked ? LOOKS : asksLine },
   };
 }
@@ -197,6 +198,8 @@ function endedView(offer, { seller, who, price, problem, ms }) {
   const card = note.why === 'still_have' ? 'The seller still has it, so you don’t pay for it. If your card was charged, all of it goes back to you.' : note.held !== true ? 'Nothing was charged.' : { letting_go: note.unclear_at ? 'We’re checking that the hold on your card is gone.' : 'We’re releasing the hold on your card.', let_go: `We’ve released your card hold. ${BANK}`, closed: 'Nothing was charged.' }[offer.ending];
   // What the seller's own reason did to the listing.
   const off = seller && note.by === 'seller' ? { sold_elsewhere: ' It’s marked as sold.', broken_or_changed: ' It’s off sale until you put it back.' }[note.why] || '' : '';
+  // They have it, the charge failed until the bank's end, and nobody was paid: it isn't put back on sale by itself (end_item_offer).
+  if (seller && note.by === 'clock' && offer.handover?.received_at) return { state: 'canceled', title: 'The time is over', line: `${who} said that they have it, and the payment didn’t go through. You haven’t been paid. It isn’t back on sale: if you still have it, you can put it back.` };
   // Nobody called it off when only the time ran out (17-founder-review.md, 1.4).
   return { state: 'canceled', title: note.by === 'clock' ? 'The time is over' : 'This was canceled', line: `${said}${seller ? `Don’t hand it over.${off}` : card}` };
 }

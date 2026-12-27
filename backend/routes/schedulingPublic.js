@@ -3,7 +3,7 @@
 //   GET  /book/:slug                          -> page + visible event types (is_live gate)
 //   While `public_scheduling` is off (schedulingShared.requireSchedulingOn) the slots, one-off link, booking and
 //   waitlist routes answer 403; GET /book/:slug stays, because the package page the launch scope keeps reads it.
-//   GET  /book/:slug/:eventTypeSlug/slots      -> computed free slots
+//   GET  /book/:slug/:eventTypeSlug/slots      -> computed free slots (`asked`: services/scheduling/noTimes.js)
 //   POST /book/:slug/:eventTypeSlug            -> create a booking (write-limited, email-bound)
 //   GET  /booking/:token                       -> manage view via token
 //   GET  /booking/:token/ics                   -> calendar invite (.ics)
@@ -34,6 +34,7 @@ const { couponFrom } = require('../services/coupons/savedCoupons');
 const { buildIcs } = require('../services/scheduling/icsService');
 const { cancelOutcome, ifCancelled, moneyShown } = require('../services/scheduling/bookingMoney');
 const newTime = require('../services/scheduling/newTime');
+const { noteNoTimes } = require('../services/scheduling/noTimes');
 const { businessNameOf } = require('../services/scheduling/bookingNotifyService');
 const { isBlocked } = require('../services/blockService');
 const { bookingWhere, customerAddress, eventTypeWhere, placeForGuest, placesFor, serviceNameOf, whereTextFor, withoutAddress } = require('../services/scheduling/bookingPlace');
@@ -269,7 +270,7 @@ async function loadPageEventType(slug, eventTypeSlug) {
 
 // ---------- GET /book/:slug/:eventTypeSlug/slots ----------
 
-router.get('/book/:slug/:eventTypeSlug/slots', requireSchedulingOn, previewLimiter, asyncHandler(async (req, res) => {
+router.get('/book/:slug/:eventTypeSlug/slots', requireSchedulingOn, previewLimiter, optionalAuth, asyncHandler(async (req, res) => {
   const { page, eventType } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
   if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND' });
   const from = req.query.from;
@@ -284,18 +285,17 @@ router.get('/book/:slug/:eventTypeSlug/slots', requireSchedulingOn, previewLimit
   // otherwise the slots offered here can't be booked. Ignored unless it is one of
   // eventType.durations.
   const requestedDuration = Number.parseInt(req.query.duration_min, 10);
-  const [slots, view] = await Promise.all([
-    availabilityService.computeSlots({
-      ownerType: eventType.owner_type,
-      ownerId: eventType.owner_id,
-      eventType,
-      from,
-      to,
-      viewerTimezone: tz,
-      durationMin: Number.isFinite(requestedDuration) ? requestedDuration : undefined,
-    }),
-    publicEventType(eventType),
-  ]);
+  const times = (first, last) => availabilityService.computeSlots({
+    ownerType: eventType.owner_type,
+    ownerId: eventType.owner_id,
+    eventType,
+    from: first,
+    to: last,
+    viewerTimezone: tz,
+    durationMin: Number.isFinite(requestedDuration) ? requestedDuration : undefined,
+  });
+  const [slots, view] = await Promise.all([times(from, to), publicEventType(eventType)]);
+  noteNoTimes(req, { eventType, slots, tz, times });
   // Who could host is internal. A service shared out among several people names them, by an id of this service's own.
   res.json({
     eventType: await withQuestions(view, eventType.id),
