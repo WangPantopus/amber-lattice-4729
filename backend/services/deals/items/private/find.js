@@ -49,7 +49,7 @@ function asItem(row) {
 
 /** Where this person looks at private things from, or why they can't: { home, why }. `homeId`: the home their goal is measured from. */
 async function standing(userId, homeId = null) {
-  try { await people.assertAdult(userId); } catch (err) { if (err.code === 'ADULTS_ONLY') return { home: null, why: 'age' }; throw err; }
+  try { await people.assertAdult(userId); } catch (err) { if (['ADULTS_ONLY', 'ADULT_CONFIRM_NEEDED'].includes(err.code)) return { home: null, why: 'age' }; throw err; }
   for (const id of homeId ? [homeId, null] : [null]) {
     try { return { home: await people.homeOf(userId, id), why: null }; } catch (err) { if (err.code !== 'VERIFIED_HOME_REQUIRED') throw err; }
   }
