@@ -21,6 +21,7 @@ import ListingShareAddressButton from './ListingShareAddressButton';
 import ReportModal from '../ui/ReportModal';
 import ErrorState from '@/components/ui/ErrorState';
 import { confirmStore } from '../ui/confirm-store';
+import { offerTaskAfterBlock } from '@/lib/offerTaskAfterBlock';
 import { toast } from '../ui/toast-store';
 import { launchFeatures } from '@/lib/featureFlags';
 import { usernameHandle } from '@pantopus/utils';
@@ -171,11 +172,13 @@ export default function ConversationView({
     if (!yes) { pendingBlock.current = null; return; }
     setBlocking(true);
     try {
-      await api.blocks.blockUser(otherUserId);
+      const { tasks } = await api.blocks.blockUser(otherUserId);
       if (!current() || pendingBlock.current !== operation) return;
       toast.success('User blocked');
       setShowDrawer(false);
-      router.push(returnTo);
+      const task = await offerTaskAfterBlock(tasks);
+      if (!current() || pendingBlock.current !== operation) return;
+      router.push(task ?? returnTo);
     } catch (error) {
       if (current()) toast.error(error instanceof Error ? error.message : 'Failed to block user');
     } finally {

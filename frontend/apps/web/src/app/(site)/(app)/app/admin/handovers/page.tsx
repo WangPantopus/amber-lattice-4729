@@ -13,6 +13,7 @@ import { getAuthToken } from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import TaskFees from './TaskFees';
+import TaskEndings from './TaskEndings';
 
 type Problem = api.admin.HandoverProblemRow;
 
@@ -40,6 +41,8 @@ export default function AdminHandoversPage() {
   const one = params.get('offer');
   /** One late fee, from the email about it. */
   const fee = params.get('fee');
+  /** One task that waits for a decision, from the email about it. */
+  const task = params.get('task');
   const [denied, setDenied] = useState(false);
   const [problems, setProblems] = useState<Problem[] | null>(null);
   const [failed, setFailed] = useState('');
@@ -57,10 +60,10 @@ export default function AdminHandoversPage() {
     }
   }, [one]);
   useEffect(() => {
-    if (!getAuthToken()) { router.push(`/login?redirectTo=${encodeURIComponent(`${PATH}${one ? `?offer=${one}` : fee ? `?fee=${fee}` : ''}`)}`); return; }
+    if (!getAuthToken()) { router.push(`/login?redirectTo=${encodeURIComponent(`${PATH}${one ? `?offer=${one}` : fee ? `?fee=${fee}` : task ? `?task=${task}` : ''}`)}`); return; }
     setProblems(null);
     void load();
-  }, [router, load, one, fee]);
+  }, [router, load, one, fee, task]);
 
   return (
     <div className="min-h-screen bg-app-surface">
@@ -78,9 +81,10 @@ export default function AdminHandoversPage() {
           </div>
         ) : (
           <>
-            <TaskFees only={fee} />
-            {fee ? null : <h2 className="pt-2 text-lg font-bold text-app-text">Handovers</h2>}
-            {fee ? null : <>
+            {fee ? null : <TaskEndings only={task} />}
+            {task ? null : <TaskFees only={fee} />}
+            {fee || task ? null : <h2 className="pt-2 text-lg font-bold text-app-text">Handovers</h2>}
+            {fee || task ? null : <>
             <p className="text-sm text-app-text-secondary">A buyer or a seller says that something went wrong with an item. Talk to both, then say here what happens. Nobody can charge a card from here: only the buyer’s own yes does.</p>
             {one && <Link href={PATH} className="inline-block py-2 text-sm font-semibold text-violet-700 hover:underline">See all of them</Link>}
             {failed ? <div role="alert" className="rounded-xl border border-app-border p-4 text-sm text-app-text">{failed} <button type="button" onClick={() => void load()} className="font-semibold text-violet-700 hover:underline">Try again</button></div> : null}
