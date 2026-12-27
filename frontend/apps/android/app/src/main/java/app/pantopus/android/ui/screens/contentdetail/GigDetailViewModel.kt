@@ -3316,6 +3316,8 @@ class GigDetailViewModel
                 val name = awardWinnerName(gig, bids)
                 return when {
                     viewer != null && viewer == gig.acceptedBy -> "You’re the helper"
+                    // Pantopus picked, not they: the card under it says how.
+                    viewer != null && viewer == gig.userId && gig.automaticBooking != null -> "Your helper is ${name ?: "booked"}"
                     // The name comes with the offers, a moment after the page.
                     viewer != null && viewer == gig.userId -> "You picked ${name ?: "a helper"}"
                     else -> name?.let { "Awarded to $it" } ?: "Awarded"
@@ -3327,7 +3329,9 @@ class GigDetailViewModel
                 viewer: String?,
             ): String {
                 val ago = relativeAgo(gig.acceptedAt)
-                if (viewer != null && viewer in listOf(gig.acceptedBy, gig.userId)) return ago?.let { "Picked $it" }.orEmpty()
+                if (viewer != null && viewer in listOf(gig.acceptedBy, gig.userId)) {
+                    return ago?.let { if (gig.automaticBooking != null) "Booked $it" else "Picked $it" }.orEmpty()
+                }
                 return listOfNotNull(ago, if (gig.hasPostedPrice) "no longer taking offers" else "bidding now closed").joinToString(" · ")
             }
 
