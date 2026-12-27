@@ -174,7 +174,7 @@ data class TransferOwnershipUiState(
             listOf(
                 ConfirmSheetParty(
                     id = "sender",
-                    role = "From",
+                    role = "From, at once",
                     name = if (senderDisplayName == "You") "You" else "You · $senderDisplayName",
                     initials = senderInitials,
                     avatarStart = PantopusColors.primary500,
@@ -184,7 +184,7 @@ data class TransferOwnershipUiState(
                 ),
                 ConfirmSheetParty(
                     id = "recipient",
-                    role = "To",
+                    role = "To, once they have shown that they own it",
                     name = recipientEmail.ifEmpty { "—" },
                     initials = recipientInitials,
                     avatarStart = PantopusColors.business,

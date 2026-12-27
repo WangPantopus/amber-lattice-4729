@@ -297,7 +297,7 @@ public struct FaceIDConfirmSheet: View {
         parties: [
             ConfirmSheetParty(
                 id: "you",
-                role: "From",
+                role: "From, at once",
                 name: "You · Daniel Kovács",
                 initials: "DK",
                 avatarStart: Theme.Color.primary500,
@@ -307,7 +307,7 @@ public struct FaceIDConfirmSheet: View {
             ),
             ConfirmSheetParty(
                 id: "maya",
-                role: "To",
+                role: "To, once they have shown that they own it",
                 name: "buyer@example.com",
                 initials: "B",
                 avatarStart: Theme.Color.business,
