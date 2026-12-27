@@ -133,6 +133,8 @@ const neighborhoodPreviewRefresh = require('./neighborhoodPreviewRefresh');
 // Assignment coordination jobs
 const autoRemindWorker = require('./autoRemindWorker');
 const remindToConfirm = require('./remindToConfirm');
+const remindAboutHolds = require('./remindAboutHolds');
+const settleHoldRenewals = require('./settleHoldRenewals');
 // Payment bid expiry
 const expirePendingPaymentBids = require('./expirePendingPaymentBids');
 const lapseGigOffers = require('./lapseGigOffers');
@@ -977,6 +979,20 @@ function startJobs(options = {}) {
   scheduleCron('20 9,14 * * *', wrapJob('remindToConfirm', () => remindToConfirm()), {
     scheduled: true,
     timezone: 'America/Los_Angeles',
+  });
+
+  // ─── Remind about holds ───
+  // 9:25 AM and 2:25 PM Pacific. A task's card hold ends before the work has started, or is gone: its poster is asked
+  // to renew it or to hold the amount again, and the helper hears when the money isn't held.
+  scheduleCron('25 9,14 * * *', wrapJob('remindAboutHolds', () => remindAboutHolds()), {
+    scheduled: true,
+    timezone: 'America/Los_Angeles',
+  });
+
+  // ─── Settle hold renewals ───
+  // Every 15 minutes. A renewed hold took over and the old one is still to be let go, or a renewal wasn't finished.
+  scheduleCron('4,19,34,49 * * * *', wrapJob('settleHoldRenewals', () => settleHoldRenewals()), {
+    scheduled: true,
   });
 
   // ─── Support Train Reminders ───

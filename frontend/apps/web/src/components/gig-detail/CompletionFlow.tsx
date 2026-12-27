@@ -15,7 +15,6 @@ import * as api from '@pantopus/api';
 import FileUpload, { CompletionProofImage } from '@/components/FileUpload';
 import StripeConnectOnboarding from '@/components/payments/StripeConnectOnboarding';
 import TipModal, { tipId, tipRecoverySlot, verifyTipPreview } from '@/components/payments/TipModal';
-import AssignedGigAuthorization from '@/components/payments/AssignedGigAuthorization';
 import { toast } from '@/components/ui/toast-store';
 import GigBusinessPrompts from './GigBusinessPrompts';
 import GigStopDialog from './GigStopDialog';
@@ -372,7 +371,10 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
       setTipRecoveryRequestId(undefined);
       setShowTipModal(true);
     } catch (err: unknown) {
-      if (current()) toast.error(getErrorMessage(err));
+      if (!current()) return;
+      const ended = (err as { data?: { code?: string } })?.data?.code === 'HOLD_ENDED';
+      toast.error(ended ? 'The hold on your card has ended, so nothing was charged. Hold the amount again, then confirm the work.' : getErrorMessage(err));
+      if (ended) { setShowConfirmModal(false); onStatusChange?.(); }
     } finally {
       if (current()) { completionAttempt.current = null; setSubmittingConfirm(false); }
     }
@@ -428,12 +430,6 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
             </button>
           )}
         </div>
-      )}
-
-      {isOwner && currentUserId && gigStatus === 'assigned'
-        && ['authorization_failed', 'authorize_pending', 'ready_to_authorize', 'canceled'].includes(gig?.payment_status ?? '') && (
-        <AssignedGigAuthorization key={`${currentUserId}:${gigId}`} actorId={currentUserId}
-          gigId={gigId} payeeId={acceptedBy} onAuthorized={onStatusChange} />
       )}
 
       {/* Owner confirm completion panel */}
