@@ -103,19 +103,15 @@ function standingCard({ home, viewer, access, living, teaser }) {
       actions: [action('claim_status', 'See where it stands', { home_id: home.id })],
     });
   }
-  // Only a residency claim is open. It never makes them the owner, and no ownership claim is taken while it is
-  // (utils/homeSecurityPolicy.js canSubmitOwnerClaim), so it comes first, and it may be waiting for them.
-  if (living) {
-    return card({
-      id: 'claim', title: 'First, finish confirming that you live here',
-      lead: 'Your claim that you live here is still open. Once it\'s approved, you can confirm that you own the home, and this page shows what your county has on file. Everything below is ready to use now.',
-      actions: [action('claim_status', 'See what it\'s waiting for', { id: 'residency_status', home_id: home.id })],
-    });
-  }
   return card({
-    id: 'confirm', title: access.hasAccess ? 'Do you own this home?' : 'See what the county has on your home',
+    id: 'confirm', title: access.hasAccess || living ? 'Do you own this home?' : 'See what the county has on your home',
     lead: `${teaser ? `${teaser} ` : ''}Confirm that you own it, and this page shows what your county has on file and, where we can, how its value compares with similar homes on your street.`,
-    actions: [action('confirm_owner', 'Confirm you own it', { style: 'primary', home_id: home.id })],
+    // Only a residency claim is open. It never makes them the owner; it goes on beside this one, and may be waiting for them.
+    notes: [living && 'Your claim that you live here is separate. It doesn\'t confirm that you own the home.'],
+    actions: [
+      action('confirm_owner', 'Confirm you own it', { style: 'primary', home_id: home.id }),
+      living && action('claim_status', 'See your residency claim', { id: 'residency_status', home_id: home.id }),
+    ],
   });
 }
 
