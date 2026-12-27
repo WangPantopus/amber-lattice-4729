@@ -13,7 +13,7 @@ CREATE OR REPLACE FUNCTION public.answer_gig_ending(p_gig_id uuid, p_actor_id uu
  SET search_path TO 'public', 'pg_temp'
  SET lock_timeout TO '5s'
 AS $function$
-DECLARE g public."Gig"%ROWTYPE; side text; held text; hold_ends timestamptz; new_by timestamptz; moves boolean:=false;
+DECLARE g public."Gig"%ROWTYPE; side text; held text; hold_ends timestamptz; new_by timestamptz; by_day boolean; moves boolean:=false;
 BEGIN
  SELECT * INTO g FROM public."Gig" WHERE id=p_gig_id FOR UPDATE;
  IF NOT FOUND THEN RETURN jsonb_build_object('error','NOT_FOUND'); END IF;
@@ -28,15 +28,17 @@ BEGIN
  IF p_answer='decline' AND g.ending->>'state'='with_support' THEN RETURN jsonb_build_object('gig',to_jsonb(g),'first',false); END IF;
  -- Taken back: finished work waits for its poster again, who had been told of a longer time meanwhile. They get a day (at
  -- night half a day more, so that the reminder can wait for the morning), or until two hours before the hold ends. When that
- -- is less than half a day, or nothing is held, it never counts by itself. A time further away than that stays. A new time
- -- needs a new last reminder that names it: nothing is charged before (start_gig_confirmation_by_time).
+ -- is less than half a day, at night less than a whole one, or nothing is held, it never counts by itself. A time further
+ -- away than that stays. A new time needs a new last reminder that names it: nothing is charged before
+ -- (start_gig_confirmation_by_time). jobs/confirmByTime.js has the same hours.
  IF p_answer='withdraw' AND g.status='completed' AND g.confirm_by IS NOT NULL THEN
-  new_by:=clock_timestamp()+CASE WHEN extract(hour FROM clock_timestamp() AT TIME ZONE 'America/Los_Angeles') BETWEEN 8 AND 19 THEN interval '24 hours' ELSE interval '36 hours' END;
+  by_day:=extract(hour FROM clock_timestamp() AT TIME ZONE 'America/Los_Angeles') BETWEEN 8 AND 19;
+  new_by:=clock_timestamp()+CASE WHEN by_day THEN interval '24 hours' ELSE interval '36 hours' END;
   IF g.payment_id IS NOT NULL THEN
    SELECT payment_status,authorization_expires_at INTO held,hold_ends FROM public."Payment" WHERE id=g.payment_id;
    new_by:=CASE WHEN held='authorized' AND hold_ends IS NOT NULL THEN least(new_by,hold_ends-interval '2 hours') END;
   END IF;
-  IF new_by<clock_timestamp()+interval '12 hours' THEN new_by:=NULL; END IF;
+  IF new_by<clock_timestamp()+(CASE WHEN by_day THEN interval '12 hours' ELSE interval '24 hours' END) THEN new_by:=NULL; END IF;
   moves:=new_by IS NULL OR g.confirm_by<new_by;
  END IF;
  UPDATE public."Gig" SET updated_at=clock_timestamp(),confirm_by=CASE WHEN moves THEN new_by ELSE confirm_by END,confirm_told_at=CASE WHEN NOT moves THEN confirm_told_at END,
