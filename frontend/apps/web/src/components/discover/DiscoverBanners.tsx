@@ -24,7 +24,7 @@ export function EmptyState({ category, scope, needsLocation = false, words = '',
   // The way to what people sell themselves (founder, 2026-12-27). It never says there is something: this page hasn't looked.
   const marketplace = isBusinessScope && launchFeatures.marketplace;
   const asksForTask = isBusinessScope && launchFeatures.openGigs;
-  const ways = [asksForTask && 'post a task to get quotes from local providers', marketplace && 'look in the Marketplace for things people are selling'].filter(Boolean).join(', or ');
+  const ways = [asksForTask && 'post a task to ask for quotes', marketplace && 'look in the Marketplace, where people sell their own things'].filter(Boolean).join(', or ');
   return (
     <div className="text-center py-16 px-6">
       <div className="mb-4 flex justify-center"><Search className="w-10 h-10 text-app-muted" /></div>
