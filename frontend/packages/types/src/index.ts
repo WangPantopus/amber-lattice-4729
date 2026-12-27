@@ -1374,6 +1374,8 @@ export interface Payment {
   release_note?: string | null;
   /** Until when the money of a task under way is held, or that it ended, in the reader's own words. */
   hold_note?: string | null;
+  /** Support is the way to get this money back: the payer's screen can write to it. */
+  support_asks?: boolean;
   wallet_settlement?: PaymentWalletSettlement | null;
   // A poster-fault fee charged from the hold (no-show or late cancel); the rest
   // of the hold was released. Not self-refundable in the app.
