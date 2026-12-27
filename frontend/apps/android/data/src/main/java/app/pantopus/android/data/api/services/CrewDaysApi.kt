@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
+import app.pantopus.android.data.api.models.crewday.CrewDayDeclineBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDoneBody
@@ -326,7 +327,7 @@ interface CrewDayCrewApi {
     @POST("api/crew-days/requests/{id}/decline")
     suspend fun declineRequest(
         @Path("id") requestId: String,
-        @Body body: CrewDayNoteBody,
+        @Body body: CrewDayDeclineBody,
     ): ResponseBody
 
     /** One home, and its conversation read. Route backend/routes/crewDays.js:156 */

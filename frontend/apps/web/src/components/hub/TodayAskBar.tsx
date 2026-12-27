@@ -5,6 +5,7 @@ import { Sparkles } from 'lucide-react';
 import { useHydrated } from '@/hooks/useHydrated';
 import { TAKEN_CARE_OF_KEPT } from '@/lib/takenCareOf';
 import TodayQuickStrip from './TodayQuickStrip';
+import TodayStarts from './TodayStarts';
 
 /** Ask Pantopus from Today: about the person's home when there is one. */
 export const askAboutToday = (homeId: string | null) =>
@@ -24,14 +25,16 @@ export function AskBar({ href }: { href: string }) {
 // The server's page doesn't know the switch: its HTML has both, and this device's last answer picks one before the first paint.
 const PICK_SCRIPT = `(function(){try{if(localStorage.getItem('${TAKEN_CARE_OF_KEPT}')){document.getElementById('today-quick').hidden=true;document.getElementById('today-ask').hidden=false}}catch(_){}})()`;
 
-/** The four quick buttons, or with the switch on the Ask bar in their place. */
-export default function TodayAsk({ on, homeId }: { on: boolean; homeId: string | null }) {
+/** The four quick buttons, or with the switch on the Ask bar in their place, with its four links under it. */
+export default function TodayAsk({ on, homeId, home }: { on: boolean; homeId: string | null; /** Whether they have a home; undefined while it is being read. */ home: boolean | undefined }) {
   const hydrated = useHydrated();
-  if (hydrated) return on ? <AskBar href={askAboutToday(homeId)} /> : <TodayQuickStrip homeId={homeId} />;
+  // Its key: without one React keeps the first box of the server's page for it, which the script has hidden.
+  const bar = <div key="ask" className="space-y-2.5"><AskBar href={askAboutToday(homeId)} /><TodayStarts home={home} /></div>;
+  if (hydrated) return on ? bar : <TodayQuickStrip homeId={homeId} />;
   return (
     <>
       <div id="today-quick" suppressHydrationWarning><TodayQuickStrip homeId={homeId} /></div>
-      <div id="today-ask" hidden suppressHydrationWarning><AskBar href={askAboutToday(homeId)} /></div>
+      <div id="today-ask" hidden suppressHydrationWarning>{bar}</div>
       <script dangerouslySetInnerHTML={{ __html: PICK_SCRIPT }} />
     </>
   );

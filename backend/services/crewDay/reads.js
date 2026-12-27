@@ -262,9 +262,12 @@ async function mine(userId) {
   const cardsOf = visits.data.map((b) => { const day = dayMap.get(String(b.crew_day_id)); return visitCard(b, day, facts.get(String(day.business_user_id))); });
   const over = (c) => ['paid', ...rules.ENDED].includes(c.status);
   const requests = require('./requests');
+  const stories = await requests.storiesOf(asked.data.filter((r) => r.status === 'requested' && !r.business_user_id).map((r) => r.id));
+  const dayOfRequest = (r) => dayMap.get(String(r.fulfilled_by)) || null;
+  const visiting = new Set(visits.data.map((b) => String(b.crew_day_id)));
   return {
     upcoming: cardsOf.filter((c) => !over(c)).reverse(), past: cardsOf.filter(over),
-    requests: asked.data.map((r) => requests.card(r, facts.get(String(r.business_user_id)) || null, dayMap.get(String(r.fulfilled_by)) || null)),
+    requests: asked.data.filter((r) => requests.stillShown(r, dayOfRequest(r), visiting)).map((r) => requests.card(r, facts.get(String(r.business_user_id)) || null, dayOfRequest(r), stories.get(String(r.id)))),
     nearby: await nearby(homes.map((h) => h.point).filter(Boolean), userId, { limit: 5 }),
     has_home: homes.length > 0,
   };
@@ -404,12 +407,13 @@ async function crewList(businessUserId, userId) {
   const all = list.data.map((day) => ({ day, rows: rowsOf.get(String(day.id)) }));
   const cardsIn = (statuses) => all.filter(({ day }) => statuses.includes(day.status)).map(({ day, rows }) => dayCard(day, rows));
   const active = cardsIn(['open', 'in_progress', 'pending_review']).reverse();
+  const asks = require('./requests');
   const fee = await money.shareOf({ business_user_id: businessUserId }, 10000);
-  const [requests, prices] = canEdit ? await Promise.all([require('./requests').waitingFor(businessUserId), days.usualPrices(businessUserId)]) : [[], []];
+  const [requests, prices] = canEdit ? await Promise.all([asks.waitingFor(businessUserId), days.usualPrices(businessUserId)]) : [[], []];
   return {
     can_edit: canEdit, readiness: { ready: ready.ready, missing: ready.missing, documents_verified: ready.documents_verified }, fee_pct: fee.fee_pct,
     needs_you: [...cardsIn(['awaiting_crew', 'declined']), ...active.filter((d) => d.needs_reply > 0)], active: active.filter((d) => !d.needs_reply), drafts: cardsIn(['draft']), past: cardsIn(['done', 'cancelled']).slice(0, 50),
-    requests, usual_prices: prices,
+    requests, requests_note: canEdit && !requests.length ? await asks.noneWaitingText(businessUserId) : null, usual_prices: prices,
     services: rules.SERVICE_KEYS.map((key) => ({ key, label: rules.SERVICES[key].label, day_title: rules.SERVICES[key].day, included: rules.SERVICES[key].included })),
     limits: { capacity: rules.CAPACITY.max, horizon_days: rules.HORIZON_DAYS, decide_before_hours: rules.DECIDE_BEFORE_HOURS },
   };

@@ -67,7 +67,11 @@ async function list(tab) {
       const [dayOf, people] = await Promise.all([store.daysById(troubled.map((b) => b.crew_day_id)), households(troubled)]);
       return troubled.map((b) => visit(b, dayOf.get(String(b.crew_day_id)), people.get(String(b.household_user_id))));
     },
-    requests: async () => asked.map((r) => ({ id: r.id, title: r.title, city: r.city, state: r.state, months: r.request_months, note: r.request_note, status: r.status, created_at: r.created_at })),
+    requests: async () => {
+      const stories = await require('./requests').storiesOf(asked.map((r) => r.id));
+      const [told, passed, started] = ['told', 'passed', 'started'].map((key) => (r) => stories.get(String(r.id))[key].size);
+      return asked.map((r) => ({ crews_told: told(r), crews_passed: passed(r), crews_started: started(r), id: r.id, title: r.title, city: r.city, state: r.state, months: r.request_months, note: r.request_note, status: r.status, created_at: r.created_at }));
+    },
   };
   return { tab: chosen, counts: { waiting: waiting.length, problems: troubled.length, open: open.length, requests: asked.filter((r) => r.status === 'requested').length, done: done.length }, items: await items[chosen](), summary: await pilot() };
 }

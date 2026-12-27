@@ -39,6 +39,7 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
       setStart(asked ? { ...blank, street_label: asked.street_label, city: asked.city, state: asked.state, center: asked.center } : blank);
     }).catch((error) => setProblem(apiError(error).message));
   }, [businessId, dayId, repeat, request]);
+  const asked = dayId ? undefined : list?.requests.find((r) => r.id === request);
   const back = dayId ? `/app/businesses/${businessId}/crew-days/d/${dayId}` : businessTabHref(businessId, 'crew-days');
   const isOpen = day?.status === 'open' || day?.status === 'in_progress';
   return (
@@ -46,6 +47,7 @@ export default function DayEditor({ businessId, dayId = null }: { businessId: st
       <Link href={back} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />{dayId ? 'Back to the day' : 'Crew Days'}</Link>
       <h1 className="mb-1 mt-1 text-2xl font-bold tracking-tight text-app-text">{dayId ? 'Edit this Crew Day' : fill ? 'Fill my remaining schedule' : repeat ? 'Repeat this route' : 'Create a Crew Day'}</h1>
       <p className="mb-5 text-sm leading-5 text-app-text-secondary">{isOpen ? 'The street, date and hours stay as homes agreed to them. To move the day, use Move for rain. Homes that reserved keep their prices.' : fill ? 'Offer nearby homes the time you have left that day. Your existing customer stays private.' : 'One street, one date, one invitation. Homes see the offer; each one books privately.'}</p>
+      {asked && <p className="mb-5 rounded-2xl border border-app-border bg-app-surface px-4 py-3 text-sm leading-5 text-app-text-strong">{asked.setup_note}</p>}
       {problem && !start && <div className="space-y-3"><p role="alert" className="text-sm text-app-text">{problem}</p><Link href={back} className={secondaryButton}>Go back</Link></div>}
       {!start && !problem && <p role="status" className="text-sm text-app-text-secondary">Loading…</p>}
       {start && list && (

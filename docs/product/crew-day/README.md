@@ -53,6 +53,18 @@ There is no switch: once merged and released it is available, and it does nothin
 12. **One charge, for the total agreed.** A hold is only ever taken for exactly the current total, by the card the page names.
    A charge that keeps failing for something other than the card is tried less often, and Pantopus is told.
 13. **A saving is shown only** against the crew's own published catalog price for the same work.
+14. **A request that names no crew goes to the crews that can take it.** Every published business within 25 miles whose
+    categories, name, description or catalog say it does the work (or work that goes with it) finds the street in its Crew
+    Days and on Business Home. The twelve that fit best also get a notice and an email, three new streets a day at most.
+    They read the street, the work, the months and the note, never who asked. Nobody pays to be told first
+    (`backend/services/crewDay/crews.js`).
+15. **Homes that want the same work on one street are one street** to a crew: one day answers all of them, and passing
+    passes on all of them, told to nobody.
+16. **A draft holds nothing.** The first day to open answers an open request; so does any day a crew lets people find that
+    covers the home, in a month it asked for. A day that is called off puts the request back in line.
+17. **Silence ends.** A crew asked by name is reminded after 2 days and the request ends after 10, with "ask any local crew
+    instead". An open request ends when its months have passed, or after 60 days. Until then, crews that join or change what
+    their page says are told once a day.
 
 ## What every app must do
 
@@ -71,6 +83,7 @@ runs on a test server), a printed card on paper, and anything in the founder's l
 - [x] New dates, extra work, a card that needs attention, the arrival time
 - [x] Review with photos and the exact deadline; looks good, or something's wrong; receipt and any refund
 - [x] Your Crew Days, a card on Today, asking one crew for a day ("Waiting for the crew")
+- [x] Asking any local crew: how many crews it was sent to, when one is setting up a day, and asked first before a request is taken back
 
 **Crew** (Business Mode, Orders, Crew Days)
 - [x] Create a day, or fill what is left of a day that already has a job
@@ -81,9 +94,10 @@ runs on a test server), a printed card on paper, and anything in the founder's l
 - [x] Route in order, on our way, running late, can't get in, start, extra work, photos and summary
 - [x] Projected net, collected and paid out shown apart
 - [x] Repeat a day; past customers; a request from a street
+- [x] Streets that want a crew: a line on Business Home, how far, how many homes, set up a day or pass; with none, how one gets there
 
 **Pantopus** (web only)
-- [x] Days waiting for a look, set a day up for a crew, problems, requests with no crew, the pilot's numbers
+- [x] Days waiting for a look, set a day up for a crew, problems, requests with no crew and how many crews heard, the pilot's numbers
 
 ## For the founder
 

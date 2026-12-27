@@ -79,8 +79,8 @@ async function understood(user, { role, subject, given, draft = null, raw = null
     return { ...terms.forPoster(gig, given, now, { negotiation, live, reserving: await require('./autoReserve').on(user), then: gig.user_id === user.id ? await thenOf(user) : null }), gig };
   }
   const accept = require('./accept');
-  const [home, adult, automatic, paid] = await Promise.all([places.homeOf(user.id), gigEligibility.adultRefusal(user.id, 'take tasks'), accept.autoOn(user), given.auto ? accept.canBePaid(user.id) : true]);
-  return { ...terms.forHelper(home, given, now, { adult, negotiation, automatic, paid, live, raw }), home };
+  const [home, adult, automatic, unpaid] = await Promise.all([places.homeOf(user.id), gigEligibility.adultRefusal(user.id, 'take tasks'), accept.autoOn(user), given.auto ? gigEligibility.payeeRefusal(user.id) : null]);
+  return { ...terms.forHelper(home, given, now, { adult, negotiation, automatic, unpaid, live, raw }), home };
 }
 
 // The database keeps an object's fields in its own order, so a window is compared by what it says.

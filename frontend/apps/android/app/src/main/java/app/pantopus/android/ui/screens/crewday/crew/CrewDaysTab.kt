@@ -73,8 +73,9 @@ class CrewDaysTabViewModel
         fun decline(
             requestId: String,
             note: String,
-        ) = step(DECLINE, "Sent.") {
-            when (val result = repository.declineRequest(requestId, note.trim())) {
+            anyCrew: Boolean,
+        ) = step(DECLINE, if (anyCrew) "It's off your list." else "Sent.") {
+            when (val result = repository.declineRequest(requestId, businessId, note.trim())) {
                 is NetworkResult.Success -> repository.list(businessId)
                 is NetworkResult.Failure -> result
             }
@@ -105,6 +106,8 @@ fun CrewDaysTab(
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     var declining by rememberSaveable { mutableStateOf<String?>(null) }
+    // The street being declined asked for any crew: passing on it, with nobody to tell.
+    var passing by rememberSaveable { mutableStateOf(false) }
     val businessId = viewModel.businessId
     LifecycleResumeEffect(Unit) {
         viewModel.arrive()
@@ -125,16 +128,18 @@ fun CrewDaysTab(
             Readiness(list, businessId, actions)
             val canCreate = list.canEdit && list.readiness.ready
             if (canCreate && !empty) CreateButton(businessId, actions)
-            Section("Streets asking for you", list.requests) { request ->
+            Section("Streets that want a crew", list.requests) { request ->
                 AskingStreet(
                     request,
                     onSetUp = { actions.onCreate(businessId, request.id, false) }.takeIf { list.readiness.ready },
                     onDecline = {
                         viewModel.clearProblem()
                         declining = request.id
+                        passing = request.anyCrew
                     },
                 )
             }
+            list.requestsNote?.takeIf(String::isNotBlank)?.let { CrewDayCard { CrewDayQuiet(it) } }
             Section("Needs you", list.needsYou) { DayRow(it, open) }
             if (canCreate && empty) FirstDay(businessId, actions)
             Section("Open", list.active) { DayRow(it, open) }
@@ -147,10 +152,28 @@ fun CrewDaysTab(
     declining?.let { requestId ->
         CrewPane {
             var note by rememberSaveable { mutableStateOf("") }
-            CrewDaySheet("Tell them you can't make it", { declining = null }, "crewDays.decline") {
-                CrewDayField("A short note (optional)", note, { note = it }, placeholder = "We're full until April.", lines = 2, max = 300)
+            CrewDaySheet(
+                if (passing) "Pass on this street?" else "Tell them you can't make it",
+                { declining = null },
+                "crewDays.decline",
+                subhead = "It leaves your list for good. Other crews can still take it, and nobody is told you passed.".takeIf { passing },
+            ) {
+                if (!passing) {
+                    CrewDayField(
+                        "A short note (optional)",
+                        note,
+                        { note = it },
+                        placeholder = "We're full until April.",
+                        lines = 2,
+                        max = 300,
+                    )
+                }
                 CrewDayProblem(problem)
-                CrewDayButton("Send", { viewModel.decline(requestId, note) }, busy = busy == CrewDaysTabViewModel.DECLINE)
+                CrewDayButton(
+                    if (passing) "Pass" else "Send",
+                    { viewModel.decline(requestId, note, passing) },
+                    busy = busy == CrewDaysTabViewModel.DECLINE,
+                )
             }
         }
     }
@@ -187,13 +210,13 @@ private fun AskingStreet(
     CrewDayCard {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
             Text("${request.serviceLabel} on ${request.streetLabel}, ${request.city}", style = semibold, color = PantopusColors.appText)
-            CrewDayQuiet(request.months.joinToString(", ", transform = ::monthName))
+            CrewDayQuiet(listOfNotNull(request.months.joinToString(", ", transform = ::monthName) + ".", request.detail).joinToString(" "))
             request.note?.takeIf(
                 String::isNotBlank,
             )?.let { Text("“$it”", style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
         }
         onSetUp?.let { CrewDayButton("Set up a day", it, style = CrewDayButtonStyle.Secondary) }
-        CrewDayButton("Can't make it", onDecline, style = CrewDayButtonStyle.Quiet)
+        CrewDayButton(if (request.anyCrew) "Not for us" else "Can't make it", onDecline, style = CrewDayButtonStyle.Quiet)
     }
 }
 

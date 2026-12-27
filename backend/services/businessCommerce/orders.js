@@ -1490,6 +1490,12 @@ async function dashboardKeys(businessUserId, perms = {}) {
       .catch((err) => { logger.warn('tables.count_unread', { businessUserId, error: err.message }); return []; });
     if (waiting.length) out.table_requests = { count: waiting.length, line: tables.countWords(waiting), request_id: waiting.length === 1 ? waiting[0].id : null };
   }
+  // "3 streets want a Crew Day", for whoever may set one up (crewDay/requests.js); nothing while none waits.
+  if (perms.crewDays) {
+    const streets = await require('../crewDay/requests').waitingLine(businessUserId)
+      .catch((err) => { logger.warn('crewDay.count_unread', { businessUserId, error: err.message }); return null; });
+    if (streets) out.crew_day_requests = streets;
+  }
   return out;
 }
 

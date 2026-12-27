@@ -429,11 +429,4 @@ async function runAll(now = Date.now()) {
   }
 }
 
-/** Whether this person can be paid at all: a yes to a paid job needs it. */
-async function canBePaid(userId) {
-  const { data, error } = await supabaseAdmin.from('StripeAccount').select('stripe_account_id').eq('user_id', userId).maybeSingle();
-  if (error) throw new Error('Payout setup could not be checked');
-  return Boolean(data?.stripe_account_id);
-}
-
-module.exports = { AUTO, WAIT_MS, autoOn, inDoubt, consider, assertStands, runAll, viewOf, standingYes, canBePaid };
+module.exports = { AUTO, WAIT_MS, autoOn, inDoubt, consider, assertStands, runAll, viewOf, standingYes };

@@ -3,6 +3,7 @@
 package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.common.RawJson
+import app.pantopus.android.data.api.models.deals.HoldHoursSheetDto
 import app.pantopus.android.data.api.models.deals.HoldPermissionResponse
 import app.pantopus.android.data.api.models.deals.HoldReceiptDto
 import app.pantopus.android.data.api.models.deals.HoldSheetDto
@@ -41,6 +42,27 @@ interface HoldsApi {
     @DELETE("api/ai/deals/{id}/hold-permission")
     suspend fun takeBack(
         @Path("id") dealId: String,
+    ): HoldPermissionResponse
+
+    /** `GET …/hold-permission/hours`: the hours of the one that stands (20-hold-hours-contract.md, section 3); 404 without one. */
+    @GET("api/ai/deals/{id}/hold-permission/hours")
+    suspend fun hours(
+        @Path("id") dealId: String,
+    ): HoldHoursSheetDto
+
+    /** `POST …/hours/preview`: the words of the permission with other hours. */
+    @POST("api/ai/deals/{id}/hold-permission/hours/preview")
+    suspend fun hoursWords(
+        @Path("id") dealId: String,
+        @Body body: RawJson,
+    ): HoldWordsDto
+
+    /** `POST …/hours`: the yes to them, proven as the first one was. */
+    @POST("api/ai/deals/{id}/hold-permission/hours")
+    suspend fun changeHours(
+        @Path("id") dealId: String,
+        @Header("X-Step-Up") proof: String,
+        @Body body: RawJson,
     ): HoldPermissionResponse
 
     /** `GET /api/ai/hold-receipts/:offerId`: 404 for everybody but the buyer. */

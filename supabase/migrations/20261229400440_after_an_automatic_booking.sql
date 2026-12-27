@@ -76,12 +76,12 @@ BEGIN
  starts := (p_bid->>'starts_at')::timestamptz; ends := (p_bid->>'ends_at')::timestamptz; until := (r.config->>'until')::timestamptz;
  IF starts IS NULL OR ends IS NULL OR ends <= starts OR starts <= clock_timestamp() + interval '2 hours' OR ends > until OR ends > r.ends_at THEN RETURN jsonb_build_object('error', 'OUTSIDE'); END IF;
 
- -- Both people, now: no block either way, a poster who lives somewhere we verified, a helper who is an adult and can be paid.
+ -- Both people, now: no block either way, a poster who lives somewhere we verified, a helper who is an adult and whom Stripe hasn't refused to pay out (gigEligibility.payeeRefusal).
  IF EXISTS (SELECT FROM public."UserBlock" WHERE (blocker_user_id = g.user_id AND blocked_user_id = r.user_id) OR (blocker_user_id = r.user_id AND blocked_user_id = g.user_id))
    OR NOT EXISTS (SELECT FROM public."HomeOccupancy" WHERE user_id = g.user_id AND is_active AND verification_status = 'verified')
    OR EXISTS (SELECT FROM public."HomeOccupancy" WHERE user_id = r.user_id AND is_active AND age_band IN ('child', 'teen'))
    OR NOT EXISTS (SELECT FROM public."User" u WHERE u.id = r.user_id AND (u.adult_attested_at IS NOT NULL OR u.date_of_birth IS NOT NULL) AND (u.date_of_birth IS NULL OR u.date_of_birth <= (now() AT TIME ZONE 'UTC')::date - interval '18 years'))
-   OR NOT EXISTS (SELECT FROM public."StripeAccount" WHERE user_id = r.user_id AND stripe_account_id IS NOT NULL) THEN RETURN jsonb_build_object('error', 'NOT_ELIGIBLE'); END IF;
+   OR EXISTS (SELECT FROM public."StripeAccount" WHERE user_id = r.user_id AND requirements->>'disabled_reason' LIKE 'rejected%') THEN RETURN jsonb_build_object('error', 'NOT_ELIGIBLE'); END IF;
 
  b := jsonb_populate_record(NULL::public."GigBid", p_bid);
  IF p_thread_id IS NULL THEN
