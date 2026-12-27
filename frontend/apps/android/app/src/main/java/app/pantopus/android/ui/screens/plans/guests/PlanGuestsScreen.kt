@@ -381,7 +381,7 @@ private fun GuestOptions(
             modifier = Modifier.testTag("planGuestOptions"),
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            val words = if (row.removal == PlanGuestRemoval.Request) "Remove from plan" else "Take back invitation"
+            val words = if (row.onlyInvited) "Take back invitation" else "Remove from plan"
             DropdownMenuItem(
                 text = { Text(words, color = PantopusColors.error) },
                 onClick = {

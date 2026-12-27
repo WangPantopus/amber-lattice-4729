@@ -700,10 +700,11 @@ public struct ChatConversationView: View {
             return "Message \(first)… (uses 1 of \(entitlement.messageLimit))"
         }
         switch viewModel.counterparty {
-        case let .person(name, _, _, _, _): return "Message \(wholeName(name))…"
+        case let .person(name, _, _, _, _): return "Message \(firstWord(name))…"
         // A group chat people started: its name's first word says little ("Message The…").
         case .group where viewModel.group != nil: return "Message the group…"
-        case let .group(name, _): return "Message \(wholeName(name))…"
+        // A business's name is said whole: its first word may be anybody's ("Message The…").
+        case let .group(name, _): return "Message \(name)…"
         case .ai: return "Ask Pantopus AI…"
         }
     }
@@ -780,12 +781,6 @@ public struct ChatConversationView: View {
 
     private func firstWord(_ raw: String) -> String {
         raw.split(separator: " ").first.map(String.init) ?? raw
-    }
-
-    /// The other side as a sentence names it: whole, for "The Corner Bakery" isn't "The"; "Hal W." without its point.
-    private func wholeName(_ raw: String) -> String {
-        let name = raw.trimmingCharacters(in: .whitespaces)
-        return name.hasSuffix(".") ? String(name.dropLast()) : name
     }
 
     /// Camera capture → JPEG (~0.8) → the same queued-attachment path the
@@ -1014,7 +1009,7 @@ public struct ChatConversationView: View {
                     imageURL: viewModel.counterpartyAvatarURL
                 )
             case let .group(name, _):
-                personEmptyFrame(name: name, initials: initials(of: name), locality: nil, verified: false)
+                personEmptyFrame(name: name, called: name, initials: initials(of: name), locality: nil, verified: false)
             }
         }
     }
@@ -1026,6 +1021,8 @@ public struct ChatConversationView: View {
     /// data the thread doesn't load today.
     private func personEmptyFrame(
         name: String,
+        // What the sentence calls them: a person by their first name unless this says otherwise.
+        called: String? = nil,
         initials: String,
         locality: String?,
         verified: Bool,
@@ -1039,8 +1036,8 @@ public struct ChatConversationView: View {
                 .foregroundStyle(Theme.Color.appText)
                 .padding(.top, 16)
             Text(
-                locality.map { "This is the start of your conversation with \(wholeName(name)) from \($0)." }
-                    ?? "This is the start of your conversation with \(wholeName(name))."
+                locality.map { "This is the start of your conversation with \(called ?? firstWord(name)) from \($0)." }
+                    ?? "This is the start of your conversation with \(called ?? firstWord(name))."
             )
             .font(.system(size: 13))
             .lineSpacing(5)
@@ -1107,7 +1104,7 @@ public struct ChatConversationView: View {
         VStack(spacing: Spacing.s2) {
             ForEach(viewModel.emptyChips) { chip in
                 Button {
-                    viewModel.composerText = chip.label
+                    viewModel.composerText = chip.opening ?? chip.label
                 } label: {
                     HStack(spacing: Spacing.s2) {
                         Text(chip.label)

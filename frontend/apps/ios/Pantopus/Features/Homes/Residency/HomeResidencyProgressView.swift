@@ -42,6 +42,7 @@ struct HomeResidencyProgressView: View {
                         .accessibilityIdentifier("homeResidencyHeading")
                     Text(progress.explanation).scaledFont(16).foregroundStyle(Theme.Color.appTextSecondary)
                     if viewModel.permits(.home) { action("Open Home", .home) }
+                    if viewModel.permits(.document) { action("Send a bill or lease", .document) }
                     if viewModel.permits(.mail) { action("Verify by mail", .mail) }
                     if viewModel.permits(.ownership) { action("Continue ownership verification", .ownership) }
                     if viewModel.permits(.addHome) {
@@ -82,7 +83,7 @@ struct HomeResidencyProgressView: View {
 
     /// The first of the ways on that show, the page's main one.
     private var firstDestination: HomeResidencyNavigation? {
-        [.home, .mail, .ownership, .addHome].first { viewModel.permits($0) }
+        [.home, .document, .mail, .ownership, .addHome].first { viewModel.permits($0) }
     }
 
     private func action(_ label: String, _ destination: HomeResidencyNavigation) -> some View {

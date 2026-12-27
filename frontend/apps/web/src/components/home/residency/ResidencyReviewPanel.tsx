@@ -108,7 +108,7 @@ export function ResidencyReviewPanel({ homeId, claimId, initialAction, fromMembe
     ['Access ends', occupancy?.access_end_at], ['Verification expires', occupancy?.verification_expires_at]] as const).filter(([, value]) => value);
   return <main aria-label="Request to join" className="mx-auto max-w-2xl space-y-5 px-4 py-8 text-app-text">
     <Link href={back} prefetch={false} className="text-sm underline">{fromMembers ? 'Back to members' : 'Back to requests'}</Link>
-    <h1 className="break-words text-2xl font-semibold">{controller?.claimant && claim ? `${controller.claimant.name} asks to join your home` : 'Request to join'}</h1>
+    <h1 className="break-words text-2xl font-semibold">{controller?.claimant && claim ? `${controller.claimant.name} ${claim.status === 'pending' ? 'asks' : 'asked'} to join your home` : 'Request to join'}</h1>
     {loading && <p role="status">Loading…</p>}
     {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     {!loading && !controller && <button className={button} onClick={() => setReload(n => n + 1)}>Reload</button>}

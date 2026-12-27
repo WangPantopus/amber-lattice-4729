@@ -349,6 +349,12 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
                 at: 0
             )
         }
+        // Connected people read each other's whole name: the row has it at once, not only at the next visit.
+        guard accepted.contains(where: { $0.id == requestId }) else { return }
+        let shown = accepted
+        guard await fetchAccepted(force: true) else { return }
+        if !accepted.contains(where: { $0.id == requestId }) { accepted = shown }
+        rebuild()
     }
 
     /// Decline / ignore a pending request. It stays as "Ignoring…" until the
@@ -826,6 +832,7 @@ public final class ConnectionsViewModel: ListOfRowsDataSource {
             body: body,
             subtitleIcon: Self.localityText(user) == nil ? nil : .mapPin,
             bodyIcon: .userPlus,
+            note: request.note?.isEmpty == false ? request.note : nil,
             momentsUserId: user?.id
         )
     }

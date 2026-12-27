@@ -1281,7 +1281,13 @@ class PulseComposeViewModel
                     if (titleOptional || (opensOnWords && composePurpose?.hasOwnFields != true)) {
                         FormValidator.maxLength(TITLE_MAX)
                     } else {
-                        FormValidator.all(listOf(FormValidator.required("Title"), FormValidator.maxLength(TITLE_MAX)))
+                        // The kinds call it a title or a headline.
+                        FormValidator.all(
+                            listOf(
+                                FormValidator { if (it.isBlank()) "Please fill this in." else null },
+                                FormValidator.maxLength(TITLE_MAX),
+                            ),
+                        )
                     }
                 PulseComposeField.Body ->
                     FormValidator.all(

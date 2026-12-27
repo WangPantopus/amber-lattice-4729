@@ -22,18 +22,9 @@ final class HomeResidencyReviewViewModel: Identifiable {
     private(set) var opened = false
     private(set) var error: String?
     private(set) var claimant: String?
-    var reviewed = false
-    var action: HomeResidencyDecision {
-        didSet { if action != oldValue { reviewed = false } }
-    }
-
-    var role = HomeResidencyReviewRole.member {
-        didSet { if role != oldValue { reviewed = false } }
-    }
-
-    var reason = "" {
-        didSet { if reason != oldValue { reviewed = false } }
-    }
+    var action: HomeResidencyDecision
+    var role = HomeResidencyReviewRole.member
+    var reason = ""
 
     init(
         scope: HomeResidencyReviewScope,
@@ -92,8 +83,13 @@ final class HomeResidencyReviewViewModel: Identifiable {
         coordinator.pending == nil && review?.canDecide(actorId: scope.actorId) == true
     }
 
+    /// The first name to speak of the applicant by; nil when the server gave none.
+    var firstName: String? {
+        claimant?.split(separator: " ").first.map(String.init)
+    }
+
     var unavailableDecisionMessage: String {
-        if review?.applicantId == scope.actorId { return "You can’t approve or reject your own request." }
+        if review?.applicantId == scope.actorId { return "You can’t answer your own request." }
         return "This request was already decided."
     }
 
@@ -103,7 +99,7 @@ final class HomeResidencyReviewViewModel: Identifiable {
     }
 
     var canSubmit: Bool {
-        canDecide && reviewed && (action == .approve || reason.utf16.count <= 2000)
+        canDecide && (action == .approve || reason.utf16.count <= 2000)
     }
 
     var canAcknowledge: Bool {
@@ -172,7 +168,6 @@ final class HomeResidencyReviewViewModel: Identifiable {
         await run { revision in
             try self.coordinator.prepare(action: selectedAction, role: selectedRole, reason: selectedReason)
             self.reason = ""
-            self.reviewed = false
             try await self.coordinator.resolve()
             await self.loadClaimant(revision)
         }
@@ -195,16 +190,15 @@ final class HomeResidencyReviewViewModel: Identifiable {
         }
     }
 
-    /// The form for a new read: empty, or beside the queue with what was typed, to be checked again.
+    /// The form for a new read: empty, or beside the queue with what was typed.
     private func startForm() {
-        if keepsTyped, isCurrent { reviewed = false } else { resetForm() }
+        if !keepsTyped || !isCurrent { resetForm() }
     }
 
     private func resetForm() {
         action = initialAction
         role = .member
         reason = ""
-        reviewed = false
     }
 
     private func current(_ revision: Int) -> Bool {
@@ -222,7 +216,6 @@ final class HomeResidencyReviewViewModel: Identifiable {
             try await task(revision)
         } catch {
             guard current(revision) else { return }
-            reviewed = false
             self.error = (error as? HomeResidencyReviewError)?.localizedDescription
                 ?? HomeResidencyReviewError.unavailable.localizedDescription
         }

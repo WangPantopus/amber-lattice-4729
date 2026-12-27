@@ -225,11 +225,19 @@ struct AddHomeShortRoleStep: View {
         }
     }
 
+    /// For a home somebody already added nothing is filled in: an owner shows that they own it, everybody else asks.
+    private var whatHappensNext: String {
+        if viewModel.asksToJoin { return "We tell the people there who can let you in. Until then you see nothing of the home." }
+        return viewModel.isClaimingExistingHome
+            ? "Next you show that you own it."
+            : "We fill in your home's type, size and year built from the county record. Check them anytime in Place."
+    }
+
     private var countyNote: some View {
         HStack(alignment: .top, spacing: Spacing.s2) {
             Icon(.info, size: 16, color: Theme.Color.appTextSecondary)
                 .accessibilityHidden(true)
-            Text("We fill in your home's type, size and year built from the county record. Check them anytime in Place.")
+            Text(whatHappensNext)
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)

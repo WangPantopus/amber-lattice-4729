@@ -82,7 +82,8 @@ public struct TransferOwnershipView: View {
             guard shouldDismiss else { return }
             viewModel.acknowledgeDismiss()
             Task {
-                try? await Task.sleep(nanoseconds: 800_000_000)
+                // Long enough to read that it went out: the page under this one no longer opens for them.
+                try? await Task.sleep(for: .seconds(2))
                 if viewModel.handedOver, let onHandedOver { onHandedOver() } else { dismiss() }
             }
         }

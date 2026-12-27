@@ -11410,6 +11410,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             navController.navigate(
                                 when (destination) {
                                     HomeResidencyNavigation.Home -> ChildRoutes.homeDashboard(homeId)
+                                    HomeResidencyNavigation.Document -> ChildRoutes.verifyResidency(homeId)
                                     HomeResidencyNavigation.Mail -> ChildRoutes.postcardVerification(homeId)
                                     HomeResidencyNavigation.Ownership -> ChildRoutes.claimOwnership(homeId)
                                     HomeResidencyNavigation.AddHome -> ChildRoutes.joinHome(homeId)

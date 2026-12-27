@@ -453,14 +453,14 @@ struct HomeClaimResidencyCard: View {
             } else if showsActions {
                 dynamicTypeSize.claimActionLayout {
                     HomeClaimActionButton(
-                        title: "Approve",
+                        title: "Let them in",
                         icon: .check,
                         tone: .accept,
                         identifier: "homeClaimReview_residencyApprove",
                         action: onApprove
                     )
                     HomeClaimActionButton(
-                        title: "Deny",
+                        title: "Say no",
                         icon: .x,
                         tone: .reject,
                         identifier: "homeClaimReview_residencyReject",
