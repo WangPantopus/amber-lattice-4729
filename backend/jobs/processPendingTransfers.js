@@ -333,6 +333,8 @@ async function captureMissedHolds() {
     const sent = await giftCards.sweepCodes();
     if (sent > 0) logger.info('processPendingTransfers: sent gift card codes left unsent', { count: sent });
     await giftCards.sweepRefunded();
+    await giftCards.sweepGiveBacks();
+    await giftCards.sweepFees();
     // A purchase nobody finished in a day has its payment let go and the code it would have had erased.
     const closed = await giftCards.sweepAbandoned();
     if (closed > 0) logger.info('processPendingTransfers: closed gift card purchases nobody finished', { count: closed });
@@ -560,6 +562,8 @@ async function processPendingTransfers() {
           // An invoice, pay-link or counter payment is paid out only for its own paid invoice, as below.
           if (invoicePayment && !(await confirmInvoiceForRelease(payment))) { skipCount++; continue; }
           if (orderPayment && !(await orderPayments.releasable(payment))) { skipCount++; continue; }
+          // Of a gift card: what was spent before the rest went back to its buyer (giftCards.giveBack).
+          if (giftCardPayment && !(await require('../services/businessCommerce/giftCards').releasable({ ...payment, ...fresh }))) { skipCount++; continue; }
           if (await releasePartiallyRefundedBusinessPayment(payment)) successCount++; else skipCount++;
           continue;
         }

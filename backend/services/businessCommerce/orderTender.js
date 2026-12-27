@@ -127,7 +127,7 @@ function tenderPreview(tender) {
 /**
  * How a card charge of an order paid partly by gift card divides: the gift card pays the sale first, then the tax,
  * then the tip. Pantopus's percent is taken on the sale the buyer's card pays, and only on that (the business paid
- * its rate on the gift card's money when the gift card was sold). Answers { saleCents, taxCents, tipCents }, whose
+ * its rate on the gift card's money when the gift card was sold, and gets it back for tax and tip: giftCards.returnFee). Answers { saleCents, taxCents, tipCents }, whose
  * sum is what the card is charged.
  */
 function cardShare(order) {
@@ -295,6 +295,7 @@ async function capture(order) {
   if (!order.gift_card_id || !(order.gift_card_applied_cents > 0)) return true;
   try {
     const taken = await giftCards.ledger({ card: cardOf(order), kind: 'capture', amountCents: null, orderId: order.id, key: `capture:${order.id}` });
+    if (taken.ok === true) await giftCards.returnFee(order.gift_card_id);
     if (taken.ok === true || taken.error === 'ORDER_ALREADY_CAPTURED') return true;
     logger.error('orderTender.capture_refused', { orderId: order.id, error: taken.error });
     return false;

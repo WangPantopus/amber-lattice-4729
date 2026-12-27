@@ -1086,6 +1086,7 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
 function refundError(res, err) {
   // The Marketplace's own refusals say it as `status` (listingOfferService.js).
   return res.status(err.statusCode || err.status || 503).json({ error: err.message, code: err.code,
+    ...(err.gift_card ? { gift_card: err.gift_card } : {}),
     ...(err.refundRequest ? { refundRequest: err.refundRequest } : {}) });
 }
 router.get('/:paymentId/refunds', verifyToken, async (req, res) => {
@@ -1119,7 +1120,9 @@ const adminRefundSchema = Joi.object({
     'duplicate', 'fraudulent', 'requested_by_customer',
     'work_not_completed', 'other'
   ).required(),
-  description: Joi.string().max(500).optional()
+  description: Joi.string().max(500).optional(),
+  // A gift card of which part was spent: what is still on it, as whoever refunds read it (giftCards.giveBack).
+  gift_card_left_cents: Joi.number().integer().min(1).optional()
 });
 
 router.post('/:paymentId/admin-refund', verifyToken, requireAdmin, validate(adminRefundSchema), async (req, res) => {
@@ -1129,6 +1132,10 @@ router.post('/:paymentId/admin-refund', verifyToken, requireAdmin, validate(admi
     if (paymentError) return res.status(503).json({ error: 'This payment could not be checked. Try again.' });
     const ended = await require('../services/marketplace/listingOfferService').letGoByPantopus(payment, req.user.id);
     if (ended) return res.status(ended.settled ? 200 : 202).json({ success: ended.settled, released: ended.settled });
+    // A gift card's purchase: what is still on the card goes back, no more, and the card ends.
+    const gift = await require('../services/businessCommerce/giftCards').giveBack(payment, { leftCents: req.body.gift_card_left_cents, amount: req.body.amount,
+      reason: req.body.reason, description: req.body.description, actorId: req.user.id });
+    if (gift) return res.status(gift.success ? 200 : 202).json(gift);
     const result = await require('../services/paymentRefundService').create({
       amount: req.body.amount, reason: req.body.reason, description: req.body.description, requestId: req.body.requestId,
       paymentId: req.params.paymentId, actorId: req.user.id, actorMode: 'admin',
