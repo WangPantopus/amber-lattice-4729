@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.businesses.REFUND_CAME_BACK
+import app.pantopus.android.data.api.models.dispatch.DispatchDto
 import app.pantopus.android.data.api.models.transactions.TransactionDto
 import app.pantopus.android.data.api.models.transactions.TransactionReceiptDto
 import app.pantopus.android.data.api.net.NetworkResult
@@ -228,12 +229,12 @@ fun MyOrdersScreen(
     val requests: YourRequestsViewModel = hiltViewModel()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val openRequests by requests.requests.collectAsStateWithLifecycle()
-    val helping by requests.helping.collectAsStateWithLifecycle()
-    val items by requests.items.collectAsStateWithLifecycle()
+    val finishedRequests by requests.finished.collectAsStateWithLifecycle()
     val sharing by receipts.ui.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     // The hub's Active and Receipts segments show one view of the list.
     LaunchedEffect(fixedTab) { fixedTab?.let(viewModel::select) }
+    LaunchedEffect(ui.tab) { requests.refreshFinished(ui.tab == OrdersTab.Past) }
     LifecycleResumeEffect(Unit) {
         viewModel.refresh()
         requests.refresh()
@@ -264,6 +265,7 @@ fun MyOrdersScreen(
                 onRefresh = {
                     viewModel.refresh(pulled = true)
                     requests.refresh()
+                    requests.refreshFinished(ui.tab == OrdersTab.Past)
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {
@@ -272,20 +274,11 @@ fun MyOrdersScreen(
                     onRequests = onRequests,
                     extraTop = extraTop,
                     listTitle = listTitle,
-                    empty = empty,
+                    empty = empty ?: finishedRequests.noEmptyWords(ui.tab),
                     footer = footer,
                     top =
-                        onOpenDispatch?.takeIf { ui.tab == OrdersTab.All || ui.tab == OrdersTab.ToDo }?.let { open ->
-                            {
-                                YourRequestsBlock(openRequests, onOpen = open, modifier = Modifier.padding(bottom = Spacing.s2))
-                                HelpingBlock(helping, onOpen = open, modifier = Modifier.padding(bottom = Spacing.s2))
-                                HelpingBlock(
-                                    items,
-                                    onOpen = { id -> (onOpenItem ?: open)(id) },
-                                    title = "Your items",
-                                    modifier = Modifier.padding(bottom = Spacing.s2),
-                                )
-                            }
+                        onOpenDispatch?.takeIf { ui.tab in WITH_REQUESTS }?.let { open ->
+                            { RequestsOnTop(ui.tab, requests, onOpen = open, onOpenItem = onOpenItem ?: open) }
                         },
                     sharing = sharing.fetching,
                     onOpen = open,
@@ -303,6 +296,36 @@ fun MyOrdersScreen(
         ToastHost(controller = toast)
     }
     BusinessReviewSheetHost(review)
+}
+
+private val WITH_REQUESTS = setOf(OrdersTab.All, OrdersTab.ToDo, OrdersTab.Past)
+
+/** Finished requests alone are something: no "nothing here yet" under them. */
+private fun List<DispatchDto>.noEmptyWords(tab: OrdersTab): (@Composable () -> Unit)? =
+    if (tab == OrdersTab.Past && isNotEmpty()) ({}) else null
+
+/** The person's requests over the list: the finished ones under Past, else the open ones, what they help with and their items. */
+@Composable
+private fun RequestsOnTop(
+    tab: OrdersTab,
+    requests: YourRequestsViewModel,
+    onOpen: (String) -> Unit,
+    onOpenItem: (String) -> Unit,
+) {
+    val open by requests.requests.collectAsStateWithLifecycle()
+    val finished by requests.finished.collectAsStateWithLifecycle()
+    val helping by requests.helping.collectAsStateWithLifecycle()
+    val items by requests.items.collectAsStateWithLifecycle()
+    val below = Modifier.padding(bottom = Spacing.s2)
+    Column {
+        if (tab == OrdersTab.Past) {
+            YourRequestsBlock(finished, onOpen = onOpen, finished = true, modifier = below)
+        } else {
+            YourRequestsBlock(open, onOpen = onOpen, modifier = below)
+            HelpingBlock(helping, onOpen = onOpen, modifier = below)
+            HelpingBlock(items, onOpen = onOpenItem, title = "Your items", modifier = below)
+        }
+    }
 }
 
 @Composable

@@ -55,6 +55,11 @@ class YourRequestsViewModel
         private val _requests = MutableStateFlow<List<DispatchDto>>(emptyList())
         val requests: StateFlow<List<DispatchDto>> = _requests.asStateFlow()
 
+        private val _finished = MutableStateFlow<List<DispatchDto>>(emptyList())
+
+        /** The finished ones, newest first, for the Past list: done, called off, or ended without anybody. */
+        val finished: StateFlow<List<DispatchDto>> = _finished.asStateFlow()
+
         private val _helping = MutableStateFlow<List<HelpingRow>>(emptyList())
 
         /** 2B: favors and paid help the person was asked for, and the ones they are doing. */
@@ -84,6 +89,21 @@ class YourRequestsViewModel
                     readHelping()
                     readItems()
                 }
+        }
+
+        /** Read while the Past list is looked at. What is shown stays until the answer is in, and after a failure. */
+        fun refreshFinished(looking: Boolean) {
+            if (!looking) return
+            if (guidance.state.value?.dispatch != true) {
+                _finished.value = emptyList()
+                return
+            }
+            viewModelScope.launch {
+                when (val result = dispatch.mine(STATUS_CLOSED)) {
+                    is NetworkResult.Success -> _finished.value = result.data.dispatches.orEmpty().filter { it.id.isNotBlank() }
+                    is NetworkResult.Failure -> if (result.error.code == HTTP_NOT_FOUND) _finished.value = emptyList()
+                }
+            }
         }
 
         /** 2C: own items, watches and offers, each with the server's line. */
@@ -128,6 +148,7 @@ class YourRequestsViewModel
 
         private companion object {
             const val STATUS_ACTIVE = "active"
+            const val STATUS_CLOSED = "closed"
             const val HTTP_NOT_FOUND = 404
         }
     }
@@ -188,17 +209,18 @@ fun HelpingBlock(
     }
 }
 
-/** "Your requests": each open request with the server's line for it, opening its page. Nothing when there are none. */
+/** "Your requests": each open (or, under Past, finished) request with the server's line for it, opening its page. Nothing when there are none. */
 @Composable
 fun YourRequestsBlock(
     requests: List<DispatchDto>,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
+    finished: Boolean = false,
 ) {
     if (requests.isEmpty()) return
     Column(modifier = modifier.fillMaxWidth().testTag("yourRequests"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "Your requests",
+            if (finished) "Finished requests" else "Your requests",
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
             color = PantopusColors.appText,
@@ -207,7 +229,7 @@ fun YourRequestsBlock(
         Column(modifier = Modifier.fillMaxWidth().placeSurface().padding(horizontal = 14.dp)) {
             requests.forEachIndexed { index, request ->
                 if (index > 0) TodayHairline()
-                RequestRow(request, onOpen)
+                RequestRow(request, onOpen, finished = finished)
             }
         }
     }
@@ -217,12 +239,19 @@ fun YourRequestsBlock(
 private fun RequestRow(
     request: DispatchDto,
     onOpen: (String) -> Unit,
+    finished: Boolean,
 ) {
+    // What was asked for tells the finished ones apart; an open one goes by its kind.
+    val title =
+        request.scope?.summary?.takeIf {
+            finished && it.isNotBlank()
+        } ?: request.scope?.categoryLabel?.takeIf { it.isNotBlank() } ?: "Request"
     val quotes = request.quotes.orEmpty().count { !it.totalText.isNullOrBlank() }
     val line =
         when {
             request.fulfiller?.name != null ->
                 listOfNotNull(request.fulfiller?.name, windowText(request.scheduledWindow)).joinToString(" · ")
+            finished -> listOfNotNull(request.areaLabel, windowText(request.scheduledWindow)).joinToString(" · ")
             quotes > 0 -> request.quotes.orEmpty().mapNotNull { it.totalText }.joinToString(" · ")
             else -> request.areaLabel
         }
@@ -241,7 +270,7 @@ private fun RequestRow(
         PlaceIconTile(icon = PantopusIcon.Wrench, tone = PlaceTileTone.SKY)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
-                request.scope?.categoryLabel?.takeIf { it.isNotBlank() } ?: "Request",
+                title,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = PantopusColors.appText,
