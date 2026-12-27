@@ -13,7 +13,6 @@ import SwiftUI
 struct OrderTrackerView: View {
     @State private var model: OrderTrackerModel
     @State private var asksToCancel = false
-    @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
     /// Kept behind the hub's other segments, where it is open beside My orders.
     @Environment(\.isHiddenSubTab) private var isHidden
@@ -297,10 +296,12 @@ struct OrderTrackerView: View {
 
     @ViewBuilder
     private func actionButtons(_ order: StorefrontOrderDTO) -> some View {
-        if let url = directions(order.business) {
-            quiet("Directions", icon: .navigation) { openURL(url) }
-                .accessibilityHint("Opens Maps")
-                .accessibilityIdentifier("orderTracker.directions")
+        if let place = mapsPlace(order.business) {
+            MapsAsk { ask in
+                quiet("Directions", icon: .navigation) { ask(place) }
+                    .accessibilityHint("Asks which maps app to open")
+                    .accessibilityIdentifier("orderTracker.directions")
+            }
         }
         quiet(model.isOpeningChat ? "Opening\u{2026}" : "Message", icon: .messageCircle) { Task { await model.message() } }
             .disabled(model.isOpeningChat)
@@ -308,9 +309,9 @@ struct OrderTrackerView: View {
             .accessibilityIdentifier("orderTracker.message.business")
     }
 
-    private func directions(_ business: StorefrontOrderDTO.Business) -> URL? {
+    private func mapsPlace(_ business: StorefrontOrderDTO.Business) -> MapsPlace? {
         guard let latitude = business.latitude, let longitude = business.longitude else { return nil }
-        return URL(string: "https://maps.apple.com/?daddr=\(latitude),\(longitude)")
+        return .point(latitude: latitude, longitude: longitude, name: business.name)
     }
 
     private func quiet(_ title: String, icon: PantopusIcon, action: @escaping () -> Void) -> some View {

@@ -69,12 +69,6 @@ export function closestNearLine(near: { city: string | null } | null | undefined
   return `No matches right here — showing ${near?.city ? `closest near ${near.city}` : 'the closest'}`;
 }
 
-/** Directions to a point, in the map app the device has. */
-export function routeHref(lat: number, lng: number): string {
-  const apple = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
-  return apple ? `https://maps.apple.com/?daddr=${lat},${lng}` : `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
-}
-
 /** "$3.50", "$20–$40", "$15/hr"; null with no price. */
 export function priceLine(cents: number | null | undefined, maxCents?: number | null, unit?: string | null, currency = 'USD'): string | null {
   if (cents == null || !Number.isFinite(cents)) return null;

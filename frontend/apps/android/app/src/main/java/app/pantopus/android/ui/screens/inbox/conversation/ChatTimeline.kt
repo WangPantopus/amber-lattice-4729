@@ -96,7 +96,7 @@ internal fun PopulatedFrame(
     aiReplyActions: ChatAIReplyActions = ChatAIReplyActions(),
     onOpenGig: (String) -> Unit = {},
     onOpenListing: (String) -> Unit = {},
-    onOpenLocation: (Double, Double) -> Unit = { _, _ -> },
+    onOpenLocation: (ChatLocationCard) -> Unit = {},
     onReact: (String, String) -> Unit = { _, _ -> },
     linkPreviews: Map<String, LinkPreview?> = emptyMap(),
     onResolveLink: (String) -> Unit = {},

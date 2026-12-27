@@ -287,6 +287,8 @@ fun ChatConversationScreen(
     // Photos (and the tapped index) shown in the full-screen viewer.
     var viewerPhotos by remember { mutableStateOf<Pair<List<PostMediaItem>, Int>?>(null) }
     var viewerFile by remember { mutableStateOf<ChatOpenFile?>(null) }
+    // The location open on the map.
+    var shownLocation by rememberSaveable(stateSaver = ShownLocationSaver) { mutableStateOf<ChatLocationCard?>(null) }
     // Images and videos share the same private attachment upload and viewer.
     val photoPicker =
         rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5)) { uris ->
@@ -675,10 +677,7 @@ fun ChatConversationScreen(
                                     aiReplyActions = aiReplyActions,
                                     onOpenGig = onOpenGig,
                                     onOpenListing = onOpenListing,
-                                    onOpenLocation = { lat, lng ->
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lng?q=$lat,$lng"))
-                                        runCatching { context.startActivity(intent) }
-                                    },
+                                    onOpenLocation = { shownLocation = it },
                                     onReact = viewModel::react,
                                     linkPreviews = linkPreviews,
                                     onResolveLink = viewModel::resolveLinkPreview,
@@ -1334,6 +1333,7 @@ fun ChatConversationScreen(
                     onDismiss = { viewerFile = null },
                 )
             }
+            shownLocation?.let { ChatLocationMapDialog(card = it, onDismiss = { shownLocation = null }) }
             viewerPhotos?.let { (items, index) ->
                 MediaViewerDialog(
                     items = items,

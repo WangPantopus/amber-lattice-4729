@@ -170,9 +170,8 @@ struct BusinessMapListingCard: View {
         }
         // Only to an address the server gives: a home-based business that keeps its own private has none, nor a point.
         if let detail, !detail.servesArea, detail.street != nil, let point = Self.point(detail) {
-            row.append(.init(id: "directions", title: "Directions", icon: .navigation, spoken: "Directions to \(name)") {
-                BusinessMapOpen.directions(to: point, name: name)
-            })
+            let maps = MapsPlace.point(point, name: name)
+            row.append(.init(id: "directions", title: "Directions", icon: .navigation, spoken: "Directions to \(name)", maps: maps) {})
         }
         let invite = BusinessMapOpen.inviteText(name: name).map { (isOpen: $inviting, words: $0) }
         row.append(.init(id: "invite", title: "Invite", icon: .send, spoken: "Invite \(name) to Pantopus", shares: invite) {

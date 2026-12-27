@@ -3,6 +3,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
+import MapsButton from '@/components/map/MapsMenu';
 import { useFeatureFlag } from '@/hooks/useFeatureFlag';
 import { detailPath, planTime } from '@/components/plans/PlansWorkspace';
 
@@ -596,14 +597,12 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
               )}
               {/* A home-based crew's public point is approximate, so it gets no directions. */}
               {primaryLocation?.location && !primaryLocation.is_home_based && (
-                <a
-                  href={`https://maps.google.com/?q=${primaryLocation.location.latitude},${primaryLocation.location.longitude}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <MapsButton
+                  place={{ latitude: primaryLocation.location.latitude, longitude: primaryLocation.location.longitude, name: business.name }}
                   className="px-4 py-2 rounded-lg border border-app-border text-sm font-semibold text-app-text-strong hover:bg-app-hover transition text-center"
                 >
                   Directions
-                </a>
+                </MapsButton>
               )}
               {/* Asking for a table (contract 15): read for this person by itself, and nothing here while they can't. */}
               {currentUser && !isTeam && (
@@ -868,14 +867,12 @@ function LocationsHoursTab({ locations, hours, specialHours }: { locations: Busi
                 )}
               </div>
               {loc.location && !loc.is_home_based && (
-                <a
-                  href={`https://maps.google.com/?q=${loc.location.latitude},${loc.location.longitude}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <MapsButton
+                  place={{ latitude: loc.location.latitude, longitude: loc.location.longitude, name: business.name }}
                   className="px-3 py-1.5 rounded-lg border border-app-border text-xs font-medium text-app-text-secondary hover:bg-app-hover transition flex-shrink-0"
                 >
                   Directions
-                </a>
+                </MapsButton>
               )}
             </div>
 

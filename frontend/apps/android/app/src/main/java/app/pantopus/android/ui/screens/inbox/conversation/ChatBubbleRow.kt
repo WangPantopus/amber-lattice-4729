@@ -60,7 +60,7 @@ internal fun BubbleRow(
     aiReplyActions: ChatAIReplyActions = ChatAIReplyActions(),
     onOpenGig: (String) -> Unit,
     onOpenListing: (String) -> Unit,
-    onOpenLocation: (Double, Double) -> Unit,
+    onOpenLocation: (ChatLocationCard) -> Unit,
     onRetry: () -> Unit,
     onReact: (String) -> Unit = {},
     linkPreviews: Map<String, LinkPreview?> = emptyMap(),

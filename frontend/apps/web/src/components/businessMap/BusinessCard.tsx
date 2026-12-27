@@ -20,6 +20,8 @@ import {
   type PublicCatalogItem,
 } from '@pantopus/api';
 import type { Background } from '@pantopus/api/endpoints/moments';
+import MapsButton from '@/components/map/MapsMenu';
+import type { MapsPlace } from '@/lib/mapsApps';
 import { shareBusinessInvite } from '@/lib/businessInvite';
 import { launchFeatures, webFeatureFlags } from '@/lib/featureFlags';
 import { useMe } from '@/lib/me';
@@ -30,7 +32,7 @@ import { businessPagePath, trackBusinessTap } from '@/components/business/public
 import { itemHref, offerWord } from '@/components/storefront/ItemResults';
 import { categoryLabel } from '@/components/discover/constants';
 import { groupOf } from './groups';
-import { clock, distanceLine, monthYear, phoneDisplay, priceLine, routeHref, websiteDisplay, websiteHref, weekdayIn, type Here } from './format';
+import { clock, distanceLine, monthYear, phoneDisplay, priceLine, websiteDisplay, websiteHref, weekdayIn, type Here } from './format';
 
 /** The link that opens Create business at "Is this you?" with this listing chosen; through sign-up for someone signed out. */
 export function claimHref(listing: Pick<BusinessListing, 'claim_candidate_id' | 'name'>): string | null {
@@ -48,7 +50,7 @@ function Back({ onBack }: { onBack(): void }) {
   );
 }
 
-type ActionItem = { label: string; href?: string; onClick?(): void; external?: boolean; wide?: boolean; /** Counts the tap (Wave F); never stops it. */ track?(): void };
+type ActionItem = { label: string; href?: string; /** Out to a map: it asks which app. */ maps?: MapsPlace; onClick?(): void; external?: boolean; wide?: boolean; /** Counts the tap (Wave F); never stops it. */ track?(): void };
 
 /** The four buttons under the name: the first one filled, the others outlined. Only those with something to do are drawn. */
 function Actions({ items }: { items: Array<ActionItem | null | false> }) {
@@ -57,7 +59,11 @@ function Actions({ items }: { items: Array<ActionItem | null | false> }) {
   return (
     <div className="bm-actions" style={{ gridTemplateColumns: shown.map((a) => (a.wide ? 'minmax(0, 2fr)' : 'minmax(max-content, 1fr)')).join(' ') }}>
       {shown.map((a, i) =>
-        a.href ? (
+        a.maps ? (
+          <MapsButton key={a.label} place={a.maps} className="bm-action" data-first={i === 0 || undefined} onPress={a.track}>
+            {a.label}
+          </MapsButton>
+        ) : a.href ? (
           <a
             key={a.label}
             className="bm-action"
@@ -230,7 +236,7 @@ export function ListingCard({ id, at = null, here, onBack, onClaimed }: {
         items={[
           !!l.phone_e164 && { label: 'Call', href: `tel:${l.phone_e164}` },
           !!site && { label: 'Website', href: site, external: true },
-          !l.serves_area && l.lat != null && l.lng != null && { label: 'Route', href: routeHref(l.lat, l.lng), external: true },
+          !l.serves_area && l.lat != null && l.lng != null && { label: 'Route', maps: { latitude: l.lat, longitude: l.lng, name: l.name } },
           { label: 'Invite', onClick: () => void shareBusinessInvite(l.name) },
         ]}
       />
@@ -460,7 +466,7 @@ export function PantopusCard({ marker, here, matched, onBack, onMessage }: {
     !team && { label: 'Message', onClick: onMessage, wide: !primary, track: tap('cta_message') },
     !!phone && { label: 'Call', href: `tel:${phone}`, track: tap('cta_call') },
     // A home-based business that keeps its address private: its point is only near it, so there is no route to it.
-    !marker.is_home_based && !location?.is_home_based && { label: 'Route', href: routeHref(marker.latitude, marker.longitude), external: true, track: tap('cta_directions') },
+    !marker.is_home_based && !location?.is_home_based && { label: 'Route', maps: { latitude: marker.latitude, longitude: marker.longitude, name: marker.name }, track: tap('cta_directions') },
   ].filter(Boolean);
   const followBesideName = !!followButton && !!primary && rest.length + 2 > 4;
   const buttons = [primary && { ...primary, wide: true }, ...rest, !followBesideName && followButton];

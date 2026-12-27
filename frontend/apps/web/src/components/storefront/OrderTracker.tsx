@@ -11,6 +11,7 @@ import { businesses, getAuthToken, storefrontOrders } from '@pantopus/api';
 import type { BuyerOrder } from '@pantopus/api/endpoints/storefrontOrders';
 import { MY_CARDS_KEY, MY_GIFT_CARDS_KEY } from '@/components/loyalty/useRewards';
 import GuestReceiptActions from '@/components/money/GuestReceiptActions';
+import MapsButton from '@/components/map/MapsMenu';
 import StarPicker from '@/components/reviews/StarPicker';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
 import { confirmStore } from '@/components/ui/confirm-store';
@@ -144,7 +145,7 @@ export default function OrderTracker({ id }: { id: string }) {
   const over = closedNote(order);
   const zone = otherZone(order.pickup_timezone, order.scheduled_for_at);
   const deadline = order.status === 'placed' ? clockTime(order.accept_deadline_at) : null;
-  const directions = shop.latitude != null && shop.longitude != null ? `https://maps.google.com/?q=${shop.latitude},${shop.longitude}` : null;
+  const directions = shop.latitude != null && shop.longitude != null ? { latitude: shop.latitude, longitude: shop.longitude, name: shop.name } : null;
 
   const cancel = async () => {
     if (!(await confirmStore.open({
@@ -266,7 +267,7 @@ export default function OrderTracker({ id }: { id: string }) {
           {CLOSED.has(order.status) && shopPage && (
             <button type="button" onClick={again} data-testid="order-again" className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700"><RotateCcw className="h-4 w-4" aria-hidden /> Order again</button>
           )}
-          {directions && !CLOSED.has(order.status) && <a href={directions} target="_blank" rel="noopener noreferrer" className={action}><MapPin className="h-4 w-4" aria-hidden /> Directions</a>}
+          {directions && !CLOSED.has(order.status) && <MapsButton place={directions} className={action}><MapPin className="h-4 w-4" aria-hidden /> Directions</MapsButton>}
           {getAuthToken() !== null && <button type="button" onClick={() => void message()} disabled={busy !== null} className={action}><MessageCircle className="h-4 w-4" aria-hidden /> {busy === 'message' ? 'Opening…' : 'Message'}</button>}
           {order.can_cancel && <button type="button" onClick={() => void cancel()} disabled={busy !== null} data-testid="order-cancel" className={`${action} text-red-600`}>{busy === 'cancel' ? 'Cancelling…' : 'Cancel order'}</button>}
         </div>

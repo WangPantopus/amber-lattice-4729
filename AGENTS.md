@@ -49,9 +49,13 @@ PRs, screenshots and chat. Preserve unrelated local work.
   - **Today** has At home | Around you behind the backend's `AROUND_YOU`
     switch, and on iOS and Android the bell between `+` and the chat button.
     Right under "What would make today better?" stand "Buy something", "Sell something", "Find help" and "Find work",
-    each only while the page it opens is on and works for that person (the two searches need a home).
+    for everybody while the Marketplace and Tasks are on; "Buy something" and "Find work" open the Marketplace and the
+    list of tasks for who can't start Pantopus's own search yet (it needs a home).
   - **Chats:** Back from anything a card or a link in a chat opened returns to that chat. Opened from anywhere else, the
     same thing goes to its own tab.
+  - **Maps outside Pantopus:** a location sent in a chat opens on Pantopus's own map. Every button that leaves for a map
+    asks which app, each time, and none is the default: `MapsAsk` (iOS), `MapsButton` (web), `openInMapsApp` (Android,
+    which lists the phone's own maps apps, and opens the only one at once).
   - **Cards:** "Send a card" is under `+`, and a day's cards come down when the
     day is over.
   - **Side menu:** its button is on the top screen of every tab on iOS and
