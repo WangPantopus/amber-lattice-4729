@@ -29,6 +29,8 @@ internal object ListingComposeVisionMapping {
                 else -> kind in category.itemKinds
             }
         var next = form.copy(category = category, backendCategory = form.backendCategory.takeIf { keepsKind })
+        // What something should bring is no budget, and what somebody would pay is no price.
+        if (next.asksBudget != form.asksBudget) next = next.copy(priceKind = null, priceAmount = "")
         // Category implies price kind for Free; clear stale state when switching out of Free.
         if (category == ListingComposeCategory.Free) {
             next = next.copy(priceKind = ListingComposePriceKind.Free, priceAmount = "")
@@ -84,6 +86,8 @@ internal object ListingComposeVisionMapping {
         form: ListingComposeFormState,
         response: AIListingVisionResponse,
     ): ListingComposeFormState {
+        // What such things sell for says nothing about what somebody would pay.
+        if (form.asksBudget) return form
         var next = form
         response.priceSuggestion?.let { suggestion ->
             next =

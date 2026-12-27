@@ -318,7 +318,7 @@ class MarketplaceViewModel
             val gradient = ListingGradient.from(row.id)
             val icon = placeholderIcon(category = row.category, layer = row.layer)
             val isFree = row.isFree ?: false
-            val price = priceLabel(row.price, isFree, row.layer, row.listingType)
+            val price = LookedFor.onCard(row) ?: priceLabel(row.price, isFree, row.layer, row.listingType)
             val distance = distanceLabel(row.distanceMeters)
             val age = ageLabel(row.createdAt)
             val meta = listOfNotNull(distance, age).joinToString(" · ")

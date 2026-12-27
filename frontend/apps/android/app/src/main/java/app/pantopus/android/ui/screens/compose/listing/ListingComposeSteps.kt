@@ -269,8 +269,9 @@ data class ListingComposeFormState(
     /** While editing: what the listing said when the form was opened. Null where it says none of it. */
     val itemRead: ItemRead? = null,
 ) {
-    /** Given for nothing: it has no price, and nor has bringing it. */
-    val isFree: Boolean get() = priceKind == ListingComposePriceKind.Free || category == ListingComposeCategory.Free
+    /** Given for nothing: it has no price, and nor has bringing it. Something wanted is never given. */
+    val isFree: Boolean
+        get() = !asksBudget && (priceKind == ListingComposePriceKind.Free || category == ListingComposeCategory.Free)
 
     val currentStep: ListingComposeStep get() = ListingComposeStep.fromOrdinal(step)
 

@@ -1564,7 +1564,7 @@ private fun SuggestedPriceField(
     vm: ListingComposeWizardViewModel,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.testTag("listingComposeSnapPrice")) {
-        SuggestedLabel("Price")
+        SuggestedLabel(if (state.form.asksBudget) MAX_BUDGET_FIELD else "Price")
         Column(
             modifier =
                 Modifier
@@ -1587,9 +1587,13 @@ private fun SuggestedPriceField(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),
                 )
-                Text("USD · firm", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
+                Text(
+                    if (state.form.asksBudget) "USD" else "USD · firm",
+                    style = PantopusTextStyle.caption,
+                    color = PantopusColors.appTextSecondary,
+                )
             }
-            state.form.priceSuggestion?.let { suggestion ->
+            state.form.priceSuggestion?.takeUnless { state.form.asksBudget }?.let { suggestion ->
                 PriceCompRangeTrack(
                     suggestion = suggestion,
                     currentPrice = state.form.priceAmount.toDoubleOrNull(),
@@ -2031,6 +2035,32 @@ private fun PriceStep(
     vm: ListingComposeWizardViewModel,
     privateHelp: PrivateHelp,
 ) {
+    if (state.form.asksBudget) BudgetPart(state.form, vm::setPriceAmount) else PricingPart(state, vm)
+    // Chosen as a private match it stays one, also with a category that can't be: that is said here.
+    if (state.asksItem || state.isPrivate) {
+        WhoCanSeeIt(state, vm, privateHelp)
+        if (!state.isPrivate) ItemHandoff(state, vm)
+        return
+    }
+    SectionLabel("Fulfillment")
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        ListingComposeFulfillment.entries.forEach { kind ->
+            RadioOptionRow(
+                title = kind.label,
+                subtitle = kind.subtitle,
+                isSelected = state.form.fulfillment == kind,
+                testTag = "listingCompose_fulfillment_${kind.key}",
+                onTap = { vm.setFulfillment(kind) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PricingPart(
+    state: ListingComposeUiState,
+    vm: ListingComposeWizardViewModel,
+) {
     HeadlineBlock("Pricing & fulfillment")
     SubcopyBlock("Choose how to price it and how the buyer will receive it.")
     SectionLabel("Pricing")
@@ -2066,24 +2096,6 @@ private fun PriceStep(
             fieldTestTag = "listingCompose_priceAmount",
         )
         state.leaves?.let { DealNote(it.line, Modifier.alpha(if (it.settled) 1f else OLDER_SUM).testTag("listingCompose.leaves")) }
-    }
-    // Chosen as a private match it stays one, also with a category that can't be: that is said here.
-    if (state.asksItem || state.isPrivate) {
-        WhoCanSeeIt(state, vm, privateHelp)
-        if (!state.isPrivate) ItemHandoff(state, vm)
-        return
-    }
-    SectionLabel("Fulfillment")
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        ListingComposeFulfillment.entries.forEach { kind ->
-            RadioOptionRow(
-                title = kind.label,
-                subtitle = kind.subtitle,
-                isSelected = state.form.fulfillment == kind,
-                testTag = "listingCompose_fulfillment_${kind.key}",
-                onTap = { vm.setFulfillment(kind) },
-            )
-        }
     }
 }
 
@@ -2151,7 +2163,12 @@ private fun buildReviewRows(state: ListingComposeUiState): List<ReviewSummaryRow
         rows += ReviewSummaryRow("Condition", it.label)
     }
     rows += ReviewSummaryRow("Description", state.form.bodyText.trim())
-    rows += ReviewSummaryRow("Price", priceSummary(state.form))
+    rows +=
+        if (state.form.asksBudget) {
+            ReviewSummaryRow(MAX_BUDGET, state.form.budgetSummary())
+        } else {
+            ReviewSummaryRow("Price", priceSummary(state.form))
+        }
     if (state.asksItem) {
         rows += state.form.item.lines(state.factList, state.form.isFree).map { (label, said) -> ReviewSummaryRow(label, said) }
     } else {

@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.listings.ListingsRepository
 import app.pantopus.android.ui.components.StatusChipVariant
+import app.pantopus.android.ui.screens.marketplace.LookedFor
 import app.pantopus.android.ui.screens.shared.list_of_rows.GradientPair
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsTab
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsUiState
@@ -204,7 +205,7 @@ class MyListingsViewModel
 
         private fun rowFor(listing: ListingDto): RowModel {
             val title = listing.title?.takeIf { it.isNotEmpty() } ?: "Untitled listing"
-            val price = formatPrice(listing.price, listing.isFree)
+            val price = LookedFor.onCard(listing) ?: formatPrice(listing.price, listing.isFree)
             val ago = formatRelative(listing.createdAt)
             val subtitle =
                 listOfNotNull(price, ago)

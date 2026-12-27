@@ -35,6 +35,7 @@ internal fun ListingComposeFormState.createRequest(
     meetupPreference = if (asksItem) "flexible" else fulfillment.meetupPreference,
     deliveryAvailable = brings(asksItem),
     isWanted = category.isWanted,
+    budgetMax = budget,
     ingredients = submittedIngredients,
     bestByDate = submittedBestByDate,
     item = facts,
@@ -65,6 +66,8 @@ internal fun ListingComposeFormState.updateRequest(
     meetupPreference = if (asksItem) null else fulfillment.meetupPreference,
     deliveryAvailable = brings(asksItem),
     isWanted = category.isWanted,
+    // Emptied, it is said as 0: a budget that is left out stays as it was.
+    budgetMax = if (asksBudget) budget ?: 0.0 else null,
     ingredients = submittedIngredients,
     bestByDate = submittedBestByDate,
     item = change?.item,
@@ -77,7 +80,7 @@ private val ListingComposeFormState.meetName: String?
 
 private fun Double?.said() = RawJson(this?.toString() ?: "null")
 
-private val ListingComposeFormState.submittedPrice: Double? get() = if (isFree) null else priceAmount.toDoubleOrNull()
+private val ListingComposeFormState.submittedPrice: Double? get() = if (isFree || asksBudget) null else priceAmount.toDoubleOrNull()
 
 /** Only hosted URLs belong in the body: local captures upload as multipart after the listing exists. */
 private val ListingComposeFormState.hostedPhotos: List<String> get() = photos.filter { it.isRemote }.map { it.token }
