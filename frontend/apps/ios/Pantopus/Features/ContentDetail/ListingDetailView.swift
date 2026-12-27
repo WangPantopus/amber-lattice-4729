@@ -76,9 +76,10 @@ public struct ListingDetailView: View {
             onGlassAction: { icon in handleGlassAction(icon) },
             activeGlassActions: viewModel.isSaved ? [.bookmark] : [],
             onBack: onBack,
-            onPrimaryAction: { handlePrimaryAction() },
+            onPrimaryAction: { if viewModel.isOffSale { viewModel.asksToPutBack = true } else { handlePrimaryAction() } },
             onSecondaryAction: { handleMessage() },
             onQuietAction: {
+                if viewModel.isOffSale, let listing = viewModel.rawListing { onViewOffers?(listing) }
                 if let start = viewModel.talks?.start { offering.suggest(start, listingId: viewModel.listingId) }
             },
             onRetry: { Task { await viewModel.load() } },
@@ -136,6 +137,7 @@ public struct ListingDetailView: View {
             if let words { toast = ToastMessage(text: words, kind: .success) }
             Task { await waiting.read(viewModel.rawListing) }
         })
+        .modifier(PutsBackOnSale(listing: viewModel) { toast = $0 })
         .modifier(CodeWithoutConnection(isUnread: isUnread, listingId: viewModel.listingId) { offering.handover = $0 })
         .onChange(of: listedFacts) { old, new in
             if old != nil, new != nil { besideList?.itemChanged() }
@@ -377,7 +379,7 @@ private extension ListingDetailView {
         if let toast {
             ToastView(message: toast, action: toastOpensSaved ? SavedDoor.toastAction("items") : nil)
                 // Over the page's buttons, not on them.
-                .padding(.bottom, DealItemsFlags.shared.isOn ? 104 : Spacing.s8)
+                .padding(.bottom, viewModel.isOffSale ? 156 : DealItemsFlags.shared.isOn ? 104 : Spacing.s8)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .dismissToast(after: toast, minimum: toastOpensSaved ? 6 : 2.5) {
                     self.toast = nil

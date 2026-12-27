@@ -20,7 +20,7 @@ import app.pantopus.android.ui.theme.Spacing
 
 /**
  * `GET /api/listings/me` wrapped in the List-of-Rows archetype
- * (T6.3f / P14). Three tabs (Active / Sold / Drafts), 64dp thumbnails,
+ * (T6.3f / P14). Four tabs (Active / Sold / Archived / Drafts), 64dp thumbnails,
  * chip-meta line (views · offers · status), sky-tinted canonical-create
  * FAB labelled "List something".
  */

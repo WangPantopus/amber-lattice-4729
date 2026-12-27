@@ -42,7 +42,7 @@ final class HandoverModel {
         }
     }
 
-    /// Why a step didn't happen, in the server's words.
+    /// Why a step didn't happen, in the server's words. Or that it arrived, where the page alone wouldn't say so.
     struct Said: Equatable {
         let step: Step
         let words: String
@@ -147,7 +147,7 @@ final class HandoverModel {
     }
 
     private static func key(_ now: HandoverNow?) -> String? {
-        now.map { "\($0.state)|\($0.title)|\($0.time?.open?.id ?? "")" }
+        now.map { "\(standing($0) ?? "")|\($0.title)|\($0.time?.open?.id ?? "")" }
     }
 
     // MARK: Reading
@@ -304,9 +304,10 @@ final class HandoverModel {
 
     func report(_ what: String, hasIt: Bool) async {
         guard let id = offer?.id else { return }
-        let body = HandoverProblemBody(what: what, hasIt: hasIt)
-        await send(.problem, ListingOffersEndpoints.problem(listingId: listingId, offerId: id, body: body))
+        let (title, body) = (now?.title, HandoverProblemBody(what: what, hasIt: hasIt))
+        let went = await send(.problem, ListingOffersEndpoints.problem(listingId: listingId, offerId: id, body: body))
         sheet = nil
+        if went, now?.title == title { said = Said(step: .problem, words: "You\u{2019}ve told us what\u{2019}s wrong.") }
     }
 
     /// The seller typed the buyer's digits.
