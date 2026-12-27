@@ -2,9 +2,10 @@
 
 /**
  * "Tax appeal" (founder, December 26, 2026): one page, on the web, iPhone and Android, for whether the county values a home too
- * high and what its owner can do about it. The side menu and Place open it. It is of use in every county, free, with or without a
- * county record: when to file, what the county has on file, how to do it. Where the county is switched on it says how the value
- * compares with similar homes, and only where that helps an owner does it offer the packet (services/appealPacket.js).
+ * high and what its owner can do about it. The side menu and Place open it. It is of use in every county, with or without a county
+ * record: when to file and what the county has on file. Where the county is switched on it says how the value compares with similar
+ * homes, and only where that helps an owner does it offer the packet (services/appealPacket.js), first on the page. Doing it without
+ * one is a single line at the end that opens our guide (the founder's decisions of December 27, 2026).
  *
  * The page is a list of cards in the server's own words, which the apps draw as they come, in this order and nothing added, so
  * a new state or a better sentence needs no app release:
@@ -53,7 +54,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const REMIND_DAYS_BEFORE = 14;
 const SOON_DAYS = 60;
 
-const RECORD_COLUMNS = 'id, address, address2, city, state, zipcode, niche_data, map_center_lat, map_center_lng, address_id';
+const RECORD_COLUMNS = 'id, address, address2, city, state, zipcode, niche_data, map_center_lat, map_center_lng, address_id, owner_id';
 
 const failure = (message, status, code) => Object.assign(new Error(message), { status, code });
 const STATE_NAMES = { TX: 'Texas', WA: 'Washington' };
@@ -92,7 +93,7 @@ function standingCard({ home, viewer, access, inReview, living, teaser }) {
   if (viewer.role === 'renter') {
     return card({
       id: 'renter', title: 'This one is for the home\'s owner',
-      lead: 'We have you as renting this home. The value notice goes to its owner, who can ask for a review. The steps below are free, if you want to share them.',
+      lead: 'We have you as renting this home. The value notice goes to its owner, who can ask for a review.',
       actions: [action('confirm_owner', 'I own this home', { home_id: home.id })],
     });
   }
@@ -119,7 +120,7 @@ function standingCard({ home, viewer, access, inReview, living, teaser }) {
 
 const CHIPS = { above: 'warning', near: 'neutral', below: 'success' };
 const howFar = (pct) => (Math.abs(pct) <= 5 ? 'about the same as' : `${Math.abs(pct)}% ${pct > 0 ? 'above' : 'below'}`);
-const whatNow = (filing) => (filing?.by && !filing.passed ? ` To ask for a review: check the county's record, gather similar homes, and file by ${longDay(filing.by)}.` : '');
+const whatNow = (filing) => (filing?.by && !filing.passed ? ` You can ask for a review until ${longDay(filing.by)}.` : '');
 
 const closeness = ({ lots }) => `close to yours in living area (within 25%)${lots ? ', lot size (within 50%)' : ''} and age (within 15 years)`;
 /** The same for the sales, which have to be closer (propertyRecords/similarHomes.js `closeTo`) where the county's release says enough about them. */
@@ -127,7 +128,7 @@ const saleCloseness = (found) => (found.sales.close
   ? `close to yours in living area (within 15%)${found.lots ? ', lot size (within 50%)' : ''}, age (within 10 years) and quality, in the same condition and with as many stories`
   : closeness(found));
 // Why a home whose county value is above what similar homes sold for gets no packet: what is missing, never that they have no case.
-const NOT_ENOUGH = 'The three sales most like your home aren\'t strong enough evidence by themselves, so we don\'t sell a packet for this home. The steps below are free.';
+const NOT_ENOUGH = 'The three sales most like your home aren\'t strong enough evidence by themselves, so we don\'t sell a packet for this home.';
 
 /** Beside the county's own values of similar homes on the street: what counts in Texas, and background elsewhere. */
 function streetCard({ found, copy, packet, counts }) {
@@ -159,7 +160,7 @@ function salesCard({ found, copy, packet, stateName }) {
     const how = sales ? `only ${sales.homes === 1 ? 'one' : sales.homes}` : 'none';
     return card({
       ...base, title: 'Too few recent sales to say', chip: { tone: 'neutral', text: 'No clear answer' },
-      lead: `${stateName}'s boards go by what similar homes sold for, and we found ${how} like yours nearby within a year of ${near}. You can look further on the county's site: the steps are below, free.`,
+      lead: `${stateName}'s boards go by what similar homes sold for, and we found ${how} like yours nearby within a year of ${near}. You can look further on the county's site.`,
       notes: [street],
     });
   }
@@ -196,7 +197,7 @@ function comparisonCard(packet, found, copy, state) {
   if (!found) {
     return card({
       id: 'comparison', title: 'Is the county\'s value too high?', chip: { tone: 'neutral', text: 'No comparison yet' },
-      lead: 'We can\'t set your county\'s value beside similar homes here yet. You can still check it yourself: the steps below are free.',
+      lead: 'We can\'t set your county\'s value beside similar homes here yet. A mistake in its record can still be a reason to ask for a review.',
     });
   }
   const goesBy = appealForState(state)?.evidence?.goes_by;
@@ -237,7 +238,7 @@ function boughtCards(row, { homeId, state, fips, found }) {
   ];
 }
 
-/** The packet for sale: what is in it that the free steps leave to them, what isn't, and what to look at before paying. Null where there is none. */
+/** The packet for sale: why this home has one, what is in it, what isn't, and what to look at before paying. Null where there is none. */
 function packetCard(packet, { surface }) {
   if (!packet.ok || packet.filing.passed) return null;
   const { found, filing } = packet;
@@ -248,8 +249,8 @@ function packetCard(packet, { surface }) {
   return card({
     id: 'packet', title: words.title, chip: filing.by ? { tone: daysUntil(filing.by, todayIn50States()) <= SOON_DAYS ? 'warning' : 'neutral', text: `File by ${dayAndMonth(filing.by)}` } : null,
     lead: sales
-      ? `${words.lead.split('. ')[0]}. That is step 3 below, done for you.`
-      : `The packet is a PDF that lists the ${found.homes} similar homes, each with its parcel number, size, year built and county value. That is step 3 below, done for you.`,
+      ? `The three recent sales most like your home were each for less than the county's value of yours. This packet has them picked and set beside your home for you.`
+      : `The county values your home above similar homes on your street. The packet is a PDF that lists ${found.homes} of them, each with its parcel number, size, year built and county value, already picked for you.`,
     points: sales ? words.contents : [
       'What those homes come to for a home your size: one number to weigh when the form asks what you think yours is worth',
       'Your home as the county\'s records have it',
@@ -277,17 +278,21 @@ function reminder(appeal, next, today) {
   }) : null;
 }
 
-/** Whether we will tell them next year, by the same rule as the yearly notice (services/propertyTaxWatch.js). */
-function againNote(found, appeal) {
-  if (appeal.evidence?.goes_by === 'sales') return found?.sales?.points_lower ? 'When the county\'s new value reaches us and is above recent sales again, we\'ll send you a notification.' : null;
-  return found?.stance === 'above' ? 'When the county\'s new value reaches us and is above similar homes on your street again, we\'ll send you a notification.' : null;
+/**
+ * That we look at the county's next value for them, by the same rule as the yearly notice (services/propertyTaxWatch.js), which goes to the
+ * owner on the Home's own row. Only where there is a comparison: elsewhere the county isn't switched on, and nobody would hear.
+ */
+function watchNote(found, appeal, watched) {
+  if (!found || !watched) return null;
+  const beside = appeal.evidence?.goes_by === 'sales' ? 'recent sales of similar homes' : 'similar homes on your street';
+  return `When the county's new value reaches us, we'll set it beside ${beside} and send you a notification if it looks high.`;
 }
 
 /**
  * When to file, in the state's own words (or the county's, where it gives more time), with a reminder. When the date for the value the
  * county has now is behind them, it says so first, and an owner whose own notice gives a later one says it here.
  */
-function deadlineCard({ state, fips, today, packet, renter = false, surface }) {
+function deadlineCard({ state, fips, today, packet, renter = false, watched = false, surface }) {
   const appeal = appealFor(state, fips);
   const whose = renter ? 'the owner\'s' : 'your own';
   if (!appeal) {
@@ -316,7 +321,7 @@ function deadlineCard({ state, fips, today, packet, renter = false, surface }) {
     return card({
       id: 'deadline', title: `${longDay(passed)} has passed`, chip: { tone: 'neutral', text: `Next: ${longDay(next.date)}` },
       lead: `That was the date for the ${year} value, unless your own notice gives a later one.${appeal.notice_days ? ` If your notice was mailed less than ${appeal.notice_days} days ago, you can still file.` : ''} Otherwise the next date is ${longDay(next.date)}, for the county's new value.`,
-      notes: [appeal.note, againNote(packet.found, appeal)],
+      notes: [appeal.note, watchNote(packet.found, appeal, watched)],
       actions: [
         reminder(appeal, next, today),
         opensPacket ? action('own_date', 'My notice gives a later date', { min: today, max: plusDays(filingDate(appeal, year + 1), -1) }) : null,
@@ -361,28 +366,8 @@ function recordCard(home, copy, page) {
   });
 }
 
-const WHAT_TO_LOOK_UP = {
-  county_values: 'Look up three to five homes like yours on your street, on the appraisal district\'s own site, and write down each one\'s account number, size, year built and value.',
-  sales: 'Look up three to five homes like yours nearby that sold close to January 1, on the county\'s own site, and write down each one\'s address, parcel number, sale date, price, size and lot.',
-};
-
-/** The steps, free, for doing it without a packet. */
-function howCard(state, fips) {
-  const appeal = appealFor(state, fips);
-  return card({
-    id: 'how', title: 'How to do it yourself, free',
-    steps: [
-      appeal?.notice_days
-        ? `Find the value notice from your county. It isn't your tax bill. Look on it for the last day to appeal, or count ${appeal.notice_days} days from the day it was mailed${state === 'WA' && appeal.notice_days === 30 ? ' (some counties give 60)' : ''}.`
-        : 'Find the paper your county or town sent with your home\'s value on it. In some places that is the tax bill. Look on it for the last day to appeal.',
-      'Check the county\'s record of your home: its size, age, rooms and lot.',
-      WHAT_TO_LOOK_UP[appeal?.evidence?.goes_by] || 'Look up three to five homes like yours nearby that sold recently, and write down each one\'s address, sale date, price, size and year built.',
-      `Call ${officeIn(state)} first. A mistake is often settled there. File on time anyway, to keep your right to a review.`,
-      `Get the official form, say what you think your home is worth and why, and file it before the date. Keep a copy of everything.${appeal?.evidence?.goes_by === 'sales' ? ' A board can lower a value, keep it or raise it.' : ''}`,
-    ],
-    actions: [link('Read the full guide', GUIDE_URL, 'guide')],
-  });
-}
+/** One line, last on the page, for doing it without a packet: the steps themselves are in the guide. */
+const ownWayCard = () => card({ id: 'how', title: 'You can also put your case together yourself', actions: [link('Read our guide', GUIDE_URL, 'guide')] });
 
 /** An exemption lowers the bill without a hearing; the state's own program, never whether this home has it. */
 function exemptionCard(state, home, viewer) {
@@ -419,7 +404,7 @@ async function recordOf(home) {
 const addressOf = (home) => [home.address, home.address2].map((part) => String(part || '').trim()).filter(Boolean).join(' ');
 
 async function withoutHome(homes) {
-  return { title: TITLE, tagline: TAGLINE, home: null, homes, cards: [standingCard({}), howCard(null), deadlineCard({ state: null })], note: NOTE };
+  return { title: TITLE, tagline: TAGLINE, home: null, homes, cards: [standingCard({}), deadlineCard({ state: null }), ownWayCard()], note: NOTE };
 }
 
 /**
@@ -468,7 +453,7 @@ async function page({ userId, homeId = null, noticeDate = null, surface = 'web' 
     const inReview = open ? open.ownership : viewer.ownership === 'pending';
     const living = !inReview && (open ? open.residency : claimant);
     const standing = standingCard({ home, viewer, access, inReview, living, teaser });
-    return answer([...(first(deadline) && !renter ? [deadline, standing] : [standing, deadline]), howCard(state, fips), exemptionCard(state, home, viewer)], renter ? null : TAGLINE);
+    return answer([...(first(deadline) && !renter ? [deadline, standing] : [standing, deadline]), exemptionCard(state, home, viewer), renter ? null : ownWayCard()], renter ? null : TAGLINE);
   }
 
   const copy = await recordOf(home);
@@ -486,17 +471,21 @@ async function page({ userId, homeId = null, noticeDate = null, surface = 'web' 
   const dated = compared && appealForState(state)?.evidence;
   // The date from their own notice: typed just now, or given with the packet they bought for this value.
   const given = noticeDate || ownDateOf(bought.find((row) => row.value_year === compared?.value_year)?.packet);
-  const deadline = deadlineCard({ state, fips: copy?.jurisdiction, today, packet: dated ? appealPacket.withFiling({ ...packet, found: compared }, state, copy.jurisdiction, given) : null, surface });
+  const deadline = deadlineCard({ state, fips: copy?.jurisdiction, today, packet: dated ? appealPacket.withFiling({ ...packet, found: compared }, state, copy.jurisdiction, given) : null, watched: home.owner_id === userId, surface });
+  const offer = holdsThisYear ? null : packetCard(packet, { surface });
+  // A packet they can buy here comes before everything else there is to say; one they can only read about keeps to its place.
+  const leads = Boolean(offer?.actions.length);
   // With the answer on the page, the line that asked them in says nothing more.
   return answer([
     ...bought.flatMap((row) => boughtCards(row, { homeId: home.id, state, fips: copy?.jurisdiction, found: compared })),
+    leads ? offer : null,
     first(deadline) && !bought.length ? deadline : null,
     comparisonCard(packet, compared, copy, state),
-    holdsThisYear ? null : packetCard(packet, { surface }),
+    leads ? null : offer,
     recordCard(home, copy, countyLink),
     first(deadline) && !bought.length ? null : deadline,
-    bought.length ? null : howCard(state, copy?.jurisdiction),
     exemptionCard(state, home, viewer),
+    bought.length ? null : ownWayCard(),
   ], compared || bought.length ? null : TAGLINE);
 }
 
