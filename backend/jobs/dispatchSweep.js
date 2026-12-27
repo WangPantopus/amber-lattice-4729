@@ -179,6 +179,15 @@ async function runDispatchSweep({ now = Date.now() } = {}) {
     await afterDone.holdGone(row, await payments.readPayment(row.payment_id));
     return true;
   };
+  // Held again since, and the news of it never got here (the app was closed, a message of Stripe's was lost): its days begin now.
+  result.held_again = await each(
+    await rows((query) => query.eq('status', 'reported_done').in('route_mode', Object.keys(afterDone.WAIT_MS)).is('linked_quote_id', null)
+      .not('payment_id', 'is', null).not('completion_proof->>hold_gone', 'is', null), { oldestFirst: true }),
+    async (row) => {
+      if (row.payment_id === row.completion_proof.hold_gone) return false;
+      const payment = await payments.sync(row.payment_id).catch(() => payments.readPayment(row.payment_id));
+      return ['authorized', ...payments.CAPTURED_STATES].includes(payment?.payment_status) && afterDone.heldAgain(row, payment);
+    }, 'held_again');
   result.reminded = await each(await rows(untold, { oldestFirst: true }),
     async (row) => (afterDone.stageOf(row, now) && !(await isGone(row)) ? afterDone.remind(row, now) : false), 'remind');
   // Still not told, two days after its time: the reminder can't be sent. Never charged, and never forgotten either.
