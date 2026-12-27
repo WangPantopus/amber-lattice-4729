@@ -70,8 +70,11 @@ class HoldHoursViewModel
         fun load() {
             if (_ui.value.working) return
             _ui.update { it.copy(loading = true) }
-            viewModelScope.launch { read() }
+            viewModelScope.launch { if (read().hasTheUnheard) went() }
         }
+
+        /** They have what they said yes to, although no answer to it came: a card may be held in the new hours already. */
+        private val HoldHoursSheetDto?.hasTheUnheard: Boolean get() = this != null && unheard?.isIn(hours) == true
 
         /** [why]: said when the permission is over, in place of the server's words for that. */
         private suspend fun read(why: String? = null): HoldHoursSheetDto? {
@@ -191,13 +194,11 @@ class HoldHoursViewModel
             // They are theirs already, by the yes itself or by the one before it whose answer got lost.
             if (error.dealCode == HOURS_SAME && (yes.textKey != null || unheard?.isAsIn(yes) == true)) return went()
             val isLost = error.isUnheard || (error is NetworkError.Server && yes.textKey != null)
-            if (isLost) {
-                if (yes.textKey != null) unheard = yes
-                // It may be over meanwhile; then that is said.
-                read()
-                return _ui.update { it.copy(working = false, problem = DealWords.UNHEARD) }
-            }
+            if (isLost && yes.textKey != null) unheard = yes
+            // It may be over meanwhile; then that is said.
             val now = read(error.message.takeIf { error.dealCode in OVER_BY })
+            if (now.hasTheUnheard) return went()
+            if (isLost) return _ui.update { it.copy(working = false, problem = DealWords.UNHEARD) }
             if (error.dealCode == TEXT_CHANGED && now != null && yes.isAnother(now)) {
                 // Other words than they read, or than this page knew: these are read first.
                 val again = yes.copy(textVersion = now.textVersion, textKey = null, verifiedBy = null)
