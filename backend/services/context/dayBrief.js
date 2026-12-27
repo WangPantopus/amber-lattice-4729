@@ -17,6 +17,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const homeListService = require('../homeListService');
 const { fetchWeather } = require('./weatherProvider');
 
 const BRIEF_KIDS = ['under_5', 'school_age', 'teens'];
@@ -363,10 +364,14 @@ async function savedInterests(userId) {
   return data?.brief_interests ?? null;
 }
 
-async function homeHasPet(homeId) {
+// Whether the home has a pet, for somebody who can open the home, as its pets page (GET /api/homes/:id/pets) decides it.
+async function homeHasPet(homeId, userId) {
   if (!homeId) return false;
-  const { count, error } = await supabaseAdmin.from('HomePet').select('id', { count: 'exact', head: true }).eq('home_id', homeId);
-  return !error && (count || 0) > 0;
+  const [{ count, error }, { mode }] = await Promise.all([
+    supabaseAdmin.from('HomePet').select('id', { count: 'exact', head: true }).eq('home_id', homeId),
+    homeListService.readAccessState(homeId, userId),
+  ]);
+  return mode === 'shared' && !error && (count || 0) > 0;
 }
 
 // ── The brief ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -406,7 +411,7 @@ async function composeDayBrief({ userId, location, hub: hubRead, around: aroundR
   const known = location.briefInterests !== undefined;
   // Whether the home has a pet, which starts Pets chosen: read only until the question is answered, and beside the
   // reads below when the location already brought the answers.
-  const petsRead = known && !interestsOf(location.briefInterests).asked ? homeHasPet(location.homeId).catch(() => false) : null;
+  const petsRead = known && !interestsOf(location.briefInterests).asked ? homeHasPet(location.homeId, userId).catch(() => false) : null;
   const [around, saved, hub, shared] = await Promise.all([
     aroundRead !== undefined ? Promise.resolve(aroundRead).catch(() => null)
       : dayItems({ latitude: location.latitude, longitude: location.longitude, userId }).catch(() => null),
@@ -418,7 +423,7 @@ async function composeDayBrief({ userId, location, hub: hubRead, around: aroundR
   // (or the push) reads it here.
   const weather = shared === false ? null : shared || await fetchWeather(location.latitude, location.longitude).catch(() => null);
   const interests = interestsOf(saved);
-  const pets = interests.asked ? false : await (petsRead || homeHasPet(location.homeId).catch(() => false));
+  const pets = interests.asked ? false : await (petsRead || homeHasPet(location.homeId, userId).catch(() => false));
   const items = around?.items || [];
   const at = { zone, now, today };
   const kidsChosen = interests.kids.length > 0;
