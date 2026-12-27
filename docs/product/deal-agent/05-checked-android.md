@@ -293,6 +293,8 @@ December 26, 2026, in an emulator against local servers, with a stand-in for Str
 - The end: "Confirm receipt and pay $190" in the app, "Paid", and the search reads "You bought one. I stopped looking." at once, on its page and in Taken
   care of, and "Ended" after the server's next look. New things that fit, from two sellers, before and after that look: no offer, no hold, no notice.
   "Find it for me" there begins a new search, which can be allowed a hold of its own.
+- "Done today" lists the offer that Pantopus sent by itself: "Sent Maya your $190 offer: Maple standing desk", "As you allowed · 5:47 PM". It opens the
+  desk. The seller's own list has no such entry.
 - With the switch off, and with a server that doesn't know it, there is no trace.
 
 **A new handover time** (09, section 11.1; `deal_reserve`)
