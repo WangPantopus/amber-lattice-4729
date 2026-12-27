@@ -175,7 +175,8 @@ struct HomeResidencyReviewView: View {
     /// Who asks, what they say, and what they see of this home now, in the website's words; the dates wait under "Details".
     private func request(_ review: HomeResidencyCurrentReview) -> some View {
         Section {
-            Text(model.claimant.map { "\($0) asks to join your home" } ?? "Request to join")
+            let asks = review.claim["status"]?.stringValue == "pending" ? "asks" : "asked"
+            Text(model.claimant.map { "\($0) \(asks) to join your home" } ?? "Request to join")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("homeResidencyReview.title")

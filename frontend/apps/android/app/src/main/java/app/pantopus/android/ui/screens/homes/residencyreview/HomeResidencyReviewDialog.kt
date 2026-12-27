@@ -81,7 +81,9 @@ fun HomeResidencyReviewDialog(
                         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
                     ) {
                         Text(
-                            state.claimant?.takeIf { state.review != null }?.let { "$it asks to join your home" } ?: "Request to join",
+                            state.review?.let { review ->
+                                state.claimant?.let { "$it ${if (review.status == "pending") "asks" else "asked"} to join your home" }
+                            } ?: "Request to join",
                             Modifier.testTag("homeResidencyReview.title").semantics { heading() },
                             style = MaterialTheme.typography.titleLarge,
                         )
