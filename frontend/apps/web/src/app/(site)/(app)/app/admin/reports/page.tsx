@@ -39,9 +39,12 @@ function personLabel(p: ReportPerson | null | undefined) {
   return p.name || (p.username ? `@${p.username}` : 'Unnamed account');
 }
 
+/** The post or reply was deleted since; the report itself says what it was about. */
+const isDeleted = (report: AdminReport) => (report.target as { deleted?: boolean } | null)?.deleted === true;
+
 function targetHref(report: AdminReport): string | null {
   if (report.kind === 'message') return null;
-  if (report.kind === 'post') return `/app/feed/post/${report.target_id}`;
+  if (report.kind === 'post') return isDeleted(report) ? null : `/app/feed/post/${report.target_id}`;
   if (report.kind === 'reply') {
     const post = (report.target as { post?: { id: string; missing?: boolean } } | null)?.post;
     return post && !post.missing ? `/app/feed/post/${post.id}` : null;
@@ -81,7 +84,7 @@ function TargetSummary({ report }: { report: AdminReport }) {
         {t.excerpt && <p className="text-sm text-app-text line-clamp-3">{t.excerpt}</p>}
         <p className="text-xs text-app-text-muted">
           Replied by {writerLabel(t, t.author)}
-          {t.deleted ? ' · deleted by its writer' : ''}
+          {t.deleted ? ' · deleted since' : ''}
           {REPLY_STATE_LABELS[t.moderation_state] ? ` · ${REPLY_STATE_LABELS[t.moderation_state]}` : ''}
         </p>
         {post && !post.missing && (
@@ -101,6 +104,7 @@ function TargetSummary({ report }: { report: AdminReport }) {
       <p className="text-xs text-app-text-muted">
         {report.kind === 'message' ? 'Sent by ' : 'Posted by '}{writerLabel(t, by)}
         {t.archived ? ' · archived' : ''}
+        {t.deleted ? ' · deleted since' : ''}
         {t.status ? ` · ${report.kind === 'listing' && !report.target_id ? 'deleted by its seller since' : String(t.status).replace(/_/g, ' ')}` : ''}
       </p>
     </div>
@@ -167,8 +171,8 @@ export default function AdminReportsPage() {
     if (!confirmed) return;
     setActing(`${report.kind}:${report.id}`);
     try {
-      const result = await api.admin.removeReportedPost(report.id);
-      toast.success(result.removed ? 'Post removed' : 'The post was already gone; report closed');
+      await api.admin.removeReportedPost(report.id);
+      toast.success('Post removed');
       fetchReports();
     } catch (err: any) {
       toast.error(err?.message || 'Failed to remove the post');
@@ -189,8 +193,8 @@ export default function AdminReportsPage() {
     if (!confirmed) return;
     setActing(`${report.kind}:${report.id}`);
     try {
-      const result = await api.admin.removeReportedReply(report.id);
-      toast.success(result.removed ? 'Reply removed' : 'The reply was already gone; report closed');
+      await api.admin.removeReportedReply(report.id);
+      toast.success('Reply removed');
       fetchReports();
     } catch (err: any) {
       toast.error(err?.message || 'Failed to remove the reply');
@@ -355,7 +359,7 @@ export default function AdminReportsPage() {
                     )}
                     {status === 'pending' && report.closable && (
                       <>
-                        {report.kind === 'post' && (
+                        {report.kind === 'post' && !isDeleted(report) && (
                           <button
                             onClick={() => removePost(report)}
                             disabled={acting === key}
@@ -391,7 +395,7 @@ export default function AdminReportsPage() {
                             Remove review
                           </button>
                         )}
-                        {report.kind === 'reply' && (report.target as { moderation_state?: string } | null)?.moderation_state !== 'removed' && (
+                        {report.kind === 'reply' && !isDeleted(report) && (report.target as { moderation_state?: string } | null)?.moderation_state !== 'removed' && (
                           <button
                             onClick={() => removeReply(report)}
                             disabled={acting === key}

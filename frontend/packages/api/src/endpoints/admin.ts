@@ -123,7 +123,7 @@ export interface AdminReport {
   /**
    * The reported person, or a post or neighbor message ({ title, excerpt, author }), a reply ({ excerpt, author,
    * moderation_state, post }), task ({ title, status, poster }) item for sale ({ title, excerpt, status, seller }) or Support Train ({ title, excerpt, status, gifts, author }). A post or reply under a made-up name has
-   * `made_up_name` and no author.
+   * `made_up_name` and no author. `deleted`: it was deleted since, and this is what the report kept of it.
    */
   target: (ReportPerson & Record<string, unknown>) | {
     id: string;
