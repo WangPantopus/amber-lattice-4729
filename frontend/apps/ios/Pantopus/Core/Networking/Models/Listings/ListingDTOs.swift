@@ -318,7 +318,7 @@ public struct UpdateListingRequest: Encodable, Sendable {
 
     /// Its place was changed to one without a point.
     public var clearsPoint = false
-    /// Something wanted: what they would pay at most, or nothing said. It has no price.
+    /// Something wanted: what they would pay at most, or nothing said. Its price isn't sent.
     public var asksBudget = false
     public var budgetMax: Double?
 
@@ -371,9 +371,9 @@ public struct UpdateListingRequest: Encodable, Sendable {
         try container.encodeIfPresent(title, forKey: .title)
         try container.encodeIfPresent(description, forKey: .description)
         if asksBudget {
-            // What an older phone sent as its price is the budget now.
-            try container.encodeNil(forKey: .price)
-            try container.encode(budgetMax, forKey: .budgetMax)
+            // 0 empties it. The server takes away what an older phone sent as the price; one that doesn't know the budget yet
+            // then still has that amount.
+            try container.encode(budgetMax ?? 0, forKey: .budgetMax)
         } else {
             try container.encodeIfPresent(price, forKey: .price)
         }
