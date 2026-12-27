@@ -119,7 +119,19 @@ extension ListingComposeWizardViewModel {
         return !category.requiresCondition || form.condition != nil
     }
 
+    /// Something wanted has no price: the most they would pay, if they say it.
+    var asksBudget: Bool {
+        form.category?.isWanted == true
+    }
+
+    /// Nothing typed and 0 are the same: they didn't say it.
+    var budget: Double? {
+        guard asksBudget, let most = parsedPrice, most > 0 else { return nil }
+        return most
+    }
+
     var isPriceValid: Bool {
+        if asksBudget { return form.priceAmount.isEmpty || parsedPrice != nil }
         guard let kind = form.priceKind else { return false }
         switch kind {
         case .free: return true

@@ -425,7 +425,10 @@ private struct SuggestedPriceField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            SuggestedLabel(label: "Price", showsAIBadge: viewModel.aiDraftApplied)
+            SuggestedLabel(
+                label: viewModel.asksBudget ? "Max budget (optional)" : "Price",
+                showsAIBadge: viewModel.aiDraftApplied && !viewModel.asksBudget
+            )
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.s1) {
                     Text("$")
@@ -443,7 +446,7 @@ private struct SuggestedPriceField: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .allowsHitTesting(false)
                 }
-                if let suggestion = viewModel.form.priceSuggestion {
+                if let suggestion = viewModel.form.priceSuggestion, !viewModel.asksBudget {
                     PriceCompRangeTrack(
                         suggestion: suggestion,
                         currentPrice: viewModel.parsedPrice

@@ -265,13 +265,14 @@ public final class MarketplaceViewModel {
         let imageUrl = (row.firstImage ?? row.mediaUrls?.first).flatMap(URL.init(string:))
         let gradient = ListingGradient.from(id: row.id)
         let icon = placeholderIcon(category: row.category, layer: row.layer)
-        let isFree = row.isFree ?? false
-        let price = priceLabel(price: row.price, isFree: isFree, layer: row.layer, listingType: row.listingType)
+        let isFree = row.isFree == true && !row.isLookedFor
+        let price = row.isLookedFor ? WantedWords.card(row.budget)
+            : priceLabel(price: row.price, isFree: isFree, layer: row.layer, listingType: row.listingType)
         let distance = distanceLabel(meters: row.distanceMeters)
         let age = ageLabel(timestamp: row.createdAt)
         let meta = [distance, age].compactMap { $0 }.joined(separator: " · ")
         let badge = conditionBadge(condition: row.condition, layer: row.layer, isFree: isFree)
-        return MarketplaceCardContent(
+        var card = MarketplaceCardContent(
             id: row.id,
             title: row.title ?? "Listing",
             imageUrl: imageUrl,
@@ -283,6 +284,8 @@ public final class MarketplaceViewModel {
             conditionBadge: badge,
             category: activeCategory
         )
+        card.priceSpoken = row.isLookedFor ? WantedWords.spoken(row.budget) : nil
+        return card
     }
 
     static func priceLabel(price: Double?, isFree: Bool, layer: String?, listingType: String?) -> String {

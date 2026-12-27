@@ -1031,7 +1031,7 @@ public final class ListingOffersViewModel: ListOfRowsDataSource {
         } else {
             .icon(category.icon, gradient: category.gradient)
         }
-        let askPrice = formatHeaderPrice(listing.price, isFree: listing.isFree)
+        let askPrice = listing.isLookedFor ? WantedWords.card(listing.budget) : formatHeaderPrice(listing.price, isFree: listing.isFree)
         let meta = headerMeta(for: listing)
         let status = headerStatus(for: listing)
         return ListingContextConfig(

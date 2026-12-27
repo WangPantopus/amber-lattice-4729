@@ -67,7 +67,7 @@ struct ListingComposeReviewStep: View {
                 value: viewModel.trimmedDescription
             )
         )
-        summary.append(ReviewSummaryRow(label: "Price", value: priceSummary))
+        summary.append(ReviewSummaryRow(label: viewModel.asksBudget ? "Max budget" : "Price", value: priceSummary))
         if viewModel.asksAudience { summary.append(ReviewSummaryRow(label: "Who can see it", value: "Public listing")) }
         if viewModel.asksItem {
             let facts = viewModel.item.factsText
@@ -87,6 +87,7 @@ struct ListingComposeReviewStep: View {
     }
 
     private var priceSummary: String {
+        if viewModel.asksBudget { return viewModel.budget == nil ? "None" : "$\(viewModel.form.priceAmount)" }
         guard let kind = viewModel.form.priceKind else { return "—" }
         switch kind {
         case .free: return "Free"

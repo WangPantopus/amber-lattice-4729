@@ -30,6 +30,7 @@ struct ListingCard: View {
                 Text(content.price)
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundStyle(content.isFree ? Theme.Color.success : Theme.Color.primaryInk)
+                    .accessibilityLabel(content.priceSpoken ?? content.price)
                 Text(content.metaLine)
                     .font(.system(size: 9.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)

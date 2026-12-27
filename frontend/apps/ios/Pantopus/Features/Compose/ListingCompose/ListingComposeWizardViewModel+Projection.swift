@@ -19,6 +19,10 @@ extension ListingComposeWizardViewModel {
         let condition = listing.condition.flatMap(ListingComposeCondition.init(rawValue:))
         let priceKind = mapPriceKind(listing: listing, category: category)
         let priceAmount: String = {
+            if listing.isLookedFor {
+                // To the cent, as it was typed. An older phone's price is the budget now.
+                return listing.budget == nil ? "" : formatAmount(listing.budgetMax ?? listing.price ?? 0)
+            }
             guard let price = listing.price, !(listing.isFree ?? false) else { return "" }
             if price.truncatingRemainder(dividingBy: 1) == 0 {
                 return String(Int(price))
@@ -90,6 +94,7 @@ extension ListingComposeWizardViewModel {
         listing: ListingDTO,
         category: ListingComposeCategory?
     ) -> ListingComposePriceKind? {
+        if listing.isLookedFor { return nil }
         if listing.isFree == true || category == .free { return .free }
         if listing.price != nil { return .fixed }
         return nil
