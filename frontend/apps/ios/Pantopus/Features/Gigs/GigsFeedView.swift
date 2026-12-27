@@ -442,7 +442,7 @@ public struct GigsFeedView: View {
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("gigsBackButton")
             }
-            Text("Gigs")
+            Text("Tasks")
                 .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
