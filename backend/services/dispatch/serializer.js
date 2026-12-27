@@ -32,6 +32,7 @@ const quoteCards = require('../quotes/quoteCards');
 const scope = require('./scope');
 const sealing = require('./sealing');
 const candidates = require('./candidates');
+const afterDone = require('./afterDone');
 const { unavailable, same } = require('./errors');
 const { notEndedYet } = require('../../utils/homeAccessPolicy');
 
@@ -155,7 +156,8 @@ function accessOf(dispatch, withNote) {
 
 function proofOf(dispatch, context) {
   const proof = dispatch.completion_proof;
-  if (!proof) return null;
+  // A decision or a problem alone, on work that was never marked done, is no proof of work.
+  if (!proof || !(proof.reported_at || proof.notes || proof.media_file_ids?.length)) return null;
   return { notes: proof.notes || null, media: photosIn(context, proof.media_file_ids), reported_at: iso(proof.reported_at) };
 }
 
@@ -356,6 +358,9 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
     room_id: approvedQuote?.room_id || roomId || null,
     completion_proof: proofOf(dispatch, context),
     attention: status === 'needs_attention' ? { opened_at: iso(dispatch.updated_at), support_url: supportUrl } : null,
+    // What happens by itself without an answer, and what support decided: nothing of either for a request without them.
+    confirm_note: afterDone.silenceWords(dispatch),
+    support_note: require('./problems').noteFor(dispatch, 'payer'),
     // On the dispatch rail (paid help, a Crew Day): where the card hold or the payment stands.
     ...(payment ? { payment } : {}),
     ...(crewDayOf(dispatch) ? { crew_day: crewDayOf(dispatch) } : {}),
@@ -451,6 +456,8 @@ function forFulfiller(dispatch, invite, context, { distance = null, supportUrl =
     room_id: roomId,
     completion_proof: proofOf(dispatch, context),
     attention: status === 'needs_attention' ? { opened_at: iso(dispatch.updated_at), support_url: supportUrl } : null,
+    confirm_note: afterDone.waitWords(dispatch),
+    support_note: require('./problems').noteFor(dispatch, 'payee'),
     ...(payment ? { payment } : {}),
     ...(crewDayOf(dispatch) ? { crew_day: crewDayOf(dispatch) } : {}),
     invite: inviteDTO(invite, zoneFor(dispatch)),

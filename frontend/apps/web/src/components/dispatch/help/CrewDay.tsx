@@ -69,7 +69,7 @@ export function CrewQuoteSheet({ invite, businessId, onClose, onSent }: {
         </div>
         {problem ? <p role="alert" className="text-sm text-red-600">{problem}</p> : null}
         <button type="button" data-testid="crew.quote.send" disabled={busy} onClick={() => void send()} className={SEND}>{busy ? 'Sending…' : 'Send quote'}</button>
-        <p className="text-center text-xs text-app-text-muted">Each home approves its own price. Its card is held, and charged a day after you mark it done.</p>
+        <p className="text-center text-xs text-app-text-muted">Each home approves its own price. It’s held on their card, and charged when they confirm your work, or a day after you mark it done if they don’t answer.</p>
       </div>
     </BottomSheet>
   );

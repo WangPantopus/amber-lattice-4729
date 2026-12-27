@@ -151,10 +151,11 @@ function Body({ value, answer, businessId }: {
   return (
     <div className="space-y-4">
       {value.status_text ? <p data-testid="dispatch.statusText" className="text-[15px] font-medium text-app-text">{value.status_text}</p> : null}
+      {value.confirm_note || value.support_note ? <p data-testid="dispatch.note" className="text-sm text-app-text-secondary">{value.confirm_note || value.support_note}</p> : null}
 
       {status === 'drafting' && !fulfiller ? (
         <>
-          <div className={CARD}><ScopeSummary scope={value.scope} areaLabel={value.area_label} licenseRequired={value.license_required} hideSummary={value.actions?.route === true} /></div>
+          <div className={CARD}><ScopeSummary scope={value.scope} areaLabel={value.area_label} licenseRequired={value.license_required} hideSummary={value.actions?.route === true && !(answer?.candidates_preview ?? []).some(api.dispatch.isPeopleCount)} /></div>
           <DispatchPicker answer={{ ...(answer ?? {}), dispatch: value }} />
         </>
       ) : (
@@ -336,7 +337,7 @@ function JobCard({ value }: { value: dispatch.DispatchDTO }) {
       {fulfiller && value.customer ? <p className="flex items-center gap-2 text-[15px] font-semibold text-app-text"><User aria-hidden className="h-4 w-4 text-app-text-secondary" />{value.customer.name}</p> : null}
       <ul className="mt-3 space-y-2 text-[15px] text-app-text">
         {value.price_text ? <li className="font-semibold tabular-nums">{value.price_text}{value.deposit_text ? <span className="font-normal text-app-text-secondary">{` · ${value.deposit_text} deposit`}</span> : null}</li> : null}
-        {payment?.state && HOLD_WORDS[payment.state] ? <li data-testid="dispatch.paymentState" className="text-sm text-app-text-secondary">{payment.refund_note ? REFUND_CAME_BACK : HOLD_WORDS[payment.state]}{fulfiller && payment.payee_gets_text && PAYEE_GETS.has(payment.state) ? ` · you get ${payment.payee_gets_text}` : ''}</li> : null}
+        {payment?.state && HOLD_WORDS[payment.state] ? <li data-testid="dispatch.paymentState" className="text-sm text-app-text-secondary">{payment.refund_note ? REFUND_CAME_BACK : payment.state === 'captured' && ['scheduled', 'in_motion', 'reported_done'].includes(value.status ?? '') ? 'Charged, and kept back until the work is confirmed' : HOLD_WORDS[payment.state]}{fulfiller && payment.payee_gets_text && PAYEE_GETS.has(payment.state) ? ` · you get ${payment.payee_gets_text}` : ''}</li> : null}
         {payment?.refund_note ? <li><RefundNote note={payment.refund_note} className="text-sm" /></li> : null}
         {when ? <li className="flex items-start gap-2"><CalendarDays aria-hidden className="mt-1 h-4 w-4 shrink-0 text-app-text-secondary" />{when}</li> : null}
         {address && !closed ? <li data-testid="dispatch.address" className="flex items-start gap-2"><MapPin aria-hidden className="mt-1 h-4 w-4 shrink-0 text-app-text-secondary" />{address}</li> : null}
