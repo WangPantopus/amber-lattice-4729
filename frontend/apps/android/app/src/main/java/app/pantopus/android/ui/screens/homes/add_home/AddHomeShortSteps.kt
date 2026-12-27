@@ -109,7 +109,7 @@ private fun CheckedAddressCard(
             verticalArrangement = Arrangement.spacedBy(Spacing.s1),
         ) {
             Text(
-                "Checked address".uppercase(),
+                (if (state.validatedAddressId != null) "Checked address" else "Your address").uppercase(),
                 style = PantopusTextStyle.overline,
                 color = PantopusColors.appTextSecondary,
                 modifier = Modifier.align(Alignment.CenterVertically),

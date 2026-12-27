@@ -100,7 +100,9 @@ async function namePreview(preview) {
   const inviter = person
     ? { ...preview.inviter, name: person.displayName, username: person.handle || null, profilePicture: person.avatarUrl || null }
     : { ...preview.inviter, name: shownName(invitedBy, nameUnlessMadeUp(preview.inviter.name, 'Someone')) };
-  return { ...preview, invitation: { ...preview.invitation, message: message || null }, inviter };
+  // The street stays out of a preview (a link can be passed on), and a home without a name of its own arrives as "A Home".
+  const home = preview.home?.name === 'A Home' && inviter.name !== 'Someone' ? { ...preview.home, name: `${inviter.name}'s home` } : preview.home;
+  return { ...preview, ...(home ? { home } : {}), invitation: { ...preview.invitation, message: message || null }, inviter };
 }
 async function write({ homeId, actorId, action, payload = {} }) {
   const result = await rpc('write_home_invitation', { p_home_id: homeId, p_actor_id: actorId, p_action: action,

@@ -320,9 +320,15 @@ struct CommentRow: View {
     }
 }
 
+extension EnvironmentValues {
+    /// The reader wrote the post that is shown: nobody is asked to be the first to answer themself.
+    @Entry var isOwnPost = false
+}
+
 struct EmptyThreadState: View {
     let intent: PostIntent
     let prompts: [PostQuickReplyPrompt]
+    @Environment(\.isOwnPost) private var isOwnPost
     let onPromptTap: @MainActor (PostQuickReplyPrompt) -> Void
 
     var body: some View {
@@ -336,10 +342,10 @@ struct EmptyThreadState: View {
             .accessibilityHidden(true)
 
             VStack(spacing: Spacing.s1) {
-                Text("Be the first to reply")
+                Text(isOwnPost ? "No replies yet" : "Be the first to reply")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
-                Text(subcopy)
+                Text(isOwnPost ? "You’ll get a notice when somebody replies." : subcopy)
                     .font(.system(size: 12.5, weight: .regular))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .lineSpacing(4)
@@ -347,7 +353,7 @@ struct EmptyThreadState: View {
                     .frame(maxWidth: 250)
             }
 
-            FlexibleChipRows(prompts: prompts, onPromptTap: onPromptTap)
+            if !isOwnPost { FlexibleChipRows(prompts: prompts, onPromptTap: onPromptTap) }
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, Spacing.s4)

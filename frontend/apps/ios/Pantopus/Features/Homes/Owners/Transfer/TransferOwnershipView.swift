@@ -22,9 +22,12 @@ public struct TransferOwnershipView: View {
     /// The screen's width, for the confirmation as a card in its middle (`confirmsInCard`).
     @State private var screenWidth: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
+    /// Where to once the home is handed over: past the owners' list, which only owners may open.
+    private let onHandedOver: (@MainActor () -> Void)?
 
-    public init(viewModel: TransferOwnershipViewModel) {
+    public init(viewModel: TransferOwnershipViewModel, onHandedOver: (@MainActor () -> Void)? = nil) {
         _viewModel = State(initialValue: viewModel)
+        self.onHandedOver = onHandedOver
     }
 
     public var body: some View {
@@ -81,7 +84,7 @@ public struct TransferOwnershipView: View {
             Task {
                 // Long enough to read that it went out: the page under this one no longer opens for them.
                 try? await Task.sleep(for: .seconds(2))
-                dismiss()
+                if viewModel.handedOver, let onHandedOver { onHandedOver() } else { dismiss() }
             }
         }
     }
@@ -284,7 +287,7 @@ private struct HomeStrip: View {
             Spacer(minLength: Spacing.s0)
             HStack(spacing: 3) {
                 Icon(.alertTriangle, size: 9, color: Theme.Color.warning)
-                Text("IRREVERSIBLE")
+                Text("CAN'T BE UNDONE")
                     .font(.system(size: 9.5, weight: .bold))
                     .tracking(0.6)
                     .foregroundStyle(Theme.Color.warning)
