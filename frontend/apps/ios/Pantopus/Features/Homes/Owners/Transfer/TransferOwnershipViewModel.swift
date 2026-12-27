@@ -258,7 +258,7 @@ public final class TransferOwnershipViewModel {
             ),
             ConfirmSheetParty(
                 id: "recipient",
-                role: "To, once they have shown that they own it",
+                role: "To, once they show they own it",
                 name: recipientEmail.isEmpty ? "—" : recipientEmail,
                 initials: recipientInitials,
                 avatarStart: Theme.Color.business,

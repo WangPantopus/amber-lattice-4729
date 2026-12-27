@@ -188,6 +188,7 @@ public struct FaceIDConfirmSheet: View {
                 Text(party.role)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: Spacing.s1) {
                     Text(party.name)
                         .font(.system(size: 13.5, weight: .semibold))
@@ -307,7 +308,7 @@ public struct FaceIDConfirmSheet: View {
             ),
             ConfirmSheetParty(
                 id: "maya",
-                role: "To, once they have shown that they own it",
+                role: "To, once they show they own it",
                 name: "buyer@example.com",
                 initials: "B",
                 avatarStart: Theme.Color.business,

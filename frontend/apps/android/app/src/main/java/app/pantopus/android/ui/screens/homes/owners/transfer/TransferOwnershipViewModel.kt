@@ -184,7 +184,7 @@ data class TransferOwnershipUiState(
                 ),
                 ConfirmSheetParty(
                     id = "recipient",
-                    role = "To, once they have shown that they own it",
+                    role = "To, once they show they own it",
                     name = recipientEmail.ifEmpty { "—" },
                     initials = recipientInitials,
                     avatarStart = PantopusColors.business,
