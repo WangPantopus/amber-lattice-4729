@@ -108,6 +108,10 @@ enum class NavigationDrawerDestination {
     /** Nav simplification (spec 2.1b): the Order, book & shop doorway (the business map and search behind it). */
     OrderBookShop,
 
+    /** What people sell themselves, and the open tasks (founder, 2026-12-27), each while its launch key is on. */
+    Marketplace,
+    OpenTasks,
+
     /** Nav simplification (spec 2.1): the Create or ask sheet, the same as the `+` on Today and Pulse. */
     PostOrAsk,
     MyHomes,
@@ -233,10 +237,10 @@ enum class NavigationDrawerDestination {
                 BeaconUpdates -> LaunchFeatures.beacon
                 MyBeacon -> LaunchFeatures.beacon && LaunchFeatures.personas
                 // Launch cut #3 (Marketplace).
-                MyListings -> LaunchFeatures.marketplace
+                MyListings, Marketplace -> LaunchFeatures.marketplace
                 // Launch cut #4 (Open Gigs): bids, gig offers and open task posting. My Tasks (the gigs
                 // you posted) is off in the menu too (founder, 2026-11-17); the home's own Tasks row stays.
-                MyTasks, MyBids, OffersAndBids, PostTask, BusinessPostTask -> LaunchFeatures.openGigs
+                OpenTasks, MyTasks, MyBids, OffersAndBids, PostTask, BusinessPostTask -> LaunchFeatures.openGigs
                 // Launch cuts #6/#4/#3: the Discover hub browses businesses, open tasks and listings.
                 DiscoverNeighbors -> LaunchFeatures.businessDirectory && LaunchFeatures.openGigs && LaunchFeatures.marketplace
                 // Launch cut #7 (Household extras): bills, package tracking, pets and polls.
@@ -567,6 +571,8 @@ private val personalSections: List<NavigationDrawerSection> =
             items =
                 listOf(
                     item(PantopusIcon.Store, "Order, book & shop", NavigationDrawerDestination.OrderBookShop),
+                    item(PantopusIcon.Tag, "Marketplace", NavigationDrawerDestination.Marketplace),
+                    item(PantopusIcon.Briefcase, "Tasks", NavigationDrawerDestination.OpenTasks),
                     item(PantopusIcon.PlusCircle, "Post or ask", NavigationDrawerDestination.PostOrAsk),
                     item(PantopusIcon.Wallet, "Pay & Wallet", NavigationDrawerDestination.WalletAndPayments),
                     item(PantopusIcon.Scale, TAX_APPEAL_TITLE, NavigationDrawerDestination.TaxAppeal).copy(hint = TAX_APPEAL_TAGLINE),
