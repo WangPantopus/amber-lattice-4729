@@ -337,8 +337,8 @@ public struct ContentDetailTopBar: View {
                 Spacer().frame(width: 44, height: 44)
             }
             // Three buttons leave no room to balance them: the title stands beside Back.
-            if thirdAction == nil {
-                if secondaryAction != nil {
+            if secondaryAction == nil || thirdAction == nil {
+                if secondaryAction != nil || thirdAction != nil {
                     // Balance the second trailing button so the title stays centered.
                     Spacer().frame(width: 44, height: 44)
                 }

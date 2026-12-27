@@ -1709,6 +1709,8 @@ public struct HubTabRoot: View {
         case let .christmasCard(toUserId, toName):
             openMenuRow(.christmasCards(toUserId: toUserId, toName: toName))
         }
+        // At once, not on the next pass: the briefings notice comes up only over Place's own page.
+        if !path.routes.isEmpty { rootTabs.placeAtRoot = false }
     }
 
     /// A form, or a page asked for at one of its parts, opens afresh each time; any other page is the one asked for.
