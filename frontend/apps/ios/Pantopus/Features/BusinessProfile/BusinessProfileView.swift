@@ -493,7 +493,7 @@ struct BusinessProfileLoadedView: View {
                         identity: .business,
                         name: content.header.displayName,
                         handle: content.header.handle.map { "@\($0)" } ?? "",
-                        locality: content.header.locality ?? "",
+                        locality: content.header.locality,
                         logoIcon: content.header.logoIcon,
                         logoImageURL: content.header.logoImageURL,
                         bannerImageURL: content.header.bannerImageURL,
