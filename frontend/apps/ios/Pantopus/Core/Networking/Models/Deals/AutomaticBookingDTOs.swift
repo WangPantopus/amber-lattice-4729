@@ -99,6 +99,6 @@ public struct AutomaticBooking: Decodable, Sendable, Hashable {
 public extension GigCompareResponse {
     /// The bank is asked by Pantopus, not by a payment the poster began: there is nothing here for them to finish or to cancel.
     func isAsked(_ bid: GigCompareBid) -> Bool {
-        bid.isBeingPaid && (beforeBooking?.asking ?? (beforeBooking != nil && !bid.review.enabled))
+        bid.beingBooked == true || bid.isBeingPaid && (beforeBooking?.asking ?? (beforeBooking != nil && !bid.review.enabled))
     }
 }

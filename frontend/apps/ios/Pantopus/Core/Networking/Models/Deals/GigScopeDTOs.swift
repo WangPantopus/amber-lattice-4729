@@ -421,6 +421,7 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
     /// What came of one: "Alex said no to $80."
     public let counterLine: String?
     public let status: String?
+    public let beingBooked: Bool?
     /// Where it stands, in the server's one word.
     public let badge: DealBadge?
     public let propose: Propose?
@@ -430,9 +431,9 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
     /// When, and in one line whether everything asked for is part of it.
     public let card: ItemCard?
 
-    /// Its payment was begun and not finished: "Finish $85 booking".
+    /// Its payment was begun and not finished: "Finish $85 booking", or Pantopus is booking it (`isAsked`).
     public var isBeingPaid: Bool {
-        status == "pending_payment"
+        status == "pending_payment" || beingBooked == true
     }
 
     /// Everything the helper was asked for is part of it.
@@ -455,6 +456,7 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
         case takeBack = "take_back"
         case counterLine = "counter_line"
         case byLine = "by_line"
+        case beingBooked = "being_booked"
     }
 }
 

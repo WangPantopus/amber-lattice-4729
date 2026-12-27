@@ -224,6 +224,9 @@ struct GigOwnerBidsPanel: View {
             )
         } else if status == "withdrawn" {
             statusPill(label: "Withdrawn", icon: .undo2, fg: Theme.Color.appTextSecondary, bg: Theme.Color.appSurfaceSunken)
+        } else if status == "checking" {
+            // Pantopus is asking the bank for this one: there is no payment here for the poster to finish.
+            statusPill(label: "Checking payment", icon: .clock, fg: Theme.Color.appTextSecondary, bg: Theme.Color.appSurfaceSunken)
         } else if status == "pending" {
             waitsNote(bid)
             actionRow(bid, inFlight: inFlight)
