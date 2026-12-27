@@ -970,6 +970,8 @@ struct ReportReasonsSheet: View {
     let reasons: [ReportChoice]
     /// Why it didn't go through: the sheet stays with what was typed.
     var errorText: String?
+    /// With more reasons than half a screen holds, the sheet opens in full: its button would be out of sight.
+    var opensInFull = false
     let onSubmit: @MainActor (String, String?) async -> Void
     let onDismiss: @MainActor () -> Void
 
@@ -1028,7 +1030,7 @@ struct ReportReasonsSheet: View {
             }
             .padding(Spacing.s5)
         }
-        .presentationDetentsFittingContentOnIPad([.medium, .large])
+        .presentationDetentsFittingContentOnIPad(opensInFull ? [.large] : [.medium, .large])
         .accessibilityIdentifier("\(place).reportSheet")
         .sendsOnCommandReturn("Submit Report", enabled: selected != nil, isSending: submitting, perform: submit)
         .keepsTypedWords(submitting || !detailsText.isEmpty)

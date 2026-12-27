@@ -45,6 +45,7 @@ struct ReportsListing: ViewModifier {
                 place: "listingDetail",
                 reasons: ListingReportReason.allCases.map { ReportChoice(id: $0.rawValue, label: $0.label) },
                 errorText: errorText,
+                opensInFull: true,
                 onSubmit: send
             ) { isPresented = false }
                 .onDisappear { errorText = nil }

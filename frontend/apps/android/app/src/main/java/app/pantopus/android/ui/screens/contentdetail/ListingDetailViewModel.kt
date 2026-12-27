@@ -578,7 +578,8 @@ class ListingDetailViewModel
                         ContentDetailHero(
                             title = listing.title ?: "Listing",
                             priceLine = priceLine,
-                            priceCaption = if (listing.layer == "rentals") "per week" else null,
+                            // Nobody asks a seller whether a rent is by the week or the month.
+                            priceCaption = null,
                             priceBeside = LookedFor.besideOnPage(listing),
                             priceSpoken = LookedFor.spokenOnPage(listing),
                             priceStrikethrough = sold,
@@ -645,7 +646,8 @@ class ListingDetailViewModel
                     val primaryLabel =
                         when {
                             isViewerOwner -> "View offers"
-                            myOffer == null -> "Make offer"
+                            // Something given away takes no price: as on the website.
+                            myOffer == null -> if (listing.isFree == true) "I'm interested" else "Make offer"
                             myOfferAmount != null -> "Your offer ${usd(myOfferAmount)}"
                             else -> "Your offer"
                         }

@@ -23,6 +23,7 @@ struct ReportsSupportTrain: ViewModifier {
                 place: "supportTrainDetail",
                 reasons: GigReportReason.allCases.map { ReportChoice(id: $0.rawValue, label: $0.label) },
                 errorText: errorText,
+                opensInFull: true,
                 onSubmit: send
             ) { isPresented = false }
                 .onDisappear { errorText = nil }
