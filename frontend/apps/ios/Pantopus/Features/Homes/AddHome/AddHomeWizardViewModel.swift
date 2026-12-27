@@ -208,8 +208,11 @@ final class AddHomeWizardViewModel: WizardModel {
     /// two-step confirm modal instead of advancing. Mirrors RN
     /// `useHomeForm.ts:611`.
     private(set) var showsClaimedModal: Bool = false
-    /// Second page of that modal ("Confirm this is your address").
-    var showsConfirmAddressSheet: Bool = false
+    /// Asking the people at a home to join it; an owner goes on to show that they own it.
+    var asksToJoin: Bool {
+        isClaimingExistingHome && form.role != .owner
+    }
+
     /// Once the user confirms, submit resolves against the existing
     /// home instead of `POST /api/homes`.
     private(set) var isClaimingExistingHome: Bool = false
@@ -499,7 +502,6 @@ final class AddHomeWizardViewModel: WizardModel {
         existingHomeId = nil
         isClaimingExistingHome = false
         showsClaimedModal = false
-        showsConfirmAddressSheet = false
         isCheckingAddress = false
         isFindingAddress = false
         isListingMore = false
@@ -1289,19 +1291,12 @@ final class AddHomeWizardViewModel: WizardModel {
     /// address step so the user can correct their input.
     func dismissClaimedModal() {
         showsClaimedModal = false
-        showsConfirmAddressSheet = false
         isClaimingExistingHome = false
         existingHomeId = nil
         transition(to: .address)
     }
 
-    /// "This address is correct" → show the confirm page of the modal.
-    func showConfirmAddressStep() {
-        guard isCurrent, validatedAddressId != nil, existingHomeId != nil else { return }
-        showsConfirmAddressSheet = true
-    }
-
-    /// "Confirm address" — commit to joining the existing home. RN skips
+    /// "Ask to join" — commit to joining the existing home. RN skips
     /// the details step and lands on role selection
     /// (`useHomeForm.ts:700-705`).
     func confirmClaimedAddress() {
@@ -1315,7 +1310,6 @@ final class AddHomeWizardViewModel: WizardModel {
             zipCode: address.postalCode
         )
         showsClaimedModal = false
-        showsConfirmAddressSheet = false
         isClaimingExistingHome = true
         transition(to: .role)
     }
@@ -1332,7 +1326,6 @@ final class AddHomeWizardViewModel: WizardModel {
         existingHomeId = nil
         isClaimingExistingHome = false
         showsClaimedModal = false
-        showsConfirmAddressSheet = false
         errorMessage = "This address does not match the Home you opened. Check its street and apartment, "
             + "or return to My Homes to choose a different Home."
     }
@@ -1615,18 +1608,24 @@ final class AddHomeWizardViewModel: WizardModel {
         }
     }
 
+    /// Null while a new Home is being made.
+    private var existingHomeCTA: String? {
+        guard isClaimingExistingHome else { return nil }
+        return asksToJoin ? "Send request" : "Continue"
+    }
+
     private func primaryCTALabel(for step: AddHomeStep) -> String {
         if isShortAdd {
             switch step {
             // One name through "1 of 2": finding the address, then its check.
             case .address, .confirm: return "This is my home"
-            case .role, .review: return isClaimingExistingHome ? "Submit claim" : "Add home"
+            case .role, .review: return existingHomeCTA ?? "Add home"
             case .success: break
             }
         }
         return switch step {
         case .address, .confirm, .role: "Continue"
-        case .review: isClaimingExistingHome ? "Submit claim" : "Submit"
+        case .review: existingHomeCTA ?? "Submit"
         case .success: completionOpensYourPlace ? "Open Your Place" : "Open My Homes"
         }
     }

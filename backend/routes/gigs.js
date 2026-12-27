@@ -54,7 +54,7 @@ const { DealError, scopeOn, scopeRoute, dealRoute, dealsOn } = require('../servi
 const { tellOutdated } = require('../services/deals/outdated');
 const dealTalks = require('../services/deals/talk/talks');
 const { gigZone } = require('../services/deals/places');
-const { dealQuestionLimiter, supportFeedbackLimiter } = require('../middleware/rateLimiter');
+const { dealQuestionLimiter, taskProblemLimiter } = require('../middleware/rateLimiter');
 const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster } = require('../services/gigSides');
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
@@ -5970,22 +5970,30 @@ router.post('/:gigId/confirm-completion', verifyToken, async (req, res) => {
  * POST /api/gigs/:gigId/problem
  * The poster (or whoever manages a business's tasks) says that something is wrong with work marked done: from then on
  * nothing is confirmed or charged by itself, support gets the message with the task in it, and the helper is told.
+ * The clock stops before anything else can hold the report back; only further messages have a limit (taskProblemLimiter).
  * Body: { message: string }
  * POST /api/gigs/:gigId/problem/by-support stops the clock without a message, for support.
  */
 const problemSchema = Joi.object({ message: Joi.string().trim().min(5).max(4000).required() });
-const answerProblem = (bySupport) => async (req, res) => {
+const problemStep = (act) => async (req, res, next) => {
   try {
-    const gig = await require('../services/gigConfirm').reportProblem({ gigId: req.params.gigId, actor: req.user, message: req.body?.message, bySupport });
-    emitGigUpdate(req, gig.id, 'completion-update');
-    return res.json({ gig: savedGigReply(gig, true) });
+    return await act(req, res, next);
   } catch (err) {
     if (!err.statusCode) logger.error('Reporting a problem failed', { gigId: req.params.gigId, error: err.message });
     return res.status(err.statusCode || 500).json({ ...(err.code ? { code: err.code } : {}), error: err.statusCode ? err.message : 'This couldn’t be saved. Please try again.' });
   }
 };
-router.post('/:gigId/problem', verifyToken, supportFeedbackLimiter, validate(problemSchema), answerProblem(false));
-router.post('/:gigId/problem/by-support', verifyToken, requireAdmin, answerProblem(true));
+const stopTheClock = (bySupport) => problemStep(async (req, res, next) => {
+  req.taskProblem = await require('../services/gigConfirm').stopForProblem({ gigId: req.params.gigId, actor: req.user, bySupport });
+  emitGigUpdate(req, req.params.gigId, 'completion-update');
+  return next();
+});
+const answerProblem = (req, res) => res.json({ gig: savedGigReply(req.taskProblem.gig, true) });
+router.post('/:gigId/problem', verifyToken, validate(problemSchema), stopTheClock(false), taskProblemLimiter, problemStep(async (req, res) => {
+  await require('../services/gigConfirm').sendProblem({ gig: req.taskProblem.gig, actor: req.user, message: req.body.message });
+  return answerProblem(req, res);
+}));
+router.post('/:gigId/problem/by-support', verifyToken, requireAdmin, stopTheClock(true), answerProblem);
 
 /**
  * Ending work that has started (services/gigEnding.js):

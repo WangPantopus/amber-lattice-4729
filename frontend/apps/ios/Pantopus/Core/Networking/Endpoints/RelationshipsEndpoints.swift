@@ -201,22 +201,26 @@ public struct PendingRequestDTO: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
     public let status: String?
     public let createdAt: String?
+    /// What the person wrote with it; missing from an older server.
+    public let note: String?
     public let requester: RelationshipUserDTO?
 
     public init(
         id: String,
         status: String? = nil,
         createdAt: String? = nil,
+        note: String? = nil,
         requester: RelationshipUserDTO? = nil
     ) {
         self.id = id
         self.status = status
         self.createdAt = createdAt
+        self.note = note
         self.requester = requester
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, status, requester
+        case id, status, note, requester
         case createdAt = "created_at"
     }
 }

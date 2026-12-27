@@ -865,16 +865,23 @@ class EditProfileViewModel
 
         private fun validator(field: EditProfileField): FormValidator = VALIDATORS[field] ?: FormValidator { null }
 
-        /** A save the server refused because of the username (taken since the check, reserved, malformed)
-         *  shows on the username field. */
+        /** A save the server refused because of the username (taken since the check, reserved, malformed) or of a
+         *  phone number somebody else has shows on that field. */
         private fun markUsernameError(
             code: Int?,
             message: String,
         ) {
-            val snapshot = _fields.value[EditProfileField.Username] ?: return
+            // The refusal stands at the field it is about until that field changes, not only in a message that goes away.
+            val field =
+                when {
+                    message == "Phone number already in use" -> EditProfileField.PhoneNumber
+                    code == 409 || message.contains("username", ignoreCase = true) || message.startsWith("Use 3 to 30") ->
+                        EditProfileField.Username
+                    else -> return
+                }
+            val snapshot = _fields.value[field] ?: return
             if (!snapshot.isDirty) return
-            if (code != 409 && !message.contains("username", ignoreCase = true) && !message.startsWith("Use 3 to 30")) return
-            _fields.value = _fields.value + (EditProfileField.Username to snapshot.copy(error = message, touched = true))
+            _fields.value = _fields.value + (field to snapshot.copy(error = message, touched = true))
         }
 
         /**

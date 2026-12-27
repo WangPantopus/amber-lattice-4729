@@ -29,9 +29,9 @@ data class HomeResidencyQueueClaim(
         (householdPersonName(displayName) ?: MadeUpUsername.chosen(username))?.firstOrNull()?.uppercase() ?: "?"
     val roleLabel: String get() =
         when (claimedRole) {
-            "household" -> "Requesting: Household"
-            "renter" -> "Requesting: Renter"
-            else -> "Requested relationship unspecified"
+            "household" -> "Says they live here"
+            "renter" -> "Says they rent here"
+            else -> "Didn’t say how they live here"
         }
 
     /** The day where the reader is. */

@@ -109,6 +109,7 @@ async function namesOf(plan, items) {
 
 /** "23 from 5 people". */
 function countText(items) {
+  if (!items.length) return 'None yet';
   const people = new Set(items.map((i) => i.by)).size;
   return `${items.length} from ${people} ${people === 1 ? 'person' : 'people'}`;
 }
