@@ -21,7 +21,6 @@ const {
 const {
   hasPermission,
   getBusinessIdsWithPermissions,
-  getTeamMembersWithPermissions,
 } = require('../utils/businessPermissions');
 const { GIG_LIST } = require('../utils/columns');
 const gigAnswers = require('../services/gigAnswers');
@@ -56,7 +55,7 @@ const { tellOutdated } = require('../services/deals/outdated');
 const dealTalks = require('../services/deals/talk/talks');
 const { gigZone } = require('../services/deals/places');
 const { dealQuestionLimiter, supportFeedbackLimiter } = require('../middleware/rateLimiter');
-const { getGigOwnerAccess, sideOf } = require('../services/gigSides');
+const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster } = require('../services/gigSides');
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
@@ -1073,32 +1072,6 @@ const parsePostGISPoint = (point) => {
   }
   return null;
 };
-
-/**
- * Resolve which user IDs should receive gig-owner notifications.
- * For business-owned gigs, include active team members who can manage/post gigs.
- */
-async function getGigOwnerNotificationRecipients(ownerUserId, excludeUserId = null) {
-  const recipients = new Set([String(ownerUserId)]);
-
-  const { data: owner } = await supabaseAdmin
-    .from('User')
-    .select('id, account_type')
-    .eq('id', ownerUserId)
-    .maybeSingle();
-
-  if (owner?.account_type === 'business') {
-    const memberIds = await getTeamMembersWithPermissions(
-      ownerUserId,
-      ['gigs.manage', 'gigs.post'],
-      excludeUserId
-    );
-    for (const uid of memberIds) recipients.add(uid);
-  }
-
-  if (excludeUserId) recipients.delete(String(excludeUserId));
-  return Array.from(recipients);
-}
 
 // ============ ROUTES ============
 
@@ -5102,8 +5075,7 @@ router.post('/:gigId/bids/:bidId/counter/accept', verifyToken, validate(acceptCo
     if (gig) {
       const bidderName = await loadTaskPersonName(userId, 'The bidder', gig.user_id);
 
-      createNotification({
-        userId: gig.user_id,
+      tellPoster(gig, {
         type: 'counter_accepted',
         title: `Counter-offer accepted!`,
         body: `${bidderName} accepted your counter of $${bid.counter_amount} on "${gig.title || 'a gig'}".`,
@@ -5183,8 +5155,7 @@ router.post('/:gigId/bids/:bidId/counter/decline', verifyToken, async (req, res)
     if (gig) {
       const bidderName = await loadTaskPersonName(userId, 'The bidder', gig.user_id);
 
-      createNotification({
-        userId: gig.user_id,
+      tellPoster(gig, {
         type: 'counter_declined',
         title: `Counter-offer declined`,
         body: `${bidderName} declined your counter on "${gig.title || 'a gig'}". The original bid stands.`,
@@ -5347,8 +5318,7 @@ router.delete('/:gigId/bids/:bidId', verifyToken, async (req, res) => {
     if (gigData) {
       const bidderName = await loadTaskPersonName(userId, 'A bidder', gigData.user_id);
 
-      createNotification({
-        userId: gigData.user_id,
+      tellPoster({ ...gigData, id: gigId }, {
         type: 'bid_withdrawn',
         title: `Bid withdrawn on "${gigData.title || 'your gig'}"`,
         body: `${bidderName} withdrew their bid.`,
@@ -6456,8 +6426,7 @@ router.post('/:gigId/change-orders', verifyToken, async (req, res) => {
       }[type] || 'change';
 
     if (otherUserId) {
-      createNotification({
-        userId: otherUserId,
+      const notice = {
         type: 'change_order',
         title: newPrice
           ? `${requesterName} asks for ${gigPriceRules.money(Number(gig.price) + safeAmountChange)}`
@@ -6466,7 +6435,9 @@ router.post('/:gigId/change-orders', verifyToken, async (req, res) => {
         icon: '📝',
         link: `/gigs/${gigId}`,
         metadata: { gig_id: gigId, change_order_id: order?.id, change_type: type },
-      });
+      };
+      if (isPoster) createNotification({ ...notice, userId: otherUserId });
+      else tellPoster(gig, notice, { actorId: userId, ringsAll: true });
     }
 
     emitGigUpdate(req, gigId, 'status-change');
@@ -7024,15 +6995,14 @@ router.post('/:gigId/questions', verifyToken, async (req, res) => {
     if (String(gig.user_id) !== String(userId)) {
       const askerName = await namingFor(gig.user_id, userId, () => serializeTaskPerson(q.asker)?.displayName || 'Someone');
 
-      createNotification({
-        userId: gig.user_id,
+      tellPoster(gig, {
         type: 'gig_question',
         title: `New question on "${gig.title || 'your gig'}"`,
         body: `${askerName} asked: "${question.trim().slice(0, 80)}${question.length > 80 ? '…' : ''}"`,
         icon: '❓',
         link: `/gigs/${gigId}`,
         metadata: { gig_id: gigId, question_id: q?.id },
-      });
+      }, { actorId: userId });
     }
 
     emitGigUpdate(req, gigId, 'qa-update');
