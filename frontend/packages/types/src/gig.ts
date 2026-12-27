@@ -93,6 +93,11 @@ export interface Gig {
   owner_confirmed_at?: string | null;
   /** Between "done" and "confirmed": what happens without an answer, and until when, in the reader's own words. */
   confirm_note?: string | null;
+  /** The picked helper alone, on a paid task: they can't be paid out yet. The same shape as the wallet's (api.payments.PayoutSetup). */
+  payout_setup?: {
+    state: 'start' | 'unfinished' | 'more_needed' | 'checking' | 'refused'; title: string; line: string; button: string | null;
+    action: 'setup' | 'support' | null; amount_cents: number | null;
+  } | null;
   completion_problem_at?: string | null;
   /** What the poster filled in for this kind of task, as this reader may read it, and a line under it. On the task's own page only. */
   answers?: GigAnswer[] | null;

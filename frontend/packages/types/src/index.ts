@@ -1292,6 +1292,8 @@ export interface StripeAccount {
   card_payments_enabled?: boolean;
   transfers_enabled?: boolean;
   onboarding_completed?: boolean;
+  /** Set up for what is earned with tasks: paid out to a bank account, and never asked about card payments. */
+  payouts_only?: boolean;
   created_at: string;
   updated_at: string;
 }

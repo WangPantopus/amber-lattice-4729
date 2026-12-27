@@ -147,7 +147,7 @@ export default function SetPriceOffer({ gigId, gigStatus, price, currentUserId, 
       )}
       {error && (
         <p role="alert" className="text-sm text-red-600">
-          {needsPayout ? <>Set up how you get paid first. <Link href="/app/settings/payments" className="font-semibold underline">Open payments</Link></> : error}
+          {needsPayout ? <>Add your bank account first. <Link href="/app/settings/payments" className="font-semibold underline">Open payments</Link></> : error}
         </p>
       )}
     </section>

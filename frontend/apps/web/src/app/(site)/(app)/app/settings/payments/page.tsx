@@ -13,6 +13,7 @@ import type {
 import StripeProvider from "../../../../../../components/payments/StripeProvider";
 import PaymentMethodForm from "../../../../../../components/payments/PaymentMethodForm";
 import PaymentMethodList from "../../../../../../components/payments/PaymentMethodList";
+import PayoutSetupCard from "../../../../../../components/payments/PayoutSetupCard";
 import StripeConnectOnboarding from "../../../../../../components/payments/StripeConnectOnboarding";
 import WalletBalanceCard from "../../../../../../components/wallet/WalletBalanceCard";
 import WithdrawModal from "../../../../../../components/wallet/WithdrawModal";
@@ -50,6 +51,13 @@ function PaymentSettingsPageContent() {
   const onboardingStatus = searchParams.get("onboarding");
 
   const [accountError, setAccountError] = useState<string | null>(null);
+  const [openingMore, setOpeningMore] = useState(false);
+  const [payoutSetup, setPayoutSetup] = useState<api.payments.PayoutSetup | null>(null);
+  // One function for good: the balance card reads the wallet again whenever this changes.
+  const walletLoaded = useCallback((wallet: { balance: number }, setup?: api.payments.PayoutSetup | null) => {
+    setWalletBalance(wallet.balance);
+    setPayoutSetup(setup ?? null);
+  }, []);
 
   const loadStripeAccount = useCallback(async () => {
     try {
@@ -85,6 +93,16 @@ function PaymentSettingsPageContent() {
     }
   };
 
+  const handleMore = async () => {
+    setOpeningMore(true);
+    try {
+      window.location.href = (await api.payments.refreshStripeAccountLink()).accountLink;
+    } catch (err: any) {
+      setAccountError(err?.message || "Stripe can’t be reached right now. Try again in a moment.");
+      setOpeningMore(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -94,7 +112,7 @@ function PaymentSettingsPageContent() {
   }
 
   const isOnboarded =
-    stripeAccount?.payouts_enabled && stripeAccount?.charges_enabled;
+    stripeAccount?.payouts_enabled && (stripeAccount?.charges_enabled || stripeAccount?.payouts_only);
 
   return (
     <div className="bg-app-surface-raised min-h-screen">
@@ -124,11 +142,10 @@ function PaymentSettingsPageContent() {
             <span className="text-xl">&#10003;</span>
             <div>
               <p className="font-medium text-green-800">
-                Stripe account connected!
+                Your details are with Stripe
               </p>
               <p className="text-sm text-green-600">
-                Your payout setup is being verified. This usually takes 1-2
-                business days.
+                They are checked now. This usually takes 1-2 business days.
               </p>
             </div>
           </div>
@@ -169,8 +186,9 @@ function PaymentSettingsPageContent() {
             <WalletBalanceCard
               key={walletKey}
               onWithdraw={() => setShowWithdraw(true)}
-              onLoad={(w) => setWalletBalance(w.balance)}
+              onLoad={walletLoaded}
             />
+            <PayoutSetupCard setup={payoutSetup} onReady={() => setWalletKey((key) => key + 1)} />
 
             {/* Quick info */}
             <div className="bg-app-surface rounded-xl border border-app-border p-5">
@@ -312,8 +330,8 @@ function PaymentSettingsPageContent() {
                 Payout Account
               </h2>
               <p className="text-sm text-app-text-secondary mb-4">
-                Connect your bank account through Stripe to be paid by people
-                who pay you on Pantopus, and to withdraw your wallet earnings
+                Stripe, our payment partner, checks who you are and pays you:
+                what you earn, and what people pay you on Pantopus
               </p>
 
               {isOnboarded ? (
@@ -337,7 +355,7 @@ function PaymentSettingsPageContent() {
                     </div>
                     <div className="flex-1">
                       <p className="font-medium text-green-800">
-                        Stripe account connected
+                        {stripeAccount?.payouts_only ? "Your bank account is added" : "Stripe account connected"}
                       </p>
                       <p className="text-sm text-green-600">
                         Payouts are enabled. Wallet withdrawals are sent to your
@@ -346,8 +364,21 @@ function PaymentSettingsPageContent() {
                     </div>
                   </div>
 
+                  {/* Added for tasks alone: whoever sells or sends requests for money answers a few more questions first. */}
+                  {stripeAccount?.payouts_only && (
+                    <div className="rounded-lg border border-app-border p-4" data-testid="payouts-only-more">
+                      <p className="text-sm text-app-text">
+                        What you earn with tasks is paid out to it. To sell things, send requests for money or offer
+                        paid plans, Stripe asks a few more questions.
+                      </p>
+                      <button onClick={handleMore} disabled={openingMore} className="mt-2 text-sm font-semibold text-primary-600 hover:underline disabled:opacity-50">
+                        {openingMore ? "Opening Stripe…" : "Answer them"}
+                      </button>
+                    </div>
+                  )}
+
                   {/* Account details */}
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className={stripeAccount?.payouts_only ? "hidden" : "grid grid-cols-2 gap-4"}>
                     <div className="p-4 bg-app-surface-raised rounded-lg">
                       <p className="text-xs text-app-text-secondary uppercase tracking-wider">
                         Card Payments

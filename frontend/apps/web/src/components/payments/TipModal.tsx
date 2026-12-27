@@ -252,7 +252,7 @@ export default function TipModal({ actorId, workerId, recoveryRequestId, gigId, 
       // Reopening helps only when the task's terms changed; a server reason that
       // reopening can't change is said plainly (the apps word it the same way).
       const reason = next.terms.payeeId === workerId ? next.unavailableReason : null;
-      setError(reason === 'CONNECT_REQUIRED' ? "The worker can't receive tips yet because they haven't set up payouts."
+      setError(reason === 'CONNECT_REQUIRED' ? "A tip isn't possible yet. Your helper gets what you agreed on, as usual."
         : reason === 'TIP_LIMIT' ? "You've reached the 3-tip limit for this task."
         : 'The current task is not available for this tip. Reopen its details before continuing.');
     }

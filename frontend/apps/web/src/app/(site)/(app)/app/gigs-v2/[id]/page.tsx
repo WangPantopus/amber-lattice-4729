@@ -324,8 +324,8 @@ function InstantAcceptButton({
         setErrorMsg('This task was just taken by someone else');
         toast.warning('This task was just taken by someone else');
       } else if (err?.code === 'payout_required') {
-        setErrorMsg('Set up your wallet to accept tasks');
-        toast.error('Set up your wallet to accept tasks');
+        setErrorMsg('Add your bank account first, then you can take paid tasks.');
+        toast.error('Add your bank account first, then you can take paid tasks.');
       } else {
         setErrorMsg(err?.message || 'Something went wrong');
       }
