@@ -1315,11 +1315,15 @@ router.get('/user/:userId', optionalAuth, async (req, res) => {
     const { userId } = req.params;
     const { limit = 50, offset = 0 } = req.query;
 
+    // As their profile and every single listing: across a block, in either direction, there is nothing to see.
+    if (req.user?.id && req.user.id !== userId && await blockService.isBlocked(userId, req.user.id)) return res.json({ listings: [] });
+
     const { data: listings, error } = await supabaseAdmin
       .from('Listing')
       .select(LISTING_LIST)
       .eq('user_id', userId)
       .eq('status', 'active')
+      .or('expires_at.is.null,expires_at.gt.' + new Date().toISOString())
       .order('created_at', { ascending: false })
       .range(parseInt(offset), parseInt(offset) + parseInt(limit) - 1);
 
