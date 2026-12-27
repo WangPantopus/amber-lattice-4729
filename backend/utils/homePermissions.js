@@ -54,14 +54,14 @@ async function newcomerUnanswered(occupancy) {
   if (typeof waits !== 'boolean') throw accessUnavailable();
   return waits;
 }
-// The Home row with this person's rows at it embedded (PostgREST resource embedding, one query): their occupancy,
-// their verified ownership, their permission overrides, whether anyone else there has access by a claim, and whether
-// a household vote about removing them is open (SQL home_removal_vote_open).
-function homeWithPersonRows(homeId, userId) {
-  return supabaseAdmin.from('Home')
-    .select('id, owner_id, occupancy:HomeOccupancy(*), owner:HomeOwner(id, subject_type, owner_status), '
-      + 'overrides:HomePermissionOverride(permission, allowed), other_claims:HomeOccupancy(id), removal_votes:HomeQuorumAction(id)')
-    .eq('id', homeId)
+// This person's rows at a Home, embedded in a read of that Home (PostgREST resource embedding, one query): their
+// occupancy, their verified ownership, their permission overrides, whether anyone else there has access by a claim, and
+// whether a household vote about removing them is open (SQL home_removal_vote_open). A read of the Home that needs more
+// of it than its id and owner_id (homeListService) adds these to its own columns and gives the row to getUserAccess.
+const PERSON_ROWS = 'occupancy:HomeOccupancy(*), owner:HomeOwner(id, subject_type, owner_status), '
+  + 'overrides:HomePermissionOverride(permission, allowed), other_claims:HomeOccupancy(id), removal_votes:HomeQuorumAction(id)';
+function onlyPersonRows(query, userId) {
+  return query
     .eq('occupancy.user_id', userId)
     .eq('owner.subject_id', userId).eq('owner.subject_type', 'user').eq('owner.owner_status', 'verified')
     .eq('overrides.user_id', userId)
@@ -69,20 +69,24 @@ function homeWithPersonRows(homeId, userId) {
     .limit(1, { referencedTable: 'other_claims' })
     .eq('removal_votes.action_type', 'REMOVE_MEMBER').in('removal_votes.state', ['proposed', 'collecting_votes'])
     .gt('removal_votes.expires_at', new Date().toISOString()).eq('removal_votes.metadata->>target_user_id', userId)
-    .limit(1, { referencedTable: 'removal_votes' })
+    .limit(1, { referencedTable: 'removal_votes' });
+}
+function homeWithPersonRows(homeId, userId) {
+  return onlyPersonRows(supabaseAdmin.from('Home').select(`id, owner_id, ${PERSON_ROWS}`).eq('id', homeId), userId)
     .maybeSingle();
 }
 
 const settle = (read) => read.then((value) => ({ value }), (error) => ({ error }));
 
+// Every role's rows (a few dozen): which role applies is known only once the occupancy is read. Settled, so their
+// failure counts only where the decision uses them.
+const readRoleRows = () => settle(checked(supabaseAdmin.from('HomeRolePermission').select('role_base, permission, allowed')));
+
 // The rows getUserAccess decides from, through the Data API: the Home with this person's rows embedded, and every
-// role's rows (settled, so their failure counts only where the decision uses them). One round trip of two calls.
+// role's rows. One round trip of two calls.
 function apiAccessRows(homeId, userId) {
-  return Promise.all([
-    checked(homeWithPersonRows(homeId, userId)),
-    // Every role's rows (a few dozen): which role applies is known only once the occupancy is read.
-    settle(checked(supabaseAdmin.from('HomeRolePermission').select('role_base, permission, allowed'))),
-  ]).then(([home, roleRead]) => ({ home, roleRead }));
+  return Promise.all([checked(homeWithPersonRows(homeId, userId)), readRoleRows()])
+    .then(([home, roleRead]) => ({ home, roleRead }));
 }
 
 // The same rows in one query on a direct connection (config/directDb.js), with homeWithPersonRows's filters. The
@@ -176,8 +180,10 @@ function oneRow(rows) {
  * role's rows. Each answer is used exactly where the decision needs it.
  * A claim's set-aside check stays a second step; it applies to claims only, and the one for a newcomer nobody answered
  * only to somebody let in at the end of the seven days.
+ * `rows`: those reads' answer ({ home, roleRead }) from a caller that made them just now for this Home and this person
+ * together with its own (homeListService.readState).
  */
-async function getUserAccess(homeId, userId) {
+async function getUserAccess(homeId, userId, { rows = null } = {}) {
   const empty = { permissions: [], role_base: null, effective_role_base: null,
     occupancy: null, hasAccess: false, isOwner: false };
   if (!homeId || !userId) return empty;
@@ -185,7 +191,7 @@ async function getUserAccess(homeId, userId) {
     if (error) throw error;
     return value;
   };
-  const { home, roleRead } = await readAccessRows(homeId, userId);
+  const { home, roleRead } = rows || await readAccessRows(homeId, userId);
   if (!home) return empty;
   const occupancy = oneRow(home.occupancy);
   const owner = oneRow(home.owner);
@@ -723,6 +729,9 @@ module.exports = {
   MAIL_PROOF_REQUIRED,
   hasPermission,
   getUserAccess,
+  PERSON_ROWS,
+  onlyPersonRows,
+  readRoleRows,
   checkHomePermission,
   getActiveOccupancy,
   isVerifiedResident,
