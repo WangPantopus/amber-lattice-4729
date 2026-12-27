@@ -186,9 +186,14 @@ data class HandoverNowDto(
 ) {
     /**
      * What a step is about: when this is another one, the page has moved on. "We’re looking at it" can stand there before the
-     * buyer says what is wrong, and keeps its name then: only that nothing can be reported any more tells the two apart.
+     * buyer says what is wrong, or the seller that they have it, and "Checking payment" before one of them says who has it. Both
+     * keep their names then: only what was said already tells the two pages apart.
      */
-    val mark: String get() = "$state:${problem != null}:$title:${time?.open?.id}"
+    val mark: String
+        get() {
+            val said = listOf(problem == null, handedOver?.done == true, dontHave == null, stillHave == null)
+            return "$state:$said:$title:${time?.open?.id}"
+        }
 
     companion object {
         const val HELD = "held"
