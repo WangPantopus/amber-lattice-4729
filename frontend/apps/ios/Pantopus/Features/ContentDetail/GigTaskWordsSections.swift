@@ -306,6 +306,9 @@ struct GigStepSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .onReceive(NotificationCenter.default.publisher(for: .pantopusBlocksDidChange)) { _ in
+                Task { await viewModel.refreshSilently() }
+            }
             .sheet(isPresented: $isEnding) {
                 if let ending = viewModel.rawGig?.words?.ending {
                     GigEndSheet(

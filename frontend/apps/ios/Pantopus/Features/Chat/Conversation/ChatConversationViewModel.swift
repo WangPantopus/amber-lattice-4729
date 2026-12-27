@@ -2707,6 +2707,7 @@ public final class ChatConversationViewModel {
             let response = try await api.request(BlocksEndpoints.block(userId: otherUserId), as: BlockUserResponse.self)
             taskAfterBlock = response.tasks?.first
             ReinventedViewerPresenter.shared.authorChanged()
+            NotificationCenter.default.post(name: .pantopusBlocksDidChange, object: nil)
             return true
         } catch {
             logger.warning("block user failed: \(error)")

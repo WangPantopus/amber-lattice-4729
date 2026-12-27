@@ -952,6 +952,7 @@ public final class PublicProfileViewModel {
             connection = .blocked
             isBlockedByViewer = true
             profileChanged()
+            NotificationCenter.default.post(name: .pantopusBlocksDidChange, object: nil)
             // The way out of a task they still share waits on the task and among the notices.
             let sharesTask = response.tasks?.isEmpty == false
             toastMessage = sharesTask ? "Blocked. You still have a task together: see your notifications." : "User blocked"
@@ -985,6 +986,7 @@ public final class PublicProfileViewModel {
             store.markStale(topics: [ScreenTopic.profileMe, ScreenTopic.chats, ScreenTopic.posts])
             ReinventedViewerPresenter.shared.authorChanged()
             profileChanged()
+            NotificationCenter.default.post(name: .pantopusBlocksDidChange, object: nil)
             await fetch(force: true)
         } catch let error as APIError {
             let message = friendlyMessage(for: error)
