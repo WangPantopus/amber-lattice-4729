@@ -49,7 +49,7 @@ export default function NoShowModal({
       title="Report No-Show"
       subtitle={
         isOwner
-          ? "The worker didn't show up or start work as expected."
+          ? "Your helper didn’t come or start as agreed."
           : 'The poster is unresponsive and the task cannot proceed.'
       }
       cancelLabel="Go Back"
