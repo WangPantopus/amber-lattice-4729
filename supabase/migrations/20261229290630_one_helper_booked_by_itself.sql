@@ -219,7 +219,8 @@ BEGIN
  -- By its own number: one that was recorded and isn't bound to the row yet counts as well.
  SELECT * INTO p FROM public."Payment" WHERE gig_id = q.gig_id AND metadata->>'acceptance_attempt_id' = q.id::text AND payment_status::text NOT IN ('canceled', 'failed') LIMIT 1 FOR UPDATE;
  IF p.id IS NOT NULL THEN RETURN false; END IF; -- held until the bank says otherwise
- UPDATE public."GigPaymentAcceptance" SET state = 'canceled', updated_at = clock_timestamp() WHERE id = q.id;
+ -- With the payment that is over, as cancel_paid_gig_acceptance leaves it: only then the task can be canceled later (read_gig_stop_preview).
+ UPDATE public."GigPaymentAcceptance" SET state = 'canceled', updated_at = clock_timestamp(), payment_id = coalesce(payment_id, (SELECT x.id FROM public."Payment" x WHERE x.gig_id = q.gig_id AND x.metadata->>'acceptance_attempt_id' = q.id::text ORDER BY x.created_at LIMIT 1)) WHERE id = q.id;
  UPDATE public."GigBid" SET status = 'pending', pending_payment_intent_id = NULL, pending_payment_expires_at = NULL, updated_at = clock_timestamp() WHERE id = q.bid_id AND status = 'pending_payment';
  RETURN true;
 END $$;

@@ -687,6 +687,8 @@ const bidAmountSchema = gigAmountSchema.custom((value, helpers) => value > 0 ? v
 const readKey = Joi.string().hex().length(32).allow(null);
 // Every answer of theirs says it anew, an app from before says nothing, and nothing else ever writes it.
 const readBy = (body) => ({ read_key: body?.read_key || null, read_at: new Date().toISOString() });
+/** An offer's row for an answer: what its helper had read is between their app and the server. */
+const withoutRead = ({ read_key: _key, read_at: _at, ...bid } = {}) => bid;
 const bidFields = {
   read_key: readKey,
   bid_amount: bidAmountSchema,
@@ -4837,12 +4839,12 @@ router.post('/:gigId/bids/:bidId/abort-accept', verifyToken, async (req, res) =>
     if (stopped === 'later') return res.status(409).json({ code: 'BEING_BOOKED', error: 'I’ve stopped the booking. The bank hasn’t answered yet: look again in a moment.' });
     if (stopped) {
       const { data: now } = await supabaseAdmin.from('GigBid').select('*').eq('id', bidId).maybeSingle();
-      return res.json({ bid: now, reused: false, message: 'Nobody is booked, and nothing is held on your card.' });
+      return res.json({ bid: withoutRead(now), reused: false, message: 'Nobody is booked, and nothing is held on your card.' });
     }
     try {
       const result = await paidGigAcceptance.abort(gig, bid, actorUserId);
       void dealReserve.payingChanged(req.user, gigId);
-      return res.json({ bid: result.bid, reused: result.reused, message: 'Payment aborted. Bid restored to pending.' });
+      return res.json({ bid: withoutRead(result.bid), reused: result.reused, message: 'Payment aborted. Bid restored to pending.' });
     } catch (error) {
       return res.status(error.statusCode || 503).json({ error: error.statusCode ? error.message : 'Cancellation is awaiting confirmation. Please retry.', code: error.code || 'payment_cancellation_retry' });
     }
