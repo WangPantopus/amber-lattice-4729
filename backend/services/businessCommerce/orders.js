@@ -996,7 +996,14 @@ async function cancelPaid(order, words, actorId) {
   // The refund's own follow-up may have cancelled the order already (orderPayments.onRefundRecorded); either way it
   // is cancelled now, with the reason the business gave.
   const moved = await transition(order.id, ['accepted', 'preparing', 'ready'], 'cancelled', { decline_reason: words });
-  if (!moved.ok && moved.current_status !== 'cancelled') throw moved.error === 'ORDER_NOT_FOUND' ? notFound() : closedError(moved.current_status);
+  if (!moved.ok && moved.current_status !== 'cancelled') {
+    if (moved.error === 'ORDER_NOT_FOUND') throw notFound();
+    // A colleague said "picked up" (or "didn't come") while the refund was on its way. Its own code: under ORDER_ALREADY_CLOSED the apps say only that
+    // the order moved on, and whoever called it off has to know that its money is with the customer again.
+    const said = { completed: 'picked up', no_show: 'not picked up' }[moved.current_status];
+    throw fail(409, 'ORDER_CLOSED_AND_REFUNDED', `${said ? `Somebody marked this order as ${said} at the same moment.` : 'This order moved on at the same moment.'} The card payment has already gone back to your customer.`,
+      { details: { current_status: moved.current_status } });
+  }
   let ended = moved.order;
   if (!moved.ok || !moved.changed) {
     // Already cancelled by the refund's follow-up: a repeat move writes nothing, so the reason is noted on its own.
