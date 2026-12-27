@@ -111,7 +111,8 @@ const LAYER_TYPE_DEFAULTS = {
   vehicles: 'vehicle_sale',
 };
 
-// Expiration rules per listing_type (hours)
+// Expiration rules per listing_type (hours). listing_comes_back() in the database has the same hours for a listing that
+// goes back on sale, in whichever way (20261229053221_listing_comes_back.sql). They belong together: change both.
 const EXPIRATION_RULES = {
   free_item: 48,          // 2 days
   sell_item: 720,         // 30 days
@@ -126,7 +127,7 @@ const EXPIRATION_RULES = {
   flash_sale: 4,          // 4 hours
 };
 
-/** When a listing of this kind ends, counted from now: a new one, a refreshed one, and one that is put back on sale. */
+/** When a listing of this kind ends, counted from now: a new one, and a refreshed one. */
 const endFor = (listingType) => new Date(Date.now() + (EXPIRATION_RULES[listingType] || 720) * 3600000).toISOString();
 
 // Inventory caps per layer (per address)
@@ -1784,18 +1785,6 @@ async function takeBack(existing, status) {
 }
 
 /**
- * What else changes on a listing that goes on sale again, so that others find it: it isn't put away any more, and one that has ended, or would
- * within a day, gets the time a new one of its kind gets. One that is on sale already only does once it has ended: more time is what a refresh gives.
- */
-function foundAgain(listing) {
-  const changes = {};
-  if (listing.archived_at) changes.archived_at = null;
-  const atLeast = listing.status === 'active' ? 0 : 24 * 3600000;
-  if (listing.expires_at && Date.parse(listing.expires_at) <= Date.now() + atLeast) changes.expires_at = endFor(listing.listing_type);
-  return changes;
-}
-
-/**
  * PATCH /api/listings/:id/status
  * Change listing status (mark sold, archive, reactivate, etc.)
  */
@@ -1814,7 +1803,7 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     }
 
     const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing')
-      .select('id, user_id, status, sold_at, home_id, is_address_attached, layer, listing_type, archived_at, expires_at').eq('id', id).single();
+      .select('id, user_id, status, sold_at, home_id, is_address_attached, layer').eq('id', id).single();
     if (fetchErr) {
       logger.error('Error fetching listing for status change', { error: fetchErr.message, listingId: id });
       return res.status(500).json({ error: 'Failed to fetch listing' });
@@ -1859,21 +1848,11 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
       }
     }
 
-    // Written while it is still off sale: on sale with an end that is over, the expiry job would put it away again.
-    const again = status === 'active' ? foundAgain(existing) : {};
-    if (existing.status !== 'active' && Object.keys(again).length) {
-      const { error: againErr } = await supabaseAdmin.from('Listing').update(again).eq('id', id).eq('status', existing.status);
-      if (againErr) {
-        logger.error('Error putting a listing back on sale', { error: againErr.message, listingId: id });
-        if (reclaimsSlot) await releaseListingSlot(existing, 'status_update_failed');
-        return res.status(500).json({ error: 'Failed to update listing status' });
-      }
-    }
-
     // Sold to the buyer whose card is held for it: their offer completes with it, and it is sold already.
     const soldToBuyer = status === 'sold' && !alreadySold && await listingOfferService.sellToPayingBuyer(id, { paidAnotherWay });
 
-    const updates = { status, updated_at: new Date().toISOString(), ...again };
+    // On sale again, others find it: listing_comes_back() in the database sees to its end, and that it isn't put away any more.
+    const updates = { status, updated_at: new Date().toISOString() };
     // When it was sold stays: it is also what says which offer's sale sold it.
     if (status === 'sold' && !alreadySold) updates.sold_at = new Date().toISOString();
     if (status === 'archived') updates.archived_at = new Date().toISOString();
