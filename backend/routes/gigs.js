@@ -5513,7 +5513,7 @@ router.post('/:gigId/remind-worker', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, status, accepted_by, started_at, title, scheduled_start, last_worker_reminder_at')
+      .select('id, user_id, status, accepted_by, started_at, title, scheduled_start, time_window_start, time_window_end, last_worker_reminder_at')
       .eq('id', gigId)
       .single();
 
@@ -5559,7 +5559,9 @@ router.post('/:gigId/remind-worker', verifyToken, async (req, res) => {
       });
     }
 
-    const scheduledStartText = gig.scheduled_start ? ` The start was planned for ${require('../services/gigConfirm').timeWords(gig.scheduled_start)}.` : '';
+    // The same time a no-show goes by; unread, the reminder goes out without one.
+    const agreedStart = await agreedStartOf(gig).catch((err) => { logger.warn('Remind worker: agreed time not read', { gigId, error: err.message }); return null; });
+    const scheduledStartText = agreedStart ? ` The start ${Date.parse(agreedStart) > nowMs ? 'is' : 'was'} planned for ${require('../services/gigConfirm').timeWords(agreedStart)}.` : '';
 
     // Claim this reminder before sending it (compare-and-set on the timestamp this request read):
     // of two requests at once, such as a re-send, only one reminds the worker.
@@ -6160,6 +6162,9 @@ router.post('/:gigId/reschedule', verifyToken, async (req, res) => {
       .from('Gig')
       .update({
         scheduled_start: newStart.toISOString(),
+        // The helper is told one exact time: the window of the old day is over, on every page and for a no-show.
+        time_window_start: newStart.toISOString(),
+        time_window_end: null,
         schedule_type: 'scheduled',
         // A reschedule resets the worker's on-my-way state.
         worker_ack_status: null,
@@ -7285,17 +7290,8 @@ router.delete('/:gigId/questions/:questionId', verifyToken, async (req, res) => 
 // ================================
 
 // The report command must enforce the same waiting rules as its read-only preview.
-// When the two agreed that work starts: the task's own time, the end of its window, or the time in the offer that was
-// picked. Without one nobody is late: a report ends the task, without a fee and without a mark against anybody (the
-// founder, December 27, 2026).
-async function agreedStartOf(gig) {
-  const own = gig.scheduled_start || gig.time_window_end || gig.time_window_start;
-  if (own || !gig.accepted_by) return own || null;
-  const { data: bid, error } = await supabaseAdmin.from('GigBid').select('starts_at')
-    .eq('gig_id', gig.id).eq('user_id', gig.accepted_by).in('status', ['accepted', 'assigned']).not('starts_at', 'is', null).limit(1).maybeSingle();
-  if (error) throw new Error(`The agreed time could not be read: ${error.message}`);
-  return bid?.starts_at || null;
-}
+// When the two agreed that work starts, for both sides and for "Please start": services/gigAgreedStart.js.
+const { agreedStartOf } = require('../services/gigAgreedStart');
 /** What a report does, for the window before it, in the reader's own words. */
 function noShowConsequences(gig, { isPoster, agreed }) {
   const cents = Math.round((parseFloat(gig.price) || 0) * 100);
