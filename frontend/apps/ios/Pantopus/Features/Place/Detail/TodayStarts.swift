@@ -3,8 +3,9 @@
 //  Pantopus
 //
 //  Buy, sell, hire and find work, one tap from Today (founder, 2026-12-27): four short links right under the Ask bar, each to
-//  a page that was there and only while that page is on for the person. The two searches start from the person's home, so
-//  without one they aren't here. One row on a phone, two by two where larger text needs it, one a line at the largest sizes.
+//  a page that was there, and all four for everybody while the Marketplace and Tasks are on. Pantopus's own searches start from
+//  the person's home: who can't start one yet comes to the Marketplace and to the list of tasks instead. One row on a phone, two
+//  by two where larger text needs it, one a line at the largest sizes.
 //
 
 import SwiftUI
@@ -12,24 +13,17 @@ import SwiftUI
 /// Today's Ask bar, and the four links under it.
 struct TodayAsk: View {
     var words = TodayAskBar.words
-    /// Whether the person has a home to search from; nil until their homes are read, when the two searches only keep their room.
-    var hasHome: Bool? = Self.hasHome
     let onAsk: () -> Void
-
-    static var hasHome: Bool? {
-        HomesStoreReads.peekMyHomes()?.value.hasHomeToSearchFrom
-    }
 
     var body: some View {
         VStack(spacing: Spacing.s2) {
             TodayAskBar(words: words, onAsk: onAsk)
-            TodayStarts(hasHome: hasHome)
+            TodayStarts()
         }
     }
 }
 
 struct TodayStarts: View {
-    let hasHome: Bool?
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -63,36 +57,29 @@ struct TodayStarts: View {
             }
         }
 
-        /// Buy with Pantopus, the form for a new listing (with "Sell with Pantopus"), posting a task, Find work with Pantopus.
-        var route: HubRoute {
-            switch self {
-            case .buy: .findItem(FindItemStart())
+        /// Buy with Pantopus or the Marketplace, the form for a new listing (with "Sell with Pantopus"), posting a task, Find
+        /// work with Pantopus or the list of tasks. Asked on the tap, when their homes and the switches are known.
+        @MainActor var route: HubRoute {
+            // Homes that couldn't be read don't stand in the way: the search's page says what is missing.
+            let searches = HomesStoreReads.peekMyHomes()?.value.hasHomeToSearchFrom ?? true
+            return switch self {
+            case .buy: searches && ItemDealsFlags.shared.isOn ? .findItem(FindItemStart()) : .marketplace
             case .sell: .composeListing
             case .help: .composeGig(category: GigsCategory.all.rawValue)
-            case .work: .findWork
+            case .work: searches && DealAgentFlags.shared.isOn ? .findWork : .gigsFeed
             }
         }
 
-        var needsHome: Bool {
-            self == .buy || self == .work
-        }
-
-        @MainActor var isOn: Bool {
+        var isOn: Bool {
             switch self {
-            case .buy: ItemDealsFlags.shared.isOn
-            case .sell: LaunchFeatures.marketplace
-            case .help: LaunchFeatures.openGigs
-            case .work: DealAgentFlags.shared.isOn
+            case .buy, .sell: LaunchFeatures.marketplace
+            case .help, .work: LaunchFeatures.openGigs
             }
         }
-    }
-
-    private var starts: [Start] {
-        Start.allCases.filter { $0.isOn && !($0.needsHome && hasHome == false) }
     }
 
     var body: some View {
-        let starts = starts
+        let starts = Start.allCases.filter(\.isOn)
         if !starts.isEmpty, rootTabs != nil {
             Group {
                 if typeSize.isAccessibilitySize {
@@ -128,8 +115,6 @@ struct TodayStarts: View {
 
     private func link(_ start: Start, _ look: Look) -> some View {
         let shape = RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-        // Not known yet whether it is for them: its room stays, so nothing under it moves.
-        let isWaiting = start.needsHome && hasHome == nil
         return Button { rootTabs?.openStart(start.route) } label: {
             // Every one as wide as the widest needs, so that four in a row are alike and no word breaks.
             ZStack {
@@ -145,9 +130,6 @@ struct TodayStarts: View {
             .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
-        .opacity(isWaiting ? 0 : 1)
-        .disabled(isWaiting)
-        .accessibilityHidden(isWaiting)
         .accessibilityLabel(start.title)
         .accessibilityIdentifier("today.start.\(start.id)")
     }
