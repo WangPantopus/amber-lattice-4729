@@ -294,7 +294,7 @@ function fulfillerText(dispatch) {
     case 'scheduled': return `Scheduled${when}`;
     case 'changed': return 'Waiting for the customer to approve new terms';
     case 'in_motion': return 'On the way';
-    case 'reported_done': return 'Marked done. Waiting for the customer to confirm.';
+    case 'reported_done': return ['favor', 'individual_paid'].includes(dispatch.route_mode) ? 'Marked done. Waiting for them to confirm.' : 'Marked done. Waiting for the customer to confirm.';
     case 'confirmed':
     case 'recorded': return 'Done';
     case 'needs_attention': return 'Paused: the Pantopus team has been told';
