@@ -163,7 +163,12 @@ final class OrderTrackerModel {
             let answer: StartBusinessInquiryResponse = try await api.request(
                 BusinessesEndpoints.startInquiry(businessId: order.business.id, subject: "Order \(order.orderNumber)")
             )
-            chat = BookingChat(personId: order.business.id, name: order.business.name, roomId: answer.roomId)
+            chat = BookingChat(
+                personId: order.business.id,
+                name: order.business.name,
+                roomId: answer.roomId,
+                firstWords: "About order \(order.orderNumber): "
+            )
         } catch {
             toast = ToastMessage(text: MoneyErrorBody.message(for: error, fallback: "Couldn't open the chat. Try again."), kind: .error)
         }

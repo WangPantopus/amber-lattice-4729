@@ -44,6 +44,14 @@ export type GigSourceType = 'listing' | 'post' | 'event';
 
 // ─── Gig ─────────────────────────────────────────────────────
 
+/** One fact of a task ("Vehicle", "Van"). `helper_only`: read by the poster's side and the picked helper alone. */
+export interface GigAnswer {
+  key: string;
+  label: string;
+  value: string;
+  helper_only: boolean;
+}
+
 export interface Gig {
   id: string;
   user_id: string;
@@ -85,7 +93,15 @@ export interface Gig {
   owner_confirmed_at?: string | null;
   /** Between "done" and "confirmed": what happens without an answer, and until when, in the reader's own words. */
   confirm_note?: string | null;
+  /** The picked helper alone, on a paid task: they can't be paid out yet. The same shape as the wallet's (api.payments.PayoutSetup). */
+  payout_setup?: {
+    state: 'start' | 'unfinished' | 'more_needed' | 'checking' | 'refused'; title: string; line: string; button: string | null;
+    action: 'setup' | 'support' | null; amount_cents: number | null;
+  } | null;
   completion_problem_at?: string | null;
+  /** What the poster filled in for this kind of task, as this reader may read it, and a line under it. On the task's own page only. */
+  answers?: GigAnswer[] | null;
+  answers_note?: string | null;
   /** The reader blocked the other side of this task: their way out of it. */
   blocked?: { step: 'call_off' | 'leave' | 'end' | 'open'; label: string; line: string } | null;
   scheduled_start?: string | null;

@@ -27,6 +27,8 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [17-review-screens.html](./17-review-screens.html) | The changed and new screens of that review (drawings 77 on) |
 | [18-badge-contract.md](./18-badge-contract.md) | One badge for every bid, discussion, offer, reservation, receipt and private match, from one place on the server |
 | [19-short-sheet-contract.md](./19-short-sheet-contract.md) | What fills the short sheet and where it comes from, what Pantopus is doing on each row, one filled card from "Ask Pantopus", the recap, and what a result, a bid or an offer shows first |
+| [20-hold-hours-contract.md](./20-hold-hours-contract.md) | The hours of an automatic hold: chosen, turned off, and changed after they agreed |
+| [21-hiring-hold-contract.md](./21-hiring-hold-contract.md) | One automatic hold for a task: Pantopus books a helper and holds the poster's card without a tap. Written before the code. The founder let hiring in on December 27, 2026; the points of section 17 were put to them the same day |
 
 ## How it is built
 
@@ -130,11 +132,11 @@ Where the design left something open, or the app already does it another way.
 | 88 | "Minimum after fees" becomes the price under which Dispatch turns an offer away | "Derive the listing's gross threshold from required net and actual fees. Keep Dispatch's existing ask-based floor intact" (20) |
 | 89 | A change of audience closes the old one first. For a moment neither may stand; both never do | "Do not cross-post … safe closure of outstanding offers" (16) |
 | 90 | What is promised to somebody can't change its audience | They count on it. The seller finishes it or takes it back first |
-| 91 | Pantopus may hold a buyer's card for one item by itself, by the rules of [13](./13-spending-rules.md): $250 a purchase, $500 a month, $10,000 for the trial, 20 people, 30 days | The founder, December 25, 2026. Built switched off, items only. Hiring needs a page and a yes of its own |
+| 91 | Pantopus may hold a buyer's card for one item by itself, by the rules of [13](./13-spending-rules.md): $250 a purchase, $500 a month. (Until December 27, 2026 also $10,000 for the trial, 20 people, 30 days: 171) | The founder, December 25, 2026. Built switched off, items only. Hiring needs a page and a yes of its own |
 | 92 | Either side can cancel until the handover: free and without a reason for 30 minutes, then with one. Once the handover time has begun, the seller is asked "Do you still have it?" before a buyer's cancellation lets the hold go. This replaces "only an uncanceled order … becomes firm" (13) | The founder: nobody's money is held against their will, when the hold would end a day later anyway |
 | 93 | The buyer's own tap is the main way to confirm; a code of six digits is only the fallback | The founder. A seller who asks for a code early gets nothing |
-| 94 | Holds only from 8 AM to 9 PM with all 30 minutes inside; looking and negotiating go on | The founder. Nobody sleeps through their time to cancel |
-| 95 | Only credit cards for automatic holds in the trial | The lead, from two ways the founder left open: a hold on a debit card locks money in the account |
+| 94 | Holds only from 8 AM to 9 PM with all 30 minutes inside, unless somebody chooses other hours (173); looking and negotiating go on | The founder. Nobody sleeps through their time to cancel without having chosen it |
+| 95 | Only credit cards for automatic holds | The lead, from two ways the founder left open: a hold on a debit card locks money in the account |
 | 96 | A listing that became private goes to draft, and a draft answers "not found" to everyone but its seller | Archived, its page would stay open to whoever has the link |
 | 97 | What was confirmed privately is only suggested when a thing becomes public | 06.6 |
 | 98 | Nothing private is negotiated, and nobody says yes for its owner | A private offer has no counter, on purpose, and stays as it is (storage page, section 1) |
@@ -187,7 +189,7 @@ Where the design left something open, or the app already does it another way.
 | 145 | A hold that Stripe never answered for is looked up, sent again under the same key for ten minutes, and then its key is used up by a request that asks no card. A key that was used and left nothing is believed only two minutes later | After that nothing can arrive late, and the money can count as free |
 | 146 | The second look judges by the moment a hold was sent, and shares no code with what places one | One mistake can't hide in both |
 | 147 | A seller reads that a card is held, and never a search, a limit or the buyer's hours. A yes that came at night is held somewhere in the first twenty minutes of those hours | The exact minute would say when they begin |
-| 148 | Whatever is missing in a permission or in the trial's own numbers refuses the hold, first of all | In the database the smallest of several numbers skips one that isn't there, so a gap would be the widest limit |
+| 148 | Whatever is missing in a permission refuses the hold, first of all | In the database the smallest of several numbers skips one that isn't there, so a gap would be the widest limit |
 | 149 | Switching it off, or taking somebody off the list, ends every permission that wasn't used | It would else wake up with the switch |
 | 150 | Stamps, appeal packets and memberships don't count toward the month, and the words the buyer agrees to say so | They are paid without a record that can be counted here |
 | 151 | A new handover time is agreed on before the old one begins, never after, and not for a sale without an agreed hour | With a later hour a buyer who has the item already could cancel without the seller being asked. The person who looks can still set one |
@@ -210,6 +212,11 @@ Where the design left something open, or the app already does it another way.
 | 168 | Nobody is told first after a seller's yes what could be known before: the sheet says when the month is used up, and that nothing is held for thirty days after two late cancellations | A seller would keep a thing for a buyer who doesn't know yet that they have to act |
 | 169 | Only what the bank approved before an automatic hold can take it away again because of the month, by Stripe's own time | Somebody who buys something else by hand would lose what was reserved for them, and its seller a sale that was in order |
 | 170 | Somebody who said "I have it" and wasn't charged is never let go by the clock: a person looks after a day | They have the thing, and its seller is owed |
+| 171 | The automatic hold has no trial any more: no most of people, days or money for all together, no list that it needs, nobody who has to be named first. $250, $500 a month, one open hold and one purchase for a search stay | The founder, December 27, 2026. The switch stays off until a run with Stripe's test cards |
+| 172 | A reported problem that nobody has begun with in time holds back only the two people of that sale | With everybody in it, one late look would have stopped it for everybody (the lead, with 171) |
+| 173 | 8 AM to 9 PM is only the default. Each person can choose other hours or none, is told so before they agree, and can change it later | The founder, December 27, 2026 |
+| 174 | Hours may go past midnight, and belong to the day on which they begin | "6 PM to 2 AM" is what somebody means who works late; refusing it would send them to "Any time", which allows more than they want (the lead) |
+| 175 | Other hours need the same proof as the first yes, also narrower ones | Wider hours allow more, and one way for all is easier to understand. "Take this back" asks for nothing |
 
 ## Kept for later phases
 

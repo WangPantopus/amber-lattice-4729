@@ -17,6 +17,7 @@ import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.ai.AiNotice
 import app.pantopus.android.data.api.models.ai.AICardStateDto
 import app.pantopus.android.data.api.models.chats.ChatAskKindDto
+import app.pantopus.android.data.api.models.chats.ChatBlock
 import app.pantopus.android.data.api.models.chats.ChatChangesResponse
 import app.pantopus.android.data.api.models.chats.ChatItemCardDto
 import app.pantopus.android.data.api.models.chats.ChatMessageDto
@@ -35,6 +36,7 @@ import app.pantopus.android.data.api.models.chats.resolvedType
 import app.pantopus.android.data.api.models.money.MoneyCardDto
 import app.pantopus.android.data.api.models.place.SetPickupDayRequest
 import app.pantopus.android.data.api.models.profile.UserReportRequest
+import app.pantopus.android.data.api.models.settings.BlockedTaskDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
@@ -45,6 +47,7 @@ import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.chats.ActiveChatThread
 import app.pantopus.android.data.chats.ChatComposerDraft
+import app.pantopus.android.data.chats.ChatConversationPreferences
 import app.pantopus.android.data.chats.ChatOutbox
 import app.pantopus.android.data.chats.ChatOutboxAttachment
 import app.pantopus.android.data.chats.ChatOutboxEntry
@@ -99,6 +102,15 @@ import java.util.UUID
 import javax.inject.Inject
 import kotlin.random.Random
 
+/** The server's code for a chat whose other person this one blocked. */
+private const val YOU_BLOCKED_THEM = "YOU_BLOCKED_THEM"
+
+/** The details' Mute row: how it stands, and whether the server is being asked. */
+data class ChatMuteState(
+    val muted: Boolean = false,
+    val changing: Boolean = false,
+)
+
 @HiltViewModel
 class ChatConversationViewModel
     @Inject
@@ -128,6 +140,8 @@ class ChatConversationViewModel
         private val askWords: AskWords? = null,
         /** The notice before the first use of Pantopus AI (none in tests). */
         private val aiNotice: AiNotice? = null,
+        /** Which chats are muted, as the list knows them (none in tests). */
+        private val chatPreferences: ChatConversationPreferences? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow<ChatConversationUiState>(ChatConversationUiState.Loading)
         val state: StateFlow<ChatConversationUiState> = _state.asStateFlow()
@@ -228,6 +242,13 @@ class ChatConversationViewModel
         private val _isBlocking = MutableStateFlow(false)
         val isBlocking: StateFlow<Boolean> = _isBlocking.asStateFlow()
 
+        /** This person blocked the other one: the details offer no second block. */
+        private val _hasBlockedThem = MutableStateFlow(false)
+        val hasBlockedThem: StateFlow<Boolean> = _hasBlockedThem.asStateFlow()
+
+        private val _mute = MutableStateFlow(ChatMuteState())
+        val mute: StateFlow<ChatMuteState> = _mute.asStateFlow()
+
         private val _isHidingChat = MutableStateFlow(false)
         val isHidingChat: StateFlow<Boolean> = _isHidingChat.asStateFlow()
 
@@ -306,10 +327,12 @@ class ChatConversationViewModel
 
         val emptyChips: List<ChatPromptChip> =
             listOfNotNull(
-                ChatPromptChip("intro", "Introduce yourself", PantopusIcon.Hand),
+                ChatPromptChip("intro", "Introduce yourself", PantopusIcon.Hand, opening = "Hi, I'm "),
                 // Launch cuts #4 (Open Gigs) / #3 (Marketplace): no gig or listing openers.
-                ChatPromptChip("gig", "Ask about the gig", PantopusIcon.Briefcase).takeIf { LaunchFeatures.openGigs },
-                ChatPromptChip("listing", "Share a listing", PantopusIcon.Tag).takeIf { LaunchFeatures.marketplace },
+                ChatPromptChip("gig", "Ask about the gig", PantopusIcon.Briefcase, opening = "Hi, I have a question about the gig: ")
+                    .takeIf { LaunchFeatures.openGigs },
+                ChatPromptChip("listing", "Share a listing", PantopusIcon.Tag, opening = "Hi, I'm selling something you might like: ")
+                    .takeIf { LaunchFeatures.marketplace },
             )
 
         private var mode: ChatThreadMode = ChatThreadMode.Ai
@@ -1052,7 +1075,7 @@ class ChatConversationViewModel
         }
 
         fun tapPrompt(chip: ChatPromptChip) {
-            _composerText.value = chip.label
+            _composerText.value = chip.opening ?: chip.label
         }
 
         fun queueSamplePhotoAttachment() {
@@ -2462,7 +2485,8 @@ class ChatConversationViewModel
          */
         fun blockUser(
             onFailed: () -> Unit = {},
-            onBlocked: () -> Unit = {},
+            /** With the task the two still have together, if there is one: its way out is offered at once. */
+            onBlocked: (BlockedTaskDto?) -> Unit = {},
         ) {
             val target = mode as? ChatThreadMode.Person ?: return
             if (_isBlocking.value) return
@@ -2470,7 +2494,7 @@ class ChatConversationViewModel
                 _isBlocking.value = true
                 try {
                     when (val result = blocksRepo.block(target.otherUserId)) {
-                        is NetworkResult.Success -> onBlocked()
+                        is NetworkResult.Success -> onBlocked(result.data.tasks?.firstOrNull())
                         is NetworkResult.Failure -> {
                             Timber.w("block user failed: ${result.error.message}")
                             onFailed()
@@ -2495,6 +2519,34 @@ class ChatConversationViewModel
                     if (repo.setConversationHidden(target.otherUserId, hidden = true) is NetworkResult.Success) onHidden() else onFailed()
                 } finally {
                     _isHidingChat.value = false
+                }
+            }
+        }
+
+        /** Whether this chat is muted, read when the details open. */
+        fun readMute() {
+            val target = mode as? ChatThreadMode.Person ?: return
+            val key = ChatConversationPreferences.personKey(target.otherUserId)
+            _mute.value = _mute.value.copy(muted = key in chatPreferences?.mutedKeys().orEmpty())
+        }
+
+        /** Mute or unmute from the details, on every device; nothing changes when the server can't be asked. */
+        fun toggleMute(onFailed: () -> Unit) {
+            val target = mode as? ChatThreadMode.Person ?: return
+            if (_mute.value.changing) return
+            val wasMuted = _mute.value.muted
+            _mute.value = _mute.value.copy(changing = true)
+            viewModelScope.launch {
+                when (val result = repo.setConversationNotifications(target.otherUserId, enabled = wasMuted)) {
+                    is NetworkResult.Success -> {
+                        val muted = !result.data.notificationsEnabled
+                        chatPreferences?.syncMuted(mapOf(ChatConversationPreferences.personKey(target.otherUserId) to muted))
+                        _mute.value = ChatMuteState(muted = muted)
+                    }
+                    is NetworkResult.Failure -> {
+                        _mute.value = ChatMuteState(muted = wasMuted)
+                        onFailed()
+                    }
                 }
             }
         }
@@ -2967,7 +3019,10 @@ class ChatConversationViewModel
             context: HistoryReadContext,
             page: ChatMessagesResponse?,
         ) {
-            if (!refreshRoomAvailability(context) && page != null) _composerClosedNote.value = page.sendRefusal?.error
+            if (!refreshRoomAvailability(context) && page != null) {
+                _composerClosedNote.value = page.sendRefusal?.error
+                _hasBlockedThem.value = page.sendRefusal?.code == YOU_BLOCKED_THEM
+            }
         }
 
         /** The one other person in a business's open one-to-one room, read as that business; else null. */
@@ -3156,6 +3211,7 @@ class ChatConversationViewModel
             deletedMessageVersions.putAll(copy.deletedMessageVersions)
             messages = copy.messages.filter(::canMerge).toMutableList()
             _composerClosedNote.value = copy.sendRefusal?.error
+            _hasBlockedThem.value = copy.sendRefusal?.code == YOU_BLOCKED_THEM
             hasMore = copy.hasMore ?: false
             oldestCursor = copy.nextCursor ?: paginationCursor(messages.firstOrNull())
             updateActiveRooms(copy)
@@ -3672,6 +3728,18 @@ class ChatConversationViewModel
             if (isForeground && context == historyContext()) catchUpMessages()
         }
 
+        /**
+         * A block made since this chat was last read shows its sentence, and one that ended gives the message box back.
+         * Nothing changes when the server couldn't tell.
+         */
+        private fun takeBlock(block: ChatBlock?) {
+            val refusal = block?.refusal
+            if (block == null || (refusal == null && !_hasBlockedThem.value)) return
+            historyPage = historyPage?.copy(sendRefusal = refusal)
+            _composerClosedNote.value = refusal?.error
+            _hasBlockedThem.value = refusal != null
+        }
+
         /** Apply a complete, fixed server revision window before advancing the durable recovery anchor. */
         @Suppress("ReturnCount") // Scope changes, access refusal and server reset each end this recovery attempt.
         private suspend fun recoverChanges(context: HistoryReadContext): Boolean {
@@ -3717,6 +3785,7 @@ class ChatConversationViewModel
                             removedRoomIds = (page.removedRoomIds + removedRooms).distinct(),
                         )
                     applyChanges(admitted, changes.values, receipts.values, messageReceipts.values, receiptVersion == receiptRevision)
+                    takeBlock(page.block)
                     refreshRoomAvailability(context)
                     return true
                 }

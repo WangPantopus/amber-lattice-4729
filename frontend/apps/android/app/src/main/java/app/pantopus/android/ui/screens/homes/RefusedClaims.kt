@@ -41,18 +41,23 @@ internal val RefusedClaimDto.words: String
 internal fun RefusedClaimDto.waits(now: Instant = Instant.now()): String? =
     instantOf(canClaimAgainAt)?.takeIf { it.isAfter(now) }?.let { "You can send another document from ${dayOf(canClaimAgainAt)}." }
 
+/** For the page that takes the next document, while it still has to wait. */
+internal val RefusedClaimDto.waitsOnUpload: String?
+    get() = waits()?.let { "Your last document for this home wasn't approved. $it" }
+
 /** The words, the reviewer's own in quotation marks, and from when another document can be sent. */
 internal fun RefusedClaimDto.allWords(): String =
     listOfNotNull(words, reason?.trim()?.takeIf { it.isNotEmpty() }?.let { "\u201C$it\u201D" }, waits()).joinToString(" ")
 
-/** The refused claims still worth showing: not one for a Home the person owns by now, or lives in by now. */
+/** The refused claims still worth showing: not one for a Home the person owns by now, or is known to live in by now. */
 internal fun refusedClaims(
     refused: List<RefusedClaimDto>,
     homes: List<MyHome>,
 ): List<RefusedClaimDto> =
     refused.filter { claim ->
         homes.none {
-            it.id == claim.homeId && (it.ownershipStatus == "verified" || (claim.isResident && it.accessKind == "shared"))
+            val livesThere = claim.isResident && it.accessKind == "shared" && claim.needsProof != true
+            it.id == claim.homeId && (it.ownershipStatus == "verified" || livesThere)
         }
     }
 

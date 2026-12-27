@@ -5,7 +5,7 @@
 // flag read.
 
 import { useSyncExternalStore } from 'react';
-import { useQuery, type QueryClient } from '@tanstack/react-query';
+import { type QueryClient, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { dispatch as dispatchApi, getAuthToken } from '@pantopus/api';
 import type { dispatch, users } from '@pantopus/api';
@@ -78,6 +78,23 @@ export function useMyDispatches(enabled = true) {
   });
   const list = on ? (read.data?.dispatches ?? []).filter((d) => d?.id && d.status !== 'drafting') : [];
   return { list, known: !on || !read.isPending, failed: on && read.isError && !isRefusal(read.error) };
+}
+
+/** Their finished requests, newest first, a page at a time: done, called off, or ended without anybody. */
+export function useFinishedDispatches(enabled = true) {
+  const on = useDispatchOn(enabled);
+  const read = useInfiniteQuery({
+    queryKey: dispatchKeys.mine('closed'),
+    queryFn: ({ pageParam }) => dispatchApi.listMine({ status: 'closed', cursor: pageParam }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_cursor || null,
+    enabled: enabled && on,
+    staleTime: 30_000,
+    retry: false,
+  });
+  // One that closes between two pages can come twice.
+  const list = on ? [...new Map((read.data?.pages ?? []).flatMap((page) => page.dispatches ?? []).filter((d) => d?.id).map((d) => [d.id, d])).values()] : [];
+  return { list, known: !on || !read.isPending, hasMore: on && read.hasNextPage, loadingMore: read.isFetchingNextPage, more: () => void read.fetchNextPage() };
 }
 
 /** What a request waits for its person to do: compare quotes, or give another answer (a payment to finish, changed terms, work marked done). */

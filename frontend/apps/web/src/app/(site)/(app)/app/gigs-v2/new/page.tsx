@@ -6,7 +6,7 @@ import * as api from '@pantopus/api';
 import { askingAdult } from '@/lib/askingAdult';
 import { getAuthToken } from '@pantopus/api';
 import { GIG_CATEGORIES } from '@pantopus/ui-utils';
-import PriceStep, { EMPTY_PRICE, holdSaid, isLicensedCategory, priceFields, priceProblem, priceSaid, type PriceChoice } from '@/components/gigs/PriceStep';
+import PriceStep, { EMPTY_PRICE, holdSaid, ownWay, priceFields, priceProblem, priceSaid, usualWay, type GigWay, type PriceChoice } from '@/components/gigs/PriceStep';
 import { money } from '@/components/gigs/priceWords';
 import LocationPicker, { type SelectedLocation } from '@/components/LocationPicker';
 import { toast } from '@/components/ui/toast-store';
@@ -166,7 +166,11 @@ function QuickComposerContent() {
   const [choice, setChoice] = useState<PriceChoice>(EMPTY_PRICE);
   // Need now starts when someone accepts it, so it and a later time put each other back.
   const whenBefore = useRef<ScheduleType | null>(null);
+  // What they chose by hand stays: "Go" and another kind of job only fill in what is still empty.
+  const pickedWay = useRef<GigWay | null>(null);
+  const pickedCategory = useRef(false);
   const choosePrice = (next: PriceChoice) => {
+    if (next.way !== choice.way || next.price !== choice.price) pickedWay.current = next.way;
     if (next.way === 'need_now' && choice.way !== 'need_now') { whenBefore.current = scheduleType; setScheduleType('asap'); }
     // Need now was only looked at: the day they had chosen comes back.
     if (next.way !== 'need_now' && choice.way === 'need_now' && whenBefore.current) { setScheduleType(whenBefore.current); whenBefore.current = null; }
@@ -175,11 +179,14 @@ function QuickComposerContent() {
   const chooseWhen = (when: ScheduleType) => {
     whenBefore.current = null;
     setScheduleType(when);
-    if (when !== 'asap') setChoice((now) => (now.way === 'need_now' ? { ...now, way: 'set_price' } : now));
+    if (when !== 'asap') {
+      if (pickedWay.current === 'need_now') pickedWay.current = null;
+      setChoice((now) => (now.way === 'need_now' ? { ...now, way: 'set_price' } : now));
+    }
   };
   const chooseCategory = (next: string) => {
     setDraftCategory(next);
-    setChoice((now) => (now.way === 'need_now' ? now : { ...now, way: isLicensedCategory(next) ? 'quotes' : 'set_price' }));
+    if (!pickedWay.current) setChoice((now) => (now.way === 'need_now' ? now : { ...now, way: usualWay(next) }));
   };
   const [selectedLocation, setSelectedLocation] = useState<SelectedLocation | null>(null);
 
@@ -269,9 +276,9 @@ function QuickComposerContent() {
         },
       });
       setDraftResponse(response);
-      chooseCategory(response.draft.category || '');
+      if (!pickedCategory.current) chooseCategory(response.draft.category || '');
       // The time their words name, until they choose one.
-      const named = scope && !pickedWhen.current && response.draft.schedule_type === 'scheduled' ? response.draft.time_window_start : null;
+      const named = scope && !pickedWhen.current && pickedWay.current !== 'need_now' && response.draft.schedule_type === 'scheduled' ? response.draft.time_window_start : null;
       if (named && new Date(named) > new Date()) {
         chooseWhen('scheduled');
         setScheduledDate(toField(named));
@@ -318,6 +325,8 @@ function QuickComposerContent() {
   };
   const openDraft = (draft: QuickDraft) => {
     pickedWhen.current = true;
+    pickedWay.current = ownWay(draft.choice, draft.category);
+    pickedCategory.current = !!draft.category && draft.category !== draft.response?.draft.category;
     setText(draft.text); setScheduleType(draft.scheduleType); setScheduledDate(draft.scheduledDate); setUntil(draft.until); setChoice(draft.choice); setSelectedLocation(draft.location);
     setDraftResponse(draft.response); setDraftCategory(draft.category); setArchetypeOverride(draft.archetype); setTaps(draft.taps); setTerms(draft.terms);
     const kept = draft.modules as typeof modules;
@@ -467,6 +476,7 @@ function QuickComposerContent() {
     setDraftResponse(null);
     setTaps(NO_TAPS);
     setTerms(null);
+    pickedCategory.current = false;
     setPosting(false);
     setText('');
     setScreen('composer');
@@ -688,6 +698,7 @@ function QuickComposerContent() {
                           <button
                             key={cat}
                             onClick={() => {
+                              pickedCategory.current = true;
                               chooseCategory(cat);
                               setShowCategoryPicker(false);
                             }}

@@ -59,9 +59,12 @@ struct DispatchNeedPeoplePanel: View {
             if let hint = model.draft?.help?.priceHintText {
                 Text(hint).scaledFont(12.5).foregroundStyle(Theme.Color.appTextSecondary)
             }
-            Text("Held on your card now, paid only when you confirm it's done.")
-                .scaledFont(12.5)
-                .foregroundStyle(Theme.Color.appTextSecondary)
+            Text(
+                "Held on your card now, and charged when you confirm the work. If you don't answer or report a problem within three "
+                    + "days after it's marked done, it counts as confirmed."
+            )
+            .scaledFont(12.5)
+            .foregroundStyle(Theme.Color.appTextSecondary)
         }
     }
 

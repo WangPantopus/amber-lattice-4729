@@ -37,6 +37,7 @@ import NewPrice from '@/components/gigs/NewPrice';
 import DetailRow from '@/components/gig-detail/DetailRow';
 import { useGigScope } from '@/lib/takenCareOf';
 import JobRows from '@/components/deals/JobRows';
+import TaskAnswers from '@/components/gig-detail/TaskAnswers';
 import PosterCard from '@/components/deals/PosterCard';
 import ScopedBid from '@/components/deals/ScopedBid';
 import { bidGigOf } from '@/components/deals/bid';
@@ -47,6 +48,7 @@ import { lengthText, whenText } from '@/components/deals/times';
 // V2 components (extracted from inline)
 import OffersPanelV2Comp from '@/components/gig-detail-v2/OffersPanelV2';
 import InstantAcceptButtonComp from '@/components/gig-detail-v2/InstantAcceptButton';
+import NewTime from '@/components/gig-detail/NewTime';
 import ETATrackerComp from '@/components/gig-detail-v2/ETATracker';
 import ActiveTaskPanel from '@/components/gig-detail-v2/ActiveTaskPanel';
 import { launchFeatures } from '@/lib/featureFlags';
@@ -321,9 +323,6 @@ function InstantAcceptButton({
       if (status === 409) {
         setErrorMsg('This task was just taken by someone else');
         toast.warning('This task was just taken by someone else');
-      } else if (err?.code === 'payout_required') {
-        setErrorMsg('Set up your wallet to accept tasks');
-        toast.error('Set up your wallet to accept tasks');
       } else {
         setErrorMsg(err?.message || 'Something went wrong');
       }
@@ -664,6 +663,8 @@ function GigDetailV2Content() {
             initialSaved={Boolean(gig?.viewer_has_saved)}
           />
 
+          {(isMyGig || iAmWorker) && gig.new_time?.state === 'asked' && <NewTime gigId={gigId!} view={gig.new_time} onChanged={handleStatusChange} />}
+
           {/* ── Gig info card ── */}
           <div className="bg-white border border-gray-200 rounded-2xl p-6 space-y-4">
             <h1 className="text-2xl font-bold text-gray-900">{gig.title || 'Untitled Task'}</h1>
@@ -672,6 +673,7 @@ function GigDetailV2Content() {
               <p className="text-gray-600 leading-relaxed whitespace-pre-line">{gig.description}</p>
             )}
             {scope ? <JobRows rows={gig.requirements} /> : null}
+            <TaskAnswers answers={gig.answers} note={gig.answers_note} showLocks={isMyGig} />
             <div className="flex flex-wrap gap-2">
               {gig.category && (
                 <span className="px-3 py-1 rounded-full text-sm font-medium border border-primary-500 text-primary-600">

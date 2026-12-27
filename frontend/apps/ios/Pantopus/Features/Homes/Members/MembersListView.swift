@@ -160,6 +160,17 @@ public struct MembersListView: View {
             .presentationDetentsFittingContentOnIPad([.large])
         })
         .modifier(MovedOutDialogs(viewModel: viewModel, target: $movedOutTarget))
+        .alert(
+            viewModel.tenantOrRoommate?.title ?? "",
+            isPresented: Binding(get: { viewModel.tenantOrRoommate != nil }, set: { if !$0 { viewModel.tenantOrRoommate = nil } }),
+            presenting: viewModel.tenantOrRoommate
+        ) { answer in
+            Button(answer.confirm) { Task { await viewModel.changeRole(userId: answer.userId, to: answer.role) } }
+                .accessibilityIdentifier("membersList_answerConfirm")
+            Button("Cancel", role: .cancel) {}
+        } message: { answer in
+            Text(answer.body)
+        }
         .modifier(AccessRequestDialogs(
             viewModel: viewModel,
             approveTarget: $approveTarget,

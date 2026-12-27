@@ -279,7 +279,7 @@ extension DispatchDetailView {
             HStack(alignment: .top, spacing: Spacing.s3) {
                 // Its name is the page's own and stands with its photo: here is what it is (drawing 43).
                 if dispatch.isPrivateMatch {
-                    PrivateLabel(words: dispatch.role == "requester" ? "Private match" : "Private match \u{00B7} From a verified neighbor")
+                    PrivateLabel(words: dispatch.role == "requester" ? "Private match" : "Private match \u{00B7} From a verified home")
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     Text(dispatch.title)
@@ -300,6 +300,7 @@ extension DispatchDetailView {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("dispatch.detail.statusText")
             }
+            if let note = dispatch.note, !note.isEmpty { DispatchOutcomeNote(text: note) }
             let place = [dispatch.areaLabel, dispatch.distanceText].compactMap { $0 }.filter { !$0.isEmpty }
             if !place.isEmpty, dispatch.address?.shown == nil {
                 HStack(spacing: 6) {

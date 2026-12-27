@@ -38,7 +38,7 @@ export interface GiftCard {
   from_name: string | null;
   claimed_at: string | null;
   created_at: string;
-  /** In a person's own list: an order nobody has accepted yet holds part of it, in words. */
+  /** In a person's own list, in words: an order nobody has accepted yet holds part of it, or its business takes no gift cards now. */
   held_note?: string | null;
 }
 

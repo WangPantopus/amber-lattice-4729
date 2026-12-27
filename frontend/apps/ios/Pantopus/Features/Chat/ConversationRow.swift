@@ -225,6 +225,7 @@ public struct ConversationRow: View {
         if let reply = content.momentReply { parts.append(reply.label) }
         parts.append(content.preview)
         if content.unread > 0 { parts.append("\(content.unread) unread") }
+        if content.isMuted { parts.append("muted") }
         return parts.asSentences
     }
 }

@@ -670,7 +670,8 @@ async function notifyHandoverProblem({ offerId, stage, beginBy = null, holdEndsA
   const say = {
     new: ['A Marketplace handover needs a look', 'Something is wrong with a handover. Somebody has to begin within 24 hours, and at the latest 12 hours before the bank ends the hold.'],
     half: ['Nobody has begun: a Marketplace handover', 'Half of the time is over, and nobody has begun to look at this handover.'],
-    overdue: ['Overdue: a Marketplace handover', 'Nobody began in time. Until somebody does, nothing is bought automatically for anybody.'],
+    ended: ['The hold has ended: a Marketplace handover', 'The hold on the card is over while this handover is still open. Nothing was charged. The seller says that the buyer has the item: then the seller has neither the item nor the money. Whether Pantopus pays a seller is decided for each one by itself, outside this page. This comes once a day until somebody has settled it.'],
+    overdue: ['Overdue: a Marketplace handover', 'Nobody began in time. Until somebody does, nothing is bought automatically for the buyer or the seller of this one.'],
   }[stage];
   const times = [...(beginBy ? [['Begin by', beginBy]] : []), ...(holdEndsAt ? [['The bank ends the hold', holdEndsAt]] : [])];
   return deliver({ to, subject: `[Pantopus] ${say[0]}`, text: [say[1], times.map(([name, at]) => `${name}: ${at}`).join('\n'), url].filter(Boolean).join('\n\n'),

@@ -595,7 +595,7 @@ class WalletService {
     // Check user has a Connect account with payouts enabled
     const { data: stripeAccount, error: accountError } = await supabaseAdmin
       .from('StripeAccount')
-      .select('stripe_account_id, payouts_enabled')
+      .select('stripe_account_id, payouts_enabled, details_submitted, requirements')
       .eq('user_id', userId)
       .maybeSingle();
 
@@ -604,12 +604,8 @@ class WalletService {
       throw new Error('Failed to verify payout account');
     }
 
-    if (!stripeAccount) {
-      throw new Error('No payout account set up. Please connect your Stripe account first.');
-    }
-    if (!stripeAccount.payouts_enabled) {
-      throw new Error('Your payout account is not yet verified. Please complete Stripe onboarding.');
-    }
+    const setup = require('./payoutSetup').viewOf(stripeAccount, { waiting: true });
+    if (setup) throw Object.assign(new Error(setup.title), { code: 'PAYOUT_SETUP', setup });
 
     // Use client-provided key (deduplicates double-taps) or generate a unique one per request
     const requestId = clientKey || crypto.randomUUID();

@@ -57,6 +57,13 @@ public struct ChatListView: View {
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .refreshFailureToast($viewModel.refreshFailureMessage)
             .hiddenChatToast($viewModel.refreshFailureMessage)
+            .overlay(alignment: .bottom) {
+                if let notice = viewModel.muteNotice {
+                    ToastView(message: notice)
+                        .padding(.bottom, Spacing.s10)
+                        .dismissToast(after: notice) { viewModel.muteNotice = nil }
+                }
+            }
             .task {
                 ChatPerformance.signposter.emitEvent("InboxLoad")
                 await viewModel.load()
@@ -169,7 +176,7 @@ public struct ChatListView: View {
                         ConversationRow(content: row) { onOpenConversation(row) }
                     } else {
                         SwipeableConversationRow(
-                            content: row,
+                            content: viewModel.shown(row),
                             onTap: { onOpenConversation(row) },
                             onMute: { viewModel.toggleMute(storageKey: row.storageKey) },
                             onHide: { viewModel.hideConversation(storageKey: row.storageKey) }

@@ -49,8 +49,6 @@ import app.pantopus.android.data.api.models.gigs.ReportGigBody
 import app.pantopus.android.data.api.models.gigs.ReportGigResponse
 import app.pantopus.android.data.api.models.gigs.ReportNoShowBody
 import app.pantopus.android.data.api.models.gigs.ReportNoShowResponse
-import app.pantopus.android.data.api.models.gigs.RescheduleGigBody
-import app.pantopus.android.data.api.models.gigs.RescheduleGigResponse
 import app.pantopus.android.data.api.models.gigs.StartGigBody
 import app.pantopus.android.data.api.models.gigs.WorkerAckBody
 import app.pantopus.android.data.api.models.gigs.WorkerAckResponse
@@ -386,18 +384,6 @@ interface GigsApi {
     ): CancellationPreviewResponse
 
     /**
-     * `POST /api/gigs/:gigId/reschedule` — poster moves an assigned gig
-     * to a new future start instead of cancelling (the path the
-     * preview's `can_reschedule` advertises; poster-only, status
-     * `assigned`, zone <= 1). Route `backend/routes/gigs.js:6405`.
-     */
-    @POST("api/gigs/{gigId}/reschedule")
-    suspend fun rescheduleGig(
-        @Path("gigId") gigId: String,
-        @Body body: RescheduleGigBody,
-    ): RescheduleGigResponse
-
-    /**
      * `GET /api/gigs/:gigId/payment` — payment details for the gig's
      * "Payment" card (poster or worker; Stripe ids stripped for the
      * worker). Route `backend/routes/gigs.js:8440`.
@@ -410,6 +396,13 @@ interface GigsApi {
     @POST("api/gigs/{gigId}/refresh-payment-status")
     suspend fun assignedAuthorizationStatus(
         @Path("gigId") gigId: String,
+    ): app.pantopus.android.data.api.models.gigs.GigAssignedAuthorizationDto
+
+    /** The same check about a renewal: the hold from before stands beside it until the new one is through. */
+    @POST("api/gigs/{gigId}/refresh-payment-status")
+    suspend fun renewalStatus(
+        @Path("gigId") gigId: String,
+        @Body body: app.pantopus.android.data.api.models.gigs.GigRenewalStatusBody,
     ): app.pantopus.android.data.api.models.gigs.GigAssignedAuthorizationDto
 
     @POST("api/gigs/{gigId}/continue-authorization")

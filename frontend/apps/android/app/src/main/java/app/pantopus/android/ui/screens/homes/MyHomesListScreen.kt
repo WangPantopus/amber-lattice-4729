@@ -73,6 +73,8 @@ fun MyHomesListScreen(
     onUploadOwnershipEvidence: ((String) -> Unit)? = null,
     /** Row CTA for a home whose occupancy is not verified yet. */
     onVerifyResidency: ((String) -> Unit)? = null,
+    /** "Send another document" after one that wasn't approved: the page that takes it. */
+    onSendResidencyDocument: ((String) -> Unit)? = null,
     /** Status of an ownership claim already filed for the Home. */
     onOpenWaitingRoom: ((String) -> Unit)? = null,
     onOpenNotifications: (() -> Unit)? = null,
@@ -106,6 +108,7 @@ fun MyHomesListScreen(
             onAddHome = onAddHome,
             onUploadOwnershipEvidence = onUploadOwnershipEvidence,
             onVerifyResidency = onVerifyResidency,
+            onSendResidencyDocument = onSendResidencyDocument,
             onOpenWaitingRoom = onOpenWaitingRoom,
         )
         val observer =

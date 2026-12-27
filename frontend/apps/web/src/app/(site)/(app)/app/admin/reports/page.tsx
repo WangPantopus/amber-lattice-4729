@@ -39,16 +39,19 @@ function personLabel(p: ReportPerson | null | undefined) {
   return p.name || (p.username ? `@${p.username}` : 'Unnamed account');
 }
 
+/** The post or reply was deleted since; the report itself says what it was about. */
+const isDeleted = (report: AdminReport) => (report.target as { deleted?: boolean } | null)?.deleted === true;
+
 function targetHref(report: AdminReport): string | null {
   if (report.kind === 'message') return null;
-  if (report.kind === 'post') return `/app/feed/post/${report.target_id}`;
+  if (report.kind === 'post') return isDeleted(report) ? null : `/app/feed/post/${report.target_id}`;
   if (report.kind === 'reply') {
     const post = (report.target as { post?: { id: string; missing?: boolean } } | null)?.post;
     return post && !post.missing ? `/app/feed/post/${post.id}` : null;
   }
   if (report.kind === 'gig') return `/app/gigs/${report.target_id}`;
   if (report.kind === 'train') return (report.target as { status?: string } | null)?.status === 'taken down' ? null : `/app/support-trains/${report.target_id}`;
-  if (report.kind === 'listing') return (report.target as { status?: string } | null)?.status === 'taken down' ? null : `/app/marketplace/${report.target_id}`;
+  if (report.kind === 'listing') return !report.target_id || (report.target as { status?: string } | null)?.status === 'taken down' ? null : `/app/marketplace/${report.target_id}`;
   const username = (report.target as ReportPerson | null)?.username;
   return username ? `/${username}` : null;
 }
@@ -74,6 +77,11 @@ function TargetSummary({ report }: { report: AdminReport }) {
     );
   }
   if (report.kind === 'user') return <p className="text-sm font-medium text-app-text">{personLabel(t as ReportPerson)}</p>;
+  // 90 days after it was closed a report keeps neither the words nor the person (backend/jobs/closedReportsCleanup.js).
+  const deleted = t.deleted || (report.kind === 'listing' && !report.target_id);
+  if (deleted && !t.title && !t.excerpt && !t.made_up_name && !t.author && !t.seller) {
+    return <p className="text-sm text-app-text-secondary">Deleted since. What it said was kept until 90 days after this report was closed.</p>;
+  }
   if (report.kind === 'reply') {
     const post = t.post as { title: string | null; excerpt: string; archived: boolean; missing?: boolean } | undefined;
     return (
@@ -81,7 +89,7 @@ function TargetSummary({ report }: { report: AdminReport }) {
         {t.excerpt && <p className="text-sm text-app-text line-clamp-3">{t.excerpt}</p>}
         <p className="text-xs text-app-text-muted">
           Replied by {writerLabel(t, t.author)}
-          {t.deleted ? ' · deleted by its writer' : ''}
+          {t.deleted ? ' · deleted since' : ''}
           {REPLY_STATE_LABELS[t.moderation_state] ? ` · ${REPLY_STATE_LABELS[t.moderation_state]}` : ''}
         </p>
         {post && !post.missing && (
@@ -101,7 +109,8 @@ function TargetSummary({ report }: { report: AdminReport }) {
       <p className="text-xs text-app-text-muted">
         {report.kind === 'message' ? 'Sent by ' : 'Posted by '}{writerLabel(t, by)}
         {t.archived ? ' · archived' : ''}
-        {t.status ? ` · ${String(t.status).replace(/_/g, ' ')}` : ''}
+        {t.deleted ? ' · deleted since' : ''}
+        {t.status ? ` · ${report.kind === 'listing' && !report.target_id ? 'deleted by its seller since' : String(t.status).replace(/_/g, ' ')}` : ''}
       </p>
     </div>
   );
@@ -167,8 +176,8 @@ export default function AdminReportsPage() {
     if (!confirmed) return;
     setActing(`${report.kind}:${report.id}`);
     try {
-      const result = await api.admin.removeReportedPost(report.id);
-      toast.success(result.removed ? 'Post removed' : 'The post was already gone; report closed');
+      await api.admin.removeReportedPost(report.id);
+      toast.success('Post removed');
       fetchReports();
     } catch (err: any) {
       toast.error(err?.message || 'Failed to remove the post');
@@ -189,8 +198,8 @@ export default function AdminReportsPage() {
     if (!confirmed) return;
     setActing(`${report.kind}:${report.id}`);
     try {
-      const result = await api.admin.removeReportedReply(report.id);
-      toast.success(result.removed ? 'Reply removed' : 'The reply was already gone; report closed');
+      await api.admin.removeReportedReply(report.id);
+      toast.success('Reply removed');
       fetchReports();
     } catch (err: any) {
       toast.error(err?.message || 'Failed to remove the reply');
@@ -329,6 +338,12 @@ export default function AdminReportsPage() {
                     <span className="text-xs text-app-text-muted ml-auto">{formatTimeAgo(report.created_at)}</span>
                   </div>
                   <TargetSummary report={report} />
+                  {report.when_reported && (
+                    <p className="mt-2 text-sm text-app-text whitespace-pre-wrap break-words rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-800 dark:bg-amber-950/30" data-testid="admin-report-before">
+                      <span className="font-medium">When it was reported: </span>
+                      {[report.when_reported.title, report.when_reported.words].filter(Boolean).join('\n') || 'no words'}
+                    </p>
+                  )}
                   {report.details && (
                     <p className="mt-2 text-sm text-app-text whitespace-pre-wrap rounded-lg bg-app-surface-sunken px-3 py-2">{report.details}</p>
                   )}
@@ -355,7 +370,7 @@ export default function AdminReportsPage() {
                     )}
                     {status === 'pending' && report.closable && (
                       <>
-                        {report.kind === 'post' && (
+                        {report.kind === 'post' && !isDeleted(report) && (
                           <button
                             onClick={() => removePost(report)}
                             disabled={acting === key}
@@ -364,7 +379,7 @@ export default function AdminReportsPage() {
                             Remove post
                           </button>
                         )}
-                        {report.kind === 'listing' && report.target && (report.target as { status?: string }).status !== 'taken down' && (
+                        {report.kind === 'listing' && report.target && report.target_id && (report.target as { status?: string }).status !== 'taken down' && (
                           <button
                             onClick={() => removeListing(report)}
                             disabled={acting === key}
@@ -391,7 +406,7 @@ export default function AdminReportsPage() {
                             Remove review
                           </button>
                         )}
-                        {report.kind === 'reply' && (report.target as { moderation_state?: string } | null)?.moderation_state !== 'removed' && (
+                        {report.kind === 'reply' && !isDeleted(report) && (report.target as { moderation_state?: string } | null)?.moderation_state !== 'removed' && (
                           <button
                             onClick={() => removeReply(report)}
                             disabled={acting === key}

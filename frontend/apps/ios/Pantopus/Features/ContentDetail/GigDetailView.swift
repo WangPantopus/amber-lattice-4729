@@ -48,11 +48,15 @@ public struct GigDetailView: View {
     @State private var showReportSheet = false
     @State private var sendingInChat: ChatItemRef?
     @State private var showNoShowSheet = false
+    @State private var isEnding = false
+    @State private var isReportingProblem = false
+    /// The offer whose amount is about to be held.
+    @State private var pickToHold: GigBidDTO?
     @State private var reviewTarget: LeaveReviewSheetTarget?
     // Phase 5b — lifecycle completers
     @State private var showRunningLateSheet = false
     @State private var showChangeOrderSheet = false
-    /// Phase 6b — reschedule (cancel sheet's "Reschedule instead" path)
+    /// Phase 6b — a new time for a booked task
     @State private var showRescheduleSheet = false
     /// Non-nil while the "Share to feed" composer is presented.
     @State private var shareToFeedTarget: PulseTaskShare?
@@ -116,6 +120,9 @@ public struct GigDetailView: View {
                 onMessageCounterparty: { openChat() },
                 scrollFooter: { lifecycleFooter }
             )
+            .leadsWith {
+                if newTimeIsAsked { newTimeCard.padding(.bottom, Spacing.s4) }
+            }
         }
         // The task is right under it, with its offers and its Edit.
         .opensInsights($insights, own: ["see_offers": { _ in }, "edit_task": { _ in }])
@@ -254,6 +261,13 @@ public struct GigDetailView: View {
             showRescheduleSheet: $showRescheduleSheet,
             toast: $toast
         ))
+        .modifier(GigStepSheets(
+            viewModel: viewModel,
+            isEnding: $isEnding,
+            isReportingProblem: $isReportingProblem,
+            pickToHold: $pickToHold,
+            toast: $toast
+        ) { bid in Task { await acceptBid(bid) } })
         .confirmationDialog(
             completionPrompt?.title ?? "",
             isPresented: Binding(
@@ -368,6 +382,7 @@ public struct GigDetailView: View {
     /// card → review CTA → Q&A.
     @ViewBuilder private var lifecycleFooter: some View {
         if case .loaded = viewModel.state {
+            blockedCard
             // Launch cut #4 (Open gigs): the bids panels and task Q&A are
             // hidden; the lifecycle panels below stay.
             if viewModel.comparesBids { GigCompareEntry(viewModel: viewModel, pages: $deals) }
@@ -379,6 +394,8 @@ public struct GigDetailView: View {
                         // What a bid leaves out is read before a yes: Compare bids has it.
                         if viewModel.comparesBids, bid.status?.lowercased() == "pending" {
                             deals.comparing = GigComparing(bidId: bid.id)
+                        } else if bid.status?.lowercased() == "pending", (bid.bidAmount ?? 0) > 0 {
+                            pickToHold = bid
                         } else {
                             Task { await acceptBid(bid) }
                         }
@@ -449,30 +466,10 @@ public struct GigDetailView: View {
             if let note = viewModel.needNowNote {
                 GigNoteCard(title: "Need now", text: note, identifier: "gigDetail.needNow") {}
             }
-            if let phase = viewModel.activePhase, viewModel.showActivePanel {
-                GigActiveTaskPanel(
-                    phase: phase,
-                    showWorkerAck: viewModel.showWorkerAck,
-                    canStartTask: viewModel.canStartTask,
-                    canConfirmCompletion: viewModel.canConfirmCompletion,
-                    confirmingCompletion: viewModel.confirmingCompletion,
-                    noShowEligible: viewModel.noShowEligible,
-                    runningLateLabel: viewModel.runningLateLabel,
-                    canReportRunningLate: viewModel.canReportRunningLate,
-                    canReleaseAssignment: viewModel.canReleaseAssignment,
-                    canRemindWorker: viewModel.canRemindWorker,
-                    reminderCooldownEnds: viewModel.workerReminderCooldownEnds,
-                    onWorkerAck: {
-                        Task { await runToasting(success: "Told the poster you're on it.") { await viewModel.sendWorkerAck() } }
-                    },
-                    onStartTask: { startTask() },
-                    onConfirmCompletion: { completionPrompt = viewModel.completionConfirmation() },
-                    onReportNoShow: { showNoShowSheet = true },
-                    onRunningLate: { showRunningLateSheet = true },
-                    onCantMakeIt: { presentStop(.workerRelease) },
-                    onRemindWorker: { Task { await remindWorker() } }
-                )
-            }
+            activePanel
+            // While one waits for its answer it stands at the top of the page.
+            if !newTimeIsAsked { newTimeCard }
+            endingCard
             if let stage = viewModel.newPriceStage {
                 GigNewPriceCard(
                     viewModel: viewModel,
@@ -509,18 +506,13 @@ public struct GigDetailView: View {
             }
             if viewModel.showPaymentCard, let payment = viewModel.payment {
                 GigPaymentCard(payment: payment, stateInfo: viewModel.paymentStateInfo)
-                if viewModel.canOpenAssignedAuthorization {
-                    Button {
-                        authorizationLifetime = viewModel.makeAssignedAuthorizationViewModel()
-                        authorizationTarget = authorizationLifetime
-                    } label: {
-                        Text("Payment authorization").pointerHighlight(outset: Spacing.s2)
-                    }
-                    .accessibilityIdentifier("gigDetail.authorization")
-                }
+                if viewModel.canOpenAssignedAuthorization { authorizationButton(payment) }
                 if viewModel.canOpenRefunds {
                     Button { refundTarget = viewModel.makeRefundViewModel() } label: {
-                        Text("Refunds and hold releases").pointerHighlight(outset: Spacing.s2)
+                        Text("Refunds and hold releases")
+                            .font(.system(size: 15, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .pointerHighlight(outset: Spacing.s2)
                     }
                     .accessibilityIdentifier("gigDetail.refunds")
                 }
@@ -556,6 +548,108 @@ public struct GigDetailView: View {
                     toast = ToastMessage(text: message, kind: .error)
                 }
             }
+        }
+    }
+
+    /// Whoever blocked the other side: the way out of a task they still share.
+    @ViewBuilder private var blockedCard: some View {
+        if let blocked = viewModel.rawGig?.words?.blocked {
+            GigBlockedCard(blocked: blocked) { step in
+                switch step {
+                case "end": isEnding = true
+                case "leave": presentStop(.workerRelease)
+                default: presentStop(.cancel)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var activePanel: some View {
+        if let phase = viewModel.activePhase, viewModel.showActivePanel {
+            GigActiveTaskPanel(
+                phase: phase,
+                showWorkerAck: viewModel.showWorkerAck,
+                canStartTask: viewModel.canStartTask,
+                canConfirmCompletion: viewModel.canConfirmCompletion,
+                confirmingCompletion: viewModel.confirmingCompletion,
+                noShowEligible: viewModel.noShowEligible,
+                runningLateLabel: viewModel.runningLateLabel,
+                canReportRunningLate: viewModel.canReportRunningLate,
+                canReleaseAssignment: viewModel.canReleaseAssignment,
+                canRemindWorker: viewModel.canRemindWorker,
+                reminderCooldownEnds: viewModel.workerReminderCooldownEnds,
+                confirmNote: viewModel.rawGig?.words?.confirmNote,
+                moneyLines: [viewModel.payoutLine, viewModel.helperPayment?.holdNote].compactMap { $0 },
+                problemIsReported: viewModel.problemIsReported,
+                onWorkerAck: {
+                    Task { await runToasting(success: "Told the poster you're on it.") { await viewModel.sendWorkerAck() } }
+                },
+                onStartTask: { startTask() },
+                onConfirmCompletion: { completionPrompt = viewModel.completionConfirmation() },
+                onReportNoShow: { showNoShowSheet = true },
+                onRunningLate: { showRunningLateSheet = true },
+                onCantMakeIt: { presentStop(.workerRelease) },
+                onRemindWorker: { Task { await remindWorker() } },
+                onReportProblem: reportsProblem,
+                onEndTask: suggestsEnding
+            )
+        }
+    }
+
+    private var reportsProblem: (@MainActor () -> Void)? {
+        guard viewModel.canReportProblem else { return nil }
+        return { isReportingProblem = true }
+    }
+
+    private var suggestsEnding: (@MainActor () -> Void)? {
+        guard viewModel.rawGig?.words?.ending?.allows("ask") == true else { return nil }
+        return { isEnding = true }
+    }
+
+    private var newTimeIsAsked: Bool {
+        viewModel.rawGig?.words?.newTime?.state == "asked"
+    }
+
+    @ViewBuilder private var newTimeCard: some View {
+        if let newTime = viewModel.rawGig?.words?.newTime {
+            GigNewTimeCard(newTime: newTime, onSuggest: { showRescheduleSheet = true }, onAnswer: { answer in
+                let outcome = await viewModel.answerNewTime(answer)
+                if case .done = outcome { toast = ToastMessage(text: GigDetailViewModel.newTimeWords(answer), kind: .success) }
+                return outcome
+            })
+        }
+    }
+
+    @ViewBuilder private var endingCard: some View {
+        if let ending = viewModel.rawGig?.words?.ending {
+            GigEndingCard(ending: ending) { answer in
+                let outcome = await viewModel.answerEnding(answer)
+                if case let .done(over) = outcome {
+                    toast = ToastMessage(text: GigDetailViewModel.answeredWords(answer, over: over), kind: .success)
+                }
+                return outcome
+            }
+        }
+    }
+
+    /// The first hold as a quiet link; an amount that has to be held again as the page's next step.
+    @ViewBuilder private func authorizationButton(_ payment: GigPaymentDTO) -> some View {
+        let open: @MainActor () -> Void = {
+            authorizationLifetime = viewModel.makeAssignedAuthorizationViewModel()
+            authorizationTarget = authorizationLifetime
+        }
+        if let again = payment.holdAgain {
+            let amount = GigPaymentCard.centsLabel(payment.amountTotal ?? 0)
+            GigNoteButton(
+                title: again == "renew" ? "Renew the hold" : "Hold \(amount) again",
+                identifier: "gigDetail.holdAgain",
+                action: open
+            )
+            .padding(.horizontal, Spacing.s5)
+            .padding(.top, Spacing.s2)
+        } else {
+            Button(action: open) { Text("Payment authorization").pointerHighlight(outset: Spacing.s2) }
+                .accessibilityIdentifier("gigDetail.authorization")
         }
     }
 
@@ -865,8 +959,8 @@ public struct GigDetailView: View {
                 }
             )
         }
-        if viewModel.canRescheduleTask {
-            items.append(ContentDetailOverflowItem(label: "Reschedule task", icon: .calendar, identifier: "gigDetail.reschedule") {
+        if viewModel.canSuggestNewTime {
+            items.append(ContentDetailOverflowItem(label: "Suggest a new time", icon: .calendar, identifier: "gigDetail.reschedule") {
                 showRescheduleSheet = true
             })
         }
@@ -1143,7 +1237,8 @@ public struct GigDetailView: View {
             id: "deliver-\(gig.id)",
             gigId: gig.id,
             gigTitle: gig.title,
-            paid: (gig.price ?? 0) > 0
+            paid: (gig.price ?? 0) > 0,
+            photoRequired: gig.words?.photoRequired == true
         )
     }
 
@@ -1160,7 +1255,10 @@ public struct GigDetailView: View {
 
     private func openChat() {
         Task {
-            guard let destination = await viewModel.resolveChatDestination() else { return }
+            guard let destination = await viewModel.resolveChatDestination() else {
+                if let message = viewModel.chatFailureMessage { toast = ToastMessage(text: message, kind: .error) }
+                return
+            }
             onOpenChat?(destination)
         }
     }
@@ -1218,7 +1316,7 @@ private struct GigLifecycleSheets: ViewModifier {
             }
             .sheet(isPresented: $showNoShowSheet) {
                 GigNoShowSheet(
-                    counterpartyLabel: viewModel.viewerIsWorker ? "poster" : "worker",
+                    consequences: viewModel.noShowConsequences,
                     onConfirm: { description in
                         if let error = await viewModel.reportNoShow(description: description) {
                             toast = ToastMessage(text: error, kind: .error)
@@ -1253,12 +1351,12 @@ private struct GigLifecycleSheets: ViewModifier {
         content
             .sheet(isPresented: $showRescheduleSheet) {
                 GigRescheduleSheet(
+                    rule: viewModel.rawGig?.words?.newTime?.rule,
+                    startsWith: viewModel.newTimeToBeginWith,
                     onSubmit: { newStart, note in
-                        let error = await viewModel.rescheduleTask(scheduledStart: newStart, note: note)
-                        if error == nil {
-                            toast = ToastMessage(text: "Task rescheduled", kind: .success)
-                        }
-                        return error
+                        if case let .failed(message) = await viewModel.suggestNewTime(newStart, note: note) { return message }
+                        toast = ToastMessage(text: "Your suggestion is out.", kind: .success)
+                        return nil
                     },
                     onDismiss: { showRescheduleSheet = false }
                 )

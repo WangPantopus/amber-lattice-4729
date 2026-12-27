@@ -57,7 +57,7 @@ final class TransferOwnershipViewModelTests: XCTestCase {
 
     func test_cta_label_uses_recipient_local_part() {
         let viewModel = makeViewModel()
-        XCTAssertEqual(viewModel.ctaLabel, "Initiate transfer")
+        XCTAssertEqual(viewModel.ctaLabel, "Transfer ownership")
         viewModel.updateRecipientEmail("maya.fortune@example.com")
         XCTAssertEqual(viewModel.ctaLabel, "Transfer ownership to maya.fortune")
     }

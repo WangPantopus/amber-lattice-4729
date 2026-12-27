@@ -101,17 +101,23 @@ async function runDeadlines({ now = new Date() } = {}) {
     .gte('cancelled_at', new Date(now.getTime() - 30 * 24 * HOUR).toISOString()).lte('cancelled_at', new Date(now.getTime() - 5 * 60 * 1000).toISOString()), 'called_off');
   await step('called_off_finished', calledOff, async (day) => (await require('./changes').endAfterCallingOff(day)) > 0);
 
-  // A request whose day was called off, or never opened, is the crew's to answer again.
-  const tied = await read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'request').eq('status', 'requested').not('fulfilled_by', 'is', null), 'tied_requests');
+  // A request whose day was called off, or never opened, waits for a crew again.
+  const tied = await read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'request').in('status', ['requested', 'offer_ready']).not('fulfilled_by', 'is', null), 'tied_requests');
   const tiedTo = await store.daysById(tied.map((r) => r.fulfilled_by));
   await step('requests_freed', tied, async (request) => {
     const day = tiedTo.get(String(request.fulfilled_by));
     const dead = !day || day.status === 'cancelled' || (['draft', 'declined'].includes(day.status) && day.service_date < rules.todayIn(day.timezone, now));
     if (!dead) return false;
-    const { error } = await supabaseAdmin.from('CrewDay').update({ fulfilled_by: null, updated_at: at }).eq('id', request.id).eq('status', 'requested');
+    const { error } = await supabaseAdmin.from('CrewDay').update({ status: 'requested', fulfilled_by: null, reviewed_at: null, updated_at: at }).eq('id', request.id).eq('fulfilled_by', request.fulfilled_by);
     if (error) throw store.unavailable('request_freed', error);
     return true;
   });
+  // The ones nobody answered in time end; and once a day (10 in the morning in the west) the ones still open are shown to crews that are new here.
+  const requests = require('./requests');
+  const waited = await requests.runWaiting({ now });
+  result.requests_ended = waited.ended;
+  result.crews_reminded = waited.reminded;
+  if (now.getUTCHours() === 18 && now.getUTCMinutes() < 15) result.crews_told = (await requests.keepLooking()).told;
 
   // A spot that opened, or that the last home asked let go: the next in line hears.
   const lines = [...new Set((await read(supabaseAdmin.from('CrewDayBooking').select('crew_day_id').eq('status', 'waitlisted'), 'waitlists')).map((b) => String(b.crew_day_id)))];

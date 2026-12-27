@@ -10,9 +10,13 @@ struct PersonalHomeResidencyRequest: Decodable, Identifiable, Equatable {
     let reviewedAt: String?
     let createdAt: String?
     let updatedAt: String?
+    /// Whom a pending request waits for: "household"; "proof", when nobody there can answer it and the person shows that
+    /// they live there; "review", while Pantopus reads the document they sent. Older servers omit it.
+    var waitsFor: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, status
+        case waitsFor = "waits_for"
         case homeId = "home_id"
         case submittedAddress = "submitted_address"
         case claimedRole = "claimed_role"
@@ -36,7 +40,12 @@ struct PersonalHomeResidencyRequest: Decodable, Identifiable, Equatable {
         switch status {
         case "verified": "Approved"
         case "rejected": "Request not approved"
-        default: "Request pending"
+        default:
+            switch waitsFor {
+            case "proof": "Show that you live there"
+            case "review": "We're reading your document"
+            default: "Waiting for an answer"
+            }
         }
     }
 
@@ -149,6 +158,15 @@ struct PersonalHomeResidencyProgress: Decodable, Equatable {
         nextStep == .addressVerification && request == nil
     }
 
+    /// Nobody there can answer this request: a bill or lease goes to Pantopus instead.
+    var needsDocument: Bool {
+        nextStep == .addressVerification && probation == nil && request?.waitsFor == "proof"
+    }
+
+    var documentInReview: Bool {
+        nextStep == .addressVerification && probation == nil && request?.waitsFor == "review"
+    }
+
     /// Someone in the household said they don't live here, and their access is off.
     var wasTurnedDown: Bool {
         guard let probation else { return false }
@@ -167,6 +185,8 @@ struct PersonalHomeResidencyProgress: Decodable, Equatable {
 
     var title: String {
         if let probation { return probation.title }
+        if documentInReview { return "We're reading your document" }
+        if needsDocument { return "Show that you live here" }
         return switch nextStep {
         case .home: "You're part of this household"
         case .householdReview: "Waiting for household review"
@@ -184,6 +204,15 @@ struct PersonalHomeResidencyProgress: Decodable, Equatable {
                 return "Household access is limited. Mail verification is currently unavailable. Contact support if you need help."
             }
             return probation.explanation
+        }
+        if documentInReview {
+            return "A person at Pantopus checks it, and we'll let you know. You don't need to send it again."
+        }
+        if needsDocument {
+            return mailAvailable == true
+                ? "A bill or lease with your name and this address works, and a person at Pantopus reviews it. "
+                + "Or we mail you a card, and you enter the code printed on it."
+                : "A bill or lease works. It needs your name and this address, and a person at Pantopus reviews it."
         }
         if nextStep == .addressVerification, !needsResidencyRequest, mailAvailable != true {
             return "Your request is saved. Mail verification is currently unavailable."
@@ -225,7 +254,7 @@ extension PersonalHomeResidencyProgress {
     }
 }
 
-enum HomeResidencyNavigation { case home, mail, ownership, addHome }
+enum HomeResidencyNavigation { case home, document, mail, ownership, addHome }
 
 @Observable
 @MainActor
@@ -284,6 +313,7 @@ final class HomeResidencyProgressViewModel {
         guard visible, isCurrent, !isLoading, let progress else { return false }
         switch destination {
         case .home: return progress.currentAccess == "shared" && progress.nextStep == .home
+        case .document: return progress.needsDocument
         // Proof by mail ends probation, and it's the way back after a no (Pantopus reviews it then, again if needed).
         case .mail: return progress.mailAvailable == true && (progress.nextStep == .ownershipVerification
                 || (progress.nextStep == .addressVerification && !progress.needsResidencyRequest)

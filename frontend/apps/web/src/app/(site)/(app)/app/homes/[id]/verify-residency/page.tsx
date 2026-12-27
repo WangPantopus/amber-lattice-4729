@@ -15,6 +15,7 @@ import { openInfoRequest } from '@/components/homes/ClaimApprovalChecklist';
 import ClaimInfoRequestNote from '@/components/homes/ClaimInfoRequestNote';
 import { myClaimsQuery } from '@/lib/myHomes';
 import DocumentInReviewNote from '@/components/homes/DocumentInReviewNote';
+import { NextDocumentNote } from '@/components/homes/RefusedHomes';
 import { toast } from '@/components/ui/toast-store';
 import { placeHomeQuery } from '@/components/archetypes/place';
 import { useMailAvailable, useVerifyOptions, invalidateVerifyOptions } from '@/components/place/fastVerify/useVerifyOptions';
@@ -139,7 +140,7 @@ export default function VerifyResidencyPage() {
     try {
       await uploadSession.assertCurrent();
       let claimId = savedClaim.current || existingClaimId;
-      let claimCreateErr: { statusCode?: number; data?: { code?: string } } | null = null;
+      let claimCreateErr: { statusCode?: number; data?: { code?: string; error?: string } } | null = null;
 
       if (!claimId) {
         try {
@@ -151,7 +152,7 @@ export default function VerifyResidencyPage() {
           await uploadSession.assertCurrent();
           savedClaim.current = claimId;
         } catch (claimErr: unknown) {
-          claimCreateErr = claimErr as { statusCode?: number; data?: { code?: string } };
+          claimCreateErr = claimErr as { statusCode?: number; data?: { code?: string; error?: string } };
           console.warn('[Evidence] Failed to create claim:', claimErr);
         }
       }
@@ -178,6 +179,7 @@ export default function VerifyResidencyPage() {
         toast.error(
           blockedByOther
             ? 'A verification for this address is already in progress. If that is yours, wait for the decision; otherwise contact Support.'
+            : code === 'CLAIM_TOO_SOON' && claimCreateErr?.data?.error ? claimCreateErr.data.error
             : 'A new residency request cannot be started right now. Check your requests in My Homes or contact Support.'
         );
         setSubmitting(false);
@@ -286,6 +288,7 @@ export default function VerifyResidencyPage() {
                 </p>
               ) : null}
               {!pickedFile && <DocumentInReviewNote homeId={homeId} />}
+              <NextDocumentNote homeId={homeId} claimType="resident" />
               <div>
                 <h1 className="text-[26px] font-bold -tracking-[0.02em]">Take a photo of a bill</h1>
                 <p className="mt-1 text-[15px] text-app-text-secondary">A utility bill, bank statement or lease from the last 90 days.</p>
@@ -354,6 +357,7 @@ export default function VerifyResidencyPage() {
           Upload one document with this address on it. A person reviews it. Nothing you have now is taken away while
           you wait.
         </p>
+        <NextDocumentNote homeId={homeId} claimType="resident" className="mb-6" />
 
         {asked ? <ClaimInfoRequestNote request={asked} className="mb-6" /> : null}
 

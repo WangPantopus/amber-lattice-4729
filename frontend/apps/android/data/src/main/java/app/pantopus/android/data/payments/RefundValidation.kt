@@ -109,6 +109,8 @@ object RefundValidation {
             "wallet_credited" -> "Earnings have been credited to the worker's wallet. Contact support to request another refund."
             "external_transfer" -> "Earnings have been sent to the worker. Contact support to request another refund."
             "no_earnings" -> "No worker earnings remain after refunds."
-            else -> "Worker payment status needs verification. Check status before requesting a refund."
+            else ->
+                summary.releaseNote?.takeIf { it.isNotBlank() }
+                    ?: "Worker payment status needs verification. Check status before requesting a refund."
         }
 }

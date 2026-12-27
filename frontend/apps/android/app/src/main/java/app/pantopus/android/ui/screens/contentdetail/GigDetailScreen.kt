@@ -102,7 +102,6 @@ fun GigDetailScreen(
     val tipStatus by tipRecovery.status.collectAsStateWithLifecycle()
     val tipState by tipRecovery.state.collectAsStateWithLifecycle()
     val saved by viewModel.saved.collectAsStateWithLifecycle()
-    val cancelPreview by viewModel.cancelPreview.collectAsStateWithLifecycle()
     val stopState by viewModel.taskStop.state.collectAsStateWithLifecycle()
     // Bidder side — the viewer's own live bid, if any.
     val viewerBid by viewModel.viewerBid.collectAsStateWithLifecycle()
@@ -173,7 +172,7 @@ fun GigDetailScreen(
     app.pantopus.android.ui.screens.gigs.authorization.GigAssignedAuthorizationHost(viewModel.assignedAuthorization)
     app.pantopus.android.ui.screens.gigs.stop.GigStopSheet(
         viewModel.taskStop,
-        onReschedule = if (viewModel.viewerIsOwner() && cancelPreview?.canReschedule == true) ({ showRescheduleSheet = true }) else null,
+        onReschedule = if (viewModel.canSuggestNewTime()) ({ showRescheduleSheet = true }) else null,
         priceStyle = viewModel.gigSnapshot()?.priceStyle,
     )
 
@@ -314,6 +313,15 @@ fun GigDetailScreen(
                     ),
                 )
             }
+            if (viewModel.canSuggestNewTime()) {
+                add(
+                    ContentDetailOverflowItem(
+                        label = "Suggest a new time",
+                        testTag = "gigDetail.reschedule",
+                        onClick = { showRescheduleSheet = true },
+                    ),
+                )
+            }
             if (viewModel.canCancelTask()) {
                 add(
                     ContentDetailOverflowItem(
@@ -360,6 +368,7 @@ fun GigDetailScreen(
                             gigId = viewModel.currentGigId(),
                             gigTitle = gig?.title ?: "this task",
                             paid = viewModel.isPaidTask(),
+                            photoRequired = viewModel.gigSnapshot()?.deliveryProofRequired == true,
                         )
                 // Assigned worker → start the task (the Task progress panel's action).
                 viewModel.canStartTask() -> viewModel.startTask()
@@ -408,19 +417,19 @@ fun GigDetailScreen(
                 )
             }
         },
-        notice =
-            deals?.let { ways ->
-                {
-                    if (state is ContentDetailUiState.Loaded) {
-                        // The discussion first, then their bid.
-                        myTalk?.item?.let { MyTalkNotice(it, ways) }
-                        BidOutdated(viewModel, ways)
-                    }
+        notice = {
+            if (state is ContentDetailUiState.Loaded) {
+                GigNewTime(viewModel, asked = true) { showRescheduleSheet = true }
+                deals?.let { ways ->
+                    // The discussion first, then their bid.
+                    myTalk?.item?.let { MyTalkNotice(it, ways) }
+                    BidOutdated(viewModel, ways)
                 }
-            },
+            }
+        },
         scrollFooter = {
             if (state is ContentDetailUiState.Loaded) {
-                GigLifecycleSections(viewModel, deals)
+                GigLifecycleSections(viewModel, deals, onSuggestNewTime = { showRescheduleSheet = true })
                 if (viewModel.isCompletedWorker()) {
                     app.pantopus.android.ui.components.GigWorkerBusinessPromptCard(
                         onCreateBusiness = onCreateBusiness,
@@ -513,8 +522,7 @@ fun GigDetailScreen(
         }
     }
 
-    // P6b — "Reschedule instead": FutureDateTimePicker + optional note →
-    // `POST /reschedule`. The VM toasts "Task rescheduled" + refetches.
+    // A new time for a booked task goes to the helper as a suggestion.
     if (showRescheduleSheet) {
         val submit = remember { SheetSubmit() }
         ModalBottomSheet(
@@ -534,8 +542,8 @@ fun GigDetailScreen(
                     },
                 onConfirm = { start, note ->
                     if (submit.begin()) {
-                        viewModel.rescheduleTask(
-                            scheduledStartIso =
+                        viewModel.suggestNewTime(
+                            startIso =
                                 start
                                     .atZone(java.time.ZoneId.systemDefault())
                                     .toInstant()
@@ -550,6 +558,7 @@ fun GigDetailScreen(
                 },
                 onCancel = { showRescheduleSheet = false },
                 errorText = submit.error,
+                rule = viewModel.gigSnapshot()?.newTime?.rule,
             )
         }
     }

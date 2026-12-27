@@ -16,7 +16,8 @@ const levels = require('../levels');
 const words = require('../words');
 const badges = require('../badge');
 const progress = require('../progress');
-const { itemsOn, itemDealsOn, privateOn, privateOnOrThrow } = require('../switches');
+const { DEAL_AUTO_HOLD, itemsOn, itemDealsOn, privateOn, privateOnOrThrow } = require('../switches');
+const { hadSince } = require('../../featureFlagService');
 const facts = require('./facts');
 const offers = require('./offers');
 const goals = require('./goals');
@@ -96,7 +97,7 @@ async function allowedFor(rows) {
   const ids = rows.filter((row) => row.config.role === 'buyer' && row.config.level === 'negotiate').map((row) => row.id);
   if (!ids.length) return out;
   const [watches_, sent] = await Promise.all([
-    supabaseAdmin.from('AgentWatch').select('expires_at, rule:permission->>rule_id, card:permission->card').in('user_id', [...new Set(rows.map((row) => row.user_id))]).eq('status', 'active').not('permission', 'is', null),
+    supabaseAdmin.from('AgentWatch').select('user_id, created_at, expires_at, rule:permission->>rule_id, card:permission->card').in('user_id', [...new Set(rows.map((row) => row.user_id))]).eq('status', 'active').not('permission', 'is', null),
     supabaseAdmin.from('ListingOffer').select('id, listing_id, sent_by_rule, status, amount, ending, listing:listing_id(title)').in('sent_by_rule', ids),
   ]);
   if (watches_.error || sent.error) throw new Error(`Permissions of searches read failed: ${(watches_.error || sent.error).message}`);
@@ -106,7 +107,9 @@ async function allowedFor(rows) {
   // One that they are paying for themself stays as well (take_back_rule_offers).
   await Promise.all(yes.filter((offer) => !held.has(offer.id)).map(async (offer) => { if ((await require('../../marketplace/listingOfferService').checkoutPayments(offer)).some((one) => !['canceled', 'failed'].includes(one.payment_status))) held.add(offer.id); }));
   for (const id of ids) {
-    const watch = (watches_.data || []).find((one) => one.rule === id && Date.parse(one.expires_at) > Date.now());
+    const newest = (watches_.data || []).find((one) => one.rule === id && Date.parse(one.expires_at) > Date.now());
+    // (Not one from before the switch went off, also when it is on again.)
+    const watch = newest && await hadSince(DEAL_AUTO_HOLD, newest.user_id, newest.created_at) ? newest : null;
     const offer = open.find((one) => one.sent_by_rule === id) || null;
     out.set(id, { allowed: Boolean(watch), offer, offered: (sent.data || []).some((one) => one.sent_by_rule === id), goes: Boolean(offer && (offer.status !== 'accepted' || (watch?.card && !held.has(offer.id)))), asked: Boolean(offer && asked.has(offer.id)) });
   }

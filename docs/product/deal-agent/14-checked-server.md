@@ -48,7 +48,7 @@ Repaired:
 | 19.4 | No model chooses between options | Nothing shows yet that it would help (the design's own condition) |
 | 20.6 | A paid runner | The founder's to decide (the README) |
 | 23.5 | Taps aren't measured | The server doesn't see them, and an app that sent them needs a consent of its own |
-| 23.6 | Nobody is told of a breach | It will be the person who looks at problems, named for the trial (13, section 9) |
+| 23.6 | Nobody is told of a breach | The admins are, by email, since the automatic hold came in (13, sections 9 and 10) |
 
 **Read, and not played:** 18.2 (Need now: its hold needs real Stripe to say anything, and nothing of the deal agent touches it), 32.1 (a document). Everything else in the table was played.
 

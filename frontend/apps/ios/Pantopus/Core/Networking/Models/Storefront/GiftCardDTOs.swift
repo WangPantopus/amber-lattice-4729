@@ -54,6 +54,8 @@ public struct GiftCardDTO: Decodable, Sendable, Hashable, Identifiable {
     public let note: String?
     /// The first name of whoever gave it.
     public let fromName: String?
+    /// An order nobody has accepted yet holds part of it, in words.
+    public let heldNote: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, business, last4, status
@@ -64,6 +66,7 @@ public struct GiftCardDTO: Decodable, Sendable, Hashable, Identifiable {
         case recipientName = "recipient_name"
         case note = "personal_note"
         case fromName = "from_name"
+        case heldNote = "held_note"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -79,6 +82,7 @@ public struct GiftCardDTO: Decodable, Sendable, Hashable, Identifiable {
         recipientName = c.lenient(String.self, forKey: .recipientName)
         note = c.lenient(String.self, forKey: .note)
         fromName = c.lenient(String.self, forKey: .fromName)
+        heldNote = c.lenient(String.self, forKey: .heldNote)
     }
 }
 

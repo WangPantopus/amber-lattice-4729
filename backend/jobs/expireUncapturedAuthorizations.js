@@ -43,7 +43,9 @@ async function sweepAbandonedBookingPayments(now, twentyFourHoursFromNow) {
       // Stripe first and tells nobody: the business never heard of it. Cancelled here, both sides would be told.
       if (booking.owner_type === 'business' && payment.payment_status === PAYMENT_STATES.AUTHORIZE_PENDING
         && Date.parse(booking.start_at) > now.getTime() - 24 * 60 * 60 * 1000) continue;
-      await bookingService.cancelBooking(booking.id, null, 'Payment was not completed in time.', 'system');
+      // A card that is held was paid with: it is the business that never answered the request.
+      await bookingService.cancelBooking(booking.id, null, booking.owner_type === 'business' && payment.payment_status === PAYMENT_STATES.AUTHORIZED
+        ? bookingService.NOT_ANSWERED : 'Payment was not completed in time.', 'system');
       released += 1;
     } catch (err) {
       if (err && err.code === 'BAD_STATE') continue; // lost the race to a real approval — fine

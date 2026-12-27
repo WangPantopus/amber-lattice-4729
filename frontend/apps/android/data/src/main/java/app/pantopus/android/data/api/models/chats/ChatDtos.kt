@@ -76,6 +76,8 @@ data class UnifiedConversationDto(
     @Json(name = "other_participant_name") val otherParticipantName: String? = null,
     @Json(name = "other_participant_avatar") val otherParticipantAvatar: String? = null,
     @Json(name = "other_participant_identity") val otherParticipantIdentity: ChatOtherIdentity? = null,
+    /** The other one is a business, which goes by its whole name. */
+    @Json(name = "other_participant_is_business") val otherParticipantIsBusiness: Boolean = false,
     @Json(name = "room_ids") val roomIds: List<String>? = null,
     val topics: List<ChatTopic>? = null,
     // room-only keys
@@ -332,7 +334,13 @@ data class ChatChangesResponse(
     val resetRequired: Boolean = false,
     val readReceipts: List<ChatReadReceipt> = emptyList(),
     val messageReadReceipts: List<ChatMessageReadReceipt>? = null,
+    /** A chat with one person: whether this person blocks the other one. Null when the server couldn't tell. */
+    val block: ChatBlock? = null,
 )
+
+/** What somebody who blocks the other person reads where the message box is; null while they don't. */
+@JsonClass(generateAdapter = true)
+data class ChatBlock(val refusal: ChatSendRefusal? = null)
 
 /** Why a conversation takes no messages, as the server words it (`backend/routes/chats.js` `unpublishedDirectRoomRefusal`). */
 @JsonClass(generateAdapter = true)

@@ -64,11 +64,8 @@ async function open(user, gigId, talkId) {
 async function helperRefusal(gig, helperId) {
   if (await onBusinessSide(gig.user_id, helperId)) return new DealError(400, 'OWN_TASK', 'You can’t take your own task.');
   if (await blockService.isBlocked(gig.user_id, helperId)) return new DealError(403, 'GIG_BID_BLOCKED', 'Cannot bid on this task');
-  const refused = await gigEligibility.takeRefusal(helperId, gig);
-  if (refused) return new DealError(refused.status, refused.body.code, refused.body.error);
-  const { data, error } = await supabaseAdmin.from('StripeAccount').select('stripe_account_id').eq('user_id', helperId).maybeSingle();
-  if (error) return new DealError(503, 'ELIGIBILITY_UNAVAILABLE', 'We couldn’t check this right now. Please try again.');
-  return data?.stripe_account_id ? null : new DealError(400, 'payout_onboarding_required', 'Set up how you get paid first. Open your Wallet to do it.');
+  const refused = (await gigEligibility.takeRefusal(helperId, gig)) || (await gigEligibility.payeeRefusal(helperId));
+  return refused ? new DealError(refused.status, refused.body.code, refused.body.error) : null;
 }
 
 // ─── This person's own instruction ─────────────────────────────────────────

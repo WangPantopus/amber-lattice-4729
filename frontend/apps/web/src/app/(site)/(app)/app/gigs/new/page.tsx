@@ -10,7 +10,7 @@ import { GIG_CATEGORIES } from '@pantopus/ui-utils';
 import { buildGigShareUrl } from '@pantopus/utils';
 import LocationPicker, { type SelectedLocation } from '@/components/LocationPicker';
 import FileUpload from '@/components/FileUpload';
-import PriceStep, { EMPTY_PRICE, holdSaid, isLicensedCategory, priceFields, priceProblem, priceSaid, type PriceChoice } from '@/components/gigs/PriceStep';
+import PriceStep, { EMPTY_PRICE, holdSaid, ownWay, priceFields, priceProblem, priceSaid, usualWay, type GigWay, type PriceChoice } from '@/components/gigs/PriceStep';
 import { toast } from '@/components/ui/toast-store';
 import { InlineDraftHelper } from '@/components/ai-assistant';
 import type { BusinessMembership } from '@pantopus/types';
@@ -54,10 +54,11 @@ function PostTaskPageContent() {
   const [choice, setChoice] = useState<PriceChoice>(EMPTY_PRICE);
   const setPrice = useCallback((price: string) => setChoice((now) => ({ ...now, price })), []);
   const setHours = useCallback((hours: number) => setChoice((now) => ({ ...now, hours })), []);
-  // Licensed work starts on quotes, everything else on a set price, until the person chooses.
+  /** The way they chose by hand. It stays when the kind of job changes. */
+  const pickedWay = useRef<GigWay | null>(null);
   const chooseCategory = useCallback((next: string) => {
     setCategory(next);
-    if (!isEditMode) setChoice((now) => (now.way === 'need_now' ? now : { ...now, way: isLicensedCategory(next) ? 'quotes' : 'set_price' }));
+    if (!isEditMode && !pickedWay.current) setChoice((now) => (now.way === 'need_now' ? now : { ...now, way: usualWay(next) }));
   }, [isEditMode]);
   // A task posted under the older bidding keeps its own price field while it is edited.
   const [olderPricing, setOlderPricing] = useState(false);
@@ -115,6 +116,7 @@ function PostTaskPageContent() {
     if (said) {
       const { task, terms: allowed } = said;
       setTitle(task.title); setDescription(task.description ?? ''); setCategory(task.category);
+      pickedWay.current = 'quotes';
       setChoice((now) => ({ ...now, way: 'quotes', hours: task.estimated_duration ?? now.hours }));
       setFrom(toField(task.time_window_start ?? task.scheduled_start)); setUntil(toField(task.time_window_end).slice(11));
       setTaps({ ...NO_TAPS, ticked: Object.fromEntries(task.requirements.map(({ key }) => [key, true])) });
@@ -235,7 +237,10 @@ function PostTaskPageContent() {
       if (data.description) setDescription(data.description);
       if (data.price) setPrice(String(data.price));
       if (data.category) chooseCategory(data.category);
-      if (['set_price', 'need_now', 'quotes'].includes(data.way)) setChoice((now) => ({ ...now, way: data.way }));
+      if (['set_price', 'need_now', 'quotes'].includes(data.way)) {
+        pickedWay.current = ownWay({ ...EMPTY_PRICE, way: data.way, price: String(data.price ?? '') }, data.category);
+        setChoice((now) => ({ ...now, way: data.way }));
+      }
       if (Array.isArray(data.tags) && data.tags.length) {
         setTags(data.tags.join(', '));
       }
@@ -355,6 +360,7 @@ function PostTaskPageContent() {
     toast.success(mediaFiles.length ? 'Draft saved on this device, without the files. Nothing is posted.' : 'Draft saved on this device. Nothing is posted.');
   };
   const openDraft = (draft: FullDraft) => {
+    pickedWay.current = ownWay(draft.choice, draft.category);
     setTitle(draft.title); setDescription(draft.description); setCategory(draft.category); setChoice(draft.choice); setFrom(draft.from); setUntil(draft.until);
     setDeadline(draft.deadline); setDeadlineTime(draft.deadlineTime); setTags(draft.tags); setIsUrgent(draft.isUrgent); setItems(draft.items); setCancellationPolicy(draft.cancellationPolicy);
     setSelectedLocation(draft.location); setSelectedBeneficiary(draft.beneficiary); setTaps(draft.taps); setTerms(draft.terms); setOffered(null);
@@ -874,6 +880,7 @@ function PostTaskPageContent() {
           {!olderPricing && (
             <div>
               <PriceStep scope={scope} value={choice} onChange={(next) => {
+                if (next.way !== choice.way || next.price !== choice.price) pickedWay.current = next.way;
                 setChoice(next);
                 setFieldErrors(({ price: _price, ...rest }) => rest);
               }} category={category} latitude={selectedLocation?.latitude} longitude={selectedLocation?.longitude} fixedWay={isEditMode} />

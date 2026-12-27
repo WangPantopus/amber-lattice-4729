@@ -302,17 +302,16 @@ enum class GigComposeLocationMode(
 
 /**
  * E.1 — cancellation-policy tier surfaced by the composer's policy picker
- * sheet. The mid tier reads **Moderate** in the design but maps to the
- * backend's `standard` value (`backend/routes/gigs.js:438`).
+ * sheet, in the website's words. What each really costs is `services/gigStopService.js`.
  */
 enum class GigCancellationPolicy(
     val label: String,
     val detail: String,
     val wireValue: String,
 ) {
-    Flexible("Flexible", "Full refund up to 24 hours before the start time.", "flexible"),
-    Moderate("Moderate", "50% refund up to 48 hours before. No refund after.", "standard"),
-    Strict("Strict", "No refund within 7 days of the start time.", "strict"),
+    Flexible("Flexible", "Free cancellation anytime before work starts.", "flexible"),
+    Moderate("Standard", "Free within 1 hour of acceptance. 5% fee after.", "standard"),
+    Strict("Strict", "Free within 10 minutes of acceptance. 10% fee after.", "strict"),
 }
 
 /** E.1 — the composer picker sheets, presented one-at-a-time over the wizard. */

@@ -11,7 +11,7 @@ Anything that changes after this page is agreed is listed here with its date and
 - **December 25, after the second round of the phones' check:**
   - **It is always said which home** (sections 4 and 7). Somebody with two gave the dates for the wrong one, and nothing told them. New: `home.line`, "14 Alder Lane, Camas". Show it under the title.
   - **Dates for both homes** are two trips, also on the same days. New: `others`, and `?id=` for the page of one of them. On Today the line is about the home where something is open.
-  - **A no while they are away is said once** (section 7). "Sam can't take the bins" leads to this page now, and the line about home leaves those bins out. On the page the row says "You could ask a neighbor in a chat." with "Open Messages".
+  - **A no while they are away is said once** (section 7). "Sam can't take the bins" leads to this page now, and the line about home leaves those bins out. On the page the row says "You could ask somebody near you in a chat." with "Open Messages".
 - **December 24, while building it, with the shapes the website's session had drawn up:**
   - **Everybody in `people` has `says` and `line`.** `says` is exactly what they get; `line` is what else to know before asking.
   - **A task given to somebody** brings them the notice that exists, with its fixed words: "A Home task was assigned to you. Open Pantopus to view the current task details." So `says` has those, not the sentence of section 4, and `line` names what they see: "Sam sees “Water the plants” and its day, Wednesday, March 10."
@@ -163,7 +163,7 @@ With `none`, only `title` ("Going away?"), `line` ("Give the days, and see what 
 
 | Button | On | What it does |
 |---|---|---|
-| "Ask Sam" (`away_ask`, with `people`) | the bins, `open`, on the days Your week is open (section 5). Otherwise `ask_line` says when, or that it can't be. After a no, or no answer, with nobody left to ask: "You could ask a neighbor in a chat.", and "Open Messages" (`open`) among the actions | Section 5 |
+| "Ask Sam" (`away_ask`, with `people`) | the bins, `open`, on the days Your week is open (section 5). Otherwise `ask_line` says when, or that it can't be. After a no, or no answer, with nobody left to ask: "You could ask somebody near you in a chat.", and "Open Messages" (`open`) among the actions | Section 5 |
 | "Give it to Sam" (`task_give`, with `home_id`, `task_id` and `people`) | a task, `open`, that doesn't come back, and only when this person may change it | First says "Sam gets a notice: you gave them ‘Water the plants’, due Wednesday." Then the request the apps have: `PUT /api/homes/{home}/tasks/{task}` with `assigned_to`. |
 | "Open the task" (`open`) | a task that comes back, or that this person may not change | For one that comes back the page says first: "If you give this one to Sam, Sam has only this one. The ones after it stay as they are." A new person or a new day on such a task counts for that one only. (Until December 25 it stopped the ones after it.) |
 | "It can wait" (`away_hide`) | any `open` row | `POST /api/ai/away/hide`. The row moves to the end, as "You said it can wait". The task stays as it is. |

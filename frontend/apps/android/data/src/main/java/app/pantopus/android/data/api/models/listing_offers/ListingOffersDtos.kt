@@ -63,6 +63,8 @@ data class ListingOfferDto(
     val reservation: KeptReservationDto? = null,
     /** Where Pantopus held their card by itself: the way to what they had allowed. */
     val receipt: HoldReceiptLinkDto? = null,
+    /** Of a sale that is done: whether the reader said already how it was. Null when the server doesn't say. */
+    @Json(name = "review_left") val reviewLeft: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)

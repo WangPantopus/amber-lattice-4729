@@ -9,6 +9,7 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -715,6 +718,7 @@ private fun UploadStep(
         }
     val canTakePhoto = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
 
+    state.waitWords?.let { InfoBanner(it) }
     UploadStepContent(
         homeLabel = state.startContent.homeLabel,
         slots =
@@ -978,11 +982,16 @@ private fun EncryptionFooter() {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ErrorBanner(message: String) {
+    // It stands under the documents, and Submit can be pressed from further up: it comes to where the person looks.
+    val place = remember { BringIntoViewRequester() }
+    LaunchedEffect(message) { place.bringIntoView() }
     Row(
         modifier =
             Modifier
+                .bringIntoViewRequester(place)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(Radii.md))
                 .background(PantopusColors.errorBg)

@@ -6,7 +6,7 @@ export const ROLE_RANK: Record<string, number> = {
 };
 
 /** Roles "Change role" can give. */
-const ASSIGNABLE_ROLES = ['admin', 'manager', 'member', 'restricted_member', 'guest'];
+const ASSIGNABLE_ROLES = ['admin', 'manager', 'lease_resident', 'member', 'restricted_member', 'guest'];
 
 export interface RoleActor {
   isOwner?: boolean;

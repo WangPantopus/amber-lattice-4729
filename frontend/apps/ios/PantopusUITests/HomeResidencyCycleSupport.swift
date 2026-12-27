@@ -67,10 +67,8 @@ extension HomeResidencyHistoryJourneyUITests {
     }
 
     func cycleAcknowledgeReview() throws {
+        // Done closes the page.
         try press("homeResidencyReview.acknowledge")
-        let ids = ["homeResidencyReview.empty", "homeResidencyReview.noPendingClaim"]
-        try reveal(app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN %@", ids)).firstMatch)
-        try press("homeResidencyReview.close")
         // Nothing is saved any more, so Review claims no longer offers the residency recovery link.
         XCTAssertFalse(element("homeClaimReview.residencyRecovery").waitForExistence(timeout: 2))
         try press("homeClaimReview.residencyHistory")
@@ -102,8 +100,7 @@ extension HomeResidencyHistoryJourneyUITests {
             try press("addHomeKeyboardDone")
         }
         try press("wizardPrimaryCTA")
-        if element("addHomeClaimedCorrect").waitForExistence(timeout: 8) {
-            try press("addHomeClaimedCorrect")
+        if element("addHomeClaimedConfirmAddress").waitForExistence(timeout: 8) {
             try require(element("addHomeClaimedAddressLabel"))
             XCTAssertTrue(try element("addHomeClaimedAddressLabel").label.contains(XCTUnwrap(address["street"] as? String)))
             try press("addHomeClaimedConfirmAddress")
@@ -114,7 +111,7 @@ extension HomeResidencyHistoryJourneyUITests {
         try cyclePress(app.buttons["Household member"].firstMatch)
         XCTAssertFalse(element("addHome_accessSecret").exists)
         try press("wizardPrimaryCTA")
-        try require(label("Review and submit"))
+        try require(label("Ask to join"))
         keepScreen("Fresh native original reviews the exact Home and household relationship")
     }
 
@@ -125,7 +122,7 @@ extension HomeResidencyHistoryJourneyUITests {
         XCTAssertEqual(cards.count, 1)
         let id = approve ? "homeClaimReview_residencyApprove" : "homeClaimReview_residencyReject"
         try cyclePress(cards.firstMatch.buttons[id])
-        try require(element("homeResidencyReview.claimStatus"))
+        try require(element("homeResidencyReview.access"))
         let state = try await fixture("state")
         let claimId = try XCTUnwrap(claim["id"] as? String)
         let requests = try cycleRows(state, "events").filter { $0["event"] as? String == "request" }
@@ -135,11 +132,8 @@ extension HomeResidencyHistoryJourneyUITests {
     }
 
     func cycleConfirmReview() throws {
-        let confirmation = element("homeResidencyReview.reviewed")
-        try reveal(confirmation)
-        XCTAssertEqual(confirmation.value as? String, "0")
-        confirmation.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        XCTAssertEqual(confirmation.value as? String, "1")
+        try reveal(element("homeResidencyReview.submit"))
+        XCTAssertTrue(element("homeResidencyReview.submit").isEnabled)
     }
 
     func cycleOwnDecision(actor: Int, approved: Bool) async throws {

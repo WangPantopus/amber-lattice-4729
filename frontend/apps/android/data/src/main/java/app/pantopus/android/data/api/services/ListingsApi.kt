@@ -14,6 +14,8 @@ import app.pantopus.android.data.api.models.listings.ListingsNearbyResponse
 import app.pantopus.android.data.api.models.listings.MessageListingBody
 import app.pantopus.android.data.api.models.listings.MessageListingResponse
 import app.pantopus.android.data.api.models.listings.MyListingsResponse
+import app.pantopus.android.data.api.models.listings.ReportListingBody
+import app.pantopus.android.data.api.models.listings.ReportListingResponse
 import app.pantopus.android.data.api.models.listings.SaveItemSearchBody
 import app.pantopus.android.data.api.models.listings.SaveItemSearchResponse
 import app.pantopus.android.data.api.models.listings.SavedItemSearchesResponse
@@ -155,6 +157,13 @@ interface ListingsMutationApi {
     suspend fun deleteItemSearch(
         @Path("id") id: String,
     ): DeleteItemSearchResponse
+
+    /** `POST /api/listings/:id/report` — to Pantopus, never to its seller (`backend/routes/listings.js:2067`). */
+    @POST("api/listings/{id}/report")
+    suspend fun report(
+        @Path("id") id: String,
+        @Body body: ReportListingBody,
+    ): ReportListingResponse
 
     /** `POST /api/listings/:id/message` — buyer → seller message / offer. */
     @POST("api/listings/{id}/message")

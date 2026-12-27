@@ -61,13 +61,14 @@ const refusedTender = (reason, error, card = null) => ({ applied: false, card, a
  *   { applied: true, card, appliedCents, own } or { applied: false, card, reason, error }
  * `who` counts wrong codes: the account, else the network the request came from. A miss of any kind reads the same.
  * `keepCard`: the order must still be paid in part by card (a mail coupon is held and used up by a card payment), so the
- * gift card leaves the smallest amount a card can be charged.
+ * gift card leaves the smallest amount a card can be charged. `cardOrders`: false while the business takes no card orders.
  */
-async function tenderFor({ businessUserId, body, viewer, paymentMode, totalCents, network = null, keepCard = false }) {
+async function tenderFor({ businessUserId, body, viewer, paymentMode, totalCents, network = null, keepCard = false, cardOrders = true }) {
   if (!sentGiftCard(body)) return (await giftCards.enabledFor(viewer)) ? null : undefined;
   if (!(await giftCards.enabledFor(viewer))) return undefined;
   if (body.gift_card_id && body.gift_card_code) throw invalid('gift_card_code', 'Use one gift card on an order.');
   if (!giftCards.configured()) return refusedTender('unavailable', "We couldn't check your gift card. Please try again.");
+  if (!cardOrders) return refusedTender('not_taken', giftCards.notTaken('This business'));
   if (paymentMode !== 'prepaid') return refusedTender('prepaid_only', 'Gift cards pay for card orders. Pay by card to use yours.');
   const who = viewer?.id ? `u:${viewer.id}` : network ? `n:${network}` : null;
   const missing = () => refusedTender('not_found', giftCards.NOT_FOUND_HERE);
@@ -126,7 +127,7 @@ function tenderPreview(tender) {
 /**
  * How a card charge of an order paid partly by gift card divides: the gift card pays the sale first, then the tax,
  * then the tip. Pantopus's percent is taken on the sale the buyer's card pays, and only on that (the business paid
- * its rate on the gift card's money when the gift card was sold). Answers { saleCents, taxCents, tipCents }, whose
+ * its rate on the gift card's money when the gift card was sold, and gets it back for tax and tip: giftCards.returnFee). Answers { saleCents, taxCents, tipCents }, whose
  * sum is what the card is charged.
  */
 function cardShare(order) {
@@ -294,6 +295,7 @@ async function capture(order) {
   if (!order.gift_card_id || !(order.gift_card_applied_cents > 0)) return true;
   try {
     const taken = await giftCards.ledger({ card: cardOf(order), kind: 'capture', amountCents: null, orderId: order.id, key: `capture:${order.id}` });
+    if (taken.ok === true) await giftCards.returnFee(order.gift_card_id);
     if (taken.ok === true || taken.error === 'ORDER_ALREADY_CAPTURED') return true;
     logger.error('orderTender.capture_refused', { orderId: order.id, error: taken.error });
     return false;
@@ -325,6 +327,16 @@ async function cardVoided(order) {
   } catch (err) {
     return false;
   }
+}
+
+/**
+ * Whether an order can't be paid by its gift card any more: the card ended, or its purchase went back to its buyer or is
+ * disputed (giftCards.onHold). Throws when that can't be read.
+ */
+async function cardEnded(order) {
+  if (!order.gift_card_id || !(order.gift_card_applied_cents > 0)) return false;
+  const card = await giftCards.readCard(order.gift_card_id);
+  return Boolean(card) && (card.status === 'voided' || await giftCards.onHold(card));
 }
 
 /**
@@ -373,6 +385,7 @@ async function settleClosed(order) {
         logger.error('orderTender.release_refused', { orderId: order.id, error: freed.error });
         done = false;
       }
+      await giftCards.voidIfRefunded(order.gift_card_id);
     }
     // Accepted, then called off: all of its money went back, so the stamp it earned does too.
     if (order.accepted_at && order.customer_user_id) {
@@ -554,6 +567,6 @@ async function statementPart(businessUserId, { from, to }) {
 }
 
 module.exports = {
-  MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardVoided, creditBack,
+  MIN_CARD_CENTS, dueOf, nothingDue, sentGiftCard, tenderFor, tenderPreview, cardShare, assertUsable, assertDueSeen, sameAsk, sameCard, attach, capture, refundedOf, cardEnded, cardVoided, creditBack,
   settleClosed, afterAccepted, afterFullRefund, sweepClosed, sweepAccepted, sweepStamps, balanceChanged, partsOf, statementPart,
 };

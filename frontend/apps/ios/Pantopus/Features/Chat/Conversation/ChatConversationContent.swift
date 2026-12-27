@@ -143,13 +143,14 @@ public struct ChatCreatorQuota: Sendable, Hashable {
 /// Counterparty type. Drives the header swap, empty-state copy, and
 /// composer placeholder.
 public enum ChatCounterparty: Sendable, Hashable {
-    case person(name: String, initials: String, locality: String?, verified: Bool, online: Bool)
+    /// `isBusiness`: one person's chat with a business, which goes by its whole name.
+    case person(name: String, initials: String, locality: String?, verified: Bool, online: Bool, isBusiness: Bool = false)
     case group(name: String, memberCount: Int?)
     case ai(name: String)
 
     public var displayName: String {
         switch self {
-        case let .person(name, _, _, _, _): name
+        case let .person(name, _, _, _, _, _): name
         case let .group(name, _): name
         case let .ai(name): name
         }
@@ -727,11 +728,14 @@ public struct ChatPromptChip: Identifiable, Sendable, Hashable {
     public let id: String
     public let label: String
     public let icon: PantopusIcon
+    /// The words the composer takes for the person to finish; the label itself when there are none.
+    public let opening: String?
 
-    public init(id: String, label: String, icon: PantopusIcon) {
+    public init(id: String, label: String, icon: PantopusIcon, opening: String? = nil) {
         self.id = id
         self.label = label
         self.icon = icon
+        self.opening = opening
     }
 }
 

@@ -1717,7 +1717,7 @@ router.patch('/:id', verifyToken, validate(updateListingSchema), async (req, res
     const { id } = req.params;
     const userId = req.user.id;
 
-    const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing').select('user_id, status, layer, price, media_urls, media_types, media_thumbnails, title, category, condition, is_free, is_wanted, listing_type, latitude, longitude, item_facts, handoff, facts_version, facts_changed').eq('id', id).single();
+    const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing').select('user_id, status, layer, price, media_urls, media_types, media_thumbnails, title, category, condition, is_free, is_wanted, listing_type, latitude, longitude, item_facts, handoff, facts_version, facts_changed').eq('id', id).maybeSingle();
     if (fetchErr) {
       logger.error('Error fetching listing for edit', { error: fetchErr.message, listingId: id });
       return res.status(500).json({ error: 'Failed to fetch listing' });
@@ -1873,7 +1873,7 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     }
 
     const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing')
-      .select('id, user_id, status, sold_at, home_id, is_address_attached, layer, taken_down_at').eq('id', id).single();
+      .select('id, user_id, status, sold_at, home_id, is_address_attached, layer, taken_down_at').eq('id', id).maybeSingle();
     if (fetchErr) {
       logger.error('Error fetching listing for status change', { error: fetchErr.message, listingId: id });
       return res.status(500).json({ error: 'Failed to fetch listing' });
@@ -1979,7 +1979,7 @@ router.delete('/:id', verifyToken, async (req, res) => {
     const userId = req.user.id;
 
     const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing')
-      .select('id, user_id, status, home_id, is_address_attached, layer, media_urls').eq('id', id).single();
+      .select('id, user_id, status, home_id, is_address_attached, layer, media_urls').eq('id', id).maybeSingle();
     if (fetchErr) {
       logger.error('Error fetching listing for deletion', { error: fetchErr.message, listingId: id });
       return res.status(500).json({ error: 'Failed to fetch listing' });
@@ -1996,6 +1996,11 @@ router.delete('/:id', verifyToken, async (req, res) => {
       await releaseListingSlot(existing, 'delete');
     }
     const { data: deleted, error } = closed ? await supabaseAdmin.from('Listing').delete().eq('id', id).eq('status', existing.status === 'sold' ? 'sold' : 'archived').select('id') : { data: [], error: null };
+    // Its buyer paid, or somebody reported it, in the same moment (keep_reported_sale): the reason is read again, and it stays.
+    if (error?.message?.includes('ITEM_SALE_OPEN')) {
+      await listingOfferService.keepSales(id);
+      return res.status(409).json({ error: 'This listing changed a moment ago. Reload it and try again.', code: 'LISTING_CHANGED' });
+    }
     if (error) {
       logger.error('Error deleting listing', { error: error.message, listingId: id });
       return res.status(500).json({ error: 'Failed to delete listing' });
@@ -2070,7 +2075,7 @@ router.post('/:id/report', verifyToken, validate(reportListingSchema), async (re
     const { reason, details } = req.body;
     const userId = req.user.id;
 
-    const { data: listing, error: fetchErr } = await supabaseAdmin.from('Listing').select('id').eq('id', listingId).single();
+    const { data: listing, error: fetchErr } = await supabaseAdmin.from('Listing').select('id').eq('id', listingId).maybeSingle();
     if (fetchErr) {
       logger.error('Error fetching listing for report', { error: fetchErr.message, listingId });
       return res.status(500).json({ error: 'Failed to fetch listing' });

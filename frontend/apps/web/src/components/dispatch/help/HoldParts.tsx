@@ -64,7 +64,7 @@ export function HoldOwed({ value }: { value: dispatch.DispatchDTO }) {
       <h2 className="text-[15px] font-bold text-app-text">
         {payment?.amount_cents ? `${lapsed ? 'Hold' : 'Hold'} ${payment.amount_text || formatCents(payment.amount_cents)} on your card ${lapsed ? 'again' : 'to book it'}` : 'Your card is needed to book it'}
       </h2>
-      <p className="mt-1 text-[13px] text-app-text-secondary">{lapsed ? 'The last hold ran out before the work was done. Charged only after it’s done.' : 'Charged only after the work is done.'}</p>
+      <p className="mt-1 text-[13px] text-app-text-secondary">{lapsed ? 'The last hold ran out. It’s charged when you confirm the work, or if you don’t answer after it’s marked done.' : 'Charged when you confirm the work, or if you don’t answer after it’s marked done.'}</p>
       <button type="button" data-testid="dispatch.holdOwed.pay" disabled={busy} onClick={() => void open()} className={`${PRIMARY} mt-3`}>{busy ? 'Opening…' : 'Continue'}</button>
       {sheet ? <HoldSheet dispatchId={value.id} sheet={sheet} onClose={() => setSheet(null)} /> : null}
     </section>

@@ -45,12 +45,15 @@ import { whenText } from '@/components/deals/times';
 import { bidGigOf } from '@/components/deals/bid';
 import { bidsPath } from '@/components/deals/paths';
 import PaymentSection from '@/components/gig-detail/PaymentSection';
+import TaskAnswers from '@/components/gig-detail/TaskAnswers';
 import { launchFeatures } from '@/lib/featureFlags';
 import { formatTimeAgo as timeAgo } from '@pantopus/ui-utils';
 import type { GigWithDetails, UserProfile } from '@pantopus/types';
 import { chosenUsername } from '@pantopus/utils';
 import { fetchMe } from '@/lib/me';
 import ShareButton from '@/components/chat/send/ShareButton';
+import NewTime from '@/components/gig-detail/NewTime';
+import PayoutSetupCard from '@/components/payments/PayoutSetupCard';
 import { buildGigShareUrl } from '@pantopus/utils';
 
 // ─── Lazy Leaflet mini map (SSR-disabled) ───────────────────────────
@@ -529,8 +532,8 @@ export default function GigDetailsPage() {
             </ErrorBoundary>
 
             <div>
-              <div className="flex items-start justify-between gap-4">
-                <h1 className="text-3xl font-bold text-app-text mb-2">{gig.title}</h1>
+              <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 sm:flex-nowrap">
+                <h1 className="w-full text-3xl font-bold text-app-text mb-2 sm:w-auto">{gig.title}</h1>
                 <ShareButton kind="task" id={String(gig.id)} title={gig.title} url={buildGigShareUrl(String(gig.id))} className="mb-2" />
                 <GigHeader
                   gigId={gigId}
@@ -547,6 +550,9 @@ export default function GigDetailsPage() {
               </div>
               {scoped && !isMyGig && currentUserId && gigStatus === 'open' ? <ToYourBid /> : null}
             </div>
+
+            {(isMyGig || iAmWorker) && gig.new_time?.state === 'asked' && <NewTime gigId={gigId} view={gig.new_time} onChanged={handleRefresh} />}
+            {iAmWorker && <PayoutSetupCard setup={gig.payout_setup} gigId={gigId} onReady={handleRefresh} />}
 
             <div className="bg-app-surface rounded-xl p-6 border border-app-border">
               <div className="flex items-center justify-between">
@@ -587,6 +593,8 @@ export default function GigDetailsPage() {
               <p className="text-app-text-strong whitespace-pre-wrap leading-relaxed">{gig.description}</p>
               {scope ? <JobRows rows={gig.requirements} className="mt-5 border-t border-app-border-subtle pt-5" /> : null}
             </div>
+
+            <TaskAnswers answers={gig.answers} note={gig.answers_note} showLocks={isPoster} />
 
             {/* ─── Media Gallery ─── */}
             {allMediaUrls.length > 0 && (

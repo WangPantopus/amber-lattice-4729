@@ -42,7 +42,8 @@ async function canBePaid(sellerId, cents) {
  * too (the database refuses a second one in any case, guard_rule_offer).
  */
 async function isUsed(watch, row) {
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, status, ending').eq('sent_by_rule', row.id).not('accepted_until', 'is', null).gte('responded_at', watch.created_at).limit(5);
+  // (With other hours the permission is newer than the yes that it was used for.)
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, status, ending').eq('sent_by_rule', row.id).not('accepted_until', 'is', null).or(`responded_at.gte.${new Date(watch.created_at).toISOString()}${watch.used_for ? `,id.eq.${watch.used_for}` : ''}`).limit(5);
   if (error) throw new Error(`Offers read failed: ${error.message}`);
   if (!data.length && !watch.used_for) return false;
   // One that stands may still wait for its hold (hold.js): that needs the permission.
@@ -132,11 +133,11 @@ async function takenBack(row) {
   return data.map((offer) => ({ at: new Date(offer.updated_at).toISOString(), line: `Took back the ${words.dollars(Math.round(Number(offer.amount) * 100))} offer` }));
 }
 
-/** Every two minutes: every permission that stands. */
+/** Every two minutes: every permission for a thing that stands. */
 async function runAll(now = Date.now()) {
   let sent = 0;
   for (let after = null; ;) {
-    let query = supabaseAdmin.from('AgentWatch').select('id, user_id, permission').eq('status', 'active').not('permission', 'is', null).gt('expires_at', new Date(now).toISOString()).order('id').limit(PAGE);
+    let query = supabaseAdmin.from('AgentWatch').select('id, user_id, permission').eq('kind', 'shopping_errand').eq('status', 'active').not('permission', 'is', null).gt('expires_at', new Date(now).toISOString()).order('id').limit(PAGE);
     if (after) query = query.gt('id', after);
     const { data, error } = await query;
     if (error) throw new Error(`Permissions read failed: ${error.message}`);

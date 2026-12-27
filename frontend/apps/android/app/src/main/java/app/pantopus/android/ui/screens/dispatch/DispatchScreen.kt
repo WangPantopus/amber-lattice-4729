@@ -417,7 +417,7 @@ private fun DispatchSheets(
 ) {
     ui.approving?.let { sheet ->
         DispatchSheet(onDismiss = viewModel::closeApprove, tag = "dispatch.approveSheet") {
-            ApproveSheetBody(sheet, ui.busy == DispatchViewModel.BUSY_APPROVE, viewModel)
+            ApproveSheetBody(sheet, ui.dispatch?.routeMode == "crew_day", ui.busy == DispatchViewModel.BUSY_APPROVE, viewModel)
         }
     }
     ui.editingAccess?.let { sheet ->
@@ -513,6 +513,7 @@ private fun DispatchSheet(
 @Composable
 private fun ApproveSheetBody(
     sheet: DispatchApproveUi,
+    isCrewDay: Boolean,
     busy: Boolean,
     viewModel: DispatchViewModel,
 ) {
@@ -537,6 +538,14 @@ private fun ApproveSheetBody(
         fontSize = 12.5.sp,
         color = PantopusColors.appTextSecondary,
     )
+    if (isCrewDay) {
+        Text(
+            "The price is held on your card next, and charged when you confirm the work. If you don't answer or report a problem " +
+                "within a day after it's marked done, it counts as confirmed.",
+            fontSize = 12.5.sp,
+            color = PantopusColors.appTextSecondary,
+        )
+    }
     AccessFields(sheet, viewModel)
     sheet.error?.let {
         Text(

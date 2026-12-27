@@ -126,7 +126,7 @@ export default function PeopleAsk({ value, answer }: { value: dispatch.DispatchD
     <section data-testid="dispatch.people" className="rounded-2xl border border-primary-300 bg-primary-50 p-5 dark:border-primary-700 dark:bg-primary-900/20">
       <h3 className="flex items-center gap-2 text-[15px] font-bold text-app-text"><HandHeart aria-hidden className="h-4 w-4 text-primary-600" />{`${count} people near you can help`}</h3>
       <p className="mt-1 text-[13px] leading-[18px] text-app-text-secondary">
-        {paid ? 'Pantopus asks them privately; the first to say yes takes it. Your card is held now and charged only when you confirm it’s done.'
+        {paid ? 'Pantopus asks them privately; the first to say yes takes it. The amount is held on your card now, and charged when you confirm the work. If you don’t answer or report a problem within three days after it’s marked done, it counts as confirmed.'
           : 'Pantopus asks them privately; the first to say yes takes it. It’s free: a favor between people near each other.'}
       </p>
       {sheet ? (

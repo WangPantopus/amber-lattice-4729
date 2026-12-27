@@ -932,7 +932,8 @@ const dealPreviewSchema = Joi.object({
   subject: Joi.alternatives().try(
     Joi.object({ type: Joi.string().valid('gig').required(), id: Joi.string().uuid().required() }),
     Joi.object({
-      type: Joi.string().valid('draft').required(), title: Joi.string().max(255).allow('', null), category: Joi.string().max(100).required(),
+      // Its kind is often not known yet: the words are still being typed. Then the answer says what it can't say (previewDraft).
+      type: Joi.string().valid('draft').required(), title: Joi.string().max(255).allow('', null), category: Joi.string().max(100).allow('', null),
       requirements: Joi.array().max(6).items(Joi.object({ key: Joi.string().max(40).required(), by: Joi.string().valid('helper', 'poster').default('helper') })).allow(null),
       estimated_duration: Joi.number().positive().max(240).allow(null), schedule_type: Joi.string().valid('asap', 'today', 'scheduled', 'flexible').allow(null),
       scheduled_start: Joi.date().iso().allow(null), time_window_start: Joi.date().iso().allow(null), time_window_end: Joi.date().iso().allow(null), deadline: Joi.date().iso().allow(null),
@@ -945,7 +946,7 @@ const dealPreviewSchema = Joi.object({
     Joi.object({ type: Joi.string().valid('private').required(), id: Joi.string().uuid().required() }),
     // The one on the form, before it is posted: nothing is stored and nothing can be turned on.
     Joi.object({
-      type: Joi.string().valid('listing_draft').required(), audience: Joi.string().valid('public', 'private'), title: Joi.string().max(255).allow('', null), category: Joi.string().max(100).required(), kind: Joi.string().max(40).allow(null), price: Joi.number().min(0).max(999999.99).required(),
+      type: Joi.string().valid('listing_draft').required(), audience: Joi.string().valid('public', 'private'), title: Joi.string().max(255).allow('', null), category: Joi.string().max(100).allow('', null), kind: Joi.string().max(40).allow(null), price: Joi.number().min(0).max(999999.99).allow(null),
       handoff: Joi.object().unknown(true).allow(null), location: Joi.object({ latitude: Joi.number().min(-90).max(90).required(), longitude: Joi.number().min(-180).max(180).required() }).allow(null),
     }),
   ).allow(null).when('role', { is: Joi.valid('poster', 'seller'), then: Joi.when('/repeat', { is: Joi.object().required(), then: Joi.valid(null), otherwise: Joi.required().invalid(null) }), otherwise: Joi.valid(null) })
@@ -1001,7 +1002,7 @@ router.delete('/home-searches/:id', verifyToken, homeRoute(async (req, res) => {
 
 // "Reserve one match for me", and one automatic hold (docs/product/deal-agent/13-spending-rules.md, section 5). Only for the people of its switch.
 const holdPermission = () => require('../services/deals/spend/permission');
-const { giveSchema: holdPermissionSchema } = require('../services/deals/spend/permission');
+const { giveSchema: holdPermissionSchema, hoursSchema: holdHoursSchema } = require('../services/deals/spend/permission');
 router.get('/deals/:id/hold-permission', verifyToken, dealsRoute(async (req, res) => {
   res.json(await holdPermission().sheet(req.user, req.params.id));
 }));
@@ -1012,6 +1013,16 @@ router.post('/deals/:id/hold-permission/preview', verifyToken, validate(holdPerm
 const holdSwitch = (req, res, next) => require('../services/deals/switches').autoHoldOn(req.user).then((on) => (on ? next() : res.status(404).json({ error: 'Not found', code: 'ITEMS_OFF' })), next);
 router.post('/deals/:id/hold-permission', verifyToken, holdSwitch, validate(holdPermissionSchema), requireStepUp('allow_item_hold'), dealsRoute(async (req, res) => {
   res.status(201).json(await holdPermission().give(req.user, req.params.id, req.body, { method: req.stepUp.method, device: req.session?.id || null }));
+}));
+// Other hours for the one that stands (docs/product/deal-agent/20-hold-hours-contract.md, section 3): read, then proved, as when they allowed it.
+router.get('/deals/:id/hold-permission/hours', verifyToken, dealsRoute(async (req, res) => {
+  res.json(await holdPermission().hoursSheet(req.user, req.params.id));
+}));
+router.post('/deals/:id/hold-permission/hours/preview', verifyToken, validate(holdHoursSchema), dealsRoute(async (req, res) => {
+  res.json(await holdPermission().previewHours(req.user, req.params.id, req.body));
+}));
+router.post('/deals/:id/hold-permission/hours', verifyToken, holdSwitch, validate(holdHoursSchema), requireStepUp('allow_item_hold'), dealsRoute(async (req, res) => {
+  res.json(await holdPermission().changeHours(req.user, req.params.id, req.body, { method: req.stepUp.method, device: req.session?.id || null }));
 }));
 // What somebody allowed and what became of it stays readable for them, whatever is switched off since. Without one there is no trace of it.
 router.get('/hold-receipts/:offerId', verifyToken, dealRoute(async () => true, OFF.deals, async (req, res) => {

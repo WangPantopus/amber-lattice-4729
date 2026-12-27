@@ -23,12 +23,12 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.deals.CardHoldSheetDto
 import app.pantopus.android.data.api.models.deals.HoldPermissionDto
-import app.pantopus.android.data.api.models.deals.HoldRangeDto
 import app.pantopus.android.data.api.models.deals.HoldSheetDto
+import app.pantopus.android.data.api.models.deals.HoldTextDto
+import app.pantopus.android.data.api.models.deals.HoldWordsDto
 import app.pantopus.android.ui.components.CareCard
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareTextAction
-import app.pantopus.android.ui.components.TimeOnlyPickerDialog
 import app.pantopus.android.ui.screens.compose.listing.ComesIntoView
 import app.pantopus.android.ui.screens.deals.ChoiceKind
 import app.pantopus.android.ui.screens.deals.DealAction
@@ -38,9 +38,7 @@ import app.pantopus.android.ui.screens.deals.DealChoice
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealHeading
-import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
-import app.pantopus.android.ui.screens.deals.DealProblem
 import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealRows
 import app.pantopus.android.ui.screens.deals.DealRowsCard
@@ -48,8 +46,6 @@ import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.DollarsRow
-import app.pantopus.android.ui.screens.deals.HourBoxes
-import app.pantopus.android.ui.screens.deals.work.time
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.theme.PantopusColors
@@ -60,6 +56,8 @@ class HoldPermissionRoutes(
     /** The search itself: something it has to say first. */
     val onEdit: (dealId: String) -> Unit,
     val onAddCard: () -> Unit,
+    /** Other hours for what stands already. */
+    val onHours: (dealId: String) -> Unit,
 )
 
 /** "Reserve one match for me", then, apart from it, "Allow one automatic hold" (07A and 07B). */
@@ -74,11 +72,15 @@ private fun HoldPermissionPage(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     var asksToTakeBack by rememberSaveable { mutableStateOf(false) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.shown() }
     LaunchedEffect(ui.done) { if (ui.done) routes.onBack() }
     val back: () -> Unit = { if (!viewModel.back()) routes.onBack() }
     BackHandler(enabled = ui.step != HoldStep.Reserve || ui.working) { viewModel.back() }
     val sheet = ui.sheet
+    ui.hoursToChoose?.let {
+        HoursStep(it, ui.draft, viewModel, back)
+        return
+    }
     // Each step begins at its top: the last one's place on the page isn't this one's.
     key(ui.step) {
         CarePage(title = ui.step.title, onBack = back, modifier = Modifier.testTag("hold.${ui.step.name}")) {
@@ -89,6 +91,8 @@ private fun HoldPermissionPage(
                 sheet == null -> CareRowsPlaceholder(rows = 4)
                 else -> {
                     ui.problem?.let { ComesIntoView(there = true) { DealSaid(it, Modifier.testTag("hold.problem")) } }
+                    // Nothing stands any more that it could be said under.
+                    ui.hoursEnd?.takeIf { sheet.given?.hours == null }?.let { HoursEnded(it) }
                     Step(sheet, ui, online, viewModel, routes) { asksToTakeBack = true }
                 }
             }
@@ -107,13 +111,16 @@ private fun HoldPermissionPage(
     }
 }
 
+internal const val HOURS_TITLE = "When I may buy"
+internal const val WORDS_TITLE = "What you allow"
+
 private val HoldStep.title: String
     get() =
         when (this) {
             HoldStep.Reserve -> "Handle everything"
             HoldStep.Card -> "Card hold permission"
-            HoldStep.Hours -> "When I may buy"
-            HoldStep.Words -> "What you allow"
+            HoldStep.Hours -> HOURS_TITLE
+            HoldStep.Words -> WORDS_TITLE
         }
 
 @Composable
@@ -127,20 +134,23 @@ private fun Step(
     onTakeBack: () -> Unit,
 ) {
     val blocked = sheet.blocked
+    val onHours = { routes.onHours(viewModel.dealId) }
     when {
         blocked != null -> {
             // What stands can be read, also when nothing new can be allowed: a seller has said yes, for one.
-            Given(sheet.given)
+            Given(sheet.given, ui.hoursEnd, onHours)
             DealCard(blocked.line, null, Modifier.testTag("hold.blocked"), tone = DealTone.Warn, live = true)
             DealButtons(
                 DealAction("Change search", { routes.onEdit(viewModel.dealId) }, tag = "hold.edit").takeIf { blocked.code in SAY_IT_FIRST },
                 quiet = DealAction("Back", routes.onBack, tag = "hold.back"),
             )
         }
-        ui.step == HoldStep.Reserve -> ReserveStep(sheet, ui, online, viewModel, routes.onBack, onTakeBack)
+        ui.step == HoldStep.Reserve -> ReserveStep(sheet, ui, online, viewModel, routes.onBack, onHours, onTakeBack)
         ui.step == HoldStep.Card -> CardStep(sheet.hold, ui, online, viewModel, routes.onAddCard)
-        ui.step == HoldStep.Hours -> HoursStep(sheet.hold, ui.draft, viewModel)
-        else -> WordsStep(ui, online, viewModel)
+        else ->
+            ui.words?.let {
+                WordsToAllow(it, online, ui.working, onYes = viewModel::allow, onChange = { viewModel.go(HoldStep.Card) })
+            }
     }
 }
 
@@ -149,11 +159,16 @@ private val SAY_IT_FIRST = setOf("NOT_NEGOTIATING", "KIND_MISSING", "LIMIT_MISSI
 
 /** What stands already, over the choice of a new one, with the words they allowed. */
 @Composable
-private fun Given(given: HoldPermissionDto?) {
+private fun Given(
+    given: HoldPermissionDto?,
+    hoursEnd: HoursEnd?,
+    onHours: () -> Unit,
+) {
     if (given?.stands != true) return
     var reads by rememberSaveable { mutableStateOf(false) }
     DealGroup {
         DealCard(given.title, given.line, Modifier.testTag("hold.given"), tone = DealTone.Good)
+        AllowedHours(given.hours, "hold.given.hours", hoursEnd, onHours)
         given.text?.takeIf { it.isNotBlank() }?.let { words ->
             CareTextAction(if (reads) "Close" else "Read what you allowed", { reads = !reads }, Modifier.testTag("hold.given.read"))
             if (reads) AllowedWords(words)
@@ -169,12 +184,13 @@ private fun ReserveStep(
     online: Boolean,
     viewModel: HoldPermissionViewModel,
     onBack: () -> Unit,
+    onHours: () -> Unit,
     onTakeBack: () -> Unit,
 ) {
     val reserve = sheet.reserve
     val draft = ui.draft
     val stands = sheet.given?.stands == true
-    Given(sheet.given)
+    Given(sheet.given, ui.hoursEnd, onHours)
     DealHeading(reserve.title)
     DealRows(reserve.rows, Modifier.testTag("hold.search"))
     DealChoice(
@@ -215,28 +231,31 @@ private fun CardStep(
     val draft = ui.draft
     DealHeading(hold.title)
     Cards(hold, draft, viewModel, onAddCard)
-    val hours = hoursProblem(draft.week, draft.weekend, hold.hours.widest)
-    DealRowsCard(
-        rows =
-            buildList<@Composable () -> Unit> {
-                add {
-                    DollarsRow("Per purchase", draft.purchase, draft.purchaseProblem(hold), "hold.purchase", placeholder = "") {
-                        viewModel.change(draft.copy(purchase = it))
+    DealGroup {
+        DealRowsCard(
+            rows =
+                buildList<@Composable () -> Unit> {
+                    add {
+                        DollarsRow("Per purchase", draft.purchase, draft.purchaseProblem(hold), "hold.purchase", placeholder = "") {
+                            viewModel.change(draft.copy(purchase = it))
+                        }
                     }
-                }
-                add {
-                    DollarsRow("Monthly cap", draft.month, draft.monthProblem(hold), "hold.month", placeholder = "") {
-                        viewModel.change(draft.copy(month = it))
+                    add {
+                        DollarsRow("Monthly cap", draft.month, draft.monthProblem(hold), "hold.month", placeholder = "") {
+                            viewModel.change(draft.copy(month = it))
+                        }
                     }
-                }
-                hold.used?.let { used -> add { DealRow("Used this month", used.text, Modifier.testTag("hold.used")) } }
-                add {
-                    val words = hoursWords(draft.week, draft.weekend)
-                    DealRow("Hours", words, Modifier.testTag("hold.hours"), onClick = { viewModel.go(HoldStep.Hours) }, does = "Change")
-                }
-            },
-    )
-    hours?.let { DealProblem(it) }
+                    hold.used?.let { used -> add { DealRow("Used this month", used.text, Modifier.testTag("hold.used")) } }
+                    add {
+                        val words = hoursWords(draft.week, draft.weekend)
+                        DealRow("Hours", words, Modifier.testTag("hold.hours"), onClick = { viewModel.go(HoldStep.Hours) }, does = "Change")
+                    }
+                },
+        )
+        // Beside the hours, before anything is allowed: these are only how it begins, and theirs to change.
+        hold.hours.about?.let { DealNote(it, Modifier.testTag("hold.about")) }
+        AnyTimeLine(hold.hours.any, draft.week, draft.weekend)
+    }
     draft.monthLine(hold)?.let { DealCard(it, null, Modifier.testTag("hold.used.line"), tone = DealTone.Warn) }
     DealChoice(
         hold.option.title.orEmpty(),
@@ -248,9 +267,10 @@ private fun CardStep(
         enabled = !ui.working && hold.blocked == null,
         box = true,
     )
-    hold.notes.filter { it.title != null }.forEach { DealCard(it.title.orEmpty(), it.line, tone = DealTone.Warn) }
+    val notes = hold.notes.filterNot { it.key == HoldTextDto.HOURS && hold.hours.about != null }
+    notes.filter { it.title != null }.forEach { DealCard(it.title.orEmpty(), it.line, tone = DealTone.Warn) }
     hold.cards.firstOrNull { it.id == draft.cardId }?.line?.let { DealNote(it, Modifier.testTag("hold.cardLine")) }
-    hold.notes.filter { it.title == null }.forEach { note -> note.line?.let { DealNote(it) } }
+    notes.filter { it.title == null }.forEach { note -> note.line?.let { DealNote(it) } }
     DealButtons(
         DealAction(
             hold.allow,
@@ -318,74 +338,55 @@ private fun Cards(
     }
 }
 
-/** Never wider than anybody may have them; looking and negotiating don't wait for them. */
 @Composable
 private fun HoursStep(
     hold: CardHoldSheetDto,
     draft: HoldDraft,
     viewModel: HoldPermissionViewModel,
+    onBack: () -> Unit,
 ) {
     var week by rememberSaveable(stateSaver = RangeSaver) { mutableStateOf(draft.week) }
     var weekend by rememberSaveable(stateSaver = RangeSaver) { mutableStateOf(draft.weekend) }
-    val problem = hoursProblem(week, weekend, hold.hours.widest)
-    DealHeading(hold.hours.title)
-    Range("Monday to Friday", week, "hold.week") { week = it }
-    Range("Saturday and Sunday", weekend, "hold.weekend") { weekend = it }
-    problem?.let { DealProblem(it) }
-    hold.hours.anyHour?.let { DealCard(it.title.orEmpty(), it.line, tone = DealTone.Good) }
-    hold.hours.waits?.takeIf { problem == null }?.let { DealCard(it.title.orEmpty(), waitsWords(week), tone = DealTone.Info) }
-    hold.hours.line?.takeIf { it != problem }?.let { DealNote(it) }
-    DealButtons(
-        DealAction(
-            "Save hours",
-            {
-                viewModel.change(draft.copy(week = week, weekend = weekend))
-                viewModel.go(HoldStep.Card)
-            },
-            enabled = problem == null,
-            tag = "hold.saveHours",
-        ),
-        quiet = DealAction("Back", { viewModel.go(HoldStep.Card) }, tag = "hold.hoursBack"),
+    HoursPage(
+        hold.hours,
+        week,
+        weekend,
+        { days, ends ->
+            week = days
+            weekend = ends
+        },
+        onBack,
+        Modifier.testTag("hold.Hours"),
+        save =
+            DealAction(
+                "Save hours",
+                {
+                    viewModel.change(draft.copy(week = week, weekend = weekend))
+                    viewModel.go(HoldStep.Card)
+                },
+                enabled = week.problem == null && weekend.problem == null,
+                tag = "hold.saveHours",
+            ),
+        quiet = DealAction("Back", onBack, tag = "hold.hoursBack"),
     )
-}
-
-@Composable
-private fun Range(
-    label: String,
-    range: HoldRangeDto,
-    tag: String,
-    onChange: (HoldRangeDto) -> Unit,
-) = DealGroup {
-    var picksStart by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    DealLabel(label)
-    HourBoxes(range.from, range.to, tag) { picksStart = it }
-    picksStart?.let { starts ->
-        TimeOnlyPickerDialog(
-            initial = (if (starts) range.from else range.to).time(),
-            onSelect = { time ->
-                onChange(if (starts) range.copy(from = time.toQuarter()) else range.copy(to = time.toQuarter()))
-                picksStart = null
-            },
-            onDismiss = { picksStart = null },
-        )
-    }
 }
 
 /** The very words that are kept with the permission. Who they are is asked after them. */
 @Composable
-private fun WordsStep(
-    ui: HoldPermissionUi,
+internal fun WordsToAllow(
+    words: HoldWordsDto,
     online: Boolean,
-    viewModel: HoldPermissionViewModel,
+    working: Boolean,
+    onYes: () -> Unit,
+    onChange: () -> Unit,
 ) {
-    val words = ui.words ?: return
     DealHeading("Read this before you say yes")
     AllowedWords(words.text, Modifier.testTag("hold.words"))
-    words.line?.let { DealCard(it, null, Modifier.testTag("hold.words.line"), tone = DealTone.Warn) }
+    listOfNotNull(words.line, words.hoursLine).forEach { DealCard(it, null, Modifier.testTag("hold.words.line"), tone = DealTone.Warn) }
     DealNote("Next I ask you to prove that it’s you.")
     DealButtons(
-        DealAction(words.button, viewModel::allow, enabled = online, busy = ui.working, tag = "hold.yes"),
-        quiet = DealAction("Change something", { viewModel.go(HoldStep.Card) }, busy = ui.working, tag = "hold.change"),
+        DealAction(words.button, onYes, enabled = online, busy = working, tag = "hold.yes"),
+        quiet = DealAction("Change something", onChange, busy = working, tag = "hold.change"),
         why = DealWords.OFFLINE.takeIf { !online },
     )
 }

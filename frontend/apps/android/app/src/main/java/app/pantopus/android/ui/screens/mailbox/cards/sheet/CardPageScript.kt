@@ -16,29 +16,32 @@ internal object CardPageScript {
      * Opens first, on the website's own address and in no history, and goes on to [url]. It hands over what goes along (in
      * the tab's storage, never in the address). The page keeps the links of the cards made here, the keys that take them back
      * and a card half written, and nothing else holds them. They are this account's alone: signing out empties the web view's
-     * storage (`HolidayCardsRepository.forgetCardPages`), and should another account's still be here, they go now.
+     * storage (`HolidayCardsRepository.forgetCardPages`), and should another account's still be here, they go now. [from]
+     * fills "From" until a card made here was signed with another name.
      */
     fun door(
         url: String,
         account: String,
         going: CardGoing,
+        from: String = "",
     ): String {
         val along = JSONObject()
         going.to?.let { along.put("pantopus:card-next-to", it) }
         if (going.words.isNotEmpty()) along.put("pantopus:card-next-words", going.words)
         if (going.quiet) along.put("pantopus:card-next-quiet", "1")
-        val told = JSONObject().put("url", url).put("account", account).put("along", along)
+        val told = JSONObject().put("url", url).put("account", account).put("along", along).put("from", from)
         // Inside a script element: no "</script>" in what someone typed may end it.
         val safe = told.toString().replace("<", "\\u003c")
         return """
             <!doctype html><meta name="viewport" content="width=device-width"><script>
             (() => {
-              const { url, account, along } = $safe;
+              const { url, account, along, from } = $safe;
               try {
                 if (localStorage.getItem('pantopus:app-account') !== account) {
                   localStorage.clear();
                   localStorage.setItem('pantopus:app-account', account);
                 }
+                if (from && !localStorage.getItem('pantopus:card-from-name')) localStorage.setItem('pantopus:card-from-name', from);
                 sessionStorage.clear();
                 sessionStorage.setItem('pantopus:app', 'android');
                 for (const [key, value] of Object.entries(along)) sessionStorage.setItem(key, value);

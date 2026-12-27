@@ -459,21 +459,21 @@ public final class OffersViewModel: ListOfRowsDataSource {
     /// Confirm copy for Accept. Paid offers authorize a hold first, so
     /// the dialog quotes the exact amount (RN `handleAcceptBid`).
     public static func acceptConfirmTitle(for dto: BidDTO) -> String {
-        (dto.bidAmount ?? 0) > 0 ? "Authorize payment method?" : "Accept offer"
+        (dto.bidAmount ?? 0) > 0 ? "Hold the money for this offer?" : "Accept offer"
     }
 
     public static func acceptConfirmMessage(for dto: BidDTO) -> String {
         guard let amount = dto.bidAmount, amount > 0 else {
             return "Accept this offer?"
         }
-        return "Pantopus will place a temporary authorization hold of "
-            + formatUSD(amount)
-            + ". You are charged only after you confirm the task is completed. "
-            + "If canceled per policy, the hold is released (or only applicable fees apply)."
+        return formatUSD(amount)
+            + " is held on your card now, and charged when you confirm the work. If you don’t answer or report a problem within "
+            + "three days after it’s marked done, it counts as confirmed. If you call the task off before it starts, the hold is "
+            + "released; a late cancellation can cost a fee, which you see first."
     }
 
     public static func acceptConfirmCTA(for dto: BidDTO) -> String {
-        (dto.bidAmount ?? 0) > 0 ? "Continue to Payment" : "Accept"
+        (dto.bidAmount ?? 0) > 0 ? "Go on" : "Accept"
     }
 
     /// `$120.00` — the accept dialog quotes cents, unlike the row's

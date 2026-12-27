@@ -188,6 +188,7 @@ public struct FaceIDConfirmSheet: View {
                 Text(party.role)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: Spacing.s1) {
                     Text(party.name)
                         .font(.system(size: 13.5, weight: .semibold))
@@ -220,22 +221,18 @@ public struct FaceIDConfirmSheet: View {
         let coOwnerClause = coOwnerNames.isEmpty
             ? ""
             : "\(coOwnerNames) must approve before it takes effect. "
-        return "you grant \(recipientName) ownership of \(homeAddress) and forfeit your own "
-            + "owner record. They must verify ownership before the transfer completes. "
+        return "You stop being an owner of \(homeAddress) at once and stay a household member. "
+            + "\(recipientName) becomes its owner once they have shown that they own it. "
             + coOwnerClause
-            + "The request will be recorded in this home's history after confirmation."
+            + "This home's history keeps it."
     }
 
     private var legal: some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
-            (Text("By confirming with \(biometryLabel): ")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.Color.appText)
-                + Text(legalGrantCopy)
+            Text(legalGrantCopy)
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.Color.appTextSecondary)
-            )
-            .lineSpacing(2)
+                .lineSpacing(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, Spacing.s2 + 2)
@@ -301,7 +298,7 @@ public struct FaceIDConfirmSheet: View {
         parties: [
             ConfirmSheetParty(
                 id: "you",
-                role: "From",
+                role: "From, at once",
                 name: "You · Daniel Kovács",
                 initials: "DK",
                 avatarStart: Theme.Color.primary500,
@@ -311,7 +308,7 @@ public struct FaceIDConfirmSheet: View {
             ),
             ConfirmSheetParty(
                 id: "maya",
-                role: "To",
+                role: "To, once they show they own it",
                 name: "buyer@example.com",
                 initials: "B",
                 avatarStart: Theme.Color.business,

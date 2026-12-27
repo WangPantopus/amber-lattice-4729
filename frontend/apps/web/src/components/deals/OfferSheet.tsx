@@ -19,7 +19,7 @@ import { Caption, FIELD, FIELDS, FieldRow, InfoCard, Lines, Note, OneOf, SheetBu
 import TalkMoney from './TalkMoney';
 import TimeFields from './TimeFields';
 import type { Went } from './useTalk';
-import { NOT_CONFIRMED, OFFLINE_NOT_SENT, isRefusal, reasonOf, statusOf } from './words';
+import { NOT_CONFIRMED, OFFLINE_NOT_SENT, isRefusal, reasonOf, statusOf, wordsIn } from './words';
 
 export interface OfferStart {
   form: deals.TalkForm;
@@ -61,7 +61,7 @@ export default function OfferSheet({ gigId, start, onClose, onSend, onStale }: {
       const preview = await deals.previewOffer(gigId, start.about, terms);
       setSeen({ terms, preview }); setView('preview');
     } catch (error) {
-      if (statusOf(error) === 409) onStale(reasonOf(error)); else setProblem(isRefusal(error) || (statusOf(error) ?? 0) >= 500 ? (error as Error).message : 'We couldn’t check this. Try again.');
+      if (statusOf(error) === 409) onStale(reasonOf(error)); else setProblem(isRefusal(error) || (statusOf(error) ?? 0) >= 500 ? wordsIn(error) : 'We couldn’t check this. Try again.');
     } finally {
       setWorking(false);
     }

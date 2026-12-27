@@ -175,6 +175,9 @@ class HolidayCardsRepository
         /** Whose cards a card's page keeps on this phone. */
         fun account(): String? = signedInAccount()
 
+        /** The name on their account, for "From" on a card. */
+        fun accountName(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.displayName
+
         /**
          * Someone looked on the sheet for an occasion there is no card of its own for: which of the server's own occasions, or
          * "other". Never the words, and sent signed out, so it says what is missing and not who missed it.

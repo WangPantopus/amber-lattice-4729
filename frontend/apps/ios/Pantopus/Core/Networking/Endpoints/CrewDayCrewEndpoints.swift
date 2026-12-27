@@ -32,8 +32,8 @@ enum CrewDayCrewEndpoints {
     }
 
     /// `POST /requests/:id/decline`. Route `backend/routes/crewDays.js:128`.
-    static func decline(requestId: String, note: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(base)/requests/\(requestId)/decline", body: ["note": note])
+    static func decline(requestId: String, businessId: String, note: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(base)/requests/\(requestId)/decline", body: ["note": note, "business_id": businessId])
     }
 
     // MARK: One day

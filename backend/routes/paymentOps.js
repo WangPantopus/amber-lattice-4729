@@ -456,7 +456,7 @@ async function checkMoneyStalls(now = new Date()) {
   const checks = [
     {
       key: 'pantopus-stuck-capture-pending', title: 'Payments stuck being captured',
-      words: (n) => `${n} payment(s) have been 'capture_pending' for over 30 minutes. The card may be charged with nothing recorded; the payout job takes them up each hour.`,
+      words: (n) => `${n} payment(s) have been 'capture_pending' for over 30 minutes. The card may be charged with nothing recorded. The payout job takes them up each hour. A request’s own clock asks Stripe every few minutes; one that was never charged waits for its hold’s end, or for support’s decision.`,
       query: () => supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true })
         .eq('payment_status', PAYMENT_STATES.CAPTURE_PENDING).lte('updated_at', ago(30)),
     },
@@ -576,14 +576,14 @@ router.get('/item-problems', async (req, res) => {
 });
 
 router.post('/item-problems/:offerId', async (req, res) => {
-  const { what, note, starts_at: startsAt, ends_at: endsAt, request_id: requestId } = req.body || {};
+  const { what, note, to_both: toBoth, starts_at: startsAt, ends_at: endsAt, request_id: requestId } = req.body || {};
   const said = typeof note === 'string' ? note.trim() : '';
   const instant = (value) => value == null || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
   if (!REFUND_ROW.test(req.params.offerId) || !['begin', 'ask', 'new_time', 'let_go', 'give_back', 'settle'].includes(what) || said.length > 1000 || !instant(startsAt) || !instant(endsAt) || (requestId != null && !REFUND_ROW.test(String(requestId)))) {
     return res.status(400).json({ error: 'Look at this again.', code: 'INVALID_REQUEST' });
   }
   try {
-    const problem = await require('../services/marketplace/handoverProblems').act({ offerId: req.params.offerId, adminId: req.user.id, what, note: said || null, startsAt, endsAt, requestId });
+    const problem = await require('../services/marketplace/handoverProblems').act({ offerId: req.params.offerId, adminId: req.user.id, what, note: said || null, toBoth: toBoth === true, startsAt, endsAt, requestId });
     auditLog(`item_problem_${what}`, req.user.id, { offer_id: req.params.offerId });
     return res.json({ problem });
   } catch (err) {
@@ -656,6 +656,38 @@ router.post('/task-endings/:gigId', async (req, res) => {
     if (err.statusCode && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.message, code: err.code });
     logger.error('payment-ops task ending error', { error: err.message, gigId: req.params.gigId });
     return res.status(503).json({ error: "That wasn't saved. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+// ============================================================
+// Requests that wait for a decision (services/dispatch/problems.js): one of the two said that something is wrong with help, a job or an item.
+// The work counts as confirmed, or everything held and paid for it goes back. Both read the note.
+// ============================================================
+router.get('/request-problems', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const id = req.query.request ? String(req.query.request) : null;
+  if (id && !REFUND_ROW.test(id)) return res.status(400).json({ error: 'This request could not be found.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json({ requests: await require('../services/dispatch/problems').list({ id }) });
+  } catch (err) {
+    logger.error('payment-ops request problems error', { error: err.message });
+    return res.status(503).json({ error: "We couldn't read these. Please try again.", code: 'UNAVAILABLE' });
+  }
+});
+
+router.post('/request-problems/:requestId', async (req, res) => {
+  const { what } = req.body || {};
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+  if (!REFUND_ROW.test(req.params.requestId) || !['confirm', 'give_back'].includes(what)) return res.status(400).json({ error: 'Look at this again.', code: 'INVALID_REQUEST' });
+  if (note.length < 5 || note.length > 500) return res.status(400).json({ error: 'Write a sentence that both will read (at most 500 characters).', code: 'NOTE' });
+  try {
+    const row = await require('../services/dispatch/problems').decide({ dispatchId: req.params.requestId, adminId: req.user.id, what, note });
+    auditLog(`request_problem_${what}`, req.user.id, { dispatch_id: row.id });
+    return res.json({ id: row.id, status: row.status });
+  } catch (err) {
+    if (err.statusCode && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.message, code: err.code });
+    logger.error('payment-ops request problem error', { error: err.message, dispatchId: req.params.requestId });
+    return res.status(503).json({ error: "That wasn't finished. Press it again: nothing is charged or given back twice.", code: 'UNAVAILABLE' });
   }
 });
 

@@ -99,7 +99,7 @@ public enum PostGigV1CancellationPolicy: String, CaseIterable, Identifiable, Sen
         switch self {
         case .flexible: "Free cancellation anytime before work starts."
         case .standard: "Free within 1 hour of acceptance. After that, 5% fee."
-        case .strict: "10% fee after acceptance. 50% after work starts."
+        case .strict: "Free within 10 minutes of acceptance. 10% fee after."
         }
     }
 }

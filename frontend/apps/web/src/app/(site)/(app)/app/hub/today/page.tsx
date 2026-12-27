@@ -45,6 +45,7 @@ import { PlaceRefreshContext } from '@/components/place/detail/SectionGap';
 import AddressCalendarCard, { type PickupCardAsk } from '@/components/place/detail/AddressCalendarCard';
 import { NeedsYouPlace, TodayNeedsYouCard, TodayPickupQuestion, generalGarbageDate, generalSchedule, pickupKindsLine, webPathForNeed, type NeedsYouRow } from '@/components/hub/TodayHouse';
 import TodayAsk from '@/components/hub/TodayAskBar';
+import TodayStarts from '@/components/hub/TodayStarts';
 import AgeLine from '@/components/takenCareOf/AgeLine';
 import { NeedsYouHeld } from '@/components/takenCareOf/NeedsYouPlace';
 import { CouldNotLoad, Row, RowList } from '@/components/takenCareOf/parts';
@@ -363,6 +364,8 @@ export default function HubTodayPage() {
   const rightNowBelow = rightNow.place === 'below' ? rightNowCard : null;
   const primaryRead = usePrimaryHome({ enabled: hasToken && (simpler || (!!today && today.display_mode !== 'hidden')) });
   const primaryHome = primaryRead.data?.home;
+  // The links under the Ask bar: the two that search near home need one. A read that failed doesn't take them away; their pages say what is missing.
+  const hasHome = primaryRead.data ? !!primaryHome : primaryRead.isError ? true : undefined;
   const weather = briefing?.weather ?? null;
   const location = briefing?.location;
   // One Today (founder, 2026-12-03): At home is also Place's Today page for your main home, as on the apps: the hours
@@ -658,7 +661,7 @@ export default function HubTodayPage() {
     const waits = oneNeed.lead || oneNeed.undoing || oneNeed.problem || oneNeed.elsewhere || oneNeed.takingCare?.line;
     const first = !!oneNeed.undoing || oneNeed.lead?.group === 'soon';
     return (
-      <FirstVisitPage top={topFor(false)} opening={opening} onChoose={openChoice.choose}
+      <FirstVisitPage top={topFor(false)} opening={opening} onChoose={openChoice.choose} underAsk={<TodayStarts home={hasHome} />}
         before={<><TodayPlans /><TodayCrewDays />{doorCards}{waits && first ? oneNeedCard : null}</>}
         after={(
           <>
@@ -749,7 +752,7 @@ export default function HubTodayPage() {
           </div>
         )}
         {/* The Ask bar works at once, before the day is here */}
-        {loading && simpler ? <div className="mt-4 space-y-4"><TodayAsk on homeId={null} />{oneNeedCard}</div> : null}
+        {loading && simpler ? <div className="mt-4 space-y-4"><TodayAsk on homeId={null} home={hasHome} />{oneNeedCard}</div> : null}
 
         {/* A refresh failed and the briefing shown is older than its max shown age */}
         {!loading && showStaleLine && !(simpler && query.isFetching) && (
@@ -765,7 +768,7 @@ export default function HubTodayPage() {
             what needs you come first all the same */}
         {!loading && !briefing ? (
           <div className="mb-4 space-y-4">
-            <TodayAsk on={simpler} homeId={null} />
+            <TodayAsk on={simpler} homeId={null} home={hasHome} />
             {needsYou}
           </div>
         ) : null}
@@ -879,7 +882,7 @@ export default function HubTodayPage() {
 
               {/* Ask Pantopus, Order & Book, Pay and Post, right under the house (navigation simplification, spec 2.1) */}
               <div className={`mx-5 mb-4${briefing.weather && sky ? '' : ' mt-3'}`}>
-                <TodayAsk on={simpler} homeId={primaryHome?.id ?? null} />
+                <TodayAsk on={simpler} homeId={primaryHome?.id ?? null} home={hasHome} />
               </div>
             </div>
 

@@ -24,6 +24,8 @@ data class HoldPermissionDto(
     @Json(name = "take_back") val takeBack: HoldTakeBackDto? = null,
     /** On the permission's own page: the words they allowed, to be read again. */
     val text: String? = null,
+    /** While one for a card stands: when it may hold it. */
+    val hours: HoldHoursRowDto? = null,
 ) {
     /** Something is allowed, and can be taken back. */
     val stands: Boolean get() = takeBack != null
@@ -38,6 +40,24 @@ data class HoldPermissionDto(
         const val HOLD = "hold"
     }
 }
+
+/** The row "Hours" of a permission that stands: "8 AM to 9 PM, weekends any time". */
+@JsonClass(generateAdapter = true)
+data class HoldHoursRowDto(
+    val text: String = "",
+    /** Null while the bank is being asked. */
+    val change: HoldChangeDto? = null,
+) {
+    override fun toString(): String = "HoldHoursRow"
+}
+
+/** "Change hours", on the page of the search and on an offer that waits for them. */
+@JsonClass(generateAdapter = true)
+data class HoldChangeDto(
+    val label: String,
+    /** The search it is for, on an offer: that page doesn't know it. */
+    @Json(name = "deal_id") val dealId: String? = null,
+)
 
 @JsonClass(generateAdapter = true)
 data class HoldTakeBackDto(
@@ -104,7 +124,13 @@ data class CardHoldSheetDto(
 data class HoldTextDto(
     val title: String? = null,
     val line: String? = null,
-)
+    /** Which one of the notes: [HOURS] says what [HoldHoursDto.about] says beside the row already. */
+    val key: String? = null,
+) {
+    companion object {
+        const val HOURS = "hours"
+    }
+}
 
 @JsonClass(generateAdapter = true)
 data class HoldCardDto(
@@ -131,27 +157,88 @@ data class HoldLimitDto(
     override fun toString(): String = "HoldLimit"
 }
 
+/** When a card may be held, and the words around it (docs/product/deal-agent/20-hold-hours-contract.md, section 2). */
 @JsonClass(generateAdapter = true)
 data class HoldHoursDto(
     val week: HoldRangeDto = HoldRangeDto(),
     val weekend: HoldRangeDto = HoldRangeDto(),
-    val widest: HoldRangeDto = HoldRangeDto(),
     val title: String = "",
     @Json(name = "any_hour") val anyHour: HoldTextDto? = null,
     val waits: HoldTextDto? = null,
-    val line: String? = null,
+    /** That 8 AM to 9 PM is only how it begins: read beside the row "Hours", before they agree. Null once they have. */
+    val about: String? = null,
+    /** "Any time", and what it means for them: read as long as it is on. */
+    val any: HoldTextDto? = null,
+    /** Under a range that goes past midnight. */
+    @Json(name = "past_midnight") val pastMidnight: String? = null,
 ) {
+    /** These are its hours. */
+    fun isAt(
+        week: HoldRangeDto,
+        weekend: HoldRangeDto,
+    ): Boolean = this.week.sameAs(week) && this.weekend.sameAs(weekend)
+
     override fun toString(): String = "HoldHours"
 }
 
-/** From "09:00" to "19:00", in steps of a quarter of an hour. */
+/**
+ * From "09:00" to "19:00", in steps of a quarter of an hour; an end that isn't later than the start is the next morning. Or
+ * [any]: no hours at all on these days, which is a value of its own. The two times stay beside it, to come back to.
+ */
 @JsonClass(generateAdapter = true)
 data class HoldRangeDto(
     val from: String = "08:00",
     val to: String = "21:00",
+    val any: Boolean = false,
 ) {
+    /** Whether both mean the same: beside "Any time" the two times say nothing. */
+    fun sameAs(other: HoldRangeDto): Boolean = if (any || other.any) any == other.any else from == other.from && to == other.to
+
+    internal fun toJson(): JSONObject = if (any) JSONObject().put("any", true) else JSONObject().put("from", from).put("to", to)
+
     override fun toString(): String = "HoldRange"
 }
+
+/** `GET …/hold-permission/hours`: what they have, to be changed. */
+@JsonClass(generateAdapter = true)
+data class HoldHoursSheetDto(
+    val revision: Int = 1,
+    /** In place of the button. */
+    val blocked: HoldBlockedDto? = null,
+    val hours: HoldHoursDto = HoldHoursDto(),
+    @Json(name = "text_version") val textVersion: Int = 1,
+    val save: String = "",
+) {
+    override fun toString(): String = "HoldHoursSheet"
+}
+
+/** Other hours for a permission that stands: first for its words, then as their yes. */
+data class HoldHoursYes(
+    val revision: Int,
+    val textVersion: Int,
+    val week: HoldRangeDto,
+    val weekend: HoldRangeDto,
+    /** The words they read; null while they are only asked for. */
+    val textKey: String? = null,
+    /** As in [HoldYes]. */
+    val verifiedBy: String? = null,
+) {
+    fun toJson(): RawJson {
+        val body = JSONObject().put("revision", revision).put("text_version", textVersion).put("hours", hoursJson(week, weekend))
+        textKey?.let { body.put("text_key", it).put("verified_by", verifiedBy ?: JSONObject.NULL) }
+        return RawJson(body.toString())
+    }
+
+    /** These are the hours that [now] says. */
+    fun isIn(now: HoldHoursDto): Boolean = now.isAt(week, weekend)
+
+    override fun toString(): String = "HoldHoursYes"
+}
+
+private fun hoursJson(
+    week: HoldRangeDto,
+    weekend: HoldRangeDto,
+) = JSONObject().put("week", week.toJson()).put("weekend", weekend.toJson())
 
 /** What they chose. [hold] null: "Ask me before any hold". */
 data class HoldYes(
@@ -194,9 +281,7 @@ data class HoldChoice(
             .put("per_purchase_cents", perPurchaseCents)
             .put("month_cents", monthCents)
             .put("text_version", textVersion)
-            .put("hours", JSONObject().put("week", week.toJson()).put("weekend", weekend.toJson()))
-
-    private fun HoldRangeDto.toJson(): JSONObject = JSONObject().put("from", from).put("to", to)
+            .put("hours", hoursJson(week, weekend))
 
     override fun toString(): String = "HoldChoice"
 }
@@ -207,8 +292,10 @@ data class HoldWordsDto(
     val text: String = "",
     @Json(name = "text_key") val textKey: String = "",
     val button: String = "",
-    /** The month, for what they chose: less is left than that. */
+    /** The month, for what they chose: less is left than that. For other hours, what "Any time" means. */
     val line: String? = null,
+    /** Beside [line], when they allow it: what "Any time" means, if they chose it. */
+    @Json(name = "hours_line") val hoursLine: String? = null,
 ) {
     override fun toString(): String = "HoldWords"
 }

@@ -15,6 +15,7 @@ import Badge from '../Badge';
 import ClockNote from '../ClockNote';
 import { Caption, FIELDS, InfoCard, Lines, Note, OpenRow, SheetButtons, dollarsOf } from '../parts';
 import { momentText } from '../times';
+import { hoursPath } from '../hold/paths';
 import PurchaseReceipt from '../hold/PurchaseReceipt';
 import { useHeld } from '../useHeld';
 import { NOT_CONFIRMED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf } from '../words';
@@ -50,9 +51,15 @@ export function EndedOffer({ offer, forSale, takenDown, sellerId }: { offer: dea
   const bought = offer.status === 'completed';
   if (!bought && (offer.status === 'withdrawn' || Date.now() - Date.parse(offer.updated_at) > WEEK_MS)) return null;
   const total = offer.view?.total_cents ? dollarsOf(offer.view.total_cents) : null;
+  // A sale whose money went back, or is on its way: the server's own sentence, the one on every list. It is nobody's "It's yours".
+  const back = bought && offer.badge?.key === 'canceled' ? offer.badge : null;
   return (
     <div className="mb-6">
-      {bought ? (
+      {back ? (
+        <InfoCard tone="plain" title={back.line ?? back.label} testId="myOffer.givenBack">
+          <span className="flex flex-wrap gap-x-3">{sellerId ? <Link href={`/app/chat/conversation/${encodeURIComponent(sellerId)}`} className={TEXT_BUTTON}>Message the seller</Link> : null}<PurchaseReceipt offer={offer} /></span>
+        </InfoCard>
+      ) : bought ? (
         <InfoCard tone="good" title="It’s yours" line={total ? `You agreed on ${total}. This sale is done.` : 'This one is done.'} testId="myOffer.bought">
           <span className="flex flex-wrap gap-x-3">{sellerId ? <Link href={`/app/chat/conversation/${encodeURIComponent(sellerId)}`} className={TEXT_BUTTON}>Message the seller</Link> : null}<PurchaseReceipt offer={offer} /></span>
         </InfoCard>
@@ -125,6 +132,10 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
   /** The one step that is missing (drawing 83A). */
   const pay = handover && !holdEnded ? null : kept?.pay ?? null;
   const byItself = kept ? cardWords(offer) : null;
+  /** Pantopus waits for their hours: the way to change them, right under the sentence that says so. */
+  const changeHours = kept?.change_hours?.deal_id ? <Link href={hoursPath(kept.change_hours.deal_id, true)} className={TEXT_BUTTON} data-testid="myOffer.changeHours">{kept.change_hours.label}</Link> : null;
+  /** The bank is being asked for that hold right now: nothing to pay, and no other way, beside that sentence. */
+  const asking = !!byItself && !pay && !handover;
   const [holding, setHolding] = useState(false);
   const letGo = async () => {
     if (!(await askFirst({ title: 'Release this reservation?', description: 'It’s on sale again, and the seller is told. Nothing was charged.', confirmLabel: kept?.cancel?.label ?? 'Release reservation', cancelLabel: 'Keep it', variant: 'destructive' }))) return;
@@ -154,9 +165,9 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
           {pay ? (
             <div className="space-y-2.5" data-testid="myOffer.payStep">
               {holdEnded ? <InfoCard tone="warn" title={holdEnded.title} line={holdEnded.line} testId="myOffer.holdEnded" /> : null}
-              {byItself ? <InfoCard tone="plain" title={byItself} testId="myOffer.byItself" /> : null}
+              {byItself ? <InfoCard tone="plain" title={byItself} testId="myOffer.byItself">{changeHours}</InfoCard> : null}
               <p className="px-1 text-[16px] leading-6 text-app-text">{offer.badge ? null : <><strong className="font-bold">{pay.title}</strong><br /></>}{pay.line}</p>
-              {kept?.before_hold && !byItself ? <Note testId="myOffer.beforeHold">{kept.before_hold}</Note> : null}
+              {kept?.before_hold && !byItself ? <><Note testId="myOffer.beforeHold">{kept.before_hold}</Note>{changeHours}</> : null}
               {offer.checkout?.can_continue === false ? <InfoCard tone="plain" title={PAID[offer.checkout.state] ?? 'We can’t open the card form right now. Try again in a moment.'} status testId="myOffer.pay" />
                 : <button type="button" onClick={() => setHolding(true)} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.hold">{pay.button}</button>}
               <p className="px-1 text-center text-[14px] leading-5 text-app-text-secondary">{pay.note}</p>
@@ -179,7 +190,7 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
           {accepted && !outdated && !pay ? (
             <>
               {kept?.what_happens && !handover ? <div className="px-1"><h3 className="text-[15px] font-bold leading-6 text-app-text">{kept.what_happens.title}</h3><p className="text-[15px] leading-6 text-app-text-secondary">{kept.what_happens.line}</p></div> : until && !handover ? <Note testId="myOffer.until">It’s held for you until {until}.</Note> : null}
-              {price && !handover ? <Note testId="myOffer.pay">{PAID[offer.checkout?.state ?? ''] ?? 'Payment is a separate step. You can pay by card in the Pantopus app, or agree on another way with the seller in Messages.'}</Note> : null}
+              {price && !handover && !asking ? <Note testId="myOffer.pay">{PAID[offer.checkout?.state ?? ''] ?? 'Payment is a separate step. You can pay by card in the Pantopus app, or agree on another way with the seller in Messages.'}</Note> : null}
             </>
           ) : null}
           {outdated ? <Note>{accepted ? 'Keep it, and you go on as agreed. Until then your card isn’t charged. Leave the sale, and the item is on sale again.' : 'Keep it, and it stays as it is. Withdraw it, and it’s gone; you can make a new one.'}</Note> : null}
@@ -192,7 +203,7 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
                   <>
                     {confirm && !handover ? <button type="button" onClick={() => { void finish(); }} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.have">{busy === 'finish' ? 'Saving…' : confirm.yes}</button> : null}
                     {chat ? <Link href={chat} className={confirm && !handover ? `w-full ${QUIET_BUTTON}` : `min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.chat">Message the seller</Link> : null}
-                    {confirm || handover ? null : <button type="button" onClick={() => { void finish(); }} disabled={off} className={`w-full ${QUIET_BUTTON}`} data-testid="myOffer.have">{busy === 'finish' ? 'Saving…' : 'I have it'}</button>}
+                    {confirm || handover || asking ? null : <button type="button" onClick={() => { void finish(); }} disabled={off} className={`w-full ${QUIET_BUTTON}`} data-testid="myOffer.have">{busy === 'finish' ? 'Saving…' : 'I have it'}</button>}
                     {kept?.cancel && !handover ? <button type="button" onClick={() => { void letGo(); }} disabled={off} className={`w-full ${QUIET_BUTTON} ${RED}`} data-testid="myOffer.letGo">{busy === 'letGo' ? 'Saving…' : kept.cancel.label}</button> : null}
                     {kept?.others_see && !handover ? <div className="px-1 pt-1"><h3 className="text-[15px] font-bold leading-6 text-app-text">{kept.others_see.title}</h3><p className="text-[15px] leading-6 text-app-text-secondary">{kept.others_see.line}</p></div> : null}
                   </>

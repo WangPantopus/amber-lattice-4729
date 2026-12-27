@@ -90,6 +90,7 @@ fun ListingDetailScreen(
     var myOfferSheetVisible by remember { mutableStateOf(false) }
     var confirmVisible by rememberSaveable { mutableStateOf(false) }
     var putBackVisible by rememberSaveable { mutableStateOf(false) }
+    var reportVisible by remember { mutableStateOf(false) }
     var toastText by remember { mutableStateOf<String?>(null) }
     var toastKind by remember { mutableStateOf(ToastKind.Success) }
 
@@ -158,6 +159,8 @@ fun ListingDetailScreen(
                 onEditListing?.takeIf { viewModel.isOwnedByMe() }?.let { edit ->
                     ContentDetailOverflowItem(label = "Edit listing", testTag = "listingDetailEditListing", onClick = { edit(listing) })
                 },
+                ContentDetailOverflowItem(label = "Report listing", testTag = "listingDetail.report") { reportVisible = true }
+                    .takeIf { !viewModel.isOwnedByMe() },
             )
         }.orEmpty()
 
@@ -252,6 +255,15 @@ fun ListingDetailScreen(
         },
         onError = showCheckoutError,
         onClose = { putBackVisible = false },
+    )
+
+    ListingReportSheet(
+        listingId = viewModel.listingId.takeIf { reportVisible },
+        onSaid = {
+            toastKind = ToastKind.Success
+            toastText = it
+        },
+        onClose = { reportVisible = false },
     )
 
     if (myOfferSheetVisible) {

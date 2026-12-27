@@ -41,6 +41,13 @@ data class OwnershipClaimDto(
     val openInfoRequest: ClaimInfoRequestDto?
         get() = infoRequest?.takeIf { isInReview && it.respondedAt == null }
 
+    /**
+     * The bill or lease that shows they live here is with a person at Pantopus, and nothing more was asked (the
+     * website's `billInReview`).
+     */
+    val isDocumentBeingRead: Boolean
+        get() = isInReview && claimType == "resident" && hasEvidence == true && openInfoRequest == null
+
     /** The claimed Home's address lines. */
     @JsonClass(generateAdapter = true)
     data class ClaimedHome(
@@ -132,6 +139,8 @@ data class RefusedClaimDto(
     val reason: String? = null,
     /** Another document can be sent from then on. */
     @Json(name = "can_claim_again_at") val canClaimAgainAt: String? = null,
+    /** They have the home in the app, but nothing proves yet that they live there. Older servers don't say. */
+    @Json(name = "needs_proof") val needsProof: Boolean? = null,
     val home: OwnershipClaimDto.ClaimedHome? = null,
 )
 
