@@ -13,7 +13,6 @@ import SwiftUI
 /// Pushed onto the You or Hub stack from the `me.owners` action.
 public struct OwnersListView: View {
     @Environment(AuthManager.self) private var auth
-    @Environment(\.openBeside) private var openBeside
     @State private var viewModel: OwnersListViewModel
     @State private var invitingOwner = false
     /// The invitation as a page, its fields beside what it says (`HomeSheetWay.fillsWindow`).
@@ -52,75 +51,77 @@ public struct OwnersListView: View {
     }
 
     public var body: some View {
-        roster
-            .toolbar(.visible, for: .navigationBar)
-            .safeAreaInset(edge: .bottom) {
-                transferBar.modifier(UnderListColumn(isOn: openBeside != nil, isListCovered: openedOwner != nil))
-            }
-            .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-            .accessibilityIdentifier("ownersList")
-            // Someone changed this Home (`sync:changed`) or the socket came back: re-check the open roster,
-            // the rows staying on screen meanwhile (Instant Screens).
-            .refreshesOnStoreChange(affects: { $0.names(topic: ScreenTopic.home(homeId), kind: .homes) }, perform: {
-                await viewModel.load()
-            })
-            .onAppear {
-                Analytics.track(.screenOwnersListViewed)
-                if refreshOnReturn {
-                    refreshOnReturn = false
-                    Task { await viewModel.refresh() }
+        ReadsOpenBeside { openBeside in
+            roster(beside: openBeside)
+                .toolbar(.visible, for: .navigationBar)
+                .safeAreaInset(edge: .bottom) {
+                    transferBar.modifier(UnderListColumn(isOn: openBeside != nil, isListCovered: openedOwner != nil))
                 }
+        }
+        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+        .accessibilityIdentifier("ownersList")
+        // Someone changed this Home (`sync:changed`) or the socket came back: re-check the open roster,
+        // the rows staying on screen meanwhile (Instant Screens).
+        .refreshesOnStoreChange(affects: { $0.names(topic: ScreenTopic.home(homeId), kind: .homes) }, perform: {
+            await viewModel.load()
+        })
+        .onAppear {
+            Analytics.track(.screenOwnersListViewed)
+            if refreshOnReturn {
+                refreshOnReturn = false
+                Task { await viewModel.refresh() }
             }
-            .onChange(of: viewModel.pendingEvent) { _, event in
-                handle(event)
+        }
+        .onChange(of: viewModel.pendingEvent) { _, event in
+            handle(event)
+        }
+        .sheet(isPresented: $invitingOwner) {
+            NavigationStack { inviteForm }
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+                .presentationSizingPageOnIPad()
+        }
+        .homeFormPage(item: $invitePage) { _ in inviteForm }
+        .alert(
+            "Remove owner?",
+            isPresented: Binding(
+                get: { removeConfirm != nil },
+                set: { if !$0 { removeConfirm = nil } }
+            ),
+            presenting: removeConfirm
+        ) { target in
+            Button("Remove \(target.displayName)", role: .destructive) {
+                Task { await viewModel.removeOwner(ownerId: target.ownerId) }
+                removeConfirm = nil
             }
-            .sheet(isPresented: $invitingOwner) {
-                NavigationStack { inviteForm }
-                    // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
-                    .presentationSizingPageOnIPad()
+            .accessibilityIdentifier("ownersList_removeConfirm")
+            Button("Cancel", role: .cancel) { removeConfirm = nil }
+        } message: { target in
+            Text(
+                "\(target.displayName) will lose owner privileges. " +
+                    "If other owners exist, removal may need quorum approval."
+            )
+        }
+        .alert(
+            "Couldn't confirm removal",
+            isPresented: Binding(
+                get: { viewModel.removalError != nil },
+                set: { if !$0 { viewModel.acknowledgeRemovalError() } }
+            )
+        ) {
+            Button("Refresh owners") {
+                viewModel.acknowledgeRemovalError()
+                Task { await viewModel.refresh() }
             }
-            .homeFormPage(item: $invitePage) { _ in inviteForm }
-            .alert(
-                "Remove owner?",
-                isPresented: Binding(
-                    get: { removeConfirm != nil },
-                    set: { if !$0 { removeConfirm = nil } }
-                ),
-                presenting: removeConfirm
-            ) { target in
-                Button("Remove \(target.displayName)", role: .destructive) {
-                    Task { await viewModel.removeOwner(ownerId: target.ownerId) }
-                    removeConfirm = nil
-                }
-                .accessibilityIdentifier("ownersList_removeConfirm")
-                Button("Cancel", role: .cancel) { removeConfirm = nil }
-            } message: { target in
-                Text(
-                    "\(target.displayName) will lose owner privileges. " +
-                        "If other owners exist, removal may need quorum approval."
-                )
-            }
-            .alert(
-                "Couldn't confirm removal",
-                isPresented: Binding(
-                    get: { viewModel.removalError != nil },
-                    set: { if !$0 { viewModel.acknowledgeRemovalError() } }
-                )
-            ) {
-                Button("Refresh owners") {
-                    viewModel.acknowledgeRemovalError()
-                    Task { await viewModel.refresh() }
-                }
-                .accessibilityIdentifier("ownersList_removalRefresh")
-                Button("OK", role: .cancel) { viewModel.acknowledgeRemovalError() }
-            } message: {
-                Text(viewModel.removalError ?? "")
-            }
+            .accessibilityIdentifier("ownersList_removalRefresh")
+            Button("OK", role: .cancel) { viewModel.acknowledgeRemovalError() }
+        } message: {
+            Text(viewModel.removalError ?? "")
+        }
     }
 
     /// The owners. On a big screen an owner's profile opens beside them, as in the members' list; a tap on a phone does
     /// nothing, as before.
-    private var roster: ListOfRowsView<OwnersListViewModel, EmptyView> {
+    private func roster(beside openBeside: OpenBeside?) -> ListOfRowsView<OwnersListViewModel, EmptyView> {
         let list = ListOfRowsView(dataSource: viewModel)
         guard let openBeside else { return list }
         return list.opensBeside(placeholder: "Pick an owner to see their profile here.", icon: .shield) { row in

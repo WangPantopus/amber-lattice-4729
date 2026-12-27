@@ -182,6 +182,8 @@ so the offline strip auto-appears.
   - a page that holds closures, or opens pages itself, ends in
     `.pushedPage(key)`, where `key` is everything it is made from
     (`Core/Design/Components/PushedPage.swift`).
+  - the page that opens it is kept too (`.pushedPage(key)` where its tab makes
+    it), and reads `openBeside` through `ReadsOpenBeside`, never itself.
   - to test it, open it within seconds of a fresh start, several times, and
     watch the main thread's own time (`ps -M`).
 - The Place tab's root (Your Place, the saved-address root, the first-run
