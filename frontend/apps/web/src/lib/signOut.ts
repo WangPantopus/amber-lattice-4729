@@ -1,7 +1,7 @@
 import * as api from '@pantopus/api';
 import { clearAuthToken } from '@pantopus/api';
 import { clearPendingPlaces } from '@/components/place/pendingPlace';
-import { clearCardDraft } from '@/components/mailbox/cards/cardDraft';
+import { clearCardAnswers, clearCardDraft } from '@/components/mailbox/cards/cardDraft';
 import { clearDealDrafts } from '@/components/deals/drafts';
 import { clearSupportTrainWizardDraft } from '@/components/support-trains/wizardDraft';
 import { waitingChatSends } from '@/components/chat/chatOutbox';
@@ -31,6 +31,7 @@ export async function signOut(): Promise<void> {
       if (!hasSessionCookie) {
         clearPendingPlaces();
         clearCardDraft();
+        clearCardAnswers();
         clearDealDrafts();
         clearSupportTrainWizardDraft();
         clearAuthToken();
@@ -43,6 +44,7 @@ export async function signOut(): Promise<void> {
   }
   clearPendingPlaces();
   clearCardDraft();
+  clearCardAnswers();
   clearDealDrafts();
   clearSupportTrainWizardDraft();
   clearAuthToken();
