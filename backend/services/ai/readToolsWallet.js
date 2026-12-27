@@ -253,7 +253,7 @@ async function bankPayouts(userId) {
 async function payoutAccount(userId) {
   const { data, error } = await supabaseAdmin
     .from('StripeAccount')
-    .select('charges_enabled, payouts_enabled, details_submitted, last_synced_at, metadata')
+    .select('charges_enabled, payouts_enabled, details_submitted, last_synced_at')
     .eq('user_id', userId)
     .maybeSingle();
   if (error) throw new Error(`Payout account read failed: ${error.message}`);
@@ -266,9 +266,6 @@ function payoutsForModel(account, zone) {
   const checked = account?.last_synced_at ? { last_checked: dayLabel(account.last_synced_at, zone) } : {};
   if (!account) {
     return { set_up: false, status: 'Not set up', screen_says: 'Add a bank account on the Wallet screen to withdraw. Stripe, our payment partner, pays it out.' };
-  }
-  if (account.payouts_enabled && account.metadata?.setup === 'payouts') {
-    return { set_up: true, status: 'Bank account added', screen_says: 'You can be paid for tasks. Selling and requests for money need a few more answers.', ...checked };
   }
   if (account.charges_enabled && account.payouts_enabled) {
     return { set_up: true, status: 'Stripe account connected', screen_says: 'Payouts enabled · Card payments enabled', ...checked };

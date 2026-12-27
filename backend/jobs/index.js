@@ -28,7 +28,7 @@
 //   - fastCheckLocationLapse     → hourly at :17 (FASTVERIFY: a location check that missed its second match, told once)
 //   - closedReportsCleanup       → daily at 4:50 AM UTC (the words kept in reports, 90 days after those were closed)
 //   - homeRolesNotice            → daily at 18:20 UTC (owners are told once what the roles in their home may open since December 2026)
-//   - payoutSetupReminders       → daily at 17:40 UTC (paid tasks: add your bank account, three days after the last word and then once a week)
+//   - payoutSetupReminders       → daily at 17:40 UTC (paid tasks: add your bank account, three days after the last word, then weekly four times, then monthly)
 //   - momentsCleanup             → every 10 minutes (Moments: checks left behind, files 7 days after the end)
 //   - pulseStrands               → every 10 minutes (Pulse, reinvented: strands, "went because of you")
 //   - pulseMorningMail           → every hour (Pulse, reinvented: tomorrow's mail, at 7 in the morning)

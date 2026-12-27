@@ -4061,6 +4061,8 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
     if (refusal) return res.status(refusal.status).json(refusal.body);
 
     // Nobody needs a bank account to offer: whoever is picked is asked for it then (services/payoutSetup.js).
+    const unpayable = await gigEligibility.payeeRefusal(userId);
+    if (unpayable) return res.status(unpayable.status).json(unpayable.body);
 
     // Check for existing active bid (pending/accepted) OR recent withdrawal cooldown
     const { data: existingBids, error: existingBidError } = await supabaseAdmin

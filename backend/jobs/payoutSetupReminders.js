@@ -2,9 +2,10 @@
 // PAYOUT SETUP REMINDERS JOB
 // Somebody who helps with paid tasks and can't be paid out yet hears of it
 // when they are picked and when money reaches their wallet. This is what
-// comes after: three days later, and then once a week, until the bank
-// account is there. Nothing is said when no money waits and no paid task is
-// ahead, while Stripe is checking, or where Stripe has refused.
+// comes after: three days later, then once a week four times, then once a
+// month, until the bank account is there. Nothing is said when less waits
+// than can be taken out and no paid task is ahead, while Stripe is checking,
+// or where Stripe has refused.
 // Runs daily at 17:40 UTC, in the daytime from Hawaii to New York.
 // ============================================================
 
@@ -12,11 +13,14 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const notifications = require('../services/notificationService');
 const walletService = require('../services/walletService');
-const { stateOf, dollars } = require('../services/payoutSetup');
+const { stateOf, dollars, LEAST_PAYOUT } = require('../services/payoutSetup');
 
 const DAY = 24 * 60 * 60 * 1000;
 const AFTER_NEWS = 3 * DAY;
-const BETWEEN = 7 * DAY;
+const WEEK = 7 * DAY;
+const MONTH = 30 * DAY;
+// The first one and four more, a week apart; then a month.
+const WEEKLY = 5;
 const PAGE = 1000;
 // The ids go in the request line, so a read takes this many people.
 const PEOPLE_PER_READ = 50;
@@ -50,27 +54,30 @@ async function remind(userId, account, tasks, now) {
     supabaseAdmin.from('WalletTransaction').select('created_at').eq('user_id', userId).eq('direction', 'credit').eq('status', 'completed')
       .order('created_at', { ascending: false }).limit(1).then(must),
     supabaseAdmin.from('Notification').select('created_at').eq('user_id', userId).eq('type', 'payout_onboarding_nudge')
-      .order('created_at', { ascending: false }).limit(1).then(must),
+      .order('created_at', { ascending: false }).limit(WEEKLY).then(must),
   ]);
   const news = Math.max(0, ...credit.map((row) => Date.parse(row.created_at)), ...tasks.map((task) => Date.parse(task.accepted_at) || 0));
-  if (now - news < AFTER_NEWS || (last[0] && now - Date.parse(last[0].created_at) < BETWEEN)) return false;
+  // Since the last pick or the last money. An earlier row of reminders only keeps a week's distance.
+  const since = last.filter((row) => Date.parse(row.created_at) > news).length;
+  const between = since >= WEEKLY ? MONTH : WEEK;
+  if (now - news < AFTER_NEWS || (last[0] && now - Date.parse(last[0].created_at) < between)) return false;
   // What can be taken out: money that is owed or disputed doesn't wait for a bank account.
   const wallet = await walletService.getWallet(userId);
   const balance = Number(wallet?.balance) || 0;
   const kept = balance > 0 ? (await walletService.getDisputeHold(userId)).cents + await walletService.getOpenDebt(userId) : 0;
   const cents = Math.max(0, balance - kept);
-  if (cents === 0 && tasks.length === 0) return false;
-  const say = words(stateOf(account), { cents, task: tasks[0]?.title });
+  if (cents < LEAST_PAYOUT && tasks.length === 0) return false;
+  const say = words(stateOf(account), { cents: cents >= LEAST_PAYOUT ? cents : 0, task: tasks[0]?.title });
   await notifications.createNotification({
     userId, type: 'payout_onboarding_nudge', ...say, icon: '🏦', link: '/app/wallet',
-    metadata: { amount: cents || undefined }, idempotencyKey: `payout-setup:${userId}:${new Date(now).toISOString().slice(0, 10)}`,
+    metadata: cents >= LEAST_PAYOUT ? { amount: cents } : {}, idempotencyKey: `payout-setup:${userId}:${new Date(now).toISOString().slice(0, 10)}`,
   });
   return true;
 }
 
 async function payoutSetupReminders(now = Date.now()) {
   const [wallets, gigs] = await Promise.all([
-    pages((after) => from(supabaseAdmin.from('Wallet').select('id, user_id').gt('balance', 0), after)),
+    pages((after) => from(supabaseAdmin.from('Wallet').select('id, user_id').gte('balance', LEAST_PAYOUT), after)),
     pages((after) => from(supabaseAdmin.from('Gig').select('id, title, accepted_by, accepted_at').in('status', ['assigned', 'in_progress'])
       .not('payment_id', 'is', null).not('accepted_by', 'is', null), after)),
   ]);

@@ -6,31 +6,38 @@
 // sentence and the button that go with it, so that the website and both
 // phones say the same.
 //
-// A setup begun here asks Stripe for payouts alone: a phone code and a bank
-// account, and a birthday and the last digits of a number only later.
-// Selling, invoices, paid plans and businesses need card payments, too; a
-// setup begun there asks for both, also on an account that began here
-// (stripeService.createAccountLink).
+// It is the full setup, with what we know filled in: Stripe asks for a phone
+// code, a birthday, an address, the last four digits of the social security
+// number and a bank account, and pays nothing out before it knows them. It
+// may ask for more after a while (`more_needed`), or refuse somebody
+// (`refused`, and payeeRefusal in services/gigEligibility.js).
 // ============================================================
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 
-const COLUMNS = 'stripe_account_id, payouts_enabled, charges_enabled, details_submitted, requirements, metadata';
+const COLUMNS = 'stripe_account_id, payouts_enabled, details_submitted, requirements';
 // A task somebody was picked for, up to its payment.
 const TASK_AHEAD = ['assigned', 'in_progress', 'completed'];
 // Money that isn't coming (any more).
 const NO_MONEY = ['canceled', 'refunded_full', 'authorization_failed'];
 
 const dollars = (cents) => `$${(cents / 100).toFixed(2).replace(/\.00$/, '')}`;
-const payoutsOnly = (account) => account?.metadata?.setup === 'payouts';
+// Less can't be taken out (walletService.withdraw).
+const LEAST_PAYOUT = 100;
+// What Stripe asks about a business, answered for somebody who helps people with tasks: they have no website and sell nothing.
+const TASK_HELPER_PROFILE = Object.freeze({
+  mcc: '7299', url: 'https://pantopus.com', product_description: 'Helps people nearby with everyday tasks they find on Pantopus.',
+});
+// Stripe has refused this person for good. Other reasons (something still due, being looked at) refuse nothing here.
+const isRejected = (account) => String(account?.requirements?.disabled_reason || '').startsWith('rejected');
 
 /** ready | start | unfinished | more_needed | checking | refused */
 function stateOf(account) {
   if (!account?.stripe_account_id) return 'start';
   if (account.payouts_enabled) return 'ready';
   const needs = account.requirements || {};
-  if (String(needs.disabled_reason || '').startsWith('rejected')) return 'refused';
+  if (isRejected(account)) return 'refused';
   if (!account.details_submitted) return 'unfinished';
   const open = [...(needs.currently_due || []), ...(needs.past_due || [])];
   return open.length > 0 ? 'more_needed' : 'checking';
@@ -38,14 +45,15 @@ function stateOf(account) {
 
 /**
  * What the person reads, or null when they can be paid. `cents`: what this is about, when it is known. `waiting`: the
- * money is in the wallet already.
+ * money is in the wallet already. `onTask`: said on a task that is ahead or under way.
  */
-function viewOf(account, { cents = 0, waiting = false } = {}) {
+function viewOf(account, { cents = 0, waiting = false, onTask = false } = {}) {
   const state = stateOf(account);
   if (state === 'ready') return null;
   const money = cents > 0 ? dollars(cents) : null;
   const yours = money ? `Your ${money}` : 'Your money';
-  const safe = waiting ? `${yours} waits in your wallet until then.` : 'The work goes on as agreed, and your money waits in your wallet until then.';
+  const safe = waiting ? `${yours} waits in your wallet until then.`
+    : `${onTask ? 'The work goes on as agreed, and your money' : 'What you earn'} waits in your wallet until then.`;
   const say = {
     start: [money ? `Add your bank account, so you can get your ${money}.` : 'Add your bank account, so you can be paid.',
       `Stripe, our payment partner, checks who you are and pays you. ${safe}`, 'Add bank account', 'setup'],
@@ -73,7 +81,7 @@ async function forTask(gig, userId) {
     .eq('id', gig.payment_id).maybeSingle();
   if (error) throw error;
   if (!payment || String(payment.payee_id) !== String(userId) || NO_MONEY.includes(payment.payment_status)) return null;
-  return viewOf(account, { cents: Number(payment.amount_to_payee) || 0, waiting: payment.payment_status === 'transferred' });
+  return viewOf(account, { cents: Number(payment.amount_to_payee) || 0, waiting: payment.payment_status === 'transferred', onTask: true });
 }
 
 /** Whether a paid task is ahead of this person or under way. */
@@ -84,11 +92,11 @@ async function hasTaskAhead(userId) {
   return data.length > 0;
 }
 
-/** In the wallet: with money waiting there, a paid task ahead, or a setup that was begun. Null otherwise. */
+/** In the wallet: with money waiting there that can be taken out, a paid task ahead, or a setup that was begun. Null otherwise. */
 async function forWallet(userId, balanceCents) {
   const account = await accountOf(userId);
   if (stateOf(account) === 'ready') return null;
-  if (balanceCents > 0) return viewOf(account, { cents: balanceCents, waiting: true });
+  if (balanceCents >= LEAST_PAYOUT) return viewOf(account, { cents: balanceCents, waiting: true });
   return account || (await hasTaskAhead(userId)) ? viewOf(account) : null;
 }
 
@@ -105,4 +113,4 @@ async function lineAfterIncome(userId) {
   }
 }
 
-module.exports = { stateOf, viewOf, accountOf, forTask, forWallet, hasTaskAhead, lineAfterIncome, payoutsOnly, dollars, TASK_AHEAD, NO_MONEY };
+module.exports = { stateOf, viewOf, accountOf, forTask, forWallet, lineAfterIncome, isRejected, dollars, LEAST_PAYOUT, TASK_HELPER_PROFILE };

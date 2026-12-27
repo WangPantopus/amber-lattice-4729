@@ -1,11 +1,13 @@
 -- The bank account of somebody who helps with paid tasks is asked for once they were picked (services/payoutSetup.js).
--- 1. reserve_instant_gig, as in 20261223215000_gig_set_prices: taking a first-come task no longer needs a finished setup.
+-- 1. reserve_instant_gig, as in 20261223215000_gig_set_prices: taking a first-come task no longer needs a finished setup. Only somebody whom Stripe
+--    has refused for good can't, the same as payeeRefusal in services/gigEligibility.js.
 -- 2. materialize_paid_gig_acceptance, as there: "You were picked!" says to add a bank account when there is none that can be paid out to, instead of
 --    a second notice of its own.
 -- 3. wallet_income_says_bank_account, a trigger before "$34.00 credited to your wallet" is written (settle_paid_gig_wallet_income and
 --    settle_gig_fee_wallet_income write it, and stay as they are): for somebody without a bank account it says that the money waits there. Only the words.
 -- The money waits in the helper's wallet as before, and taking it out needs the bank account as before.
 -- Backwards compatible: yes. The backend before this one still asks for the setup itself, before it calls the first function, and both keep their form.
+BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 CREATE OR REPLACE FUNCTION public.reserve_instant_gig(p_gig_id uuid, p_helper_id uuid, p_updated_at timestamp with time zone, p_customer_id text DEFAULT NULL::text, p_platform_fee integer DEFAULT NULL::integer)
@@ -57,6 +59,9 @@ BEGIN
    IF amount_cents<50 OR p_platform_fee IS NULL OR p_platform_fee<0 OR p_platform_fee>amount_cents
       OR p_customer_id IS NULL OR NOT EXISTS (SELECT 1 FROM public."User" WHERE id=g.user_id AND stripe_customer_id=p_customer_id) THEN
     RETURN jsonb_build_object('code','payment_pending');
+   END IF;
+   IF EXISTS (SELECT 1 FROM public."StripeAccount" WHERE user_id=p_helper_id AND requirements->>'disabled_reason' LIKE 'rejected%') THEN
+    RETURN jsonb_build_object('code','payout_required');
    END IF;
    SELECT * INTO m FROM public."PaymentMethod" WHERE id=g.hold_payment_method_id AND user_id=g.user_id
     AND stripe_customer_id=p_customer_id AND payment_method_type='card';
@@ -161,3 +166,5 @@ CREATE TRIGGER wallet_income_says_bank_account BEFORE INSERT ON public."Notifica
 
 REVOKE ALL ON FUNCTION public.reserve_instant_gig(uuid,uuid,timestamptz,text,integer), public.materialize_paid_gig_acceptance(uuid), public.wallet_income_says_bank_account() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.reserve_instant_gig(uuid,uuid,timestamptz,text,integer), public.materialize_paid_gig_acceptance(uuid) TO service_role;
+
+COMMIT;

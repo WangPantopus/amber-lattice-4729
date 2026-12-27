@@ -30,9 +30,10 @@ There are three ways to post a task. The screens and notices for the first two s
 - **The bank account comes last.** Nobody needs one to offer or to take a paid task (the founder, December 27, 2026). Whoever
   is picked and can't be paid out yet reads it in "You were picked!", on the task and in the wallet: "Add your bank account,
   so you can get your $34." The work goes on without it and the money waits in their wallet. They hear of it again when the
-  money arrives, three days later and then once a week. The poster reads nothing of it. The words and the button come from the
-  server (`services/payoutSetup.js`); the button opens Stripe with only a phone code and a bank account to give, and Stripe
-  asks for a birthday and the last digits of a number later. Selling, invoices, paid plans and businesses keep the full setup.
+  money arrives, three days later, then once a week four times, then once a month. The poster reads nothing of it. The words and the button come from the
+  server (`services/payoutSetup.js`); the button opens Stripe with the name, email and phone filled in. Stripe asks for a phone code,
+  a birthday, an address, the last four digits of the social security number and a bank account, and pays nothing out before it
+  knows them. Only somebody whom Stripe has refused for good can't offer or take a paid task (`payeeRefusal`).
 
 ## Rules for the server and the apps
 
