@@ -138,8 +138,8 @@ internal fun PersonEmptyFrame(
         Text(
             text =
                 counterparty.locality?.let {
-                    "This is the start of your conversation with ${counterparty.displayName.firstWord()} from $it."
-                } ?: "This is the start of your conversation with ${counterparty.displayName.firstWord()}.",
+                    "This is the start of your conversation with ${counterparty.wholeName()} from $it."
+                } ?: "This is the start of your conversation with ${counterparty.wholeName()}.",
             fontSize = 13.sp,
             lineHeight = 18.sp,
             color = PantopusColors.appTextSecondary,
