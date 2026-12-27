@@ -86,7 +86,8 @@ final class HoldHoursModel {
         return false
     }
 
-    private static let over = "This permission is over. You can allow a new one."
+    /// Taken back, used, or ended with a pause or a change.
+    private static let over = "There\u{2019}s nothing to change here any more. You can allow a new one."
 
     func edited() {
         (refusal, refusedDay) = (nil, nil)
@@ -155,8 +156,6 @@ final class HoldHoursModel {
         // A proof is good once: a request that arrives twice is refused the second time, although the first counted.
         let isAboutProof = DealWords.refused(error) == .person
         guard DealWords.refused(error) == nil || isAboutProof, !Self.isGone(error) else {
-            // Tried again after a lost answer, they are theirs already.
-            if isUnsure, DealWords.code(of: error) == "HOURS_SAME" { return isChanged(nil) }
             return await refused(error)
         }
         isUnsure = true
@@ -178,7 +177,10 @@ final class HoldHoursModel {
     /// Said where it belongs. What changed under them is read again first.
     private func refused(_ error: any Error) async {
         let said = DealWords.words(for: error)
-        if DealWords.code(of: error) == "HOURS_INVALID" {
+        let code = DealWords.code(of: error)
+        // Tried again after a lost answer, they are theirs already.
+        if code == "HOURS_SAME", isUnsure, hours == chosen?.hours { return isChanged(nil) }
+        if code == "HOURS_INVALID" {
             step = .hours
             (refusal, refusedDay) = (said, HoldPermissionModel.field(of: error, "day"))
             return
@@ -197,7 +199,7 @@ final class HoldHoursModel {
             return
         }
         step = .hours
-        // Why they can't be changed now stands in place of the button then.
-        refusal = now?.blocked == nil ? said : nil
+        // Why they can't be changed now stands in place of the button then, and that they are theirs already under it.
+        refusal = now?.blocked == nil && now?.hours.hours != hours ? said : nil
     }
 }

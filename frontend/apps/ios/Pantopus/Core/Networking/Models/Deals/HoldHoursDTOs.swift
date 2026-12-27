@@ -53,7 +53,8 @@ public struct HoldHoursWords: Decodable, Sendable, Hashable {
     public let week: HoldHours.Day
     public let weekend: HoldHours.Day
     public let anyHour: HoldPermissionSheet.Words
-    public let waits: HoldPermissionSheet.Words
+    /// Nil while there are no hours to wait for.
+    public let waits: HoldPermissionSheet.Words?
     /// What holds unless they change it: read before they agree.
     public let about: String?
     /// "Any time", with what it can bring.

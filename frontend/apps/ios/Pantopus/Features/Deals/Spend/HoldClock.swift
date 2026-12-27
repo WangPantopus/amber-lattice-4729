@@ -107,7 +107,7 @@ struct HoldHoursDraft: Equatable {
     /// "Every hold, with all of its 30 minutes …", about a range they chose. Nil when there is none.
     func waits(_ words: HoldHoursWords) -> String? {
         guard let day = [week, weekend].first(where: { !$0.isAny }) else { return nil }
-        if value == words.hours { return words.waits.line }
+        if value == words.hours, let waits = words.waits { return waits.line }
         return "Every hold, with all of its 30 minutes. "
             + "With \u{201C}until \(HoldClock.words(day.to))\u{201D} the last one is at \(HoldClock.words(day.last))."
     }

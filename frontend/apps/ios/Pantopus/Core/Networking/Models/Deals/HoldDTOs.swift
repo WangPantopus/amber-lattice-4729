@@ -171,12 +171,15 @@ public struct HoldPermissionWords: Decodable, Sendable, Hashable {
     public let text: String
     public let textKey: String
     public let button: String
-    /// That less is left of the month they chose than one purchase may cost.
+    /// That less is left of the month they chose than one purchase may cost, or what other hours can bring.
     public let line: String?
+    /// What "Any time" can bring, where they chose it, before they agree.
+    public let hoursLine: String?
 
     private enum CodingKeys: String, CodingKey {
         case text, button, line
         case textKey = "text_key"
+        case hoursLine = "hours_line"
     }
 }
 

@@ -60,7 +60,7 @@ struct HoldHoursStep<Buttons: View>: View {
                 if draft.hasAny, let any = words.any { HoldAnyTimeNote(words: any) }
                 DealCard(title: words.anyHour.title ?? "", line: words.anyHour.line, tone: .good, identifier: "hold.anyHour")
                 if let line = draft.waits(words) {
-                    DealCard(title: words.waits.title ?? "", line: line, tone: .info, identifier: "hold.waits")
+                    DealCard(title: words.waits?.title ?? "Waits for your hours", line: line, tone: .info, identifier: "hold.waits")
                 }
                 buttons(draft)
             }

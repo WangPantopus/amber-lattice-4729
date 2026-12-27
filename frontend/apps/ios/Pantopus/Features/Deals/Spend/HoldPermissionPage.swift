@@ -374,6 +374,9 @@ struct HoldWordsStep: View {
                 .placeColumn(.leading, order: 0)
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 if let line = words.line { HoldMonthNote(line: line) }
+                if let line = words.hoursLine {
+                    DealCard(title: line, tone: .warning, identifier: "hold.hoursLine")
+                }
                 DealNote(text: "Next you confirm that it\u{2019}s you: with your face, your finger, or your password.")
                 HoldRefusal(words: refusal)
                 DealBottomBar(
