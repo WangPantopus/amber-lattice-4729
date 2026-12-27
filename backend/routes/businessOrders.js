@@ -330,8 +330,13 @@ businessRouter.get('/:businessId/commerce-settings', privateAnswer, verifyToken,
   try {
     if (!(await actingFor(req, res, ['orders.manage', 'catalog.edit']))) return;
     const [read, perms] = await Promise.all([settingsOf.read(req.params.businessId), permsOf(req)]);
-    res.json({ commerce_settings: await orderableItems.withCounts(req.params.businessId,
-      settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings })) });
+    const [view, note] = await Promise.all([
+      orderableItems.withCounts(req.params.businessId, settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings })),
+      // What its gift cards still hold, read before card orders are turned off. The settings open without it.
+      perms.settings.manage ? giftCards.openNote(req.params.businessId, { amount: Boolean(perms.settings.money) })
+        .catch((err) => { logger.warn('Open gift cards not read', { businessId: req.params.businessId, error: err.message }); return null; }) : null,
+    ]);
+    res.json({ commerce_settings: note ? { ...view, gift_cards_note: note } : view });
   } catch (err) {
     sendError(res, err, 'Commerce settings read error');
   }
