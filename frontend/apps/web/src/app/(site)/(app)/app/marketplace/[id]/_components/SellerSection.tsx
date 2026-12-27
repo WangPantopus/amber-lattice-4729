@@ -10,6 +10,7 @@ interface SellerSectionProps {
 
 export default function SellerSection({ listing }: SellerSectionProps) {
   const creator: Partial<ListingUserSummary> = listing.creator || {};
+  const reputation = (creator as { reputation?: { avg_rating: number; total_ratings: number } | null }).reputation ?? null;
   const displayName = creator.displayName || creator.handle || 'User';
   const publicProfileHref = creator.href?.startsWith('/') && !creator.href.startsWith('//')
     ? creator.href
@@ -35,6 +36,11 @@ export default function SellerSection({ listing }: SellerSectionProps) {
             <p className="font-semibold text-app-text">{displayName}</p>
           )}
           {creator.handle && <p className="break-words text-sm text-app-text-secondary">@{creator.handle}</p>}
+          {reputation && reputation.total_ratings > 0 && (
+            <p className="text-sm text-app-text-secondary" data-testid="listing.rating">
+              <span aria-hidden>★</span> {Number(reputation.avg_rating).toFixed(1)} of 5 · {reputation.total_ratings} {reputation.total_ratings === 1 ? 'review' : 'reviews'} of sales
+            </p>
+          )}
         </div>
         {publicProfileHref ? (
           <Link

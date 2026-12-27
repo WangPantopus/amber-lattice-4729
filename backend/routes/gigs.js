@@ -864,7 +864,7 @@ const CANCELLATION_POLICIES = {
   },
   strict: {
     label: 'Strict',
-    description: '10% fee after acceptance. 50% after work starts.',
+    description: 'Free within 10 minutes of acceptance. After that, 10% fee.',
     grace_minutes_after_accept: 10,
     fee_zone1_pct: 0.1, // 10% after grace
     fee_zone2_pct: 0.5, // 50% after start
@@ -1907,7 +1907,7 @@ router.get('/my-bids', verifyToken, async (req, res) => {
       const gig = gigsById[b.gig_id] || null;
       const viewerIsWorker = Boolean(gig?.accepted_by) && String(gig.accepted_by) === String(userId);
       // How the payment stands is only read for the badge of a bid.
-      const { requirements: _asked, scope_version: _version, payment_status: _payment, owner_confirmed_at: _confirmed, ...shown } = gig || {};
+      const { requirements: _asked, scope_version: _version, payment_status: _payment, owner_confirmed_at: confirmedAt, ...shown } = gig || {};
       return {
         ...ownBid(gig, b, 'helper', { reserved: kept.has(b.id) }),
         status: b.status === 'assigned' ? 'accepted' : b.status,
@@ -1915,6 +1915,8 @@ router.get('/my-bids', verifyToken, async (req, res) => {
           ...shown,
           accepted_at: viewerIsWorker ? gig.accepted_at ?? null : null,
           payment_id: viewerIsWorker ? gig.payment_id ?? null : null,
+          // The helper's own: done and not confirmed yet is money still to come.
+          owner_confirmed_at: viewerIsWorker ? confirmedAt ?? null : null,
         } : null,
       };
     });

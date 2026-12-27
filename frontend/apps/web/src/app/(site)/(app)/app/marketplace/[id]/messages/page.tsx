@@ -11,6 +11,7 @@ import UserAvatarLink from '@/components/user/UserAvatarLink';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
 import type { ListingDetail, ListingMessage } from '@pantopus/types';
 import { fetchMe } from '@/lib/me';
+import { listingDollars } from '@/lib/listingPrice';
 
 const STATUS_BADGE: Record<string, string> = {
   active: 'bg-green-100 text-green-700',
@@ -120,7 +121,7 @@ export default function ListingMessagesPage() {
               </span>
             </div>
             <p className="text-sm text-app-text-secondary">
-              {listing.is_free ? 'FREE' : listing.price != null ? `$${Number(listing.price).toFixed(0)}` : '—'}
+              {listing.is_free ? 'FREE' : listing.price != null ? listingDollars(listing.price) : '—'}
               {' · '}
               {listing.message_count || messages.length} message{(listing.message_count || messages.length) !== 1 ? 's' : ''}
             </p>
@@ -231,7 +232,7 @@ function MessageRow({
           <div className="bg-app-surface-raised rounded-lg rounded-tl-sm px-3.5 py-2.5 inline-block max-w-full">
             {message.offer_amount != null && (
               <p className="text-xs font-semibold text-green-600 mb-1">
-                Offer: ${Number(message.offer_amount).toFixed(0)}
+                Offer: {listingDollars(message.offer_amount)}
               </p>
             )}
             <p className="text-sm text-app-text whitespace-pre-wrap break-words">

@@ -285,4 +285,20 @@ BEGIN
  END LOOP;
 END $function$;
 
+-- As before, for the server alone.
+REVOKE ALL ON FUNCTION public.read_legacy_gig_authorization(uuid,uuid,boolean),
+ public.claim_legacy_gig_authorization(uuid,uuid,uuid,boolean,boolean),
+ public.record_legacy_gig_authorization(uuid,uuid,uuid,timestamp with time zone,jsonb,boolean,uuid),
+ public.record_gig_completion_canceled(uuid,text,text,integer,text,text,integer,integer),
+ public.guard_payment_completion_original(),
+ public.begin_gig_authorization_expiry(uuid,jsonb,jsonb),
+ public.materialize_gig_expiry_notices(uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.read_legacy_gig_authorization(uuid,uuid,boolean),
+ public.claim_legacy_gig_authorization(uuid,uuid,uuid,boolean,boolean),
+ public.record_legacy_gig_authorization(uuid,uuid,uuid,timestamp with time zone,jsonb,boolean,uuid),
+ public.record_gig_completion_canceled(uuid,text,text,integer,text,text,integer,integer),
+ public.guard_payment_completion_original(),
+ public.begin_gig_authorization_expiry(uuid,jsonb,jsonb),
+ public.materialize_gig_expiry_notices(uuid) TO service_role;
+
 COMMIT;
