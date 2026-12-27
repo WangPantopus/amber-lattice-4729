@@ -209,7 +209,7 @@ BEGIN
  RETURN jsonb_build_object('won', true, 'offer', to_jsonb(o), 'title', l.title, 'at', at, 'ending', next, 'back', back, 'late', late, 'held', card = 'held');
 END $$;
 
--- What an admin does with it, as in 20261229000400_item_problems, and once the hold has ended (`ended`).
+-- What an admin does with it, as in 20261229000400_item_problems, and once the hold has ended (`ended`), and never two opposite things at once.
 CREATE OR REPLACE FUNCTION public.look_at_item_problem(p_offer_id uuid, p_admin_id uuid, p_what text, p_note text DEFAULT NULL, p_more jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE l public."Listing"; o public."ListingOffer"; item uuid; money jsonb; problem jsonb; hand jsonb; at timestamptz := date_trunc('milliseconds', clock_timestamp()); stamp text; starts timestamptz; ends timestamptz; made jsonb; last_end timestamptz; ended boolean;
@@ -242,9 +242,15 @@ BEGIN
  IF p_what IN ('ask', 'new_time', 'let_go') AND (o.ending IS NOT NULL OR money->>'state' <> 'held') THEN RETURN jsonb_build_object('error', CASE WHEN o.ending = 'charging' THEN 'CHECKING' ELSE 'NO_CARD' END); END IF;
  IF p_what IN ('settle', 'give_back') AND o.ending = 'charging' THEN RETURN jsonb_build_object('error', 'CHECKING'); END IF;
  IF p_what = 'give_back' AND o.ending IS DISTINCT FROM 'charged' THEN RETURN jsonb_build_object('error', 'NO_CARD'); END IF;
+ -- Two admins at once: while one gives the money back, "the sale stands" would be the opposite of what happens. One whose refund never began can still
+ -- be settled the other way a quarter of an hour later.
+ IF p_what = 'settle' AND o.ending = 'charged' AND p_more->>'for' = 'seller' AND ((problem->>'giving_back_at')::timestamptz > at - interval '15 minutes'
+  OR EXISTS (SELECT FROM public."Payment" p WHERE p.payment_type = 'gig_payment' AND p.gig_id IS NULL AND p.payer_id = o.buyer_id AND p.payment_status::text IN ('refund_pending', 'refunded_full')
+   AND p.metadata @> jsonb_build_object('type', 'listing_offer_checkout', 'offer_id', o.id))) THEN RETURN jsonb_build_object('error', 'GIVING_BACK'); END IF;
  IF p_what IN ('settle', 'new_time', 'let_go', 'give_back') AND nullif(btrim(p_note), '') IS NULL THEN RETURN jsonb_build_object('error', 'NOTE'); END IF;
  made := jsonb_strip_nulls(jsonb_build_object('did', p_what, 'by', p_admin_id, 'at', stamp, 'note', nullif(btrim(p_note), ''), 'for', CASE WHEN p_what = 'settle' AND o.ending = 'charged' THEN p_more->>'for' END));
  problem := problem || jsonb_build_object('log', coalesce(problem->'log', '[]'::jsonb) || made) || CASE WHEN problem->>'begun_at' IS NULL THEN jsonb_build_object('begun_at', stamp, 'begun_by', p_admin_id) ELSE '{}'::jsonb END;
+ IF p_what = 'give_back' THEN problem := problem || jsonb_build_object('giving_back_at', stamp); END IF;
  IF p_what = 'settle' THEN
   IF o.ending = 'charged' AND coalesce(p_more->>'for', '') NOT IN ('seller', 'buyer') THEN RAISE EXCEPTION 'look_at_item_problem: settled for whom' USING ERRCODE = '22023'; END IF;
   problem := problem || jsonb_build_object('solved_at', stamp, 'solved', CASE WHEN o.ending = 'charged' THEN p_more->>'for' ELSE 'settled' END);

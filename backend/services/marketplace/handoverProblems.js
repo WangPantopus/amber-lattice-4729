@@ -80,6 +80,7 @@ const REFUSED = {
   OVER: () => new DealError(409, 'SALE_OVER', 'This sale has ended meanwhile. Reload the page.'),
   CHECKING: () => new DealError(409, 'PAYMENT_PENDING', 'Stripe hasn’t said yet whether the card was charged. Try again in a few minutes.'),
   NO_CARD: () => new DealError(409, 'NO_CARD', 'No card is held for this any more.'),
+  GIVING_BACK: () => new DealError(409, 'GIVING_BACK', 'Somebody is giving the money back for this one already. Reload the page.'),
   NOTE: () => new DealError(400, 'NOTE_NEEDED', 'Say why, in a few words.'),
   OWN: () => new DealError(403, 'OWN_CASE', 'This is about a sale of your own. Somebody else has to look at it.'),
   // By the clock where the item is, as every other time on this page.
