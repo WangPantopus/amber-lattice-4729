@@ -90,7 +90,13 @@ fun FirstVisitToday(
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (!largestText) OpenSky()
-        FirstVisitQuestion(rememberChoices(), onChoice = { ideas.ask(it.key) }, onAsk = routes.onAsk, opening = opening(ideas), underAsk = underAsk)
+        FirstVisitQuestion(
+            rememberChoices(),
+            onChoice = { ideas.ask(it.key) },
+            onAsk = routes.onAsk,
+            opening = opening(ideas),
+            underAsk = underAsk,
+        )
     }
 }
 
