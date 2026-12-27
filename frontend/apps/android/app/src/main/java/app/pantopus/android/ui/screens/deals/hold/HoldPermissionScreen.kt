@@ -28,6 +28,8 @@ import app.pantopus.android.data.api.models.deals.HoldPermissionDto
 import app.pantopus.android.data.api.models.deals.HoldSheetDto
 import app.pantopus.android.data.api.models.deals.HoldTextDto
 import app.pantopus.android.data.api.models.deals.HoldWordsDto
+import app.pantopus.android.data.deals.IdentityBack
+import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareCard
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareTextAction
@@ -48,6 +50,8 @@ import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.DollarsRow
+import app.pantopus.android.ui.screens.deals.verified.BothVerified
+import app.pantopus.android.ui.screens.deals.verified.VerifyWays
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.theme.PantopusColors
@@ -60,6 +64,7 @@ class HoldPermissionRoutes(
     /** The same for a task: what the poster told Pantopus, or the task. */
     val onInstructions: (gigId: String) -> Unit,
     val onTask: (gigId: String) -> Unit,
+    val verify: VerifyWays,
     val onAddCard: () -> Unit,
     /** Other hours for what stands already. */
     val onHours: (dealId: String) -> Unit,
@@ -142,7 +147,12 @@ private fun Step(
         blocked != null -> {
             // What stands can be read, also when nothing new can be allowed: a seller has said yes, for one.
             Given(sheet.given, ui.hoursEnd, onHours)
-            DealCard(blocked.line, null, Modifier.testTag("hold.blocked"), tone = DealTone.Warn, live = true)
+            if (blocked.needs.isNotEmpty()) {
+                val from = IdentityBack.Deal(viewModel.dealId)
+                BothVerified(blocked.line, blocked.needs, from, routes.verify, online, viewModel::load, kind = CareButtonKind.Filled)
+            } else {
+                DealCard(blocked.line, null, Modifier.testTag("hold.blocked"), tone = DealTone.Warn, live = true)
+            }
             DealButtons(
                 sheet.wayTo(blocked, viewModel, routes)?.let { DealAction(it.first, it.second, tag = "hold.edit") },
                 quiet = DealAction("Back", routes.onBack, tag = "hold.back"),

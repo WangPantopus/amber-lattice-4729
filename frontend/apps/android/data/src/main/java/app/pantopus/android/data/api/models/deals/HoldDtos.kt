@@ -115,6 +115,8 @@ data class HoldBlockedDto(
     val line: String = "",
     /** Where a task's can be changed: [INSTRUCTIONS], [TASK], or null for nowhere. */
     val fix: String? = null,
+    /** `NOT_VERIFIED`: a verified home and a verified identity, and the way to what is missing. */
+    val needs: List<VerifyNeedDto> = emptyList(),
 ) {
     companion object {
         const val INSTRUCTIONS = "instructions"

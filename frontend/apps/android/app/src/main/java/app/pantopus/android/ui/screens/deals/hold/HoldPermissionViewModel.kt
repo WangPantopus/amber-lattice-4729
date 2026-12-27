@@ -217,6 +217,8 @@ class HoldPermissionViewModel
                     now == null -> null
                     // A 404 beside a page that is there: the card.
                     error == NetworkError.NotFound -> "This card isn’t there any more. Choose another one."
+                    // It stands on the page already, with the way out.
+                    error.message == now.blocked?.line -> null
                     else -> error.message
                 }
             // It was about something that is chosen on the page before; who they are is still asked on this one.

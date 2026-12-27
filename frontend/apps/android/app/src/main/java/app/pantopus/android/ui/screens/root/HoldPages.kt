@@ -64,6 +64,7 @@ internal fun NavGraphBuilder.holdPages(nav: NavHostController) {
                     onEdit = { id -> nav.openOnce(ItemPages.findItem(id)) },
                     onInstructions = { gigId -> nav.openOnce(DealPages.handleIt(gigId)) },
                     onTask = { gigId -> nav.openOnce(editTaskRoute(gigId)) },
+                    verify = nav.verifyWays(),
                     onAddCard = { nav.openOnce(settingsPaymentsRoute()) },
                     onHours = { id -> nav.openOnce(HoldPages.hours(id)) },
                 )
