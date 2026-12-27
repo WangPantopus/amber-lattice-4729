@@ -17,7 +17,7 @@ export default function IdentityCheckDonePage() {
         </div>
         <h1 className="text-2xl font-bold text-app-text mb-3">Your ID is on its way</h1>
         <p className="text-app-text-secondary leading-relaxed">
-          Close this window and go back to Pantopus. Your claim shows when your identity is confirmed,
+          Close this window and go back to Pantopus. It shows there when your identity is confirmed,
           usually within a few minutes.
         </p>
       </div>

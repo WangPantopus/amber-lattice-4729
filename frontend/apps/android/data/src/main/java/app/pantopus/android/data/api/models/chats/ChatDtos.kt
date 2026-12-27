@@ -332,6 +332,8 @@ data class ChatChangesResponse(
     val resetRequired: Boolean = false,
     val readReceipts: List<ChatReadReceipt> = emptyList(),
     val messageReadReceipts: List<ChatMessageReadReceipt>? = null,
+    /** A chat with one person: what this person reads where the message box is while they block the other one. */
+    val blockRefusal: ChatSendRefusal? = null,
 )
 
 /** Why a conversation takes no messages, as the server words it (`backend/routes/chats.js` `unpublishedDirectRoomRefusal`). */

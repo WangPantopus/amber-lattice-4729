@@ -173,6 +173,8 @@ async function binRows({ pickups, asks, tasks, trip, me, names, people, there, c
   if (!pickups.length) return [];
   const reminders = await homeAsks.remindedAt(trip.home.id, me);
   const free = canAsk ? people.filter((one) => one.may_ask).map(homeAsks.faceOf) : [];
+  // Nobody at home can be asked only because the two aren't connected yet: the row says so.
+  const later = canAsk && !free.length ? people.filter((one) => one.connect_first) : [];
   return Promise.all(pickups.map(async ({ date, kinds, evening, firstAsk, lastAsk }) => {
     const before = asks.filter((ask) => ask.date === date);
     const row = { id: `bins:${date}:${trip.now.toISODate()}`, kind: 'bins', title: homeAsks.binTitle(kinds), day: dayOf(evening) };
@@ -199,7 +201,10 @@ async function binRows({ pickups, asks, tasks, trip, me, names, people, there, c
     const left = free.filter((one) => !before.some((ask) => ask.user_id === me && ask.asked === one.user_id && ask.state !== 'cancelled'));
     // They were asked, and nobody at home is left to ask. (Somebody who lives alone reads the same once, under the page.)
     const outside = canAsk && Boolean(last) && !question && !left.length;
-    row.ask_line = outside ? 'You could ask a neighbor in a chat.' : question || !left.length ? null : askLine({ now: trip.now, firstAsk, lastAsk, name: left.length === 1 ? left[0].name : 'someone at home' });
+    row.ask_line = question ? null
+      : left.length ? askLine({ now: trip.now, firstAsk, lastAsk, name: left.length === 1 ? left[0].name : 'someone at home' })
+      : outside ? 'You could ask somebody near you in a chat.'
+      : later.length && !last ? `You can ask ${later.length === 1 ? later[0].name : 'somebody at home'} here once you're connected.` : null;
     return out(ended, 'open', [
       ...(question ? [button('away_ask', `Ask ${question.people[0].name}`, {
         style: 'filled', people: question.people.map((one) => ({ ...one, says: `${question.what} ${question.terms}`, line: `It's a message from you, in your chat with ${one.name}.` })),

@@ -79,20 +79,20 @@ enum class AccessVisibility(
     val headline: String
         get() =
             when (this) {
-                Everyone -> "Everyone with access"
-                Members -> "Household access"
-                Managers -> "Owners & managers"
-                Sensitive -> "Sensitive access"
+                Everyone -> "Everyone here, guests too"
+                Members -> "The household"
+                Managers -> "Owners and managers"
+                Sensitive -> "Only the most trusted"
             }
 
     /** Secondary copy under the headline. */
     val subcopy: String
         get() =
             when (this) {
-                Everyone -> "People with permission to view this category of code."
-                Members -> "Household access still requires permission to view this category of code."
-                Managers -> "Owners, admins, and managers with permission to view this category of code."
-                Sensitive -> "People with sensitive access and permission to view this category of code."
+                Everyone -> "Anyone with access to this home who may see codes like this."
+                Members -> "Everyone who lives here and may see codes like this."
+                Managers -> "Owners, admins and managers who may see codes like this."
+                Sensitive -> "Only people who may see this home's sensitive things."
             }
 
     companion object {
@@ -817,6 +817,6 @@ private fun accessCodeValidator(field: EditAccessCodeField): FormValidator =
         EditAccessCodeField.Notes -> FormValidator.maxLength(2000)
         EditAccessCodeField.SharedWith ->
             FormValidator { v ->
-                if (AccessVisibility.fromWire(v) != null) null else "Pick a visibility scope."
+                if (AccessVisibility.fromWire(v) != null) null else "Choose who it is shared with."
             }
     }

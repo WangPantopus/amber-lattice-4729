@@ -144,10 +144,9 @@ struct MyBookingsView: View {
     }
 
     private func note(_ title: String, icon: PantopusIcon, of booking: BookingDTO, last: String?) -> BesideListNote {
-        let tz = booking.inviteeTimezone ?? SchedulingTime.deviceTimeZoneIdentifier
         let lines = [
             booking.serviceName ?? booking.withName ?? titleLabel(booking.ownerType),
-            EdgeFormat.dayTime(booking.startAt, tz: tz) ?? "Time to be confirmed",
+            EdgeFormat.whenBooked(booking) ?? "Time to be confirmed",
             booking.serviceName == nil ? nil : booking.withName.map { "with \($0)" },
             last
         ]
@@ -286,7 +285,6 @@ extension MyBookingsView {
 
     private func bookingRow(_ booking: BookingDTO, isToPay: Bool = false) -> some View {
         let isPast = viewModel.segment == .past && !isToPay
-        let tz = booking.inviteeTimezone ?? SchedulingTime.deviceTimeZoneIdentifier
         let showBookAgain = isPast && !(booking.pageSlug ?? "").isEmpty
         let isOpened = viewModel.opened?.id == booking.id
 
@@ -307,7 +305,7 @@ extension MyBookingsView {
                         // When, with whom (a business's booking names its business) and where: a line each, so that no
                         // date breaks in two.
                         ForEach([
-                            EdgeFormat.dayTime(booking.startAt, tz: tz) ?? "Time to be confirmed",
+                            EdgeFormat.whenBooked(booking) ?? "Time to be confirmed",
                             booking.serviceName == nil ? nil : booking.withName.map { "with \($0)" },
                             booking.whereText
                         ].compactMap { $0 }, id: \.self) { line in

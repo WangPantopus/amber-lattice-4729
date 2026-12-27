@@ -23,11 +23,11 @@ const TEMPLATES: { id: string; label: string; icon: typeof Wifi; duration: strin
 function formatExpiry(d: string) {
   const diff = new Date(d).getTime() - Date.now();
   if (diff < 0) return 'Expired';
-  const hrs = Math.floor(diff / 3600000);
-  if (hrs < 1) return `${Math.floor(diff / 60000)}m remaining`;
-  if (hrs < 24) return `${hrs}h remaining`;
-  // A 48-hour pass read "1d remaining"; show the hours past the last whole day.
-  return hrs % 24 ? `${Math.floor(hrs / 24)}d ${hrs % 24}h remaining` : `${hrs / 24}d remaining`;
+  // A started minute counts whole: a pass just made for two hours says two hours.
+  const mins = Math.ceil(diff / 60000);
+  const hrs = Math.floor(mins / 60);
+  const parts: [number, string][] = hrs >= 24 ? [[Math.floor(hrs / 24), 'd'], [hrs % 24, 'h']] : [[hrs, 'h'], [mins % 60, 'm']];
+  return `${parts.filter(([n]) => n > 0).map(([n, unit]) => `${n}${unit}`).join(' ') || '1m'} remaining`;
 }
 
 // The same names the apps show for each kind (never the raw `wifi_only`).

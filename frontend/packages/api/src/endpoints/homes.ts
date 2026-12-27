@@ -705,6 +705,11 @@ export interface PersonalResidencyRequest {
   reviewed_at: string | null;
   created_at: string | null;
   updated_at: string | null;
+  /**
+   * Whom a pending request waits for: the household; the person, who shows that they live there because nobody there
+   * can answer; or Pantopus, reading the document they sent. Older servers omit it.
+   */
+  waits_for?: 'household' | 'proof' | 'review' | null;
 }
 export interface PersonalResidencyProgress {
   mail_available?: boolean;

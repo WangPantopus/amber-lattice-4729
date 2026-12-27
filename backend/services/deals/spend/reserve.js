@@ -42,7 +42,8 @@ async function canBePaid(sellerId, cents) {
  * too (the database refuses a second one in any case, guard_rule_offer).
  */
 async function isUsed(watch, row) {
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, status, ending').eq('sent_by_rule', row.id).not('accepted_until', 'is', null).gte('responded_at', watch.created_at).limit(5);
+  // (With other hours the permission is newer than the yes that it was used for.)
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select('id, status, ending').eq('sent_by_rule', row.id).not('accepted_until', 'is', null).or(`responded_at.gte.${new Date(watch.created_at).toISOString()}${watch.used_for ? `,id.eq.${watch.used_for}` : ''}`).limit(5);
   if (error) throw new Error(`Offers read failed: ${error.message}`);
   if (!data.length && !watch.used_for) return false;
   // One that stands may still wait for its hold (hold.js): that needs the permission.

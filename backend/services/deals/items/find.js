@@ -260,7 +260,7 @@ async function hadBefore(userId, listingIds) {
 }
 /** What this person did by themself about such an item since the goal began: open offers, a yes, a purchase. */
 async function offersOf(row, terms) {
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select(`id, listing_id, buyer_id, seller_id, status, amount, terms, facts_version, expires_at, responded_at, created_at, updated_at, ending, ending_at, ending_note, handover, reversal, listing:listing_id!inner(${FIELDS})`).eq('buyer_id', row.user_id).in('status', [...OPEN, 'completed']).gte('updated_at', row.created_at).order('updated_at', { ascending: false }).limit(100);
+  const { data, error } = await supabaseAdmin.from('ListingOffer').select(`id, listing_id, buyer_id, seller_id, status, amount, terms, facts_version, expires_at, responded_at, created_at, updated_at, ending, ending_at, ending_note, handover, reversal, sent_by_rule, sent_by_revision, rule_told, listing:listing_id!inner(${FIELDS})`).eq('buyer_id', row.user_id).in('status', [...OPEN, 'completed']).gte('updated_at', row.created_at).order('updated_at', { ascending: false }).limit(100);
   if (error) throw new Error(`Own offers read failed: ${error.message}`);
   // One of several that repeat: what was agreed before its period belongs to the one before, also when it is collected now.
   const from = row.config?.period ? Date.parse(row.config.period.from) : 0;

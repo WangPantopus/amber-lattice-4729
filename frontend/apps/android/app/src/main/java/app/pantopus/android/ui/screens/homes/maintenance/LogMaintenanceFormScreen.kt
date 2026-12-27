@@ -234,7 +234,7 @@ internal fun LogMaintenanceFormContent(
                 )
             }
 
-            FieldGroup("PERFORMED BY") {
+            FieldGroup("WHO DID IT") {
                 PerformedByTabs(
                     selected = form.performedBy,
                     onSelect = callbacks.onUpdatePerformedBy,
@@ -244,9 +244,9 @@ internal fun LogMaintenanceFormContent(
                     LabeledTextField(
                         label =
                             if (form.performedBy == MaintenancePerformedBy.Member) {
-                                "Member name"
+                                "Their name"
                             } else {
-                                "Contractor name"
+                                "Name or business"
                             },
                         value = form.performerName,
                         onValueChange = callbacks.onUpdatePerformerName,
@@ -339,14 +339,9 @@ internal fun LogMaintenanceFormContent(
                 )
             }
 
-            FieldGroup("PHOTOS") {
-                Text(
-                    text = "Use Attach receipt below to save one PDF or photo. Separate photos are not supported yet.",
-                    style = PantopusTextStyle.caption,
-                    color = PantopusColors.appTextSecondary,
-                )
-                Spacer(modifier = Modifier.height(Spacing.s2))
-                if (form.photos.isNotEmpty()) {
+            // One picture or PDF goes with an entry, as its receipt; photos of an older draft can still be taken out.
+            if (form.photos.isNotEmpty()) {
+                FieldGroup("PHOTOS") {
                     PhotoGrid(
                         slots = form.photoSlots(),
                         onPick = callbacks.onLaunchPhotoPicker,
@@ -355,7 +350,7 @@ internal fun LogMaintenanceFormContent(
                 }
             }
 
-            FieldGroup("RECEIPT") {
+            FieldGroup("RECEIPT OR PHOTO") {
                 if (form.isReadingReceipt) {
                     Text("Reading receipt…", style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
                 }
@@ -749,9 +744,9 @@ private fun PerformedByTabs(
                     Text(
                         text =
                             when (option) {
-                                MaintenancePerformedBy.Self -> "Self"
-                                MaintenancePerformedBy.Member -> "Member"
-                                MaintenancePerformedBy.Contractor -> "Contractor"
+                                MaintenancePerformedBy.Self -> "Me"
+                                MaintenancePerformedBy.Member -> "At home"
+                                MaintenancePerformedBy.Contractor -> "A pro"
                             },
                         style = PantopusTextStyle.small,
                     )

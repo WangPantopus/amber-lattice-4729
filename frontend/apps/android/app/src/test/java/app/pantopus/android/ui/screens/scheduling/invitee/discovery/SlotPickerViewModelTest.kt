@@ -56,7 +56,7 @@ class SlotPickerViewModelTest {
             hostName = "Maria Kessler",
             durationMin = 30,
             locationIcon = PantopusIcon.Video,
-            pageTimezone = "America/New_York",
+            placeTimezone = null,
             detectedTimezone = ZoneId.systemDefault().id,
             pillar = SchedulingPillar.Personal,
         )

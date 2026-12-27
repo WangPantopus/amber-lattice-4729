@@ -36,7 +36,7 @@ One list, exactly one chosen, never a switch beside it. Pantopus says "I" everyw
 
 - The text under the choices and the permission change in the same moment as the choice.
 - `handle` for a helper says yes to posted prices, for a poster it reserves one bid, for a seller it accepts one offer. **It negotiates besides only when the person sets a first offer themselves; with this level one is never filled in for them.** Then the line under the level says so: "I also negotiate, starting at $45 an hour." (lead)
-- **For a buyer it is there only with the automatic card hold** of [13](./13-spending-rules.md), for the people in that trial and with its two permissions. Reserving without a hold isn't offered: it would keep a seller's thing for a week with nothing behind it, which is what the founder took away from "Reserve". Until then a buyer has two levels, and no gray third one. (lead)
+- **For a buyer it is there only with the automatic card hold** of [13](./13-spending-rules.md), for whoever has its switch and with its two permissions. Reserving without a hold isn't offered: it would keep a seller's thing for a week with nothing behind it, which is what the founder took away from "Reserve". Until then a buyer has two levels, and no gray third one. (lead)
 - After its one yes, or when it is withdrawn because something changed, the level is "Negotiate for me" if a first offer was set, else the first one. (lead)
 - Stored as today (`level` and `auto`), so nothing that exists changes its meaning. `levels[]` has the third entry, with `offered` and `why`. The old field is still read until every app has the three.
 - Never chosen at first, never carried into a repeat, off after a change, as decided before.

@@ -158,7 +158,8 @@ public struct PasswordChangeView: View {
                     contentType: .newPassword,
                     identifier: "field_new"
                 )
-                StrengthMeter(viewModel.strength)
+                // The same meter as at sign-up: one password is never strong there and weak here.
+                PasswordStrengthRow(score: viewModel.strengthScore, label: viewModel.strengthLabel, hint: viewModel.strengthHint)
             }
             PasswordEntryField(
                 "Confirm new password",

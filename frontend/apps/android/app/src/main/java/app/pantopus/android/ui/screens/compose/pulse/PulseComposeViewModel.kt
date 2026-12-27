@@ -71,6 +71,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1279,7 +1281,13 @@ class PulseComposeViewModel
                     if (titleOptional || (opensOnWords && composePurpose?.hasOwnFields != true)) {
                         FormValidator.maxLength(TITLE_MAX)
                     } else {
-                        FormValidator.all(listOf(FormValidator.required("Title"), FormValidator.maxLength(TITLE_MAX)))
+                        // The kinds call it a title or a headline.
+                        FormValidator.all(
+                            listOf(
+                                FormValidator { if (it.isBlank()) "Please fill this in." else null },
+                                FormValidator.maxLength(TITLE_MAX),
+                            ),
+                        )
                     }
                 PulseComposeField.Body ->
                     FormValidator.all(
@@ -2435,6 +2443,51 @@ class PulseComposeViewModel
         /** The `yyyy-MM-dd HH:mm` shape the date-and-time pickers write. */
         private fun pickerDateTime(value: LocalDateTime): String =
             "%04d-%02d-%02d %02d:%02d".format(value.year, value.monthValue, value.dayOfMonth, value.hour, value.minute)
+
+        // A post not sent yet stays on the phone ([PulseUnsentPost]).
+
+        /** A new post opened on its words, with nothing filled in for it: what is typed is kept until it goes out. */
+        private var keepsUnsent =
+            opensOnWords && prefillTitle.isNullOrBlank() && prefillBody.isNullOrBlank() && prefillDraft == null
+
+        init {
+            if (keepsUnsent) {
+                PulseUnsentPostStore.read()?.let(::takeUp)
+                viewModelScope.launch {
+                    combine(_fields, _shortPost, _visibility, _penName, _state) { _, _, _, _, _ -> unsentPost() }
+                        .distinctUntilChanged()
+                        .collect { PulseUnsentPostStore.save(it) }
+                }
+            }
+        }
+
+        /**
+         * What a closed app would lose now; null with nothing typed, and once the post is made. Under the made-up name
+         * nothing is kept: it would come back under the person's own.
+         */
+        private fun unsentPost(): PulseUnsentPost? {
+            val isOver = !keepsUnsent || isEditing || _state.value is PulseComposeUiState.Success || _penName.value != null
+            val typed = _fields.value.values.filter { it.value.isNotBlank() }.associate { it.id to it.value }
+            if (isOver || typed.isEmpty()) return null
+            return PulseUnsentPost(typed, _shortPost.value.nearbyPurpose.key, effectiveAudience() == "connections")
+        }
+
+        /** The post left unsent on this phone comes back as it was. */
+        private fun takeUp(unsent: PulseUnsentPost) {
+            PulseComposeField.entries.forEach { field -> unsent.typed[field.key]?.let { update(field, it) } }
+            val kind = PulseComposePurpose.entries.firstOrNull { it.key == unsent.kind } ?: PulseComposePurpose.LocalUpdate
+            _shortPost.update { it.copy(nearbyPurpose = kind) }
+            if (unsent.toConnections) retarget(PulsePostingTarget.Connections, null) else selectPurpose(kind)
+            // A headline shows only in the whole form.
+            if (PulseComposeField.Title.key in unsent.typed) _shortPost.update { it.copy(isShort = false) }
+        }
+
+        /** The composer closes for good, posted or discarded: nothing is left to bring back. */
+        fun dropUnsent() {
+            if (!keepsUnsent) return
+            keepsUnsent = false
+            PulseUnsentPostStore.clear()
+        }
 
         companion object {
             /** `postAs` for a post under the person's made-up name. */

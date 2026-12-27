@@ -228,7 +228,8 @@ function core(order, items, payment, { timeZone = null, gift = null, giftCards =
     ready_at: iso(order.ready_at),
     completed_at: iso(order.completed_at),
     closed_at: iso(order.closed_at),
-    decline_reason: order.decline_reason || null,
+    // "Refunded" is what became of it, and the line about the money says that.
+    decline_reason: order.decline_reason === 'Refunded' ? null : order.decline_reason || null,
     customer_note: order.customer_note || null,
     ...scheduleKeys(order, timeZone),
     payment_state: state,
