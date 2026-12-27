@@ -25,14 +25,14 @@ final class VerificationCenterViewModelTests: XCTestCase {
     }
 
     private static let verifiedJSON = """
-    {"private_account":{"id":"u_test","email":"a@b.co","name":"A","verified":true},
+    {"privateAccount":{"id":"u_test","email":"a@b.co","name":"A","verified":true},
      "local_profile":null,"audience_profile":null,"bridges":null,
      "homes":null,"business_profiles":null,"persona_count":0,
      "block_counts":null}
     """
 
     private static let unverifiedJSON = """
-    {"private_account":{"id":"u_test","email":"a@b.co","name":"A","verified":false},
+    {"privateAccount":{"id":"u_test","email":"a@b.co","name":"A","verified":false},
      "local_profile":null,"audience_profile":null,"bridges":null,
      "homes":null,"business_profiles":null,"persona_count":0,
      "block_counts":null}

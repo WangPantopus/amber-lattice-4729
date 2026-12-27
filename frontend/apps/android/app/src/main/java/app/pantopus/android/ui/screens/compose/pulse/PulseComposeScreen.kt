@@ -238,6 +238,7 @@ fun PulseComposeScreen(
     }
 
     LeavesOncePosted(viewModel) { postId ->
+        viewModel.dropUnsent()
         onPosted(postId)
         onBack()
     }
@@ -283,7 +284,10 @@ fun PulseComposeScreen(
             isValid = canCommit,
             isDirty = viewModel.isDirty,
             isSaving = viewModel.isSubmitting,
-            onClose = onBack,
+            onClose = {
+                viewModel.dropUnsent()
+                onBack()
+            },
             onCommit = viewModel::submit,
             // While "Post as" shows, the button names the one the post will carry ("Post as Night Gardener").
             // The short Post goes out under the person's own name: the made-up one is in the whole form.

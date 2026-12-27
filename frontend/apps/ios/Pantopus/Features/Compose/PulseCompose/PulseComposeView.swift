@@ -113,6 +113,7 @@ public struct PulseComposeView: View {
         .modifier(PulseComposePenNameSurfaces(viewModel: viewModel))
         .modifier(ReinventedPostLayersSurfaces(viewModel: viewModel))
         .formShakeOnChange(of: viewModel.shakeTrigger)
+        .onChange(of: viewModel.unsentPost) { _, unsent in PulseUnsentPostStore.save(unsent) }
         .accessibilityIdentifier("composePulseShell")
         .background(PulseSystemPickersAnchor(pickers: systemPickers))
         // The kindness and safety check before posting (AI phase 2 contract §6.6): advice only.
