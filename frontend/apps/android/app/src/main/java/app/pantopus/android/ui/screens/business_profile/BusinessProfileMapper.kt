@@ -524,7 +524,8 @@ object BusinessProfileMapper {
         return hour * 60 + minute
     }
 
-    private fun formatTime(raw: String): String {
+    /** "17:00" as people read it: "5 PM". */
+    internal fun formatTime(raw: String): String {
         val parts = raw.split(":")
         if (parts.size < 2) return raw
         val hour = parts[0].toIntOrNull() ?: return raw
