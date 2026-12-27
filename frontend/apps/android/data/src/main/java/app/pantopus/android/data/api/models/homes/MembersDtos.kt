@@ -48,6 +48,12 @@ data class OccupantDto(
      * access is a claim (home claims PR 3). Only such a viewer gets it.
      */
     @Json(name = "claim_review") val claimReview: MemberClaimReviewDto? = null,
+    /**
+     * `tenant_or_roommate`: somebody invited as "Tenant / Roommate", whose
+     * documents stay closed until it is said which. Only whoever manages
+     * members gets it.
+     */
+    @Json(name = "role_question") val roleQuestion: String? = null,
 ) {
     /**
      * Household members joined by invitation haven't proved the address (F3b),
