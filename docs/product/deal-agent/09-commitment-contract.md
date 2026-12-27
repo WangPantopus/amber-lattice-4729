@@ -17,7 +17,7 @@
 - **December 26, 2026, section 10 from building it on the three apps.** Nothing was renamed.
   - **The receipt has a way to it.** The buyer's own offer in `GET /api/listings/{id}/offers` has `receipt: { label, method, path, month: { text, line } }`, or `null` for a card they held themself. It stands on the offer, not in `reservation`, and stays after canceling and paying. The seller's answer doesn't have the field, and neither has anybody's while items are switched off. Draw nothing where it is missing (10.5).
   - **`verified_by: "biometric"`** is new, for a phone that doesn't say whether it was a face or a finger (10.3).
-  - **An ended permission takes its offer back, in the same step** (10.1). A pause never cancels what a seller has said yes to; stopping and "Take this back" do, while no card is held for it. Each tap says so before: draw `confirm` of the control, also of **`deal_pause`, which has one now** while something is allowed or waits (else `null`), and `permission.line`.
+  - **An ended permission takes its offer back, in the same step** (10.1; a switch that goes off, within two minutes). A pause never cancels what a seller has said yes to; stopping and "Take this back" do, while no card is held for it. Each tap says so before: draw `confirm` of the control, also of **`deal_pause`, which has one now** while something is allowed or waits (else `null`), and `permission.line`.
   - **"Take this back" stays after the seller's yes,** as long as no card is held: `permission` is on the page then too, beside `status_line` "AGREED FOR YOU".
   - "What happened" has "Took back the $230 offer".
   - **Why nothing is held stands on the page.** `reservation.before_hold` says when Pantopus holds the card ("I can reserve it from 8 AM, in your hours. Nothing is held yet.") or why it doesn't ("Your card was declined. So I don’t hold your card for it. …"), and `pay.line` goes on: "You can also hold it on your card yourself, before …". The buyer's alone.
@@ -294,13 +294,13 @@ Drawn in [15-promise-screens.html](./15-promise-screens.html): 1 is 52, 2 is 53,
 
 ## 9. What can be built now
 
-Sections 3 to 7 and 11, each behind its switch, and section 10 behind a switch that only the people on its list have. Not on the server, and without a switch or an address: a hold for hiring (5D).
+Sections 3 to 7 and 11, each behind its switch, and section 10 behind a switch of its own. Not on the server, and without a switch or an address: a hold for hiring (5D).
 
 ## 10. One automatic hold
 
-**The third level.** For a person of the trial a buyer's sheet has "Handle everything" with `then: { kind: "hold_permission", line }`. Choosing it saves the search as one of the two others, and nothing is allowed by that. The app then opens the permission's own page. `chosen_level` on the search's page is `handle` while a permission stands. Everybody else has two levels, and no gray third one.
+**The third level.** For whoever has the switch a buyer's sheet has "Handle everything" with `then: { kind: "hold_permission", line }`. Choosing it saves the search as one of the two others, and nothing is allowed by that. The app then opens the permission's own page. `chosen_level` on the search's page is `handle` while a permission stands. Everybody else has two levels, and no gray third one.
 
-The rules are in [13](./13-spending-rules.md); this is what the apps read and send. Switch `deal_auto_hold`, off, for the people on its list alone. Without it every address here answers `404`, and no page has `permission`.
+The rules are in [13](./13-spending-rules.md); this is what the apps read and send. Switch `deal_auto_hold`, off; for everybody, our own people or a list. Without it every address here answers `404`, and no page has `permission`.
 
 ### 10.1 On the page of a search
 
@@ -314,7 +314,7 @@ The rules are in [13](./13-spending-rules.md); this is what the apps read and se
 
 - `state`: `none` (nothing is allowed: `title` "Reserve one match for me" opens the sheets, `take_back` is null), `reserve` (it may agree on one, and asks before any hold) or `hold`.
 - It is gone once a card is held or the buyer was asked, and when the search is paused, changed or over: each of these ends the permission for good.
-- **What it sent and nobody has said yes to goes with it, in the same step:** withdrawn. That is so for a stop, a pause, "Pause all", a change, "Take this back", a switch that goes off and a permission that ran out. An offer that they made by hand stays, and so does one whose card is held. The seller reads "Withdrawn", and never why.
+- **What it sent and nobody has said yes to goes with it, in the same step:** withdrawn. That is so for a stop, a pause, "Pause all", a change and "Take this back". For a permission that ran out and for a switch that goes off it is done within two minutes, and until then the database refuses a seller's yes to it. An offer that they made by hand stays, and so does one whose card is held. The seller reads "Withdrawn", and never why.
 - **A yes that no card is held for yet:** only the buyer's own ending cancels it: "Take this back", "Stop looking" and deleting the search. The seller reads "Canceled: …". (Only where Pantopus was to hold the card. With "Ask me before any hold", or while the buyer pays it by hand, the yes stands, and the question before says so. While the bank is being asked, it goes as soon as that has answered, and the question says that.) After a pause, a change and whatever Pantopus ends, the yes stands (drawing 83B), nothing is held by itself, and the buyer is asked once: "Maya said yes: Standing desk" · "Your search is over, paused or changed. So $230 isn’t held on your card. Maya keeps it for you: reserve it yourself before Tuesday at 6 PM, or release it if you don’t want it." That is the time its page names: the agreed one while it is ahead, else the end of the reservation. On its page `reservation.pay` and `reservation.cancel` are the two buttons. The search's own page keeps the way there: `offers` holds their own offers also while it is paused, and once it is over those that are still open. A seller's yes that comes a moment too late answers `409 OFFER_OVER`, "This offer isn’t open any more."
 - `promise` then reads "I agree only to what you allowed."
 
@@ -332,7 +332,7 @@ The rules are in [13](./13-spending-rules.md); this is what the apps read and se
 | `hold.no_card` | A line when there is no credit card, or the line of `hold.blocked`, else null |
 | `hold.per_purchase`, `hold.month` | `{ cents, most_cents, text }`: they can choose less, never more |
 | `hold.used` | What they paid or have held by card this month, by hand too. `line`: a sentence when less is left than one purchase may cost, else null. Draw it above the buttons |
-| `hold.hours` | `week` and `weekend` of `{ from, to, text }`, `widest`, and the texts of the hours' sheet. In steps of a quarter of an hour, an hour at least |
+| `hold.hours` | `week` and `weekend` of `{ from, to, text }`, `widest`, and the texts of the hours' sheet. In steps of a quarter of an hour, an hour at least. **"Any time", hours past midnight and changing them later: [20](./20-hold-hours-contract.md)** |
 | `given` | The permission that stands, as on the page, with `text`: the words they allowed. Else null |
 | `hold.option`, `notes`, `allow`, `ask`, `text_version` | 07B's words |
 
@@ -351,7 +351,7 @@ The rules are in [13](./13-spending-rules.md); this is what the apps read and se
 - `hold: null` is "Ask me before any hold": it may agree on one, and holds nothing.
 - `verified_by`: `face`, `fingerprint`, `biometric`, `passcode` or null. **Say what it really was.** `biometric` is "by one of the first two, and the phone doesn't say which"; it counts only with the phone's own key (`device_key`), and the receipt says "By your face or fingerprint". Anything less answers `403 STEP_UP_REQUIRED` with `methods: ["password"]`: they sign in again. `methods` is empty for somebody without a password: show the line.
 - A proof that was given for something else (`generic`) doesn't count here.
-- `201 { permission }`. Refused in words: `SEARCH_CHANGED`, `HOLD_OPEN`, `PAUSED`, `TRIAL_OVER`, `CARD_NOT_CREDIT`, `CARD_NOT_FOUND`, `HOURS_INVALID`, `OVER_SEARCH`, `MONTH_INVALID`, `MANDATE_OFF`, `RESTING`, `REPEATS`, `TEXT_CHANGED` (read the words again). A new try needs a new proof.
+- `201 { permission }`. Refused in words: `SEARCH_CHANGED`, `HOLD_OPEN`, `PAUSED`, `CARD_NOT_CREDIT`, `CARD_NOT_FOUND`, `HOURS_INVALID`, `OVER_SEARCH`, `MONTH_INVALID`, `MANDATE_OFF`, `RESTING`, `REPEATS`, `TEXT_CHANGED` (read the words again). A new try needs a new proof.
 - `DELETE` takes it back at once, also while the switch is off, also while the bank is being asked. What it sent goes with it (10.1).
 
 ### 10.4 What happens then

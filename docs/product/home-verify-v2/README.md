@@ -52,7 +52,7 @@ sale_question: null | { sale_date: 'YYYY-MM-DD', answer_by, answer: null | 'stil
 owner: null | {
   claim_id: string | null
   state: 'can_start' | 'id_needed' | 'id_processing' | 'checking_title' | 'waiting' | 'person_review' | 'confirmed'
-  id_check_available: boolean
+  id_check_available: boolean                                 the ID service and the property records are both set up
   opens_at: string | null                                     'waiting' only: when the owner's tools open
   title: 'matched' | 'no_match' | 'unavailable' | null
   needs_document: boolean                                     a person can't decide yet without one
@@ -121,7 +121,8 @@ Unknown ids, kinds and states must be ignored by the apps, never crash them.
 Sentence case, no emoji, never "neighbor" or "neighborhood". `{address}` is the home's own line.
 
 - **Sheet.** Title "Confirm you live here". Text "It takes about a minute. We check your name and this address against
-  records, only when you ask." Main button "Confirm I live here". Under it "Other ways to confirm".
+  records, only when you ask." While a bill or lease that a person reads is the only way: "A bill or lease works. It needs your name
+  and this address, and a person at Pantopus reviews it." Main button "Confirm I live here". Under it "Other ways to confirm".
 - **Rows.** "Use my phone" / "We text a code, then check that your name, number and address belong together." ·
   "Use my ID" / "A photo of your ID and a selfie. Your ID needs to show this address." · "I'm at home now" / "We check your
   phone's location once, and once more on another night." · "Use a bill or lease" / "It needs your name and this address." ·

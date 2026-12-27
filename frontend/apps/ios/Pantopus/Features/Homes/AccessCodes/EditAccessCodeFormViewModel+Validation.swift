@@ -63,7 +63,7 @@ extension EditAccessCodeFormViewModel {
             .maxLength(2000)
         case .sharedWith:
             FormValidator { value in
-                AccessVisibility(rawValue: value) == nil ? "Pick a visibility scope." : nil
+                AccessVisibility(rawValue: value) == nil ? "Choose who it is shared with." : nil
             }
         }
     }

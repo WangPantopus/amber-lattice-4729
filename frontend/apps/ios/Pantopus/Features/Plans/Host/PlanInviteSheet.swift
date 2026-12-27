@@ -408,7 +408,9 @@ extension PlanInviteSheet {
             .frame(maxWidth: .infinity, alignment: .leading)
             if row.canCancel {
                 Menu {
-                    Button("Take back invitation", role: .destructive) { Task { await viewModel.cancel(row) } }
+                    Button(row.isGuestIn ? "Remove guest" : "Take back invitation", role: .destructive) {
+                        Task { await viewModel.cancel(row) }
+                    }
                 } label: {
                     Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextSecondary)
                         .frame(width: 44, height: 44)

@@ -112,6 +112,14 @@ function residencyForModel(progress) {
     ? NO_REQUEST_YET
     : RESIDENCY_SCREEN[progress.next_step];
   if (!words) return null;
+  if (progress.next_step === 'address_verification' && ['proof', 'review'].includes(progress.request?.waits_for)) {
+    if (progress.request.waits_for === 'review') {
+      return { status: "We're reading your document", screen_says: "A person at Pantopus checks it, and we'll let you know. You don't need to send it again." };
+    }
+    return { status: 'Show that you live here', screen_says: progress.mail_available
+      ? 'A bill or lease with your name and this address works, and a person at Pantopus reviews it. Or we mail you a card, and you enter the code printed on it.'
+      : 'A bill or lease works. It needs your name and this address, and a person at Pantopus reviews it.' };
+  }
   if (progress.next_step === 'address_verification' && progress.request && !progress.mail_available) {
     return { status: words[0], screen_says: 'Your request is saved. Mail verification is currently unavailable.' };
   }

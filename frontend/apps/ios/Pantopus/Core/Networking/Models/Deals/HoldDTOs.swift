@@ -31,9 +31,11 @@ public struct HoldPermission: Decodable, Sendable, Hashable {
     public let takeBack: TakeBack?
     /// The words they allowed, where the server sends them along.
     public let text: String?
+    /// While one for a card stands: when it may be held.
+    public let hours: HoldHoursStanding?
 
     private enum CodingKeys: String, CodingKey {
-        case state, title, line, text
+        case state, title, line, text, hours
         case takeBack = "take_back"
     }
 }
@@ -44,6 +46,8 @@ public struct HoldPermissionSheet: Decodable, Sendable, Hashable {
         /// Nil for a line that stands by itself.
         public let title: String?
         public let line: String
+        /// `hours`: what `about` says as well.
+        public let key: String?
     }
 
     /// Why this search can't have one.
@@ -88,21 +92,6 @@ public struct HoldPermissionSheet: Decodable, Sendable, Hashable {
         }
     }
 
-    public struct Hours: Decodable, Sendable, Hashable {
-        public let week: HoldHours.Day
-        public let weekend: HoldHours.Day
-        public let widest: HoldHours.Day
-        public let title: String
-        public let anyHour: Words
-        public let waits: Words
-        public let line: String
-
-        private enum CodingKeys: String, CodingKey {
-            case week, weekend, widest, title, waits, line
-            case anyHour = "any_hour"
-        }
-    }
-
     /// "Allow one automatic hold".
     public struct Hold: Decodable, Sendable, Hashable {
         public let title: String
@@ -113,7 +102,7 @@ public struct HoldPermissionSheet: Decodable, Sendable, Hashable {
         public let perPurchase: Amount
         public let month: Amount
         public let used: Amount
-        public let hours: Hours
+        public let hours: HoldHoursWords
         public let option: Words
         public let notes: [Words]
         public let textVersion: Int
@@ -134,21 +123,6 @@ public struct HoldPermissionSheet: Decodable, Sendable, Hashable {
     public let given: HoldPermission?
     public let reserve: Reserve
     public let hold: Hold
-}
-
-/// When Pantopus may hold the card, by the clock at the buyer's home: "09:00" to "19:00".
-public struct HoldHours: Codable, Sendable, Hashable {
-    public struct Day: Codable, Sendable, Hashable {
-        public var from: String
-        public var to: String
-
-        private enum CodingKeys: String, CodingKey {
-            case from, to
-        }
-    }
-
-    public var week: Day
-    public var weekend: Day
 }
 
 /// What they chose: sent to read the words, and once more with their yes.
@@ -199,12 +173,15 @@ public struct HoldPermissionWords: Decodable, Sendable, Hashable {
     public let text: String
     public let textKey: String
     public let button: String
-    /// That less is left of the month they chose than one purchase may cost.
+    /// That less is left of the month they chose than one purchase may cost, or what other hours can bring.
     public let line: String?
+    /// What "Any time" can bring, where they chose it, before they agree.
+    public let hoursLine: String?
 
     private enum CodingKeys: String, CodingKey {
         case text, button, line
         case textKey = "text_key"
+        case hoursLine = "hours_line"
     }
 }
 

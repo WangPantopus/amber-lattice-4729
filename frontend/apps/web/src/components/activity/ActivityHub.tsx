@@ -14,7 +14,7 @@ import { useSocketEvent } from '@/hooks/useSocket';
 import { isLaunchCutPath, webFeatureFlags } from '@/lib/featureFlags';
 import { ACTIVITY_TABS, activityHref, isActivityTab, type ActivityTab, type HistoryView } from '@/lib/activityHub';
 import { requestQuoteIds, useMyDispatches } from '@/lib/dispatch';
-import MyDispatches from '@/components/dispatch/MyDispatches';
+import MyDispatches, { FinishedDispatches } from '@/components/dispatch/MyDispatches';
 import MyThings from '@/components/dispatch/goods/MyThings';
 import { ORDERS_KEY } from '@/components/storefront/useOrders';
 import { HEADING, More, reviewAsks, rowsOf, Spinner, TransactionRow, useTransactions, type Item } from './transactions';
@@ -176,10 +176,11 @@ function ReceiptsSegment({ signedIn, view, onView, onReview }: { signedIn: boole
   const list = useTransactions(view === 'receipts' ? 'receipts' : view === 'quotes' ? 'quotes' : 'all', shown.query, signedIn);
   const [requestRows, setRequestRows] = useState<number | null>(null);
   const [thingRows, setThingRows] = useState<number | null>(null);
+  const [finishedRows, setFinishedRows] = useState<number | null>(null);
   const items = rowsOf(list.data?.pages);
   const asks = reviewAsks(items);
-  // Requests list on Everything and Quotes, Your things on Everything: only there do they stand in for the empty card.
-  const standIns = [...(view === 'receipts' ? [] : [requestRows]), ...(view === 'all' ? [thingRows] : [])];
+  // Requests list on Everything and Quotes, finished ones and Your things on Everything: only there do they stand in for the empty card.
+  const standIns = [...(view === 'receipts' ? [] : [requestRows]), ...(view === 'all' ? [thingRows, finishedRows] : [])];
 
   let body: ReactNode;
   if (list.isPending) body = <Spinner />;
@@ -207,6 +208,7 @@ function ReceiptsSegment({ signedIn, view, onView, onReview }: { signedIn: boole
       {(view === 'all' || view === 'quotes') && <MyDispatches enabled={signedIn} onRows={setRequestRows} />}
       {view === 'all' && <MyThings enabled={signedIn} onRows={setThingRows} />}
       {body}
+      {view === 'all' && <FinishedDispatches enabled={signedIn} onRows={setFinishedRows} />}
       {/* These lists are what a person has with businesses. What they paid straight to somebody stands in the payment history. */}
       {(view === 'receipts' || view === 'all') && (
         <Link href="/app/settings/payments?tab=history" className="mt-6 flex items-center gap-3 rounded-xl border border-app-border px-4 py-3 text-left transition hover:bg-app-hover" data-testid="activity-paid-people">

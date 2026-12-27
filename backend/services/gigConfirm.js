@@ -18,8 +18,18 @@ function timeWords(at) {
   return `${part.weekday}, ${part.month} ${part.day}, ${part.hour}:${part.minute} ${part.dayPeriod} PT`;
 }
 
+const HOUR = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' });
+/** Whether a reminder may go out now; one at night waits for the morning's run. answer_gig_ending has the same hours. */
+const isDaytime = (now) => { const hour = Number(HOUR.format(new Date(now))); return hour >= 8 && hour < 20; };
+
 const priceOf = (gig) => (gig?.payment_id && Number(gig.price) > 0 ? dollars(Math.round(Number(gig.price) * 100)) : null);
 const isWaiting = (gig) => gig?.status === 'completed' && Boolean(gig.worker_completed_at) && !gig.owner_confirmed_at;
+
+/**
+ * Finished work that never counts by itself and is with support, because its hold ends within a day (services/gigEnding.js).
+ * Over once the money is held again (then it counts after three days) or support has decided that the work stands.
+ */
+const isOnItsLastDay = (gig) => isWaiting(gig) && Boolean(gig.ending?.last_day) && !gig.confirm_by && !(gig.ending.state === 'goes_on' && gig.ending.done);
 
 /** What happens without an answer, for the poster: "If you don’t answer or report a problem by …" */
 function silenceWords(gig) {
@@ -34,7 +44,7 @@ function silenceWords(gig) {
  * @param {object} gig     the task's row
  * @param {object} reader  { worker: is this the helper, other: the other side's name as the reader may read it }
  */
-function confirmNote(gig, { worker, other }) {
+function confirmNote(gig, { worker, other }, now = Date.now()) {
   if (!isWaiting(gig)) return null;
   const paid = priceOf(gig);
   if (gig.completion_problem_at) {
@@ -44,7 +54,13 @@ function confirmNote(gig, { worker, other }) {
   // The hold has ended: nothing can be charged by itself, and the payment's own line says what to do (services/gigHold.js).
   if (paid && gig.payment_status === 'canceled') return null;
   // A suggestion to end the task is open: it has its own line (services/gigEnding.js), and nothing is confirmed by itself.
-  if (!gig.confirm_by || ['asked', 'with_support', 'agreed'].includes(gig.ending?.state)) return null;
+  if (['asked', 'with_support', 'agreed'].includes(gig.ending?.state)) return null;
+  if (isOnItsLastDay(gig) && Date.parse(gig.ending.last_day) > now) {
+    const ends = timeWords(gig.ending.last_day);
+    return worker ? `${other} hasn’t confirmed your work yet, and the hold on their card ends ${ends}. So support looks at it now. ${other} can still confirm it.`
+      : `The hold on your card ends ${ends}, so support looks at this work now. You can still confirm it yourself, or report a problem. Nothing is charged by itself.`;
+  }
+  if (!gig.confirm_by) return null;
   return worker ? `Waiting for ${other} to confirm. If no answer comes by ${timeWords(gig.confirm_by)}, your work counts as confirmed${paid ? ' and your payment starts' : ''}.`
     : silenceWords(gig);
 }
@@ -57,17 +73,24 @@ const REFUSED = {
   CONFIRMED: () => fail('ALREADY_CONFIRMED', 'This work is confirmed already. If something was wrong, a refund goes through support.'),
 };
 
-/** Stops the clock first, then writes to support with the task in it; the helper is told once that it is looked at. */
-async function reportProblem({ gigId, actor, message, bySupport = false }) {
+/** Whether the clock stands still, for the sentence about a message that didn't go out. */
+const stopped = (gig) => (gig?.completion_problem_at ? `Nothing is ${priceOf(gig) ? 'charged' : 'confirmed'} by itself any more, but your message` : 'Your message');
+/** Many messages in an hour: the clock stands still all the same, and the page says what happened to each. */
+const tooManyWords = (gig) => `${stopped(gig)} to support didn’t go out: you’ve sent several within the hour. Send it again later, or write to ${process.env.SUPPORT_EMAIL || 'support@pantopus.com'}.`;
+
+/** Stops the clock: nothing is confirmed or charged by itself from then on. The helper is told once that it is looked at. `first`: it was running until now. */
+async function stopForProblem({ gigId, actor, bySupport = false }) {
   const { data, error } = await db.rpc('report_gig_problem', { p_gig_id: gigId, p_actor_id: actor.id, p_by_support: bySupport });
   if (error || !data) throw fail('PROBLEM_NOT_SAVED', 'This couldn’t be saved. Please try again.', 503);
   if (data.error) throw (REFUSED[data.error] || REFUSED.NOT_DONE)();
   const { gig } = data;
   if (data.first) await tellHelper(gig).catch((err) => logger.warn('The helper was not told of a problem', { gigId, error: err.message }));
-  if (!bySupport && !(await writeToSupport(gig, actor, message))) {
-    throw fail('PROBLEM_NOT_SENT', 'Nothing is charged by itself any more, but your message didn’t reach support. Please send it again.', 503);
-  }
-  return gig;
+  return { gig, first: Boolean(data.first) };
+}
+
+/** Writes to support with the task in it. The clock was stopped before, so it stands still also when this fails. */
+async function sendProblem({ gig, actor, message }) {
+  if (!(await writeToSupport(gig, actor, message))) throw fail('PROBLEM_NOT_SENT', `${stopped(gig)} didn’t reach support. Please send it again.`, 503);
 }
 
 async function tellHelper(gig) {
@@ -98,4 +121,4 @@ async function writeToSupport(gig, actor, message) {
   return Boolean(sent?.success);
 }
 
-module.exports = { timeWords, priceOf, isWaiting, silenceWords, confirmNote, reportProblem };
+module.exports = { timeWords, isDaytime, priceOf, isWaiting, isOnItsLastDay, silenceWords, confirmNote, stopForProblem, sendProblem, tooManyWords };

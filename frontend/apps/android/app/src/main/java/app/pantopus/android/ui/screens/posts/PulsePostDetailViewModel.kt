@@ -295,8 +295,14 @@ class PulsePostDetailViewModel
             DeepLinkRouter.handle("/plans/$postId")
         }
 
+        private val signedInUser get() = (authRepo.state.value as? AuthRepository.State.SignedIn)?.user
+
         private val signedInUserId: String?
-            get() = (authRepo.state.value as? AuthRepository.State.SignedIn)?.user?.id
+            get() = signedInUser?.id
+
+        /** Whoever is signed in, as the reply box shows them. */
+        val ownName: String get() = signedInUser?.displayName?.takeIf { it.isNotBlank() } ?: "You"
+        val ownPictureUrl: String? get() = signedInUser?.avatarUrl
 
         private var keptOpen = false
         private var endingAsk = false

@@ -468,6 +468,7 @@ private fun buildA11yLabel(content: ConversationRowContent): String {
     content.momentReply?.let { parts.add(it.label) }
     parts.add(content.preview)
     if (content.unread > 0) parts.add("${content.unread} unread")
+    if (content.isMuted) parts.add("muted")
     return parts.asSentences()
 }
 
