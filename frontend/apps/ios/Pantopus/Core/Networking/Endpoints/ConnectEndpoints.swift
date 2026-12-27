@@ -23,7 +23,7 @@ public enum ConnectEndpoints {
 
     /// `POST /api/payments/connect/onboarding` — route `backend/routes/pays.js:213`.
     /// Returns a single-use Stripe-hosted Account Link URL to open in the
-    /// in-app browser. `returnUrl` / `refreshUrl` default server-side.
+    /// in-app browser.
     public static func onboarding(body: ConnectOnboardingRequest = .init()) -> Endpoint {
         Endpoint(method: .post, path: "/api/payments/connect/onboarding", body: body)
     }

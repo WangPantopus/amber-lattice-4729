@@ -113,4 +113,14 @@ async function lineAfterIncome(userId) {
   }
 }
 
-module.exports = { stateOf, viewOf, accountOf, forTask, forWallet, lineAfterIncome, isRejected, dollars, LEAST_PAYOUT, TASK_HELPER_PROFILE, REFUSED };
+/**
+ * Where Stripe leads back to: once somebody is through with its page, and once that page has run out. `web`: the website's own two
+ * pages. A phone opens Stripe in the app's browser, where nobody is signed in, so a page without a sign-in says to go back to the app.
+ */
+function returnPages(platform, web) {
+  const site = process.env.CLIENT_URL || process.env.APP_URL || 'http://localhost:3000';
+  const pages = ['ios', 'android'].includes(platform) ? ['/payout-setup/done', '/payout-setup/done?again=1'] : web;
+  return pages.map((page) => `${site}${page}`);
+}
+
+module.exports = { stateOf, viewOf, returnPages, accountOf, forTask, forWallet, lineAfterIncome, isRejected, dollars, LEAST_PAYOUT, TASK_HELPER_PROFILE, REFUSED };

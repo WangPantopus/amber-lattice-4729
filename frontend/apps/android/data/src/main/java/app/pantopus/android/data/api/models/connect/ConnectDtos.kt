@@ -58,6 +58,8 @@ data class PayoutSetupDto(
 @JsonClass(generateAdapter = true)
 data class PayoutSetupRequest(
     @Json(name = "gig_id") val gigId: String? = null,
+    /** Where Stripe leads back to: [ConnectOnboardingRequest]. */
+    val platform: String = "android",
 )
 
 @JsonClass(generateAdapter = true)
@@ -76,13 +78,19 @@ data class PayoutSetupStatusResponse(
 @JsonClass(generateAdapter = true)
 data class ConnectAccountStatusResponse(
     val account: ConnectAccountDto,
+    /** How an unfinished one stands, in the server's words. Null once this person can be paid, and from an older server. */
+    @Json(name = "payout_setup") val payoutSetup: PayoutSetupDto? = null,
 )
 
 // POST /api/payments/connect/onboarding — backend/routes/pays.js:213
+
+/**
+ * Body of every request for Stripe's setup page: opened from an app, Stripe leads back to a page that says to go back to it, since
+ * the browser it was opened in may not be signed in.
+ */
 @JsonClass(generateAdapter = true)
 data class ConnectOnboardingRequest(
-    val returnUrl: String? = null,
-    val refreshUrl: String? = null,
+    val platform: String = "android",
 )
 
 @JsonClass(generateAdapter = true)
