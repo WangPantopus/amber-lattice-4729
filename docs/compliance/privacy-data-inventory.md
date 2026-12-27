@@ -366,6 +366,16 @@ manifests and are **out of scope** for this file.
   live as long as their conversation; tool and push steps are purged after 90
   days; a rule's runs after a year. All four tables are service-role only
   (RLS on, no policies).
+- **Reports (2026-12):** a report about a post, a reply or an item for sale
+  (`PostReport`, `ListingReport`) keeps the title and the first 500 characters
+  of what it was about, as they were when it was reported, and who wrote it;
+  under a made-up name it keeps that name, never whose it is. So a report
+  stays when the post, reply or item is deleted or changed. 90 days after an
+  admin has closed the report, a daily job (`closedReportsCleanup`) empties
+  the title, the words and the person; the report stays with its reason, what
+  the reporter wrote, and how it was decided. An open report keeps everything.
+  Only admins read them. When the writer deletes their account, the reports
+  about them go with it; so do the ones the deleted account made.
 
 ---
 

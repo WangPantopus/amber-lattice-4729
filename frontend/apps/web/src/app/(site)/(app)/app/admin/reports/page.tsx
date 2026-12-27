@@ -77,6 +77,11 @@ function TargetSummary({ report }: { report: AdminReport }) {
     );
   }
   if (report.kind === 'user') return <p className="text-sm font-medium text-app-text">{personLabel(t as ReportPerson)}</p>;
+  // 90 days after it was closed a report keeps neither the words nor the person (backend/jobs/closedReportsCleanup.js).
+  const deleted = t.deleted || (report.kind === 'listing' && !report.target_id);
+  if (deleted && !t.title && !t.excerpt && !t.made_up_name && !t.author && !t.seller) {
+    return <p className="text-sm text-app-text-secondary">Deleted since. What it said was kept until 90 days after this report was closed.</p>;
+  }
   if (report.kind === 'reply') {
     const post = t.post as { title: string | null; excerpt: string; archived: boolean; missing?: boolean } | undefined;
     return (
