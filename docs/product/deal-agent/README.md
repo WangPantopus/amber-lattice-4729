@@ -27,7 +27,7 @@ Pantopus AI as each person's own agent for hiring, finding work, buying and sell
 | [17-review-screens.html](./17-review-screens.html) | The changed and new screens of that review (drawings 77 on) |
 | [18-badge-contract.md](./18-badge-contract.md) | One badge for every bid, discussion, offer, reservation, receipt and private match, from one place on the server |
 | [19-short-sheet-contract.md](./19-short-sheet-contract.md) | What fills the short sheet and where it comes from, what Pantopus is doing on each row, one filled card from "Ask Pantopus", the recap, and what a result, a bid or an offer shows first |
-| [20-hiring-hold-contract.md](./20-hiring-hold-contract.md) | One automatic hold for a task: Pantopus books a helper and holds the poster's card without a tap. Written before the code, and waiting for the founder's yes to section 17 |
+| [21-hiring-hold-contract.md](./21-hiring-hold-contract.md) | One automatic hold for a task: Pantopus books a helper and holds the poster's card without a tap. Written before the code, and waiting for the founder's yes to section 17 |
 
 ## How it is built
 
