@@ -583,16 +583,36 @@ async function awaitStartupRecovery(): Promise<void> {
 // its scripts download (apps/web src/lib/early-reads.ts). This page's first
 // request for the same URL takes that response instead of asking again: once,
 // only a successful one, only while it is fresh and only for the session that
-// started it. The request and response steps run as for any request.
+// started it. The request and response steps run as for any request. What the
+// person changes ends the ones nobody took: they were read before the change.
 
 type EarlyReads = { marker: string; at: number; reads: Record<string, Promise<Response | null> | undefined> };
 const EARLY_READ_MAX_AGE_MS = 30_000;
 
+const earlyReads = () => (_isWeb && typeof window !== 'undefined'
+  ? (window as unknown as { __pantopusEarly?: EarlyReads }).__pantopusEarly : undefined);
+
+/**
+ * A read the page's server made for this document (apps/web components/first-content), whose reply's text is here or
+ * still to come: this page's first request for that address takes it as an early read. null leaves the request to the
+ * network.
+ */
+export function handOverRead(address: string, text: Promise<string | null>): void {
+  const early = earlyReads();
+  if (!early?.reads || early.reads[address]) return;
+  early.reads[address] = text
+    .then((body) => (body === null ? null : new Response(body, { headers: { 'Content-Type': 'application/json' } })))
+    .catch(() => null);
+}
+
 function takeEarlyRead(config: HttpRequestConfig): Promise<Response | null> | null {
-  if (!_isWeb || typeof window === 'undefined' || _authChangeSequence !== 0) return null;
-  if ((config.method || 'get').toLowerCase() !== 'get') return null;
-  const early = (window as unknown as { __pantopusEarly?: EarlyReads }).__pantopusEarly;
-  if (!early?.reads) return null;
+  const early = earlyReads();
+  if (!early?.reads || _authChangeSequence !== 0) return null;
+  if ((config.method || 'get').toLowerCase() !== 'get') {
+    // A page also posts by itself while it loads; a change follows a tap or a key.
+    if (typeof navigator === 'undefined' || navigator.userActivation?.hasBeenActive !== false) early.reads = {};
+    return null;
+  }
   const url = buildURL(buildFullPath(config.baseURL, config.url), config.params);
   const read = early.reads[url];
   if (!read) return null;
