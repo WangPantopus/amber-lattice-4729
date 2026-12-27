@@ -195,9 +195,9 @@ export default function MyBidsPage() {
     expired: bids.filter(b => b.status === 'expired').length,
   };
 
-  // What the tasks they have now pay: one that was called off pays nothing more, and one that is done isn't still to come.
+  // What the tasks they have now pay: work marked done still counts until its poster has confirmed it, and one that was called off pays nothing more.
   const totalEarnings = bids
-    .filter(b => b.status === 'accepted' && ['assigned', 'in_progress'].includes(b.gig?.status ?? ''))
+    .filter(b => b.status === 'accepted' && (['assigned', 'in_progress'].includes(b.gig?.status ?? '') || (b.gig?.status === 'completed' && !b.gig.owner_confirmed_at)))
     .reduce((sum, b) => {
       const amt = Number(b.amount ?? b.bid_amount ?? 0);
       return sum + (Number.isFinite(amt) ? amt : 0);
