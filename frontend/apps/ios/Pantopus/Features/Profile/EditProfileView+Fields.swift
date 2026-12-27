@@ -421,7 +421,9 @@ extension EditProfileView {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .iso8601)
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        // The wheel turns by this phone's clock: read and written by another one, the day moved by one.
+        formatter.timeZone = .current
+        formatter.isLenient = true
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter
     }
