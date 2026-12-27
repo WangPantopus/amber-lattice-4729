@@ -845,8 +845,14 @@ extension RootTabView {
     private func startPlan(agreed: String?) {
         guard let agreed else { return openPlans(nil) }
         _ = router.consume()
-        // Neither the form nor the plan opened: what Plans says stays there, and Back is its own.
-        Task { if await !PlanAgreedStart.open(messageId: agreed) { model.chatReturn = nil } }
+        Task {
+            switch await PlanAgreedStart.open(messageId: agreed) {
+            case .form: model.chatReturn?.opensForm = true
+            case .plan: break
+            // What Plans says stays there, and Back is its own.
+            case .nothing: model.chatReturn = nil
+            }
+        }
     }
 
     private func openPlans(_ route: PlansRoute?) {

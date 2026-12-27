@@ -60,23 +60,25 @@ enum PlanAgreedTimeEndpoints {
 
 @MainActor
 enum PlanAgreedStart {
-    /// The link on the card: the composer filled from the time, or the plan one of the two already made. False when
-    /// neither opens, and Plans says why.
+    enum Opened { case form, plan, nothing }
+
+    /// The link on the card: the composer filled from the time, or the plan one of the two already made. When neither
+    /// opens, Plans says why.
     @discardableResult
-    static func open(messageId: String, api: APIClient = .shared) async -> Bool {
-        guard UUID(uuidString: messageId) != nil else { return false }
-        var opens = false
+    static func open(messageId: String, api: APIClient = .shared) async -> Opened {
+        guard UUID(uuidString: messageId) != nil else { return .nothing }
+        var opened = Opened.nothing
         do {
             let agreed = try await api.request(PlanAgreedTimeEndpoints.read(messageId: messageId), as: PlanAgreedTimeResponse.self).agreed
             if let planId = agreed.planId, agreed.canOpen != false {
                 DeepLinkRouter.shared.handle(path: "/plans/\(planId)")
-                return true
+                return .plan
             }
             if agreed.planId != nil {
                 PlansNavigator.shared.notice = agreed.alreadyMade
             } else {
                 PlansNavigator.shared.pendingHost = PlansHostRequest(start: PlansHostStart(kind: .walkCoffee, agreed: agreed))
-                opens = true
+                opened = .form
             }
         } catch APIError.notFound {
             PlansNavigator.shared.notice = "This time can't be made into a plan any more."
@@ -84,7 +86,7 @@ enum PlanAgreedStart {
             PlansNavigator.shared.notice = "Couldn't load the time you agreed on. Please try again."
         }
         DeepLinkRouter.shared.handle(path: "/plans")
-        return opens
+        return opened
     }
 
     /// What to say instead of posting when the other made the plan while this one was being filled in; nil when nobody did.

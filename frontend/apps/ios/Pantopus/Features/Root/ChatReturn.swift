@@ -25,6 +25,8 @@ struct ChatReturn: Equatable {
     var linkedChat: LinkedChat?
     /// How many screens that tab's stack had under the one that opened; nil until it opens.
     var depth: Int?
+    /// The card opened a form over that tab, not a screen in it.
+    var opensForm = false
 
     /// The tab under the chat.
     var underneath: RootTab {
@@ -98,7 +100,7 @@ extension RootTabModel {
 
     /// The form a chat's card opened over `tab` was closed, with nothing made of it.
     func leftChatForm(in tab: RootTab) {
-        if chatReturn?.depth == nil { leftChatCard(in: tab) }
+        if chatReturn?.opensForm == true, chatReturn?.depth == nil { leftChatCard(in: tab) }
     }
 
     /// Back from the screen a chat's card opened in `tab`.
