@@ -49,6 +49,9 @@ const hasCard = (message) => Boolean(askIn(message) || refOf(message));
 
 // ─── Cards ──────────────────────────────────────────────────────────────────
 
+/** What this card's thing is called: as its kind, or by the other name it goes by. */
+const namesOf = ({ kind, label }) => { const found = kindOf(kind); return found.also?.find((one) => one.label === label) || found; };
+
 /** The part of a card its kind gives; `fields` null when this viewer can't open the thing. */
 function cardOf(ref, fields) {
   const kind = kindOf(ref.kind);
@@ -200,8 +203,8 @@ async function whoCantSee(ref, memberIds) {
 
 /** What stands in the message for apps without the card, and in the chat list: the kind and a link, never the title. */
 function wordsFor(ref, card) {
-  const { noun, ownLink } = kindOf(ref.kind);
-  return card.href && !ownLink ? `Shared ${noun}: ${siteUrl()}${card.href}` : `Shared ${noun}`;
+  const { noun } = namesOf(card);
+  return card.href && !kindOf(ref.kind).ownLink ? `Shared ${noun}: ${siteUrl()}${card.href}` : `Shared ${noun}`;
 }
 
 /** Those words for the chat list and a notification, where the link can't be pressed: "Shared a plan". */
@@ -488,7 +491,12 @@ async function mine({ actorUserId, senderUserId = actorUserId, room, kinds, word
   const refs = lists.flatMap((list) => (chosen.length === 1 ? list : list.slice(0, words.length ? 8 : 4)));
   const cards = await cardsForRefs(refs, viewer);
   const shown = refs.map((ref) => cards.get(keyOf(ref))).filter((card) => card?.available)
-    .map((card) => ({ ...card, group: kindOf(card.kind).plural }));
+    .map((card) => ({ ...card, group: namesOf(card).plural }));
+  // Each name once: the apps write a heading where the next one begins. The things of one kind stay newest first.
+  if (chosen.length > 1) {
+    const names = [...new Set(shown.map((card) => card.group))];
+    shown.sort((a, b) => names.indexOf(a.group) - names.indexOf(b.group));
+  }
   if (!other || toInvite) return shown;
   const theirs = await cardsForRefs(shown, viewerFor(other.id));
   return shown.map((card) => ({ ...card, they_can_see: theirs.get(keyOf(card))?.available === true }));
