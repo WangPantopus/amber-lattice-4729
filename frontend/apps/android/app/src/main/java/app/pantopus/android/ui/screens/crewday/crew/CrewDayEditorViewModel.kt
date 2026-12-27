@@ -147,7 +147,9 @@ class CrewDayEditorViewModel
     ) : ViewModel() {
         private val businessId: String = arg(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
         private val repeatOf: String? = arg(REPEAT_KEY)
-        private val requestId: String? = arg(REQUEST_KEY)
+
+        /** The street a new day is for. */
+        val requestId: String? = arg(REQUEST_KEY)
         val fill: Boolean = kept.get<Boolean>(FILL_KEY) == true
 
         /** The day being changed: the one it was opened for, or the draft its first save made. */

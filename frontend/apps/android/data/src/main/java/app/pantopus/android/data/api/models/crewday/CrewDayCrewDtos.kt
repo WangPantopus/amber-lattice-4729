@@ -61,6 +61,8 @@ data class CrewDayListDto(
     val drafts: List<CrewDayRowDto> = emptyList(),
     val past: List<CrewDayRowDto> = emptyList(),
     val requests: List<CrewDayRequestDto> = emptyList(),
+    /** With no street waiting: how one gets here. */
+    @Json(name = "requests_note") val requestsNote: String? = null,
     @Json(name = "usual_prices") val usualPrices: List<CrewDayUsualPriceDto> = emptyList(),
     val services: List<CrewDayServiceDto> = emptyList(),
     val limits: CrewDayLimitsDto = CrewDayLimitsDto(),

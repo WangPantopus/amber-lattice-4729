@@ -480,6 +480,15 @@ data class BusinessDashboardResponse(
     @Json(name = "refund_asks") val refundAsks: BusinessRefundAsksDto? = null,
     /** People who asked for a table and wait; only for a person who may answer. */
     @Json(name = "table_requests") val tableRequests: BusinessTableRequestsDto? = null,
+    /** Streets that want a Crew Day this business could run; only for a person who may set one up. */
+    @Json(name = "crew_day_requests") val crewDayRequests: BusinessCrewDayRequestsDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessCrewDayRequestsDto(
+    val count: Int = 0,
+    /** "Maple Lane wants a Crew Day", or "3 homes near you want a Crew Day". */
+    val line: String = "",
 )
 
 @JsonClass(generateAdapter = true)

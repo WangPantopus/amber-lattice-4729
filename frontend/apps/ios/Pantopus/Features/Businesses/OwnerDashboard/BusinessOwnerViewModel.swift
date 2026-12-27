@@ -413,7 +413,8 @@ extension BusinessOwnerViewModel {
             insightsV2: dashboard.features?.insightsV2,
             pendingOrders: dashboard.pendingOrders,
             refundAsks: dashboard.refundAsks,
-            tableRequests: dashboard.tableRequests
+            tableRequests: dashboard.tableRequests,
+            crewDayRequests: dashboard.crewDayRequests
         )
     }
 

@@ -1689,6 +1689,7 @@ public struct HubTabRoot: View {
         return BusinessHomeActions(
             openOrders: open(.orders, waiting: true),
             openBookingRequests: open(.bookings, waiting: true),
+            openCrewDays: open(.crewDays),
             openQuoteRequests: open(.quotes, waiting: true),
             takePayment: takesPayment ? sheet(.takePayment) : open(.money) ?? open(.invoices),
             openInbox: open(.inbox),
