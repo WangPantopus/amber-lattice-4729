@@ -176,6 +176,7 @@ The buyer cancels while the seller types the code. The seller cancels while the 
 | Half of that time is over and nobody has begun (lead) | It goes to the founder |
 | Overdue | **No new automatic hold for the two people of that sale** until somebody has begun. Everybody else's go on (since December 27, 2026) |
 | The hold ends | It is let go. **Never charged because it is about to end** |
+| The hold has ended, and the seller had said it was handed over | The item stays off sale, and the problem stays on our list: a person can begin and settle it, with a sentence both read. No card is held, so asking again, letting go and giving back aren't offered. Every admin hears of it once a day until it is settled (December 27, 2026) |
 
 - What the person can do: let the hold go, bring both to an agreed time, or ask the buyer once more to confirm. They can't charge the card.
 - If a seller kept to the agreement and is left without item and money, the person proposes to the founder that Pantopus pays them. Each such payment is the founder's own.

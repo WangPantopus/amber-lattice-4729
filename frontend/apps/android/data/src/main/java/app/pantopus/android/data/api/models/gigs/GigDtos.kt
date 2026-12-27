@@ -103,6 +103,8 @@ data class GigDto(
     @Json(name = "completion_problem_at") val completionProblemAt: String? = null,
     /** Ending a started task by agreement: where it stands for this reader. */
     val ending: GigEndingDto? = null,
+    /** Before the start: a new time that was suggested, or the way to suggest one. */
+    @Json(name = "new_time") val newTime: GigNewTimeDto? = null,
     /** The reader blocked the other side of the task: their way out of it. */
     val blocked: GigBlockedDto? = null,
     @Json(name = "delivery_proof_required") val deliveryProofRequired: Boolean? = null,

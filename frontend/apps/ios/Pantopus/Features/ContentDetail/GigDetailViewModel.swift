@@ -826,7 +826,8 @@ public final class GigDetailViewModel {
         }
         let response: GigChangeOrdersResponse? = try? await api.request(GigsEndpoints.changeOrders(gigId: gigId))
         guard whileCurrent() else { return }
-        changeOrders = response?.changeOrders ?? []
+        // A new time has its own card.
+        changeOrders = (response?.changeOrders ?? []).filter { $0.type != "new_time" }
         changeOrdersAreKnown = response != nil
     }
 
@@ -2376,39 +2377,16 @@ public extension GigDetailViewModel {
         }
     }
 
-    // MARK: - Phase 6b — reschedule
+    // MARK: - Phase 6b — a new time
 
-    /// Reschedule gate — poster on an `assigned` gig (the `/reschedule`
-    /// route's preconditions, gigs.js:6405). The cancel sheet additionally
-    /// requires the preview's `can_reschedule` (zone <= 1) before showing
-    /// the affordance.
-    var canRescheduleTask: Bool {
-        guard viewerIsOwner, let gig = rawGig else { return false }
-        return (gig.status ?? "").lowercased() == "assigned"
+    /// The poster of a booked task, until the start; the server says when.
+    var canSuggestNewTime: Bool {
+        rawGig?.words?.newTime?.allows("suggest") == true
     }
 
-    /// Poster moves the assigned gig to a new future start instead of
-    /// cancelling. The backend resets the worker's on-my-way ack, notifies
-    /// them, and fires `gig:rescheduled`; we refresh silently for the new
-    /// `scheduled_start`.
-    @discardableResult
-    func rescheduleTask(scheduledStart: Date, note: String?) async -> String? {
-        guard canRescheduleTask else { return nil }
-        do {
-            let _: GigRescheduleResponse = try await api.request(
-                GigsEndpoints.reschedule(
-                    gigId: gigId,
-                    body: RescheduleGigBody(
-                        scheduledStart: ISO8601DateFormatter().string(from: scheduledStart),
-                        note: note
-                    )
-                )
-            )
-            await refreshSilently()
-            return nil
-        } catch {
-            return (error as? APIError)?.errorDescription ?? "Couldn't reschedule the task."
-        }
+    /// Where another suggestion begins: at the one that is open, else at the time they agreed on.
+    var newTimeToBeginWith: Date? {
+        DealTimes.date(rawGig?.words?.newTime?.start ?? rawGig?.words?.newTime?.oldStart)
     }
 
     // MARK: - Realtime (gig:<eventType> room)

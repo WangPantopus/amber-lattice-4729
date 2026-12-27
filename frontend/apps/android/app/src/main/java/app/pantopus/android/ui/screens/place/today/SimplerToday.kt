@@ -435,6 +435,7 @@ internal fun needsNowIcon(type: String): PantopusIcon =
         "listing_talk" -> PantopusIcon.MessageCircle
         "deal_talk" -> PantopusIcon.MessageCircle
         "bid_outdated" -> PantopusIcon.ClipboardList
+        "gig_new_time" -> PantopusIcon.Calendar
         "suggestion", "check_back", "plan_weather" -> PantopusIcon.Sparkles
         else -> needsYouIcon(type)
     }
