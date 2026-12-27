@@ -11,7 +11,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.auth.AuthError
 import app.pantopus.android.data.auth.AuthRepository
-import app.pantopus.android.ui.components.PasswordStrength
+import app.pantopus.android.ui.screens.auth.AuthValidation
 import app.pantopus.android.ui.screens.shared.form.FormFieldState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -20,6 +20,27 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+/** The meter under a new password, the same as at sign-up. */
+data class NewPasswordStanding(
+    val score: Int,
+    val label: String,
+    val hint: String,
+) {
+    companion object {
+        fun of(
+            password: String,
+            isCommon: Boolean = false,
+        ): NewPasswordStanding {
+            val score = if (isCommon) 1 else AuthValidation.passwordStrength(password)
+            return NewPasswordStanding(
+                score = score,
+                label = listOf("", "Weak", "Fair", "Strong")[score],
+                hint = if (isCommon) "Many people use this one." else AuthValidation.passwordHint(password),
+            )
+        }
+    }
+}
 
 /**
  * A13.14 — Settings → Change password (reshape). Mirrors the iOS
@@ -31,7 +52,7 @@ import javax.inject.Inject
  * `POST /api/users/password` (users.js:1771).
  *
  * Beyond the original three-field form, the reshape adds a live
- * [PasswordStrength] for the new password, rejection of a small
+ * [NewPasswordStanding] for the new password, rejection of a small
  * list of common passwords (HIBP is out of scope — see
  * [COMMON_PASSWORDS]), a form-level error banner shown after a rejected
  * submit, and a quiet identity context band (email + last-changed — sample
@@ -116,9 +137,9 @@ class PasswordChangeViewModel
                 return candidate.isNotEmpty() && COMMON_PASSWORDS.contains(candidate.lowercase())
             }
 
-        /** Live strength for the new password, feeding `StrengthMeter`. */
-        val strength: PasswordStrength
-            get() = PasswordStrength.evaluate(fieldValue(FieldKey.New), breached = isNewPasswordBreached)
+        /** How the new password stands, as sign-up says it: by its length, and weak at any length when it is a common one. */
+        val strength: NewPasswordStanding
+            get() = NewPasswordStanding.of(fieldValue(FieldKey.New), isCommon = isNewPasswordBreached)
 
         val isCurrentValid: Boolean
             get() = requiresCurrent && fieldValue(FieldKey.Current).isNotEmpty() && _fields.value[FieldKey.Current]?.error == null

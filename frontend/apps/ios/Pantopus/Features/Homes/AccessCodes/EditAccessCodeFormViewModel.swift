@@ -47,23 +47,23 @@ public enum AccessVisibility: String, CaseIterable, Sendable, Hashable {
 
     public var headline: String {
         switch self {
-        case .everyone: "Everyone with access"
-        case .members: "Household members"
-        case .managers: "Owners & managers"
-        case .sensitive: "Sensitive access"
+        case .everyone: "Everyone here, guests too"
+        case .members: "The household"
+        case .managers: "Owners and managers"
+        case .sensitive: "Only the most trusted"
         }
     }
 
     public var subcopy: String {
         switch self {
         case .everyone:
-            "People with Home access and permission to view this type of code."
+            "Anyone with access to this home who may see codes like this."
         case .members:
-            "Household members with permission to view this type of code."
+            "Everyone who lives here and may see codes like this."
         case .managers:
-            "Owners, admins, and managers with permission to view this type of code."
+            "Owners, admins and managers who may see codes like this."
         case .sensitive:
-            "People with sensitive-access permission and permission to view this type of code."
+            "Only people who may see this home's sensitive things."
         }
     }
 }

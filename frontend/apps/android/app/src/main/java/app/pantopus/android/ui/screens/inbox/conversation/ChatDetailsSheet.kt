@@ -70,6 +70,10 @@ internal fun ConversationDetailsSheet(
     onSendCard: (() -> Unit)?,
     topics: List<ChatConversationTopic>,
     isBlocking: Boolean,
+    /** Blocked already: no second block is offered. */
+    hasBlocked: Boolean,
+    mute: ChatMuteState,
+    onMute: () -> Unit,
     isHiding: Boolean,
     onHide: () -> Unit,
     onDismiss: () -> Unit,
@@ -143,7 +147,29 @@ internal fun ConversationDetailsSheet(
             } else {
                 topics.forEach { topic -> DetailsTopicRow(topic = topic) }
             }
-            HideChatRow(enabled = !isBlocking && !isHiding, isHiding = isHiding, onHide = onHide)
+            QuietRow(
+                icon = if (mute.muted) PantopusIcon.Bell else PantopusIcon.BellOff,
+                title = if (mute.muted) "Unmute this chat" else "Mute this chat",
+                line =
+                    if (mute.muted) {
+                        "It is muted: new messages arrive without a notification."
+                    } else {
+                        "New messages arrive without a notification. ${counterpartyName.firstWord()} isn't told."
+                    },
+                enabled = !isBlocking && !mute.changing,
+                isBusy = mute.changing,
+                testTag = "chatDetailsMute",
+                onClick = onMute,
+            )
+            QuietRow(
+                icon = PantopusIcon.Archive,
+                title = "Hide this chat",
+                line = "Nothing is deleted. It comes back with a new message, and search still finds it.",
+                enabled = !isBlocking && !isHiding,
+                isBusy = isHiding,
+                testTag = "chatDetailsHide",
+                onClick = onHide,
+            )
             Text(
                 text = "SAFETY",
                 modifier = Modifier.padding(top = Spacing.s3),
@@ -177,36 +203,38 @@ internal fun ConversationDetailsSheet(
                     color = PantopusColors.appText,
                 )
             }
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(Radii.lg))
-                        .clickable(enabled = !isBlocking, onClick = onBlock)
-                        .padding(horizontal = Spacing.s1)
-                        .testTag("chatDetailsBlock"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
-            ) {
-                PantopusIconImage(
-                    icon = PantopusIcon.Ban,
-                    contentDescription = null,
-                    size = 18.dp,
-                    tint = PantopusColors.error,
-                )
-                Text(
-                    text = "Block $counterpartyName",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = PantopusColors.error,
-                )
-                if (isBlocking) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        strokeWidth = 2.dp,
+            if (!hasBlocked) {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(Radii.lg))
+                            .clickable(enabled = !isBlocking, onClick = onBlock)
+                            .padding(horizontal = Spacing.s1)
+                            .testTag("chatDetailsBlock"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+                ) {
+                    PantopusIconImage(
+                        icon = PantopusIcon.Ban,
+                        contentDescription = null,
+                        size = 18.dp,
+                        tint = PantopusColors.error,
+                    )
+                    Text(
+                        text = "Block $counterpartyName",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = PantopusColors.error,
                     )
+                    if (isBlocking) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = PantopusColors.error,
+                        )
+                    }
                 }
             }
         }
@@ -214,10 +242,14 @@ internal fun ConversationDetailsSheet(
 }
 
 @Composable
-private fun HideChatRow(
+private fun QuietRow(
+    icon: PantopusIcon,
+    title: String,
+    line: String,
     enabled: Boolean,
-    isHiding: Boolean,
-    onHide: () -> Unit,
+    isBusy: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
 ) {
     Row(
         modifier =
@@ -225,32 +257,32 @@ private fun HideChatRow(
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(Radii.lg))
-                .clickable(enabled = enabled, onClick = onHide)
+                .clickable(enabled = enabled, onClick = onClick)
                 .padding(horizontal = Spacing.s1, vertical = Spacing.s2)
-                .testTag("chatDetailsHide"),
+                .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
         PantopusIconImage(
-            icon = PantopusIcon.Archive,
+            icon = icon,
             contentDescription = null,
             size = 18.dp,
             tint = PantopusColors.appTextSecondary,
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "Hide this chat",
+                text = title,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = PantopusColors.appText,
             )
             Text(
-                text = "Nothing is deleted. It comes back with a new message, and search still finds it.",
+                text = line,
                 fontSize = 13.sp,
                 color = PantopusColors.appTextSecondary,
             )
         }
-        if (isHiding) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+        if (isBusy) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
     }
 }
 
