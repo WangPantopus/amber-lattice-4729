@@ -101,7 +101,7 @@ struct ListingOfferCards: View {
         guard let at = DealTimes.date(offer.updatedAt ?? offer.createdAt), Date().timeIntervalSince(at) < 7 * 24 * 3600 else { return nil }
         let total = price(offer).map { "\($0) " } ?? ""
         return switch offer.status {
-        case "declined": isForSale ? "The seller passed on your \(total)offer." : "This one went to someone else."
+        case "declined": isForSale ? "The seller passed on your \(total)offer." : "This isn\u{2019}t for sale any more."
         case "expired": "Your \(total)offer ran out."
         default: nil
         }
