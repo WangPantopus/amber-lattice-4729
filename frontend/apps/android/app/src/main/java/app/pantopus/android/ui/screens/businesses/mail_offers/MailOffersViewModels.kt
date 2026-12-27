@@ -73,6 +73,9 @@ sealed interface MailOffersUiState {
 
     data object Empty : MailOffersUiState
 
+    /** The server keeps the list from a business that isn't verified and published. Trying again wouldn't help. */
+    data object NotVerified : MailOffersUiState
+
     data class Error(
         val message: String,
     ) : MailOffersUiState
@@ -103,7 +106,11 @@ class MailOffersViewModel
                                 MailOffersUiState.Loaded(result.data.campaigns, result.data.card)
                             }
                         is NetworkResult.Failure ->
-                            MailOffersUiState.Error(mailOffersMessage(result.error, "Couldn't load your mail campaigns."))
+                            if (result.error.serverCode == "business_not_verified") {
+                                MailOffersUiState.NotVerified
+                            } else {
+                                MailOffersUiState.Error(mailOffersMessage(result.error, "Couldn't load your mail campaigns."))
+                            }
                     }
             }
         }

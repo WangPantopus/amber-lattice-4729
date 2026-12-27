@@ -16,6 +16,8 @@ final class MailCampaignsViewModel {
         case loading
         case empty
         case loaded([MailCampaignDTO])
+        /// The server keeps the list from a business that isn't verified and published. Trying again wouldn't help.
+        case notVerified
         case error(message: String)
     }
 
@@ -46,8 +48,13 @@ final class MailCampaignsViewModel {
 
     private func fetch() async {
         do {
-            let response: MailCampaignListResponse = try await api.request(MailCampaignsEndpoints.list(businessId: businessId))
+            let read = try await list()
             refreshError = nil
+            guard let response = read else {
+                summary = nil
+                state = .notVerified
+                return
+            }
             summary = response.card
             state = response.campaigns.isEmpty ? .empty : .loaded(response.campaigns)
         } catch {
@@ -62,6 +69,23 @@ final class MailCampaignsViewModel {
             } else {
                 state = .error(message: failure.message)
             }
+        }
+    }
+
+    /// The campaigns; nil when the server keeps them from a business that isn't verified and published. That reason is only in
+    /// the body of its 403, which a plain request leaves out.
+    private func list() async throws -> MailCampaignListResponse? {
+        let answer = try await api.requestDataResponse(MailCampaignsEndpoints.list(businessId: businessId), includingForbidden: true)
+        if answer.response.statusCode == 403 {
+            guard APIError.code(in: String(data: answer.data, encoding: .utf8)) == "business_not_verified" else {
+                throw APIError.forbidden(message: APIError.readableForbiddenMessage(answer.data))
+            }
+            return nil
+        }
+        do {
+            return try JSONDecoder().decode(MailCampaignListResponse.self, from: answer.data)
+        } catch {
+            throw APIError.decoding(underlying: error)
         }
     }
 }

@@ -63,6 +63,7 @@ import app.pantopus.android.ui.components.PrimaryButton
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
+import app.pantopus.android.ui.screens.businesses.claim.BusinessClaimEntriesViewModel
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
 import app.pantopus.android.ui.screens.businesses.orders.OrderingSettingsViewModel
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
@@ -91,6 +92,7 @@ fun MailOffersScreen(
     onBack: () -> Unit,
     onOpenCampaign: (campaignId: String) -> Unit,
     onOpenTotals: () -> Unit,
+    onVerify: () -> Unit,
     /** A new mailer of this kind to start with ("Write them a free note"), once. */
     starts: String? = null,
     viewModel: MailOffersViewModel = hiltViewModel(),
@@ -151,6 +153,7 @@ fun MailOffersScreen(
                         accent = PantopusColors.business,
                         modifier = Modifier.testTag("mailOffers.error"),
                     )
+                MailOffersUiState.NotVerified -> NotVerifiedYet(canManage, onVerify)
                 MailOffersUiState.Empty ->
                     EmptyState(
                         icon = PantopusIcon.Mail,
@@ -210,6 +213,44 @@ fun MailOffersScreen(
         },
     )
     if (scanning) ScanCouponSheet(viewModel = scanner, businessName = businessName, onDismiss = { scanning = false })
+}
+
+/**
+ * Not "Mail the verified homes near you" with its button: the server would refuse at the end. Someone who may prove the
+ * business gets the way there, as on its dashboard.
+ */
+@Composable
+private fun NotVerifiedYet(
+    canManage: Boolean,
+    onVerify: () -> Unit,
+    claims: BusinessClaimEntriesViewModel = hiltViewModel(),
+) {
+    val claim by claims.state.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(Unit) {
+        claims.refresh()
+        onPauseOrDispose { }
+    }
+    EmptyState(
+        icon = PantopusIcon.Mail,
+        headline = "Mail goes out from verified businesses",
+        subcopy =
+            if (canManage) {
+                "Finish verifying your business and publish its page. Then you can send a coupon or a postcard " +
+                    "to verified homes nearby, or a free note to the customers you already have."
+            } else {
+                "This business isn't verified yet, or its page isn't published."
+            },
+        ctaTitle =
+            when {
+                !claim.showsClaimBanner -> null
+                claim.waitingForPostcard -> "Enter your postcard's code"
+                else -> "Verify your business"
+            },
+        onCta = onVerify.takeIf { claim.showsClaimBanner },
+        tint = PantopusColors.businessBg,
+        accent = PantopusColors.business,
+        modifier = Modifier.testTag("mailOffers.notVerified"),
+    )
 }
 
 @Composable
