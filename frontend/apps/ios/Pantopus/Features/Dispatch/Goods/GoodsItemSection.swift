@@ -21,6 +21,7 @@ struct GoodsItemSection: View {
     @State private var window: DispatchWindowDTO?
     @State private var days = 1
     @State private var question = ""
+    @State private var asksToEnd = false
     /// The amount and the question as they were last sent. They stay in their boxes after that, with nothing left to send.
     @State private var sentOffer = ""
     @State private var sentQuestion = ""
@@ -429,16 +430,28 @@ extension GoodsItemSection {
         let isBusy = actions.working == "unpublish" || actions.working == "cancel"
         if dispatch.isPrivateMatch {
             DealQuietButton(
-                act: DealAct(title: title, isBusy: isBusy, isDestructive: true, identifier: "goods.end") { Task { await end(up) } },
+                act: DealAct(title: title, isBusy: isBusy, isDestructive: true, identifier: "goods.end") { end(up) },
                 rests: isBusy
             )
+            .dialogsOpenHere { endDialog($0) }
         } else {
-            GhostButton(title: title, isLoading: isBusy) { await end(up) }
+            GhostButton(title: title, isLoading: isBusy) { end(up) }
                 .accessibilityIdentifier("goods.end")
+                .dialogsOpenHere { endDialog($0) }
         }
     }
 
-    private func end(_ isUp: Bool) async {
-        if isUp { await actions.unpublish() } else { await actions.cancel(relist: nil) }
+    /// Taking it down is undone with a tap; a booking that was called off isn't, so that is asked first.
+    private func end(_ isUp: Bool) {
+        if isUp { Task { await actions.unpublish() } } else { asksToEnd = true }
+    }
+
+    private func endDialog(_ content: some View) -> some View {
+        content.confirmationDialog("Call it off?", isPresented: $asksToEnd, titleVisibility: .visible) {
+            Button("Call it off", role: .destructive) { Task { await actions.cancel(relist: nil) } }
+            Button("Keep it", role: .cancel) {}
+        } message: {
+            if let note = dispatch.cancelNote { Text(note) }
+        }
     }
 }

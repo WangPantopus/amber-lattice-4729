@@ -24,15 +24,19 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -322,12 +326,7 @@ private fun OwnerBody(
     }
     // Still up and taking offers, "Take it down" is the way out; calling it off is for a booked hand-over.
     if (a?.cancel == true && a.unpublish != true) {
-        GhostButton(
-            title = "Call it off and put it back up",
-            onClick = { viewModel.cancel(relist = true) },
-            isEnabled = !ui.busy,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        CallOffButton("Call it off and put it back up", item.cancelNote, enabled = !ui.busy) { viewModel.cancel(relist = true) }
     }
 }
 
@@ -595,11 +594,35 @@ private fun TakerBody(
     }
     Problems(item, ui, viewModel)
     if (a?.cancel == true) {
-        GhostButton(
-            title = "Call it off",
-            onClick = { viewModel.cancel(relist = false) },
-            isEnabled = !ui.busy,
-            modifier = Modifier.fillMaxWidth().testTag("item.cancel"),
+        CallOffButton("Call it off", item.cancelNote, enabled = !ui.busy, modifier = Modifier.testTag("item.cancel")) {
+            viewModel.cancel(relist = false)
+        }
+    }
+}
+
+/** A booking that was called off can't be taken back, so it is asked first. `note`: what happens to the money. */
+@Composable
+private fun CallOffButton(
+    title: String,
+    note: String?,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onCallOff: () -> Unit,
+) {
+    var asking by remember { mutableStateOf(false) }
+    GhostButton(title = title, onClick = { asking = true }, isEnabled = enabled, modifier = modifier.fillMaxWidth())
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("Call it off?") },
+            text = note?.let { { Text(it) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    asking = false
+                    onCallOff()
+                }) { Text("Call it off", color = PantopusColors.error) }
+            },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep it") } },
         )
     }
 }

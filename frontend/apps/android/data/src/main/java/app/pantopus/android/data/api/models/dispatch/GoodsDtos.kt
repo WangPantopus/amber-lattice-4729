@@ -288,6 +288,8 @@ data class ItemDispatchDto(
     @Json(name = "distance_text") val distanceText: String? = null,
     @Json(name = "pending_approval") val pendingApproval: ItemPendingDto? = null,
     @Json(name = "other_party") val otherParty: OtherPartyDto? = null,
+    /** What "Call it off" does to the money, for the question before it. */
+    @Json(name = "cancel_note") val cancelNote: String? = null,
     @Json(name = "scheduled_window") val scheduledWindow: DispatchWindowDto? = null,
     val pickup: ItemPickupDto? = null,
     val rental: RentalDto? = null,
