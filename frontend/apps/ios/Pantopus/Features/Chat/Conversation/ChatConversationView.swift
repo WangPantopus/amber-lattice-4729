@@ -703,7 +703,8 @@ public struct ChatConversationView: View {
         case let .person(name, _, _, _, _): return "Message \(firstWord(name))…"
         // A group chat people started: its name's first word says little ("Message The…").
         case .group where viewModel.group != nil: return "Message the group…"
-        case let .group(name, _): return "Message \(firstWord(name))…"
+        // A business's name is said whole: its first word may be anybody's ("Message The…").
+        case let .group(name, _): return "Message \(name)…"
         case .ai: return "Ask Pantopus AI…"
         }
     }
@@ -1008,7 +1009,7 @@ public struct ChatConversationView: View {
                     imageURL: viewModel.counterpartyAvatarURL
                 )
             case let .group(name, _):
-                personEmptyFrame(name: name, initials: initials(of: name), locality: nil, verified: false)
+                personEmptyFrame(name: name, called: name, initials: initials(of: name), locality: nil, verified: false)
             }
         }
     }
@@ -1020,6 +1021,8 @@ public struct ChatConversationView: View {
     /// data the thread doesn't load today.
     private func personEmptyFrame(
         name: String,
+        // What the sentence calls them: a person by their first name unless this says otherwise.
+        called: String? = nil,
         initials: String,
         locality: String?,
         verified: Bool,
@@ -1033,8 +1036,8 @@ public struct ChatConversationView: View {
                 .foregroundStyle(Theme.Color.appText)
                 .padding(.top, 16)
             Text(
-                locality.map { "This is the start of your conversation with \(firstWord(name)) from \($0)." }
-                    ?? "This is the start of your conversation with \(firstWord(name))."
+                locality.map { "This is the start of your conversation with \(called ?? firstWord(name)) from \($0)." }
+                    ?? "This is the start of your conversation with \(called ?? firstWord(name))."
             )
             .font(.system(size: 13))
             .lineSpacing(5)
@@ -1101,7 +1104,7 @@ public struct ChatConversationView: View {
         VStack(spacing: Spacing.s2) {
             ForEach(viewModel.emptyChips) { chip in
                 Button {
-                    viewModel.composerText = chip.label
+                    viewModel.composerText = chip.opening ?? chip.label
                 } label: {
                     HStack(spacing: Spacing.s2) {
                         Text(chip.label)

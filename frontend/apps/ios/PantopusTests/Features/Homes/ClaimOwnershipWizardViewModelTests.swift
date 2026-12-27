@@ -68,7 +68,8 @@ final class ClaimOwnershipWizardViewModelTests: XCTestCase {
             requests.filter { $0.httpMethod == "POST" }.compactMap { $0.url?.path },
             ["/api/homes/\(f.home)/ownership-claims", f.uploadPath]
         )
-        XCTAssertTrue(vm.submissionOutcomeNote?.contains("pending evidence") == true)
+        // The page itself says that it is being read; a note comes only where there is more to say.
+        XCTAssertNil(vm.submissionOutcomeNote)
         XCTAssertFalse(vm.chrome.showsProgressBar)
         vm.primaryTapped()
         XCTAssertEqual(vm.pendingEvent, .openClaimsList)

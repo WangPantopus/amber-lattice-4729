@@ -250,7 +250,7 @@ final class PlanInviteViewModel {
         do {
             let sent: PlanInviteListDTO = try await api.request(PlansEndpoints.cancelInvite(planId: planId, inviteId: row.id))
             list = sent
-            notice = "Invitation taken back"
+            notice = row.isGuestIn ? "\(row.title) isn't on the plan any more" : "Invitation taken back"
             PlansStoreReads.changed(planId: planId, store: store)
             await reloadList()
         } catch {

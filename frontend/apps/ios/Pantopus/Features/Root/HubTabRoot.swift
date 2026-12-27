@@ -3430,6 +3430,7 @@ public struct HubTabRoot: View {
             HomeResidencyProgressView(viewModel: HomeResidencyProgressViewModel(homeId: homeId)) { destination in
                 switch destination {
                 case .home: push(.homeDashboard(homeId: homeId))
+                case .document: push(.verifyResidency(homeId: homeId))
                 case .mail: push(.postcardVerification(homeId: homeId))
                 case .ownership: push(.claimOwnership(homeId: homeId))
                 case .addHome: push(.joinHome(homeId: homeId))

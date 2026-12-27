@@ -905,7 +905,8 @@ public final class PulseComposeViewModel {
             if titleOptional || (opensOnWords && composePurpose?.hasOwnFields != true) {
                 .maxLength(FieldLimits.title)
             } else {
-                .all([.required("Title"), .maxLength(FieldLimits.title)])
+                // The kinds call it a title or a headline.
+                .all([.required(message: "Please fill this in."), .maxLength(FieldLimits.title)])
             }
         case .body:
             // A plain quote's box is "Your words": its messages say so, not "Description".

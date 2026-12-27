@@ -269,7 +269,15 @@ class ConnectionsViewModel
         fun accept(requestId: String) {
             val request = pending.firstOrNull { it.id == requestId } ?: return
             val user = request.requester ?: return
-            performAction(requestId, "Accepting…", "Couldn't accept request.", { repo.accept(requestId) }) {
+            // Connected people read each other's whole name: the row has it at once, not only at the next visit.
+            val readAgain: suspend () -> Unit = {
+                val fresh = (repo.accepted(force = true) as? NetworkResult.Success)?.data?.relationships.orEmpty()
+                if (fresh.any { it.id == requestId }) {
+                    accepted = fresh
+                    applyState()
+                }
+            }
+            performAction(requestId, "Accepting…", "Couldn't accept request.", { repo.accept(requestId) }, readAgain) {
                 val nowIso = isoString(Instant.now())
                 pending = pending.filterNot { it.id == requestId }
                 accepted = listOf(
@@ -344,6 +352,7 @@ class ConnectionsViewModel
             label: String,
             failureMessage: String,
             write: suspend () -> NetworkResult<*>,
+            afterwards: suspend () -> Unit = {},
             confirmed: () -> Unit,
         ) {
             if (id in actions) return
@@ -354,15 +363,20 @@ class ConnectionsViewModel
             actions[id] = label
             applyState()
             viewModelScope.launch {
+                var done = false
                 try {
                     when (val result = write()) {
-                        is NetworkResult.Success -> confirmed()
+                        is NetworkResult.Success -> {
+                            confirmed()
+                            done = true
+                        }
                         is NetworkResult.Failure -> _actionError.value = result.error.displayMessage(failureMessage)
                     }
                 } finally {
                     actions.remove(id)
                     applyState()
                 }
+                if (done) afterwards()
             }
         }
 
@@ -800,6 +814,7 @@ class ConnectionsViewModel
                 body = "New request $timeFragment",
                 subtitleIcon = if (locality != null) PantopusIcon.MapPin else null,
                 bodyIcon = PantopusIcon.UserPlus,
+                note = request.note?.takeIf { it.isNotEmpty() },
             )
         }
 

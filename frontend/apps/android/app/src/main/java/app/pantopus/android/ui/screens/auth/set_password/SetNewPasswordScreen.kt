@@ -344,7 +344,7 @@ private fun SecurePasswordField(
 }
 
 @Composable
-private fun PasswordStrengthRow(
+internal fun PasswordStrengthRow(
     score: Int,
     label: String,
     hint: String,

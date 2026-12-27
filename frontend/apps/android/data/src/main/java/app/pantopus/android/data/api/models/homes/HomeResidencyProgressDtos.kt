@@ -15,6 +15,11 @@ data class PersonalHomeResidencyRequest(
     @Json(name = "reviewed_at") val reviewedAt: String?,
     @Json(name = "created_at") val createdAt: String?,
     @Json(name = "updated_at") val updatedAt: String?,
+    /**
+     * Whom a pending request waits for: "household"; "proof", when nobody there can answer it and the person shows that
+     * they live there; "review", while Pantopus reads the document they sent. Older servers omit it.
+     */
+    @Json(name = "waits_for") val waitsFor: String? = null,
 ) {
     fun isValid(): Boolean =
         homeTaskUUID(id) && (homeId == null || homeTaskUUID(homeId)) &&
@@ -26,7 +31,12 @@ data class PersonalHomeResidencyRequest(
         when (status) {
             "verified" -> "Approved"
             "rejected" -> "Request not approved"
-            else -> "Request pending"
+            else ->
+                when (waitsFor) {
+                    "proof" -> "Show that you live there"
+                    "review" -> "We're reading your document"
+                    else -> "Waiting for an answer"
+                }
         }
 }
 
@@ -64,6 +74,10 @@ data class PersonalHomeResidencyProgress(
 ) {
     /** Proof by mail ends probation, and it's the way back after a no (Pantopus reviews it then, again if needed). */
     val verifiesOnProbation: Boolean get() = probation in setOf("active", "ended", "declined")
+
+    /** Nobody there can answer this request: a bill or lease goes to Pantopus instead. */
+    val needsDocument: Boolean get() = nextStep == "address_verification" && probation == null && request?.waitsFor == "proof"
+    val documentInReview: Boolean get() = nextStep == "address_verification" && probation == null && request?.waitsFor == "review"
 
     /** Someone in the household said they don't live here, and their access is off. */
     val wasTurnedDown: Boolean get() = probation in setOf("ended", "review", "declined")
@@ -124,7 +138,13 @@ data class PersonalHomeResidencyProgress(
         when (nextStep) {
             "home" -> "You're part of this household"
             "household_review" -> "Waiting for household review"
-            "address_verification" -> if (needsResidencyRequest) "Confirm your address" else "Your address isn't verified yet"
+            "address_verification" ->
+                when {
+                    needsResidencyRequest -> "Confirm your address"
+                    documentInReview -> "We're reading your document"
+                    needsDocument -> "Show that you live here"
+                    else -> "Your address isn't verified yet"
+                }
             "resubmit" -> "Send your request again"
             "access_review" -> "You don't have household access"
             "ownership_verification" -> "Continue ownership verification"
@@ -141,6 +161,15 @@ data class PersonalHomeResidencyProgress(
                 if (needsResidencyRequest) {
                     "Check this Home’s address, apartment and how you live here, then send your request. " +
                         "We don't mail anything until you ask for a postcard."
+                } else if (documentInReview) {
+                    "A person at Pantopus checks it, and we'll let you know. You don't need to send it again."
+                } else if (needsDocument) {
+                    if (mailAvailable) {
+                        "A bill or lease with your name and this address works, and a person at Pantopus reviews it. " +
+                            "Or we mail you a card, and you enter the code printed on it."
+                    } else {
+                        "A bill or lease works. It needs your name and this address, and a person at Pantopus reviews it."
+                    }
                 } else if (!mailAvailable) {
                     "Your request is saved. Mail verification is currently unavailable."
                 } else {

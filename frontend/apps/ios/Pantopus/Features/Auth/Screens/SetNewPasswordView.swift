@@ -362,7 +362,7 @@ private struct SecurePasswordField: View {
 
 /// Three-band strength meter + helper line + Weak/Fair/Strong label. The
 /// helper carries the `setPassword.strengthHint` identifier.
-private struct PasswordStrengthRow: View {
+struct PasswordStrengthRow: View {
     let score: Int
     let label: String
     let hint: String

@@ -200,7 +200,7 @@ export default function TodayPlans() {
   if (!current.length && !recent.length) return null;
   const pastIds = new Set((past.data?.plans || []).map((p) => p.post_id));
   return (
-    <section className="space-y-3">
+    <section className="mb-4 space-y-3">
       {current.map((c) => (
         <div key={c.id} className="space-y-2 rounded-xl border border-app bg-surface p-4">
           <p className="text-sm">{c.viewer.role === 'host' ? 'You’re hosting today' : 'Going today'}</p>

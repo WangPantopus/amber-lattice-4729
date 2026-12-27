@@ -296,7 +296,8 @@ extension EditProfileView {
         let snapshot = viewModel.fields[.dateOfBirth]
             ?? FormFieldState(id: "dateOfBirth", originalValue: "")
         let dateBinding = Binding<Date>(
-            get: { Self.parseISO(snapshot.value) ?? Date() },
+            // Where the wheel starts for somebody who hasn't given one; nobody was born today.
+            get: { Self.parseISO(snapshot.value) ?? Calendar.current.date(byAdding: .year, value: -30, to: Date()) ?? Date() },
             set: { viewModel.update(.dateOfBirth, to: Self.formatISO($0)) }
         )
         VStack(alignment: .leading, spacing: Spacing.s1) {
@@ -304,20 +305,38 @@ extension EditProfileView {
                 EditProfileFieldLabel("Date of birth (optional)", dirty: snapshot.isDirty)
                 Spacer()
                 if !snapshot.value.isEmpty {
-                    Button("Clear") { viewModel.update(.dateOfBirth, to: "") }
-                        .font(Theme.Font.role(.caption))
-                        .foregroundStyle(Theme.Color.primaryInk)
-                        .pointerHighlightsWords()
-                        .accessibilityIdentifier("field_dateOfBirth_clear")
+                    Button("Clear") {
+                        isChoosingBirthDate = false
+                        viewModel.update(.dateOfBirth, to: "")
+                    }
+                    .font(Theme.Font.role(.caption))
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .pointerHighlightsWords()
+                    .accessibilityIdentifier("field_dateOfBirth_clear")
                 }
             }
-            DatePicker(
-                "Date of birth",
-                selection: dateBinding,
-                in: ...Date(),
-                displayedComponents: .date
-            )
-            .labelsHidden()
+            Group {
+                if isChoosingBirthDate {
+                    // The wheel stays while the date is being turned to.
+                    DatePicker("Date of birth", selection: dateBinding, in: ...Date(), displayedComponents: .date)
+                        .datePickerStyle(.wheel)
+                        .labelsHidden()
+                } else if snapshot.value.isEmpty {
+                    // Nobody's date stands here until it is given.
+                    Button { isChoosingBirthDate = true } label: {
+                        Text("Choose a date")
+                            .pantopusTextStyle(.body)
+                            .foregroundStyle(Theme.Color.appTextMuted)
+                            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Date of birth, not given")
+                } else {
+                    DatePicker("Date of birth", selection: dateBinding, in: ...Date(), displayedComponents: .date)
+                        .labelsHidden()
+                }
+            }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Spacing.s3)
             .frame(minHeight: 44)
@@ -402,7 +421,9 @@ extension EditProfileView {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .iso8601)
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        // The wheel turns by this phone's clock: read and written by another one, the day moved by one.
+        formatter.timeZone = .current
+        formatter.isLenient = true
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter
     }
