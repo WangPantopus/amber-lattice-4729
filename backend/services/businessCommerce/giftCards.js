@@ -12,7 +12,8 @@
  *    row (payment_type 'gig_payment' with no task, metadata.type 'gift_card', sold_type 'gift_card'). The buyer pays
  *    the card's amount and nothing on top. The business pays on it what it pays on a storefront order (the same
  *    rates, by who brought the buyer), once, here: an order the card later pays for is charged nothing more on the
- *    card's part.
+ *    card's part. Tax and a tip carry no fee: the part of it that was theirs goes back to the business once an order is
+ *    accepted (returnFee).
  *  - Only Stripe says a card is paid. settlePurchase reads the PaymentIntent, charges a placed hold, and only then
  *    writes the card's first ledger line ('issue'), which is what makes it active. The buyer's confirm, the webhook
  *    and a retry all go through it, any number of times: one charge, one ledger line.
@@ -925,6 +926,33 @@ async function onHold(card) {
   );
 }
 
+/**
+ * An order this card pays was accepted: the fee on the tax and the tip it paid goes back to the business (the card's sale
+ * carried it, because nobody knew yet what the card would pay for). Counted by the database over all of the card's orders, so
+ * asking again gives nothing twice. Never throws; sweepFees asks again.
+ */
+async function returnFee(cardId) {
+  try {
+    const card = await readCard(cardId);
+    if (!card?.purchase_payment_id) return;
+    const { data, error } = await patientRpc('return_gift_card_fee', { p_payment_id: card.purchase_payment_id });
+    if (error || data?.error) throw new Error(error?.message || data.error);
+  } catch (err) {
+    logger.warn('giftCards.fee_not_returned', { giftCardId: cardId, error: err.message });
+  }
+}
+
+/** Cards that paid an order in the last two days are asked once more (returnFee). Run with the hourly payout job. */
+async function sweepFees({ limit = 1000 } = {}) {
+  const { data, error } = await supabaseAdmin.from('BusinessGiftCardLedger').select('gift_card_id').eq('entry_kind', 'capture')
+    .gte('created_at', new Date(Date.now() - 48 * HOUR_MS).toISOString()).order('created_at', { ascending: false }).limit(limit);
+  if (error) throw new Error(error.message);
+  const cards = [...new Set(data.map((row) => row.gift_card_id))];
+  // eslint-disable-next-line no-await-in-loop
+  for (const cardId of cards) await returnFee(cardId);
+  return cards.length;
+}
+
 /** True for the payout job: a card's payment is paid out only for a card that was issued and not voided, or for what was spent of one. */
 async function releasable(payment) {
   try {
@@ -1074,6 +1102,6 @@ async function pageKeys({ viewer = null, commerce = null }) {
 
 module.exports = {
   FLAG, MIN_CENTS, MAX_CENTS, NOT_FOUND_HERE, enabledFor, configured, normalizeCode, hashCode, masked, isGiftCardPayment, readCard, cardByCode, cardView, viewsOf,
-  ledger, purchase, settlePurchase, sendCode, sweepCodes, sweepRefunded, sweepAbandoned, onPaymentEvent, onPaymentCanceled, giveBack, sweepGiveBacks, onPurchaseRefunded, voidIfRefunded, onHold, releasable, claim, mine, confirm, pageKeys,
+  ledger, purchase, settlePurchase, sendCode, sweepCodes, sweepRefunded, sweepAbandoned, onPaymentEvent, onPaymentCanceled, giveBack, sweepGiveBacks, returnFee, sweepFees, onPurchaseRefunded, voidIfRefunded, onHold, releasable, claim, mine, confirm, pageKeys,
   tooManyWrong, noteWrong, notTaken, openNote,
 };
