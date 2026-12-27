@@ -47,7 +47,9 @@ async function giveNewTime(gig, now) {
   const { data: payment, error } = gig.payment_id
     ? await supabaseAdmin.from('Payment').select('payment_status, authorization_expires_at').eq('id', gig.payment_id).maybeSingle() : { data: null };
   if (error) throw new Error(`The payment could not be read: ${error.message}`);
-  const at = gig.payment_id ? Math.min(now + wait, (holdEnds(payment) || 0) - 2 * HOUR_MS) : now + wait;
+  // Nothing is held: its poster is asked to hold the amount again, and three new days begin then.
+  if (gig.payment_id && !(holdEnds(payment) > now)) return;
+  const at = gig.payment_id ? Math.min(now + wait, holdEnds(payment) - 2 * HOUR_MS) : now + wait;
   const confirmBy = at - now >= 12 * HOUR_MS ? new Date(at).toISOString() : null;
   const { data: moved, error: moveError } = await supabaseAdmin.from('Gig').update({ confirm_by: confirmBy })
     .eq('id', gig.id).eq('confirm_by', gig.confirm_by).is('owner_confirmed_at', null).is('completion_problem_at', null).is('confirm_told_at', null)
