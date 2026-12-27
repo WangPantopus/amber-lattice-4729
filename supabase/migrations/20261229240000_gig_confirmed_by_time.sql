@@ -1,9 +1,10 @@
 -- A poster who never answers: three days after a helper marked the work done it counts as confirmed, and is charged.
 -- The founder decided this on December 27, 2026. The time is written down when the work is marked done, so a task that
--- was done before this step has none and is confirmed by its poster alone. It is six hours before the end of the card
+-- was done before this step has none and is confirmed by its poster alone, unless they hold the amount again: then they
+-- read it before they do, and it begins. It is six hours before the end of the card
 -- hold if that comes first, and there is none when less than a day would be left. A problem that is reported stops it.
 -- The helper's payout waits its usual 48 hours after the confirmation.
--- Backwards compatible: yes. Four columns on Gig, no table; five functions are replaced in place and keep their
+-- Backwards compatible: yes. Four columns on Gig, no table; six functions are replaced in place and keep their
 -- arguments, their answers and their grants.
 BEGIN;
 SET LOCAL lock_timeout='5s';
@@ -362,10 +363,10 @@ BEGIN
   off_session_auth_required=next_status='authorization_failed',updated_at=clock_timestamp()
  WHERE id=p.id RETURNING * INTO p;
  PERFORM set_config('app.gig_completion_original','off',true);
- -- Money that is held again for finished work gives its poster three new days, when the first ones had begun.
+ -- Money that is held again for finished work gives its poster three new days, as the page says before they hold it.
  UPDATE public."Gig" SET confirm_by=public.gig_confirm_by(p.id,price,clock_timestamp()),confirm_told_at=NULL
   WHERE id=p.gig_id AND payment_id=p.id AND next_status='authorized' AND payment_status IS DISTINCT FROM 'authorized'
-   AND status='completed' AND owner_confirmed_at IS NULL AND confirm_by IS NOT NULL AND completion_problem_at IS NULL;
+   AND status='completed' AND owner_confirmed_at IS NULL AND completion_problem_at IS NULL;
  UPDATE public."Gig" SET payment_status=p.payment_status,updated_at=clock_timestamp() WHERE id=p.gig_id AND payment_id=p.id AND payment_status IS DISTINCT FROM p.payment_status;
  UPDATE public."GigLegacyAuthorization" SET intent_id=p_proof->>'id',adopted=adopted OR coalesce((p_proof->>'discovered_legacy')::boolean,false),provider_status=p_proof->>'status',verified_at=clock_timestamp(),
   lease_id=CASE WHEN lease_id=p_lease_id THEN NULL ELSE lease_id END,
@@ -376,6 +377,72 @@ END $function$;
 
 -- Confirms one task whose time has come, in its poster's name: a free one at once, a paid one by the same prepared
 -- approval that their own press makes, so that a press in the same moment, a second run or a lost answer charges once.
+CREATE OR REPLACE FUNCTION public.record_gig_hold_renewal(p_attempt_id uuid, p_proof jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+ SET lock_timeout TO '5s'
+AS $function$
+DECLARE g public."Gig"%ROWTYPE; p public."Payment"%ROWTYPE; a public."GigLegacyAuthorization"%ROWTYPE; takes boolean;
+BEGIN
+ SELECT * INTO a FROM public."GigLegacyAuthorization" WHERE id=p_attempt_id AND renewal_state IS NOT NULL;
+ IF NOT FOUND THEN RETURN jsonb_build_object('error','NOT_FOUND'); END IF;
+ SELECT * INTO p FROM public."Payment" WHERE id=a.payment_id;
+ SELECT * INTO g FROM public."Gig" WHERE id=p.gig_id FOR UPDATE;
+ SELECT * INTO p FROM public."Payment" WHERE id=a.payment_id FOR UPDATE;
+ SELECT * INTO a FROM public."GigLegacyAuthorization" WHERE id=p_attempt_id FOR UPDATE;
+ IF a.renewal_state<>'trying' THEN RETURN jsonb_build_object('payment',to_jsonb(p),'attempt',to_jsonb(a),'gig',to_jsonb(g),'took_over',false); END IF;
+ IF p_proof->>'id' IS NULL OR (a.intent_id IS NOT NULL AND a.intent_id IS DISTINCT FROM p_proof->>'id') OR p_proof->>'id'=a.renews_intent_id
+  OR p_proof->>'attempt_id' IS DISTINCT FROM a.id::text OR p_proof->>'customer' IS DISTINCT FROM p.stripe_customer_id
+  OR p_proof->>'capture_method' IS DISTINCT FROM 'manual' OR p_proof->>'currency' IS DISTINCT FROM 'usd'
+  OR p_proof->>'amount' IS DISTINCT FROM p.amount_total::text
+  OR p_proof->>'payer_id' IS DISTINCT FROM p.payer_id::text OR p_proof->>'payee_id' IS DISTINCT FROM p.payee_id::text
+  OR p_proof->>'gig_id' IS DISTINCT FROM p.gig_id::text OR p_proof->>'status' IS NULL
+  OR p_proof->>'status' NOT IN ('requires_payment_method','requires_confirmation','requires_action','requires_capture','processing','canceled')
+  THEN RETURN jsonb_build_object('error','INVALID_PROOF'); END IF;
+ IF p_proof->>'status'='requires_capture' AND (p_proof->>'amount_capturable' IS DISTINCT FROM p.amount_total::text
+  OR jsonb_typeof(p_proof->'capture_before') IS DISTINCT FROM 'number' OR (p_proof->>'capture_before') !~ '^[0-9]{1,12}$'
+  OR (p_proof->>'capture_before')::numeric>253402300799 OR (p_proof->>'charge_id') IS NULL OR (p_proof->>'charge_id') !~ '^ch_[a-zA-Z0-9]+$') THEN
+  RETURN jsonb_build_object('error','INVALID_PROOF'); END IF;
+ -- The task is being called off at this moment: what becomes of the new hold is decided once that is through.
+ IF EXISTS(SELECT FROM public."GigStopRequest" WHERE payment_id=p.id AND state<>'completed')
+  OR EXISTS(SELECT FROM public."GigAuthorizationExpiry" WHERE payment_id=p.id AND kind='cancel' AND state='pending') THEN
+  RETURN jsonb_build_object('error','STOPPING'); END IF;
+ IF p_proof->>'status'<>'requires_capture' THEN
+  UPDATE public."GigLegacyAuthorization" SET intent_id=p_proof->>'id',provider_status=p_proof->>'status',verified_at=clock_timestamp(),
+   renewal_state=CASE WHEN p_proof->>'status'='canceled' THEN 'ended' ELSE 'trying' END WHERE id=a.id RETURNING * INTO a;
+  RETURN jsonb_build_object('payment',to_jsonb(p),'attempt',to_jsonb(a),'gig',to_jsonb(g),'took_over',false);
+ END IF;
+ takes:=coalesce(p.stripe_payment_intent_id=a.renews_intent_id AND p.captured_at IS NULL AND p.dispute_id IS NULL AND coalesce(p.refunded_amount,0)=0
+  AND (p.payment_status='canceled' OR (p.payment_status='authorized' AND coalesce(p.capture_attempts,0)=0))
+  AND to_timestamp((p_proof->>'capture_before')::double precision)>greatest(clock_timestamp(),p.authorization_expires_at)
+  AND a.snapshot=public.legacy_gig_authorization_snapshot(p) AND g.payment_id=p.id AND g.accepted_by=p.payee_id AND g.user_id=p.payer_id
+  AND g.owner_confirmed_at IS NULL AND (g.status IN ('assigned','in_progress') OR (g.status='completed' AND g.worker_completed_at IS NOT NULL))
+  AND coalesce(p.gig_completion_original->>'state','canceled')='canceled' AND coalesce(p.metadata->'gig_fee'->>'state','')<>'pending'
+  -- After the end of the old hold the amount may be held again beside this try: then that one counts.
+  AND NOT EXISTS(SELECT FROM public."GigLegacyAuthorization" x WHERE x.payment_id=p.id AND NOT x.superseded
+   AND (x.intent_id IS DISTINCT FROM a.renews_intent_id OR x.cancel_requested OR x.lease_until>clock_timestamp())),false);
+ IF takes THEN
+  UPDATE public."GigLegacyAuthorization" SET superseded=true WHERE payment_id=p.id AND NOT superseded;
+  PERFORM set_config('app.legacy_authorization_receipt','on',true);
+  PERFORM set_config('app.gig_completion_original','on',true);
+  UPDATE public."Payment" SET stripe_payment_intent_id=p_proof->>'id',payment_status='authorized',capture_attempts=0,gig_completion_original=NULL,
+   authorization_expires_at=to_timestamp((p_proof->>'capture_before')::double precision),stripe_charge_id=p_proof->>'charge_id',
+   off_session_auth_required=false,updated_at=clock_timestamp() WHERE id=p.id RETURNING * INTO p;
+  PERFORM set_config('app.gig_completion_original','off',true);
+  PERFORM set_config('app.legacy_authorization_receipt','off',true);
+  -- Marked done with less than a day left on the old hold, it had no time: now it has three days.
+  UPDATE public."Gig" SET confirm_by=public.gig_confirm_by(p.id,price,clock_timestamp()),confirm_told_at=NULL
+   WHERE id=g.id AND status='completed' AND owner_confirmed_at IS NULL AND confirm_by IS NULL AND completion_problem_at IS NULL;
+  UPDATE public."Gig" SET payment_status='authorized',updated_at=clock_timestamp() WHERE id=g.id AND payment_status IS DISTINCT FROM 'authorized' RETURNING * INTO g;
+  IF NOT FOUND THEN SELECT * INTO g FROM public."Gig" WHERE id=p.gig_id; END IF;
+ END IF;
+ UPDATE public."GigLegacyAuthorization" SET intent_id=p_proof->>'id',provider_status='requires_capture',verified_at=clock_timestamp(),
+  superseded=NOT takes,renewal_state=CASE WHEN takes THEN 'stands' ELSE 'ending' END WHERE id=a.id RETURNING * INTO a;
+ RETURN jsonb_build_object('payment',to_jsonb(p),'attempt',to_jsonb(a),'gig',to_jsonb(g),'took_over',takes);
+END $function$;
+
 CREATE OR REPLACE FUNCTION public.start_gig_confirmation_by_time(p_gig_id uuid,p_review text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp SET lock_timeout='5s' AS $$
 DECLARE g public."Gig"%ROWTYPE; held text; hold_ends timestamptz; observed_home_id uuid; result jsonb;
@@ -429,10 +496,12 @@ GRANT EXECUTE ON FUNCTION public.gig_confirm_by(uuid,numeric,timestamptz),public
 REVOKE ALL ON FUNCTION public.mark_gig_completed(uuid,uuid,jsonb,jsonb),
  public.prepare_gig_completion_original(uuid,uuid,jsonb,text,integer,text),
  public.confirm_gig_completion(uuid,uuid,jsonb,integer,text),
- public.record_legacy_gig_authorization(uuid,uuid,uuid,timestamp with time zone,jsonb,boolean,uuid) FROM PUBLIC,anon,authenticated;
+ public.record_legacy_gig_authorization(uuid,uuid,uuid,timestamp with time zone,jsonb,boolean,uuid),
+ public.record_gig_hold_renewal(uuid,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.mark_gig_completed(uuid,uuid,jsonb,jsonb),
  public.prepare_gig_completion_original(uuid,uuid,jsonb,text,integer,text),
  public.confirm_gig_completion(uuid,uuid,jsonb,integer,text),
- public.record_legacy_gig_authorization(uuid,uuid,uuid,timestamp with time zone,jsonb,boolean,uuid) TO service_role;
+ public.record_legacy_gig_authorization(uuid,uuid,uuid,timestamp with time zone,jsonb,boolean,uuid),
+ public.record_gig_hold_renewal(uuid,jsonb) TO service_role;
 
 COMMIT;

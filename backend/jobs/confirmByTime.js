@@ -35,21 +35,27 @@ async function confirmOne(gig) {
 }
 
 /**
- * Nobody is charged without the last reminder. When it is missing (the job stood still), the task gets a new time that
- * the reminder can name: a day from now, or two hours before the card hold ends. When that is less than half a day it
- * never counts by itself, and the reminders about the end of the hold take over.
+ * Nobody is charged without the last reminder. When it is missing (the job stood still, or it couldn't be stored or
+ * emailed), the task gets a new time that the reminder can name: a day from now, or two hours before the card hold ends.
+ * When that is less than half a day it never counts by itself, and the reminders about the end of the hold take over.
+ * At night the reminder waits for the morning's run, and the new time leaves half a day more for that.
  */
 async function giveNewTime(gig, now) {
+  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' }).format(new Date(now)));
+  const daytime = hour >= 8 && hour < 20;
+  const wait = daytime ? DAY_MS : 1.5 * DAY_MS;
   const { data: payment, error } = gig.payment_id
     ? await supabaseAdmin.from('Payment').select('payment_status, authorization_expires_at').eq('id', gig.payment_id).maybeSingle() : { data: null };
   if (error) throw new Error(`The payment could not be read: ${error.message}`);
-  const at = gig.payment_id ? Math.min(now + DAY_MS, (holdEnds(payment) || 0) - 2 * HOUR_MS) : now + DAY_MS;
+  // Nothing is held: its poster is asked to hold the amount again, and three new days begin then.
+  if (gig.payment_id && !(holdEnds(payment) > now)) return;
+  const at = gig.payment_id ? Math.min(now + wait, holdEnds(payment) - 2 * HOUR_MS) : now + wait;
   const confirmBy = at - now >= 12 * HOUR_MS ? new Date(at).toISOString() : null;
   const { data: moved, error: moveError } = await supabaseAdmin.from('Gig').update({ confirm_by: confirmBy })
     .eq('id', gig.id).eq('confirm_by', gig.confirm_by).is('owner_confirmed_at', null).is('completion_problem_at', null).is('confirm_told_at', null)
     .select('*').maybeSingle();
   if (moveError) throw new Error(`The new time could not be written down: ${moveError.message}`);
-  if (moved?.confirm_by) await remindLast(moved, now);
+  if (moved?.confirm_by && daytime) await remindLast(moved, now);
 }
 
 /** The poster reads that it happened, what was charged, and where to go if something was wrong. */
