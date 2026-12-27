@@ -2,15 +2,15 @@
 // The pillars, in the homepage's order, for the public pages' top bar and their "More of Pantopus" links.
 //
 // A pillar whose page is live (listed in src/lib/site/pillarPages.ts, which the sitemap and the footer read too)
-// links to its page; until then it links to its section of the homepage, and chat, which has no section there, is
-// left out. So adding a page to that list is the one step that links it everywhere.
+// links to its page; until then it links to its section of the homepage, and one with no section there (chat, or Gigs
+// and the Marketplace while they are switched off) is left out. So adding a page to that list is the one step that links it everywhere.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { GUIDE_PAGES } from '@/lib/site/guidePages';
 import { PILLAR_PAGES } from '@/lib/site/pillarPages';
 import type { IconName } from '../../_components/HomeIcons';
 
-export type PillarKey = 'place' | 'today' | 'mail' | 'pulse' | 'support-train' | 'plans' | 'moments' | 'chat';
+export type PillarKey = 'place' | 'today' | 'mail' | 'pulse' | 'support-train' | 'plans' | 'moments' | 'gigs' | 'marketplace' | 'chat';
 
 export interface Pillar {
   key: PillarKey;
@@ -31,6 +31,8 @@ export const PILLARS: Pillar[] = [
   { key: 'support-train', label: 'Support Train', path: '/support-train', homeAnchor: '/#train', icon: 'heart', line: 'When someone needs help, show up.' },
   { key: 'plans', label: 'Plans', path: '/plans', homeAnchor: '/#plans', icon: 'plans', line: 'Make plans with the people in your life.' },
   { key: 'moments', label: 'Moments', path: '/moments', homeAnchor: '/#moments', icon: 'moment', line: 'See the moments around you.' },
+  { key: 'gigs', label: 'Gigs', path: '/gigs', homeAnchor: null, icon: 'spark', line: 'Get a job done, or get paid for one.' },
+  { key: 'marketplace', label: 'Marketplace', path: '/marketplace', homeAnchor: null, icon: 'pin', line: 'Buy, sell and give things away near you.' },
   { key: 'chat', label: 'Chat', path: '/chat', homeAnchor: null, icon: 'chat', line: 'Message real people, home to home.' },
 ];
 

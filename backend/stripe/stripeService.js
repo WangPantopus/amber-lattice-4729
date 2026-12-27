@@ -856,6 +856,11 @@ class StripeService {
     return Math.round((amountCents * 29) / 1000) + 30;
   }
 
+  /** What a person who sells a thing by card pays, for the public pages (services/businessMoney/publicFees). */
+  get personItemRate() {
+    return PERSON_ITEM_RATE;
+  }
+
   /** The full rate of a business with none of its own (getEffectiveFeeRate). */
   get standardRatePct() {
     return DEFAULT_PLATFORM_FEE_PCT;

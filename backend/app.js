@@ -490,6 +490,7 @@ app.use('/api/public/news', require('./routes/publicNews'));
 app.use('/api/public/businesses', require('./routes/publicBusinesses'));
 
 // Public preview endpoints (no auth, rate-limited by IP)
+app.use('/api/public', require('./routes/publicSearchPages')); // A listing, a task and the sitemap's list of both
 app.use('/api/public', previewLimiter, require('./routes/public'));
 
 // Calendarly host APIs — personal/business via owner_type (home alias under /api/homes/:id/scheduling).
