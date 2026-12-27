@@ -1077,6 +1077,30 @@ export async function getTaskEndings(taskId?: string | null): Promise<{ tasks: T
 export async function decideTaskEnding(id: string, what: 'end' | 'confirm' | 'go_on', note: string): Promise<{ id: string; over: boolean }> {
   return post(`/api/admin/payment-ops/task-endings/${encodeURIComponent(id)}`, { what, note });
 }
+/** A request that waits for a decision: one of the two said that something is wrong. `stop`: why nothing can be decided right now. */
+export interface RequestProblemRow {
+  id: string;
+  item: boolean;
+  title: string;
+  summary: string | null;
+  amount_text: string | null;
+  money: 'held' | 'charged' | 'checking' | 'disputed' | 'paid_out' | 'none';
+  stop: string | null;
+  hold_ends_at: string | null;
+  since: string;
+  done_at: string | null;
+  done_note: string | null;
+  said: string | null;
+  asked_by: { id: string; name: string };
+  done_by: { id: string; name: string };
+}
+export async function getRequestProblems(requestId?: string | null): Promise<{ requests: RequestProblemRow[] }> {
+  return get('/api/admin/payment-ops/request-problems', requestId ? { request: requestId } : undefined);
+}
+/** `note`: the sentence both sides read. */
+export async function decideRequestProblem(id: string, what: 'confirm' | 'give_back', note: string): Promise<{ id: string; status: string }> {
+  return post(`/api/admin/payment-ops/request-problems/${encodeURIComponent(id)}`, { what, note });
+}
 
 export async function decideTaskFee(id: string, what: 'waive' | 'stand', note: string): Promise<{ fee: TaskFeeRow }> {
   return post(`/api/admin/payment-ops/task-fees/${encodeURIComponent(id)}`, { what, note });
