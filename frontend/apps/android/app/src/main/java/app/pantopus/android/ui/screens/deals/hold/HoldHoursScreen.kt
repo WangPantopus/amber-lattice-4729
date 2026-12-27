@@ -57,9 +57,11 @@ private fun HoldHoursPage(
         return
     }
     val labels = sheet?.labels ?: HoldLabelsDto()
+    // Nothing before it is known what they are for.
+    val title = if (words != null) labels.words else labels.hours.takeIf { sheet != null }.orEmpty()
     // The words begin at their top, not where the hours were.
     key(words != null) {
-        CarePage(title = if (words != null) labels.words else labels.hours, onBack = back, modifier = Modifier.testTag("hours.page")) {
+        CarePage(title = title, onBack = back, modifier = Modifier.testTag("hours.page")) {
             val blocked = sheet?.blocked
             when {
                 ui.gone ->

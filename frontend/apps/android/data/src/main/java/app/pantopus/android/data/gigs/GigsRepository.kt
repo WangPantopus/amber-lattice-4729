@@ -56,6 +56,7 @@ import app.pantopus.android.data.api.models.gigs.WorkerAckResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.GigsApi
+import retrofit2.HttpException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -239,7 +240,12 @@ class GigsRepository
         /** `POST .../counter/accept` — bidder takes the poster's counter amount. */
 
         /** The poster has read the card of a booking that Pantopus made. Once for each booking; twice changes nothing. */
-        suspend fun bookingSeen(gigId: String): NetworkResult<Unit> = safeApiCall { api.bookingSeen(gigId).close() }
+        suspend fun bookingSeen(gigId: String): NetworkResult<Unit> =
+            safeApiCall {
+                // It answers without a body.
+                val answer = api.bookingSeen(gigId)
+                if (!answer.isSuccessful) throw HttpException(answer)
+            }
 
         suspend fun acceptCounterOffer(
             gigId: String,

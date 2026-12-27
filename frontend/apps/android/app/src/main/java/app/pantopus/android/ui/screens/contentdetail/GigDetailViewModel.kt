@@ -1041,8 +1041,8 @@ class GigDetailViewModel
         /** Where a bid stands is only in the task's plain list (docs/product/deal-agent/18-badge-contract.md), not in the ranked one. */
         private suspend fun withBadges(offers: List<GigBidDto>): List<GigBidDto> {
             val listed = (repo.bids(gigId) as? NetworkResult.Success)?.data?.bids ?: return offers
-            val badges = listed.associate { it.id to it.badge }
-            return offers.map { it.copy(badge = badges[it.id]) }
+            val byId = listed.associateBy { it.id }
+            return offers.map { it.copy(badge = byId[it.id]?.badge, beingBooked = it.beingBooked ?: byId[it.id]?.beingBooked) }
         }
 
         // MARK: - Share live status
@@ -1239,7 +1239,7 @@ class GigDetailViewModel
             onFailure: (String) -> Unit,
             onResult: (Boolean) -> Unit,
         ) = sendOffer(done = "They'll see your price.", onFailure = onFailure, onResult = onResult) {
-            repo.placeBid(gigId, PlaceBidBody(bidAmount = amount, message = why, readKey = rawGig?.readKey))
+            repo.placeBid(gigId, PlaceBidBody(bidAmount = amount, message = why, readKey = formKey))
         }
 
         private fun sendOffer(
@@ -1306,6 +1306,28 @@ class GigDetailViewModel
         fun viewerIsBeingBooked(): Boolean =
             rawGig?.status?.lowercase() == "open" && _viewerBid.value?.status?.lowercase() == ViewerBidStatus.PAYING
 
+        /** Which version of the task stood here when a sheet for an offer opened: not one that came while it was open. */
+        private var formKey: String? = null
+
+        fun formOpened() {
+            formKey = rawGig?.readKey
+        }
+
+        private var isAway = false
+
+        fun left() {
+            isAway = true
+        }
+
+        /** The app is in front again: what the room said meanwhile wasn't heard. */
+        fun returned() {
+            val wasAway = isAway
+            isAway = false
+            val isOver = rawGig?.status?.lowercase() !in listOf("open", "assigned")
+            val mayBeBooked = DealSwitches.isScopeOn && (viewerIsOwner || viewerIsWorker || _viewerBid.value != null)
+            if (wasAway && mayBeBooked && !isOver && !bidCheckout.state.value.blocksNewBidActions) silentRefetch()
+        }
+
         private var sayingSeen = false
 
         /** "I booked Alex for you" stood on the poster's screen. It is said until the server has it, and then the page says so. */
@@ -1365,7 +1387,7 @@ class GigDetailViewModel
                                 bidAmount = amount,
                                 message = message,
                                 proposedTime = proposedTime,
-                                readKey = rawGig?.readKey,
+                                readKey = formKey,
                             ),
                     )
                 _viewerBidActionInFlight.value = false
@@ -1961,7 +1983,7 @@ class GigDetailViewModel
                                 bidAmount = amount,
                                 message = message,
                                 proposedTime = proposedTime,
-                                readKey = rawGig?.readKey,
+                                readKey = formKey,
                             ),
                     )
                 when (result) {

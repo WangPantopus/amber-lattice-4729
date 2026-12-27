@@ -59,6 +59,8 @@ data class GigScoredOfferDto(
     @Json(name = "bidder_verified_home") val bidderVerifiedHome: Boolean? = null,
     @Json(name = "bidder_is_new") val bidderIsNew: Boolean? = null,
     @Json(name = "expires_at") val expiresAt: String? = null,
+    /** Pantopus is booking this one for its poster, and asks their bank. */
+    @Json(name = "being_booked") val beingBooked: Boolean? = null,
 ) {
     /**
      * The offer projected onto the shared bid shape the owner bids panel
@@ -80,6 +82,7 @@ data class GigScoredOfferDto(
             bidderIsNew = bidderIsNew,
             bidderDistanceMiles = trustCapsule?.distanceMiles,
             expiresAt = expiresAt,
+            beingBooked = beingBooked,
         )
 }
 

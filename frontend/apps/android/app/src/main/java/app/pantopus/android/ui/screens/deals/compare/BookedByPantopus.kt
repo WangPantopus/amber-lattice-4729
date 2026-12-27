@@ -4,7 +4,9 @@ package app.pantopus.android.ui.screens.deals.compare
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -14,15 +16,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -149,7 +154,10 @@ private fun ReadAgainAt(
  */
 @Composable
 private fun Modifier.stoodOnTheScreen(onSeen: () -> Unit): Modifier {
-    var isWhole by remember { mutableStateOf(false) }
+    var place by remember { mutableStateOf<OnScreen?>(null) }
+    val covering = LocalCovering.current
+    val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
+    val isWhole = covering?.isUp != true && place?.isWhole(statusBar, covering?.from ?: Float.MAX_VALUE) == true
     val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val isInFront = state == Lifecycle.State.RESUMED && LocalWindowInfo.current.isWindowFocused
     val seen by rememberUpdatedState(onSeen)
@@ -159,16 +167,27 @@ private fun Modifier.stoodOnTheScreen(onSeen: () -> Unit): Modifier {
             seen()
         }
     }
-    return onGloballyPositioned { isWhole = it.isWholeOnScreen() }
+    return onGloballyPositioned { place = it.onScreen() }
 }
 
-private fun LayoutCoordinates.isWholeOnScreen(): Boolean {
-    if (!isAttached || size.height == 0) return false
-    val shown = boundsInWindow()
-    val screen = findRootCoordinates().size.height
-    val isWide = shown.width >= size.width - 1
-    return isWide && (shown.height >= size.height - 1 || shown.height >= screen * FULL_OF_IT)
+/** What isn't cut off of it, in the window, and how large all of it is. */
+private data class OnScreen(
+    val shown: Rect,
+    val size: IntSize,
+    val screen: Int,
+) {
+    /** Without what lies under the clock at the top and under the page's own bar at the bottom. */
+    fun isWhole(
+        from: Float,
+        to: Float,
+    ): Boolean {
+        val height = minOf(shown.bottom, to) - maxOf(shown.top, from)
+        return shown.width >= size.width - 1 && (height >= size.height - 1 || height >= screen * FULL_OF_IT)
+    }
 }
+
+private fun LayoutCoordinates.onScreen(): OnScreen? =
+    if (isAttached && size.height > 0) OnScreen(boundsInWindow(), size, findRootCoordinates().size.height) else null
 
 private const val A_SECOND = 1_000L
 private const val A_MOMENT = 1_500L

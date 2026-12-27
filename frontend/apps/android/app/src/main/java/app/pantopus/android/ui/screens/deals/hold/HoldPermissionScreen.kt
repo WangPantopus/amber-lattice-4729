@@ -91,9 +91,11 @@ private fun HoldPermissionPage(
         HoursStep(it, ui.labels.hours, ui.draft, viewModel, back)
         return
     }
+    // A task's has no first step: nothing before it is there.
+    val title = if (sheet == null && viewModel.gigId != null) "" else ui.title
     // Each step begins at its top: the last one's place on the page isn't this one's.
     key(ui.step) {
-        CarePage(title = ui.title, onBack = back, modifier = Modifier.testTag("hold.${ui.step.name}")) {
+        CarePage(title = title, onBack = back, modifier = Modifier.testTag("hold.${ui.step.name}")) {
             when {
                 ui.gone ->
                     DealCard("This isn’t here any more.", null, Modifier.testTag("hold.gone"), onClick = routes.onBack, live = true)
@@ -121,11 +123,10 @@ private fun HoldPermissionPage(
     }
 }
 
-/** Nothing before it is known what it is for. */
 private val HoldPermissionUi.title: String
     get() =
         when (step) {
-            HoldStep.Reserve -> if (sheet == null) "" else "Handle everything"
+            HoldStep.Reserve -> "Handle everything"
             HoldStep.Card -> labels.page
             HoldStep.Hours -> labels.hours
             HoldStep.Words -> labels.words
