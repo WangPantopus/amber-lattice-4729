@@ -108,13 +108,18 @@ public final class MembersListViewModel: ListOfRowsDataSource {
                 label: "Members",
                 count: isCurrent && loadedOnce && fetchError == nil ? members.count : nil
             ),
-            ListOfRowsTab(id: MembersTab.guests, label: "Guests", count: isCurrent && loadedOnce && fetchError == nil ? guests.count : nil),
-            ListOfRowsTab(
-                id: MembersTab.pending,
-                label: "Pending",
-                count: isCurrent && invitationsConfirmed && fetchError == nil ? pending.count : nil
-            )
+            ListOfRowsTab(id: MembersTab.guests, label: "Guests", count: isCurrent && loadedOnce && fetchError == nil ? guests.count : nil)
         ]
+        // Invitations on their way are for whoever may send them; the tab stays while the rights aren't known.
+        if access?.canManageMembers != false {
+            out.append(
+                ListOfRowsTab(
+                    id: MembersTab.pending,
+                    label: "Pending",
+                    count: isCurrent && invitationsConfirmed && fetchError == nil ? pending.count : nil
+                )
+            )
+        }
         if canManageMembers {
             out.append(
                 ListOfRowsTab(
@@ -182,6 +187,8 @@ public final class MembersListViewModel: ListOfRowsDataSource {
     /// Surfaced by the view as an alert when a mutation fails (403 rank
     /// enforcement, network, …).
     public var actionError: String?
+    /// The answer somebody chose on a row, until they confirm it.
+    var tenantOrRoommate: TenantOrRoommateAnswer?
 
     /// Request id whose approve/decline is in flight — the view disables
     /// its buttons while set.
@@ -554,6 +561,9 @@ public final class MembersListViewModel: ListOfRowsDataSource {
             if [MembersTab.requests, MembersTab.audit].contains(selectedTab), !canManageMembers {
                 selectedTab = MembersTab.members
             }
+            if selectedTab == MembersTab.pending, access?.canManageMembers == false {
+                selectedTab = MembersTab.members
+            }
             applyState()
             // Shown after the roster, so it never holds the members back. Nobody can report an owner, and an owner
             // removes a member instead.
@@ -775,7 +785,10 @@ public final class MembersListViewModel: ListOfRowsDataSource {
             foreground: palette.foreground
         )
         let reported = movedOut?.reported.contains(occ.userId) == true
-        let notes = [Self.claimNote(for: occ.claimReview), reported ? Self.movedOutNote : nil].compactMap { $0 }
+        let asked = canManageMembers && occ.roleQuestion == "tenant_or_roommate"
+        let notes = [
+            Self.claimNote(for: occ.claimReview), asked ? TenantOrRoommateAnswer.question : nil, reported ? Self.movedOutNote : nil
+        ].compactMap { $0 }
         let bodyText = notes.isEmpty ? joinedText(for: occ) : notes.joined(separator: " ")
         let target = actionTarget(for: occ, name: name)
         let hasActions = !target.assignableRoles.isEmpty || target.canRemove || target.canConfirmClaim || target.canReportMovedOut
@@ -803,10 +816,22 @@ public final class MembersListViewModel: ListOfRowsDataSource {
             body: bodyText,
             subtitleIcon: role.icon,
             bodyIcon: notes.isEmpty ? (bodyText == nil ? nil : .clock) : .shieldAlert,
-            inlineChip: RowChip(text: role.label, icon: role.icon, tint: chipTint)
+            inlineChip: RowChip(text: role.label, icon: role.icon, tint: chipTint),
+            footer: asked ? tenantOrRoommateFooter(userId: occ.userId, name: name) : nil
         )
         row.bodyIsWhole = !notes.isEmpty
         return row
+    }
+
+    /// "Roommate" and "Tenant" on the row of somebody invited as either; the page asks once more.
+    private func tenantOrRoommateFooter(userId: String, name: String) -> RowFooter {
+        RowFooter(actions: [false, true].map { isTenant in
+            let answer = TenantOrRoommateAnswer(userId: userId, name: name, isTenant: isTenant)
+            let identifier = "membersList_answer_" + answer.role.rawValue
+            return RowFooterAction(title: answer.title, variant: .ghost, identifier: identifier) { @Sendable [weak self] in
+                Task { @MainActor in self?.tenantOrRoommate = answer }
+            }
+        })
     }
 
     /// The person whose profile a row opens (a member, a guest, someone asking to join); nil for an invitation or an entry

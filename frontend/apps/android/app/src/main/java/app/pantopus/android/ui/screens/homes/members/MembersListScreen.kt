@@ -75,6 +75,7 @@ fun MembersListScreen(
     var actionsTarget by remember { mutableStateOf<MemberActionTarget?>(null) }
     var roleTarget by remember { mutableStateOf<MemberActionTarget?>(null) }
     var movedOutTarget by remember { mutableStateOf<MemberActionTarget?>(null) }
+    var tenantOrRoommate by remember { mutableStateOf<MembersListEvent.ConfirmTenantOrRoommate?>(null) }
     var approveTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var declineTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) }
 
@@ -83,6 +84,7 @@ fun MembersListScreen(
             actionsTarget = null
             roleTarget = null
             movedOutTarget = null
+            tenantOrRoommate = null
             approveTarget = null
             declineTarget = null
         }
@@ -113,6 +115,10 @@ fun MembersListScreen(
             }
             is MembersListEvent.OpenMemberActions -> {
                 actionsTarget = event.target
+                viewModel.acknowledgeEvent()
+            }
+            is MembersListEvent.ConfirmTenantOrRoommate -> {
+                tenantOrRoommate = event
                 viewModel.acknowledgeEvent()
             }
             is MembersListEvent.ConfirmRemove -> {
@@ -211,6 +217,17 @@ fun MembersListScreen(
                 viewModel.reportMovedOut(target.userId)
             },
             onDismiss = { movedOutTarget = null },
+        )
+    }
+
+    tenantOrRoommate?.let { asked ->
+        TenantOrRoommateDialog(
+            asked = asked,
+            onConfirm = {
+                tenantOrRoommate = null
+                viewModel.changeRole(asked.userId, asked.answer.role)
+            },
+            onDismiss = { tenantOrRoommate = null },
         )
     }
 
@@ -351,6 +368,23 @@ private fun ChangeMemberRoleDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
         },
+    )
+}
+
+@Composable
+private fun TenantOrRoommateDialog(
+    asked: MembersListEvent.ConfirmTenantOrRoommate,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(asked.answer.title) },
+        text = { Text(asked.answer.body(asked.name)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm, modifier = Modifier.testTag("membersList_answerConfirm")) { Text(asked.answer.confirm) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
