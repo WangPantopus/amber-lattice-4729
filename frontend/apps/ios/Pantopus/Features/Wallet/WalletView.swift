@@ -364,7 +364,7 @@ public struct WalletView: View {
         let split = columnsSplit
         return ZStack(alignment: .bottom) {
             scroll(content, split: split)
-            if !split {
+            if !split, !content.waitsForBankAccount {
                 bottomBar(content)
             }
         }
@@ -385,6 +385,12 @@ public struct WalletView: View {
                         .walletColumn(.leading, order: 0)
                 }
                 VStack(spacing: Spacing.s3) {
+                    if let setup = content.payoutSetup, content.waitsForBankAccount {
+                        PayoutSetupCard(setup: setup) { isReady in
+                            if isReady { toast = ToastMessage(text: "Your bank account is added.", kind: .success) }
+                            await viewModel.refresh()
+                        }
+                    }
                     heroSection(content)
                     // The month (or another period) in one sentence; what makes it up is one tap away.
                     WalletMoneySummary(model: money, own: moneyDoers) { moneyPage = $0 }
@@ -435,7 +441,7 @@ public struct WalletView: View {
                 .walletColumn(.trailing, order: 5)
                 payoutSection(content)
                     .walletColumn(.leading, order: 6)
-                if split {
+                if split, !content.waitsForBankAccount {
                     // Two columns: the payout action stays with the balance and the account it pays to.
                     payoutAction(content)
                         .padding(.top, Spacing.s5)
@@ -483,7 +489,7 @@ public struct WalletView: View {
                     onReverify: { Task { await viewModel.setupPayouts() } }
                 )
             }
-        } else if let payoutAccount = content.payoutAccount {
+        } else if let payoutAccount = content.payoutAccount, content.payoutSetup == nil {
             // Live path: Stripe gives us no bank detail for an Express
             // account, so the connected *account* is what we render —
             // and it carries the only reachable "Open Stripe Dashboard".
@@ -599,7 +605,7 @@ public struct WalletView: View {
             } else if !content.payoutsEnabled {
                 // Block 3C — withdraw is gated behind Stripe Connect payouts.
                 SetupPayoutsCTA { Task { await viewModel.setupPayouts() } }
-                Text("Set up payouts to withdraw your earnings.")
+                Text("Add your bank account to withdraw your earnings.")
                     .font(.system(size: 10.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .multilineTextAlignment(.center)
@@ -643,7 +649,7 @@ public struct WalletView: View {
     /// sticky bottom bar. Hold-state needs more headroom for the
     /// footnote.
     private func bottomBarReservedHeight(for content: WalletContent) -> CGFloat {
-        content.canWithdraw ? 96 : 120
+        content.waitsForBankAccount ? Spacing.s8 : content.canWithdraw ? 96 : 120
     }
 
     /// The balance, the activity and two rows, on their way.
@@ -866,7 +872,7 @@ private struct SetupPayoutsCTA: View {
         Button(action: onTap) {
             HStack(spacing: Spacing.s2) {
                 Icon(.shieldCheck, size: 17, strokeWidth: 2.2, color: .white)
-                Text("Set up payouts")
+                Text("Add bank account")
                     .font(.system(size: 15, weight: .bold))
                     .tracking(-0.15)
                     .foregroundStyle(.white)
@@ -880,7 +886,7 @@ private struct SetupPayoutsCTA: View {
         }
         .buttonStyle(.plain)
         .pointerLift(cornerRadius: Radii.lg + 2)
-        .accessibilityLabel("Set up payouts")
+        .accessibilityLabel("Add bank account")
         .accessibilityIdentifier("wallet.setupPayoutsBtn")
     }
 }

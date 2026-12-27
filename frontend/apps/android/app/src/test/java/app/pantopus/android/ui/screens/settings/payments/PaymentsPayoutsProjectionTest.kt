@@ -27,7 +27,7 @@ class PaymentsPayoutsProjectionTest {
     }
 
     /**
-     * An account that exists but isn't onboarded surfaces "Continue setup" and
+     * An account that exists but isn't onboarded surfaces "Go on" and
      * keeps the downstream rows gated.
      */
     @Test
@@ -43,8 +43,8 @@ class PaymentsPayoutsProjectionTest {
             )
 
         val trailing = payouts.stripe.trailing as PaymentsRowTrailing.CtaChip
-        assertEquals("Continue setup", trailing.label)
-        assertEquals("Account verification in progress", payouts.stripe.subtext)
+        assertEquals("Go on", trailing.label)
+        assertEquals("Stripe is checking your details", payouts.stripe.subtext)
         assertTrue(payouts.payoutMethod.trailing is PaymentsRowTrailing.GatedDash)
     }
 
