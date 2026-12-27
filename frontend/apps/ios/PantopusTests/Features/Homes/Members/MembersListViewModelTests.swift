@@ -65,6 +65,7 @@ final class MembersListViewModelTests: XCTestCase {
             timeZone: Self.utc,
             currentUserId: currentUserId,
             senderInvitations: senderInvitations ?? sender,
+            residencyRequests: { _, _ in [] },
             sessionIdentity: identity
         )
     }

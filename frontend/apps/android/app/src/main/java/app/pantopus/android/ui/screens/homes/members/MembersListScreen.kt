@@ -103,6 +103,10 @@ fun MembersListScreen(
                 inviting = HomeInvitationSenderTarget(viewModel.homeId, event.action, event.invitationId)
                 viewModel.acknowledgeEvent()
             }
+            MembersListEvent.OpenResidencyReview -> {
+                onReviewResidency()
+                viewModel.acknowledgeEvent()
+            }
             MembersListEvent.OpenAddGuest -> {
                 onAddGuest()
                 viewModel.acknowledgeEvent()

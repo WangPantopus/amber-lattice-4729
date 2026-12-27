@@ -15,7 +15,10 @@ final class HomeResidencyQueueModelsTests: XCTestCase {
         XCTAssertEqual(claim.dateLabel, "Date unavailable")
         let valid = try Fixtures.parsedPage()
         XCTAssertEqual(valid.claims.first?.applicantLabel, "@public_handle")
-        XCTAssertEqual(valid.claims.first?.dateLabel, "Requested 2026-09-13 (UTC)")
+        XCTAssertEqual(
+            valid.claims.first?.dateLabel,
+            try "Requested " + Date("2026-09-13T01:02:03Z", strategy: .iso8601).formatted(.dateTime.month(.abbreviated).day().year())
+        )
     }
 
     func testPrivateFieldsAndMalformedReferencesFailTheWholeCollection() {

@@ -120,7 +120,7 @@ public final class MembersListViewModel: ListOfRowsDataSource {
                 ListOfRowsTab(
                     id: MembersTab.requests,
                     label: "Requests",
-                    count: accessRequests.count
+                    count: residencyClaims.map { $0.count + accessRequests.count }
                 )
             )
             out.append(
@@ -220,12 +220,15 @@ public final class MembersListViewModel: ListOfRowsDataSource {
     private let currentUserId: String?
     private let session: HomeClaimSessionScope
     private let senderInvitations: (String, APIClient) async throws -> [PendingInviteDTO]
+    private let residencyRequests: (String, APIClient) async throws -> [HomeResidencyQueueClaim]
 
     private var occupants: [OccupantDTO] = []
     /// The person each row is about, kept once read: a profile open beside the list stays while the list is read again.
     @ObservationIgnored private var rowProfiles: [String: String] = [:]
     private var pendingInvites: [PendingInviteDTO] = []
     private var accessRequests: [HouseholdAccessRequestDTO] = []
+    /// People who added this address and said they live here. Nil when that list couldn't be read.
+    private var residencyClaims: [HomeResidencyQueueClaim]? = []
     private var auditEntries: [HomeAuditEntryDTO] = []
     private var access: HomeAccessDTO?
     /// "This person moved out": a report about the viewer, and the members they reported or could.
@@ -244,6 +247,7 @@ public final class MembersListViewModel: ListOfRowsDataSource {
         timeZone: TimeZone = .current,
         currentUserId: String? = nil,
         senderInvitations: ((String, APIClient) async throws -> [PendingInviteDTO])? = nil,
+        residencyRequests: ((String, APIClient) async throws -> [HomeResidencyQueueClaim])? = nil,
         sessionIdentity: (() -> String?)? = nil
     ) {
         self.homeId = homeId
@@ -256,6 +260,7 @@ public final class MembersListViewModel: ListOfRowsDataSource {
         // compiler crash on the Xcode 16.4 / Swift 6.1.2 toolchain CI uses.
         self.currentUserId = currentUserId ?? Self.signedInUserId()
         self.senderInvitations = senderInvitations ?? HomeInvitationSenderListLoader.load
+        self.residencyRequests = residencyRequests ?? HomeResidencyQueuePage.waiting
         session = HomeClaimSessionScope(api: api, identity: sessionIdentity)
     }
 
@@ -520,21 +525,28 @@ public final class MembersListViewModel: ListOfRowsDataSource {
             let canManage = accessResult?.canManageMembers ?? false
             let currentInvitations = canManage ? try await senderInvitations(homeId, api) : []
             try requireCurrentFetch(generation)
+            async let waiting = fetchResidencyClaims(canManage: canManage)
             let requests = await fetchAccessRequests(canManage: canManage)
             try requireCurrentFetch(generation)
             let audit = await fetchAuditLog(canManage: canManage)
+            try requireCurrentFetch(generation)
+            let claims = await waiting
             try requireCurrentFetch(generation)
             access = accessResult
             occupants = response.occupants.filter(\.isActive)
             pendingInvites = currentInvitations
             invitationsConfirmed = canManage
             accessRequests = requests
+            residencyClaims = claims
             auditEntries = audit
             for occupant in occupants {
                 rowProfiles[occupant.userId] = occupant.userId
             }
             for request in requests {
                 rowProfiles[request.id] = request.requesterUserId
+            }
+            for claim in claims ?? [] {
+                rowProfiles[claim.id] = claim.userId
             }
             loadedOnce = true
             fetchError = nil
@@ -556,6 +568,7 @@ public final class MembersListViewModel: ListOfRowsDataSource {
             pendingInvites = []
             invitationsConfirmed = false
             accessRequests = []
+            residencyClaims = []
             auditEntries = []
             fetchError = (error as? APIError)?.errorDescription ?? (error as? HomeInvitationSenderError)?.localizedDescription
                 ?? "Couldn't load members and invitations. Try again."
@@ -584,6 +597,11 @@ public final class MembersListViewModel: ListOfRowsDataSource {
             as: HouseholdAccessRequestsResponse.self
         )
         return response?.requests ?? []
+    }
+
+    private func fetchResidencyClaims(canManage: Bool) async -> [HomeResidencyQueueClaim]? {
+        guard canManage else { return [] }
+        return try? await residencyRequests(homeId, api)
     }
 
     private func fetchAuditLog(canManage: Bool) async -> [HomeAuditEntryDTO] {
@@ -617,7 +635,11 @@ public final class MembersListViewModel: ListOfRowsDataSource {
         }
         switch selectedTab {
         case MembersTab.requests:
-            let rows = accessRequests.map { row(forRequest: $0) }
+            let rows = (residencyClaims ?? []).map { row(forResidency: $0) } + accessRequests.map { row(forRequest: $0) }
+            if rows.isEmpty, residencyClaims == nil {
+                state = .error(message: "Couldn't load who is asking to join. Try again.")
+                return
+            }
             state = rows.isEmpty
                 ? .empty(emptyContent(for: MembersTab.requests))
                 : .loaded(sections: [RowSection(id: "requests", rows: rows)], hasMore: false)
@@ -656,7 +678,7 @@ public final class MembersListViewModel: ListOfRowsDataSource {
             ListOfRowsState.EmptyContent(
                 icon: .mailbox,
                 headline: "No pending requests",
-                subcopy: "When someone asks to join from the claim flow, their request appears here."
+                subcopy: "When someone adds this address and asks to join, their request appears here."
             )
         case MembersTab.audit:
             // Read-only history — no CTA. Copy mirrors RN's empty state
@@ -859,6 +881,33 @@ public final class MembersListViewModel: ListOfRowsDataSource {
                 }
             ]) : nil,
             titleLineLimit: nil
+        )
+    }
+
+    /// Somebody who added this address and said they live here. "Review" opens the page where a request is let in or not.
+    func row(forResidency claim: HomeResidencyQueueClaim) -> RowModel {
+        let name = claim.applicantLabel
+        let relative = Self.formatRelativeTime(claim.createdAt, now: now(), calendar: calendar, timeZone: timeZone) ?? "recently"
+        return RowModel(
+            id: claim.id,
+            title: name,
+            subtitle: claim.joinsAs.map { "Wants to join as \($0)" } ?? "Wants to join",
+            template: .statusChip,
+            leading: .avatarWithBadge(
+                name: name,
+                imageURL: nil,
+                background: .gradient(MemberAvatarTone.tone(for: claim.userId).gradient),
+                size: .medium,
+                verified: false
+            ),
+            trailing: .pillButton(label: "Review", tone: .primary) { @Sendable [weak self] in
+                Task { @MainActor in self?.pendingEvent = .openResidencyReview }
+            },
+            onTap: profileTap(claim.userId),
+            body: "Requested \(relative)",
+            subtitleIcon: .userPlus,
+            bodyIcon: .clock,
+            titleLineLimit: 6
         )
     }
 
