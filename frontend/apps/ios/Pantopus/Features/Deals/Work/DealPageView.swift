@@ -421,7 +421,7 @@ private extension DealPageView {
     @ViewBuilder
     func permitted(_ page: DealPageResponse) -> some View {
         if let permission = page.permission, permission.takeBack != nil { holdPermission(permission) }
-        if let before = page.beforeBooking { BeforeBookingLine(before: before, dealId: page.id) { hours = $0 } }
+        if let before = page.saysBeforeBooking { BeforeBookingLine(before: before, dealId: page.id) { hours = $0 } }
     }
 
     func holdPermission(_ permission: HoldPermission) -> some View {

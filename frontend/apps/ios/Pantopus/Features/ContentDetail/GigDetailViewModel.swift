@@ -2635,8 +2635,8 @@ extension GigDetailViewModel {
                 primary: ContentDetailDockButton(label: "Mark as done", icon: .checkCheck)
             )
         }
-        // The assigned worker's next step, as in the Task progress panel.
-        if status == "assigned", let viewer, viewer == gig.acceptedBy {
+        // The assigned worker's next step, as in the Task progress panel. Booked by Pantopus, it waits for its day.
+        if status == "assigned", let viewer, viewer == gig.acceptedBy, gig.automaticBooking?.waitsToStart != true {
             return ContentDetailDock(
                 secondary: secondary,
                 primary: ContentDetailDockButton(label: "Start task", icon: .play)

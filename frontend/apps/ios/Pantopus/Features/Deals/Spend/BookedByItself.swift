@@ -35,6 +35,8 @@ struct BookedByItselfCard: View {
             if let why = booking.why, !why.isEmpty { DealWhy(line: why, identifier: "booking.why") }
             if let receipt = booking.receipt {
                 DealQuietButton(act: DealAct(title: receipt.label, identifier: "booking.receipt") { showsReceipt = true }, isTight: true)
+                    // Its words begin where the ones above do.
+                    .padding(.leading, -Spacing.s3)
                     .sheet(isPresented: $showsReceipt) {
                         HoldReceiptSheet(about: .init(bidId: receipt.bidId, zone: zone)) { showsReceipt = false }
                     }
@@ -42,7 +44,7 @@ struct BookedByItselfCard: View {
             if let cancel = booking.cancel {
                 if let late = cancel.lateLine { Text(late).scaledFont(15).accessibilityIdentifier("booking.late") }
                 let isOnline = NetworkMonitor.shared.isOnline
-                DecisionButton(act: Decision.Act(id: "cancel", title: cancel.label, isEnabled: isOnline), action: onCancel)
+                DecisionButton(act: Decision.Act(id: "cancel", title: cancel.label, style: .outlined, isEnabled: isOnline), action: onCancel)
                     .disabled(!isOnline)
                     .accessibilityIdentifier("booking.cancel")
                 if let free = cancel.freeLine { DealNote(text: free).accessibilityIdentifier("booking.cancel.free") }

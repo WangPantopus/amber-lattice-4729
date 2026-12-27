@@ -6,11 +6,13 @@ struct GigStopView: View {
     var hasPostersPrice = false
     /// Pantopus made this booking by itself: its own words, and no reason has to be given for what costs nothing.
     var booking: AutomaticBooking?
+    /// As it stood when the sheet opened: once it is canceled the page behind has none any more.
+    @State private var opened: AutomaticBooking?
     @State private var confirming = false
     @Environment(\.dismiss) private var dismiss
 
     private var actionLabel: String {
-        if let cancel = booking?.cancel, cancel.action == model.displayedAction.rawValue { return cancel.label }
+        if let cancel = leaving?.cancel, cancel.action == model.displayedAction.rawValue { return cancel.label }
         return hasPostersPrice && model.displayedAction == .reopenBidding ? "Replace worker" : model.displayedAction.label
     }
 
@@ -31,6 +33,7 @@ struct GigStopView: View {
                     Button(model.completed ? "Done" : "Close", action: close)
                 }
             }
+            .onAppear { opened = opened ?? booking }
             .task {
                 await model.checkStatus()
                 model.chooseOpening()
@@ -41,9 +44,13 @@ struct GigStopView: View {
         .closesOnEscape(model.completed ? "Done" : "Close", perform: close)
     }
 
+    private var leaving: AutomaticBooking? {
+        opened ?? booking
+    }
+
     /// This is the button on the booking's card. Leaving such a booking never costs anything, so it goes out without a reason too.
     private var leavesBooking: Bool {
-        booking?.cancel?.action == model.displayedAction.rawValue
+        leaving?.cancel?.action == model.displayedAction.rawValue
     }
 
     private var needsReason: Bool {
@@ -51,7 +58,7 @@ struct GigStopView: View {
     }
 
     private var lateLine: String? {
-        model.preview?.lateLine ?? (leavesBooking ? booking?.cancel?.lateLine : nil)
+        model.preview?.lateLine ?? (leavesBooking ? leaving?.cancel?.lateLine : nil)
     }
 
     private func close() {

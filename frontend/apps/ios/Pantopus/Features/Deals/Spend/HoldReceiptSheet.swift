@@ -169,7 +169,8 @@ struct HoldReceiptSheet: View {
         // Let go, the link to this page has no month any more.
         if about.counts || receipt.isTask, let month = receipt.month { rows.append(DealRowDTO(label: month.line, value: month.text)) }
         guard isHeld else { return rows }
-        for (label, time) in [("Free to cancel until", receipt.freeUntil), ("The bank holds it until", receipt.cardUntil)] {
+        let free = receipt.isTask ? "Canceling the task is free until" : "Free to cancel until"
+        for (label, time) in [(free, receipt.freeUntil), ("The bank holds it until", receipt.cardUntil)] {
             guard let date = DealTimes.date(time), !receipt.isTask || date > .now else { continue }
             rows.append(DealRowDTO(label: label, value: DealTimes.moment(date, zone: about.zone)))
         }
