@@ -19,6 +19,10 @@ export interface BusinessFees {
     pickup_paid_there?: string;
     customers: string;
   };
+  /** What a person pays on work and on a thing they sold (a server from before December 27, 2026 doesn't say). */
+  people?: { tasks: { text: string }; items: { text: string } };
+  /** Whether anybody can buy a business's gift card now. */
+  gift_cards?: boolean;
 }
 
 export const fetchBusinessFees = cache(async (): Promise<BusinessFees | null> => {

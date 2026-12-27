@@ -33,8 +33,6 @@ const { recordFunnelEvent, CLIENT_POSTABLE_EVENT_TYPES } = require('../services/
 const { resolveUsState } = require('../utils/usState');
 const featureFlagService = require('../services/featureFlagService');
 const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
-const { applyLocationPrivacy } = require('../services/marketplace/locationPrivacy');
-const { budgetOf } = require('../utils/wantedBudget');
 const ballotSummary = require('../services/ballot/summary');
 const ballotGovernments = require('../services/ballot/governments');
 const { publicPlan } = require('../services/plans/planPublic');
@@ -294,86 +292,6 @@ async function unsubscribeInvites(token, res) {
 }
 router.post('/plans/invites/unsubscribe', (req, res) => unsubscribeInvites(req.body?.token, res));
 router.post('/plans/invites/unsubscribe/:token', (req, res) => unsubscribeInvites(req.params.token, res));
-
-// ── GET /api/public/gigs/:id ────────────────────────────────
-router.get('/gigs/:id', async (req, res) => {
-  try {
-    const { id } = req.params;
-
-    const { data: gig, error } = await supabaseAdmin
-      .from('Gig')
-      .select('id, title, description, category, price, price_max, city, state, status, created_at')
-      .eq('id', id)
-      .single();
-
-    if (error || !gig) {
-      return res.status(404).json({ error: 'Not found' });
-    }
-
-    const isExpired = gig.status === 'completed' || gig.status === 'cancelled' || gig.status === 'expired';
-
-    res.json({
-      id: gig.id,
-      title: gig.title,
-      description: isExpired ? null : (gig.description || '').slice(0, 300),
-      category: gig.category,
-      price_min: gig.price || null,
-      price_max: gig.price_max || null,
-      city: gig.city,
-      state: gig.state,
-      status: gig.status,
-      is_expired: isExpired,
-      created_at: gig.created_at,
-    });
-  } catch (err) {
-    console.error('[public/gigs] Error:', err.message);
-    res.status(500).json({ error: 'Internal server error' });
-  }
-});
-
-// ── GET /api/public/listings/:id ────────────────────────────
-// What is for sale, without its seller, its offers or a point on the map. A draft, one taken down or one past its end isn't there, and nothing
-// is while the Marketplace is off. A sold one says so, without its description.
-const FOR_SALE = new Set(['active', 'pending_pickup', 'reserved']);
-const SOLD = new Set(['sold', 'traded']);
-router.get('/listings/:id', async (req, res) => {
-  try {
-    if (!isLaunchFeatureEnabled('marketplace')) return res.status(404).json({ error: 'Not found' });
-    const { data: row, error } = await supabaseAdmin
-      .from('Listing')
-      .select('id, title, description, price, is_free, is_wanted, budget_max, condition, location_name, location_precision, reveal_policy, status, media_urls, media_types, expires_at, created_at')
-      .eq('id', req.params.id)
-      .maybeSingle();
-
-    const isSold = SOLD.has(row?.status);
-    if (error || !row || !(isSold || FOR_SALE.has(row.status))
-      || (row.status === 'active' && row.expires_at && Date.parse(row.expires_at) <= Date.now())) {
-      return res.status(404).json({ error: 'Not found' });
-    }
-
-    const listing = applyLocationPrivacy(row, null);
-    const photo = (listing.media_urls || []).find((_url, i) => (listing.media_types?.[i] || 'image') !== 'video');
-    return res.json({
-      id: listing.id,
-      title: listing.title,
-      description: isSold ? null : (listing.description || '').slice(0, 300),
-      price: listing.price,
-      currency: 'USD',
-      is_free: Boolean(listing.is_free),
-      is_wanted: Boolean(listing.is_wanted),
-      budget_max: listing.is_wanted ? budgetOf(listing) : null,
-      condition: listing.condition,
-      location_name: listing.location_name,
-      status: listing.status,
-      is_sold: isSold,
-      photo_url: photo || null,
-      created_at: listing.created_at,
-    });
-  } catch (err) {
-    console.error('[public/listings] Error:', err.message);
-    return res.status(500).json({ error: 'Internal server error' });
-  }
-});
 
 // ============================================================
 // GET /api/public/place — anonymous T0 "Place" preview

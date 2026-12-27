@@ -218,16 +218,6 @@ export function shareRefFrom(value: string | string[] | undefined): string | nul
   return ref && /^[A-Za-z0-9]{4,32}$/.test(ref) ? ref : null;
 }
 
-export const fetchPublicGig = cache(async (id: string): Promise<PublicFetchResult<any>> => {
-  const result = await fetchPublicJson<{ gig: any }>(`/api/gigs/${encodeURIComponent(id)}`);
-  return { data: result.data?.gig ?? null, status: result.status };
-});
-
-export const fetchPublicListing = cache(async (id: string): Promise<PublicFetchResult<any>> => {
-  const result = await fetchPublicJson<{ listing: any }>(`/api/listings/${encodeURIComponent(id)}`);
-  return { data: result.data?.listing ?? null, status: result.status };
-});
-
 /** A card its sender made public (`?card=` on its page): its words and the sender's first name; null otherwise. */
 export type PublicSharedCard = { design: string; slug: string | null; caption: string | null; note: string; from: string | null };
 export const fetchPublicSharedCard = cache(async (publicId: string): Promise<PublicSharedCard | null> => {
@@ -599,25 +589,6 @@ export function pickPreviewImage(...collections: unknown[]): string | null {
     }
   }
   return null;
-}
-
-const MAX_SHARE_PREVIEW_IMAGES = 10;
-
-/** Distinct absolute image URLs from the same sources as {@link pickPreviewImage}, capped for OG + gallery. */
-export function collectPreviewImages(...collections: unknown[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const collection of collections) {
-    if (!Array.isArray(collection)) continue;
-    for (const item of collection) {
-      const resolved = absoluteMediaUrl(item);
-      if (!resolved || seen.has(resolved)) continue;
-      seen.add(resolved);
-      out.push(resolved);
-      if (out.length >= MAX_SHARE_PREVIEW_IMAGES) return out;
-    }
-  }
-  return out;
 }
 
 export function summarizeText(value: unknown, max = 160, fallback = ''): string {

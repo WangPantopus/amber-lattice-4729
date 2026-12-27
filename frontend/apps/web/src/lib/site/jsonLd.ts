@@ -1,4 +1,5 @@
 import { ANDROID_PLAY_STORE_URL, IOS_APP_STORE_URL } from '@pantopus/utils';
+import { isLaunchCutPath } from '@/lib/featureFlags';
 
 export const SITE_URL = 'https://pantopus.com';
 export const ORGANIZATION_ID = `${SITE_URL}/#organization`;
@@ -27,6 +28,8 @@ const APP_FEATURES = [
   'Verified local business pages, Business File and invoices',
   'Plans with friends, family and people nearby',
   'Support Train meal calendars for families in need',
+  ...(isLaunchCutPath('/gigs') ? [] : ['Gigs: local help with bids to compare, paid when the work is done']),
+  ...(isLaunchCutPath('/marketplace') ? [] : ['Marketplace for used things nearby, paid for once the buyer has them']),
   'Map-pinned Moments, direct chat and residency verification passes',
 ];
 
