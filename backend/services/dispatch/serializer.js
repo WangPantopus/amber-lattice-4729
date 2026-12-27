@@ -399,7 +399,7 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
       pay: !closed && Array.isArray(payment) && payment.some((one) => one.state === 'pending' || one.state === 'none'
         // A hold that lapsed on work that is booked and not yet paid for is asked for again.
         || (one.state === 'released' && ['scheduled', 'in_motion', 'reported_done'].includes(status))),
-      confirm: ['scheduled', 'in_motion', 'reported_done', 'needs_attention'].includes(status),
+      confirm: ['scheduled', 'in_motion', 'reported_done', 'needs_attention'].includes(status) && !dispatch.completion_proof?.decision?.begun,
       attention: ['scheduled', 'changed', 'in_motion', 'reported_done'].includes(status),
     },
   };

@@ -6,7 +6,7 @@ SET LOCAL search_path=public,extensions,pg_catalog;
 CREATE TEMP TABLE invitation_roles_before AS SELECT jsonb_agg(to_jsonb(r) ORDER BY role_base,permission) rows
  FROM public."HomeRolePermission" r;
 DO $$ DECLARE f text; t text; BEGIN
- IF (SELECT count(*) FROM public."HomeRolePermission")<>35 THEN RAISE EXCEPTION 'Expected shipped role rows'; END IF;
+ IF (SELECT count(*) FROM public."HomeRolePermission")<>79 THEN RAISE EXCEPTION 'Expected shipped role rows'; END IF;
  FOREACH f IN ARRAY ARRAY['write_home_invitation(uuid,uuid,text,jsonb,text)',
   'act_on_home_invitation(uuid,text,uuid,text,integer)','list_home_invitations(uuid,uuid)',
   'list_home_household_requests(uuid,uuid,text)'] LOOP
@@ -40,7 +40,7 @@ INSERT INTO public."HomeOccupancy"(home_id,user_id,role,role_base,age_band,is_ac
 INSERT INTO public."HomePermissionOverride"(home_id,user_id,permission,allowed) VALUES
  ('ddf00000-0000-4000-8000-000000000100','ddf00000-0000-4000-8000-000000000002','members.manage',true),
  ('ddf00000-0000-4000-8000-000000000100','ddf00000-0000-4000-8000-000000000003','finance.manage',false),
- ('ddf00000-0000-4000-8000-000000000100','ddf00000-0000-4000-8000-000000000007','finance.manage',true);
+ ('ddf00000-0000-4000-8000-000000000100','ddf00000-0000-4000-8000-000000000007','ownership.manage',true);
 CREATE FUNCTION pg_temp.invitation_user(n integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$
  SELECT ('ddf00000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid;
 $$;
@@ -80,7 +80,7 @@ DO $$ DECLARE h uuid:=pg_temp.invitation_user(100); owner_id uuid:=pg_temp.invit
   OR (r->'occupancy'->>'start_at')::timestamptz<>(original->>'start_at')::timestamptz
   OR (r->'occupancy'->>'end_at')::timestamptz<>(original->>'end_at')::timestamptz
   OR public.home_has_permission(h,'finance.manage',pg_temp.invitation_user(3))
-  OR public.home_get_user_permissions(h,pg_temp.invitation_user(3)) IS DISTINCT FROM ARRAY['home.view','tasks.edit','tasks.view']::text[] THEN RAISE EXCEPTION 'Admission widened dates, age, denies or shipped member grants'; END IF;
+  OR public.home_get_user_permissions(h,pg_temp.invitation_user(3)) IS DISTINCT FROM ARRAY['calendar.view','docs.view','home.view','members.view','tasks.edit','tasks.view']::text[] THEN RAISE EXCEPTION 'Admission widened dates, age, denies or shipped member grants'; END IF;
  SELECT count(*) INTO n FROM public."HomeAuditLog" WHERE home_id=h;
  s:=public.act_on_home_invitation(NULL,tok,pg_temp.invitation_user(3),'accept');
  IF s->>'replayed'<>'true' OR s->'occupancy' IS DISTINCT FROM r->'occupancy'
