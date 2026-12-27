@@ -29,7 +29,8 @@ final class WaitingQuestionsModel {
             (questions, inbox) = ([], nil)
             return
         }
-        if ItemDealsFlags.shared.isOn { inbox = try? await api.request(ListingItemEndpoints.inbox(listingId: listing.id)) }
+        // Something looked for isn't sold.
+        if ItemDealsFlags.shared.isOn, !listing.isLookedFor { inbox = try? await api.request(ListingItemEndpoints.inbox(listingId: listing.id)) }
         guard let page: ItemQuestions = try? await api.request(ListingItemEndpoints.questions(listingId: listing.id)) else { return }
         questions = page.questions
     }

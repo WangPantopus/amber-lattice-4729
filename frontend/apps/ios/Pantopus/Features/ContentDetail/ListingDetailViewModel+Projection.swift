@@ -122,7 +122,7 @@ extension ListingDetailViewModel {
         }
         if listing.layer == "rentals" {
             pills.append(ContentDetailPill(label: "Rental", icon: .calendar, tone: .business))
-        } else if listing.isFree ?? false {
+        } else if listing.isFree == true, !listing.isLookedFor {
             pills.append(ContentDetailPill(label: "Free", icon: .heart, tone: .success))
         } else {
             // What the listing says of it, where it says it.

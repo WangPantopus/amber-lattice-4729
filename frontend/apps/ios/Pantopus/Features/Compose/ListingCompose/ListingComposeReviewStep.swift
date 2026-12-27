@@ -87,7 +87,7 @@ struct ListingComposeReviewStep: View {
     }
 
     private var priceSummary: String {
-        if viewModel.asksBudget { return viewModel.budget == nil ? "None" : "$\(viewModel.form.priceAmount)" }
+        if viewModel.asksBudget { return viewModel.budget.map { DealMoney.text(cents: Int(($0 * 100).rounded())) } ?? "None" }
         guard let kind = viewModel.form.priceKind else { return "—" }
         switch kind {
         case .free: return "Free"
