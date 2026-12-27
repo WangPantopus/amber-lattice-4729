@@ -149,8 +149,7 @@ export default function CardTablePiece({
   // written (reply, or pending_reply while it waits). Writing opens the sheet; written, it opens the joined pair here.
   const [writing, setWriting] = useState(false);
   // What's written of the answer stays when its sheet is put away and across a reload, as on the phones.
-  const [answer, setAnswer] = useState('');
-  useEffect(() => setAnswer(readCardAnswer(piece.id)), [piece.id]);
+  const [answer, setAnswer] = useState(() => readCardAnswer(piece.id));
   const [showReply, setShowReply] = useState(false);
   const ownReply = !replyPiece && exchange?.reply ? exchange.reply : null;
   const wentAlready = Boolean(ownReply);
