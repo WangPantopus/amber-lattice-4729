@@ -127,4 +127,4 @@ function inReach(query, point) {
     .gte('center_longitude', point.longitude - lon).lte('center_longitude', point.longitude + lon);
 }
 
-module.exports = { fit, forRequest, placeOf, unheard, mayAnswer, inReach, distanceText: (meters) => candidates.distanceOf(meters).text, RADIUS_MILES };
+module.exports = { chunks, fit, forRequest, placeOf, unheard, mayAnswer, inReach, distanceText: (meters) => candidates.distanceOf(meters).text, RADIUS_MILES };

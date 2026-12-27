@@ -93,10 +93,10 @@ const noStory = () => ({ told: new Set(), passed: new Set(), started: new Map() 
 async function storiesOf(ids) {
   const stories = new Map(ids.map((id) => [String(id), noStory()]));
   if (!ids.length) return stories;
-  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('crew_day_id, kind, data').in('crew_day_id', ids)
-    .in('kind', ['request_sent', 'request_passed', 'request_started']).order('created_at').limit(1000);
-  if (error) throw store.unavailable('request_stories', error);
-  for (const { crew_day_id: id, kind, data: d } of data || []) {
+  const pages = await Promise.all(crews.chunks(ids, 100).map((some) => supabaseAdmin.from('CrewDayEvent').select('crew_day_id, kind, data').in('crew_day_id', some)
+    .in('kind', ['request_sent', 'request_passed', 'request_started']).order('created_at').limit(1000)));
+  for (const { error } of pages) if (error) throw store.unavailable('request_stories', error);
+  for (const { crew_day_id: id, kind, data: d } of pages.flatMap((page) => page.data || [])) {
     const story = stories.get(String(id));
     if (kind === 'request_sent') for (const crew of d.business_user_ids || []) story.told.add(String(crew));
     if (kind === 'request_passed') story.passed.add(String(d.business_user_id));
