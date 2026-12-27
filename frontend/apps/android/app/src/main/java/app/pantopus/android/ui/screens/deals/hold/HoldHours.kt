@@ -49,7 +49,8 @@ internal fun HoursFields(
     AnyTimeLine(hours.any, week, weekend)
     hours.anyHour?.let { DealCard(it.title.orEmpty(), it.line, tone = DealTone.Good) }
     waitsWords(week, weekend)?.takeIf { isRight }?.let { words ->
-        hours.waits?.let { DealCard(it.title.orEmpty(), words, Modifier.testTag("hold.waits"), tone = DealTone.Info) }
+        // Whoever has "Any time" on all days is sent none, and can choose hours again here.
+        DealCard(hours.waits?.title ?: "Waits for your hours", words, Modifier.testTag("hold.waits"), tone = DealTone.Info)
     }
     hours.about?.let { DealNote(it, Modifier.testTag("hold.hours.about")) }
 }
@@ -76,7 +77,7 @@ private fun Range(
     var picksStart by rememberSaveable { mutableStateOf<Boolean?>(null) }
     DealLabel(label)
     if (!range.any) {
-        HourBoxes(range.from, range.to, tag) { picksStart = it }
+        HourBoxes(range.from, range.to, tag, of = label) { picksStart = it }
         range.problem?.let { DealProblem(it, Modifier.testTag("$tag.problem")) }
         hours.pastMidnight?.takeIf { range.problem == null && range.isPastMidnight }?.let {
             DealNote(it, Modifier.testTag("$tag.pastMidnight"))
@@ -91,6 +92,7 @@ private fun Range(
             modifier = Modifier.testTag("$tag.any"),
             kind = ChoiceKind.Toggle,
             box = true,
+            says = "$label, $title",
         )
     }
     picksStart?.let { starts ->

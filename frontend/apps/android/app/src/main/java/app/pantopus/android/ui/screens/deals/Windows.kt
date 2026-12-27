@@ -131,12 +131,15 @@ internal fun HourBoxes(
     from: String,
     to: String,
     tag: String,
+    /** Of which days, for a screen reader, where a page has them more than once. */
+    of: String? = null,
     /** The clock for the beginning, or for the end. */
     onPick: (starts: Boolean) -> Unit,
 ) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-    HourBox("From", from, "$tag.from", Modifier.weight(1f)) { onPick(true) }
+    val days = of?.let { "$it, " }.orEmpty()
+    HourBox("${days}From", from, "$tag.from", Modifier.weight(1f)) { onPick(true) }
     Text("to", fontSize = 15.sp, color = PantopusColors.appTextSecondary)
-    HourBox("Until", to, "$tag.to", Modifier.weight(1f)) { onPick(false) }
+    HourBox("${days}Until", to, "$tag.to", Modifier.weight(1f)) { onPick(false) }
 }
 
 @Composable

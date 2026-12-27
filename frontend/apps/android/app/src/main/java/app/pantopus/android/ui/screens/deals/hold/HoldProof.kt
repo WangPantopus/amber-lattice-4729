@@ -64,7 +64,7 @@ class HoldProof
                             val error = (send(proof.stepUpToken, sensor().takeIf { byPhone }) as? NetworkResult.Failure)?.error
                             // Only the answer may have been lost. A phone sends such a request again by itself, and a proof is good
                             // once: then the second one is refused, although the first went through.
-                            val asks = error != null && (error.isUnheard || error.code == FORBIDDEN)
+                            val asks = error != null && (error.isUnheard || error is NetworkError.Server || error.code == FORBIDDEN)
                             error to if (asks) stands() else false
                         }
                     when {

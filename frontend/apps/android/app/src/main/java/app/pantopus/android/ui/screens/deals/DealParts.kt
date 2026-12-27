@@ -274,6 +274,8 @@ fun DealChoice(
     box: Boolean = false,
     /** Under the words, with taps of its own: "I have them". */
     below: (@Composable () -> Unit)? = null,
+    /** What a screen reader says in place of the words, where a page has the same ones twice. */
+    says: String? = null,
 ) {
     val choose =
         when (kind) {
@@ -295,6 +297,7 @@ fun DealChoice(
         Row(
             modifier =
                 choose
+                    .saidAs(says)
                     .fillMaxWidth()
                     // A box that can't be ticked yet is quiet.
                     .alpha(if (box && !enabled) NOT_YET else 1f)
@@ -325,6 +328,8 @@ fun DealChoice(
 }
 
 private const val NOT_YET = 0.5f
+
+private fun Modifier.saidAs(words: String?) = if (words == null) this else semantics { contentDescription = words }
 
 /** Whether it is ticked; the row itself says so to a screen reader. */
 @Composable

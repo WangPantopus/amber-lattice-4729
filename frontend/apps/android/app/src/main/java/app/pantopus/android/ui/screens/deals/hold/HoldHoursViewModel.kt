@@ -76,7 +76,7 @@ class HoldHoursViewModel
                     is NetworkResult.Success -> now.with(answer.data)
                     is NetworkResult.Failure ->
                         if (answer.error == NetworkError.NotFound) {
-                            now.copy(loading = false, over = why ?: OVER)
+                            now.copy(loading = false, over = why ?: OVER, words = null, asked = null)
                         } else {
                             now.copy(loading = false, failed = now.sheet == null)
                         }
@@ -90,7 +90,7 @@ class HoldHoursViewModel
             val same = before != null && before.revision == read.revision && before.hours.sameAs(read.hours)
             val kept = copy(loading = false, failed = false, over = null, sheet = read)
             return if (same) {
-                kept
+                if (read.blocked == null) kept else kept.copy(words = null, asked = null)
             } else {
                 // It opens with the hours that they have, also when another phone of theirs has changed them meanwhile.
                 val said = CHANGED.takeIf { before != null }
@@ -101,13 +101,19 @@ class HoldHoursViewModel
         fun change(
             week: HoldRangeDto,
             weekend: HoldRangeDto,
-        ) = _ui.update { it.copy(week = week, weekend = weekend, problem = null) }
+        ) = _ui.update { if (it.working) it else it.copy(week = week, weekend = weekend, problem = null) }
 
         /** From the words to the hours; false when the page is left. */
         fun back(): Boolean {
             val now = _ui.value
             if (now.working) return true
-            _ui.update { it.copy(words = null, asked = null, problem = null) }
+            if (now.words != null && now.problem == DealWords.UNHEARD) {
+                // Whether they went through isn't known: the hours they have are read, not the ones they wished for.
+                _ui.value = HoldHoursUi()
+                load()
+            } else {
+                _ui.update { it.copy(words = null, asked = null, problem = null) }
+            }
             return now.words != null
         }
 
@@ -160,7 +166,7 @@ class HoldHoursViewModel
                 is NetworkResult.Success -> yes.isIn(answer.data.hours)
                 is NetworkResult.Failure ->
                     if (answer.error == NetworkError.NotFound) {
-                        _ui.update { it.copy(over = OVER) }
+                        _ui.update { it.copy(over = OVER, words = null, asked = null) }
                         null
                     } else {
                         false
@@ -172,8 +178,10 @@ class HoldHoursViewModel
             yes: HoldHoursYes,
             error: NetworkError,
         ) {
-            if (error.isUnheard) return _ui.update { it.copy(working = false, problem = DealWords.UNHEARD) }
-            val now = read(error.message.takeIf { error != NetworkError.NotFound })
+            val isLost = error.isUnheard || (error is NetworkError.Server && yes.textKey != null)
+            if (isLost) return _ui.update { it.copy(working = false, problem = DealWords.UNHEARD) }
+            // Why it is over is the server's to say; a proof that was used up isn't the reason.
+            val now = read(error.message.takeIf { error.code == CONFLICT })
             if (error.dealCode == TEXT_CHANGED && now != null && yes.isAnother(now)) {
                 // Other words than they read, or than this page knew: these are read first.
                 val again = yes.copy(textVersion = now.textVersion, textKey = null, verifiedBy = null)
@@ -187,7 +195,7 @@ class HoldHoursViewModel
                     words = it.words.takeIf { stays },
                     asked = it.asked.takeIf { stays },
                     // In place of the button the page says it already.
-                    problem = error.message.takeIf { said -> now != null && said != now.blocked?.line },
+                    problem = error.message.takeIf { said -> said != now?.blocked?.line },
                 )
             }
         }
@@ -199,6 +207,7 @@ class HoldHoursViewModel
         companion object {
             private const val TEXT_CHANGED = "TEXT_CHANGED"
             private const val FORBIDDEN = 403
+            private const val CONFLICT = 409
             private const val OVER = "There’s nothing to change here any more. You can allow a new one."
             private const val CHANGED = "Your hours have changed. Look at them again first."
 

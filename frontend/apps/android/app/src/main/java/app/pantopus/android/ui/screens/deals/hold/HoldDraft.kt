@@ -94,7 +94,13 @@ private val WIRE = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
 private val HOUR = DateTimeFormatter.ofPattern("h a", Locale.US)
 private val CLOCK = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 
-internal fun LocalTime.asHour(): String = format(if (minute == 0) HOUR else CLOCK)
+/** "4 PM", "4:30 PM", "noon", "midnight": as the server says an hour. */
+internal fun LocalTime.asHour(): String =
+    when (this) {
+        LocalTime.NOON -> "noon"
+        LocalTime.MIDNIGHT -> "midnight"
+        else -> format(if (minute == 0) HOUR else CLOCK)
+    }
 
 /** "9 AM to 7 PM", "6 PM to 2 AM", "Any time" */
 internal val HoldRangeDto.words: String get() = if (any) ANY_TIME else "${from.time().asHour()} to ${to.time().asHour()}"
@@ -121,7 +127,7 @@ internal val HoldRangeDto.problem: String?
             else -> null
         }
 
-/** They end on the next morning. "Until 12 AM" is still the end of the same day. */
+/** They end on the next morning. "Until midnight" is still the end of the same day. */
 internal val HoldRangeDto.isPastMidnight: Boolean get() = !any && to.time() < from.time() && to.time() != LocalTime.MIDNIGHT
 
 /** What waits for the hours, with the last moment a hold can still begin; null where nothing waits. */
