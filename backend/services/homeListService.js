@@ -1,7 +1,7 @@
 const db = require('../config/supabaseAdmin');
 const directDb = require('../config/directDb');
 const logger = require('../utils/logger');
-const { getUserAccess } = require('../utils/homePermissions');
+const { getUserAccess, PERSON_ROWS, onlyPersonRows, readRoleRows } = require('../utils/homePermissions');
 const { currentOccupancy, permissionsKey, resolveHomeRole, NON_RESIDENT_ROLES, livesIn } = require('../utils/homeAccessPolicy');
 const { deleteEligibility, eligibilityAnswer } = require('./homeAuthorityService');
 const claimsConfig = require('../config/householdClaims');
@@ -69,16 +69,22 @@ function homeIds(created, occupancies, owners) {
   return [...new Set([...created.map(row => row.id), ...occupancies.map(row => row.home_id), ...owners.map(row => row.home_id)])].sort();
 }
 
-async function candidates(actorId) {
-  const [created, occupancies, owners] = await Promise.all([
-    rows(db.from('Home').select('id').or(`owner_id.eq.${actorId},created_by_user_id.eq.${actorId}`).order('id')),
-    rows(db.from('HomeOccupancy').select('id, home_id').eq('user_id', actorId).order('id')),
+// The person's own row brings the Homes that name them, their occupancies and, with `withDefault`, their stored default
+// (one read; ownership rows have no link to the person's row, so they are the second).
+async function candidates(actorId, withDefault) {
+  const [read, owners] = await Promise.all([
+    checked(db.from('User').select('id, owned:Home!owner_id(id), created:Home!created_by_user_id(id), '
+      + `occupancies:HomeOccupancy!user_id(id, home_id)${withDefault ? ', preferences:UserNotificationPreferences!user_id(default_home_id)' : ''}`)
+      .eq('id', actorId).maybeSingle()),
     rows(db.from('HomeOwner').select('id, home_id').eq('subject_id', actorId).eq('subject_type', 'user').order('id')),
   ]);
-  return homeIds(created, occupancies, owners);
+  const person = read || { owned: [], created: [], occupancies: [] };
+  if (![person.owned, person.created, person.occupancies].every(listOfRows)) throw failure();
+  const chosen = [person.preferences].flat()[0]?.default_home_id;
+  return { ids: homeIds([...person.owned, ...person.created], person.occupancies, owners), chosen: uuid(chosen) ? chosen : null };
 }
 
-// The same rows as candidates() and storedDefault() in one query on a direct connection.
+// The same rows as candidates() in one query on a direct connection.
 const CANDIDATES_SQL = `
 select
   (select coalesce(json_agg(json_build_object('id', h.id) order by h.id), '[]')
@@ -97,10 +103,7 @@ function candidatesAndDefault(actorId, withDefault) {
     if (!row || ![row.created, row.occupancies, row.owners].every(listOfRows)) throw new Error('Unexpected candidate rows');
     const ids = homeIds(row.created, row.occupancies, row.owners);
     return { ids, chosen: withDefault && uuid(row.preferences?.default_home_id) ? row.preferences.default_home_id : null };
-  }, async () => {
-    const [ids, chosen] = await Promise.all([candidates(actorId), withDefault ? storedDefault(actorId) : null]);
-    return { ids, chosen };
-  }, (a, b) => partsDiffer(a, b, ['ids', 'chosen']));
+  }, () => candidates(actorId, withDefault), (a, b) => partsDiffer(a, b, ['ids', 'chosen']));
 }
 
 const STATE_COLUMNS = ['id', 'owner_id', 'created_by_user_id', 'home_status', 'security_state'];
@@ -111,23 +114,25 @@ const listOfRows = value => Array.isArray(value) && value.every(object);
 const inOrder = (row, columns) => Object.fromEntries(columns.map(key => [key, row[key]]));
 
 // The Home's state columns with this person's ownership rows embedded, one read (PostgREST resource embedding).
-// With `claims`, their claims on it come in the same read, and with `card`, the columns of its list card.
-function homeRead(homeId, actorId, { claims = false, card = false } = {}) {
+// With `claims`, their claims on it come in the same read, with `card`, the columns of its list card, and with `access`,
+// the person's rows that the access check decides from (homePermissions.getUserAccess).
+function homeRead(homeId, actorId, { claims = false, card = false, access = false } = {}) {
   const columns = card ? [...new Set([...STATE_COLUMNS, ...CARD_COLUMNS.split(', ')])] : STATE_COLUMNS;
   let query = db.from('Home')
     .select([...columns, `owners:HomeOwner(${OWNER_COLUMNS.join(', ')})`,
-      ...(claims ? [`claims:HomeOwnershipClaim(${CLAIM_COLUMNS.join(', ')})`] : [])].join(', '))
+      ...(claims ? [`claims:HomeOwnershipClaim(${CLAIM_COLUMNS.join(', ')})`] : []), ...(access ? [PERSON_ROWS] : [])].join(', '))
     .eq('id', homeId)
     .eq('owners.subject_id', actorId).eq('owners.subject_type', 'user').order('id', { referencedTable: 'owners' });
   if (claims) {
     query = query.eq('claims.claimant_user_id', actorId)
       .order('created_at', { referencedTable: 'claims', ascending: false }).order('id', { referencedTable: 'claims' });
   }
+  if (access) query = onlyPersonRows(query, actorId);
   return checked(query.maybeSingle());
 }
 
-async function state(homeId, actorId) {
-  return (await readState(homeId, actorId)).state;
+async function state(homeId, actorId, { roles } = {}) {
+  return (await readState(homeId, actorId, { roles })).state;
 }
 
 // state(), with the person's claims on the Home (`claims`) and its card row (`card`) from the same read. They are
@@ -174,11 +179,29 @@ function homeAndContext(homeId, actorId, options) {
   }, homeStateDiffer);
 }
 
-async function readState(homeId, actorId, options = {}) {
-  const [access, { row, context }] = await Promise.all([
-    getUserAccess(homeId, actorId),
-    homeAndContext(homeId, actorId, options),
+// What a state is made of: the access decision, the Home's row and home_record_context's answer. Through the Data API the
+// access check's rows come in the same read of the Home; a direct connection keeps its two queries, which are timed and
+// compared on their own. `roles` (roleRowsOnce) shares the roles' rows between the Homes of one list.
+async function stateParts(homeId, actorId, { roles = readRoleRows, ...options }) {
+  if (directDb.mode() !== 'off') {
+    const [access, read] = await Promise.all([getUserAccess(homeId, actorId), homeAndContext(homeId, actorId, options)]);
+    return { access, ...read };
+  }
+  const [{ access, row }, context] = await Promise.all([
+    Promise.all([homeRead(homeId, actorId, { ...options, access: true }), roles()])
+      .then(async ([home, roleRead]) => ({ row: home, access: await getUserAccess(homeId, actorId, { rows: { home, roleRead } }) })),
+    checked(db.rpc('home_record_context', { p_home_id: homeId, p_user_id: actorId })),
   ]);
+  return { access, row, context };
+}
+// Every role's rows, read the first time a Home of the list needs them.
+function roleRowsOnce() {
+  let read = null;
+  return () => { read ||= readRoleRows(); return read; };
+}
+
+async function readState(homeId, actorId, options = {}) {
+  const { access, row, context } = await stateParts(homeId, actorId, options);
   const home = object(row) ? inOrder(row, STATE_COLUMNS) : null;
   if (home && (!listOfRows(row.owners) || (options.claims && !listOfRows(row.claims)))) throw failure();
   const owners = home ? row.owners.map(owner => inOrder(owner, OWNER_COLUMNS)) : [];
@@ -317,8 +340,8 @@ function landingOrder(a, b) {
 
 const openable = entry => entry.opening.mode === 'shared' || entry.opening.mode === 'private_setup';
 
-// The Home the person chose as their default (PUT /api/homes/default), or null. A failed read never fails
-// the list: the automatic pick applies instead.
+// The Home the person chose as their default (PUT /api/homes/default), or null, also when it can't be read. The list of
+// Homes reads it with its candidates.
 async function storedDefault(actorId) {
   try {
     const { data, error } = await db.from('UserNotificationPreferences').select('default_home_id')
@@ -365,10 +388,11 @@ async function read(actorId, { primary = false, legacy = false } = {}) {
   // Bound fanout: candidate discovery contains IDs only, and every projected
   // card has its own opening authority. Homes load a few at a time (each is a
   // chain of database round trips), and all entries are rechecked at the end.
+  const openingRoles = roleRowsOnce();
   const opened = await bounded(ids, async (homeId) => {
     // The person's own claims and the Home's card columns come in the same read as its opening state. Each is used
     // only when that state lists the Home, and the recheck below still follows both.
-    const { state: opening, claims, row } = await readState(homeId, actorId, { claims: true, card: true });
+    const { state: opening, claims, row } = await readState(homeId, actorId, { claims: true, card: true, roles: openingRoles });
     if (opening.mode === 'denied' || (primary && opening.mode !== 'shared')) return null;
     return { homeId, opening, claims, card: materialize(opening, claims, card(homeId, opening.mode, row, { claims, owners: opening.owners })) };
   });
@@ -378,6 +402,7 @@ async function read(actorId, { primary = false, legacy = false } = {}) {
   const heldRead = heldClaims(actorId, privateSetups.map(entry => entry.homeId));
   const waiting = entries.filter(entry => entry.opening.mode === 'verification');
   const requestsRead = ownRequests(actorId, waiting.map(entry => entry.homeId));
+  const currentRoles = roleRowsOnce(); // read anew: the recheck never uses what the opening read
   await bounded(entries, async (entry) => {
     // Eligibility can change through records/history without a role change.
     // The flag only decides whether "Delete Home" shows, so a failed read hides that and keeps the list.
@@ -386,7 +411,7 @@ async function read(actorId, { primary = false, legacy = false } = {}) {
         logger.warn('Home delete eligibility unavailable', causeOf(err));
         return { allowed: false };
       }),
-      readState(entry.homeId, actorId, { claims: true })]);
+      readState(entry.homeId, actorId, { claims: true, roles: currentRoles })]);
     entry.card.can_delete_home = eligibility.allowed;
     if (JSON.stringify(current.claims) !== JSON.stringify(entry.claims)
       || JSON.stringify(current.state) !== JSON.stringify(entry.opening)) throw failure(true);
@@ -441,4 +466,4 @@ async function homeDeleted(error, homeId) {
   if (error?.code !== 'HOME_LIST_UNAVAILABLE') return false;
   try { return await checked(db.from('Home').select('id').eq('id', homeId).maybeSingle()) === null; } catch { return false; }
 }
-module.exports = { read, readAccessState: state, chosenFirst, ownRequests, WAITING_NAME, sendError, homeDeleted };
+module.exports = { read, readAccessState: state, roleRowsOnce, chosenFirst, ownRequests, WAITING_NAME, sendError, homeDeleted };
