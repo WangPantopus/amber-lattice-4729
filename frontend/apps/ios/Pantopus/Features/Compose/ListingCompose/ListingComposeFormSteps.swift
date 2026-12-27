@@ -165,8 +165,35 @@ struct ListingComposePriceStep: View {
     @Bindable var viewModel: ListingComposeWizardViewModel
 
     var body: some View {
-        HeadlineBlock("Pricing & fulfillment")
-        SubcopyBlock("Choose how to price it and how the buyer will receive it.")
+        if viewModel.asksBudget {
+            HeadlineBlock("Budget & fulfillment")
+            SubcopyBlock("Say the most you\u{2019}d pay, if you like, and how you\u{2019}d like to get it.")
+            FormFieldsBlock {
+                PantopusTextField(
+                    "Max budget (optional)",
+                    text: amountBinding,
+                    placeholder: "0.00",
+                    state: viewModel.isPriceValid ? .default : .error("Enter an amount, or leave it empty."),
+                    keyboardType: .decimalPad,
+                    identifier: "listingCompose_budget"
+                )
+            }
+            .id("listing.at.price")
+        } else {
+            HeadlineBlock("Pricing & fulfillment")
+            SubcopyBlock("Choose how to price it and how the buyer will receive it.")
+            pricing
+        }
+        if viewModel.isPrivate {
+            PrivateTermsFields(viewModel: viewModel)
+        } else if viewModel.asksItem {
+            ListingHandoffFields(model: viewModel.item)
+        } else {
+            fulfillment
+        }
+    }
+
+    @ViewBuilder private var pricing: some View {
         Text("Pricing")
             .pantopusTextStyle(.caption)
             .foregroundStyle(Theme.Color.appTextSecondary)
@@ -197,13 +224,6 @@ struct ListingComposePriceStep: View {
                 ListingPriceSum(viewModel: viewModel)
             }
             .id("listing.at.price")
-        }
-        if viewModel.isPrivate {
-            PrivateTermsFields(viewModel: viewModel)
-        } else if viewModel.asksItem {
-            ListingHandoffFields(model: viewModel.item)
-        } else {
-            fulfillment
         }
     }
 

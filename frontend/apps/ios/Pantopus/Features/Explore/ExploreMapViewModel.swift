@@ -525,7 +525,7 @@ public final class ExploreMapViewModel {
                 latitude: coord.latitude,
                 longitude: coord.longitude,
                 title: listing.title ?? "Listing",
-                metaLead: priceLabel(listing.price) ?? "Free",
+                metaLead: listing.isLookedFor ? WantedWords.wanted : priceLabel(listing.price) ?? "Free",
                 distanceLabel: distanceLabel(miles),
                 distanceMiles: miles,
                 badge: nil,

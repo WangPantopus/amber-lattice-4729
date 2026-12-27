@@ -341,10 +341,11 @@ final class ListingComposeWizardViewModel: WizardModel {
                 comparableCount: suggestion.comparableCount
             )
         }
-        if form.priceKind == nil {
+        // What such things cost is no word of theirs about what they would pay.
+        if form.priceKind == nil, !asksBudget {
             form.priceKind = (draft.isFree == true || form.category == .free) ? .free : .fixed
         }
-        if form.priceAmount.isEmpty, form.priceKind != .free {
+        if form.priceAmount.isEmpty, form.priceKind != .free, !asksBudget {
             if let median = response.priceSuggestion?.median {
                 form.priceAmount = Self.formatAmount(median)
             } else if let price = draft.price, price > 0 {
@@ -411,6 +412,11 @@ final class ListingComposeWizardViewModel: WizardModel {
         if category != form.category, let kind = itemKind {
             let keepsKind = category == .rentals ? kind != .freeStuff : category.itemKinds.contains(kind)
             if !keepsKind { form.backendCategory = nil }
+        }
+        // An asking price is no budget, and a budget no asking price.
+        if category.isWanted != asksBudget {
+            form.priceKind = nil
+            form.priceAmount = ""
         }
         form.category = category
         // Category implies price kind for Free and clears stale condition
@@ -580,7 +586,7 @@ final class ListingComposeWizardViewModel: WizardModel {
 
     private func submit() async {
         // Nothing goes up for everybody from a form that says "Private match".
-        guard !isPrivate, let category = form.category, let priceKind = form.priceKind else { return }
+        guard !isPrivate, let category = form.category, form.priceKind != nil || category.isWanted else { return }
         Analytics.track(.ctaListingComposeSubmit)
         errorMessage = nil
         defer {
@@ -597,10 +603,10 @@ final class ListingComposeWizardViewModel: WizardModel {
         guard await isNowherePrivately() else { return }
         await finishHomePoint()
 
-        let isFree = priceKind == .free || category == .free
+        let isFree = !category.isWanted && (form.priceKind == .free || category == .free)
         let listingType = category.listingType
         let condition = form.condition?.rawValue
-        let price: Double? = isFree ? nil : parsedPrice
+        let price: Double? = isFree || category.isWanted ? nil : parsedPrice
         // `mediaUrls` must be real URIs (`backend/routes/listings.js`
         // validates `Joi.string().uri()`). Locally captured photos
         // upload as multipart after the listing row exists.
@@ -612,7 +618,7 @@ final class ListingComposeWizardViewModel: WizardModel {
 
         switch mode {
         case .create:
-            let request = CreateListingRequest(
+            var request = CreateListingRequest(
                 title: trimmedTitle,
                 // After the camera nobody is asked for one, and the server refuses an empty one.
                 description: trimmedDescription.isEmpty ? nil : trimmedDescription,
@@ -637,6 +643,7 @@ final class ListingComposeWizardViewModel: WizardModel {
                 handoff: asksItem ? item.handoff : nil,
                 audience: DealPrivateFlags.shared.isOn ? form.audience.rawValue : nil
             )
+            request.budgetMax = budget
             do {
                 let response: CreateListingResponse = try await api.request(
                     ListingsEndpoints.create(request)
@@ -677,6 +684,8 @@ final class ListingComposeWizardViewModel: WizardModel {
                 handoff: movesItem(to: backendCategory) ? item.handoff : nil
             )
             request.clearsPoint = hasChangedPlace && !isPrivate && sentPoint == nil
+            request.asksBudget = category.isWanted
+            request.budgetMax = budget
             do {
                 let response: UpdateListingResponse = try await api.request(
                     ListingsEndpoints.update(id: listingId, body: request)
@@ -723,7 +732,8 @@ final class ListingComposeWizardViewModel: WizardModel {
 extension ListingComposeWizardViewModel: WizardStepNaming {
     /// The steps' short names, listed down the left of the wizard on a big screen (`WizardShell`).
     var stepNames: [String] {
-        isPrivate ? Self.stepNameList.filter { $0 != "Location" } : Self.stepNameList
+        let names = asksBudget ? Self.stepNameList.map { $0 == "Price" ? "Budget" : $0 } : Self.stepNameList
+        return isPrivate ? names.filter { $0 != "Location" } : names
     }
 
     private static let stepNameList = ["Photos", "Title and category", "Condition", "Price", "Location", "Review"]

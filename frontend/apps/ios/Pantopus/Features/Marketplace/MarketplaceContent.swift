@@ -69,6 +69,8 @@ public struct MarketplaceCardContent: Identifiable, Sendable, Hashable {
     /// (rentals / free) or when the listing has no condition set.
     public let conditionBadge: String?
     public let category: MarketplaceCategory
+    /// The price as it is read out, where that isn't what is written ("Wanted, budget up to 300 dollars").
+    public var priceSpoken: String?
 
     public init(
         id: String,

@@ -92,7 +92,9 @@ extension ListingDetailViewModel {
                 priceLine: priceLine(for: listing),
                 priceCaption: listing.layer == "rentals" ? "per week" : nil,
                 priceStrikethrough: sold,
-                inlinePills: inlinePills(for: listing)
+                inlinePills: inlinePills(for: listing),
+                priceNote: WantedWords.beside(listing.budget),
+                priceSpoken: listing.isLookedFor ? WantedWords.spoken(listing.budget) : nil
             ),
             statStrip: [],
             counterparty: counterparty(for: listing, isViewerOwner: isViewerOwner),
@@ -120,7 +122,7 @@ extension ListingDetailViewModel {
         }
         if listing.layer == "rentals" {
             pills.append(ContentDetailPill(label: "Rental", icon: .calendar, tone: .business))
-        } else if listing.isFree ?? false {
+        } else if listing.isFree == true, !listing.isLookedFor {
             pills.append(ContentDetailPill(label: "Free", icon: .heart, tone: .success))
         } else {
             // What the listing says of it, where it says it.
@@ -135,6 +137,7 @@ extension ListingDetailViewModel {
     }
 
     private static func priceLine(for listing: ListingDTO) -> String {
+        if listing.isLookedFor { return WantedWords.wanted }
         if listing.isFree ?? false { return "Free" }
         guard let price = listing.price else { return "—" }
         return usd(price)

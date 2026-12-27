@@ -207,7 +207,7 @@ final class MyListingsViewModel: ListOfRowsDataSource {
 
     private func row(for listing: ListingDTO) -> RowModel {
         let displayTitle = listing.title?.nilIfEmpty ?? "Untitled listing"
-        let askPrice = Self.formatPrice(listing.price, isFree: listing.isFree)
+        let askPrice = listing.isLookedFor ? WantedWords.card(listing.budget) : Self.formatPrice(listing.price, isFree: listing.isFree)
         let posted = Self.formatRelative(listing.createdAt)
         let subtitle = [askPrice, posted].compactMap { $0?.nilIfEmpty }.joined(separator: " · ")
 
