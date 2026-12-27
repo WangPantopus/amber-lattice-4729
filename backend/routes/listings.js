@@ -1562,6 +1562,13 @@ router.get('/:id/similar', optionalAuth, async (req, res) => {
 });
 
 
+/** Whether this person's offer on it was accepted, or their purchase is done. Unread counts as no. */
+async function boughtBy(listingId, userId) {
+  if (!userId) return false;
+  const { data } = await supabaseAdmin.from('ListingOffer').select('id').eq('listing_id', listingId).eq('buyer_id', userId).in('status', ['accepted', 'completed']).limit(1);
+  return Boolean(data?.length);
+}
+
 // Common bot user-agent patterns
 // `(?<!ok)http`: the Android app's client is OkHttp ("okhttp/4.x"), a person, not a bot.
 const BOT_UA_PATTERN = /bot|crawl|spider|slurp|facebookexternal|whatsapp|telegram|preview|fetch|(?<!ok)http|curl|wget|python|java\/|go-http|axios|node-fetch|postman/i;
@@ -1589,6 +1596,9 @@ router.get('/:id', optionalAuth, async (req, res) => {
 
     // A draft is its seller's alone, also one that was public before and is a private match now.
     if (listing.status === 'draft' && !isOwner) return res.status(404).json({ error: 'Listing not found' });
+
+    // Taken down after a report: its seller sees that, and whoever bought it still finds their sale. Nobody else opens it.
+    if (listing.taken_down_at && !isOwner && !(await boughtBy(id, viewerUserId))) return res.status(404).json({ error: 'Listing not found' });
 
     // Profile blocks (UserBlock) hide a listing in both directions, as browse does and as posts are hidden.
     if (viewerUserId && !isOwner && await blockService.isBlocked(listing.user_id, viewerUserId)) {
@@ -1673,6 +1683,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
         ...visibleListing,
         ...await dealItems.onPage(listing, req.user),
         ...(isOwner && listing.status === 'draft' ? await audience().movedOf(listing, req.user) : {}),
+        ...(isOwner && listing.taken_down_at ? { taken_down_at: listing.taken_down_at } : {}),
         userHasSaved,
         creator: visibleListing.creator ? { ...visibleListing.creator, reputation } : null,
       },
@@ -1839,13 +1850,17 @@ router.patch('/:id/status', verifyToken, async (req, res) => {
     }
 
     const { data: existing, error: fetchErr } = await supabaseAdmin.from('Listing')
-      .select('id, user_id, status, sold_at, home_id, is_address_attached, layer').eq('id', id).single();
+      .select('id, user_id, status, sold_at, home_id, is_address_attached, layer, taken_down_at').eq('id', id).single();
     if (fetchErr) {
       logger.error('Error fetching listing for status change', { error: fetchErr.message, listingId: id });
       return res.status(500).json({ error: 'Failed to fetch listing' });
     }
     if (!existing) return res.status(404).json({ error: 'Listing not found' });
     if (existing.user_id !== userId) return res.status(403).json({ error: 'You can only change status of your own listings' });
+
+    if (existing.taken_down_at && !['sold', 'archived'].includes(status)) {
+      return res.status(409).json({ error: 'Pantopus took this down after a report, so it can’t go back on sale. If you think that’s a mistake, contact support.', code: 'TAKEN_DOWN' });
+    }
 
     // Sold, and its buyer's card payment may still be going through: that is settled before the listing is anything else
     // (409 PAYMENT_PENDING while it can't be). Marked sold again, the answer is how that sale stands.
@@ -2039,17 +2054,28 @@ router.post('/:id/report', verifyToken, validate(reportListingSchema), async (re
     }
     if (!listing) return res.status(404).json({ error: 'Listing not found' });
 
-    const { error } = await supabaseAdmin.from('ListingReport').insert({
+    // One open report for each person and item, as a task's.
+    const { data: open, error: openErr } = await supabaseAdmin.from('ListingReport').select('id').eq('listing_id', listingId).eq('reported_by', userId)
+      .in('status', ['pending', 'reviewed']).limit(1);
+    if (openErr) {
+      logger.error('Error reading reports of a listing', { error: openErr.message, listingId });
+      return res.status(500).json({ error: 'Failed to report listing' });
+    }
+    if (open.length) return res.json({ message: 'You reported this already. We will review it shortly.', already_reported: true });
+
+    const { data: filed, error } = await supabaseAdmin.from('ListingReport').insert({
       listing_id: listingId,
       reported_by: userId,
       reason,
       details: details || null,
-    });
+    }).select('id').maybeSingle();
 
     if (error) {
       logger.error('Error reporting listing', { error: error.message, listingId, userId });
       return res.status(500).json({ error: 'Failed to report listing' });
     }
+
+    require('../services/adminAlerts').notifyReportToReview({ kind: 'listing', reason, reportId: filed?.id }).catch(() => {});
 
     res.json({ message: 'Listing reported successfully. We will review it shortly.' });
   } catch (err) {
@@ -2251,6 +2277,7 @@ router.get('/:listingId/questions', optionalAuth, async (req, res) => {
         id,
         user_id,
         status,
+        taken_down_at,
         owner:user_id (
           id,
           username,
@@ -2263,7 +2290,7 @@ router.get('/:listingId/questions', optionalAuth, async (req, res) => {
       .eq('id', listingId)
       .maybeSingle();
     // As the listing's own page: a draft is its seller's alone.
-    if (listing?.status === 'draft' && listing.user_id !== req.user?.id) return res.status(404).json({ error: 'Listing not found' });
+    if ((listing?.status === 'draft' || listing?.taken_down_at) && listing.user_id !== req.user?.id) return res.status(404).json({ error: 'Listing not found' });
 
     const { data: questions, error } = await supabaseAdmin
       .from('ListingQuestion')

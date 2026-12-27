@@ -1,15 +1,16 @@
 /**
  * Admin Report Review Queue
  *
- * People who report someone, a post or a task are told "We will review it shortly". This is where a platform
+ * People who report someone, a post, a task or an item for sale are told "We will review it shortly". This is where a platform
  * admin sees those reports and marks each one resolved (acted on) or dismissed (no violation).
  * Mount at: app.use('/api/admin/reports', require('./routes/adminReports'));
  *
  * Endpoints:
- *   GET  /?status=pending            — Reports of people, posts, replies, tasks and neighbor messages, newest first
+ *   GET  /?status=pending            — Reports of people, posts, replies, tasks, items and neighbor messages, newest first
  *   POST /:kind/:reportId/resolve    — { outcome: 'resolved' | 'dismissed' }
  *   POST /post/:reportId/remove      — take the reported post down, then close its open reports
  *   POST /reply/:reportId/remove     — take the reported reply down, then close its open reports
+ *   POST /listing/:reportId/remove   — take the reported item off sale for good, then close its open reports
  *   POST /user/:reportId/remove-review — take down the review a report is about, then close its open reports
  *   POST /post|reply/:reportId/writer — who wrote a made-up-name post or reply ({ reason }, logged)
  *   GET  /user/:reportId/card        — the one Christmas card a "Report this card" shares (logged per opening)
@@ -42,13 +43,13 @@ const STATUSES = new Set(['pending', 'reviewed', 'resolved', 'dismissed']);
 const OUTCOMES = new Set(['resolved', 'dismissed']);
 const REPORT_COLUMNS = 'id, reported_by, reason, details, status, created_at, resolved_at';
 
-// Listing reports stay out while Marketplace is not part of the launch.
 // `only` narrows a table shared by two kinds: a post's own reports have no comment_id, a reply's have one.
 const KINDS = {
   user: { table: 'UserReport', target: 'reported_user_id', also: 'review_id' },
   post: { table: 'PostReport', target: 'post_id', only: (q) => q.is('comment_id', null) },
   reply: { table: 'PostReport', target: 'comment_id', only: (q) => q.not('comment_id', 'is', null) },
   gig: { table: 'GigReport', target: 'gig_id' },
+  listing: { table: 'ListingReport', target: 'listing_id' },
 };
 const scoped = (spec, query) => (spec.only ? spec.only(query) : query);
 
@@ -179,6 +180,21 @@ async function targetsFor(kind, ids) {
       title: g.title || null,
       status: g.status || null,
       poster: posters[g.user_id] || null,
+    }]));
+  }
+  if (kind === 'listing') {
+    const { data } = await supabaseAdmin
+      .from('Listing')
+      .select('id, user_id, title, description, status, taken_down_at, media_urls')
+      .in('id', unique);
+    const sellers = await usersById((data || []).map((l) => l.user_id));
+    return Object.fromEntries((data || []).map((l) => [l.id, {
+      id: l.id,
+      title: l.title || null,
+      excerpt: excerpt(l.description),
+      status: l.taken_down_at ? 'taken down' : l.status || null,
+      photos: (l.media_urls || []).length,
+      seller: sellers[l.user_id] || null,
     }]));
   }
   return usersById(unique);
@@ -561,6 +577,59 @@ router.post('/reply/:reportId/remove', async (req, res) => {
   } catch (err) {
     logger.error('Admin reply removal error', { error: err.message });
     res.status(500).json({ error: 'Failed to remove the reply' });
+  }
+});
+
+/**
+ * Take a reported item off sale: it is put away, its open sale ends as when its seller takes it back (a card that was held is let go), and
+ * its page is closed to everybody but its seller and whoever bought it. The seller is told and can't put it back on sale. Every open
+ * report on it is closed as resolved. Refused (409) while its buyer's card is being charged. Repeating it changes nothing.
+ */
+router.post('/listing/:reportId/remove', async (req, res) => {
+  try {
+    const { reportId } = req.params;
+    if (!UUID_REGEX.test(reportId)) return res.status(400).json({ error: 'Invalid report id' });
+    const { data: report, error: reportError } = await supabaseAdmin.from('ListingReport').select('id, listing_id').eq('id', reportId).maybeSingle();
+    if (reportError) throw new Error(`Report unread: ${reportError.message}`);
+    if (!report) return res.status(404).json({ error: 'Report not found' });
+
+    const { data: listing, error: listingError } = await supabaseAdmin.from('Listing')
+      .select('id, user_id, title, status, taken_down_at').eq('id', report.listing_id).maybeSingle();
+    if (listingError) throw new Error(`Listing unread: ${listingError.message}`);
+    const now = new Date().toISOString();
+    if (listing && !listing.taken_down_at) {
+      // What was sold stays sold: its buyer and seller have a sale to finish. A draft was never up.
+      if (!['sold', 'traded', 'archived', 'draft'].includes(listing.status)) {
+        const put = await require('../services/marketplace/listingOfferService')
+          .takeListingBack({ listingId: listing.id, sellerId: listing.user_id, from: listing.status, to: 'archived' });
+        if (!put) return res.status(409).json({ error: 'This item changed a moment ago. Reload the page and try again.' });
+      }
+      const { error: removeError } = await supabaseAdmin.from('Listing').update({ taken_down_at: now, updated_at: now }).eq('id', listing.id);
+      if (removeError) throw new Error(`Listing not taken down: ${removeError.message}`);
+      notificationService.createNotification({
+        userId: listing.user_id,
+        type: 'content_removed',
+        title: `${listing.title || 'Your item'} was taken down`,
+        body: 'A Pantopus moderator took it off sale after a report. Others can no longer see it.',
+        icon: '🛡️',
+        link: `/listing/${listing.id}`,
+        metadata: { listing_id: listing.id },
+        idempotencyKey: `listing-removed:${listing.id}`,
+      }).catch((err) => logger.warn('Item removal notification failed (non-blocking)', { listingId: listing.id, error: err.message }));
+    }
+
+    const { data: closed, error: closeError } = await supabaseAdmin.from('ListingReport').update({ status: 'resolved', resolved_at: now })
+      .eq('listing_id', report.listing_id).in('status', ['pending', 'reviewed']).select('id');
+    if (closeError) {
+      logger.error('Admin item removal: closing reports failed', { reportId, error: closeError.message });
+      return res.status(500).json({ error: 'The item was taken down, but its reports could not be closed' });
+    }
+    logger.info('admin.listing_removed', { report_id: reportId, listing_id: report.listing_id, listing_found: Boolean(listing), reports_closed: (closed || []).length, admin_id: req.user.id });
+    return res.json({ removed: Boolean(listing), listing_id: report.listing_id, reports_closed: (closed || []).length });
+  } catch (err) {
+    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+    logger.error('Admin item removal error', { error: err.message });
+    return res.status(500).json({ error: 'Failed to take the item down' });
   }
 });
 
