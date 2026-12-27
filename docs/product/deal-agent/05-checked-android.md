@@ -377,3 +377,13 @@ without being shown; who loads was never filled in on a new listing. Three of th
 - Not checked: a physical phone, a tablet and a folding phone, TalkBack by ear, the weekly card arriving by itself (the server's jobs were run
   by hand), two devices changing one plan at the same moment.
 - With several kinds of work a search's title says "Weekend work"; which kinds they are stands one tap further, in the row under it.
+
+## Back on sale (December 26)
+
+Our sentences say "if you still have it, you can put it back", and the phones had no way to do it.
+
+- The seller's own listing, while it is off sale, has "Put it back on sale" as its main button, with "View offers" under it. It asks first. Whatever the answer was, or when none came, the listing is read again and the page shows what is true.
+- My listings has "Archived" between Sold and Drafts, as the website has, and reads itself again when somebody comes back to it.
+- Played on an Android 13 emulator against a local server: a slow yes, "Not now", a lost answer, a request that never arrived, no connection afterwards, the most listings for one address, sold and changed in the meantime, a restart, the largest text. Another person then finds it in the Marketplace's list, in its search and in the map page's list, also when it was put away by hand or its time had run out.
+- The bar at the bottom: at the largest text its main button's words touched the edge. They stand in the middle now, and the page doesn't show through behind a text button.
+- Not checked: a physical phone, TalkBack by ear, pins on the map itself (no Google key here), and dark mode, which this page doesn't have.

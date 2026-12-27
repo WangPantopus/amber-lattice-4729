@@ -1682,7 +1682,7 @@ private fun StickyDock(
             modifier
                 .fillMaxWidth()
                 // With words of its own in it, what lies behind doesn't show through.
-                .background(PantopusColors.appSurface.copy(alpha = if (dock.note == null) 0.97f else 1f))
+                .background(PantopusColors.appSurface.copy(alpha = if (dock.note == null && dock.quiet == null) 0.97f else 1f))
                 .testTag("contentDetailDock"),
     ) {
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder))
@@ -1744,7 +1744,9 @@ private fun StickyDock(
                         )
                         .heightIn(min = 48.dp)
                         .testTag("contentDetailDockPrimary")
-                        .clickable(enabled = primaryEnabled, role = Role.Button, onClick = onPrimary),
+                        .clickable(enabled = primaryEnabled, role = Role.Button, onClick = onPrimary)
+                        // At the largest text its words take two lines: in the middle, and off the edge.
+                        .padding(horizontal = Spacing.s2, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
@@ -1758,7 +1760,14 @@ private fun StickyDock(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                 }
-                Text(text = dock.primary.label, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = primaryFg)
+                Text(
+                    text = dock.primary.label,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = primaryFg,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
             }
         }
         dock.quiet?.let { quiet -> QuietDockButton(quiet, onQuiet) }
