@@ -11,7 +11,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { createNotification } = require('../services/notificationService');
 const { completionReview, terms } = require('../services/gigPaymentAcceptance');
-const { timeWords, priceOf } = require('../services/gigConfirm');
+const { timeWords, isDaytime, priceOf } = require('../services/gigConfirm');
 const { DAY_MS, holdEnds } = require('../services/gigHold');
 const { posters, remindLast } = require('./remindToConfirm');
 
@@ -41,8 +41,7 @@ async function confirmOne(gig) {
  * At night the reminder waits for the morning's run, and the new time leaves half a day more for that.
  */
 async function giveNewTime(gig, now) {
-  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' }).format(new Date(now)));
-  const daytime = hour >= 8 && hour < 20;
+  const daytime = isDaytime(now);
   const wait = daytime ? DAY_MS : 1.5 * DAY_MS;
   const { data: payment, error } = gig.payment_id
     ? await supabaseAdmin.from('Payment').select('payment_status, authorization_expires_at').eq('id', gig.payment_id).maybeSingle() : { data: null };
