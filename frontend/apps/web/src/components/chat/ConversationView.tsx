@@ -466,16 +466,12 @@ export default function ConversationView({
 
       {/* Share Address prompt for listing topics */}
       {activeListingId && (
-        <div className="bg-surface border-t border-app-border-subtle">
-          <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-2">
-            <ListingShareAddressButton
-              listingId={activeListingId}
-              otherUserId={otherUserId}
-              currentUserId={currentUserId}
-              listingOwnerId={listingOwnerMap[activeListingId]}
-            />
-          </div>
-        </div>
+        <ListingShareAddressButton
+          listingId={activeListingId}
+          otherUserId={otherUserId}
+          currentUserId={currentUserId}
+          listingOwnerId={listingOwnerMap[activeListingId]}
+        />
       )}
 
       {/* Input. A chat that takes no messages and has none says so above, once */}
