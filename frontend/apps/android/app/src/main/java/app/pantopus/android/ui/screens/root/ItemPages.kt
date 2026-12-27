@@ -242,6 +242,7 @@ internal fun ItemGoalPage(nav: NavHostController) {
                 },
                 onOffers = { id -> nav.openOnce(listingOffersRoute(id)) },
                 onPermission = { id -> nav.openOnce(HoldPages.permission(id)) },
+                onHours = { id -> nav.openOnce(HoldPages.hours(id)) },
                 onOffer = { about, offerId ->
                     nav.openOnce(if (about.isPrivate) ItemPages.privateOffer(about.id, offerId) else ItemPages.offer(about.id, offerId))
                 },

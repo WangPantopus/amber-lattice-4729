@@ -38,6 +38,7 @@ internal fun rememberHandoverRoutes(
             onListing = { nav.toListing(listingId) },
             onMessage = { userId, name, title -> nav.openOnce(listingChatRoute(userId, name, listingId, title.ifBlank { "Listing" })) },
             onReceipt = { offerId -> nav.openOnce(HoldPages.receipt(offerId)) },
+            onHours = { dealId -> nav.openOnce(HoldPages.hours(dealId)) },
         )
     }
 

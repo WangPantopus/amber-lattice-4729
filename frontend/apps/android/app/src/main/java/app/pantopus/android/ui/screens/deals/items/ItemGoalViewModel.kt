@@ -15,9 +15,12 @@ import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.DealsRepository
 import app.pantopus.android.data.deals.HoldsRepository
 import app.pantopus.android.data.deals.ItemsRepository
+import app.pantopus.android.data.deals.OfferNews
 import app.pantopus.android.data.deals.isUnheard
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.hold.HoursEnd
+import app.pantopus.android.ui.screens.deals.hold.HoursSaid
 import app.pantopus.android.ui.screens.deals.work.DealControls
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -44,9 +47,14 @@ data class ItemGoalUi(
     val homeSaid: String? = null,
     /** What became of taking the permission back, under it. */
     val permissionSaid: String? = null,
+    /** What became of changing its hours, under them. */
+    val hoursEnd: HoursEnd? = null,
     /** What was asked from this page, as the thing and the key: its button is gone, and the answer comes with a notice. */
     val asked: Set<String> = emptySet(),
 ) {
+    /** The hours' row is gone: a card was held at once, or nothing is allowed any more. Then it is said on top. */
+    val hoursEndAlone: HoursEnd? get() = hoursEnd.takeIf { goal != null && goal.permission?.hours == null }
+
     override fun toString(): String = "ItemGoalUi"
 }
 
@@ -62,6 +70,7 @@ class ItemGoalViewModel
         private val deals: DealsRepository,
         private val holds: HoldsRepository,
         private val switches: DealSwitches,
+        private val news: OfferNews,
         saved: SavedStateHandle,
         network: NetworkMonitor,
     ) : ViewModel() {
@@ -71,6 +80,32 @@ class ItemGoalViewModel
         val ui: StateFlow<ItemGoalUi> = _ui.asStateFlow()
 
         private var reading: Job? = null
+        private var following: Job? = null
+
+        /** The page is in front, also after the hours' sheet over it. */
+        fun shown() {
+            _ui.update { it.copy(hoursEnd = HoursSaid.take()) }
+            load()
+        }
+
+        /** While it is open: whatever happens to an offer can be about this search, and is read at once. */
+        fun follow() {
+            if (following?.isActive == true) return
+            following =
+                viewModelScope.launch {
+                    news.offers.collect {
+                        // A step that is under way reads the page itself.
+                        if (_ui.value.working != null) return@collect
+                        reading?.cancel()
+                        reading = viewModelScope.launch { read() }
+                    }
+                }
+        }
+
+        fun unfollow() {
+            following?.cancel()
+            following = null
+        }
 
         fun load() {
             reading?.cancel()

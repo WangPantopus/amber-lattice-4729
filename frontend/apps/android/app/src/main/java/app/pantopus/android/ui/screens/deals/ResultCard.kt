@@ -161,6 +161,8 @@ fun ResultCard(
     fees: String? = null,
     /** What else has to be read before the button. */
     lines: List<String> = emptyList(),
+    /** Right under the card's own line: what can be done about it. */
+    underLine: (@Composable () -> Unit)? = null,
     action: DealAction? = null,
     /** Under "Why I chose this one", after the reason. */
     why: (@Composable ColumnScope.() -> Unit)? = null,
@@ -192,9 +194,10 @@ fun ResultCard(
         card.whenLine?.takeIf { it.isNotBlank() }?.let {
             Text(it, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
         }
-        (listOf(card.completeLine) + lines).filterNot { it.isNullOrBlank() }.forEach {
-            Text(it.orEmpty(), fontSize = 15.sp, lineHeight = 21.sp, color = PantopusColors.appText)
-        }
+        val line: @Composable (String) -> Unit = { Text(it, fontSize = 15.sp, lineHeight = 21.sp, color = PantopusColors.appText) }
+        card.completeLine?.takeIf { it.isNotBlank() }?.let { line(it) }
+        underLine?.invoke()
+        lines.filter { it.isNotBlank() }.forEach { line(it) }
         if (card.why != null || why != null) {
             WhyThisOne {
                 card.why?.let { DealNote(it, Modifier.testTag("result.why.line")) }

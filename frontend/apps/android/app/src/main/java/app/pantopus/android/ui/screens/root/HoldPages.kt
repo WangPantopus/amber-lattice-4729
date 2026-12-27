@@ -11,6 +11,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.deals.DealSwitches.Need
+import app.pantopus.android.ui.screens.deals.hold.HoldHoursScreen
 import app.pantopus.android.ui.screens.deals.hold.HoldPermissionRoutes
 import app.pantopus.android.ui.screens.deals.hold.HoldPermissionScreen
 import app.pantopus.android.ui.screens.deals.hold.HoldPermissionViewModel
@@ -23,9 +24,12 @@ object HoldPages {
     private const val OFFER = HoldReceiptViewModel.OFFER_KEY
 
     const val PERMISSION = "deals/{$DEAL}/hold-permission"
+    const val HOURS = "deals/{$DEAL}/hold-permission/hours"
     const val RECEIPT = "hold-receipts/{$OFFER}"
 
     fun permission(dealId: String) = "deals/${Uri.encode(dealId)}/hold-permission"
+
+    fun hours(dealId: String) = "deals/${Uri.encode(dealId)}/hold-permission/hours"
 
     fun receipt(offerId: String) = "hold-receipts/${Uri.encode(offerId)}"
 }
@@ -40,9 +44,14 @@ internal fun NavGraphBuilder.holdPages(nav: NavHostController) {
                     onBack = { nav.popBackStack(HoldPages.PERMISSION, inclusive = true) },
                     onEdit = { id -> nav.openOnce(ItemPages.findItem(id)) },
                     onAddCard = { nav.openOnce(settingsPaymentsRoute()) },
+                    onHours = { id -> nav.openOnce(HoldPages.hours(id)) },
                 )
             }
         WhileDealing(Need.ItemDeals, onOff = { nav.popBackStack(HoldPages.PERMISSION, inclusive = true) }) { HoldPermissionScreen(routes) }
+    }
+    composable(HoldPages.HOURS, listOf(navArgument(HoldPermissionViewModel.DEAL_KEY) { type = NavType.StringType })) {
+        val onBack: () -> Unit = remember(nav) { { nav.popBackStack(HoldPages.HOURS, inclusive = true) } }
+        WhileDealing(Need.ItemDeals, onOff = onBack) { HoldHoursScreen(onBack) }
     }
     // What was reserved goes on to its end, and its receipt with it.
     composable(HoldPages.RECEIPT, listOf(navArgument(HoldReceiptViewModel.OFFER_KEY) { type = NavType.StringType })) {
