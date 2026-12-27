@@ -66,7 +66,7 @@ public struct ClaimOwnershipWizardView: View {
             .navigationBarBackButtonHidden(true)
             .toolbar(.hidden, for: .navigationBar)
         } else {
-            wizard
+            errorInView
                 .fullScreenCover(item: opened) { opened in
                     PickedFileViewer(data: opened.file.data, mimeType: opened.file.mimeType, filename: opened.file.filename) {
                         openedSlot = nil
@@ -88,6 +88,20 @@ public struct ClaimOwnershipWizardView: View {
     private var billMailAction: (() -> Void)? {
         guard let billVerified, HomeVerifyOptionsStore.shared.cached(homeId: viewModel.homeId)?.offers(.mail) == true else { return nil }
         return { billVerified.onMailCode() }
+    }
+
+    /// The wizard, with what went wrong brought into view and read out: it stands under the documents, and Submit can be
+    /// pressed from further up.
+    private var errorInView: some View {
+        ScrollViewReader { proxy in
+            wizard.onChange(of: viewModel.submitError) { _, error in
+                guard let error else { return }
+                Task { @MainActor in
+                    withAnimation { proxy.scrollTo(ClaimUploadErrorBanner.place, anchor: .bottom) }
+                    AccessibilityNotification.Announcement(error).post()
+                }
+            }
+        }
     }
 
     private var wizard: some View {
