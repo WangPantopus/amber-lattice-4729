@@ -470,6 +470,23 @@ export interface GigEnding {
 export async function suggestEnding(gigId: string, data: { reason: string; note?: string }): Promise<{ gig: GigSchema; ending: GigEnding | null }> {
   return post(`/api/gigs/${gigId}/ending`, data);
 }
+/** A new time for a booked task, as one side reads it. `mine`: they suggested it. Until the helper says yes the old time stands. */
+export interface GigNewTime {
+  id: string | null;
+  state: 'none' | 'asked' | 'no' | 'no_answer';
+  mine: boolean;
+  start: string | null;
+  old_start: string | null;
+  answer_by: string | null;
+  can: ('suggest' | 'withdraw' | 'yes' | 'no')[];
+  line: string | null;
+}
+export async function suggestNewTime(gigId: string, data: { start: string; note?: string }): Promise<{ gig: GigSchema; new_time: GigNewTime | null }> {
+  return post(`/api/gigs/${gigId}/new-time`, data);
+}
+export async function answerNewTime(gigId: string, id: string, answer: 'yes' | 'no' | 'withdraw'): Promise<{ gig: GigSchema; new_time: GigNewTime | null }> {
+  return post(`/api/gigs/${gigId}/new-time/${encodeURIComponent(id)}/answer`, { answer });
+}
 export async function answerEnding(gigId: string, answer: 'agree' | 'decline' | 'withdraw'): Promise<{ gig: GigSchema; ending: GigEnding | null }> {
   return post(`/api/gigs/${gigId}/ending/answer`, { answer });
 }
