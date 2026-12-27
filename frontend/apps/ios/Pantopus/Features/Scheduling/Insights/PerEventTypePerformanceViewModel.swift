@@ -75,7 +75,7 @@ final class PerEventTypePerformanceViewModel {
             eventType = detail.eventType
 
             async let bookingsR: BookingsResponse? = try? client.request(
-                SchedulingEndpoints.getBookings(owner: owner, eventTypeId: eventTypeId, from: range.from, to: range.to)
+                SchedulingEndpoints.getBookings(owner: owner, eventTypeId: eventTypeId, from: range.from, to: range.to, isReport: true)
             )
             bookings = await (bookingsR)?.bookings ?? []
 
@@ -151,7 +151,7 @@ final class PerEventTypePerformanceViewModel {
     }
 
     var dayBars: [DayBar] {
-        InsightsMath.dailyBars(bookings: bookings, tz: SchedulingTime.deviceTimeZoneIdentifier, days: filter.days(), maxBars: 14)
+        InsightsMath.dailyBars(bookings: bookings, tz: SchedulingTime.deviceTimeZoneIdentifier, days: filter.days())
     }
 
     var hasTrend: Bool {

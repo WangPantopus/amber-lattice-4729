@@ -216,7 +216,7 @@ data class BreakdownSegment(
     /** 0…1 of the total. */
     val fraction: Double,
 ) {
-    enum class Kind { Honored, LateCancel, NoShow }
+    enum class Kind { Honored, Cancelled, NoShow }
 
     val id: String get() = kind.name
 }
@@ -272,13 +272,13 @@ enum class HostSort(val title: String) {
  * directly unit-testable.
  */
 object InsightsMath {
-    private val DAY_KEY: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
+    private const val SPARKLINE_DAYS = 30
     private val MONTH_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
 
-    /** Bars from the summary's 30-day sparkline (most recent [maxBars]). */
+    /** Bars from the summary's 30-day sparkline: every day of it. */
     fun dailyBars(
         sparkline: List<SummarySparkPoint>?,
-        maxBars: Int = 14,
+        maxBars: Int = SPARKLINE_DAYS,
     ): List<DayBar> {
         val points = (sparkline ?: emptyList()).takeLast(maxBars)
         val maxValue = max(1, points.maxOfOrNull { it.count } ?: 0)
@@ -297,38 +297,38 @@ object InsightsMath {
         }
     }
 
-    /** Bars from raw bookings, bucketed by local day across the window. */
+    /**
+     * Bars from raw bookings across the whole window: a day each, or a few days each when there are more than [maxBars]
+     * (the last bar ends today). Never only the end of a longer window.
+     */
     fun dailyBars(
         bookings: List<BookingDto>,
         zone: ZoneId,
         daysSpan: Int,
         now: Instant = Instant.now(),
-        maxBars: Int = 14,
+        maxBars: Int = SPARKLINE_DAYS,
     ): List<DayBar> {
-        val counts = HashMap<String, Int>()
-        for (booking in bookings) {
-            val instant = InsightsFormat.parseInstant(booking.startAt) ?: continue
-            val key = instant.atZone(zone).toLocalDate().format(DAY_KEY)
-            counts[key] = (counts[key] ?: 0) + 1
-        }
-
-        val windowDays = daysSpan.coerceIn(1, maxBars)
         val today = now.atZone(zone).toLocalDate()
-        val buckets =
-            (windowDays - 1 downTo 0).map { offset ->
-                val day = today.minusDays(offset.toLong())
-                Triple(day.format(DAY_KEY), day.format(MONTH_DAY), counts[day.format(DAY_KEY)] ?: 0)
-            }
-
-        val maxValue = max(1, buckets.maxOfOrNull { it.third } ?: 0)
-        return buckets.mapIndexed { index, entry ->
-            val plural = if (entry.third == 1) "" else "s"
+        val window = daysSpan.coerceAtLeast(1)
+        val size = (window + maxBars - 1) / maxBars
+        val bars = (window + size - 1) / size
+        val counts = IntArray(bars)
+        for (booking in bookings) {
+            val day = InsightsFormat.parseInstant(booking.startAt)?.atZone(zone)?.toLocalDate() ?: continue
+            val ago = ChronoUnit.DAYS.between(day, today).toInt()
+            if (ago in 0 until window) counts[bars - 1 - ago / size] += 1
+        }
+        val most = max(1, counts.maxOrNull() ?: 0)
+        return counts.mapIndexed { index, value ->
+            val first = today.minusDays(minOf(window - 1, (bars - index) * size - 1).toLong()).format(MONTH_DAY)
+            val last = today.minusDays(((bars - 1 - index) * size).toLong()).format(MONTH_DAY)
+            val label = if (first == last) first else "$first to $last"
             DayBar(
-                id = "${entry.first}-$index",
-                dateLabel = entry.second,
-                value = entry.third,
-                proportion = entry.third.toDouble() / maxValue.toDouble(),
-                accessibilityLabel = "${entry.second}: ${entry.third} booking$plural",
+                id = "$first-$index",
+                dateLabel = if (index == bars - 1) last else first,
+                value = value,
+                proportion = value.toDouble() / most.toDouble(),
+                accessibilityLabel = "$label: $value booking${if (value == 1) "" else "s"}",
             )
         }
     }
@@ -383,7 +383,7 @@ object InsightsMath {
         val total = max(1, completed + cancelled + noShow)
         return listOf(
             BreakdownSegment(BreakdownSegment.Kind.Honored, "Honored", completed, completed.toDouble() / total),
-            BreakdownSegment(BreakdownSegment.Kind.LateCancel, "Late cancel", cancelled, cancelled.toDouble() / total),
+            BreakdownSegment(BreakdownSegment.Kind.Cancelled, "Cancelled", cancelled, cancelled.toDouble() / total),
             BreakdownSegment(BreakdownSegment.Kind.NoShow, "No-show", noShow, noShow.toDouble() / total),
         )
     }

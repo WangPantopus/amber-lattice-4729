@@ -80,7 +80,7 @@ class SlotPickerViewModelTest {
     @Test
     fun `loads month and selects the earliest available day`() =
         runTest(dispatcher) {
-            coEvery { repo.publicGetSlots(any(), any(), any(), any(), any()) } returns
+            coEvery { repo.publicGetSlots(any(), any(), any(), any(), any(), any()) } returns
                 NetworkResult.Success(PublicSlotsResponse(status = "active", slots = listOf(slot(2, 9), slot(2, 10), slot(5, 14))))
             vm = newVm()
             vm.start(slugArgs())
@@ -96,7 +96,7 @@ class SlotPickerViewModelTest {
     @Test
     fun `selecting a day swaps the rendered slots`() =
         runTest(dispatcher) {
-            coEvery { repo.publicGetSlots(any(), any(), any(), any(), any()) } returns
+            coEvery { repo.publicGetSlots(any(), any(), any(), any(), any(), any()) } returns
                 NetworkResult.Success(PublicSlotsResponse(slots = listOf(slot(2, 9), slot(5, 14), slot(5, 15))))
             vm = newVm()
             vm.start(slugArgs())
@@ -110,7 +110,7 @@ class SlotPickerViewModelTest {
     fun `selecting a slot stores its UTC start and resolves the slot`() =
         runTest(dispatcher) {
             val chosen = slot(2, 9)
-            coEvery { repo.publicGetSlots(any(), any(), any(), any(), any()) } returns
+            coEvery { repo.publicGetSlots(any(), any(), any(), any(), any(), any()) } returns
                 NetworkResult.Success(PublicSlotsResponse(slots = listOf(chosen, slot(2, 10))))
             vm = newVm()
             vm.start(slugArgs())
@@ -123,7 +123,7 @@ class SlotPickerViewModelTest {
     @Test
     fun `changing the timezone re-fetches slots with the new tz`() =
         runTest(dispatcher) {
-            coEvery { repo.publicGetSlots(any(), any(), any(), any(), any()) } returns
+            coEvery { repo.publicGetSlots(any(), any(), any(), any(), any(), any()) } returns
                 NetworkResult.Success(PublicSlotsResponse(slots = listOf(slot(2, 9))))
             vm = newVm()
             vm.start(slugArgs())
@@ -131,13 +131,13 @@ class SlotPickerViewModelTest {
             vm.selectTimezone("Europe/London")
             advanceUntilIdle()
             assertEquals("Europe/London", content().tzId)
-            coVerify { repo.publicGetSlots("maria-k", "intro", any(), any(), "Europe/London") }
+            coVerify { repo.publicGetSlots("maria-k", "intro", any(), any(), "Europe/London", any()) }
         }
 
     @Test
     fun `paused page yields no availability without erroring`() =
         runTest(dispatcher) {
-            coEvery { repo.publicGetSlots(any(), any(), any(), any(), any()) } returns
+            coEvery { repo.publicGetSlots(any(), any(), any(), any(), any(), any()) } returns
                 NetworkResult.Success(PublicSlotsResponse(status = "paused", slots = emptyList()))
             vm = newVm()
             vm.start(slugArgs())
@@ -150,7 +150,7 @@ class SlotPickerViewModelTest {
     @Test
     fun `network failure surfaces a retryable error`() =
         runTest(dispatcher) {
-            coEvery { repo.publicGetSlots(any(), any(), any(), any(), any()) } returns
+            coEvery { repo.publicGetSlots(any(), any(), any(), any(), any(), any()) } returns
                 NetworkResult.Failure(NetworkError.Transport(RuntimeException("offline")))
             vm = newVm()
             vm.start(slugArgs())

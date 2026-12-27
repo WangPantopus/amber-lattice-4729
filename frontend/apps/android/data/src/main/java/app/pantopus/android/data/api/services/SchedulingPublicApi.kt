@@ -51,6 +51,7 @@ interface SchedulingPublicApi {
         @Query("from") from: String,
         @Query("to") to: String,
         @Query("tz") tz: String? = null,
+        @Query("asked") asked: String? = null,
     ): PublicSlotsResponse
 
     /** `POST /api/public/book/:slug/:eventTypeSlug` — returns manageToken (persist it). */
