@@ -10249,6 +10249,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 ) {
                     TransferOwnershipScreen(
                         onBack = { navController.popBackStack() },
+                        onHandedOver = {
+                            if (!navController.popBackStack(ChildRoutes.HOME_OWNERS, inclusive = true)) navController.popBackStack()
+                        },
                     )
                 }
                 composable(
@@ -11362,7 +11365,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             navController.navigate(ChildRoutes.claimOwnership(homeId))
                         },
                         onOpenHome = { homeId -> navController.navigate(ChildRoutes.homeDashboard(homeId)) },
-                        onOpenAddHome = { navController.navigate(ChildRoutes.ADD_HOME) },
+                        onOpenAddHome = { typed -> navController.navigate(ChildRoutes.addHomeAt(typed)) },
                         onOpenInviteToken = { token ->
                             navController.navigate(ChildRoutes.tokenAccept(token))
                         },

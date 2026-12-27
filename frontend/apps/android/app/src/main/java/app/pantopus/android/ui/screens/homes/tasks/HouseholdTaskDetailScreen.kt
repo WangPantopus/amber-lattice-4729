@@ -93,7 +93,7 @@ fun HouseholdTaskDetailScreen(
                         HouseholdTaskReadOnlyContent(task, state.assignee)
                         if (state.pendingCompletion) Text("Pending", style = MaterialTheme.typography.bodySmall)
                         TextButton(onClick = recurrenceViewModel.controller::show, enabled = !state.busy) { Text("Repeat schedule") }
-                        TextButton(onClick = mediaViewModel.controller::show, enabled = !state.busy) { Text("Private attachments") }
+                        TextButton(onClick = mediaViewModel.controller::show, enabled = !state.busy) { Text("Photos and files") }
                         // Launch cut #4 (Open Gigs): publishing a household task as an open Gig is hidden.
                         if (task.capabilities?.canEdit == true && LaunchFeatures.openGigs) {
                             TextButton(onClick = gigViewModel.controller::show, enabled = !state.busy) { Text("Review Gig publication") }

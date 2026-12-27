@@ -4544,7 +4544,11 @@ public struct HubTabRoot: View {
                     currentUserId: transferUser?.id,
                     currentUserName: transferUser?.displayName ?? MadeUpUsername.chosen(transferUser?.username)
                 )
-            )
+            ) {
+                // Handed over: past the owners' list too, which only owners may open.
+                pop()
+                if path.last == .homeOwners(homeId: homeId) { pop() }
+            }
         case let .tasksMap(categoryKey):
             TasksMapView(
                 viewModel: TasksMapViewModel(

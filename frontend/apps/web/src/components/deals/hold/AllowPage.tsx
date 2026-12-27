@@ -7,9 +7,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { auth, dealHolds } from '@pantopus/api';
+import { dealHolds } from '@pantopus/api';
 import { useOnlineStatus } from '@/components/map/OfflineIndicator';
-import StepUpPasswordModal, { type StepUpRequest } from '@/components/settings/StepUpPasswordModal';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { CouldNotLoad, FILLED_BUTTON, PageFrame, QUIET_BUTTON, RowsWaiting, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { toast } from '@/components/ui/toast-store';
@@ -20,7 +19,8 @@ import { DEAL_KEY } from '../keys';
 import { Choice, Dollars, FIELDS, FieldRow, InfoCard, Lines, Note, OpenRow, centsOf } from '../parts';
 import { dealPath } from '../paths';
 import { NOT_CONFIRMED, NOT_LOADED, OFFLINE_NOT_SENT, codeOf, isRefusal, reasonOf, statusOf } from '../words';
-import HoursFields, { rangeText, sameHours } from './HoursFields';
+import ExactWords from './ExactWords';
+import HoursFields, { bareHours, hasAnyTime, hoursText } from './HoursFields';
 import { allowPath } from './paths';
 import TakeBack from './TakeBack';
 
@@ -40,13 +40,11 @@ function Sheets({ dealId, sheet, notice, onNotice, onAgain }: { dealId: string; 
   const [card, setCard] = useState<string | null>(null);
   const [purchase, setPurchase] = useState(String(hold.per_purchase.cents / 100));
   const [month, setMonth] = useState(String(hold.month.cents / 100));
-  const [hours, setHours] = useState<dealHolds.HoldHours>({ week: { from: hold.hours.week.from, to: hold.hours.week.to }, weekend: { from: hold.hours.weekend.from, to: hold.hours.weekend.to } });
+  const [hours, setHours] = useState(() => bareHours(hold.hours));
   const [words, setWords] = useState<{ choice: dealHolds.HoldChoice; read: dealHolds.HoldWords } | null>(null);
   const [busy, setBusy] = useState<'words' | 'allow' | null>(null);
   const [problem, setTrouble] = useState<string | null>(null);
   const setProblem = (words: string | null) => { setTrouble(words); if (!words) onNotice(null); };
-  const [asks, setAsks] = useState<StepUpRequest | null>(null);
-  const [hasPassword, setHasPassword] = useState<boolean | null>(null);
   const moved = useRef(false);
   // The next sheet begins at its title, with the keyboard too.
   useEffect(() => { if (!moved.current) return; window.scrollTo({ top: 0 }); document.getElementById(step === 'hours' ? 'hold-hours' : 'hold-title')?.focus({ preventScroll: true }); }, [step]);
@@ -69,12 +67,6 @@ function Sheets({ dealId, sheet, notice, onNotice, onAgain }: { dealId: string; 
     } catch (error) {
       if (STALE.includes(codeOf(error) ?? '')) { onNotice(reasonOf(error)); await onAgain(); go('reserve', true); } else setProblem(isRefusal(error) ? reasonOf(error) : NOT_LOADED);
     } finally { setBusy(null); }
-  };
-  const verify = async () => {
-    if (busy || offline || !words) return;
-    setProblem(null);
-    setAsks({ purpose: 'allow_item_hold', title: words.choice.hold ? 'Allow one automatic hold' : 'Let Pantopus reserve one', description: 'Sign in again, so that only you can allow this.', confirmLabel: words.choice.hold ? 'Allow one hold' : 'Allow it' });
-    auth.getAuthMethods().then((methods) => setHasPassword(methods.hasPassword), () => setHasPassword(null));
   };
   const allow = async (proof: string) => {
     if (!words) return;
@@ -105,18 +97,7 @@ function Sheets({ dealId, sheet, notice, onNotice, onAgain }: { dealId: string; 
   );
   if (step === 'hours') return <HoursFields words={hold.hours} value={hours} onSave={(next) => { setHours(next); go('hold'); }} onBack={() => go('hold')} />;
   if (step === 'words' && words) return (
-    <div className="space-y-4" data-testid="hold.words">
-      <h2 id="hold-title" tabIndex={-1} className="px-1 text-[22px] font-bold leading-8 text-app-text outline-none [overflow-wrap:anywhere]">This is what you allow</h2>
-      <p className="whitespace-pre-line break-words rounded-xl border border-app-border bg-app-surface p-4 text-[16px] leading-7 text-app-text" data-testid="hold.text">{words.read.text}</p>
-      <Note>These words are kept with it, exactly as they stand here.</Note>
-      {words.read.line ? <InfoCard tone="warn" title={words.read.line} testId="hold.monthLeft" /> : null}
-      {said}
-      <div className="space-y-2.5">
-        <button type="button" onClick={() => { void verify(); }} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="hold.verify">{busy === 'allow' ? 'Saving…' : words.read.button}</button>
-        <button type="button" onClick={() => go(words.choice.hold ? 'hold' : 'reserve')} disabled={busy !== null} className={`w-full ${QUIET_BUTTON}`} data-testid="hold.back">Change something</button>
-      </div>
-      <StepUpPasswordModal request={asks} hasPassword={hasPassword} onResolve={(proof) => { setAsks(null); if (proof) void allow(proof); }} />
-    </div>
+    <ExactWords read={words.read} title={words.choice.hold ? 'Allow one automatic hold' : 'Let Pantopus reserve one'} confirm={words.choice.hold ? 'Allow one hold' : 'Allow it'} saving={busy === 'allow'} off={off} onProof={(proof) => { void allow(proof); }} onBack={() => go(words.choice.hold ? 'hold' : 'reserve')}>{said}</ExactWords>
   );
   // After two late cancellations: nothing about a card is asked, and reserving one goes on.
   if (step === 'hold' && hold.blocked) return (
@@ -143,9 +124,11 @@ function Sheets({ dealId, sheet, notice, onNotice, onAgain }: { dealId: string; 
         <FieldRow label="Per purchase" note={`${hold.per_purchase.text} at most. You can choose less.`} hint={wrongPurchase}>{(id) => <Dollars id={id} value={purchase} onChange={setPurchase} testId="hold.purchase" />}</FieldRow>
         <FieldRow label="Monthly cap" note={`${hold.month.text} at most.`} hint={wrongMonth}>{(id) => <Dollars id={id} value={month} onChange={setMonth} testId="hold.month" />}</FieldRow>
       </div>
-      <Lines rows={[{ label: 'Used this month', value: hold.used.text }, { label: 'Hours', value: sameHours(hours.week, hours.weekend) ? rangeText(hours.week) : <><span className="block">Mon–Fri {rangeText(hours.week)}</span><span className="block">Sat–Sun {rangeText(hours.weekend)}</span></>, onPress: () => go('hours'), testId: 'hold.openHours' }]} />
+      <Lines rows={[{ label: 'Used this month', value: hold.used.text }, { label: 'Hours', value: hoursText(hours), onPress: () => go('hours'), testId: 'hold.openHours' }]} />
+      <Note testId="hold.about">{hold.hours.about ?? hold.hours.line}</Note>
+      {hold.hours.any && hasAnyTime(hours) ? <InfoCard tone="warn" title={hold.hours.any.title} line={hold.hours.any.line} testId="hold.anyLine" /> : null}
       <Choice on={automatic} title={hold.option.title} line={hold.option.line} onChange={(on) => { setProblem(null); setAutomatic(on); }} testId="hold.option" />
-      {hold.notes.map((note) => (note.title ? <InfoCard key={note.line} tone="plain" title={note.title} line={note.line} /> : <Note key={note.line}>{note.line}</Note>))}
+      {hold.notes.filter((note) => note.key !== 'hours' || !hold.hours.about).map((note) => (note.title ? <InfoCard key={note.line} tone="plain" title={note.title} line={note.line} /> : <Note key={note.line}>{note.line}</Note>))}
       {hold.used.line ? <InfoCard tone="warn" title={hold.used.line} testId="hold.monthLine" /> : null}
       {said}
       <div className="space-y-2.5">

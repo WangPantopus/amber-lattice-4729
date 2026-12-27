@@ -47,6 +47,8 @@ public struct ItemReservation: Decodable, Sendable, Hashable {
     public let pay: Pay?
     /// Read before the card is held, where no hour is agreed.
     public let beforeHold: String?
+    /// Pantopus waits for their hours: they can be changed right there.
+    public let changeHours: HoldHoursLink?
     public let now: HandoverNow?
 
     /// A card is or was held, and the handover's own page leads. Once the hold has ended it is kept as before the first one.
@@ -59,6 +61,7 @@ public struct ItemReservation: Decodable, Sendable, Hashable {
         case whatHappens = "what_happens"
         case othersSee = "others_see"
         case beforeHold = "before_hold"
+        case changeHours = "change_hours"
     }
 }
 

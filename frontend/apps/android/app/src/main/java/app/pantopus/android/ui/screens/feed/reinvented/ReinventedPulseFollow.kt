@@ -230,6 +230,13 @@ class ReinventedFollowViewModel
                 }
             }
             viewModelScope.launch { postsRefresh.seen.collect { keepUpWith(it) } }
+            viewModelScope.launch { postsRefresh.ended.collect { takeOut(it) } }
+            viewModelScope.launch {
+                postsRefresh.rewritten.collect {
+                    kept.clear()
+                    if (on) refresh()
+                }
+            }
             viewModelScope.launch {
                 postsRefresh.takenOut.collect { author ->
                     kept.clear()
@@ -258,6 +265,13 @@ class ReinventedFollowViewModel
             kept.clear()
             _state.update { it.copy(list = it.list.copy(items = items)) }
             cards.show(items.mapNotNull { it.post }, readRevision = NOT_A_READ)
+        }
+
+        /** Ended by the person, or found gone on its own page: its card leaves at once, and the area is counted again. */
+        private fun takeOut(postId: String) {
+            kept.clear()
+            _state.update { it.copy(list = it.list.copy(items = it.list.items.filterNot { item -> item.post?.id == postId })) }
+            if (on) refresh()
         }
 
         fun dismissToast() {

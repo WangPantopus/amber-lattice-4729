@@ -45,7 +45,7 @@ const householdOn = async (user) => Boolean(user) && await isFeatureEnabled(DEAL
 const learningOn = async (user) => await isFeatureEnabled(DEAL_LEARNING, user) && (await dealsOn(user) || itemDealsOn(user));
 const learningOnOrThrow = async (user) => await isFeatureEnabledOrThrow(DEAL_LEARNING, user) && (await dealsOnOrThrow(user) || itemDealsOnOrThrow(user));
 
-// A hold on a card that nobody tapped for (13-spending-rules.md): only the people on its list, and never without reserving, negotiating and the instructions.
+// A hold on a card that nobody tapped for (13-spending-rules.md): never without reserving, negotiating and the instructions.
 const DEAL_AUTO_HOLD = 'deal_auto_hold';
 const AUTO_HOLD_NEEDS = ['deal_reserve', 'deal_negotiation', DEAL_AUTO_HOLD];
 const autoHoldOn = async (user) => await itemDealsOn(user) && (await Promise.all(AUTO_HOLD_NEEDS.map((name) => isFeatureEnabled(name, user)))).every(Boolean);
@@ -58,10 +58,11 @@ const autoHoldOnOrThrow = async (user) => await itemDealsOnOrThrow(user) && (awa
 async function inUse() {
   const all = async (open, names) => open && (await Promise.all(names.map((name) => isOnForSomebody(name)))).every(Boolean);
   const [gigs, items] = [gigsOpen(), isLaunchFeatureEnabled('marketplace')];
-  const [says_yes_to_jobs, reserves_tasks, reserves_items, private_matches, shared_searches] = await Promise.all([
+  const [says_yes_to_jobs, reserves_tasks, reserves_items, private_matches, shared_searches, holds_items_by_itself] = await Promise.all([
     all(gigs, [GIG_SCOPE, TAKEN_CARE_OF, DEAL_AGENT, 'deal_auto_work']), all(gigs, [GIG_SCOPE, 'deal_reserve']), all(items, [DEAL_ITEMS, 'deal_reserve']), all(items, [DEAL_ITEMS, DEAL_PRIVATE, DISPATCH]), all(items, [DEAL_ITEMS, TAKEN_CARE_OF, DEAL_AGENT, DEAL_HOUSEHOLD]),
+    all(items, [DEAL_ITEMS, TAKEN_CARE_OF, DEAL_AGENT, ...AUTO_HOLD_NEEDS]),
   ]);
-  return { says_yes_to_jobs, reserves_tasks, reserves_items, private_matches, shared_searches };
+  return { says_yes_to_jobs, reserves_tasks, reserves_items, private_matches, shared_searches, holds_items_by_itself };
 }
 
 class DealError extends Error {

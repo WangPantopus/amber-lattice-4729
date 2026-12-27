@@ -2,66 +2,37 @@
 //  HoldHoursStep.swift
 //  Pantopus
 //
-//  "When Pantopus can purchase for me" (`docs/product/deal-agent/13-spending-design.html`, 2 of 5): narrower than 8 AM to 9 PM, never
-//  wider, apart for weekdays and the weekend. What can't be isn't offered.
+//  "When Pantopus can purchase for me" (`docs/product/deal-agent/13-spending-design.html`, 2 of 5, and `20-hold-hours-contract.md`):
+//  8 AM to 9 PM unless they choose other hours, or none. The same step before they agree and when they change it later.
 //
 
 import SwiftUI
 
-/// "09:00" as the server writes it, and as it is read: "9 AM".
-enum HoldClock {
-    static func minutes(_ text: String) -> Int {
-        let parts = text.split(separator: ":").compactMap { Int($0) }
-        return parts.count == 2 ? parts[0] * 60 + parts[1] : 0
-    }
-
-    static func text(_ minutes: Int) -> String {
-        String(format: "%02d:%02d", minutes / 60, minutes % 60)
-    }
-
-    static func words(_ text: String) -> String {
-        guard let utc = TimeZone(identifier: "UTC") else { return text }
-        return DealTimes.hour(Date(timeIntervalSinceReferenceDate: Double(minutes(text)) * 60), zone: utc)
-    }
-
-    static func range(_ day: HoldHours.Day) -> String {
-        "\(words(day.from))–\(words(day.to))"
-    }
-
-    /// "9 AM–7 PM", and the weekend beside it where that is another one.
-    static func words(_ hours: HoldHours) -> String {
-        hours.week == hours.weekend ? range(hours.week) : "\(range(hours.week)), weekends \(range(hours.weekend))"
-    }
-}
-
+/// What is chosen. The button that goes on is pinned under it by the page: turned hours count for nothing before that.
 struct HoldHoursStep: View {
-    private enum Part {
+    private enum Part: String {
         case week, weekend
     }
 
-    let model: HoldPermissionModel
-    let hours: HoldPermissionSheet.Hours
-    @State private var draft: HoldHours
+    let words: HoldHoursWords
+    @Binding var draft: HoldHoursDraft
+    /// The server refused one of the two: said at that one.
+    var refused: (day: String, words: String)?
+    /// Why it couldn't go on, where neither of the two is the reason.
+    var refusal: String?
+    /// Before they agree it says what holds unless they change it.
+    var saysDefault = false
+    /// They can only be read now, for this reason.
+    var locked: String?
     @State private var open: Part?
-
-    init(model: HoldPermissionModel, hours: HoldPermissionSheet.Hours) {
-        self.model = model
-        self.hours = hours
-        _draft = State(initialValue: model.hours)
-    }
-
-    /// The hold keeps all of its thirty minutes inside them.
-    private var waits: String {
-        guard draft.week.to != hours.week.to else { return hours.waits.line }
-        let last = HoldClock.words(HoldClock.text(HoldClock.minutes(draft.week.to) - 30))
-        return "Every hold, with all of its 30 minutes. "
-            + "With \u{201C}until \(HoldClock.words(draft.week.to))\u{201D} the last one is at \(last)."
-    }
+    /// The clock that stands open: "week.from".
+    @State private var turning: String?
 
     var body: some View {
         WideColumns {
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                DealHeading(text: hours.title)
+                DealHeading(text: words.title)
+                if saysDefault, let about = words.about { DealNote(text: about).accessibilityIdentifier("hold.hours.about") }
                 DealOverline(text: "Monday to Friday")
                 day(.week, $draft.week)
                 DealOverline(text: "Saturday and Sunday")
@@ -70,55 +41,111 @@ struct HoldHoursStep: View {
             .padding(.bottom, Spacing.s3)
             .placeColumn(.leading, order: 0)
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                DealCard(title: hours.anyHour.title ?? "", line: hours.anyHour.line, tone: .good, identifier: "hold.anyHour")
-                DealCard(title: hours.waits.title ?? "", line: waits, tone: .info, identifier: "hold.waits")
-                DealNote(text: hours.line)
-                DealBottomBar(
-                    primary: DealAct(title: "Save hours", identifier: "hold.saveHours") {
-                        model.hours = draft
-                        _ = model.goBack()
-                    },
-                    quiet: DealAct(title: "Back", identifier: "hold.hours.back") { _ = model.goBack() },
-                    isInline: true
-                )
+                if let locked { DealCard(title: locked, tone: .warning, identifier: "hold.hours.blocked") }
+                if draft.hasAny, let any = words.any { HoldAnyTimeNote(words: any) }
+                DealCard(title: words.anyHour.title ?? "", line: words.anyHour.line, tone: .good, identifier: "hold.anyHour")
+                if let line = draft.waits(words) {
+                    let title = words.waits?.title ?? "Waits for your hours"
+                    DealCard(title: title, line: line.dotsStay, tone: .info, identifier: "hold.waits")
+                }
+                HoldRefusal(words: refusal)
             }
             .placeColumn(.trailing, order: 1)
         }
     }
 
-    private func day(_ part: Part, _ day: Binding<HoldHours.Day>) -> some View {
-        let name = part == .week ? "week" : "weekend"
+    /// The range, with its clocks under it, and "Any time" in its place.
+    private func day(_ part: Part, _ day: Binding<HoldHoursDraft.Day>) -> some View {
+        let now = day.wrappedValue
         return PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-            DealRow(
-                label: "From \(HoldClock.words(day.wrappedValue.from)) to \(HoldClock.words(day.wrappedValue.to))",
-                value: "Change",
-                opens: true,
-                isOpen: open == part,
-                identifier: "hold.hours.\(name)"
-            ) { withAnimation(.easeInOut(duration: 0.2)) { open = open == part ? nil : part } }
-            if open == part {
-                PlaceRowDivider()
-                clock("From", day.from, HoldClock.minutes(hours.widest.from)...HoldClock.minutes(day.wrappedValue.to) - 60, "\(name).from")
-                PlaceRowDivider()
-                clock("To", day.to, HoldClock.minutes(day.wrappedValue.from) + 60...HoldClock.minutes(hours.widest.to), "\(name).to")
+            if locked != nil {
+                DealRow(label: now.isAny ? "Any time" : said(now), value: "", identifier: "hold.hours.\(part.rawValue)")
+            } else if !now.isAny {
+                DealRow(
+                    label: said(now),
+                    value: "Change",
+                    opens: true,
+                    isOpen: open == part,
+                    identifier: "hold.hours.\(part.rawValue)"
+                ) { withAnimation(.easeInOut(duration: 0.2)) { (open, turning) = (open == part ? nil : part, nil) } }
+                if open == part {
+                    PlaceRowDivider()
+                    clock("From", day.from, "\(part.rawValue).from")
+                    PlaceRowDivider()
+                    clock("To", day.to, "\(part.rawValue).to")
+                }
+            }
+            if now.goesPastMidnight, let line = words.pastMidnight {
+                HoldRowWords(text: line).accessibilityIdentifier("hold.hours.\(part.rawValue).pastMidnight")
+            }
+            if let words = problem(part, now) {
+                HoldRowWords(text: words, isProblem: true).accessibilityIdentifier("hold.hours.\(part.rawValue).problem")
+            }
+            if locked == nil, let any = words.any {
+                if !now.isAny { PlaceRowDivider() }
+                anyTime(any.title ?? "Any time", part, day.isAny)
             }
         }
     }
 
-    /// In half hours, and only those that can be. One that was saved between two of them stays.
-    private func clock(_ label: String, _ time: Binding<String>, _ range: ClosedRange<Int>, _ name: String) -> some View {
-        Menu {
-            Picker(label, selection: time) {
-                ForEach(range.filter { $0 % 30 == 0 || $0 == HoldClock.minutes(time.wrappedValue) }, id: \.self) { minutes in
-                    let text = HoldClock.text(minutes)
-                    Text(HoldClock.words(text)).tag(text)
-                }
-            }
-        } label: {
-            DealRow(label: label, value: HoldClock.words(time.wrappedValue), opens: true)
-                .contentShape(Rectangle())
+    private func said(_ day: HoldHoursDraft.Day) -> String {
+        "From \(HoldClock.words(day.from)) to \(HoldClock.words(day.to))"
+    }
+
+    /// What the server refused is said until it is changed.
+    private func problem(_ part: Part, _ day: HoldHoursDraft.Day) -> String? {
+        day.problem(least: words.leastMinutes ?? 60) ?? (refused?.day == part.rawValue ? refused?.words : nil)
+    }
+
+    private func anyTime(_ title: String, _ part: Part, _ isAny: Binding<Bool>) -> some View {
+        Toggle(isOn: isAny.animation(.easeInOut(duration: 0.2))) {
+            Text(title)
+                .scaledFont(15)
+                .foregroundStyle(Theme.Color.appText)
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("hold.hours.\(name)")
+        .tint(Theme.Color.primarySolid)
+        .frame(minHeight: 48)
+        .accessibilityIdentifier("hold.hours.\(part.rawValue).any")
+    }
+
+    private func clock(_ label: String, _ time: Binding<String>, _ name: String) -> some View {
+        let isTurning = turning == name
+        return VStack(spacing: 0) {
+            DealRow(
+                label: label,
+                value: HoldClock.words(time.wrappedValue),
+                opens: true,
+                isOpen: isTurning,
+                identifier: "hold.hours.\(name)"
+            ) { withAnimation(.easeInOut(duration: 0.2)) { turning = isTurning ? nil : name } }
+            if isTurning {
+                QuarterHourWheel(time: time, step: words.stepMinutes ?? HoldClock.step, label: label)
+                    .accessibilityIdentifier("hold.hours.\(name).clock")
+            }
+        }
+    }
+}
+
+/// What "Any time" can bring, wherever it is chosen.
+struct HoldAnyTimeNote: View {
+    let words: HoldPermissionSheet.Words
+
+    var body: some View {
+        DealCard(title: words.title ?? "", line: words.line, tone: .warning, identifier: "hold.anyTime")
+    }
+}
+
+/// Words that belong to the row above them, in the same box.
+struct HoldRowWords: View {
+    let text: String
+    var isProblem = false
+
+    var body: some View {
+        Text(text.dotsStay)
+            .scaledFont(14, weight: isProblem ? .medium : .regular)
+            .foregroundStyle(isProblem ? Theme.Color.error : Theme.Color.appTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, Spacing.s3)
     }
 }

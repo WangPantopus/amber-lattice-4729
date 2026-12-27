@@ -64,6 +64,14 @@ enum GigRoom {
         }
     }
 
+    /// Something about an offer on an item: a yes, a hold that was placed or let go. It has no room, only the notice.
+    static func hearItemOffers(onChange: @escaping @MainActor () async -> Void) async {
+        let notices = SocketClient.shared.events(named: "notification:new", as: NotificationSignal.self)
+        for await notice in notices where notice.type?.hasPrefix("listing_offer") == true {
+            await onChange()
+        }
+    }
+
     /// The server forgets the membership with each connection; the pages that listen are still the same.
     static func joinAgain(_ gigId: String) {
         SocketClient.shared.emit("gig:join", payload: ["gigId": gigId])

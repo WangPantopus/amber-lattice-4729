@@ -321,7 +321,7 @@ final class OwnersListViewModel: ListOfRowsDataSource {
     ///       backend follow-up (see PR description).
     ///   - subtitle: role ("Sole owner" / "Primary owner" / "Co-owner" /
     ///       "Invited · awaiting verification") with a shield prefix.
-    ///   - body:     verbose proof label ("Deed on file" /
+    ///   - body:     verbose proof label ("Ownership confirmed" /
     ///       "Pending review") with the proof glyph prefix.
     ///   - trailing: kebab → confirms removal. "View claim" and "Edit"
     ///       are deferred — there's no `claim_id` exposed on the

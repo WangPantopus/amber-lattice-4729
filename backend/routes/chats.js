@@ -1009,7 +1009,8 @@ function serializeChatMessageForViewer(message, options = {}) {
     && String(message.actor_user_id) === String(options.viewerId));
   const base = options.includeActorIdentity || viewerWroteIt ? message : stripActorIdentity(message);
   const { sender, push_delivery_requested: _pushDelivery, read_topic_id: _readTopic, ...safe } = base;
-  const bodyText = safe.message_text ?? safe.message ?? null;
+  const toThem = groupChats.addedYou(safe, options.viewerId);
+  const bodyText = toThem ?? safe.message_text ?? safe.message ?? null;
   const bodyType = safe.message_type ?? safe.type ?? 'text';
   const senderId = sender?.id || safe.user_id;
   const moment = momentField(safe.metadata, options.moments);
@@ -1018,7 +1019,7 @@ function serializeChatMessageForViewer(message, options = {}) {
   return {
     ...safe,
     // Emit both canonical DB columns and legacy aliases so all clients decode reliably.
-    message: safe.message ?? bodyText,
+    message: toThem ?? safe.message ?? bodyText,
     message_text: bodyText,
     type: safe.type ?? bodyType,
     message_type: bodyType,
@@ -3263,7 +3264,7 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
     const groupWriters = page.entries.filter((entry) => entry.room?.type === 'group').map((entry) => entry.last_message?.user_id).filter(Boolean);
     const peopleRead = Promise.resolve(peopleIds.length ? supabaseAdmin.from('User')
       .select('id, username, name, first_name, middle_name, last_name, profile_picture_url, account_type').in('id', peopleIds) : { data: [] });
-    const [identities, planStates, trains, lastMoments, writers, blocks] = await Promise.all([
+    const [identities, planStates, trains, lastMoments, writers, blocks, addedLines] = await Promise.all([
       loadLocalIdentityMapForIds(peopleIds, peopleRead),
       loadPlanChatStates(visibleRooms),
       trainIds.length ? supabaseAdmin.from('SupportTrain').select('id, Activity(title)').in('id', trainIds) : { data: [] },
@@ -3279,6 +3280,7 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
         supabaseAdmin.from('UserBlock').select('blocked_user_id').eq('blocker_user_id', userId).in('blocked_user_id', peopleIds),
         supabaseAdmin.from('Relationship').select('requester_id, addressee_id').eq('status', 'blocked').eq('blocked_by', userId),
       ]) : [],
+      groupChats.addedYouLines(page.entries, userId),
     ]);
     if (trains.error) throw trains.error;
     const businesses = new Set(((await peopleRead).data || []).filter((row) => row.account_type === 'business').map((row) => row.id));
@@ -3320,7 +3322,7 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
         ...(room.type === 'plan' ? { plan_id: planStates.get(room.id)?.post_id || null,
           is_active: roomIsActive(room, planStates) } : {}),
         ...(room.type === 'group' ? { is_active: room.is_active !== false,
-          last_message_preview: groupChats.listLine({ text: common.last_message_preview, type: entry.last_message?.type,
+          last_message_preview: groupChats.listLine({ text: addedLines.get(String(room.id)) || common.last_message_preview, type: entry.last_message?.type,
             writerId: entry.last_message?.user_id, viewerId: userId, people: writers }) } : {}),
       };
     });

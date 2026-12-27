@@ -31,6 +31,8 @@ final class PropertyDetailsViewModel {
     private(set) var staleNotice: String?
     /// A change to the household's facts is on its way.
     private(set) var savingFacts = false
+    /// What the server said when it refused the last save ("Year built: Use a year between 1600 and 2100."), until the next try.
+    private(set) var factsRefusal: String?
 
     /// Link and confirm: the group "Fix something" saves for after the county's page, when the screen shows it.
     var countyCheckGroup: String? {
@@ -90,10 +92,12 @@ final class PropertyDetailsViewModel {
     func saveFacts(_ changes: [HouseholdFactChange]) async -> Bool {
         guard !savingFacts, !changes.isEmpty else { return false }
         savingFacts = true
+        factsRefusal = nil
         defer { savingFacts = false }
         do {
             let _: HouseholdWriteResponse = try await api.request(HomesEndpoints.updateHouseholdFacts(homeId: homeId, changes: changes))
         } catch {
+            if case .clientError(_, .some) = error as? APIError { factsRefusal = error.localizedDescription }
             return false
         }
         await fetch(force: true)

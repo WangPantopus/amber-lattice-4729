@@ -38,13 +38,12 @@ public enum OwnerProof: Sendable, CaseIterable {
         }
     }
 
-    /// Verbose body line rendered under the subtitle (e.g. "Deed on
-    /// file"). Mirrors the user-facing wording specified in the P15
-    /// brief.
+    /// Verbose body line rendered under the subtitle. The tier says how
+    /// sure Pantopus is, not what was shown: an owner may have confirmed
+    /// with an ID and the county's record, without a deed.
     public var bodyLabel: String {
         switch self {
-        case .deed: "Deed on file"
-        case .title: "Title on file"
+        case .deed, .title: "Ownership confirmed"
         case .document: "Document on file"
         case .pending: "Pending review"
         }

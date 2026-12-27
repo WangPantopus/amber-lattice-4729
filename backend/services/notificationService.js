@@ -727,8 +727,7 @@ async function notifyBidReceived({ gigOwnerId, bidderName, gigTitle, gigId, isFi
     ? `${bidderName} wants to help with '${gigTitle}'`
     : `${bidderName} placed a bid on your gig.`;
 
-  return createNotification({
-    userId: gigOwnerId,
+  return require('./gigSides').tellPoster({ id: gigId, user_id: gigOwnerId }, {
     type: isFirstBid ? 'first_bid_received' : 'bid_received',
     title,
     body,

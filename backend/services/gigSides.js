@@ -7,7 +7,8 @@
  */
 
 const supabaseAdmin = require('../config/supabaseAdmin');
-const { hasPermission } = require('../utils/businessPermissions');
+const logger = require('../utils/logger');
+const { hasPermission, getTeamMembersWithPermissions } = require('../utils/businessPermissions');
 
 /**
  * Check whether actor can operate as gig owner.
@@ -44,4 +45,68 @@ async function sideOf(gig, userId) {
   return { isPoster, isWorker, shownAs: isPoster ? gig.user_id : userId };
 }
 
-module.exports = { getGigOwnerAccess, sideOf };
+/**
+ * Resolve which user IDs should receive gig-owner notifications.
+ * For business-owned gigs, include active team members who can manage/post gigs.
+ */
+async function getGigOwnerNotificationRecipients(ownerUserId, excludeUserId = null) {
+  const recipients = new Set([String(ownerUserId)]);
+
+  const { data: owner } = await supabaseAdmin
+    .from('User')
+    .select('id, account_type')
+    .eq('id', ownerUserId)
+    .maybeSingle();
+
+  if (owner?.account_type === 'business') {
+    const memberIds = await getTeamMembersWithPermissions(
+      ownerUserId,
+      ['gigs.manage', 'gigs.post'],
+      excludeUserId
+    );
+    for (const uid of memberIds) recipients.add(uid);
+  }
+
+  if (excludeUserId) recipients.delete(String(excludeUserId));
+  return Array.from(recipients);
+}
+
+const AT_ONCE = 10;
+/** Of a business's team, whose phones ring for what comes often: whoever posted the task, and whoever manages its tasks. */
+async function ringsFor(gig) {
+  const [{ data: row, error }, managers] = await Promise.all([
+    supabaseAdmin.from('Gig').select('created_by').eq('id', gig.id).maybeSingle(),
+    getTeamMembersWithPermissions(gig.user_id, ['gigs.manage']),
+  ]);
+  if (error) logger.warn('Who posted a task was not read', { gigId: gig.id, error: error.message });
+  return new Set([row?.created_by, gig.user_id, ...managers].filter(Boolean).map(String));
+}
+
+/**
+ * One notice for a task's poster. For a business everybody who may post or manage its tasks finds it, because nobody signs in
+ * as the business. In a big team that is many people for each offer: offers, questions and the like ring only for whoever
+ * posted the task and whoever manages its tasks. `ringsAll`: what keeps the work from going on. Never fails its caller.
+ * @param {object} gig     the task: id, user_id
+ * @param {object} notice  as createNotification takes it, without userId
+ */
+async function tellPoster(gig, notice, { actorId = null, ringsAll = false } = {}) {
+  // Lazy: that file is loaded everywhere, and sends some of these itself.
+  const { createNotification } = require('./notificationService');
+  try {
+    const people = await getGigOwnerNotificationRecipients(gig.user_id, actorId);
+    const loud = ringsAll || people.length < 2 ? null : await ringsFor(gig);
+    const stored = [];
+    for (let i = 0; i < people.length; i += AT_ONCE) {
+      stored.push(...await Promise.all(people.slice(i, i + AT_ONCE).map((userId) => createNotification({ ...notice, userId,
+        ...(loud && !loud.has(String(userId)) ? { sendPush: false } : {}),
+        // The poster's own key stays what it was; everybody else has one of their own.
+        ...(notice.idempotencyKey && String(userId) !== String(gig.user_id) ? { idempotencyKey: `${notice.idempotencyKey}:${userId}` } : {}) }))));
+    }
+    return stored.filter(Boolean);
+  } catch (err) {
+    logger.warn('A notice for a task\'s poster was not sent', { gigId: gig.id, type: notice.type, error: err.message });
+    return [];
+  }
+}
+
+module.exports = { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster };

@@ -998,7 +998,7 @@ class MembersListViewModel
                     "Proved the address by mail, and nobody at home answered. They see only the overview and " +
                         "tasks until you confirm they live here."
                 review.setAside ->
-                    "Claimed this home before you verified your address. They see only the overview and " +
+                    "Joined this home before you verified your address. They see only the overview and " +
                         "tasks until you confirm they live here."
                 else -> "Claimed this home. A verified resident confirmed they live here."
             }

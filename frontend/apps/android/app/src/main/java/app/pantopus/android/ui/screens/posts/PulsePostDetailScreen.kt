@@ -330,6 +330,7 @@ fun PulsePostDetailScreen(
                 val content = s.content
                 PulsePostDetailLoadedContent(
                     content = content,
+                    isOwnPost = viewModel.isOwner,
                     actionPending = likePending || savePending,
                     refreshNotice = refreshNotice,
                     composerText = composer,
@@ -699,6 +700,7 @@ fun PulsePostDetailLoadedContent(
     composerText: String,
     onComposerTextChange: (String) -> Unit,
     isSending: Boolean,
+    isOwnPost: Boolean = false,
     actionPending: Boolean = false,
     topBarAction: ContentDetailTopBarAction? = null,
     topBarSecondaryAction: ContentDetailTopBarAction? = null,
@@ -903,6 +905,7 @@ fun PulsePostDetailLoadedContent(
                 onSendTap = onSendTap,
                 comments = content.comments,
                 postedRecently = content.postedWithinHour,
+                isOwnPost = isOwnPost,
                 hiddenReplyCount = content.hiddenReplyCount,
                 onShowMoreReplies = onShowMoreReplies,
                 onCommentAvatarTap = onOpenProfile,
