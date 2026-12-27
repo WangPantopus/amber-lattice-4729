@@ -52,7 +52,7 @@ fun HomeCreationRecoveryContent(
             ) {
                 Text(
                     if (draft.residencyHomeId != null) {
-                        "Your residency request"
+                        "Your request to join"
                     } else {
                         draft.form["nickname"]?.takeIf { it.isNotBlank() } ?: "Your Home request"
                     },
@@ -105,7 +105,7 @@ fun HomeCreationRecoveryContent(
             title = { Text("Cancel this Home request?") },
             text = {
                 Text(
-                    "We’ll check whether it has finished. Cancellation cannot undo a saved Home or residency request.",
+                    "We’ll check whether it has finished. A home or a request that was already saved stays.",
                 )
             },
             confirmButton = {
@@ -123,18 +123,23 @@ private fun creationHeadline(state: AddHomeUiState): String =
     when {
         state.creationStorageUnavailable -> "Recover your saved request"
         state.creationOutcome?.state == "completed" ->
-            if (state.pendingCreation?.residencyHomeId != null) "Residency request saved" else "Home saved"
+            if (state.pendingCreation?.residencyHomeId != null) "Request sent" else "Home saved"
         state.creationOutcome?.state == "cancelled" -> "Request cancelled"
         state.creationOutcome?.state == "rejected" ->
-            if (state.pendingCreation?.residencyHomeId != null) "Review your residency request" else "Review your Home details"
-        else -> if (state.pendingCreation?.residencyHomeId != null) "Recover your residency request" else "Finish adding your Home"
+            if (state.pendingCreation?.residencyHomeId != null) "Check your request to join" else "Review your Home details"
+        else -> if (state.pendingCreation?.residencyHomeId != null) "Finish your request to join" else "Finish adding your Home"
     }
 
 private fun creationExplanation(state: AddHomeUiState): String =
     when {
         state.creationStorageUnavailable -> "Recovery storage is unavailable. Retry recovery before making another Home request."
         state.creationOutcome?.state == "completed" && state.pendingCreation?.residencyHomeId != null ->
-            "Your residency request is recorded. Open My Homes to check its current status, household access and verification steps."
+            if (state.creationOutcome.nextStep == "household_review") {
+                "We told the people there who can let you in. You’ll get a notice when they answer. My Homes shows where it stands."
+            } else {
+                "Nobody there can let you in right now. Open My Homes and show that you live there: " +
+                    "a bill or lease with your name and this address works."
+            }
         state.creationOutcome?.state == "completed" && state.completionOpensYourPlace ->
             "Open Your Place to see your Home and its verification options. " +
                 "Saving a Home does not verify residency or ownership."
@@ -142,7 +147,7 @@ private fun creationExplanation(state: AddHomeUiState): String =
             "Open My Homes to see your current setup and verification options. " +
                 "Saving a Home does not verify residency or ownership."
         state.creationOutcome?.state == "cancelled" && state.pendingCreation?.residencyHomeId != null ->
-            "This request cannot submit a residency claim. Check the street, apartment and relationship before starting again."
+            "This request wasn’t sent. Check the address and how you live there, then start again."
         state.creationOutcome?.state == "cancelled" ->
             "This request can no longer create a Home. " +
                 "You can edit its details and start again."

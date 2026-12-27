@@ -33,11 +33,21 @@ function claim(row, actorId, homeId) {
     || !(row.cold_start_mode === null || typeof row.cold_start_mode === 'string')) throw failure();
   return row;
 }
-function project(row) {
+// Whom a pending request waits for: the household, the person (nobody there can answer it, so they show that they live
+// there: a bill or lease that a person at Pantopus reads needs no outside service), or Pantopus, reading what they sent.
+// Unreadable is null, and the apps say what they said before.
+async function waitsFor(row) {
+  if (row?.status !== 'pending' || !row.home_id) return null;
+  if (row.cold_start_mode === null) return 'household';
+  return require('./homeFastCheckService').documentInReview(row.home_id, row.user_id)
+    .then(inReview => (inReview ? 'review' : 'proof')).catch(() => null);
+}
+async function project(row) {
   return {
     id: row.id, home_id: row.home_id, submitted_address: row.claimed_address,
     claimed_role: row.claimed_role, status: row.status,
     reviewed_at: row.reviewed_at, created_at: row.created_at, updated_at: row.updated_at,
+    waits_for: await waitsFor(row),
   };
 }
 function identity(actorId, homeId) {
@@ -59,7 +69,7 @@ async function list(actorId, after) {
   }
   const opening = await page();
   if (JSON.stringify(await page()) !== JSON.stringify(opening)) throw failure('RESIDENCY_PROGRESS_CHANGED');
-  return { requests: opening.slice(0, 50).map(project), next_cursor: opening.length > 50 ? opening[49].id : null };
+  return { requests: await Promise.all(opening.slice(0, 50).map(project)), next_cursor: opening.length > 50 ? opening[49].id : null };
 }
 async function references(homeId, actorId) {
   const [request, occupancy, owner, created, disputes] = await Promise.all([
@@ -137,7 +147,7 @@ async function read(homeId, actorId) {
     || (next === 'resubmit' && refs.request?.status === 'rejected' && probationState !== 'review')
     || ['active', 'ended', 'declined'].includes(probationState);
   return {
-    home_id: homeId, request: refs.request?.status === 'pending' ? project(refs.request) : null,
+    home_id: homeId, request: refs.request?.status === 'pending' ? await project(refs.request) : null,
     current_access: current.mode === 'shared' ? 'shared' : current.mode === 'private_setup' ? 'private_setup' : 'none',
     next_step: next, probation: probationState,
     mail_available: mayUseMail && await postcardRequests.offered({ homeId, actorId }).catch(() => false),

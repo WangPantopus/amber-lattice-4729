@@ -572,14 +572,14 @@ fun HomeClaimResidencyCard(
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 HomeClaimActionButton(
-                    title = "Approve",
+                    title = "Let them in",
                     icon = PantopusIcon.Check,
                     tone = HomeClaimActionTone.Accept,
                     tag = "homeClaimReview_residencyApprove",
                     onClick = onApprove,
                 )
                 HomeClaimActionButton(
-                    title = "Deny",
+                    title = "Say no",
                     icon = PantopusIcon.X,
                     tone = HomeClaimActionTone.Reject,
                     tag = "homeClaimReview_residencyReject",
