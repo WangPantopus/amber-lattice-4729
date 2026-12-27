@@ -89,16 +89,11 @@ public struct GigNewTimeDTO: Decodable, Sendable, Hashable {
     /// none, asked, no or no_answer.
     public let state: String?
     public let mine: Bool?
-    public let start: String?
-    public let oldStart: String?
     public let line: String?
+    /// Before the poster sends one: what stands meanwhile, and what a later time means for the hold on their card.
+    public let rule: String?
     /// What this reader can do: suggest, withdraw, yes or no.
     public let can: [String]?
-
-    enum CodingKeys: String, CodingKey {
-        case id, state, mine, start, line, can
-        case oldStart = "old_start"
-    }
 
     func allows(_ step: String) -> Bool {
         can?.contains(step) == true

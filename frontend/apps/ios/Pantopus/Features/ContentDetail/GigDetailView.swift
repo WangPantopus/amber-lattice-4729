@@ -1351,7 +1351,7 @@ private struct GigLifecycleSheets: ViewModifier {
         content
             .sheet(isPresented: $showRescheduleSheet) {
                 GigRescheduleSheet(
-                    hasAgreedTime: viewModel.rawGig?.words?.newTime?.oldStart != nil,
+                    rule: viewModel.rawGig?.words?.newTime?.rule,
                     onSubmit: { newStart, note in
                         if case let .failed(message) = await viewModel.suggestNewTime(newStart, note: note) { return message }
                         toast = ToastMessage(text: "Your suggestion is out.", kind: .success)

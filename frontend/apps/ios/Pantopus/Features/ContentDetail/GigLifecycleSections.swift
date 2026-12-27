@@ -1200,8 +1200,8 @@ struct GigCancelSheet: View {
 
 /// The poster of a booked task suggests another start; the helper answers.
 struct GigRescheduleSheet: View {
-    /// They agreed on a time, and it stands until the helper says yes.
-    let hasAgreedTime: Bool
+    /// What stands until the helper says yes, in the server's words.
+    let rule: String?
     let onSubmit: @MainActor (Date, String?) async -> String?
     let onDismiss: @MainActor () -> Void
 
@@ -1218,9 +1218,7 @@ struct GigRescheduleSheet: View {
                 Text("Suggest a new time")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
-                Text(hasAgreedTime
-                    ? "Your helper says yes or no. The time you agreed on stands until they say yes."
-                    : "Your helper says yes or no. It counts once they say yes.")
+                Text("Your helper says yes or no. \(rule ?? "")")
                     .fixedSize(horizontal: false, vertical: true)
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -1266,7 +1264,7 @@ struct GigRescheduleSheet: View {
             }
         }
         .padding(Spacing.s5)
-        .presentationDetentsFittingContentOnIPad([.height(360)])
+        .presentationDetentsFittingContentOnIPad([.height(420), .large])
         .accessibilityIdentifier("gigDetail.rescheduleSheet")
         .sendsOnCommandReturn("Suggest It", enabled: newStart > Date.now, isSending: submitting) {
             Task { await submit() }

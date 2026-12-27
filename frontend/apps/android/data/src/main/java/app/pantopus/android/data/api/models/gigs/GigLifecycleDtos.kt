@@ -123,9 +123,9 @@ data class GigNewTimeDto(
     /** none, asked, no or no_answer. */
     val state: String? = null,
     val mine: Boolean? = null,
-    /** The time they agreed on, which stands until the helper says yes. */
-    @Json(name = "old_start") val oldStart: String? = null,
     val line: String? = null,
+    /** Before the poster sends one: what stands meanwhile, and what a later time means for the hold on their card. */
+    val rule: String? = null,
     /** What this reader can do: suggest, withdraw, yes or no. */
     val can: List<String>? = null,
 )

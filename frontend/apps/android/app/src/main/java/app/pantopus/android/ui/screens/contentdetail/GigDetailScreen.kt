@@ -558,7 +558,7 @@ fun GigDetailScreen(
                 },
                 onCancel = { showRescheduleSheet = false },
                 errorText = submit.error,
-                hasAgreedTime = viewModel.gigSnapshot()?.newTime?.oldStart != null,
+                rule = viewModel.gigSnapshot()?.newTime?.rule,
             )
         }
     }

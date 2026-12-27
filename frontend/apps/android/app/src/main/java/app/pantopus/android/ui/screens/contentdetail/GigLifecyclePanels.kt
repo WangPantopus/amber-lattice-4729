@@ -2425,8 +2425,8 @@ fun GigRescheduleSheetContent(
     onConfirm: (LocalDateTime, String?) -> Unit,
     onCancel: () -> Unit,
     errorText: String? = null,
-    /** They agreed on a time, and it stands until the helper says yes. */
-    hasAgreedTime: Boolean = true,
+    /** What stands until the helper says yes, in the server's words. */
+    rule: String? = null,
 ) {
     var pickedStart by remember { mutableStateOf<LocalDateTime?>(null) }
     var note by remember { mutableStateOf("") }
@@ -2446,12 +2446,7 @@ fun GigRescheduleSheetContent(
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            text =
-                if (hasAgreedTime) {
-                    "Your helper says yes or no. The time you agreed on stands until they say yes."
-                } else {
-                    "Your helper says yes or no. It counts once they say yes."
-                },
+            text = listOfNotNull("Your helper says yes or no.", rule).joinToString(" "),
             fontSize = 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
