@@ -1846,7 +1846,7 @@ async function askBeforeHoldEnds(now) {
       await tellAbout(offer, offer.buyer_id, { type: 'listing_offer_confirm', icon: '⏳', key: `listing-hold-ends:${payment.id}:buyer`, title: had ? `Your payment for ${title} didn’t go through` : `Do you have ${title}?`,
         body: `${had ? 'You said that you have it. Confirm it once more' : 'If you do, confirm it'}: your card is charged ${dollars(payment.amount_total)}. The hold on your card ends ${await untilWords(offer.buyer_id, until, offer)}.` });
       await tellAbout(offer, offer.seller_id, { type: 'listing_offer_confirm', icon: '⏳', key: `listing-hold-ends:${payment.id}:seller`, title: `You haven’t been paid for ${title}`,
-        body: `${await getUserName(offer.buyer_id, offer.seller_id)} ${had ? 'said that they have it, and the payment didn’t go through' : 'hasn’t confirmed that they have it'}. The hold on their card ends ${await untilWords(offer.seller_id, until, offer)}.${had ? '' : ' Don’t hand it over before its page says Paid.'}` });
+        body: `${await getUserName(offer.buyer_id, offer.seller_id)} ${had ? 'said that they have it, and the payment didn’t go through' : 'hasn’t confirmed that they have it'}. The hold on their card ends ${await untilWords(offer.seller_id, until, offer)}.${had || offer.handover?.handed_over_at ? '' : ' Don’t hand it over before its page says Paid.'}` });
       asked += 1;
     } catch (err) {
       logger.warn('A held card was not asked about', { paymentId: payment.id, error: err.message });
