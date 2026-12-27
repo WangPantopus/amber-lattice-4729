@@ -226,7 +226,12 @@ struct GigInstructionsNote: View {
                         .accessibilityIdentifier("gigCompose.success.book")
                 }
             }
-            .asksToBook($booking, onChange: { viewModel.readInstructionsOnTask() }, onEnd: { words in said = words ?? said })
+            .asksToBook(
+                $booking,
+                onChange: { viewModel.readInstructionsOnTask() },
+                onTask: { viewModel.pendingEvent = viewModel.createdGigId.map { .openGigDetail(gigId: $0) } },
+                onEnd: { words in said = words ?? said }
+            )
         }
     }
 
