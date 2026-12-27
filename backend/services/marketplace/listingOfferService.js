@@ -1239,14 +1239,26 @@ const noteSaleOnPayment = (paymentId, at) => noteOnPayment(paymentId, { sale_com
 
 /** This listing's (or every) payments for an offer that don't say yet that their sale is done. Throws when unread. */
 async function unnotedPayments(statuses, { listingId = null, before = null, claimedAfter = null } = {}) {
-  let query = supabaseAdmin.from('Payment').select('id, payment_status, metadata')
+  const all = [];
+  // To the end, by id: every card that is held right now is among them, and a sale that stopped half way may be behind hundreds of those.
+  for (let after = null; ;) {
+    const page = await unnotedPage(statuses, { listingId, before, claimedAfter, after });
+    all.push(...page);
+    if (page.length < UNNOTED_PAGE) return all.sort((a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at));
+    after = page[page.length - 1].id;
+  }
+}
+const UNNOTED_PAGE = 200;
+async function unnotedPage(statuses, { listingId, before, claimedAfter, after }) {
+  let query = supabaseAdmin.from('Payment').select('id, payment_status, metadata, updated_at')
     .eq('payment_type', 'gig_payment').is('gig_id', null).in('payment_status', statuses)
     .contains('metadata', { type: 'listing_offer_checkout', ...(listingId ? { listing_id: listingId } : {}) })
     .is('metadata->>sale_completed_at', null);
   if (before) query = query.lte('updated_at', before);
   // Only those a sale was claimed for, and that changed since then.
   if (claimedAfter) query = query.gte('updated_at', claimedAfter).not('metadata->>sale_claimed_at', 'is', null);
-  const { data, error } = await query.order('updated_at').limit(200);
+  if (after) query = query.gt('id', after);
+  const { data, error } = await query.order('id').limit(UNNOTED_PAGE);
   if (error) throw new Error(`Could not read marketplace payments: ${error.message}`);
   return data || [];
 }
@@ -1613,24 +1625,40 @@ async function afterSale(offer, payment, at, { late = false } = {}) {
 
 // ─── expireOpenOffers ────────────────────────────────────────
 
+// Their ids go in one request line: from about 210 on the database's web front refuses it.
+const EXPIRE_AT_ONCE = 100;
+
 async function expireOpenOffers() {
+  let expiredCount = 0;
+  // A hundred at a time, until none is left: after a long stop there can be many.
+  for (;;) {
+    const { found, expired } = await expireSomeOffers();
+    expiredCount += expired;
+    // None of them could be ended by this run: somebody else has them.
+    if (found < EXPIRE_AT_ONCE || !expired) break;
+  }
+  if (expiredCount) logger.info(`Expired ${expiredCount} stale listing offers`);
+  return { expiredCount };
+}
+
+async function expireSomeOffers() {
   const now = new Date().toISOString();
 
-  // 1. Find all expired pending/countered offers
+  // 1. Find expired pending/countered offers, the oldest first
   const { data: staleOffers, error: fetchErr } = await supabaseAdmin
     .from('ListingOffer')
     .select('id, listing_id, buyer_id')
     .in('status', ['pending', 'countered'])
-    .lt('expires_at', now);
+    .lt('expires_at', now)
+    .order('expires_at')
+    .limit(EXPIRE_AT_ONCE);
 
   if (fetchErr) {
     logger.error('Failed to fetch stale offers', { error: fetchErr.message });
     throw fetchErr;
   }
 
-  if (!staleOffers || staleOffers.length === 0) {
-    return { expiredCount: 0 };
-  }
+  if (!staleOffers || staleOffers.length === 0) return { found: 0, expired: 0 };
 
   // 2. Bulk update to expired: only offers still open and past their time, so one accepted or countered since the
   // read above keeps its new status. The counts and notices below follow the offers this update expired.
@@ -1688,8 +1716,7 @@ async function expireOpenOffers() {
     }
   }
 
-  logger.info(`Expired ${expired.length} stale listing offers`);
-  return { expiredCount: expired.length };
+  return { found: staleOffers.length, expired: expired.length };
 }
 
 // ─── An accepted offer that nobody follows up ────────────────
@@ -1935,10 +1962,26 @@ async function endHeld({ marked = false } = {}) {
  * order they began. Usually there are none.
  */
 async function settleEndings({ olderThanMs = 60 * 1000 } = {}) {
-  const { data, error } = await supabaseAdmin.from('ListingOffer').select('*').in('ending', ['charging', 'letting_go']).lte('ending_at', new Date(Date.now() - olderThanMs).toISOString()).order('ending_at', { ascending: true }).limit(100);
-  if (error) throw new Error(`Open endings read failed: ${error.message}`);
+  const before = new Date(Date.now() - olderThanMs).toISOString();
   let settled = 0;
-  for (const offer of data || []) {
+  // Behind a hundred that can't be settled yet, the others still have their turn.
+  const seen = new Set();
+  for (let from = null; ;) {
+    let query = supabaseAdmin.from('ListingOffer').select('*').in('ending', ['charging', 'letting_go']).lte('ending_at', before).order('ending_at', { ascending: true }).order('id').limit(ENDINGS_PAGE);
+    if (from) query = query.gte('ending_at', from);
+    const { data, error } = await query;
+    if (error) throw new Error(`Open endings read failed: ${error.message}`);
+    const next = (data || []).filter((offer) => !seen.has(offer.id));
+    next.forEach((offer) => seen.add(offer.id));
+    settled += await settleThese(next);
+    if (data.length < ENDINGS_PAGE || !next.length) return settled;
+    from = data[data.length - 1].ending_at;
+  }
+}
+const ENDINGS_PAGE = 100;
+async function settleThese(offers) {
+  let settled = 0;
+  for (const offer of offers) {
     try {
       if (offer.ending === 'letting_go') {
         if (!(await giveBack(offer))) continue;
@@ -1997,9 +2040,12 @@ async function followUpAccepted(now = Date.now()) {
 
 /** Every 15 minutes (jobs/expireOffers.js): open offers past their time, then accepted ones. */
 async function expireStaleOffers() {
-  const { expiredCount } = await expireOpenOffers();
+  // Whatever stops the open ones, the accepted ones are looked at: cards are held for them.
+  let failed = null;
+  const { expiredCount } = await expireOpenOffers().catch((err) => { failed = err; return { expiredCount: 0 }; });
   const followed = await followUpAccepted();
   if (followed.asked || followed.ended) logger.info('Accepted listing offers followed up', followed);
+  if (failed) throw failed;
   return { expiredCount, ...followed };
 }
 
