@@ -75,7 +75,7 @@ const WHY = {
   PROBLEM_OVERDUE: ({ who }) => (who === 'buyer' ? 'A person at Pantopus still has to look at another sale of yours first.' : null),
   declined: () => 'Your card was declined.', needs_you: () => 'Your bank wants you to approve it yourself.',
   GOAL_MET: () => 'You have another one already.', PERMISSION_BROKEN: () => null,
-  PAUSED: () => 'Everything is paused.', TAKEN_BACK: () => 'Your permission is over.', SEARCH_CHANGED: () => 'Your search is over, paused or changed.', PERMISSION_OVER: () => 'Your permission is over.', ENDS_FIRST: () => 'I couldn’t reserve it in time.', SELLER_NOT_PAYABLE: () => 'The seller can’t take card payments right now.',
+  PAUSED: () => 'Everything is paused.', TAKEN_BACK: () => 'Your permission is over.', SEARCH_CHANGED: () => 'Your search is over, paused or changed.', PERMISSION_OVER: () => 'Your permission is over.', ENDS_FIRST: ({ hours }) => (hours ? 'Your hours begin too late for it.' : 'I couldn’t reserve it in time.'), SELLER_NOT_PAYABLE: () => 'The seller can’t take card payments right now.',
 };
 // These only wait: nothing has to be decided anew.
 const WAITS = { HOURS: 'next', CARD_TOO_SHORT: 'from' };
@@ -342,7 +342,7 @@ async function place(offer) {
     // (reserve_item_hold), and this runs every two.
     const by = Math.min(Date.parse(offer.terms.window.start) - HOUR - 5 * 60 * 1000, (Date.parse(offer.accepted_until) || Infinity) - 5 * 60 * 1000);
     if (Date.parse(from) < Date.parse(watch.expires_at) && Date.parse(from) <= by) { await tellWaiting(offer, watch, { code: done.code, at: from }); return 'waits'; }
-    done.code = 'ENDS_FIRST';
+    Object.assign(done, { hours: done.code === 'HOURS', code: 'ENDS_FIRST' });
   }
   // Other hours took its place in this very moment: the new one is asked.
   if (done.code === 'PERMISSION_OVER') { const other = await permissionFor(offer.sent_by_rule); if (other && other.id !== watch.id) return place(offer); }

@@ -69,6 +69,7 @@ Apart for Monday to Friday (`week`) and Saturday and Sunday (`weekend`), one of 
 
 - Draw `text` as a row "Hours", with `change` behind it. `change` is `null` while the bank is being asked. `hours` is `null` with `state` `none` or `reserve`.
 - **On the offer that waits:** `reservation.change_hours` (`{ label, method, path }`, or `null`) is there when Pantopus waits for the hours: right under `before_hold`, "I can reserve it from 8 AM, in your hours. Nothing is held yet." This is where somebody wants it most.
+- When their hours begin less than an hour before the agreed time, it doesn't wait: "Your hours begin too late for it. So I don’t hold your card for it. Reserve it yourself, or release it if you don’t want it." The permission is over then, as after any other refusal.
 
 **`GET /api/ai/deals/:id/hold-permission/hours`**
 
