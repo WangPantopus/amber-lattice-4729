@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.settings.BlockUserResponse
 import app.pantopus.android.data.api.models.settings.UserBlocksResponse
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -19,7 +20,7 @@ interface BlocksApi {
     @POST("api/users/{userId}/block")
     suspend fun block(
         @Path("userId") userId: String,
-    ): Unit
+    ): BlockUserResponse
 
     /**
      * `DELETE /api/users/:userId/block` — unblock a user.

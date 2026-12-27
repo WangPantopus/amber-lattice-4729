@@ -285,6 +285,7 @@ public struct MarketplaceTabRoot: View {
                     initialTopic: dest.initialTopic
                 ),
                 mode: dest.kind,
+                roomPersonUserId: dest.personUserId,
                 onUseAIDraft: { draft in
                     if draft.type == "listing" {
                         path.append(.composeListing)

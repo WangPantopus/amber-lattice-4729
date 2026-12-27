@@ -611,7 +611,8 @@ final class GigDetailViewModelTests: XCTestCase {
         let vm = await ownerConfirmationVM(reply: .status(200, body: "{}"))
         let error = await vm.confirmCompletion()
         guard case .failed = error else { return XCTFail("Missing receipt cannot report success") }
-        XCTAssertEqual(SequencedURLProtocol.capturedRequests.filter { $0.url?.path == "/api/gigs/g1" }.count, 1)
+        // The page is read once more: the bank may have ended the hold, and then it says how to hold the amount again.
+        XCTAssertEqual(SequencedURLProtocol.capturedRequests.filter { $0.url?.path == "/api/gigs/g1" }.count, 2)
     }
 
     func testOwnerLateSessionReplyDoesNotRefresh() async {

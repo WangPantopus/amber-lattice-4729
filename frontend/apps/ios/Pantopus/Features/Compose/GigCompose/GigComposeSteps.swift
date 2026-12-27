@@ -189,8 +189,7 @@ public enum GigComposeLocationMode: String, CaseIterable, Sendable, Codable, Has
 }
 
 /// E.1 — cancellation-policy tier surfaced by the composer's policy picker
-/// sheet. The mid tier is labelled **Moderate** in the design but maps to
-/// the backend's `standard` value (`backend/routes/gigs.js:438`).
+/// sheet, in the website's words. What each really costs is `services/gigStopService.js`.
 public enum GigCancellationPolicy: String, CaseIterable, Sendable, Codable, Hashable {
     case flexible
     case moderate
@@ -200,7 +199,7 @@ public enum GigCancellationPolicy: String, CaseIterable, Sendable, Codable, Hash
     public var label: String {
         switch self {
         case .flexible: "Flexible"
-        case .moderate: "Moderate"
+        case .moderate: "Standard"
         case .strict: "Strict"
         }
     }
@@ -208,9 +207,9 @@ public enum GigCancellationPolicy: String, CaseIterable, Sendable, Codable, Hash
     /// Refund-rule subcopy rendered under the title.
     public var detail: String {
         switch self {
-        case .flexible: "Full refund up to 24 hours before the start time."
-        case .moderate: "50% refund up to 48 hours before. No refund after."
-        case .strict: "No refund within 7 days of the start time."
+        case .flexible: "Free cancellation anytime before work starts."
+        case .moderate: "Free within 1 hour of acceptance. 5% fee after."
+        case .strict: "Free within 10 minutes of acceptance. 10% fee after."
         }
     }
 

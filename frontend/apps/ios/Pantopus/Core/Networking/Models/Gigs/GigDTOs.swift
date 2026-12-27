@@ -97,6 +97,8 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
     public let requirements: [GigRequirementRow]?
     /// Goes up when what is asked for changes; a bid answers one version.
     public let scopeVersion: Int?
+    /// What the server says about a task under way, for its two sides.
+    public let words: GigTaskWords?
 
     enum CodingKeys: String, CodingKey {
         case id, title, description, price, category, status
@@ -210,6 +212,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         timeWindowEnd = try? c.decodeIfPresent(String.self, forKey: .timeWindowEnd)
         requirements = try? c.decodeIfPresent([GigRequirementRow].self, forKey: .requirements)
         scopeVersion = try? c.decodeIfPresent(Int.self, forKey: .scopeVersion)
+        words = try? GigTaskWords(from: decoder)
     }
 
     public init(
@@ -263,7 +266,8 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         timeWindowStart: String? = nil,
         timeWindowEnd: String? = nil,
         requirements: [GigRequirementRow]? = nil,
-        scopeVersion: Int? = nil
+        scopeVersion: Int? = nil,
+        words: GigTaskWords? = nil
     ) {
         self.id = id
         self.title = title
@@ -317,6 +321,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         self.timeWindowEnd = timeWindowEnd
         self.requirements = requirements
         self.scopeVersion = scopeVersion
+        self.words = words
     }
 }
 
@@ -1060,9 +1065,11 @@ public struct NoShowCheckResponse: Decodable, Sendable {
     public let canReport: Bool?
     public let reason: String?
     public let minutesOverdue: Int?
+    /// What a report leads to in this case, in the server's words.
+    public let consequences: [String]?
 
     enum CodingKeys: String, CodingKey {
-        case reason
+        case reason, consequences
         case canReport = "can_report"
         case minutesOverdue = "minutes_overdue"
     }
@@ -1160,9 +1167,14 @@ public struct GigPaymentDTO: Decodable, Sendable, Hashable {
     public let refundNote: String?
     /// A poster-fault fee charged from the hold; `nil` for every other state.
     public let gigFee: GigPaymentFeeDTO?
+    /// Until when the money is held, or that it isn't, for this reader.
+    public let holdNote: String?
+    /// What the payer can do now: "renew" a hold that ends soon, or hold the amount "again".
+    public let holdAgain: String?
 
     enum CodingKeys: String, CodingKey {
         case id, currency
+        case holdNote = "hold_note", holdAgain = "hold_again"
         case gigId = "gig_id", payerId = "payer_id", payeeId = "payee_id", capturedAt = "captured_at"
         case paymentStatus = "payment_status"
         case paymentType = "payment_type"
@@ -1194,8 +1206,12 @@ public struct GigPaymentDTO: Decodable, Sendable, Hashable {
         tipAmount: Double? = nil,
         refundedAmount: Double? = nil,
         refundNote: String? = nil,
-        gigFee: GigPaymentFeeDTO? = nil
+        gigFee: GigPaymentFeeDTO? = nil,
+        holdNote: String? = nil,
+        holdAgain: String? = nil
     ) {
+        self.holdNote = holdNote
+        self.holdAgain = holdAgain
         self.id = id
         self.gigId = gigId
         self.payerId = payerId

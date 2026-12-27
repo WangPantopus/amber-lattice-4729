@@ -1,5 +1,6 @@
 package app.pantopus.android.data.blocks
 
+import app.pantopus.android.data.api.models.settings.BlockUserResponse
 import app.pantopus.android.data.api.models.settings.UserBlocksResponse
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
@@ -21,7 +22,7 @@ class BlocksRepository
          * `POST /api/users/:userId/block` — block another user.
          * Route `backend/routes/blocks.js:13`.
          */
-        suspend fun block(userId: String): NetworkResult<Unit> = safeApiCall { api.block(userId) }.changed()
+        suspend fun block(userId: String): NetworkResult<BlockUserResponse> = safeApiCall { api.block(userId) }.changed()
 
         /**
          * `DELETE /api/users/:userId/block` — unblock a user.

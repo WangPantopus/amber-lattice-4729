@@ -2252,6 +2252,7 @@ public struct YouTabRoot: View {
                     asBusinessUserId: dest.asBusinessUserId
                 ),
                 mode: dest.kind,
+                roomPersonUserId: dest.personUserId,
                 onOpenProfile: { userId in
                     Task { @MainActor in path.append(.publicProfile(userId: userId)) }
                 },

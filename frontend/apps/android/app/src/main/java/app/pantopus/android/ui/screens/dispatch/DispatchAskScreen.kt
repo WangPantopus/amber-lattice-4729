@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.dispatch.DispatchCandidateDto
+import app.pantopus.android.data.api.models.dispatch.DraftDispatchResponse
 import app.pantopus.android.data.api.models.dispatch.StorefrontHandoffDto
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PantopusTextField
@@ -215,17 +216,39 @@ private fun AskAnswer(
         ui.businesses.isNotEmpty() -> PickerCard(ui, viewModel, asOthers = storefront != null || asksPeople || draft.crewDay != null)
     }
     val fallback = draft.fallback?.text?.takeIf { it.isNotBlank() }
-    if (fallback != null && ui.businesses.isEmpty()) {
-        // Not for something to buy, nor for work a licence covers: a task like that takes bids only from licensed businesses.
-        val taskFits = draft.licenseRequired != true && draft.suggestedRoute != DispatchAskUi.ROUTE_STOREFRONT
-        // The scrubbed summary, not the words as typed: a task is public.
-        val postTask = onPostTask?.takeIf { taskFits }?.let { open -> { open(draft.dispatch?.scope?.summary.orEmpty()) } }
-        FallbackCard(fallback, onPostAsk, postTask)
-    }
+    // The scrubbed summary, not the words as typed: a task is public.
+    val postTask = onPostTask?.takeIf { mayBeTask(draft) }?.let { open -> { open(draft.dispatch?.scope?.summary.orEmpty()) } }
+    TaskOrFallback(fallback.takeIf { ui.businesses.isEmpty() }, onPostAsk, postTask, asksPeople)
     val offersNothing = listOf(storefront, fallback, draft.crewDay).all { it == null } && ui.businesses.isEmpty()
     if (offersNothing && !asksPeople) {
         // An answer with nothing to offer (a server older than this app's reading): a calm line, never "0 results".
         PrivacyLine("We couldn't find a business for this yet. Try saying it another way.")
+    }
+}
+
+/**
+ * Not for something to buy, nor for work a licence covers: a task like that takes bids only from licensed businesses. Words that name no
+ * kind of work ("carry it upstairs") are asked of licensed businesses to be safe, and may well be a task.
+ */
+private fun mayBeTask(draft: DraftDispatchResponse): Boolean {
+    val licensed = draft.licenseRequired == true && draft.dispatch?.scope?.category != "home_other"
+    return !licensed && draft.suggestedRoute != DispatchAskUi.ROUTE_STOREFRONT
+}
+
+/** The calm ask for Pulse when no business can take it, with the way to a task; under a list of businesses the way to a task alone. */
+@Composable
+private fun TaskOrFallback(
+    fallback: String?,
+    onPostAsk: ((String) -> Unit)?,
+    onPostTask: (() -> Unit)?,
+    asksPeople: Boolean,
+) {
+    if (fallback != null) {
+        FallbackCard(fallback, onPostAsk, onPostTask)
+    } else if (onPostTask != null && !asksPeople) {
+        Column(modifier = Modifier.fillMaxWidth().placeSurface().padding(14.dp), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+            PostTaskRow(onPostTask)
+        }
     }
 }
 
@@ -432,20 +455,23 @@ private fun FallbackCard(
                 modifier = Modifier.fillMaxWidth().testTag("dispatchAsk.fallback.post"),
             )
         }
-        onPostTask?.let { post ->
-            Text(
-                "Want to pay someone for it? Post a task and people nearby send offers.",
-                fontSize = 14.sp,
-                color = PantopusColors.appTextSecondary,
-                modifier = Modifier.padding(top = Spacing.s1),
-            )
-            GhostButton(
-                title = "Post a task",
-                onClick = post,
-                modifier = Modifier.fillMaxWidth().testTag("dispatchAsk.fallback.postTask"),
-            )
-        }
+        onPostTask?.let { PostTaskRow(it) }
     }
+}
+
+@Composable
+private fun PostTaskRow(onPostTask: () -> Unit) {
+    Text(
+        "Want to pay someone for it? Post a task and people nearby send offers.",
+        fontSize = 14.sp,
+        color = PantopusColors.appTextSecondary,
+        modifier = Modifier.padding(top = Spacing.s1),
+    )
+    GhostButton(
+        title = "Post a task",
+        onClick = onPostTask,
+        modifier = Modifier.fillMaxWidth().testTag("dispatchAsk.fallback.postTask"),
+    )
 }
 
 @Composable

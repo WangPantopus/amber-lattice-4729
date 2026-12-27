@@ -26,6 +26,7 @@ import app.pantopus.android.data.api.models.chats.SendChatMessageResponse
 import app.pantopus.android.data.api.models.chats.resolvedText
 import app.pantopus.android.data.api.models.profile.UserReportRequest
 import app.pantopus.android.data.api.models.profile.UserReportResponse
+import app.pantopus.android.data.api.models.settings.BlockUserResponse
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.services.GeoApi
@@ -1297,7 +1298,7 @@ class ChatConversationViewModelTest {
         runTest {
             coEvery { repo.conversationMessages(any(), any(), any(), any(), any(), any()) } returns
                 NetworkResult.Success(ChatMessagesResponse(messages = emptyList(), hasMore = false))
-            coEvery { blocksRepo.block("u_other") } returns NetworkResult.Success(Unit)
+            coEvery { blocksRepo.block("u_other") } returns NetworkResult.Success(BlockUserResponse(success = true))
             val vm = makeViewModel()
             vm.configure(
                 mode = ChatThreadMode.Person(otherUserId = "u_other"),

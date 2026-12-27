@@ -650,6 +650,8 @@ public final class ChatConversationViewModel {
 
     /// True while the block-user call is in flight.
     public private(set) var isBlocking = false
+    /// The task this person and the one they have just blocked still have together.
+    private(set) var taskAfterBlock: BlockUserResponse.Task?
     private(set) var isHidingChat = false
     public private(set) var isChangingMute = false
     /// This person blocked the other one: the details offer no second block.
@@ -2702,13 +2704,16 @@ public final class ChatConversationViewModel {
     /// (route `backend/routes/blocks.js:13`, mounted at `/api/users`).
     /// Returns true on success so the details sheet can dismiss and the
     /// screen can pop back. No-ops for room/AI threads.
+    /// A task the two still have leaves `taskAfterBlock`, whose way out is offered at once.
     public func blockCounterparty() async -> Bool {
         guard case let .person(otherUserId) = mode, !isBlocking else { return false }
         isBlocking = true
         defer { isBlocking = false }
         do {
-            _ = try await api.request(BlocksEndpoints.block(userId: otherUserId), as: EmptyResponse.self)
+            let response = try await api.request(BlocksEndpoints.block(userId: otherUserId), as: BlockUserResponse.self)
+            taskAfterBlock = response.tasks?.first
             ReinventedViewerPresenter.shared.authorChanged()
+            NotificationCenter.default.post(name: .pantopusBlocksDidChange, object: nil)
             return true
         } catch {
             logger.warning("block user failed: \(error)")

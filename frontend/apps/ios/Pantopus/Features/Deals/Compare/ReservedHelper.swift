@@ -81,7 +81,7 @@ struct ReservedHelperCard: View {
     @ViewBuilder private var buttons: some View {
         if let bid, isPaying, !hasBar {
             DecisionButton(act: Decision.Act(id: "finish", title: bid.review.label, isBusy: model.busy == bid.id, isEnabled: mayTap)) {
-                Task { await model.book(bid) }
+                model.asksToHold = bid
             }
             .disabled(!mayTap)
             .padding(.top, Spacing.s1)
@@ -96,7 +96,7 @@ struct ReservedHelperCard: View {
                 title: reservation.pay.label,
                 isBusy: model.busy == bid.id,
                 isEnabled: mayTap || model.busy == bid.id
-            )) { Task { await model.book(bid) } }
+            )) { model.asksToHold = bid }
                 .disabled(!mayTap)
                 .padding(.top, Spacing.s1)
                 .accessibilityIdentifier("reserved.pay")

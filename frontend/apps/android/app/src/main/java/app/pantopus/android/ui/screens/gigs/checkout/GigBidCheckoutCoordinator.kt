@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.payments.PaymentIntentSheetParamsDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.data.moments.serverCode
+import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +44,9 @@ data class GigBidCheckoutState(
     val amountCents: Int? = null,
     val message: String? = null,
     val presentation: GigBidCheckoutPresentation? = null,
+    /** Whom they picked, as the poster reads the name. */
+    val helperName: String? = null,
+    val asked: Boolean = false,
 ) {
     val blocksNewBidActions: Boolean get() =
         phase !in
@@ -50,6 +54,17 @@ data class GigBidCheckoutState(
                 GigBidCheckoutPhase.Idle, GigBidCheckoutPhase.Accepted, GigBidCheckoutPhase.Canceled,
             )
     val busy: Boolean get() = phase in listOf(GigBidCheckoutPhase.Preparing, GigBidCheckoutPhase.Confirming, GigBidCheckoutPhase.Canceling)
+}
+
+/** A pick whose card wasn't through when the app closed: whom, for how much, and that nothing is held yet. */
+internal fun leftHalfway(
+    helperName: String?,
+    amount: Double?,
+    word: String,
+): String {
+    val price = amount?.let { " for ${gigMoney(it)}" }.orEmpty()
+    val picked = helperName?.let { "You picked $it$price" } ?: "You picked this $word$price"
+    return "$picked, but the hold on your card isn’t through yet. Go on with the payment, or cancel it."
 }
 
 /** Server-held bid identity survives restart. This coordinator stores no secrets or pending IDs on disk. */
@@ -86,6 +101,10 @@ class GigBidCheckoutCoordinator(
         gigId: String,
         bidId: String,
         expected: ExpectedBidDto? = null,
+        /** Whom they picked, for the words before the card. */
+        helperName: String? = null,
+        /** The screen has asked with the same words already. */
+        asked: Boolean = false,
     ) {
         if (_state.value.busy || _state.value.presentation != null) return
         if (gigId.isBlank() || bidId.isBlank()) return
@@ -96,7 +115,8 @@ class GigBidCheckoutCoordinator(
         }
         val ticket = ++generation
         this.expected = expected
-        _state.value = GigBidCheckoutState(gigId, bidId, GigBidCheckoutPhase.Preparing)
+        _state.value = GigBidCheckoutState(gigId, bidId, GigBidCheckoutPhase.Preparing, helperName = helperName ?: _state.value.helperName)
+        if (asked) _state.value = _state.value.copy(asked = true)
         scope.launch {
             if (!owns(ticket)) return@launch
             accept(ticket)
@@ -114,10 +134,12 @@ class GigBidCheckoutCoordinator(
         val ticket = ++generation
         scope.launch {
             if (!owns(ticket) || _state.value.phase != GigBidCheckoutPhase.Idle) return@launch
+            val bid = pending.single()
+            val name = bid.bidderIdentity()?.resolvedDisplayName()
             _state.value =
                 GigBidCheckoutState(
-                    gigId, pending.single().id, GigBidCheckoutPhase.RetryAccept,
-                    message = "Payment setup is pending. Resume or cancel this same ${offerWord()}.",
+                    gigId, bid.id, GigBidCheckoutPhase.RetryAccept,
+                    message = leftHalfway(name, bid.bidAmount ?: bid.amount, offerWord()), helperName = name,
                 )
         }
     }

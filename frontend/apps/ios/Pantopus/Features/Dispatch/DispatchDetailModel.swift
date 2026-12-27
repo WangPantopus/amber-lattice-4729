@@ -481,7 +481,7 @@ extension DispatchDetailModel {
                 // A late webhook: the hold shows on the next read.
             }
             await load()
-            toast = ToastMessage(text: "Held on your card. You pay when it's done.", kind: .success)
+            toast = ToastMessage(text: "Held on your card. You pay when you confirm the work.", kind: .success)
             return true
         case .canceled:
             toast = ToastMessage(text: "Nothing was held.", kind: .neutral)
