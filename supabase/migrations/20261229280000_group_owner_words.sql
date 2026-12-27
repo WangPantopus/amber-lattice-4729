@@ -5,7 +5,7 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
--- As in 20261224230000_group_chats.sql but for the words of the line. Its grants stay as they are.
+-- As in 20261224230000_group_chats.sql but for the words of the line. Only the server calls it, as before.
 CREATE OR REPLACE FUNCTION public.settle_group_chat_owner(p_room uuid) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v_owner uuid;
@@ -21,5 +21,6 @@ BEGIN
   END IF;
   RETURN v_owner;
 END $$;
+REVOKE ALL ON FUNCTION public.settle_group_chat_owner(uuid) FROM PUBLIC, anon, authenticated;
 
 COMMIT;
