@@ -271,6 +271,11 @@ function OwnerPart({ value }: { value: Item }) {
             onClick={() => void run('return', () => api.dispatchGoods.handoff(value.id, { step: 'return_confirmed', client_request_id: requestId() }), (value.rental?.deposit?.cents ?? value.deposit_cents ?? 0) > 0 ? 'Back with you. The deposit goes back to them.' : 'Back with you.')}
             className={`${PRIMARY} w-full`}>Returned fine</button>
         ) : null}
+        {value.rental?.deposit?.proposal ? (
+          <p data-testid="item.deposit.asked" className="text-[15px] text-app-text">
+            {`You asked to keep ${value.rental.deposit.proposal.kept_text || formatCents(value.rental.deposit.proposal.kept_cents)}${value.rental.deposit.proposal.back_text ? `; ${value.rental.deposit.proposal.back_text} goes back` : ''}. Waiting for their answer.`}
+          </p>
+        ) : null}
         {actions.propose_deposit || (actions.propose_deposit === undefined && value.status === 'needs_attention' && value.route_mode === 'item_rent') ? (
           <button type="button" data-testid="item.proposeDeposit" disabled={!!busy} onClick={() => setProposing(true)} className={`${QUIET} w-full`}>
             {value.rental?.deposit?.keep_part === false ? 'Keep the deposit' : 'Keep part of the deposit'}

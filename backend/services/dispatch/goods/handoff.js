@@ -352,7 +352,7 @@ async function cancel({ user, dispatchId, relist = false }) {
       ? "It is out already. Tell us about a problem if something is wrong." : "This can't be called off any more.");
   }
   if (row.completion_proof?.handoff && !comesBack(row.route_mode)) {
-    throw invalidState(row.id, 'The owner says it was handed off. Confirm it, or tell us about a problem.');
+    throw invalidState(row.id, `${row.completion_proof.handoff.by === 'runner' ? 'It was collected for you already. Confirm it when you have it' : 'The owner says it was handed off. Confirm it'}, or tell us about a problem.`);
   }
   // A sale whose card was already charged with no handoff noted is one that was picked up and whose confirmation
   // stopped half way: it is finished, not called off.
