@@ -274,7 +274,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
       const errData = err && typeof err === 'object' ? (err as Record<string, any>) : null;
       const serverData = errData?.data as Record<string, any> | undefined;
       if (serverData?.code === 'payer_authorization_required') {
-        toast.warning('Waiting for requester payment authorization. Ask the gig owner to complete payment on the gig page.');
+        toast.warning('Waiting for requester payment authorization. Ask the poster to finish the payment on the task’s page.');
       } else if (serverData?.code === 'ASSIGNMENT_CHANGED') {
         // The task changed under this screen; the existing refresh path reloads it.
         toast.error(typeof serverData.error === 'string' ? serverData.error : 'The task changed before work could start. Refresh its details.');
@@ -416,28 +416,28 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
       {/* Owner panel */}
       {isOwner && (
         <div className="bg-blue-50 rounded-xl p-6 border border-blue-200">
-          <p className="text-sm text-blue-900 font-medium mb-3">This is your gig</p>
+          <p className="text-sm text-blue-900 font-medium mb-3">This is your task</p>
           <div className="space-y-2">
             {/* Launch cut #4 (Open Gigs): editing opens the open-post composer and reopening restarts bidding; Close stays. */}
-            {launchFeatures.openGigs && <button
+            {launchFeatures.openGigs && gigStatus === 'open' && <button
               onClick={() => router.push(`/app/gigs/${gigId}/edit`)}
               className="w-full bg-app-surface text-app-text-strong py-2 rounded-lg hover:bg-app-hover font-medium"
             >
-              Edit Gig
+              Edit this task
             </button>}
             {launchFeatures.openGigs && isAssigned && (
               <button
                 onClick={handleReopenBidding}
                 className="w-full bg-app-surface text-amber-700 py-2 rounded-lg hover:bg-amber-50 font-medium border border-amber-200"
               >
-                Reopen Bidding
+                Open it for offers again
               </button>
             )}
             {(gig?.ending ? canSuggestEnding : canCancel) && <button
               onClick={openCancelModal}
               className="w-full bg-app-surface text-red-600 py-2 rounded-lg hover:bg-red-50 font-medium"
             >
-              {gig?.ending ? 'End this task' : 'Close Gig'}
+              {gig?.ending ? 'End this task' : gigStatus === 'open' ? 'Close this task' : 'Call it off'}
             </button>}
           </div>
           {/* Poster report worker no-show */}
@@ -446,7 +446,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
               onClick={() => setShowNoShowModal(true)}
               className="w-full mt-3 bg-orange-50 text-orange-700 py-2 rounded-lg hover:bg-orange-100 font-medium border border-orange-200 text-sm"
             >
-              <AlertTriangle className="w-4 h-4 inline-block" /> Report Worker No-Show
+              <AlertTriangle className="w-4 h-4 inline-block" /> Report a no-show
               {noShowCheck.minutes_overdue > 0 && (
                 <span className="ml-1 text-orange-500">({noShowCheck.minutes_overdue}min overdue)</span>
               )}
@@ -505,20 +505,20 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
       {/* Worker panel for non-owner */}
       {!isOwner && isWorker && (
         <div className="bg-green-50 rounded-xl p-6 border border-green-200">
-          <h3 className="text-lg font-semibold text-green-900 mb-2"><Wrench className="w-4 h-4 inline-block" /> You&apos;re the worker</h3>
+          <h3 className="text-lg font-semibold text-green-900 mb-2"><Wrench className="w-4 h-4 inline-block" /> You’re the helper</h3>
           <p className="text-sm text-green-800 mb-4">
             {/* An instant-accept task goes to the first helper who accepts; nobody selected them. */}
             {gigStatus === 'cancelled' ? 'This task was called off. There is nothing left to do.'
-              : gig?.owner_confirmed_at ? 'The owner confirmed your work.'
-                : `${gig?.engagement_mode === 'instant_accept' ? 'You accepted this task.' : 'The owner selected you.'} ${isCompleted
-                  ? 'You marked it as done, and the owner confirms it next.' : 'Coordinate timing and complete the task.'}`}
+              : gig?.owner_confirmed_at ? 'The poster confirmed your work.'
+                : `${gig?.engagement_mode === 'instant_accept' ? 'You accepted this task.' : 'The poster picked you.'} ${isCompleted
+                  ? 'You marked it as done, and the poster confirms it next.' : 'Coordinate timing and complete the task.'}`}
           </p>
           <div className="flex gap-2">
             <button
               onClick={onOpenChat}
               className="flex-1 bg-green-700 text-white py-2 rounded-lg hover:bg-green-800 font-semibold"
             >
-              Message Owner
+              Message the poster
             </button>
             {iAmWorkerAssigned ? (
               <button
@@ -548,7 +548,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
 
             {iAmWorkerCompleted ? (
               <div className="flex-1 flex items-center justify-center text-sm font-semibold text-green-900 bg-app-surface border border-green-300 rounded-lg">
-                {gig?.owner_confirmed_at ? 'Confirmed' : 'Waiting for owner'} <CheckCircle className="w-4 h-4 inline-block" />
+                {gig?.owner_confirmed_at ? 'Confirmed' : 'Waiting for the poster'} <CheckCircle className="w-4 h-4 inline-block" />
               </div>
             ) : null}
           </div>
@@ -677,7 +677,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
                 <span className="text-3xl"><CheckCircle className="w-8 h-8 inline-block" /></span>
                 <div>
                   <h2 className="text-lg font-bold text-app-text">Review Work</h2>
-                  <p className="text-sm text-app-text-secondary">Check the worker&apos;s submission and confirm completion.</p>
+                  <p className="text-sm text-app-text-secondary">Look at your helper’s work, then confirm it.</p>
                 </div>
               </div>
             </div>
@@ -685,7 +685,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
             <div className="px-6 py-4 space-y-4">
               {(gig?.completion_note || completionPhotos.length > 0) ? (
                 <div className="bg-app-surface-raised rounded-lg p-4 space-y-3">
-                  <p className="text-xs font-semibold text-app-text-secondary uppercase tracking-wide">Worker&apos;s Submission</p>
+                  <p className="text-xs font-semibold text-app-text-secondary uppercase tracking-wide">What your helper sent</p>
 
                   {gig?.completion_note && (
                     <div>

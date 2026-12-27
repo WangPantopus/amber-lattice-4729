@@ -64,7 +64,7 @@ function OneTask({ task, onDone }: { task: Task; onDone: () => void }) {
       </div>
       <dl className="mt-2 space-y-1 text-sm text-app-text">
         <div>{poster.name} posted it, {helper.name} {task.done_at ? `marked it done ${when(task.done_at)}` : 'is at work'}.{task.helper_note ? ` “${task.helper_note}”` : ''}</div>
-        {task.suggested_by ? <div>{by} suggests ending it{task.said ? `: “${task.said}”` : '.'} {task.why === 'no_answer' ? 'Nobody answered within a day.' : 'The other one doesn’t agree.'}</div> : null}
+        {task.suggested_by ? <div>{by} suggests ending it{task.said ? `: “${task.said}”` : '.'} {task.why === 'no_answer' ? 'Nobody answered within a day.' : task.why === 'again' ? 'They suggested it before and took it back.' : 'The other one doesn’t agree.'}</div> : null}
         {task.problem_at ? <div>{poster.name} reported a problem {when(task.problem_at)}. Their message is in the support inbox.</div> : null}
       </dl>
       <label htmlFor={`${task.id}-note`} className="mt-3 block text-sm font-semibold text-app-text">Why? Both read this sentence.</label>
