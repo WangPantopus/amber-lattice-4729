@@ -1,6 +1,7 @@
 -- A helper needs no payout setup any more before Pantopus says yes to a paid task for them, as for an offer by hand (the founder, December 27,
--- 2026): they add a bank account or a debit card once they are picked, and what they earn waits in their wallet until then. Only an account that
--- Stripe has rejected still refuses. Nothing else in send_bid_by_rule changes (20261229000220).
+-- 2026): they add their bank account once they are picked, and what they earn waits in their wallet until then (services/payoutSetup.js). Only
+-- somebody whom Stripe has refused to pay out still gets no yes. Nothing else in send_bid_by_rule changes (20261229000220).
+-- Backwards compatible: yes. The backend before this one asks for the setup itself, before a helper can turn this on.
 BEGIN;
 CREATE OR REPLACE FUNCTION public.send_bid_by_rule(p_rule_id uuid, p_rule_revision integer, p_gig_id uuid, p_gig_updated_at timestamptz, p_bid jsonb, p_thread_id uuid DEFAULT NULL, p_thread_revision integer DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
@@ -26,12 +27,12 @@ BEGIN
  starts := (p_bid->>'starts_at')::timestamptz; ends := (p_bid->>'ends_at')::timestamptz; until := (r.config->>'until')::timestamptz;
  IF starts IS NULL OR ends IS NULL OR ends <= starts OR starts <= clock_timestamp() + interval '2 hours' OR ends > until OR ends > r.ends_at THEN RETURN jsonb_build_object('error', 'OUTSIDE'); END IF;
 
- -- Both people, now: no block either way, a poster who lives somewhere we verified, a helper who is an adult and whose payout account Stripe hasn't rejected.
+ -- Both people, now: no block either way, a poster who lives somewhere we verified, a helper who is an adult and whom Stripe hasn't refused to pay out (payoutSetup.stateOf).
  IF EXISTS (SELECT FROM public."UserBlock" WHERE (blocker_user_id = g.user_id AND blocked_user_id = r.user_id) OR (blocker_user_id = r.user_id AND blocked_user_id = g.user_id))
    OR NOT EXISTS (SELECT FROM public."HomeOccupancy" WHERE user_id = g.user_id AND is_active AND verification_status = 'verified')
    OR EXISTS (SELECT FROM public."HomeOccupancy" WHERE user_id = r.user_id AND is_active AND age_band IN ('child', 'teen'))
    OR NOT EXISTS (SELECT FROM public."User" u WHERE u.id = r.user_id AND (u.adult_attested_at IS NOT NULL OR u.date_of_birth IS NOT NULL) AND (u.date_of_birth IS NULL OR u.date_of_birth <= (now() AT TIME ZONE 'UTC')::date - interval '18 years'))
-   OR EXISTS (SELECT FROM public."StripeAccount" WHERE user_id = r.user_id AND requirements->>'disabled_reason' LIKE 'rejected.%') THEN RETURN jsonb_build_object('error', 'NOT_ELIGIBLE'); END IF;
+   OR EXISTS (SELECT FROM public."StripeAccount" WHERE user_id = r.user_id AND payouts_enabled IS NOT TRUE AND requirements->>'disabled_reason' LIKE 'rejected%') THEN RETURN jsonb_build_object('error', 'NOT_ELIGIBLE'); END IF;
 
  b := jsonb_populate_record(NULL::public."GigBid", p_bid);
  IF p_thread_id IS NULL THEN

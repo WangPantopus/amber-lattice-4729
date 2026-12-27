@@ -94,7 +94,7 @@ Every write answers with the whole page. **A `409` has the newest page in `talk`
 | 409 | `BID_STANDS`, `BID_CHANGED`, `TALK_EXISTS` | As written. `TALK_EXISTS` has `talk_id`: open it |
 | 422 | `NO_BETTER`, `SAME_OFFER`, `SAY_ALL`, `TIME_MISMATCH`, `UNSAID`, `NOTHING_OPEN` | As written; the form stays open |
 | 429 | `TOO_MANY_TALKS` | You’ve started a lot of these today. Send a bid, or try again tomorrow. |
-| 400, 403 | as for a bid | Adults only, a license, a payout account that Stripe has rejected, your own task. No payout setup is needed (the founder, December 27, 2026) |
+| 400, 403 | as for a bid | Adults only, a license, `payout_refused` when Stripe has refused to pay the helper out, your own task. No payout setup is needed (the founder, December 27, 2026) |
 | 503 | `TALK_UNAVAILABLE` | We couldn’t check this right now. Please try again. (send the same `request_id`) |
 
 ## 5. The page of a discussion

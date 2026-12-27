@@ -76,7 +76,7 @@ async function understood(user, { role, subject, given, draft = null, raw = null
     return { ...terms.forPoster(gig, given, now, { negotiation, live, reserving: await require('./autoReserve').on(user) }), gig };
   }
   const accept = require('./accept');
-  const [home, adult, automatic, unpaid] = await Promise.all([places.homeOf(user.id), gigEligibility.adultRefusal(user.id, 'take tasks'), accept.autoOn(user), given.auto ? gigEligibility.payeeRefusal(user.id) : null]);
+  const [home, adult, automatic, unpaid] = await Promise.all([places.homeOf(user.id), gigEligibility.adultRefusal(user.id, 'take tasks'), accept.autoOn(user), given.auto ? accept.payoutRefusal(user.id) : null]);
   return { ...terms.forHelper(home, given, now, { adult, negotiation, automatic, unpaid, live, raw }), home };
 }
 
