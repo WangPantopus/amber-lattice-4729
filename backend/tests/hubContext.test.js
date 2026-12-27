@@ -125,6 +125,20 @@ describe('Location Resolver', () => {
     jest.mock('../utils/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }));
     jest.mock('../services/addressCalendarService', () => ({ composeForHomeId: jest.fn(async () => null), composeForHome: jest.fn(async () => null) }));
     resolveLocation = require('../services/context/locationResolver').resolveLocation;
+    // The resolver reads the person's row with their preferences, viewing location and homes embedded: each test says
+    // what those tables hold, and that row is put together from them here.
+    const { from } = require('../config/supabaseAdmin');
+    const answerWith = from.mockImplementation.bind(from);
+    from.mockImplementation = (tables) => answerWith((table) => {
+      if (table !== 'User') return tables(table);
+      const rowOf = async (name, end) => (await tables(name)[end]())?.data || null;
+      const row = { select: () => row, eq: () => row, or: () => row, order: () => row, maybeSingle: async () => ({
+        data: { preferences: await rowOf('UserNotificationPreferences', 'maybeSingle'), viewing: await rowOf('UserViewingLocation', 'single'),
+          occupancies: tables('HomeOccupancy').data || [], legacy: tables('Home').data || [] },
+        error: null,
+      }) };
+      return row;
+    });
   });
 
   function mockSupabaseChain(returnValue) {
@@ -138,7 +152,7 @@ describe('Location Resolver', () => {
       single: jest.fn().mockResolvedValue(returnValue),
       maybeSingle: jest.fn().mockResolvedValue(returnValue),
     };
-    supabase.from.mockReturnValue(chain);
+    supabase.from.mockImplementation(() => chain);
     return chain;
   }
 
