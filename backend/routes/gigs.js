@@ -444,13 +444,13 @@ function sendDealError(res, err) {
 
 // Exact access and hand-off details, the worker's live acknowledgement, delivery proof and who
 // cancelled, and why, stay with the poster (and their managers) and the assigned worker.
-const PRIVATE_TASK_FIELDS = ['access_notes', 'pickup_address', 'dropoff_address', 'pickup_notes', 'dropoff_notes',
+const PRIVATE_TASK_FIELDS = ['access_notes', 'special_instructions', 'pickup_address', 'dropoff_address', 'pickup_notes', 'dropoff_notes',
   'remote_details', 'worker_ack_status', 'worker_ack_note', 'worker_ack_eta_minutes', 'worker_ack_updated_at',
   'last_worker_reminder_at', 'delivery_proof_qr', 'delivery_proof_photos', 'cancelled_by', 'cancellation_reason',
   'confirm_by', 'confirm_told_at', 'confirmed_by_time', 'completion_problem_at'];
 // Once a worker is assigned, everyone else learns that someone was and which steps happened:
 // not who, not the arrangement's details, and the day rather than the time.
-const ASSIGNED_TASK_FIELDS = ['care_details', 'special_instructions', 'logistics_details', 'event_details'];
+const ASSIGNED_TASK_FIELDS = ['care_details', 'logistics_details', 'event_details'];
 const TASK_LIFECYCLE_TIMES = ['accepted_at', 'started_at', 'worker_completed_at', 'owner_confirmed_at', 'cancelled_at', 'updated_at'];
 const ASSIGNED_WORKER_HIDDEN = 'assigned';
 // Where a task was entered from and whom its poster had in mind stay with the people of the task, taken or not. So does

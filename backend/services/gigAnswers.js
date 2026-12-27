@@ -107,7 +107,7 @@ function answersOf(gig) {
     ['due', 'Due', remote.dueDate ? at(remote.dueDate, 'UTC', DAY) : null, true],
     ['license', 'License', gig.requires_license === true ? words(gig.license_type) || 'Needed' : null],
     ['insurance', 'Insurance', needed(gig.requires_insurance)],
-    ['special', 'Special instructions', words(gig.special_instructions)],
+    ['special', 'Special instructions', words(gig.special_instructions), true],
   ].filter(([, , value]) => value).map(([key, label, value, helperOnly = false]) => ({ key, label, value, helper_only: helperOnly }));
 }
 
