@@ -32,7 +32,7 @@ BEGIN
    OR NOT EXISTS (SELECT FROM public."HomeOccupancy" WHERE user_id = g.user_id AND is_active AND verification_status = 'verified')
    OR EXISTS (SELECT FROM public."HomeOccupancy" WHERE user_id = r.user_id AND is_active AND age_band IN ('child', 'teen'))
    OR NOT EXISTS (SELECT FROM public."User" u WHERE u.id = r.user_id AND (u.adult_attested_at IS NOT NULL OR u.date_of_birth IS NOT NULL) AND (u.date_of_birth IS NULL OR u.date_of_birth <= (now() AT TIME ZONE 'UTC')::date - interval '18 years'))
-   OR EXISTS (SELECT FROM public."StripeAccount" WHERE user_id = r.user_id AND requirements->>'disabled_reason' LIKE 'rejected.%') THEN RETURN jsonb_build_object('error', 'NOT_ELIGIBLE'); END IF;
+   OR EXISTS (SELECT FROM public."StripeAccount" WHERE user_id = r.user_id AND requirements->>'disabled_reason' LIKE 'rejected%') THEN RETURN jsonb_build_object('error', 'NOT_ELIGIBLE'); END IF;
 
  b := jsonb_populate_record(NULL::public."GigBid", p_bid);
  IF p_thread_id IS NULL THEN
