@@ -50,6 +50,9 @@ enum NavigationDrawerDestination: Hashable {
     case walletAndPayments
     /// "Order, book & shop" (spec 2.1b, 2026-12-20): the doorway to local commerce, as 🔍 and Today's Order & Book open it.
     case orderBookShop
+    /// "Marketplace" and "Tasks", the list of open tasks (founder, 2026-12-27), each while its launch key is on.
+    case marketplace
+    case openTasks
     /// "Tax appeal" (founder, 2026-12-26): whether the county values their home too high, and what to do.
     case taxAppeal
     /// "Post or ask" (spec 2.2): the same "Create or ask" sheet as + on Today and Pulse.
@@ -145,11 +148,11 @@ enum NavigationDrawerDestination: Hashable {
         case .beaconUpdates: LaunchFeatures.beacon
         case .myBeacon: LaunchFeatures.beacon && LaunchFeatures.personas
         // Launch cut #3 (Marketplace).
-        case .myListings: LaunchFeatures.marketplace
+        case .myListings, .marketplace: LaunchFeatures.marketplace
         // Launch cut #4 (Open gigs): bids, gig offers and open task posting.
         // My Tasks (the gigs you posted) is off in the menu too (founder,
         // 2026-11-17); the home's own Tasks row stays.
-        case .myTasks, .myBids, .offersAndBids, .postTask, .businessPostTask: LaunchFeatures.openGigs
+        case .openTasks, .myTasks, .myBids, .offersAndBids, .postTask, .businessPostTask: LaunchFeatures.openGigs
         // Launch cuts #6 + #4 + #3: "Discover Neighbors" opens the Discover
         // hub (business, open-task and listing rails), not people search.
         case .discoverNeighbors: LaunchFeatures.businessDirectory && LaunchFeatures.openGigs && LaunchFeatures.marketplace

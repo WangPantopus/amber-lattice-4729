@@ -394,8 +394,8 @@ extension NavigationDrawerViewModel {
         let noBusinesses = businessesLoaded && businesses.isEmpty
         return [
             NavigationDrawerSection(id: "do", overline: "Do", items: [
-                Self.item(.store, "Order, book & shop", .orderBookShop),
-                Self.item(.plusCircle, "Post or ask", .postOrAsk),
+                Self.item(.store, "Order, book & shop", .orderBookShop), Self.item(.tag, "Marketplace", .marketplace),
+                Self.item(.briefcase, "Tasks", .openTasks), Self.item(.plusCircle, "Post or ask", .postOrAsk),
                 Self.item(.wallet, "Pay & Wallet", .walletAndPayments), .taxAppeal
             ]),
             NavigationDrawerSection(id: "activity", overline: "Activity", items: activity),

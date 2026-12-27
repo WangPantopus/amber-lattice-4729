@@ -195,6 +195,7 @@ extension OrderBookShopView {
                 cta: EmptyState.CTA(title: "Use my location") { await model.useMyLocation() }
             )
             link(icon: .home, "Add your home", identifier: "orderBookShop.addHome") { actions.addHome() }
+            marketplace
         }
         // The note keeps its own height, so the link stands right under it.
         .fixedSize(horizontal: false, vertical: true)

@@ -69,7 +69,7 @@ struct TodayNowSkeleton: View {
                     if !typeSize.isAccessibilitySize {
                         SkyShape()
                     }
-                    TodayAskBar(onAsk: onAsk)
+                    TodayAsk(onAsk: onAsk)
                 }
                 .padding(.top, Spacing.s3)
                 .placeColumn(.leading, order: 1)
@@ -100,7 +100,7 @@ struct TodayCouldNotLoad: View {
         ScrollView {
             PlaceColumns(groupsOnPhones: true) {
                 VStack(spacing: Spacing.s4) {
-                    TodayAskBar(onAsk: onAsk)
+                    TodayAsk(onAsk: onAsk)
                     PlaceGroupSurface(horizontalPadding: 18) {
                         VStack(alignment: .leading, spacing: Spacing.s2) {
                             Text(NeedsYouSentences.dayTitle)
