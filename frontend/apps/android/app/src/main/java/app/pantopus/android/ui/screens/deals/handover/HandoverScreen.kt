@@ -47,6 +47,7 @@ import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealRows
 import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.deals.hold.HoursEnded
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.screens.settings.rules.CarePage
@@ -84,7 +85,7 @@ fun HandoverScreen(
     val online by viewModel.online.collectAsStateWithLifecycle()
     var showsCode by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState()
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.shown() }
     LifecycleStartEffect(Unit) {
         viewModel.follow()
         onStopOrDispose {
@@ -274,8 +275,9 @@ private fun Said(
 ) {
     // A wrong code is said at its field, as long as that is there.
     val said = ui.said?.takeIf { it.what != CODE || ui.now?.code?.enabled != true }
-    if (said == null && online) return
+    if (said == null && ui.hoursEnd == null && online) return
     DealGroup {
+        ui.hoursEnd?.let { HoursEnded(it) }
         said?.let { DealCard(it.words, null, Modifier.testTag("handover.said"), live = true) }
         if (!online) DealCard(OFFLINE, null, Modifier.testTag("handover.offline"), tone = DealTone.Warn, live = true)
     }

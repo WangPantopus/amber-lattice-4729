@@ -41,35 +41,40 @@ private fun HoldHoursPage(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
-    LaunchedEffect(ui.done) { if (ui.done) onBack() }
+    LaunchedEffect(ui.end) {
+        ui.end?.let {
+            HoursSaid.handOver(it)
+            onBack()
+        }
+    }
     val back: () -> Unit = { if (!viewModel.back()) onBack() }
     BackHandler(enabled = ui.words != null || ui.working) { viewModel.back() }
     val sheet = ui.sheet
     val words = ui.words
+    ui.toChoose?.let {
+        HoursToChange(it, ui, online, viewModel, back)
+        return
+    }
     // The words begin at their top, not where the hours were.
     key(words != null) {
         CarePage(title = if (words != null) WORDS_TITLE else HOURS_TITLE, onBack = back, modifier = Modifier.testTag("hours.page")) {
-            val over = ui.over
+            val blocked = sheet?.blocked
             when {
-                over != null -> DealCard(over, null, Modifier.testTag("hours.over"), onClick = onBack, live = true)
+                ui.gone ->
+                    DealCard("This isn’t here any more.", null, Modifier.testTag("hours.gone"), onClick = onBack, live = true)
                 ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
-                sheet == null -> CareRowsPlaceholder(rows = 4)
-                else -> {
+                sheet != null && blocked != null -> CantChange(sheet, blocked, onBack)
+                words != null -> {
                     ui.problem?.let { ComesIntoView(there = true) { DealSaid(it, Modifier.testTag("hours.problem")) } }
-                    val blocked = sheet.blocked
-                    when {
-                        blocked != null -> CantChange(sheet, blocked, onBack)
-                        words != null ->
-                            WordsToAllow(words, online, ui.working, onYes = viewModel::allow, onChange = { viewModel.back() })
-                        else -> HoursToChange(sheet, ui, online, viewModel, onBack)
-                    }
+                    WordsToAllow(words, online, ui.working, onYes = viewModel::allow, onChange = { viewModel.back() })
                 }
+                else -> CareRowsPlaceholder(rows = 4)
             }
         }
     }
 }
 
-/** A card is held, or the bank is being asked: what they have, and why it stays for now. */
+/** A card is held, the bank is being asked, or it was used up: what they have, and why it stays. */
 @Composable
 private fun CantChange(
     sheet: HoldHoursSheetDto,
@@ -92,9 +97,14 @@ private fun HoursToChange(
     online: Boolean,
     viewModel: HoldHoursViewModel,
     onBack: () -> Unit,
-) {
-    HoursFields(sheet.hours, ui.week, ui.weekend, viewModel::change)
-    DealButtons(
+) = HoursPage(
+    sheet.hours,
+    ui.week,
+    ui.weekend,
+    viewModel::change,
+    onBack,
+    Modifier.testTag("hours.page"),
+    save =
         DealAction(
             sheet.save,
             viewModel::readWords,
@@ -102,7 +112,7 @@ private fun HoursToChange(
             busy = ui.working,
             tag = "hours.save",
         ),
-        quiet = DealAction("Back", onBack, busy = ui.working, tag = "hours.back"),
-        why = DealWords.OFFLINE.takeIf { !online },
-    )
-}
+    quiet = DealAction("Back", onBack, busy = ui.working, tag = "hours.back"),
+    problem = ui.problem,
+    why = DealWords.OFFLINE.takeIf { !online },
+)

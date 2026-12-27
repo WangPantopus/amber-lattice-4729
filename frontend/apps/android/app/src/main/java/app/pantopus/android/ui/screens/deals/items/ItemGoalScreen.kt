@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.ai.AICareControlDto
 import app.pantopus.android.data.api.models.deals.DealPageResponse
@@ -55,6 +56,7 @@ import app.pantopus.android.ui.screens.deals.ResultRow
 import app.pantopus.android.ui.screens.deals.ThingPhoto
 import app.pantopus.android.ui.screens.deals.bid.otherClockName
 import app.pantopus.android.ui.screens.deals.cardFrom
+import app.pantopus.android.ui.screens.deals.hold.HoursEnded
 import app.pantopus.android.ui.screens.deals.hold.SearchPermission
 import app.pantopus.android.ui.screens.deals.learning.StartedByRepeat
 import app.pantopus.android.ui.screens.deals.work.DealControls
@@ -96,7 +98,11 @@ fun ItemGoalScreen(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     var asksKind by rememberSaveable { mutableStateOf<String?>(null) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.shown() }
+    LifecycleStartEffect(Unit) {
+        viewModel.follow()
+        onStopOrDispose { viewModel.unfollow() }
+    }
     LaunchedEffect(ui.closed) { if (ui.closed) routes.onBack() }
     val goal = ui.goal
     val press: (AICareControlDto) -> Unit = { control ->
@@ -116,6 +122,7 @@ fun ItemGoalScreen(
     ) {
         // Pressed far down the page it would be out of sight up here.
         ui.said?.let { ComesIntoView(there = true) { DealSaid(it, Modifier.testTag("goal.said")) } }
+        ui.hoursEndAlone?.let { HoursEnded(it) }
         // The choice itself is gone: nobody else lives there any more.
         ui.homeSaid?.takeIf { goal?.household?.options.isNullOrEmpty() }?.let { HomeSaid(it) }
         when {
@@ -269,6 +276,7 @@ private fun BuyerPart(
         SearchPermission(
             it,
             ui.permissionSaid,
+            ui.hoursEnd,
             onOpen = { routes.onPermission(goal.id) },
             onHours = { routes.onHours(goal.id) },
             onTakeBack = viewModel::takeBack.takeIf { online && ui.working == null },

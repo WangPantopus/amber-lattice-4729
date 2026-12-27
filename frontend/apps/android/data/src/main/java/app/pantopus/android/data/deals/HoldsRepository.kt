@@ -37,18 +37,20 @@ class HoldsRepository
 
         suspend fun takeBack(dealId: String): NetworkResult<HoldPermissionDto?> = safeApiCall { api.takeBack(dealId).permission }
 
-        suspend fun hours(dealId: String): NetworkResult<HoldHoursSheetDto> = safeApiCall { api.hours(dealId) }
+        /** A 404 says by its code that only the permission is over; without one it is the switch. */
+        suspend fun hours(dealId: String): NetworkResult<HoldHoursSheetDto> = safeApiCall(surfaceNotFoundBody = true) { api.hours(dealId) }
 
         suspend fun hoursWords(
             dealId: String,
             chosen: HoldHoursYes,
-        ): NetworkResult<HoldWordsDto> = safeApiCall { api.hoursWords(dealId, chosen.toJson()) }
+        ): NetworkResult<HoldWordsDto> = safeApiCall(surfaceNotFoundBody = true) { api.hoursWords(dealId, chosen.toJson()) }
 
         suspend fun changeHours(
             dealId: String,
             chosen: HoldHoursYes,
             proof: String,
-        ): NetworkResult<HoldPermissionDto?> = safeApiCall { api.changeHours(dealId, proof, chosen.toJson()).permission }
+        ): NetworkResult<HoldPermissionDto?> =
+            safeApiCall(surfaceNotFoundBody = true) { api.changeHours(dealId, proof, chosen.toJson()).permission }
 
         suspend fun receipt(offerId: String): NetworkResult<HoldReceiptDto> = safeApiCall { api.receipt(offerId) }
 

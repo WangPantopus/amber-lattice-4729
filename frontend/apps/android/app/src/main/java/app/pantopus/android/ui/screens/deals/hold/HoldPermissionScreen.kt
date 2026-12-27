@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.deals.CardHoldSheetDto
 import app.pantopus.android.data.api.models.deals.HoldPermissionDto
 import app.pantopus.android.data.api.models.deals.HoldSheetDto
+import app.pantopus.android.data.api.models.deals.HoldTextDto
 import app.pantopus.android.data.api.models.deals.HoldWordsDto
 import app.pantopus.android.ui.components.CareCard
 import app.pantopus.android.ui.components.CareRowsPlaceholder
@@ -71,11 +72,15 @@ private fun HoldPermissionPage(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     var asksToTakeBack by rememberSaveable { mutableStateOf(false) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.shown() }
     LaunchedEffect(ui.done) { if (ui.done) routes.onBack() }
     val back: () -> Unit = { if (!viewModel.back()) routes.onBack() }
     BackHandler(enabled = ui.step != HoldStep.Reserve || ui.working) { viewModel.back() }
     val sheet = ui.sheet
+    ui.hoursToChoose?.let {
+        HoursStep(it, ui.draft, viewModel, back)
+        return
+    }
     // Each step begins at its top: the last one's place on the page isn't this one's.
     key(ui.step) {
         CarePage(title = ui.step.title, onBack = back, modifier = Modifier.testTag("hold.${ui.step.name}")) {
@@ -86,6 +91,8 @@ private fun HoldPermissionPage(
                 sheet == null -> CareRowsPlaceholder(rows = 4)
                 else -> {
                     ui.problem?.let { ComesIntoView(there = true) { DealSaid(it, Modifier.testTag("hold.problem")) } }
+                    // Nothing stands any more that it could be said under.
+                    ui.hoursEnd?.takeIf { sheet.given?.hours == null }?.let { HoursEnded(it) }
                     Step(sheet, ui, online, viewModel, routes) { asksToTakeBack = true }
                 }
             }
@@ -131,7 +138,7 @@ private fun Step(
     when {
         blocked != null -> {
             // What stands can be read, also when nothing new can be allowed: a seller has said yes, for one.
-            Given(sheet.given, onHours)
+            Given(sheet.given, ui.hoursEnd, onHours)
             DealCard(blocked.line, null, Modifier.testTag("hold.blocked"), tone = DealTone.Warn, live = true)
             DealButtons(
                 DealAction("Change search", { routes.onEdit(viewModel.dealId) }, tag = "hold.edit").takeIf { blocked.code in SAY_IT_FIRST },
@@ -140,7 +147,6 @@ private fun Step(
         }
         ui.step == HoldStep.Reserve -> ReserveStep(sheet, ui, online, viewModel, routes.onBack, onHours, onTakeBack)
         ui.step == HoldStep.Card -> CardStep(sheet.hold, ui, online, viewModel, routes.onAddCard)
-        ui.step == HoldStep.Hours -> HoursStep(sheet.hold, ui.draft, viewModel)
         else ->
             ui.words?.let {
                 WordsToAllow(it, online, ui.working, onYes = viewModel::allow, onChange = { viewModel.go(HoldStep.Card) })
@@ -155,13 +161,14 @@ private val SAY_IT_FIRST = setOf("NOT_NEGOTIATING", "KIND_MISSING", "LIMIT_MISSI
 @Composable
 private fun Given(
     given: HoldPermissionDto?,
+    hoursEnd: HoursEnd?,
     onHours: () -> Unit,
 ) {
     if (given?.stands != true) return
     var reads by rememberSaveable { mutableStateOf(false) }
     DealGroup {
         DealCard(given.title, given.line, Modifier.testTag("hold.given"), tone = DealTone.Good)
-        AllowedHours(given.hours, "hold.given.hours", onHours)
+        AllowedHours(given.hours, "hold.given.hours", hoursEnd, onHours)
         given.text?.takeIf { it.isNotBlank() }?.let { words ->
             CareTextAction(if (reads) "Close" else "Read what you allowed", { reads = !reads }, Modifier.testTag("hold.given.read"))
             if (reads) AllowedWords(words)
@@ -183,7 +190,7 @@ private fun ReserveStep(
     val reserve = sheet.reserve
     val draft = ui.draft
     val stands = sheet.given?.stands == true
-    Given(sheet.given, onHours)
+    Given(sheet.given, ui.hoursEnd, onHours)
     DealHeading(reserve.title)
     DealRows(reserve.rows, Modifier.testTag("hold.search"))
     DealChoice(
@@ -260,9 +267,10 @@ private fun CardStep(
         enabled = !ui.working && hold.blocked == null,
         box = true,
     )
-    hold.notes.filter { it.title != null }.forEach { DealCard(it.title.orEmpty(), it.line, tone = DealTone.Warn) }
+    val notes = hold.notes.filterNot { it.key == HoldTextDto.HOURS && hold.hours.about != null }
+    notes.filter { it.title != null }.forEach { DealCard(it.title.orEmpty(), it.line, tone = DealTone.Warn) }
     hold.cards.firstOrNull { it.id == draft.cardId }?.line?.let { DealNote(it, Modifier.testTag("hold.cardLine")) }
-    hold.notes.filter { it.title == null }.forEach { note -> note.line?.let { DealNote(it) } }
+    notes.filter { it.title == null }.forEach { note -> note.line?.let { DealNote(it) } }
     DealButtons(
         DealAction(
             hold.allow,
@@ -335,24 +343,31 @@ private fun HoursStep(
     hold: CardHoldSheetDto,
     draft: HoldDraft,
     viewModel: HoldPermissionViewModel,
+    onBack: () -> Unit,
 ) {
     var week by rememberSaveable(stateSaver = RangeSaver) { mutableStateOf(draft.week) }
     var weekend by rememberSaveable(stateSaver = RangeSaver) { mutableStateOf(draft.weekend) }
-    HoursFields(hold.hours, week, weekend) { days, ends ->
-        week = days
-        weekend = ends
-    }
-    DealButtons(
-        DealAction(
-            "Save hours",
-            {
-                viewModel.change(draft.copy(week = week, weekend = weekend))
-                viewModel.go(HoldStep.Card)
-            },
-            enabled = week.problem == null && weekend.problem == null,
-            tag = "hold.saveHours",
-        ),
-        quiet = DealAction("Back", { viewModel.go(HoldStep.Card) }, tag = "hold.hoursBack"),
+    HoursPage(
+        hold.hours,
+        week,
+        weekend,
+        { days, ends ->
+            week = days
+            weekend = ends
+        },
+        onBack,
+        Modifier.testTag("hold.Hours"),
+        save =
+            DealAction(
+                "Save hours",
+                {
+                    viewModel.change(draft.copy(week = week, weekend = weekend))
+                    viewModel.go(HoldStep.Card)
+                },
+                enabled = week.problem == null && weekend.problem == null,
+                tag = "hold.saveHours",
+            ),
+        quiet = DealAction("Back", onBack, tag = "hold.hoursBack"),
     )
 }
 

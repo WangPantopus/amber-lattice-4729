@@ -55,11 +55,9 @@ data class HoldHoursRowDto(
 @JsonClass(generateAdapter = true)
 data class HoldChangeDto(
     val label: String,
-    val path: String = "",
-) {
-    /** The search it is for: `/api/ai/deals/{id}/hold-permission/hours`. */
-    val dealId: String? get() = path.substringAfter("/deals/", "").substringBefore('/').ifBlank { null }
-}
+    /** The search it is for, on an offer: that page doesn't know it. */
+    @Json(name = "deal_id") val dealId: String? = null,
+)
 
 @JsonClass(generateAdapter = true)
 data class HoldTakeBackDto(
@@ -126,7 +124,13 @@ data class CardHoldSheetDto(
 data class HoldTextDto(
     val title: String? = null,
     val line: String? = null,
-)
+    /** Which one of the notes: [HOURS] says what [HoldHoursDto.about] says beside the row already. */
+    val key: String? = null,
+) {
+    companion object {
+        const val HOURS = "hours"
+    }
+}
 
 @JsonClass(generateAdapter = true)
 data class HoldCardDto(
@@ -161,13 +165,19 @@ data class HoldHoursDto(
     val title: String = "",
     @Json(name = "any_hour") val anyHour: HoldTextDto? = null,
     val waits: HoldTextDto? = null,
-    /** That 8 AM to 9 PM is only how it begins: read beside the row "Hours", before they agree. */
+    /** That 8 AM to 9 PM is only how it begins: read beside the row "Hours", before they agree. Null once they have. */
     val about: String? = null,
     /** "Any time", and what it means for them: read as long as it is on. */
     val any: HoldTextDto? = null,
     /** Under a range that goes past midnight. */
     @Json(name = "past_midnight") val pastMidnight: String? = null,
 ) {
+    /** These are its hours. */
+    fun isAt(
+        week: HoldRangeDto,
+        weekend: HoldRangeDto,
+    ): Boolean = this.week.sameAs(week) && this.weekend.sameAs(weekend)
+
     override fun toString(): String = "HoldHours"
 }
 
@@ -220,7 +230,7 @@ data class HoldHoursYes(
     }
 
     /** These are the hours that [now] says. */
-    fun isIn(now: HoldHoursDto): Boolean = week.sameAs(now.week) && weekend.sameAs(now.weekend)
+    fun isIn(now: HoldHoursDto): Boolean = now.isAt(week, weekend)
 
     override fun toString(): String = "HoldHoursYes"
 }

@@ -5,7 +5,6 @@ package app.pantopus.android.ui.screens.deals.hold
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.pantopus.android.data.api.models.deals.HoldHoursDto
 import app.pantopus.android.data.api.models.deals.HoldHoursSheetDto
 import app.pantopus.android.data.api.models.deals.HoldHoursYes
 import app.pantopus.android.data.api.models.deals.HoldRangeDto
@@ -28,8 +27,8 @@ import javax.inject.Inject
 data class HoldHoursUi(
     val loading: Boolean = true,
     val failed: Boolean = false,
-    /** Why there is nothing to change any more. */
-    val over: String? = null,
+    /** The switch is off. */
+    val gone: Boolean = false,
     val sheet: HoldHoursSheetDto? = null,
     val week: HoldRangeDto = HoldRangeDto(),
     val weekend: HoldRangeDto = HoldRangeDto(),
@@ -38,9 +37,12 @@ data class HoldHoursUi(
     val asked: HoldHoursYes? = null,
     val working: Boolean = false,
     val problem: String? = null,
-    /** They are theirs now: the page it was opened from says so. */
-    val done: Boolean = false,
+    /** It closes: the hours are changed, or there is nothing to change any more. The page it was opened from says which. */
+    val end: HoursEnd? = null,
 ) {
+    /** The hours are being chosen, not read or refused. */
+    val toChoose: HoldHoursSheetDto? get() = sheet?.takeIf { it.blocked == null && words == null && !gone }
+
     override fun toString(): String = "HoldHoursUi(${words != null})"
 }
 
@@ -62,33 +64,41 @@ class HoldHoursViewModel
         private val _ui = MutableStateFlow(HoldHoursUi())
         val ui: StateFlow<HoldHoursUi> = _ui.asStateFlow()
 
+        /** A yes that may have gone through without an answer. */
+        private var unheard: HoldHoursYes? = null
+
         fun load() {
             if (_ui.value.working) return
             _ui.update { it.copy(loading = true) }
             viewModelScope.launch { read() }
         }
 
-        /** [why]: said instead, when there is nothing left to change. */
+        /** [why]: said when the permission is over, in place of the server's words for that. */
         private suspend fun read(why: String? = null): HoldHoursSheetDto? {
             val answer = holds.hours(dealId)
             _ui.update { now ->
                 when (answer) {
                     is NetworkResult.Success -> now.with(answer.data)
-                    is NetworkResult.Failure ->
-                        if (answer.error == NetworkError.NotFound) {
-                            now.copy(loading = false, over = why ?: OVER, words = null, asked = null)
-                        } else {
-                            now.copy(loading = false, failed = now.sheet == null)
-                        }
+                    is NetworkResult.Failure -> now.without(answer.error, why)
                 }
             }
             return (answer as? NetworkResult.Success)?.data
         }
 
+        private fun HoldHoursUi.without(
+            error: NetworkError,
+            why: String? = null,
+        ): HoldHoursUi =
+            when {
+                error.dealCode == NO_PERMISSION -> copy(loading = false, end = HoursEnd(why ?: error.message, isChanged = false))
+                error.code == NOT_FOUND -> copy(loading = false, gone = true, words = null, asked = null)
+                else -> copy(loading = false, failed = sheet == null)
+            }
+
         private fun HoldHoursUi.with(read: HoldHoursSheetDto): HoldHoursUi {
             val before = sheet
-            val same = before != null && before.revision == read.revision && before.hours.sameAs(read.hours)
-            val kept = copy(loading = false, failed = false, over = null, sheet = read)
+            val same = before != null && before.revision == read.revision && before.hours.isAt(read.hours.week, read.hours.weekend)
+            val kept = copy(loading = false, failed = false, gone = false, sheet = read)
             return if (same) {
                 if (read.blocked == null) kept else kept.copy(words = null, asked = null)
             } else {
@@ -109,6 +119,7 @@ class HoldHoursViewModel
             if (now.working) return true
             if (now.words != null && now.problem == DealWords.UNHEARD) {
                 // Whether they went through isn't known: the hours they have are read, not the ones they wished for.
+                unheard = null
                 _ui.value = HoldHoursUi()
                 load()
             } else {
@@ -152,7 +163,7 @@ class HoldHoursViewModel
                         holds.changeHours(dealId, asked.copy(verifiedBy = verifiedBy), token)
                     }
                 when (outcome) {
-                    HoldProof.Outcome.Went -> _ui.update { it.copy(working = false, done = true) }
+                    HoldProof.Outcome.Went -> went()
                     HoldProof.Outcome.Closed -> _ui.update { it.copy(working = false) }
                     is HoldProof.Outcome.NotProven -> _ui.update { it.copy(working = false, problem = outcome.message) }
                     is HoldProof.Outcome.Refused -> refused(asked, outcome.error)
@@ -160,17 +171,16 @@ class HoldHoursViewModel
             }
         }
 
-        /** Whether they have the hours they said yes to; null when the permission is over, or was used at once in the new hours. */
+        private fun went() = _ui.update { it.copy(working = false, end = HoursEnd(ARE_CHANGED, isChanged = true)) }
+
+        /**
+         * Whether the newest permission has the hours they said yes to, also when a card was held under it at once; null when it
+         * is over.
+         */
         private suspend fun nowStand(yes: HoldHoursYes): Boolean? =
             when (val answer = holds.hours(dealId)) {
                 is NetworkResult.Success -> yes.isIn(answer.data.hours)
-                is NetworkResult.Failure ->
-                    if (answer.error == NetworkError.NotFound) {
-                        _ui.update { it.copy(over = OVER, words = null, asked = null) }
-                        null
-                    } else {
-                        false
-                    }
+                is NetworkResult.Failure -> if (answer.error.code == NOT_FOUND) null else false
             }
 
         /** The server's own words. What it was about is read once more, since something there changed. */
@@ -178,10 +188,16 @@ class HoldHoursViewModel
             yes: HoldHoursYes,
             error: NetworkError,
         ) {
+            // They are theirs already, by the yes itself or by the one before it whose answer got lost.
+            if (error.dealCode == HOURS_SAME && (yes.textKey != null || unheard?.isAsIn(yes) == true)) return went()
             val isLost = error.isUnheard || (error is NetworkError.Server && yes.textKey != null)
-            if (isLost) return _ui.update { it.copy(working = false, problem = DealWords.UNHEARD) }
-            // Why it is over is the server's to say; a proof that was used up isn't the reason.
-            val now = read(error.message.takeIf { error.code == CONFLICT })
+            if (isLost) {
+                if (yes.textKey != null) unheard = yes
+                // It may be over meanwhile; then that is said.
+                read()
+                return _ui.update { it.copy(working = false, problem = DealWords.UNHEARD) }
+            }
+            val now = read(error.message.takeIf { error.dealCode in OVER_BY })
             if (error.dealCode == TEXT_CHANGED && now != null && yes.isAnother(now)) {
                 // Other words than they read, or than this page knew: these are read first.
                 val again = yes.copy(textVersion = now.textVersion, textKey = null, verifiedBy = null)
@@ -204,13 +220,18 @@ class HoldHoursViewModel
         private fun HoldHoursYes.isAnother(now: HoldHoursSheetDto): Boolean =
             now.blocked == null && now.revision == revision && (textKey != null || now.textVersion != textVersion)
 
-        companion object {
-            private const val TEXT_CHANGED = "TEXT_CHANGED"
-            private const val FORBIDDEN = 403
-            private const val CONFLICT = 409
-            private const val OVER = "There’s nothing to change here any more. You can allow a new one."
-            private const val CHANGED = "Your hours have changed. Look at them again first."
+        private fun HoldHoursYes.isAsIn(other: HoldHoursYes): Boolean = week.sameAs(other.week) && weekend.sameAs(other.weekend)
 
-            private fun HoldHoursDto.sameAs(read: HoldHoursDto): Boolean = week.sameAs(read.week) && weekend.sameAs(read.weekend)
+        companion object {
+            private const val NO_PERMISSION = "PERMISSION_NOT_FOUND"
+            private const val TEXT_CHANGED = "TEXT_CHANGED"
+            private const val HOURS_SAME = "HOURS_SAME"
+
+            /** What ended it in the very moment of their yes. */
+            private val OVER_BY = setOf("SEARCH_CHANGED", "PAUSED")
+            private const val FORBIDDEN = 403
+            private const val NOT_FOUND = 404
+            private const val ARE_CHANGED = "Your hours are changed."
+            private const val CHANGED = "Your hours have changed. Look at them again first."
         }
     }

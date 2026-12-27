@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.deals.hold
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.deals.CardHoldSheetDto
 import app.pantopus.android.data.api.models.deals.HoldPermissionDto
 import app.pantopus.android.data.api.models.deals.HoldSheetDto
 import app.pantopus.android.data.api.models.deals.HoldWordsDto
@@ -42,9 +43,14 @@ data class HoldPermissionUi(
     val asked: HoldYes? = null,
     val working: Boolean = false,
     val problem: String? = null,
+    /** What became of changing the hours of what stands. */
+    val hoursEnd: HoursEnd? = null,
     /** Allowed, or taken back: the search's own page says it. */
     val done: Boolean = false,
 ) {
+    /** The hours are being chosen. */
+    val hoursToChoose: CardHoldSheetDto? get() = sheet?.takeIf { step == HoldStep.Hours && it.blocked == null && !gone }?.hold
+
     override fun toString(): String = "HoldPermissionUi($step)"
 }
 
@@ -65,6 +71,12 @@ class HoldPermissionViewModel
         val online: StateFlow<Boolean> = network.isOnline
         private val _ui = MutableStateFlow(HoldPermissionUi())
         val ui: StateFlow<HoldPermissionUi> = _ui.asStateFlow()
+
+        /** The page is in front, also after the hours' sheet over it. */
+        fun shown() {
+            _ui.update { it.copy(hoursEnd = HoursSaid.take()) }
+            load()
+        }
 
         /** Also on coming back: a card may have been added, and the search may be another one by now. */
         fun load() {

@@ -38,6 +38,7 @@ import app.pantopus.android.ui.screens.deals.work.dayLong
 import app.pantopus.android.ui.screens.deals.work.dayShort
 import app.pantopus.android.ui.screens.deals.work.time
 import app.pantopus.android.ui.theme.PantopusColors
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -133,25 +134,26 @@ internal fun HourBoxes(
     tag: String,
     /** Of which days, for a screen reader, where a page has them more than once. */
     of: String? = null,
+    says: (LocalTime) -> String = ::clockWords,
     /** The clock for the beginning, or for the end. */
     onPick: (starts: Boolean) -> Unit,
 ) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     val days = of?.let { "$it, " }.orEmpty()
-    HourBox("${days}From", from, "$tag.from", Modifier.weight(1f)) { onPick(true) }
+    HourBox("${days}From", says(from.time()), "$tag.from", Modifier.weight(1f)) { onPick(true) }
     Text("to", fontSize = 15.sp, color = PantopusColors.appTextSecondary)
-    HourBox("${days}Until", to, "$tag.to", Modifier.weight(1f)) { onPick(false) }
+    HourBox("${days}Until", says(to.time()), "$tag.to", Modifier.weight(1f)) { onPick(false) }
 }
+
+private fun clockWords(time: LocalTime): String = time.format(if (time.minute == 0) HOUR else CLOCK)
 
 @Composable
 private fun HourBox(
     label: String,
-    value: String,
+    words: String,
     tag: String,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
-    val time = value.time()
-    val words = time.format(if (time.minute == 0) HOUR else CLOCK)
     Box(
         modifier =
             modifier
