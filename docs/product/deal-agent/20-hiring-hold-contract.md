@@ -1,0 +1,504 @@
+# Booking a helper by itself: one automatic hold for one task
+
+**For:** the server, the web, iPhone (with iPad and the open Duo) and Android. **Written before the code** on December 27, 2026. Nothing here is built.
+**Why now:** the founder decided on December 26, 2026 that hiring isn't left out of automatic holds any more: "drop the no hiring as well" (passed on by the lead). It is built switched off, behind a switch of its own, so that buying things can go on first.
+**What it stands on:** [13-spending-rules.md](./13-spending-rules.md) for limits, card, hours, permission and mistakes; [17-founder-review.md](./17-founder-review.md), 1.4, for the poster's "Handle everything"; [09-commitment-contract.md](./09-commitment-contract.md), sections 4, 10 and 11.2; [Revision 2](./design-revision-2.html), page 21, 5D: "Eligible scheduled fixed-scope work only. Check hold timing, work start, cancellation and completion. Exclude Need now, regulated or variable-scope work until separately approved."
+
+Where this page says nothing, the rule for things in 13 holds. **(proposed)** marks what this page decides itself; section 17 has those that people will feel. Until the founder has said yes to them, 13 ("Hiring is not part of this") and 17, 1.4 ("It never pays, holds or charges") stay as they are.
+
+The people in the examples: Maya has a task, "Leaf cleanup", on Saturday, January 2, between 9 AM and noon. Alex offers it for $85, 10–11 AM, with everything it asks for. Pantopus books on Friday at 4:02 PM, on a Visa.
+
+## 1. In short
+
+- A poster who lets Pantopus "Handle everything" can allow one thing more: **to book the helper too, and hold their card for it, without a tap.** One task, one helper, one hold, once.
+- A hold isn't a charge. The money is charged and paid as for every task: once the poster confirms the work.
+- It books **the bid it recommends on the page, or nobody.** When that one can't be booked by itself, it does what it does today: it reserves them for two hours and asks the poster to pay.
+- **The helper is never booked for something they haven't read.** Their answer has to be newer than the last change of the task, with the hours, and with nothing left open.
+- **For 30 minutes nobody has to do anything:** the poster cancels free, and the helper doesn't have the address yet. **(proposed)**
+- Everything is asked in one step in the database, the bank is asked after it, and everything is asked once more before anybody is booked. A stop that comes in between wins.
+
+## 2. The switch and the limits
+
+**`deal_auto_hire`, off.** It needs `open_gigs`, `gig_scope`, `taken_care_of`, `deal_agent`, `deal_reserve` and `deal_auto_reserve`. It doesn't need `deal_auto_hold`: each can be on without the other. Off means what 13, section 14, says: no new hold and no new permission, and who is booked stays booked with every button.
+
+**Decided, the same as for things and in one count with them:**
+
+| Limit | At most | Where it is counted today |
+|---|---|---|
+| One booking, with every fee | $250 | A poster pays no fee today, so it is the bid (`compare.POSTER_FEE_CENTS`) |
+| One person, one calendar month | $500, with everything they pay or have held by card in Pantopus | `person_card_month`: it counts tasks already |
+| Open automatic holds of one person | 1, a thing or a task | `reserve_item_hold`, `ONE_OPEN`: it looks at every `AgentAttempt` of theirs, whatever it is for |
+| Cards | Credit only | `item_hold_length`, `itemHold.isStill` |
+| Hours | 8 AM to 9 PM, the person's own, or "Any time" | 13, section 3, as the server has it by then |
+
+- A hold for a task is open until the work is confirmed, so while a helper is booked this way no desk is held by itself, and the other way round. The sheet says so.
+- **A late or no-show fee counts as the fee, not as the whole price.** `person_card_month` takes `amount_total`, which stays $85 when only $4.25 was charged (`record_gig_fee_payment`). It has to take `metadata.gig_fee.fee_cents` there. That is wrong today for holds by hand too.
+- **A mistake stops both.** What finds a hold that nobody allowed turns `deal_auto_hire` and `deal_auto_hold` off together, because they count together. **(proposed)**
+
+## 3. What it may book
+
+Asked when the sheet opens, so that the poster reads it before and not after; frozen with the permission; asked again right before the bank.
+
+| Never by itself | How it is known today | `code`, and what the poster reads |
+|---|---|---|
+| Need now | `gigPriceRules.priceStyle` = `need_now` | `NEED_NOW`: The first person who accepts gets this one, so there is nothing for me to book. |
+| Work that needs a licence, by its kind, its words or the poster's wish | `gigEligibility.licencesNeeded` | `LICENSED`: This work needs a license. You choose who does it. |
+| A price by the hour | `pay_type` = `hourly` | `HOURLY`: I only book one price for the whole job. |
+| A job that repeats | `recurrence`, `schedule_pattern` | `REPEATS`: I book one visit, not a job that repeats. |
+| Looking after a child or another person | `accept.js`: `NEVER`, `CHILDREN`; `care_details` | `CARE`: You choose who looks after somebody. |
+| A cost nobody knows yet, or a promise in words alone: things to buy, a deposit, insurance, several helpers, a second address | `accept.js`: `DETAILS`, `asks`, `requires_insurance`, `deposit_required` | `OPEN_ENDED`: Something about this job is still open, so I can’t know the whole price. |
+| Work its words ask for and its list doesn't | `scope.catalogue(…).items[].picked` against `requirements` | `SCOPE_UNSAID`: Your description mentions haul-away, and your list doesn’t. Add it, and I can book. |
+| No day, no length | `deal_gig_hours` is null, or `estimated_duration` isn't set | `NO_TIME`: Say which day, and about how long it takes. |
+| A place that isn't the poster's own verified home, unless nobody has to come (`task_format` = `remote`) **(proposed)** | `homes.verifiedHomeIds` has `origin_home_id` | `PLACE`: I can only book for your own verified home, or for work that needs no visit. |
+| A task of a business | `Gig.user_id` isn't the person whose instruction it is | `BUSINESS`: For a business you book yourself. |
+
+One place for it: `services/deals/fixedWork.js`, split out of `accept.inDoubt`, so that a helper's automatic yes and a poster's automatic booking know the same words. What only words can tell (a licence, care, the list) can't be asked in the database: there the frozen key of section 5 stands for it, because the same words give the same answer.
+
+**Pets, cleaning, moving, handywork, yard work and errands without a purchase can be booked.**
+
+## 4. The permission
+
+**Two yeses, as for things.** The first is the level, "Handle everything", on the sheet of today: Pantopus may reserve one helper. The second is on the page of its own that things have already (`hold-permission`): Pantopus may also book, on one card. "Ask me before I pay" is chosen when the page opens, each time, and leaves today's two hours as they are.
+
+- It holds the task's number, the instruction and its version, the key of what the task says (section 5), the most, the month, the hours, the card, the words and how they proved who they are. `AgentWatch.permission`, as for things, with `kind: "home_service"`. Never changed once written.
+- The proof has a purpose of its own, `allow_task_hold`, good once: by face or finger, or by signing in again.
+- **It ends** when it is used, when the task or the instruction changes in anything, with a pause, when the card changes, when the switch goes off, when the poster books or reserves somebody themself, when they lose the task's home, and when they take it back. A repeating instruction never has one.
+- One permission, one hold. When that booking is called off, whoever did it, the next one is allowed anew. **(proposed)**
+
+**The words, version 1.** A lawyer reads them before the first real card.
+
+> Pantopus may book one helper for “Leaf cleanup” in my name by itself, and hold my Visa ending in 4242 for it once, without me being there. This ends on Saturday, January 2, 2027 at 9 AM.
+>
+> It costs $90 at most: the helper’s whole price, and nothing is added to it. A higher price later needs my own yes.
+>
+> Pantopus only books somebody who confirmed everything my task asks for, for hours that fit it, and whose home is verified. Half an hour after the booking they can read my address and what I wrote about getting in. Until I have opened the booking, they can see that I haven’t.
+>
+> Pantopus holds the card only from 8 AM to 9 PM by the clock at my home, and never when I would pass $500 in one month with what else I pay by card in Pantopus. Stamps, appeal packets and memberships don’t count there.
+>
+> A hold is not a charge. I am charged when I confirm the work. As for every task, two fees can be charged without that: 5% when I cancel the task more than an hour after the booking, and 25% when the helper came and reports that nobody was there.
+>
+> I can cancel for free for at least 30 minutes after the booking. Until the card is held I can take this back at any time, on the page of this task. Pausing, changing or stopping this ends it too. Somebody who is booked by then stays booked, and I decide about it myself.
+
+- The line about the fees follows the task's own policy: "flexible" has only the 25%; "strict" says "10% when I cancel the task more than 30 minutes after the booking". `CANCELLATION_POLICIES` and `gig_stop_terms` are where the numbers stand.
+- A task that needs no visit has no sentence about the address, and none about the 25%.
+
+## 5. When it books
+
+### 5.1 The moment
+
+As today (`autoReserve.actAt`): when "Compare until" has come, or a little sooner when the best bid would run out. Three things can make it later, never sooner:
+
+1. **The person's hours,** with the whole first half hour inside them (`item_hold_window`). Not in the very minute they begin, as for things (`hold.isEarly`), so that nobody learns the hours from it.
+2. **The card.** Not before the bank can hold it until 48 hours after the work (section 10).
+3. **Never less than two hours before the work begins,** the same as for a helper's automatic yes (`accept.PICK_BY_MS`).
+
+A bid that runs out before all three fit isn't booked. The page says so while it is still there: "Priya’s offer runs out tonight at 11 PM. With this card I can book from Wednesday at 5 PM. Book Priya yourself, or let me go on comparing." No notice of its own.
+
+### 5.2 Which bid
+
+**The one that `compare.pick` recommends, with everything the task asks for (`must_all`), or nobody.** The page and what Pantopus does never disagree. It never takes the second best because the best can't be booked by itself. **(proposed)**
+
+### 5.3 What the helper has agreed to
+
+A helper is booked only for what they read. All of it has to hold:
+
+- The bid waits (`pending`), hasn't run out, and is the same as when it was compared: `updated_at`, `bid_amount`, `starts_at`, `ends_at`, every answer.
+- It says yes to everything on the list (`autoReserve.isWhole`).
+- **It is newer than the last change of the task.** `scope_version` counts the list, the kind of work, the length, the day and the place, and not the words. So each bid keeps the key of what its helper read (`GigBid.read_key`), and it has to be the task's key now. The key is made in the database from everything a helper reads before they answer: title, description, photos, kind, list, day, length, special instructions, tools, insurance, deposit, licence, details, cancellation policy. Not the price, which the bid has itself, and not the access notes, which nobody reads before they are booked. A bid without a key, from before this, isn't booked by itself. When the page of the permission opens and offers are there from before the last change, it says so: "Two offers are from before your last change. I can only book somebody who answers or confirms after it."
+- **It has hours.** Its own `starts_at` and `ends_at`; or the task has one start, a length and no window, and then those are the hours. "Between 9 and noon" and a bid that names no hour isn't an agreement about when somebody comes.
+- **Nothing is said in words alone.** A bid whose message asks for something or names an amount, a day or an hour (the word list of `accept.js`, `ASKS`, with any number after "$" and any clock time), or is longer than 240 characters, is for the poster to read. "Happy to help!" isn't. The same for `proposed_time` in a bid without hours.
+
+### 5.4 Everything that stops it
+
+In this order. **Wait** keeps the permission. **Ask** uses it up and does what today's "Handle everything" does: Alex is reserved for two hours when there is time for that and it is between 8 AM and 7 PM, and Maya reads why and pays herself. **End** uses it up and reserves nobody.
+
+| Asked | Hook | If not |
+|---|---|---|
+| The switches, all of them, read in the database | `person_has_switch`, as `item_holds_on` | End `SWITCH_OFF` |
+| "Pause all" | `UserNotificationPreferences.autopilot_paused_at`, locked | End `PAUSED` |
+| The permission stands, for this version of the instruction | `AgentWatch`, `AgentRule` | End `PERMISSION_OVER`, `TASK_CHANGED` |
+| The task is open, nobody is being paid for or reserved, the poster hasn't booked | `Gig`, `GigPaymentAcceptance`, `DealClaim` | End `NOT_OPEN`, `BY_HAND` |
+| The task says what it said when it was allowed | `gig_read_key(Gig)`, `scope_version` | End `TASK_CHANGED` |
+| The poster is an adult and lives at the task's home | `gigEligibility.adultRefusal`, `homes.verifiedHomeIds` | End `HOME_LOST` |
+| Section 5.3 | `GigBid` | Ask `HELPER_WROTE`, `NO_HOURS`, `BEFORE_CHANGE` |
+| The helper is an adult | `gigEligibility.takeRefusal` | As today: they aren't recommended (`compare.unavailable`) |
+| Neither has blocked the other | `UserBlock` itself. `blockService` remembers an answer for a minute, which is too long here | As today: not recommended |
+| **The helper has a verified home (proposed).** The same rule as for Need now, "sends someone over at once" (`gigPriceRules.needNowRefusal`). A business isn't booked by itself | `homes.verifiedHomeIds` | Ask `HOME_NOT_VERIFIED` |
+| The helper can be paid | `StripeAccount.payouts_enabled` | Ask `NOT_SURE` |
+| **The helper is free then:** no other booked work and no promise at these hours | `deal_gig_hours` of every task they have (`assigned`, `in_progress`), `DealClaim` `slot`; `accept.assertStands` for a yes that Pantopus sent | Ask `NOT_SURE` |
+| **The helper hasn't left this task before,** and its poster hasn't let them go from it | `GigStopRequest` (`worker_release`, `reopen_bidding`) of this task | Ask `NOT_SURE` |
+| **The helper isn't resting (proposed):** two booked tasks left less than a day before they began within 30 days, or one reported no-show, means 30 days in which nobody books them by itself | `GigStopRequest`, `GigIncident` | Ask `NOT_SURE` |
+| The poster isn't resting: two late cancellations within 30 days, things and tasks together | `item_rests_until`, counting tasks too | Ask `RESTING` |
+| The hours, the card's time | 5.1 | Wait `HOURS`, `CARD_TOO_SHORT` |
+| Two hours until the work | 5.1 | Ask `TOO_SOON` |
+| The price is no more than allowed, than the instruction's limit, than $250 | `limit_cents`, `per_purchase_cents` | Ask `OVER_BOOKING` |
+| The month | `person_card_month` | Ask `OVER_MONTH` |
+| No other automatic hold is open | `AgentAttempt` | Ask `ONE_OPEN` |
+| The card is the one they allowed | `itemHold.isStill` | Ask `CARD_CHANGED` |
+
+- **`NOT_SURE` tells the poster nothing about the helper:** "I couldn’t book Alex by myself." Not that they have other work, left another task or can't be paid yet.
+- `payouts_enabled` is stricter than today, where a bid needs only an account that was begun. By hand it stays as it is.
+- What the database can't ask (age, licence, verified home, words) the server asks right before the first step and again before the second (section 6).
+
+**The reasons, as the poster reads them** in front of "I reserved Alex until 6:05 PM. Pay $85 to book." or, without a reservation, "Book Alex yourself if it still fits.":
+
+| Code | Words |
+|---|---|
+| `declined` | Your card was declined. |
+| `needs_you` | Your bank wants you to approve it yourself. |
+| `ONE_OPEN` | One automatic hold is open already. |
+| `OVER_MONTH` | It would pass your monthly cap. $70 is left. |
+| `OVER_BOOKING` | It’s over the $80 you allowed. |
+| `CARD_CHANGED` | Your card has changed since you allowed it. |
+| `TOO_SHORT` | The bank would end the hold too early. |
+| `TOO_SOON` | It’s less than two hours until the work. |
+| `RESTING` | After two late cancellations I don’t book by myself for 30 days. |
+| `HELPER_WROTE` | Alex wrote something you should read first. (Their message stands under it.) |
+| `NO_HOURS` | Alex hasn’t said from when to when. |
+| `BEFORE_CHANGE` | Alex answered before you changed the task. |
+| `HOME_NOT_VERIFIED` | Alex’s home isn’t verified. |
+| `NOT_SURE`, `stopped` | I couldn’t book Alex by myself. |
+
+## 6. In which order
+
+The same three steps as for a thing (`spend/hold.js`), and **the same row as a booking by hand.** `GigPaymentAcceptance` has one open row for a task: whoever is second, Pantopus or a tap, sees the first. That is what the design asks for: "Protect manual checkout and automated execution with the same attempt identity."
+
+1. **`reserve_task_hold(…)`** locks the switches, the person's settings, the instruction, the mandate, the permission, the attempt, then the task and the bid, in the order the other functions use. It asks everything of 5.4 that is in the database, writes the `AgentAttempt` (`provider_ref`: the bid, `spend_category: "home_service"`) and the `GigPaymentAcceptance`, and sets the bid to `pending_payment`, as `begin_paid_gig_acceptance` does. Nothing is asked of the bank before these rows are there. **It takes the row of `deal_auto_hold` first, `FOR UPDATE`, as `reserve_item_hold` does, also when buying is off.** That row is the only thing two holds of one person both wait for today: the person's settings are locked `FOR SHARE`, and each kind of spending has a mandate of its own. Without it a desk and a helper in the same second would both pass "one open" and the month. If the server has another lock for this by then, both take that one.
+2. **The bank is asked** with `stripe/itemHold.js`: the same careful asking, finding again and closing, with what a task's payment has to carry (`gigPaymentProof.assertIntentBinding`: `payer_id`, `payee_id`, `gig_id`, `acceptance_attempt_id`) and `agent_attempt_id`. `capture_method: "manual"`, `off_session: true`, one key.
+3. **`settle_task_hold(…)`** is told what the bank said, after `stripeService.verifyGigAuthorization` has read it there once more. Held, and everything still as it was: it books in the same step (`finalize_paid_gig_acceptance_as_actor`), so that a hold and a booking are never apart. Anything else: nobody is booked, the hold is let go, and the bid waits again as before (`cancel_paid_gig_acceptance`).
+
+- **What is asked again in step 3:** the switches, the pause, the permission, the task and its key, the poster's home, a block, the helper's hours, whether the helper has withdrawn, the card that was really held, the bank's real end, the month, the hours and the two hours. Whatever came in between wins over the booking.
+- **"Booked" is the moment of step 3.** `accepted_at`, the free time and both notices count from it. Nobody hears of a booking before it.
+- **One owner for a stop of the server between any two steps:** a sweep every two minutes, as for things. `reconcileGigAcceptance` leaves rows that have an attempt alone; `expirePendingPaymentBids` does so already.
+- **Its record** is what 13, section 11, keeps, with the bid as it was, the task as it read, and why it was this one (`compare.recommendationWords`).
+
+## 7. What each side reads
+
+Pantopus says "I" to the person it works for, and is named to the other one.
+
+### 7.1 Before
+
+**The poster,** in the row of Taken care of, on the page of the instruction and above Compare bids:
+
+- "I book the best offer on Friday at 4 PM, for $90 at most. Until then I compare."
+- While it waits for the hours: "I can book Alex from 9 AM, in your hours. Nobody is booked yet." For the card: "I can book from Wednesday at 5 PM, with this card. Nobody is booked yet."
+- While the bank is asked: badge "Checking payment", "I’m booking Alex. This takes a moment." After ten minutes: "I’ve asked your bank to hold $85, and it hasn’t answered yet. You haven’t been charged, and nobody is booked. I’ll tell you as soon as I know."
+
+**The helper** reads nothing new while their offer waits: it can be accepted without asking them again, as today. While the bank is asked: "Maya is paying now. Wait for confirmation before preparing or leaving." (`reserve.helperReads`, as today.) Never that a search, a limit, hours or a permission is behind it.
+
+### 7.2 At the booking
+
+| | Notice | On the page |
+|---|---|---|
+| **Poster** | **I booked Alex: Leaf cleanup** · Saturday, 10–11 AM. $85 is held on your Visa ending in 4242, and you haven’t been charged. Cancel free until 5:02 PM. | Badge "Booked". "I booked Alex for you", when and for how much, "Cancel free until 5:02 PM", **Cancel this booking**, "Why I chose this one ›", "See permission and receipt" |
+| **Helper** | **Pantopus booked you for Maya: Leaf cleanup** · Saturday, 10–11 AM, $85. The money is held. Wait until 4:32 PM before you prepare or leave: Maya may still look at it. Can’t make it? You can leave it for free. | Badge "Booked". "$85 is held. Wait until 4:32 PM before you prepare or leave: Maya may still look at it. The address comes then." After that, today's page |
+
+- The two times differ on purpose. 4:32 PM is the first half hour, for everybody. 5:02 PM is until when Maya cancels the whole task without a fee, which the task's own policy can make longer.
+- **The database writes these words** where it writes "Your bid was accepted!" today (`materialize_paid_gig_acceptance`), in the same step as the booking, so that a lost notice can be sent again.
+- **The first message in the task's chat** is written in the poster's name today: "Offer accepted for …". Maya didn't write it. Here it is a system line: "Pantopus booked Alex for Maya: Leaf cleanup, $85."
+- The others read what they read today: "Another bid was selected first".
+- `release_note` for the poster says "the helper I booked for you", not "the helper you picked" (`HELD_FOR_TASK`).
+
+### 7.3 Does the poster know that somebody is coming?
+
+With a tap they always do. Here they may have missed the notice, and somebody stands at the door. **(proposed)**
+
+- Opening the task, its bids or the notice's page counts as seen (`seen` in the attempt's record). No extra tap.
+- Until then the helper reads "Maya hasn’t opened this booking yet." The permission says that they can.
+- Not seen by three hours before the work: Maya hears it once more, "Alex comes at 10 AM: Leaf cleanup". Not seen two hours before: Alex hears it once, "Check with Maya before you leave: Leaf cleanup" · "Maya hasn’t opened this booking. If nobody answers, you can leave it for free."
+- Only for work that needs a visit. Nothing is canceled by it.
+
+### 7.4 After the work
+
+Everything as for every task. One thing more, since nobody chose this moment themself: when the helper has reported the work done and the poster hasn't confirmed, Maya is reminded once the next morning at 9 and once a day before the bank ends the hold: "Is Leaf cleanup done? Alex reported it done on Saturday. Confirm it soon: on Wednesday at 10 AM the bank ends the hold, and then Alex can’t be paid from it." **(proposed)**
+
+## 8. The address
+
+Today a helper reads the address in the moment they are booked (`locationPrivacy.resolveGigPrecision`, `PRIVATE_TASK_FIELDS`). By hand a person has just decided that. Here nobody has looked.
+
+- **After an automatic booking the helper reads the address, the exact point, the access notes and the rest of `PRIVATE_TASK_FIELDS` once the first half hour is over.** Until then what they read before: the area. `address_from` in the answer says when. **(proposed)**
+- **`Gig.address_from`**, a new column, is written in the step that books and emptied when the booking ends. It is null for every booking by hand, so nothing changes there. `resolveGigPrecision` is the one place that reads it, and every list and map that asks it follows. The start of work and the least free time (section 9.1) read the same column, so the three can't disagree.
+- **The work can't be started before that** either: `POST /start` answers `409 FREE_TIME` "Maya can still cancel for free until 4:32 PM. You can start after that." A started task can't be canceled by anybody.
+- A booking at night (section 9.1) waits longer, never closer to the work than two hours.
+
+## 9. Canceling, and how the hold ends
+
+### 9.1 The free time
+
+- **At least 30 minutes from the booking, whatever the task's policy says.** "Strict" is free for 10 minutes today and then costs 10%: here 30. "Standard" stays free for an hour and "flexible" until the start. `gig_stop_terms` decides it, in the one place where the fee is made.
+- **After a booking outside 8 AM to 9 PM ("Any time") it is free until 8:30 AM,** or until two hours before the work, whichever is first, and never less than 30 minutes. A thing has no fee, so nobody loses anything by sleeping. A task has one. **(proposed)**
+
+### 9.2 Every end
+
+| What happens | Hook | The hold | Fee | The task | What the other one reads |
+|---|---|---|---|---|---|
+| **Poster stops it before the bank has answered:** "Take this back", a pause, a change, canceling the task | `settle_task_hold` | Let go as soon as it is known | None | As it was; nobody was booked | Nothing |
+| **Poster, "Cancel this booking"**, any time before the start | `reopen_bidding`, as today | All of it goes | None, as today | Open again, the other offers stand | "The assignment ended before work started.", as today |
+| **Poster cancels the task** in the free time | `cancel` | All of it goes | None | Canceled | As today |
+| **Poster cancels the task** later | `cancel`, `gigLateFee` | The fee is charged from it, the rest goes | 5% or 10% by the task's policy, waived as in 09, section 11.2 | Canceled | As today |
+| **Helper leaves**, any time before the start, also in the first half hour | `worker_release` | All of it goes | None, never | Open again, the other offers stand | "Alex can’t come: Leaf cleanup" · "$85 isn’t held any more, and nobody is booked. Two other offers still stand. Book one, or let me handle it again." |
+| **The helper doesn't come** | `report-no-show` by the poster, 30 minutes after the start | All of it goes | None | Canceled, and it counts for the helper as today | As today |
+| **Nobody is home** | `report-no-show` by the helper | 25% is charged, the rest goes | 25%, as today | Canceled | As today |
+| **A new price** before the start ("bigger than described") | `gigNewPrice.agree` | The old hold goes | None | The offer waits at the new price | As today. **The poster pays it by hand: it is never held by itself,** also when it is inside what they allowed |
+| **One blocks the other** before the start | `reserve.letGoBlocked`, which every block calls already | All of it goes | None, whoever blocked | Open again | **Word for word what they read when the other one ends it without a block:** the line of "Cancel this booking", or of a helper who leaves |
+| **Work started** | nobody | Stays | | | Support, as today |
+| **Poster confirms** | `capturePayment` | Charged, paid out as today | | Completed | As today |
+| **Nobody confirms** | the bank | Ends by itself | | As today | As today, with 7.4 before it |
+
+- **What counts as late:** the poster cancels the task or the booking after the free time that the page names (with "flexible": less than a day before the work); the helper leaves less than a day before the start. Each reads it before the tap, as for a thing (`cancel.late_line`): "This is a late cancellation. After two in 30 days I stop booking for you by myself for 30 days." Two within 30 days, and Pantopus doesn't book by itself for that poster, or book that helper by itself, for 30 days. Things and tasks count together for the poster. By hand everything goes on. Whoever it is hears it once: "Nobody is booked by itself for you for 30 days" for the poster, "Nobody books you automatically for 30 days" · "You left two tasks less than a day before they began. People can still pick you themselves." for the helper. The other side is told nothing.
+- **Not late:** an emergency or a safety concern, a block, a helper who leaves because the poster changed the day or because the work was bigger, and Pantopus's own mistake.
+- **No-show times go by the agreed hours of the booking.** `noShowEligibility` knows only `scheduled_start`; for a task with a window and a bid with its own hours it counts two hours from the booking, so a helper booked on Wednesday for Saturday could be reported on Wednesday evening. For an automatic booking it reads the agreed hours (`deal_gig_hours`).
+- After the helper has left, the instruction doesn't start again by itself: it ended with the booking (`rows.overNow`, `fulfilled`), and the permission is used up.
+
+## 10. Work that is further away
+
+With nobody there, Stripe gives a Visa hold 4 days and 18 hours, and Mastercard, American Express and Discover 7 days (13, section 4). Every other card counts as Visa. Two things need room at the end:
+
+- **Today a task that hasn't started is canceled by itself 24 hours before the bank ends its hold** (`begin_gig_authorization_expiry`: `assigned` becomes `cancel`).
+- The helper is only paid when the poster confirms, and the poster needs time for that.
+
+So **the work has to be over 48 hours before the bank ends the hold.** For a thing it is 24: a seller still has the desk, a helper has done the work. **(proposed)**
+
+| The card | At most this long before the work is over | For Saturday, 10–11 AM |
+|---|---|---|
+| Visa, and any other | 2 days and 18 hours | From Wednesday at 5 PM |
+| Mastercard, American Express, Discover | 5 days | From Monday at 11 AM |
+
+- **Until then Pantopus compares and books nobody.** It never books without a hold, and never holds twice for one job. The sheet says it under the chosen card: "Your task is on Saturday. With this card I can book from Wednesday at 5 PM. Until then I compare, and nobody is booked."
+- "Compare until" is 4 PM on the day before unless they chose another time, so most tasks fit. When they chose one that is too early for the card, the booking comes later, and the sheet says when.
+- **What counts is the real end of this one hold** (`capture_before`). Less than 48 hours after the work: nobody is booked, the hold goes, `TOO_SHORT`.
+- **Moving a booked task:** `POST /reschedule` takes any time today. For an automatic booking a start whose end passes the hold answers `409 HOLD_TOO_SHORT`: "Your card is held until Wednesday at 10 AM, so the work has to be over by Monday at 10 AM. For a later day, cancel this booking and book again." The helper hears of a move as today, and leaves free.
+
+## 11. What goes wrong
+
+| What | What decides | What they read |
+|---|---|---|
+| **Maya taps "Pay" for somebody while Pantopus asks the bank** | The task's row, then the one open `GigPaymentAcceptance`. Hers is refused | `409 BEING_BOOKED`: "I’m booking Alex right now. Look again in a moment." |
+| **Maya taps "Cancel the payment"** on an app that knows only today's page | `POST …/abort-accept` counts as "Take this back" for a row that Pantopus opened | Nobody is booked |
+| **Maya has begun to pay by hand** | The same row. Pantopus is refused, and its permission ends | Nothing |
+| **Two phones, two servers, the same second** | One attempt for a permission (its key), one open row for a task | One booking |
+| **A desk and a helper in the same second** | The one lock both functions take first (section 6) | The second one: "One automatic hold is open already." |
+| **Alex withdraws while the bank is asked** | Refused today ("Only pending bids can be withdrawn"). Here the wish is written into the attempt, and step 3 sees it | Alex: "You’ve withdrawn. Nobody was booked." Maya: as for any withdrawal |
+| **Alex is booked elsewhere in the same seconds** | Asked again in step 3 | Maya: `NOT_SURE` |
+| **Maya changes the task while the bank is asked** | Refused today for what the list, the day and the place are (`GIG_SCOPE_CHECKOUT`). Here also for the words | "I’m booking Alex right now. Change it in a moment, or stop the booking." |
+| **"Pause all" in that moment** | The person's row. Before step 3: nobody is booked. After it: the booking stands | On the pause's question: "Alex stays booked for Saturday" · "Pausing doesn’t cancel it. Open it to cancel it." |
+| **The bank says no** | `itemHold.read` | "Your card was declined.", with today's two hours |
+| **The bank says nothing** | Asked again under the same key for ten minutes, then closed or found (`itemHold.close`, `find`). Nobody else can be booked for the task meanwhile | 7.1. Then a booking, or the reason and two hours |
+| **The bank says yes after we gave up** | `turnedUp` | Let go. Nobody hears of a booking |
+| **A server stops between any two steps** | The sweep. A hold without a booking is booked or let go within ten minutes | As if nothing had happened |
+| **A block** | Before step 3: nobody is booked. After it, before the start: section 9.2 | Nothing that tells it was a block |
+| **Maya loses the task's home** (moves out, is removed, her time there ends) **before the booking** | Asked in steps 1 and 3; the permission ends | "I don’t book anybody for Leaf cleanup" · "You aren’t listed at this home any more. Book somebody yourself if the work is still yours to arrange." |
+| **… in the first half hour** | The hold goes: the address was never shown | Alex: as when Maya cancels the booking. Maya: why |
+| **… later** | The booking stands, as one by hand does today: people hire for the home they leave. Maya is asked once **(proposed)** | "You aren’t listed at this home any more. Alex still comes on Saturday. Cancel the booking if that isn’t right." |
+| **Alex loses their verified home, their age changes, the licence list changes** before step 3 | Asked again there | `NOT_SURE` |
+| **One of the two deletes their account** | As today for every task | As today |
+| **The switch goes off** | No new hold. Who is booked stays booked | Nothing |
+| **Pantopus booked something nobody allowed** | 13, section 10: a second piece of code reads every one right after it and once an hour. Before the work starts it undoes the booking without a fee (the offer waits again, as after a new price); after it a person looks, and the helper keeps what they earned | Maya: "Our mistake: Leaf cleanup". Alex: "This booking was our mistake: Leaf cleanup" · "It’s canceled, and your offer still stands. We’re sorry." |
+
+- **Who pays for our mistake:** 13, section 10. When the first half hour was over and Alex had kept the time free, the person who looks proposes to the founder what Pantopus pays Alex. Each such payment is the founder's own.
+- **What the second look compares for a task,** with code of its own: the permission, the card, the amount against the bid, the month, one open, the hours, the two hours, the key of the task and of the bid, every answer, the helper's hours, a block, a pause, home and helper as they were when it was sent, and a hold that is there without a booking for more than ten minutes.
+
+## 12. What the server gives the apps
+
+Nothing here takes a field away or renames one. An app that doesn't know them shows today's page for a booked task.
+
+**The sheet.** For a poster with the switch, `levels[]` has `handle` as today, with `then: { "kind": "hold_permission", "line": "Next, choose whether I may also book, and hold your card for it." }`. Saving turns today's level on. The app then opens the permission's page. Leaving that page leaves the level on: Pantopus reserves, and the poster pays.
+
+**The page of the instruction,** `GET /api/ai/deals/:id`: `permission` for a poster's too, in the shape of 09, section 10.1:
+
+```json
+{ "state": "hold", "title": "One automatic booking allowed", "line": "Up to $90 on your Visa ending in 4242, until Saturday at 9 AM. Pausing this or changing the task ends it.",
+  "open": { "method": "GET", "path": "/api/ai/deals/…/hold-permission" }, "take_back": { "label": "Take this back", "method": "DELETE", "path": "…", "confirm": { "…": "…" } } }
+```
+
+`state: "none"` reads "Book for me too" · "Off. I reserve one helper, and you pay to book."
+
+**The permission's page,** the same three addresses (`GET`, `POST …/preview`, `POST`, `DELETE`) with the fields of 09, sections 10.2 and 10.3:
+
+- `for: "task"`; it is `"item"` for a thing. It decides where "Change" leads, and nothing else. The proof to ask for is `send.proof`, as today.
+- **`labels`**, new, for things too: `{ per_purchase: "For this booking", month: …, hours: "When I may book", change: "Change instructions", too_little: "The month can’t be less than one booking.", proof: "Allow one automatic booking" }`. They take the place of the words that the apps have themselves today (section 13).
+- `reserve` is `null`: the first yes was the level. The page opens on the hold, with `chosen: "ask"`.
+- `blocked`: the codes of section 3, beside `SEARCH_PAUSED`, `SEARCH_OVER`, `LIMIT_MISSING` and `NOT_HANDLING`.
+- `hold.title` "Book without asking you?", `hold.option` "Book one helper for me" · "Only for “Leaf cleanup”. Ends Saturday at 9 AM.", `hold.notes`: "Held at once · 30 minutes to cancel free" and "You’re charged when you confirm the work. A late or no-show fee applies as for every task.", `allow` "Verify and allow one booking", `ask` "Ask me before I pay".
+- `hold.cards[].why` for a debit card: "Automatic bookings need a credit card for now. …"
+
+**The task,** for its two people only, in `GET /api/gigs/:id`, `GET /api/gigs/:id/my-bid` and `GET /api/gigs/:id/compare`: `automatic_booking`, or `null`:
+
+```json
+{ "title": "I booked Alex for you", "line": "Saturday, 10–11 AM · $85 held on your Visa ending in 4242. You haven’t been charged.",
+  "free_until": "2027-01-02T01:02:00.000Z", "free_line": "Cancel free until 5:02 PM.", "address_from": null,
+  "cancel": { "label": "Cancel this booking", "action": "reopen_bidding" }, "why": "Alex confirmed every requirement. It’s the lowest total of the three bids that fit.",
+  "receipt": { "label": "See permission and receipt", "method": "GET", "path": "/api/ai/hold-receipts/…", "month": { "text": "$410 of $500", "line": "This month, with this one" } } }
+```
+
+The helper's has `title` "Pantopus booked you for Maya", `line`, `address_from` while the address waits, `seen_line` or `null`, and no `why`, `receipt`, `free_until` or month; its `cancel` is "Can’t make it", `worker_release`. `cancel.late_line` is set when it would count as late, else `null`. `cancel` opens today's preview for that `action` and sends today's request.
+
+**While the bank is asked,** the bid is `pending_payment`, and an installed app would offer "Finish $85 booking". `bids[].review` is `{ enabled: false, why: "I’m booking Alex right now." }` then.
+
+**After a refusal** the reason stands in `reservation.line`, in front of "Nothing is held on your card.", and not in `why`, which says why it was this helper. `reservation` keeps its shape: the iPhone can't read one without `pay`, and two apps take the name out of "I reserved Alex until …". Without a reservation it is `ended_reservation`, `{ title, line }`, for a day.
+
+**Also:** `POST /api/gigs/:g/bids/:b/accept` can answer `409 BEING_BOOKED`; `DELETE /api/gigs/:g/my-bid` works while the bank is asked; `POST /start` can answer `409 FREE_TIME`; `POST /reschedule` `409 HOLD_TOO_SHORT`. All show `error` as it is.
+
+**Badges:** nothing new. While the bank is asked `checking`, then `booked`. Never `held`, which is a thing's.
+
+**Notices:** the types that are there: `bid_accepted` for the helper and `bid_reserved` for the poster, so that every installed app opens them on the task.
+
+**Taken care of:** the row's line, one card in "Pause all", and in "Done today" the receipt "Booked Alex for $85".
+
+## 13. The screens
+
+**No new page.** Each of these exists on all three apps. Drawn before it is built, as 17 did it.
+
+| Screen | Web | iPhone | Android | What changes |
+|---|---|---|---|---|
+| **"Let Pantopus handle it"** | `deals/Instructions.tsx`, `PosterCard.tsx` | `LetPantopusSheet.swift` | `handle/HandleItSheet.kt` | After saving "Handle everything" it opens the permission's page when `levels[].then` is there. No app reads `then` for a poster today, so an installed one goes on as before |
+| **The permission** | `deals/hold/AllowPage.tsx` | `Spend/HoldPermissionPage.swift` | `hold/HoldPermissionScreen.kt` | Opens for a poster too, whether the Marketplace is on or not. `labels`. "Change instructions" leads to the poster's sheet, not to the search form |
+| **The page of the instruction** | `deals/DealView.tsx` | `Work/DealPageView.swift` | `work/DealScreen.kt` | Draws `permission`, as the buyer's page does. The web's and Android's page for work don't have it; the iPhone reads it for a buyer only (`DealDTOs.swift`) |
+| **Compare bids** | `deals/CompareBids.tsx`, `Reserved.tsx` | `Compare/CompareBidsView.swift` | `compare/CompareBidsScreen.kt` | `automatic_booking` at the top, in the place of `booked`: who, when, "Cancel free until 5:02 PM", **Cancel this booking**, "Why I chose this one ›", "See permission and receipt" |
+| **The task, for its poster** | `gigs/[id]/page.tsx` | `GigDetailView.swift` | `GigDetailScreen.kt` | The same card above the payment. "Cancel this booking" is what is called "Reopen Bidding" on the web and "Replace worker" on the phones, and opens the same sheet |
+| **The task, for its helper** | `ScopedBid.tsx`, `CompletionFlow.tsx` | `GigViewerBidPanel.swift` | `GigViewerBidPanel.kt` | `title` and `line` of `automatic_booking` in the place of "The owner selected you." and "This bid was accepted". Where the address stands later: "The address comes at 4:32 PM." No button to start before that |
+| **Cancel and leave** | `GigStopDialog.tsx` | `GigStopView.swift` | `stop/GigStopSheet.kt` | No new words: the fee and the reasons are the server's. While it is free no reason has to be chosen |
+| **The receipt** | `hold/ReceiptPage.tsx` | `Spend/HoldReceiptSheet.swift` | `hold/HoldReceiptScreen.kt` | Opens from a task too (the iPhone's takes a listing's offer today). Its headings come from the server: "What Alex had confirmed", "Price" |
+| **Taken care of, "Pause all"** | `takenCareOf/TakenCareOf.tsx` | `TakenCareOfView.swift` | `TakenCareScreen.kt` | Nothing: they draw the server's words for every role |
+| **For whoever looks** (web only) | `admin/handovers/page.tsx` | | | A third list, "Bookings", beside "Handovers" and "Late fees" and built like `TaskFees.tsx`: only our own mistakes on work that has begun. `GET` and `POST /api/admin/payment-ops/task-bookings` |
+
+**Words that the apps have themselves and that would be wrong for a helper:** "Per purchase" and "The month can’t be less than one purchase." (all three), "When I may buy" (both phones), "Change search", "Your search", "Allow this for one search" (web and Android), "Back to your search" (iPhone), "Price and delivery", "What the seller had confirmed", "What it had to be" on the receipt.
+
+**On the web a booked task can't be moved** (there is no "Reschedule"), so H32 is for the phones.
+
+## 14. What the code has, and what is missing
+
+**There, and used as it is:** the pick and its reasons (`compare.js`), when to act (`autoReserve.actAt`), the two hours for everything that can't be booked (`reserve_gig_bid_by_rule`), the open row for one booking (`GigPaymentAcceptance`), the bank's part (`stripe/itemHold.js`), the month (`person_card_month`), the hours (`item_hold_window`), the proof (`stepUp`), all ways to cancel (`gigStopService`, `gigLateFee`), the hold's end (`gigAuthorizationExpiry`), capture and payout.
+
+**Missing. No new table, all additive:**
+
+1. `FeatureFlag` `deal_auto_hire`, off, with the guard that `deal_auto_hold` has by then.
+2. `gig_read_key(Gig)` and `GigBid.read_key`, written by a trigger when a bid is made and when its helper confirms or changes it.
+3. A mandate for `home_service` with a third `seller_scope`, `task_helpers`; only the new function accepts it.
+4. `allow_task_hold`, or `allow_item_hold` with the poster's case: the permission with `gig_id` and `read_key`.
+5. `reserve_task_hold`, `settle_task_hold`, `release_task_hold`, `stop_for_task_hold`, and the second look.
+6. What ends a permission: `end_permission_of_search` listens only to a buyer's instruction today; it has to hear a poster's, and a change of the task.
+7. `follow_item_hold` reads a listing's offer for every payment with `agent_attempt_id`. It needs the case of a task, or a task's end is written wrongly.
+8. `Gig.address_from`. `gig_stop_terms`: no fee before it. `begin_paid_gig_acceptance`: `BEING_BOOKED`. `materialize_paid_gig_acceptance`: the words and the system line. `person_card_month`: a fee counts as the fee. `item_rests_until`: tasks too, and the helper's side.
+9. In the server: `services/deals/fixedWork.js`, `services/deals/spend/taskHold.js`, the poster's case in `spend/permission.js`, `resolveGigPrecision`, `/start`, `/reschedule`, `noShowEligibility`, `letGoBlocked`, `HELD_FOR_TASK`, the reminders of 7.3 and 7.4.
+
+**Order:** the free time, the address and the key of a bid first, because they are of use alone and change nothing while the switch is off; then the permission; then the hold and the booking; then the second look; the apps last, from drawings made before.
+
+**Before a real card, the founder's alone:** a lawyer reads the words; one booking on staging with a test card; then one small task of their own; the switch.
+
+## 15. The list
+
+Every app and the server are held against these numbers. **S** server, **A** all three apps, **W** website.
+
+**Allowing**
+
+| # | What must be so | Who |
+|---|---|---|
+| H1 | With the switch off nothing is different anywhere, and every new address answers `404` | S A |
+| H2 | "Ask me before I pay" is chosen each time the page opens. Leaving it changes nothing about "Handle everything" | S A |
+| H3 | The exact words stand in full before the proof, with this task's fees, and what is kept is what was read | S A |
+| H4 | Face, finger or signing in again, for this purpose, once | S A |
+| H5 | Each kind of work of section 3 is refused with its line, before anything is allowed, in place of the buttons | S A |
+| H6 | The card says from when it can book; a debit card is shown and can't be chosen | S A |
+| H7 | What was allowed stands on the page with "Take this back", which works at once, also while the switch is off | S A |
+| H8 | A pause, a change of the task in anything a helper reads, a change of the instruction, another card, a lost home: each ends it for good | S |
+
+**Booking**
+
+| # | What must be so | Who |
+|---|---|---|
+| H9 | It books the bid that the page recommends, or nobody | S |
+| H10 | Never for more than was allowed, than the limit, than $250; never past $500 in the month with everything paid by card | S |
+| H11 | Never while another automatic hold is open, of a thing or a task | S |
+| H12 | Only in the person's hours with the first half hour inside, and never in the minute they begin | S |
+| H13 | Never less than two hours before the work, or more than the card's time before its end | S |
+| H14 | Never on an answer from before the last change of the task, words and photos too | S |
+| H15 | Never without agreed hours, and never when the helper wrote something that asks for an answer | S |
+| H16 | Never a helper without a verified home, one who can't be paid, has other work then, left this task before, or rests | S |
+| H17 | What can't be booked by itself is reserved for two hours as today, with the reason. The reason says nothing private about the helper | S A |
+| H18 | A stop that comes before the booking wins, at any moment, and nobody hears of a booking | S |
+| H19 | A hold and a booking are never apart for more than ten minutes | S |
+| H20 | One hold for a permission, one booking for a task, whatever two phones and two servers do | S |
+
+**After it**
+
+| # | What must be so | Who |
+|---|---|---|
+| H21 | Both hear it at once, each in their words. The helper reads who booked them and that the money is held, never a limit, hours or a permission | S A |
+| H22 | The page stands without the notice: who, when, how much is held, until when it is free, one tap to cancel | S A |
+| H23 | "Why I chose this one" and "See permission and receipt" are the poster's alone | S A |
+| H24 | The helper reads the address and the access notes after the first half hour, and not on any list, map, chat or notice before it | S A |
+| H25 | The helper can't start in the first half hour, and can leave in it | S A |
+| H26 | At least 30 minutes free under every policy; after a night booking until 8:30 AM. The sheet's fee is the one that is charged | S A |
+| H27 | The helper leaves free at any time before the start, and the poster reads that nobody is booked now | S A |
+| H28 | A new price is always the poster's own tap | S |
+| H29 | A helper reads while the poster hasn't opened the booking, and is told two hours before | S A |
+| H30 | No-show times go by the agreed hours | S |
+| H31 | A block before the start ends it without a fee, and the other one reads the same as without a block | S A |
+| H32 | A move past the card's time is refused with the last possible one | S, phones |
+| H33 | Capture, payout, refunds, support and the bank's end are as for every task | S |
+| H34 | A fee counts in the month as the fee | S |
+| H35 | Pausing says that Alex stays booked | S A |
+| H36 | A mistake of ours turns both switches off, undoes a booking before the work and asks a person after it, on the admins' page | S W |
+
+**On the screens**
+
+| # | What must be so | Who |
+|---|---|---|
+| H37 | No word on the permission's page, the receipt or the row that is about buying a thing | A |
+| H38 | Nothing green or "Booked" on either side before the booking | A |
+| H39 | It scrolls with its button after the permission; seen at 200% text, on the smallest phone, an iPad, the open Duo and at 320 px | A |
+| H40 | A lost answer to "allow", "take back", "cancel" and "leave" shows what is true after opening again | S A |
+
+## 16. The stories
+
+Played on a local server with a real database and Stripe's test cards, each as both people. The numbers are what each one proves.
+
+1. **Friday, 4 PM.** Three offers; $85 from Alex has everything, $70 from Sam leaves out haul-away. Alex is booked. Maya reads it on the other phone, after a restart, with notices off. Alex reads the area, half an hour later the address. Alex comes, does it, Maya confirms, the money goes the usual way. (H3, H4, H9, H21 to H25, H33)
+2. **Maya changes her mind.** After 20 minutes: free, no question, the others still stand. After two hours, canceling the task: 5% on the sheet and 5% at Stripe. The same with "strict" at 20 and 40 minutes, and with "flexible". (H22, H26, H34)
+3. **Alex can't come,** after 5 minutes and three hours before the work. The hold is gone at Stripe both times, Maya reads that nobody is booked, and Sam isn't booked by itself. The second time counts as late. (H16, H20, H27)
+4. **The task changed.** Alex offers; Maya adds "and the gutters" to the description; then she allows it. Alex isn't booked but reserved, with why. Alex confirms again, she allows it again: booked. The same with a photo, the day, the list. (H8, H14, H17)
+5. **"Can you lend me a ladder?"** and "I can only do Sunday" and "$85 cash" in a message: read by Maya first. "Happy to help!": booked. (H15, H17)
+6. **What may not be booked,** each one: Need now, a plumber, by the hour, every week, a babysitter, groceries to buy, a list without the haul-away its words name, no day, her mother's address, her shop's task. (H5)
+7. **The bank:** a declined card, one that wants the person, silence for eleven minutes with a yes after three and after eleven, a hold that ends too soon, a replaced card. (H6, H17 to H19)
+8. **The same second:** Maya pays Sam while the bank is asked for Alex; Alex withdraws; Alex is booked by somebody else; two servers; a desk at the same moment. (H11, H16, H18, H20)
+9. **A stop in every gap:** a pause, "Take this back", a block, a change, a lost home and the switch, each before the first step, while the bank is asked, in the first half hour and after it. And the server killed between any two steps. (H7, H8, H18, H19, H31, H35)
+10. **The clock:** 8:29 and 8:31 PM; "Any time" at 2 AM for work at 9 AM and at 3 PM; a clock change; the last minute of a month; $420 paid by hand before it, and $4.25 of a late fee. (H10, H12, H26, H34)
+11. **Far away:** Saturday's work allowed on Sunday with a Visa and with a Mastercard; an offer that runs out before the card's time; a booked task moved by a week. (H13, H32)
+12. **Nobody opens the notice.** Alex reads it, is told, stands at the door, and reports it. 25% at Stripe. And a helper who doesn't come, for a task with a window. (H29, H30)
+13. **The bigger job.** Alex asks for $110 before starting; Maya agrees; the old hold goes and nothing new is held until she pays. (H28)
+14. **Our mistake,** made on purpose, one for each thing the second look compares, before and after the work has begun. (H36)
+15. **A look as a stranger** at every answer: another bidder, somebody at Maya's home, a colleague, somebody signed out. No address, card, limit, reason or permission. (H21, H23, H24)
+
+## 17. What this page decided itself, for the founder
+
+Only what people will feel. Each can be changed with a word.
+
+1. **The helper gets the address half an hour after the booking, not at once.** Nobody has looked at who is coming until then.
+2. **Only helpers with a verified home are booked by themselves.** The same rule as for "Need now". Everybody else can still be picked by hand.
+3. **Only for the poster's own verified home, or for work that needs no visit.** Not for a parent's house or a shop.
+4. **When Pantopus isn't sure, it does what it does today:** it reserves the helper for two hours and the poster pays. It never takes the second best without asking.
+5. **A message from a helper that asks for something is read by the poster first.**
+6. **The work can be at most 2 days and 18 hours away with a Visa, and 5 days with other cards.** Until then Pantopus compares and books nobody.
+7. **At least 30 minutes free, also where the task's own rule is stricter. After a booking at night, free until 8:30 AM,** because a task has a late fee and a desk doesn't.
+8. **The two fees of every task apply here too, and the permission says so:** 5% or 10% for canceling the task late, 25% when nobody is home. The second one is charged without a tap of the poster.
+9. **If the poster hasn't opened the booking, the helper can see that,** and is told two hours before the work.
+10. **After two late cancellations in 30 days, or one no-show of a helper, nothing is booked by itself for that person for 30 days.** By hand everything goes on. The other side isn't told.
+11. **While one automatic booking is open, no thing is bought by itself,** and the other way round. That follows from "one open automatic hold".
+12. **A mistake of ours stops automatic buying and automatic booking together.**
+13. **Somebody who moves out keeps a booking that is made,** and is asked once whether it is still right.
+14. **The poster is reminded twice to confirm finished work,** because the helper isn't paid if the bank ends the hold first.
+
+Left out as the design says, until the founder says otherwise: Need now, licensed work, work by the hour.
+
+## 18. Seen in today's rules, for tasks booked by hand too
+
+Not part of this page, and nothing here changes them. For the lead to weigh.
+
+- **"Look for somebody else" costs a poster nothing at any time before the start** (`reopen_bidding` has no fee in `gig_stop_terms`), and a task that is open again can be closed for free. So the late fee can be avoided in two taps.
+- **A poster can move a booked task to any day without asking the helper.** The helper is told, in UTC, and can only leave.
+- **A helper at a closed door has to wait until 24 hours after the booking** before they can report it.
+- **A task booked by hand more than about six days ahead is canceled by itself** a day before the bank ends the hold, and nobody is told that when they book.
+- **A block changes nothing about a task that is booked by hand.**
+- **A helper isn't paid when the poster never confirms.** The hold ends, and both are told to write to support.
+- **The no-show sheets don't say who pays what.** The web says that a fee "may apply to the no-show party", which is never so for a helper; the phones name no fee at all, though 25% is charged when a helper reports.
