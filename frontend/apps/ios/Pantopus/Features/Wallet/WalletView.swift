@@ -364,7 +364,7 @@ public struct WalletView: View {
         let split = columnsSplit
         return ZStack(alignment: .bottom) {
             scroll(content, split: split)
-            if !split {
+            if !split, !content.waitsForBankAccount {
                 bottomBar(content)
             }
         }
@@ -385,7 +385,7 @@ public struct WalletView: View {
                         .walletColumn(.leading, order: 0)
                 }
                 VStack(spacing: Spacing.s3) {
-                    if let setup = content.payoutSetup {
+                    if let setup = content.payoutSetup, content.waitsForBankAccount {
                         PayoutSetupCard(setup: setup) { isReady in
                             if isReady { toast = ToastMessage(text: "Your bank account is added.", kind: .success) }
                             await viewModel.refresh()
@@ -441,7 +441,7 @@ public struct WalletView: View {
                 .walletColumn(.trailing, order: 5)
                 payoutSection(content)
                     .walletColumn(.leading, order: 6)
-                if split {
+                if split, !content.waitsForBankAccount {
                     // Two columns: the payout action stays with the balance and the account it pays to.
                     payoutAction(content)
                         .padding(.top, Spacing.s5)
@@ -602,9 +602,6 @@ public struct WalletView: View {
                         .frame(maxWidth: .infinity)
                         .accessibilityIdentifier("walletWithdrawFootnote")
                 }
-            } else if !content.payoutsEnabled, content.payoutSetup != nil {
-                // The card above says it and has the button.
-                EmptyView()
             } else if !content.payoutsEnabled {
                 // Block 3C — withdraw is gated behind Stripe Connect payouts.
                 SetupPayoutsCTA { Task { await viewModel.setupPayouts() } }
@@ -652,7 +649,7 @@ public struct WalletView: View {
     /// sticky bottom bar. Hold-state needs more headroom for the
     /// footnote.
     private func bottomBarReservedHeight(for content: WalletContent) -> CGFloat {
-        content.canWithdraw ? 96 : 120
+        content.waitsForBankAccount ? Spacing.s8 : content.canWithdraw ? 96 : 120
     }
 
     /// The balance, the activity and two rows, on their way.

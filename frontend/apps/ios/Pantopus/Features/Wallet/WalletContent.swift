@@ -316,6 +316,11 @@ public struct WalletContent: Equatable, Sendable {
         holdState != nil
     }
 
+    /// Money waits here or a paid task is ahead, and there is no bank account yet: the card says it and has the button.
+    var waitsForBankAccount: Bool {
+        payoutSetup != nil && !payoutsEnabled && !isOnHold
+    }
+
     /// RN `canWithdraw = hasWallet && !wallet.frozen && balance > 0`, plus the
     /// native payouts-enabled gate (the server also requires a verified
     /// Connect account) and the designed hold frame.
