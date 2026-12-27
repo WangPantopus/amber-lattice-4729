@@ -380,7 +380,8 @@ private fun AccessNoteCard(
     onEdit: (() -> Unit)?,
     onRemove: (() -> Unit)?,
 ) {
-    if (access == null && onEdit == null) return
+    // Nothing was said about getting in, and nothing can be added any more: no empty card.
+    if (onEdit == null && accessKindWords(access?.kind) == null && access?.hasInstructions != true) return
     Column(
         modifier = Modifier.fillMaxWidth().placeSurface().padding(14.dp).testTag("dispatch.access"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
