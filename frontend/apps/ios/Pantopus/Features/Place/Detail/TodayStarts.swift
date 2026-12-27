@@ -13,8 +13,12 @@ import SwiftUI
 struct TodayAsk: View {
     var words = TodayAskBar.words
     /// Whether the person has a home to search from; nil until their homes are read, when the two searches only keep their room.
-    var hasHome: Bool? = HomesStoreReads.peekMyHomes()?.value.hasHomeToSearchFrom
+    var hasHome: Bool? = Self.hasHome
     let onAsk: () -> Void
+
+    static var hasHome: Bool? {
+        HomesStoreReads.peekMyHomes()?.value.hasHomeToSearchFrom
+    }
 
     var body: some View {
         VStack(spacing: Spacing.s2) {
