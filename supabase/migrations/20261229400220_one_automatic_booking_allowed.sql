@@ -74,6 +74,7 @@ BEGIN
  IF p_expires_at <= at THEN RETURN jsonb_build_object('ok', false, 'code', 'SEARCH_CHANGED'); END IF;
  IF EXISTS (SELECT FROM public."AgentAttempt" t JOIN public."AgentWatch" y ON y.id = t.watch_id WHERE y.user_id = p_user_id AND y.permission->>'rule_id' = p_rule_id::text AND t.reservation_state = 'reserved') THEN RETURN jsonb_build_object('ok', false, 'code', 'BUSY'); END IF;
  IF public.item_holds_rest(p_user_id, 'buyer', at) THEN RETURN jsonb_build_object('ok', false, 'code', 'RESTING', 'until', public.item_rests_until(p_user_id, 'buyer', at)); END IF;
+ IF cardinality(public.hiring_lacks(p_user_id)) > 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_VERIFIED'); END IF;
  -- The person's one mandate for hiring. One that is there keeps its numbers, and one that they turned off stays off.
  SELECT * INTO m FROM public."AgentSpendMandate" WHERE user_id = p_user_id AND identity_context = 'personal' AND category = 'home_service' FOR UPDATE;
  IF m.revoked_at IS NOT NULL OR m.paused_at IS NOT NULL OR (m.id IS NOT NULL AND (m.authority_mode <> 'rule_binding' OR m.initiative_mode = 'off')) OR m.per_tx_cap_cents < per_tx OR m.calendar_month_cap_cents < per_month THEN

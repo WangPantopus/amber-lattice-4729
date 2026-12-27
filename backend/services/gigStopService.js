@@ -107,6 +107,7 @@ async function preview({ gigId, actorId, action, reason = null, user = null }) {
   if (on) said.private_reasons = { ...said.private_reasons, choices: await lateFee.besideReasons(said.private_reasons.choices, data.lateFee, { actorId, terms: data.terms }) };
   return { action, terms: data.terms, eligible: data.eligible === true || left, unavailableReason: left ? null : data.unavailableReason || null,
     financialAction: data.financialAction, activeRequestId: data.activeRequestId || null, ...said,
+    ...await require('./deals/spend/taskBooking').besideStop({ gigId, actorId, action, reason }),
     // A policy fee below the provider's 50-cent minimum is not charged; the preview says why.
     ...(data.feeReason ? { feeStatus: data.feeStatus, feeReason: data.feeReason } : {}) };
 }

@@ -54,6 +54,8 @@ public struct ChatConversationView: View {
     @State private var aiDeleteConfirmPresented = false
     /// Photos shown in the full-screen viewer.
     @State var viewerPhotos: ChatPhotoViewerItem?
+    /// The location open on the map.
+    @State var shownLocation: ChatLocationCard?
     /// Gates the scroll-to-top pagination trigger: armed ~0.5s after the
     /// populated frame first lays out, so the initial layout passes
     /// (which briefly report near-top geometry before the bottom anchor
@@ -105,7 +107,6 @@ public struct ChatConversationView: View {
     /// Photos dropped on the conversation are on their way in: Send waits for them.
     @State private var isAddingDrops = false
     @Environment(\.appSceneID) private var sceneID
-    @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) var scenePhase
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.closesChatSheet) private var closesChatSheet
@@ -521,9 +522,11 @@ public struct ChatConversationView: View {
         .fullScreenCover(item: $viewerPhotos) { photos in
             MediaViewerView(items: photos.items, startIndex: photos.startIndex, sharesItems: true)
         }
+        .fullScreenCover(item: $shownLocation) { ChatLocationMapView(card: $0) }
         .quickLookPreview($viewModel.previewFileURL)
         .onReceive(NotificationCenter.default.publisher(for: ChatLocalStore.historyRetired)) { _ in
             viewerPhotos = nil
+            shownLocation = nil
             viewModel.previewFileURL = nil
         }
         .modifier(ChatMoneySheets(presenter: money, chat: viewModel, onLeave: leaveWithoutKeyboard))
@@ -861,11 +864,6 @@ public struct ChatConversationView: View {
         guard let url = URL(string: "pantopus://listings/\(listingId)") else { return }
         leaveWithoutKeyboard()
         DeepLinkRouter.shared.handle(url: url)
-    }
-
-    func openLocationInMaps(_ card: ChatLocationCard) {
-        guard let url = URL(string: "http://maps.apple.com/?ll=\(card.latitude),\(card.longitude)") else { return }
-        openURL(url)
     }
 
     var incomingInitials: String? {

@@ -129,7 +129,7 @@ final class WalletLifetimeTotalsTests: XCTestCase {
             detailsSubmitted: true
         )
         let projected = WalletViewModel.payoutAccount(from: account)
-        XCTAssertEqual(projected?.actionLabel, "Continue setup")
+        XCTAssertEqual(projected?.actionLabel, "Go on")
         XCTAssertEqual(projected?.capabilities.isEmpty, true)
     }
 }

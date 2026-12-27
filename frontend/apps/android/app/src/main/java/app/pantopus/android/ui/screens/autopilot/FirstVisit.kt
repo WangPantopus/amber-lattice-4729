@@ -56,6 +56,8 @@ fun FirstVisitQuestion(
     modifier: Modifier = Modifier,
     /** The choice just tapped, until there is something to show for it. */
     opening: String? = null,
+    /** Right under the Ask bar. */
+    underAsk: @Composable () -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(
@@ -79,6 +81,7 @@ fun FirstVisitQuestion(
             )
         }
         TodayAskBar(onAsk, words = "Or say it in your own words")
+        underAsk()
     }
 }
 

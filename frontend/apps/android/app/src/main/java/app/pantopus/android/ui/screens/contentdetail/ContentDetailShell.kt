@@ -2,8 +2,6 @@
 
 package app.pantopus.android.ui.screens.contentdetail
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -68,6 +66,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.core.routing.MapsPlace
+import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -1372,9 +1372,8 @@ private fun Modifier.opensMaps(address: String?): Modifier {
     val context = LocalContext.current
     return heightIn(min = 48.dp)
         .clickable(onClickLabel = "Open in Maps", role = Role.Button) {
-            val way = Uri.parse("https://www.google.com/maps/dir/?api=1&destination=${Uri.encode(address)}")
-            // A phone with neither Maps nor a browser: the address is on the page.
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, way)) }
+            // A phone with neither a maps app nor a browser: the address is on the page.
+            context.openInMapsApp(MapsPlace.words(address))
         }.testTag("contentDetailOpenInMaps")
 }
 

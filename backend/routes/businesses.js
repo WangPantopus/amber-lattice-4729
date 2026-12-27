@@ -95,6 +95,7 @@ const {
 const { RESERVED_USERNAMES, ENTITY_TYPES, VERIFICATION_STATUSES, pointOf } = require('../utils/businessConstants');
 const { applyEntityTypeSideEffects } = require('../services/businessEntityService');
 const stripeService = require('../stripe/stripeService');
+const payoutSetup = require('../services/payoutSetup');
 const { calculateAndStoreCompleteness, calculateProfileCompleteness } = require('../utils/businessCompleteness');
 const { shouldBlockCoordinateOverwrite } = require('../utils/verifiedCoordinateGuard');
 const { generateNewBusinessSignal } = require('../services/businessSignalService');
@@ -1501,7 +1502,7 @@ router.get('/:businessId', verifyToken, async (req, res) => {
     // A business made with its owner's own email shows that email, not its internal account address.
     if (isInternalBusinessEmail(bizUser.email)) bizUser.email = businessContactEmail(bizUser.email, profile?.public_email);
     // What stands for a proven phone number, the payment company's number for the account and how it is secured never leave the server.
-    for (const field of ['phone_e164_hash', 'stripe_customer_id', 'security_prefs', 'sessions_valid_after', 'date_of_birth']) delete bizUser[field];
+    for (const field of ['phone_e164_hash', 'stripe_customer_id', 'security_prefs', 'sessions_valid_after', 'date_of_birth', 'identity_verified_at', 'identity_check']) delete bizUser[field];
 
     // A check that fails answers false: the number stays out then too.
     const mayChangeSettings = access.isOwner || await hasPermission(businessId, userId, 'catalog.manage');
@@ -1609,6 +1610,7 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
     const commerce = await require('../services/businessCommerce/orders').dashboardKeys(businessId, {
       orders: can('orders.manage'),
       bookings: can('bookings.manage'),
+      crewDays: can('profile.edit'),
       settings: { manage: can('catalog.manage'), money: can('finance.manage'), pause: can('orders.manage') },
     }).catch((err) => {
       logger.warn('Business dashboard: ordering keys unread', { businessId, error: err.message });
@@ -5592,12 +5594,9 @@ router.post('/:businessId/stripe/refresh-link', verifyToken, async (req, res) =>
     const ownerId = await requirePrimaryOwner(req, res, 'Only the business owner can manage Stripe');
     if (!ownerId) return;
 
-    const clientUrl = process.env.CLIENT_URL || process.env.APP_URL || 'http://localhost:3000';
     // The crew dashboard's Payments tab: /app/businesses/:id has no page of its own, so Stripe sent people to a 404.
-    const returnUrl = `${clientUrl}/app/businesses/${businessId}/dashboard?tab=payments&onboarding=success`;
-    const refreshUrl = `${clientUrl}/app/businesses/${businessId}/dashboard?tab=payments&onboarding=refresh`;
-
-    const result = await stripeService.createAccountLink(businessId, returnUrl, refreshUrl);
+    const tab = `/app/businesses/${businessId}/dashboard?tab=payments&onboarding=`;
+    const result = await stripeService.createAccountLink(businessId, ...payoutSetup.returnPages(req.body?.platform, [`${tab}success`, `${tab}refresh`]));
 
     res.json({ accountLink: result.url, expiresAt: result.expiresAt });
   } catch (err) {

@@ -7,6 +7,7 @@ import { useId, type ReactNode } from 'react';
 import Link from '@/components/takenCareOf/OnlineLink';
 import { Check, ChevronRight, Loader2, Sparkles, TriangleAlert } from 'lucide-react';
 import { BUSINESS_BUTTON, FILLED_BUTTON, FOCUS, QUIET_BUTTON, Tile } from '@/components/takenCareOf/parts';
+import MapsButton from '@/components/map/MapsMenu';
 import type { DecisionButton, DecisionView, Fact, SentView } from './types';
 
 const QUIETEST = `inline-flex min-h-[44px] items-center justify-center rounded-xl px-4 py-2 text-[15px] font-semibold text-app-text-secondary transition hover:bg-app-hover hover:text-app-text disabled:opacity-60 ${FOCUS}`;
@@ -15,6 +16,7 @@ export function ActionButton({ button, look, className = '' }: { button: Decisio
   const inside = button.working ? <><Loader2 aria-hidden className="mr-2 h-5 w-5 shrink-0 animate-spin motion-reduce:animate-none" />{button.working}</> : button.label;
   // One that can't be used now is gray, whatever it was.
   const all = `${button.disabled ? `inline-flex cursor-not-allowed items-center justify-center rounded-xl bg-app-border px-4 py-2 font-semibold text-app-text-secondary` : look} ${className} text-center`;
+  if (button.maps && !button.disabled && !button.working) return <MapsButton place={button.maps} onPress={button.onPress} className={all}>{inside}</MapsButton>;
   if (button.href && button.outside && !button.disabled && !button.working) return <a href={button.href} target="_blank" rel="noopener noreferrer" className={all}>{inside}<span className="sr-only"> (opens in a new tab)</span></a>;
   if (button.href && !button.disabled && !button.working) return <Link href={button.href} onClick={button.onPress} className={all}>{inside}</Link>;
   // While it works it keeps its color: it is doing what was asked, not refusing it.

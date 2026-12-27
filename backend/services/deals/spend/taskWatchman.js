@@ -26,7 +26,7 @@ const FAULTS = {
   NO_PERMISSION: 'Nobody had allowed it', OTHER_PERSON: 'It was allowed by somebody else', OTHER_TASK: 'It was allowed for another task', OTHER_CARD: 'It’s on another card', NOT_CREDIT: 'It isn’t a credit card', OTHER_HELPER: 'Another helper was booked than the one whose offer was read',
   EXPIRED: 'The permission had ended', TAKEN_BACK: 'It had been taken back', PAUSED: 'Everything was paused', OFF: 'The switch was off', BLOCKED: 'One had blocked the other', OVER_BOOKING: 'It’s more than was allowed', OTHER_AMOUNT: 'It’s another amount than the offer', OVER_MONTH: 'It passes the month',
   TWO_OPEN: 'Another automatic hold was open', TWICE: 'It was booked twice with one permission', HOURS: 'It was outside their hours', SOON: 'It was less than two hours before the work', SHORT: 'The bank ends the hold too early', TASK_CHANGED: 'The task had changed', BEFORE_CHANGE: 'The helper had answered before the change',
-  MISSING: 'Something the task asks for wasn’t confirmed', NO_HOURS: 'No hours were agreed on', NOT_FREE: 'The helper had other work then', RESTING: 'One of them was resting', NOT_BOOKED: 'A card was held and nobody was booked', NOT_RECORDED: 'A card was held that our record doesn’t know',
+  MISSING: 'Something the task asks for wasn’t confirmed', NO_HOURS: 'No hours were agreed on', NOT_FREE: 'The helper had other work then', RESTING: 'One of them was resting', NOT_VERIFIED: 'One of them hadn’t verified their home or their identity', NOT_BOOKED: 'A card was held and nobody was booked', NOT_RECORDED: 'A card was held that our record doesn’t know',
 };
 
 const ms = (value) => (value == null ? NaN : Date.parse(value));
@@ -66,7 +66,7 @@ function inHours({ hours, zone }, from) {
 const costOf = (payment) => (payment.metadata?.gig_fee?.state === 'captured' ? payment.metadata.gig_fee.fee_cents : payment.amount_total) - (payment.refunded_amount || 0);
 
 /** Everything that is wrong with one, as keys of FAULTS. Pure. */
-function faultsOf({ attempt, payment, watch, gig, offers, others, payments, blocks, pausedAt, lates, helperRests, switches, now = Date.now() }) {
+function faultsOf({ identities, attempt, payment, watch, gig, offers, others, payments, blocks, pausedAt, lates, helperRests, switches, now = Date.now() }) {
   const allowed = watch?.permission;
   if (!allowed?.card || !allowed.text || !allowed.proof?.at || !(allowed.per_purchase_cents > 0) || !(allowed.month_cents > 0) || allowed.kind !== 'home_service') return ['NO_PERMISSION'];
   const found = [];
@@ -103,6 +103,8 @@ function faultsOf({ attempt, payment, watch, gig, offers, others, payments, bloc
     if (!(start - booked >= 2 * HOUR - CLOCKS)) found.push('SOON');
     if (!(ms(attempt.provider_hold_expires_at) >= end + 48 * HOUR - CLOCKS)) found.push('SHORT');
   }
+  // As it was when the bank was asked, by the attempt's own record; and somebody who was never confirmed at all can't have been then. (A name changed since ends it, and says nothing of that day.)
+  if (![agreed.verified?.poster, agreed.verified?.helper].every((one) => one?.home === true && ms(one.identity) <= sent + CLOCKS) || !identities.every((one) => one?.identity_check)) found.push('NOT_VERIFIED');
   if (agreed.read_key !== allowed.read_key) found.push('TASK_CHANGED');
   if (!agreed.offer?.read_at || (offer && offer.read_key !== allowed.read_key && ms(offer.read_at) <= sent)) found.push('BEFORE_CHANGE');
   const answers = new Map((agreed.offer?.scope?.answers || []).map((one) => [one.key, one]));
@@ -143,7 +145,9 @@ async function judge(attempt, now) {
   const days = 30 * 24 * HOUR;
   const left = stops.map((one) => ms(one.created_at));
   const helperRests = incidents.some((one) => ms(one.created_at) > sent - days + CLOCKS) || left.some((second) => second > sent - days + CLOCKS && left.some((first) => first < second && first > second - days));
-  return { payment, gig, faults: faultsOf({ attempt, payment, watch, gig, offers, others, payments, blocks, pausedAt: prefs?.autopilot_paused_at, lates, helperRests, switches, now }) };
+  const known = await rows(supabaseAdmin.from('User').select('id, identity_check').in('id', [payment.payer_id, helper]), 'The two people');
+  const identities = [payment.payer_id, helper].map((id) => known.find((one) => one.id === id));
+  return { payment, gig, faults: faultsOf({ identities, attempt, payment, watch, gig, offers, others, payments, blocks, pausedAt: prefs?.autopilot_paused_at, lates, helperRests, switches, now }) };
 }
 
 /** Off for everybody, both of them: in a step of its own, which waits for the holds that are being written at this moment. */

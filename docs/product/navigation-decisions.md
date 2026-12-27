@@ -1,4 +1,4 @@
-# Navigation decisions, October 13 to December 26, 2026
+# Navigation decisions, October 13 to December 27, 2026
 
 The founder's dated decisions about the tab bar, the side menu, Today and Pulse, moved word for word from `AGENTS.md` on
 December 23, 2026. Later entries replace earlier ones. The rules in force are in [AGENTS.md](../../AGENTS.md); read this
@@ -132,6 +132,15 @@ On December 26 the founder asked for a "Tax appeal" button in the side menu and 
 for ("See if you could save on your property tax"). It is the last row of DO, a button near the top of Place (not for somebody who
 rents or only visits) and one in Money signals. All three open one page, `/app/tax-appeal` on the web and `pantopus://tax-appeal` in the
 apps, which the server writes (`backend/services/taxAppeal.js`).
+On December 27, after Gigs, the Marketplace and the deal agent went live and could hardly be found, the founder approved
+three ways in, on iOS, Android and web. The side menu's DO has "Marketplace" and "Tasks" (the list of open tasks), right
+after Order, book & shop, each while its launch key (`marketplace`, `open_gigs`) is on; no other row moves, and on the web
+Pulse is no longer lit on those pages. Today has four short links right under "What would make today better?": "Buy
+something" (Buy with Pantopus), "Sell something" (the form for a new listing), "Find help" (posting a task) and "Find
+work" (Find work with Pantopus). All four show for everybody while the Marketplace and Tasks are on, with nothing running, too:
+the two searches start from the person's home, so for who can't start one yet "Buy something" opens the Marketplace and "Find
+work" the list of tasks. "Order, book & shop" with no
+business nearby shows the way to the Marketplace, without saying that something is for sale nearby.
 The founder doesn't want "Neighborhood" as a name in the app. The side menu
 (☰) is on the top screen of every tab on iOS and Android; web keeps its
 sidebar and menu. New tabs and redesigned tab screens keep the menu button,

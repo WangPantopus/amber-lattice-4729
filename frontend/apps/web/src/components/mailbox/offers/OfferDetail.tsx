@@ -7,10 +7,12 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { BadgeCheck, Bookmark, BookmarkCheck, CalendarCheck, Check, ChevronDown, ChevronRight, Clock, MapPin, QrCode, Share2, ShoppingBag } from 'lucide-react';
 import { mailCampaigns, mailCoupons } from '@pantopus/api';
+import MapsButton from '@/components/map/MapsMenu';
 import QRCode from '@/components/ui/QRCode';
 import { toast } from '@/components/ui/toast-store';
 import { apiError, formatCents } from '@/components/money/money';
 import { businessPagePath } from '@/components/business/public/publicEvents';
+import type { MapsPlace } from '@/lib/mapsApps';
 import { mailboxKeys } from '@/lib/mailbox-queries';
 import useMailAddressee from '@/components/mailbox/useMailAddressee';
 import CouponTicket, { BusinessMark, RatingText } from './CouponTicket';
@@ -48,13 +50,13 @@ function placeLine(place: NonNullable<Offer['place']>): string {
  * Directions to the business. By its street address (or its exact point) when the page shows one; a home-based
  * business with a private address is looked up by name and town, never by its approximate point.
  */
-function directionsUrl(place: NonNullable<Offer['place']>, businessName: string): string | null {
+function mapsPlaceOf(place: NonNullable<Offer['place']>, businessName: string): MapsPlace | null {
   if (!place.approximate) {
-    if (place.address) return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(placeLine(place))}`;
-    if (place.latitude != null && place.longitude != null) return `https://www.google.com/maps/dir/?api=1&destination=${place.latitude},${place.longitude}`;
+    if (place.address) return { words: placeLine(place) };
+    if (place.latitude != null && place.longitude != null) return { latitude: place.latitude, longitude: place.longitude, name: businessName };
   }
   const town = [place.city, place.state].filter(Boolean).join(', ');
-  return town ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${businessName}, ${town}`)}` : null;
+  return town ? { words: `${businessName}, ${town}`, pinOnly: true } : null;
 }
 
 function termsLine(offer: Offer): string {
@@ -246,7 +248,7 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
   const verification = offer.business.verification;
   const rating = offer.business.rating != null ? { value: offer.business.rating, count: offer.business.review_count } : null;
   const place = offer.place;
-  const directions = place ? directionsUrl(place, businessName) : null;
+  const directions = place ? mapsPlaceOf(place, businessName) : null;
   const distance = milesText(offer.distance_miles);
   // What "Order" opens: a service booked and paid online, or the business's counter checkout.
   const target = c.order_target;
@@ -586,9 +588,9 @@ export default function OfferDetail({ deliveryId, drawer }: { deliveryId: string
           )
         ) : null}
         {directions ? (
-          <a href={directions} target="_blank" rel="noopener noreferrer" onClick={() => tapped('directions')} className={chip}>
+          <MapsButton place={directions} onPress={() => tapped('directions')} className={chip}>
             <MapPin className="h-4 w-4" aria-hidden="true" /> Directions
-          </a>
+          </MapsButton>
         ) : null}
         {offer.creative.format !== 'customer_note' && live ? (
           <button type="button" onClick={() => void share()} disabled={busy !== null} className={chip}>

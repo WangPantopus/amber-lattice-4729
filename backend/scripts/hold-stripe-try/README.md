@@ -1,6 +1,8 @@
 # The automatic card hold, against Stripe's test mode
 
-`try.js` plays the automatic hold of the deal agent, for something that is bought and for a helper who is booked, with Stripe's own test cards. It prints one table: what Stripe really did, what we expect, and whether that is the same. The part for things ran against Stripe's test mode on December 27, 2026; the part for helpers (rows 6.1a to 6.8) was so far only tried with a stand-in for Stripe. What a hold is and what it may do: [13-spending-rules.md](../../../docs/product/deal-agent/13-spending-rules.md) for things, [21-hiring-hold-contract.md](../../../docs/product/deal-agent/21-hiring-hold-contract.md) for helpers.
+**NOT TRIED YET, December 27, 2026: don't run this commit against Stripe.** Two things changed since `b140cb1cf3`, which ran: row 4.1 runs by itself, and the made-up people have a verified identity. Try it against the stand-in first, and pin it to the last commit of `claude/hire-by-itself`.
+
+`try.js` plays the automatic hold of the deal agent, for something that is bought and for a helper who is booked, with Stripe's own test cards. It prints one table: what Stripe really did, what we expect, and whether that is the same. The part for things ran against Stripe's test mode on December 27, 2026; the part for helpers (rows 6.1a to 6.8) ran on the same day, with the code of `93f7bed8a6`. What a hold is and what it may do: [13-spending-rules.md](../../../docs/product/deal-agent/13-spending-rules.md) for things, [21-hiring-hold-contract.md](../../../docs/product/deal-agent/21-hiring-hold-contract.md) for helpers.
 
 It should take two to three minutes: a quarter of a minute against the stand-in, up to one more until the server sees the switches, and Stripe's own time, which nobody has measured yet. You need this branch, Docker, the Supabase command line, and a **test** key of the project's own Stripe account.
 
@@ -8,8 +10,8 @@ It should take two to three minutes: a quarter of a minute against the stand-in,
 
 | | |
 |---|---|
-| Code of the server | This branch: commit `93f7bed8a6` of `claude/hire-by-itself`, and nothing beside it but this folder. The script says at its start whether that is so |
-| Database | Every migration of this branch. The ones that matter are `20261229400110_what_a_helper_read.sql`, `20261229400220_one_automatic_booking_allowed.sql`, `20261229400330_one_helper_booked_by_itself.sql`, `20261229400440_after_an_automatic_booking.sql`; without them it stops. A stack started from another branch, `dev` too, doesn't have them |
+| Code of the server | This branch: commit `04bbe524e2` of `claude/hire-by-itself`, and nothing beside it but this folder. The script says at its start whether that is so |
+| Database | Every migration of this branch. The ones that matter are `20261229400211_what_a_helper_read.sql`, `20261229400214_who_somebody_is.sql`, `20261229400220_one_automatic_booking_allowed.sql`, `20261229400330_one_helper_booked_by_itself.sql`, `20261229400440_after_an_automatic_booking.sql`; without them it stops. A stack started from another branch, `dev` too, doesn't have them |
 | Switches | Nine rows of `FeatureFlag`, **in the local database only**, for its made-up people only and only while it runs: `taken_care_of`, `deal_agent`, `deal_items`, `deal_negotiation`, `deal_reserve`, `deal_auto_hold`, `gig_scope`, `deal_auto_reserve`, `deal_auto_hire`. Afterwards they are as they were |
 
 **What it never does**

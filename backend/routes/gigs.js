@@ -685,8 +685,10 @@ const bidAmountSchema = gigAmountSchema.custom((value, helpers) => value > 0 ? v
   .messages({ 'any.invalid': '{{#label}} must be between $0.50 and $999,999.99, with at most two decimal places.' });
 // What the task's page gave a helper as `read_key`, sent back unchanged with what they answer: which version of the task they had read (21-hiring-hold-contract.md, section 5.3).
 const readKey = Joi.string().hex().length(32).allow(null);
-// Every answer of theirs says it anew, an app from before says nothing, and nothing else ever writes it.
+// A new offer from an app that says nothing has none, and nothing but their own answer ever writes it.
 const readBy = (body) => ({ read_key: body?.read_key || null, read_at: new Date().toISOString() });
+// A change of it, or a yes to a counter, from a page that didn't show the task leaves both as they are: what they had read is what they had read, and a task that changed since has another key.
+const readAgainBy = (body) => (body?.read_key ? readBy(body) : {});
 /** An offer's row for an answer: what its helper had read is between their app and the server. */
 const withoutRead = ({ read_key: _key, read_at: _at, ...bid } = {}) => bid;
 const bidFields = {
@@ -2072,7 +2074,7 @@ router.get('/received-offers', verifyToken, async (req, res) => {
       bidder: serializeTaskPerson(bidders[i].creator),
     }));
 
-    return res.json({ offers: merged, total: merged.length });
+    return res.json({ offers: await taskBooking.asListed(merged, { badge: false }), total: merged.length });
   } catch (err) {
     logger.error('Received offers error', { error: err?.message });
     if (err?.code === 'AUTHORIZATION_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
@@ -4229,7 +4231,7 @@ router.get('/:gigId/bids', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'Only the gig poster can view bids' });
     }
 
-    res.json({ bids: await gigBidList.load(gig) });
+    res.json({ bids: await gigBidList.load(gig, { client: req.get('x-client-platform') }) });
   } catch (err) {
     logger.error('Get bids error', { error: err?.message, stack: err?.stack });
     res.status(500).json({ error: 'Failed to fetch bids' });
@@ -4392,7 +4394,7 @@ router.put('/:gigId/bids/:bidId', verifyToken, validate(createBidSchema), async 
       .update({
         ...edit.fields,
         ...answered,
-        ...readBy(req.body),
+        ...readAgainBy(req.body),
         bid_amount: bidAmount,
         message: message || null,
         proposed_time: proposed_time || answered.proposed_time || null,
@@ -4489,6 +4491,9 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Bid does not belong to this gig' });
     }
 
+    // Pantopus is booking somebody for this task at this moment, or lets go of what it held.
+    await taskBooking.assertNotAsked(gigId);
+    await taskBooking.assertNotOurs(bidId);
     const { expected } = req.body || {};
     const moved = await takeRefusal(req.user, gig, bid, expected);
     if (moved) return sendDealError(res, moved);
@@ -4769,6 +4774,7 @@ router.post('/:gigId/bids/:bidId/finalize-accept', verifyToken, async (req, res)
       return res.status(400).json({ error: 'You cannot accept your own task' });
     }
 
+    if (bid.status === 'pending_payment') await taskBooking.assertNotOurs(bidId);
     // The poster has paid, and one of the two has blocked the other since they were picked: nobody is booked.
     const isGone = async () => bid.status === 'pending_payment' && blockService.isBlocked(gig.user_id, bid.user_id);
     if (await isGone()) return await helperGone(req, res, gig, bid);
@@ -4803,6 +4809,7 @@ router.post('/:gigId/bids/:bidId/finalize-accept', verifyToken, async (req, res)
       reused: finalized.reused === true,
     });
   } catch (err) {
+    if (err instanceof DealError) return sendDealError(res, err);
     if (err.code === 'BLOCK_CHECK_UNAVAILABLE') return res.status(503).json({ error: err.message, code: err.code });
     logger.error('Finalize accept: unexpected error', { error: err?.message, stack: err?.stack });
     return res.status(500).json({ error: 'Failed to finalize acceptance' });
@@ -4902,6 +4909,7 @@ router.post('/:gigId/bids/:bidId/reject', verifyToken, async (req, res) => {
     if (bidFetchErr || !bidData) {
       return res.status(404).json({ error: 'Bid not found' });
     }
+    await taskBooking.assertNotOurs(bidId);
 
     const { data: rejectedBid, error: bidError } = await supabaseAdmin
       .from('GigBid')
@@ -4933,6 +4941,7 @@ router.post('/:gigId/bids/:bidId/reject', verifyToken, async (req, res) => {
     emitGigUpdate(req, gigId, 'bid-update');
     res.json({ message: 'Bid rejected successfully' });
   } catch (err) {
+    if (err instanceof DealError) return sendDealError(res, err);
     logger.error('Reject bid error', { error: err.message });
     res.status(500).json({ error: 'Failed to reject bid' });
   }
@@ -4982,6 +4991,7 @@ router.post('/:gigId/bids/:bidId/counter', verifyToken, validate(counterBidSchem
     if (String(bid.gig_id) !== String(gigId)) {
       return res.status(400).json({ error: 'Bid does not belong to this gig' });
     }
+    if (bid.status === 'pending_payment') await taskBooking.assertNotOurs(bidId);
     if (bid.status !== 'pending') {
       return res.status(400).json({ error: 'Can only counter pending bids' });
     }
@@ -5038,6 +5048,7 @@ router.post('/:gigId/bids/:bidId/counter', verifyToken, validate(counterBidSchem
     emitGigUpdate(req, gigId, 'bid-update');
     res.json({ bid: ownBid(gig, updatedBid, 'poster') });
   } catch (err) {
+    if (err instanceof DealError) return sendDealError(res, err);
     logger.error('Counter-offer error', { error: err.message });
     res.status(500).json({ error: 'Failed to send counter-offer' });
   }
@@ -5095,7 +5106,7 @@ router.post('/:gigId/bids/:bidId/counter/accept', verifyToken, validate(acceptCo
         ...(alsoAsked.length ? jobScope.withIncluded(gig, bid, alsoAsked) : { counter_include: null }),
         counter_status: 'accepted',
         status: 'pending', // Back to pending (counter resolved)
-        ...readBy(req.body),
+        ...readAgainBy(req.body),
         updated_at: nowIso,
       })
       .eq('id', bidId)
@@ -7811,7 +7822,7 @@ router.patch('/:id/my-bid', verifyToken, validate(editBidSchema), async (req, re
     const edit = await gigPriceRules.offerEdit(gig, userId, existing, { amount: bid_amount, message });
     if (edit.refusal) return res.status(edit.refusal.status).json(edit.refusal.body);
 
-    const patch = { ...edit.fields, ...readBy(req.body) };
+    const patch = { ...edit.fields, ...readAgainBy(req.body) };
     if (bid_amount !== undefined) patch.bid_amount = bid_amount;
     if (message !== undefined) patch.message = message;
     if (proposed_time !== undefined) patch.proposed_time = proposed_time;

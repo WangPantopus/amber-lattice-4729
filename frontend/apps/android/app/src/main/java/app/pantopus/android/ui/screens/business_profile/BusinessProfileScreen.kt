@@ -53,8 +53,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -66,6 +66,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.routing.MapsPlace
+import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.data.api.models.businesses.BusinessEndorsementsDto
 import app.pantopus.android.data.api.models.plans.PlanDto
 import app.pantopus.android.data.api.models.saved_places.SavedPlaceDto
@@ -1400,10 +1402,9 @@ internal fun ServiceAreaCard(
                     )
                 }
             }
-            // Google Maps directions to the crew's exact point; none for a home-based crew's approximate one.
+            // Directions to the crew's exact point; none for a home-based crew's approximate one.
             if (area.offersDirections) {
-                val uriHandler = LocalUriHandler.current
-                val directionsUrl = "https://www.google.com/maps/dir/?api=1&destination=${area.latitude},${area.longitude}"
+                val context = LocalContext.current
                 Row(
                     modifier =
                         Modifier
@@ -1411,7 +1412,11 @@ internal fun ServiceAreaCard(
                             .background(PantopusColors.businessBg)
                             .clickable(role = Role.Button, onClickLabel = "Open Maps") {
                                 onDirectionsTapped()
-                                runCatching { uriHandler.openUri(directionsUrl) }
+                                val latitude = area.latitude
+                                val longitude = area.longitude
+                                if (latitude != null && longitude != null) {
+                                    context.openInMapsApp(MapsPlace.point(latitude, longitude, area.detail))
+                                }
                             }
                             .padding(horizontal = 11.dp, vertical = 7.dp)
                             .testTag("businessProfile.directions")

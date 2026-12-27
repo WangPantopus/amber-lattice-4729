@@ -167,6 +167,11 @@ private fun waitingLines(
         waiting.tables?.let { asks ->
             BusinessWaitingLine(text = asks.line, tag = "businessHome.urgent.tables") { routes.onOpenTables(asks.requestId) }
         },
+        waiting.crewDays?.let { asks ->
+            BusinessWaitingLine(text = asks.line, tag = "businessHome.urgent.crewDays") {
+                routes.onOpenTab(BusinessTab.Orders, BusinessSub.CrewDays)
+            }.takeIf { BusinessSub.CrewDays in shown }
+        },
         BusinessWaitingLine(
             text = if (waiting.bookings == 1) "1 booking request" else "${waiting.bookings} booking requests",
             tag = "businessHome.urgent.bookings",

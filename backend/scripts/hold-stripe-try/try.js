@@ -19,8 +19,8 @@ const { execFileSync } = require('node:child_process');
 
 const BACKEND = path.resolve(__dirname, '..', '..');
 /** The code of the server that this was written for: that commit, and this folder beside it. */
-const FOR = '93f7bed8a6';
-const STEPS = ['20261229400110', '20261229400220', '20261229400330', '20261229400440'];
+const FOR = '04bbe524e2';
+const STEPS = ['20261229400211', '20261229400214', '20261229400220', '20261229400330', '20261229400440'];
 const LOCAL = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const HOUR = 60 * 60 * 1000;
 const BEGAN = Date.now();
@@ -382,6 +382,8 @@ async function main() {
     const home = crypto.randomUUID();
     await behind(['insert into public."Home"(id, address, city, state, zipcode) values ($1, $2, \'Camas\', \'WA\', \'98607\')', [home, `${100 + people.indexOf(who)} Madeup St`]],
       ['insert into public."HomeOccupancy"(home_id, user_id, role, role_base, is_active, start_at, verification_status) values ($1, $2, \'member\', \'owner\', true, now() - interval \'30 days\', \'verified\')', [home, who.id]]);
+    // Their identity, as if Stripe had confirmed it: nobody shows an ID here.
+    await behind(['update public."User" set identity_verified_at = now() - interval \'1 day\', identity_check = \'{"state": "verified"}\' where id = $1', [who.id]]);
     who.home = home;
     return who;
   }
@@ -576,24 +578,6 @@ async function main() {
         await placeHere(deal);
         await sayGone('2.4', deal, async ({ attempt }) => [`it was ${deal.was} before (ours: ${doings(attempt)})`, deal.was === 'requires_capture']);
       }),
-      play(['4.1', '4.2', '4.3'], 'An answer that is lost', async () => {
-        const deal = keep(await has('lost').go());
-        meanwhile.set(deal.offer, async (answer) => { deal.id = answer.id; throw Object.assign(new Error('the answer was lost'), { type: 'StripeConnectionError' }); });
-        const first = await placeHere(deal);
-        const open = await attemptOf(deal);
-        // The round that finishes such holds, as if it came by three minutes later.
-        await hold.sweep(Date.now() + 3 * 60 * 1000);
-        const attempt = await until(() => attemptOf(deal), isDecided);
-        const payment = await paymentOf(deal);
-        // The server finds it in Stripe's list, and doesn't need the key for that. So the request is sent again here, as it would be with a list that comes late.
-        const again = await itemHold.ask(attempt);
-        const there = await intentsOf(deal);
-        const tries = asked.filter((one_) => one_.about === deal.offer);
-        say('4.1', `${there.length} hold(s), $${there.reduce((sum, one_) => sum + one_.amount_capturable, 0) / 100} held; sent ${tries.length} times under ${new Set(tries.map((one_) => one_.key)).size} key, the second answer is ${again.intent?.id === deal.id ? 'the same payment' : 'another payment'}${tries[1]?.again ? ', marked as repeated' : ''}; our record: first ${first}, then ${payment?.payment_status}`,
-          there.length === 1 && there[0].status === 'requires_capture' && there[0].id === deal.id && again.intent?.id === deal.id && open.dispatch_state === 'claiming' && payment?.payment_status === 'authorized' && payment.stripe_payment_intent_id === deal.id && attempt.processor_payment_state === 'authorized', there.map((one_) => one_.id));
-        await keys(deal, tries[0]);
-        await letGoHere(deal);
-      }),
       play(['6.1a', '6.1b', '6.2'], 'A helper booked, and the work done', async () => {
         const deal = await booked('work', { helper, inHours: 28 });
         await sayHeld('6.1', deal, async ({ intent }) => {
@@ -656,6 +640,26 @@ async function main() {
         await sayGone('6.8', deal, async ({ attempt }) => { const [words, isSo] = await isOpenAgain(deal)(); return [`it was ${deal.was} before (ours: ${doings(attempt)}); ${words}`, isSo && deal.was === 'requires_capture' && !doings(attempt).includes('booked')]; });
       }),
     ]);
+
+    // By itself: its round for lost answers runs with a clock three minutes ahead, and would take a hold that the bank is confirming at that moment for a refused one.
+    await play(['4.1', '4.2', '4.3'], 'An answer that is lost', async () => {
+      const deal = keep(await has('lost').go());
+      meanwhile.set(deal.offer, async (answer) => { deal.id = answer.id; throw Object.assign(new Error('the answer was lost'), { type: 'StripeConnectionError' }); });
+      const first = await placeHere(deal);
+      const open = await attemptOf(deal);
+      // The round that finishes such holds, as if it came by three minutes later.
+      await hold.sweep(Date.now() + 3 * 60 * 1000);
+      const attempt = await until(() => attemptOf(deal), isDecided);
+      const payment = await paymentOf(deal);
+      // The server finds it in Stripe's list, and doesn't need the key for that. So the request is sent again here, as it would be with a list that comes late.
+      const again = await itemHold.ask(attempt);
+      const there = await intentsOf(deal);
+      const tries = asked.filter((one_) => one_.about === deal.offer);
+      say('4.1', `${there.length} hold(s), $${there.reduce((sum, one_) => sum + one_.amount_capturable, 0) / 100} held; sent ${tries.length} times under ${new Set(tries.map((one_) => one_.key)).size} key, the second answer is ${again.intent?.id === deal.id ? 'the same payment' : 'another payment'}${tries[1]?.again ? ', marked as repeated' : ''}; our record: first ${first}, then ${payment?.payment_status}`,
+        there.length === 1 && there[0].status === 'requires_capture' && there[0].id === deal.id && again.intent?.id === deal.id && open.dispatch_state === 'claiming' && payment?.payment_status === 'authorized' && payment.stripe_payment_intent_id === deal.id && attempt.processor_payment_state === 'authorized', there.map((one_) => one_.id));
+      await keys(deal, tries[0]);
+      await letGoHere(deal);
+    });
 
     // By itself: the round that looks for a lost answer looks at every booking that is on its way.
     await play(['6.7'], 'A helper, and an answer that is lost', async () => {

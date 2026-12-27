@@ -30,6 +30,7 @@ final class CrewDaysMineModel {
         defer { withdrawing = nil }
         do {
             _ = try await APIClient.shared.request(CrewDayEndpoints.withdraw(requestId: request.id))
+            toast = ToastMessage(text: request.status == "requested" ? "Taken back." : "Removed.", kind: .success)
             await load()
         } catch {
             toast = ToastMessage(text: CrewDayErrors.message(error), kind: .error)
@@ -39,6 +40,8 @@ final class CrewDaysMineModel {
 
 struct CrewDaysMineView: View {
     @State private var model = CrewDaysMineModel()
+    /// Being taken back or removed: asked first, since it can't be undone.
+    @State private var leaving: CrewDayRequestDTO?
     let onBack: @MainActor () -> Void
     let open: CrewDayOpen
 
@@ -60,6 +63,22 @@ struct CrewDaysMineView: View {
         }
         .readsAgain(every: .seconds(60)) { await model.load() }
         .crewDayToast($model.toast)
+        .alert(
+            leaving?.status == "requested" ? "Take back this request?" : "Remove this from your list?",
+            isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
+            presenting: leaving
+        ) { request in
+            Button(request.status == "requested" ? "Take it back" : "Remove", role: .destructive) {
+                Task { await model.withdraw(request) }
+            }
+            Button("Keep it", role: .cancel) {}
+        } message: { request in
+            Text(
+                request.status == "requested"
+                    ? "It leaves your list, and crews stop seeing your street. You can ask again any time."
+                    : "You can ask for a day again any time."
+            )
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.mine")
     }
@@ -117,11 +136,13 @@ struct CrewDaysMineView: View {
             if let note = request.answerNote, !note.isEmpty { CrewDayWords(text: note) }
             if let offer = request.offer {
                 PrimaryButton(title: "Check my price and share") { open(.crewDay(.invitation(code: offer.code))) }
-            } else if request.status == "requested" {
-                CrewDayQuietButton(title: "Take back this request", isBusy: model.withdrawing == request.id) {
-                    Task { await model.withdraw(request) }
-                }
-                .accessibilityIdentifier("crewDay.request.withdraw")
+            } else {
+                if request.status == "no_crew" { GhostButton(title: "Ask again") { ask() } }
+                CrewDayQuietButton(
+                    title: request.status == "requested" ? "Take back this request" : "Remove",
+                    isBusy: model.withdrawing == request.id
+                ) { leaving = request }
+                    .accessibilityIdentifier("crewDay.request.withdraw")
             }
         }
     }

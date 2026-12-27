@@ -25,6 +25,8 @@ struct OrderBookShopActions {
     let openRewards: @MainActor () -> Void
     /// Adding a home, for a person with nowhere to look yet.
     let addHome: @MainActor () -> Void
+    /// What people sell themselves (founder, 2026-12-27); nil while `marketplace` is off.
+    var openMarketplace: (@MainActor () -> Void)?
     /// A card to send ("birthday card"), or with no kind all of them.
     let openCard: @MainActor (CardSheetList.Kind?, CardGoing) -> Void
     /// A screen of Pantopus the words ask for ("my receipts").
@@ -348,6 +350,7 @@ struct OrderBookShopView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .padding(.vertical, Spacing.s3)
                     .accessibilityIdentifier("orderBookShop.empty")
+                marketplace
             }
             globalSearch
         }

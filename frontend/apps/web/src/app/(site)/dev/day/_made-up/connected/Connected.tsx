@@ -76,7 +76,7 @@ function Friend({ needsEmail }: { needsEmail: boolean }) {
   return (
     <With server={server}>
       <main className="mx-auto max-w-[480px] px-4 py-8">
-        <GuestAnswer planId={PLAN} plan={friendPlan(state)} hostFirst="Maya" hostShort="Maya C." hostAvatar={null} when="Saturday at 9:00 AM" area="Mill Road, Camas" open={null} invite={null} emailHint={null} storeHref={null} mapsBase="google" pageUrl="https://example.com/plans" />
+        <GuestAnswer planId={PLAN} plan={friendPlan(state)} hostFirst="Maya" hostShort="Maya C." hostAvatar={null} when="Saturday at 9:00 AM" area="Mill Road, Camas" open={null} invite={null} emailHint={null} storeHref={null} pageUrl="https://example.com/plans" />
       </main>
     </With>
   );

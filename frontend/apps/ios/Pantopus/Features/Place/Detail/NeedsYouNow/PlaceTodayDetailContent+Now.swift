@@ -155,7 +155,7 @@ extension PlaceTodayDetailContent {
     @ViewBuilder
     private func underPicture(proxy: ScrollViewProxy) -> some View {
         if let tab {
-            TodayAskBar(onAsk: tab.onAsk)
+            TodayAsk(onAsk: tab.onAsk)
                 .padding(.top, Spacing.s4)
             if let onFind = tab.onFind {
                 FirstVisitChoices(choices: FindingChoice.all()) { choice in IdeaWant(rawValue: choice.id).map(onFind) }

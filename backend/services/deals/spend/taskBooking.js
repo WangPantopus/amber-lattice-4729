@@ -8,6 +8,7 @@
 const supabaseAdmin = require('../../../config/supabaseAdmin');
 const logger = require('../../../utils/logger');
 const gigBidList = require('../../gigBidList');
+const badges = require('../badge');
 const compare = require('../compare');
 const dealStore = require('../store');
 const words = require('../words');
@@ -20,7 +21,6 @@ const { isOnForSomebody } = require('../../featureFlagService');
 
 const { did } = hold;
 const HOUR = 60 * 60 * 1000;
-const DAY = 24 * HOUR;
 const near = (value, zone, now) => words.near(words.at(value, zone), words.at(now, zone));
 const cardOf = ({ brand, last4 }) => `${BRANDS[String(brand).toLowerCase()] || 'card'} ending in ${last4}`;
 
@@ -32,12 +32,16 @@ async function pickFor(row, gig, now) {
   const prefer = await require('../learn/use').tieOf(row, 'task_time');
   return compare.pick(gig, bids, { ...row.config, must_all: true }, { now, out: await compare.unavailable(gig, bids), prefer }).bid;
 }
-/** What the poster reads while a permission stands and nobody is booked: { line, change_hours }, or null. */
+/** What the poster reads while a permission stands and nobody is booked: { line, change_hours, asking }, or null. `asking`: the bank is being asked right now, by Pantopus and not by a payment of theirs. */
 async function before(row, now = Date.now()) {
+  const said = await waitingFor(row, now);
+  return said && { asking: false, ...said };
+}
+async function waitingFor(row, now) {
   const asked = await permission.openAttempt(row);
   if (asked && !asked.held) {
     const attempt = await hold.readAttempt(asked.id);
-    return { line: now - Date.parse(attempt.reserved_at) > 10 * 60 * 1000 ? hold.unknownLine(attempt) : `I’m booking ${asked.name}. This takes a moment.`, change_hours: null };
+    return { line: now - Date.parse(attempt.reserved_at) > 10 * 60 * 1000 ? hold.unknownLine(attempt) : `I’m booking ${asked.name}. This takes a moment.`, change_hours: null, asking: true };
   }
   const watch = asked ? null : await permission.standing(row);
   if (!watch) return null;
@@ -46,7 +50,7 @@ async function before(row, now = Date.now()) {
   const { zone, per_purchase_cents: most } = watch.permission;
   const bid = await pickFor(row, gig, now);
   const plan = hold.planOf(row, gig, watch, bid, now);
-  const change = { label: 'Change hours', method: 'GET', path: shared.hoursPath(row.id) };
+  const change = { label: 'Change hours', method: 'GET', path: shared.hoursPath(row.id), deal_id: row.id };
   const until = Date.parse(row.config.until);
   if (!Number.isFinite(plan.at) || plan.late) return { line: bid ? `I can’t book ${compare.firstName(bid)} by myself: ${plan.for === 'card' ? 'this card can be held only when it’s too late for the work' : 'your hours begin too late for the work'}. Book them yourself if they fit.` : 'There’s no time left in which I could book somebody by myself.', change_hours: plan.for === 'hours' ? change : null };
   const from = near(plan.at, zone, now);
@@ -63,22 +67,41 @@ async function before(row, now = Date.now()) {
 const runsOut = (value, zone, now) => { const at = words.at(value, zone); return at.hasSame(words.at(now, zone), 'day') ? `${at.hour >= 18 ? 'tonight' : 'today'} at ${words.hour(at)}` : near(value, zone, now); };
 const dayOf = (value, zone, now) => { const at = words.at(value, zone); const said = near(value, zone, now); return at.hasSame(words.at(now, zone), 'day') ? `at ${said}` : said.startsWith('tomorrow') ? said : `on ${said}`; };
 
-/** For the page of the instruction: what they allowed, and what that waits for. */
-async function forDeal(user, row, { at = Date.now() } = {}) {
-  const [allowed, waiting] = await Promise.all([permission.forPage(user, row), before(row, at)]);
-  return { permission: allowed, before_booking: waiting };
+/** What an instruction does while such a permission stands, in the place of "reserves one helper, and you pay": { sentence, promise }, or null. */
+async function doesFor(row, now = Date.now()) {
+  const watch = await permission.standing(row);
+  if (!watch) return null;
+  const { card, per_purchase_cents: most, zone } = watch.permission;
+  return {
+    sentence: `Pantopus books one helper for you, once, and holds your ${cardOf(card)} for it: ${words.dollars(most)} at most. It has until ${near(watch.expires_at, zone, now)}.`,
+    promise: 'I book one helper and hold your card, once, inside what you allowed. Nobody sees your limit.',
+  };
 }
-/** The line of its row in Taken care of: Map(rule id → line). One that can't be read leaves today's line there. */
+/** For the page of the instruction: what they allowed, what that waits for, and what the instruction does with it. */
+async function forDeal(user, row, { at = Date.now() } = {}) {
+  const [allowed, waiting, does] = await Promise.all([permission.forPage(user, row), before(row, at), doesFor(row, at)]);
+  return { permission: allowed, before_booking: waiting, does };
+}
+/** Its row in Taken care of: Map(rule id → { line, sentence, promise }). One that can't be read leaves today's words there. */
 async function linesFor(rows, now = Date.now()) {
   const mine = rows.filter((row) => row.config.role === 'poster' && row.enabled && row.config.auto);
-  const lines = await Promise.all(mine.map(async (row) => [row.id, (await before(row, now).catch((err) => { logger.warn('deals.booking_line_unread', { ruleId: row.id, error: err.message }); return null; }))?.line || null]));
+  const lines = await Promise.all(mine.map(async (row) => [row.id, await Promise.all([before(row, now), doesFor(row, now)]).then(([waits, does]) => (waits ? { line: waits.line, ...does } : null), (err) => { logger.warn('deals.booking_line_unread', { ruleId: row.id, error: err.message }); return null; })]));
   return new Map(lines.filter(([, line]) => line));
 }
 
 // ─── The booking ───────────────────────────────────────────────────────────
 
+// What tells whether, for whom and since when somebody is booked. A task that was read without one of them says nothing about it.
+const NEEDS = ['id', 'user_id', 'accepted_by', 'payment_id', 'status', 'started_at', 'owner_confirmed_at', 'scheduled_start', 'time_window_start', 'address_from'];
+const isWhole = (gig) => NEEDS.every((name) => gig[name] !== undefined);
+async function readWhole(gigId) {
+  const { data, error } = await supabaseAdmin.from('Gig').select(NEEDS.join(', ')).eq('id', gigId).maybeSingle();
+  if (error) throw hold.failed('Task read failed', error);
+  return data;
+}
 /** The attempt behind who is booked for this task now, or null: by its payment, so one that was booked by hand afterwards has none. */
 async function attemptOf(gig) {
+  if (gig && ['accepted_by', 'payment_id', 'status'].some((name) => gig[name] === undefined)) throw new Error('This task was read without what tells whether Pantopus booked somebody');
   if (!gig?.accepted_by || !gig.payment_id || !['assigned', 'in_progress', 'completed'].includes(gig.status)) return null;
   const { data, error } = await hold.attempts().eq('payment_id', gig.payment_id).order('created_at', { ascending: false }).limit(1);
   if (error) throw hold.failed('Booking read failed', error);
@@ -96,12 +119,26 @@ async function hoursNow(gig, attempt) {
 const isFlexible = (attempt) => attempt.terms_snapshot.policy === 'flexible';
 /** Until when canceling the whole task is free (task_free_until): "Flexible" until the start, wherever that was moved to. */
 const freeUntil = (attempt, hours) => (isFlexible(attempt) ? hours.start : Date.parse(did(attempt, 'booked').free_until));
+/** From when the helper can start (startRefusal, the database's own rule too): half an hour before the agreed hours, and never before they can read the address. */
+const startFrom = (gig, hours) => Math.max(hours.start - HOUR / 2, Date.parse(gig.address_from) || 0);
+function startLine(from, zone, now) {
+  const [at, today] = [words.at(from, zone), words.at(now, zone)];
+  return `You can start from ${words.hour(at)}${at.hasSame(today, 'day') ? '' : ` on ${words.longDay(at, today)}`}.`;
+}
+/** What is free until when, as it stands apart from the button: the fee is for canceling the whole task alone (gig_stop_terms). "Cancel this booking" and "Can’t make it" cost nothing before the start. */
+const freeLine = (attempt, free, zone, now) => `Canceling the whole task is free until ${isFlexible(attempt) ? 'the work starts' : near(free, zone, now)}.`;
+const FREE = 'Free until the work starts.';
 const LATE = (who) => `This is a late cancellation. After two in 30 days ${who === 'poster' ? 'I stop booking for you by myself' : 'nobody books you automatically'} for 30 days.`;
-/** Whether leaving now would count as late (note_gig_stop_late in the database says the same as it is written). */
-function isLate(side, attempt, hours, now) {
-  const booked = did(attempt, 'booked');
-  if (side === 'poster') return isFlexible(attempt) ? hours.start - now < DAY : now >= Date.parse(booked.free_until);
-  return hours.start - now < DAY && now >= Date.parse(booked.address_from) + HOUR && Boolean(did(attempt, 'seen'));
+/** What somebody reads before the tap when leaving now would count as late, or null: the database's own answer, which it writes down with the request too (gig_stop_is_late). */
+async function lateLine(gigId, actorId, action, reason = null) {
+  const { data, error } = await supabaseAdmin.rpc('gig_stop_is_late', { p_gig_id: gigId, p_actor_id: actorId, p_action: action, p_reason: reason });
+  if (error) throw hold.failed('gig_stop_is_late', error);
+  return data ? LATE(action === 'worker_release' ? 'helper' : 'poster') : null;
+}
+/** For the sheet that asks before the tap, for every way to end it: { reason_needed, late_line }. Nothing while nobody can let Pantopus book. A reason can always be given: some of them aren't late. */
+async function besideStop({ gigId, actorId, action, reason }) {
+  if (!(await asksWhatWasRead())) return {};
+  return { reason_needed: ['cancel', 'close'].includes(action), late_line: await lateLine(gigId, actorId, action, reason) };
 }
 
 /**
@@ -125,23 +162,28 @@ async function viewFor(gig, viewerId, now = Date.now()) {
     const { data: watch, error } = await supabaseAdmin.from('AgentWatch').select('permission').eq('id', attempt.watch_id).single();
     if (error) throw hold.failed('Permission read failed', error);
     return {
-      title: `I booked ${helper} for you`, line: `${when} · ${held}`, free_until: ahead && free > now ? new Date(free).toISOString() : null, free_line: ahead && free > now ? `Cancel free until ${near(free, zone, now)}.` : null, address_from: null, seen: Boolean(did(attempt, 'seen')),
-      cancel: ahead ? { label: 'Cancel this booking', action: 'reopen_bidding', late_line: isLate('poster', attempt, hours, now) ? LATE('poster') : null } : null, why,
+      title: `I booked ${helper} for you`, line: `${when} · ${held}`, free_until: ahead && free > now ? new Date(free).toISOString() : null, free_line: ahead && free > now ? freeLine(attempt, free, zone, now) : null, address_from: null, seen: Boolean(did(attempt, 'seen')),
+      cancel: ahead ? { label: 'Cancel this booking', action: 'reopen_bidding', free_line: FREE, late_line: await lateLine(gig.id, viewerId, 'reopen_bidding') } : null, why,
       receipt: { label: 'See permission and receipt', method: 'GET', path: `/api/ai/hold-receipts/${attempt.provider_ref}`, month: attempt.reservation_state === 'reserved' ? shared.monthView(all, watch.permission) : null },
     };
   }
   const opens = Date.parse(gig.address_from || '');
   const waits = ahead && opens > now;
   const till = waits && near(opens, zone, now);
+  const starts = ahead ? startFrom(gig, hours) : 0;
   return {
     title: `Pantopus booked you for ${poster}`, line: waits ? `${when} · ${price} is held. Wait until ${till} before you prepare or leave: ${poster} may still look at it.${remote ? '' : ' The address comes then.'}` : `${when} · ${price}${ahead ? ' is held' : ''}.`,
     address_from: waits && !remote ? gig.address_from : null, seen_line: ahead && !did(attempt, 'seen') ? `${poster} hasn’t opened this booking yet.` : null,
-    cancel: ahead ? { label: 'Can’t make it', action: 'worker_release', late_line: isLate('helper', attempt, hours, now) ? LATE('helper') : null } : null,
+    start_from: starts > now ? new Date(starts).toISOString() : null, start_line: starts > now ? startLine(starts, zone, now) : null,
+    cancel: ahead ? { label: 'Can’t make it', action: 'worker_release', free_line: FREE, late_line: await lateLine(gig.id, viewerId, 'worker_release') } : null,
   };
 }
-/** For an answer about a task: { automatic_booking }, or nothing at all where neither the switch nor such a booking is there. Never in the way of the task's own page. */
-async function beside(user, gig) {
+/** For an answer about a task: { automatic_booking }, or nothing at all where neither the switch nor such a booking is there. Never in the way of the task's own page. A task that was read with less than it takes is read again here. */
+async function beside(user, given) {
+  let gig = given;
   try {
+    if (gig && !isWhole(gig)) gig = await readWhole(gig.id);
+    if (!gig) return {};
     const view = await viewFor(gig, user?.id);
     return view || (user && gig.user_id === user.id && await autoHireOn(user)) ? { automatic_booking: view } : {};
   } catch (err) {
@@ -150,10 +192,7 @@ async function beside(user, gig) {
   }
 }
 /** The same for a helper's own offer, whose page has no task beside it. */
-async function besideBid(user, gigId) {
-  const { data: gig, error } = await supabaseAdmin.from('Gig').select('id, user_id, accepted_by, payment_id, status, started_at, owner_confirmed_at, scheduled_start, time_window_start, address_from').eq('id', gigId).maybeSingle();
-  return error || !gig ? {} : beside(user, gig);
-}
+const besideBid = (user, gigId) => beside(user, { id: gigId });
 /** Whether anybody can let Pantopus book for them: only then a task's page says which version it is. */
 const asksWhatWasRead = () => isOnForSomebody(DEAL_AUTO_HIRE).catch(() => false);
 async function keyOf(gigId) {
@@ -196,11 +235,8 @@ async function startRefusal(gig, now = Date.now()) {
   if (!gig.address_from) return null;
   const attempt = await attemptOf(gig);
   if (!attempt) return null;
-  const { start } = await hoursNow(gig, attempt);
-  const from = Math.max(start - 30 * 60 * 1000, Date.parse(gig.address_from));
-  if (now >= from) return null;
-  const [at, today] = [words.at(from, attempt.local_timezone), words.at(now, attempt.local_timezone)];
-  return { code: 'TOO_EARLY', error: `You can start from ${words.hour(at)}${at.hasSame(today, 'day') ? '' : ` on ${words.longDay(at, today)}`}.` };
+  const from = startFrom(gig, await hoursNow(gig, attempt));
+  return now < from ? { code: 'TOO_EARLY', error: startLine(from, attempt.local_timezone, now) } : null;
 }
 /** A booked task isn't moved closer than two hours from now, or than two hours after its helper reads the address: { code, error }, or null. */
 async function moveRefusal(gig, to, now = Date.now()) {
@@ -216,6 +252,32 @@ async function askedFor(gigId) {
   const { data, error } = await hold.attempts().eq('terms_snapshot->>gig_id', gigId).eq('dispatch_state', 'claiming').limit(1);
   if (error) throw hold.failed('Booking read failed', error);
   return data[0] || null;
+}
+/** Which of these offers have a payment that Pantopus began, whether the bank is asked right now or its hold is being let go: Set(offer id). Never one that the poster began by hand. */
+async function ownCheckouts(bidIds) {
+  if (!bidIds.length) return new Set();
+  const { data: open, error } = await supabaseAdmin.from('GigPaymentAcceptance').select('id, bid_id').in('bid_id', bidIds).in('state', ['initializing', 'pending', 'canceling']);
+  if (error) throw hold.failed('Checkouts read failed', error);
+  if (!open.length) return new Set();
+  const { data: own, error: unread } = await hold.attempts().in('terms_snapshot->>acceptance_id', open.map((one) => one.id));
+  if (unread) throw hold.failed('Booking read failed', unread);
+  const ours = new Set(own.map((one) => one.terms_snapshot.acceptance_id));
+  return new Set(open.filter((one) => ours.has(one.id)).map((one) => one.bid_id));
+}
+/**
+ * The offers of a task as its poster's lists read them. The one that Pantopus is booking says so (`being_booked`, badge "Checking payment") and isn't `pending_payment`: an installed app offers to finish the
+ * payment for that. For a status it doesn't know the website and the iPhone show no button; Android up to 3.0.0 shows "Accept", and for `declined` nothing beside the badge. That badge is only there for a task
+ * with a list. (Whoever pays all the same is refused, BEING_BOOKED.) `client`: the app's own word for itself, X-Client-Platform. `badge: false`: a list that has none.
+ */
+async function asListed(rows, { client = '', listed = false, badge = true } = {}) {
+  const own = await ownCheckouts(rows.filter((one) => one.status === 'pending_payment').map((one) => one.id));
+  if (!own.size) return rows;
+  const status = listed && /^android\b/.test(client) ? 'declined' : 'checking';
+  return rows.map((one) => (own.has(one.id) ? { ...one, status, being_booked: true, ...(badge ? { badge: badges.CHECKING } : {}) } : one));
+}
+/** Before an offer is paid for, finished, countered or passed on by hand. */
+async function assertNotOurs(bidId) {
+  if ((await ownCheckouts([bidId])).size) throw new DealError(409, 'BEING_BOOKED', 'I’m booking this one right now. Look again in a moment.');
 }
 const beingBooked = (name) => new DealError(409, 'BEING_BOOKED', `I’m booking ${name} right now. Look again in a moment.`);
 /** Before the poster pays for somebody by hand, or changes the task: refused for as long as the bank is asked. */
@@ -257,6 +319,15 @@ const HAPPENED = {
   nothing: ({ why }) => ({ declined: 'Your card was declined', needs_you: 'Your bank wanted you to approve it' }[why] || 'Nothing was held'), charged: ({ cents }) => `You paid ${words.dollars(cents)}`, fee: ({ cents, kind }) => `${words.dollars(cents)} was charged: ${FEE[kind] || 'a fee'}`,
   given_back: ({ cents }) => `${words.dollars(cents)} came back to you`, theirs: () => 'You held the amount again yourself', stopped: () => 'A second check found that you hadn’t allowed this', ended: ({ by }, name) => ({ poster: 'You canceled', helper: `${name} left` }[by] || 'It was canceled'),
 };
+/** How it stands now: the badge that the task's pages have, and until when canceling the whole task is free, as on the card, also after a new time. Once it has ended, that. */
+async function standing(gigId, attempt, now = Date.now()) {
+  const [{ data: gig, error }, { data: bid, error: unread }] = await Promise.all([supabaseAdmin.from('Gig').select('*').eq('id', gigId).maybeSingle(), supabaseAdmin.from('GigBid').select('*').eq('id', attempt.provider_ref).maybeSingle()]);
+  if (error || unread) throw hold.failed('Booking read failed', error || unread);
+  const booked = await attemptOf(gig);
+  if (booked?.id !== attempt.id || !bid) return { badge: attempt.dispatch_state === 'claiming' ? badges.CHECKING : badges.badge(did(attempt, 'booked') ? 'canceled' : 'ended'), free_until: null };
+  const free = gig.status === 'assigned' && !gig.started_at ? freeUntil(attempt, await hoursNow(gig, attempt)) : 0;
+  return { badge: badges.forBid(gig, bid, { reader: 'poster', now }), free_until: free > now ? new Date(free).toISOString() : null };
+}
 const HEADINGS = (name) => ({ price: 'Price', confirmed: `What ${name} had confirmed`, back: 'Back to your task' });
 /** "See permission and receipt" for a task: what they allowed in the words they saw, what the helper had confirmed, and what happened. Only the poster's own. */
 async function receipt(user, attempt, allowed) {
@@ -265,8 +336,9 @@ async function receipt(user, attempt, allowed) {
   const when = (value) => words.near(words.at(value, allowed.zone), now);
   const scope = require('../scope');
   const [gig, bid] = [{ category: task.category, requirements: task.requirements }, { scope: offer.scope }];
+  const stands = await standing(gigId, attempt);
   return {
-    offer_id: attempt.provider_ref, for: 'task', gig_id: gigId, headings: HEADINGS(name), title, price: words.dollars(attempt.reserved_cents), parts: null, free_until: did(attempt, 'booked')?.free_until || null, card_until: attempt.provider_hold_expires_at,
+    offer_id: attempt.provider_ref, for: 'task', gig_id: gigId, headings: HEADINGS(name), title, price: words.dollars(attempt.reserved_cents), parts: null, badge: stands.badge, free_until: stands.free_until, card_until: attempt.provider_hold_expires_at,
     month: attempt.reservation_state === 'reserved' ? shared.monthView(await shared.monthOf(user.id, allowed.zone), allowed) : null,
     allowed: { text: allowed.text, text_version: allowed.text_version, given: when(allowed.given_at), verified: shared.BODY_VERIFIED[allowed.proof.by], card: words.capital(cardOf(card)) }, why: why || null,
     confirmed: [...scope.asked(gig).filter((item) => ['included', 'poster'].includes(scope.answerOf(bid, item.key))).map((item) => ({ key: item.key, label: item.label })), { key: 'hours', label: `${words.longDay(words.at(attempt.occurrence_start_at, allowed.zone), now)}, ${words.range(words.at(attempt.occurrence_start_at, allowed.zone), words.at(attempt.occurrence_end_at, allowed.zone))}` }],
@@ -274,4 +346,4 @@ async function receipt(user, attempt, allowed) {
   };
 }
 
-module.exports = { before, forDeal, linesFor, attemptOf, hoursNow, freeUntil, isLate, viewFor, beside, besideBid, asksWhatWasRead, keyOf, forCompare, startRefusal, moveRefusal, bookedOf, seen, askedFor, assertNotAsked, wish, granted, receipt };
+module.exports = { before, forDeal, linesFor, attemptOf, hoursNow, freeUntil, besideStop, viewFor, beside, besideBid, asksWhatWasRead, keyOf, forCompare, startRefusal, moveRefusal, bookedOf, seen, askedFor, asListed, assertNotOurs, assertNotAsked, wish, granted, receipt };

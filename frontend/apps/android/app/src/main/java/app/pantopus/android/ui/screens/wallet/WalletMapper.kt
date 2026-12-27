@@ -52,6 +52,7 @@ object WalletMapper {
             lifetimeWithdrawn = balance.wallet.lifetimeWithdrawals?.let(::centsToCurrency),
             frozen = balance.wallet.frozen,
             hasBalance = balance.wallet.balance > 0L,
+            payoutSetup = balance.payoutSetup,
         )
     }
 
@@ -106,13 +107,12 @@ object WalletMapper {
                     ),
             )
         }
-        if (account.stripeAccountId.isNullOrEmpty()) return null
         return WalletPayoutAccount(
-            headline = "Account verification in progress",
-            bodyText = "Stripe is verifying your identity. This usually takes 1–2 business days.",
-            actionLabel = "Continue setup",
+            headline = "Stripe is checking your details",
+            bodyText = "This usually takes 1–2 business days.",
+            actionLabel = "Go on",
             warn = true,
-        )
+        ).takeUnless { account.stripeAccountId.isNullOrEmpty() }
     }
 
     fun activityItem(

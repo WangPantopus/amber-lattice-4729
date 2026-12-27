@@ -352,6 +352,7 @@ const createNextConfig = (phase) => ({
         '/cards/journey/:path*',
         '/start/record',
         '/identity-check/:path*',
+        '/payout-setup/:path*',
         '/verify-claim/:code',
         '/verify-residency/:code',
         '/book/o/:path*',

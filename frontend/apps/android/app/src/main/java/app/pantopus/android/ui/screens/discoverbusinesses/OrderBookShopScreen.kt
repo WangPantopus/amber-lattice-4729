@@ -119,6 +119,8 @@ class OrderBookShopRoutes(
     /** Your punch cards: Orders, bookings & rewards on Rewards. */
     val onOpenRewards: () -> Unit,
     val onAddHome: () -> Unit,
+    /** What people sell themselves (founder, 2026-12-27); null while `marketplace` is off. */
+    val onMarketplace: (() -> Unit)? = null,
     val onInviteBusiness: () -> Unit,
     /** A card to send ("birthday card"), or with no kind all of them. */
     val onOpenCard: (CardSheetKind?, CardGoing) -> Unit,

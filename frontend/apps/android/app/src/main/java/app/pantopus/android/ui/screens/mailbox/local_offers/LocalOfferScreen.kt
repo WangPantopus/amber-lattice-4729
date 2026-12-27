@@ -2,8 +2,6 @@
 
 package app.pantopus.android.ui.screens.mailbox.local_offers
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -62,7 +60,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.routing.ExternalLinks
+import app.pantopus.android.core.routing.MapsPlace
 import app.pantopus.android.core.routing.WebLinkFallback
+import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.data.api.models.mailoffers.LocalOfferDto
 import app.pantopus.android.data.api.models.mailoffers.OfferQrDto
 import app.pantopus.android.ui.components.EmptyState
@@ -718,19 +718,19 @@ private fun FooterRow(
 }
 
 /**
- * Directions in the phone's maps app. A storefront opens at its address (or its point); a business that keeps its
+ * Directions in the maps app the person picks. A storefront opens at its address (or its point); a business that keeps its
  * address private sends only an approximate point, so it is looked up by name and town, never by that point.
  */
 private fun android.content.Context.openDirections(offer: LocalOfferDto) {
     val place = offer.place
     val address = listOfNotNull(place?.address, place?.city, place?.state, place?.zipcode).filter { it.isNotBlank() }.joinToString(", ")
     val exact = place != null && !place.approximate
-    val uri =
+    openInMapsApp(
         when {
-            exact && !place?.address.isNullOrBlank() -> "geo:0,0?q=" + Uri.encode(address)
+            exact && !place?.address.isNullOrBlank() -> MapsPlace.words(address)
             exact && place?.latitude != null && place.longitude != null ->
-                "geo:0,0?q=${place.latitude},${place.longitude}(${Uri.encode(offer.business.name)})"
-            else -> "geo:0,0?q=" + Uri.encode(listOfNotNull(offer.business.name, place?.city, place?.state).joinToString(", "))
-        }
-    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri))) }
+                MapsPlace.point(place.latitude, place.longitude, offer.business.name)
+            else -> MapsPlace.words(listOfNotNull(offer.business.name, place?.city, place?.state).joinToString(", "), showsWay = false)
+        },
+    )
 }

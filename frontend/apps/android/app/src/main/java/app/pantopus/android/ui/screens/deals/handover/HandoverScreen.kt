@@ -47,6 +47,7 @@ import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealRows
 import app.pantopus.android.ui.screens.deals.DealTone
+import app.pantopus.android.ui.screens.deals.hold.HoursEnded
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.screens.settings.rules.CarePage
@@ -66,6 +67,8 @@ class HandoverRoutes(
     val onLookAgain: () -> Unit = onListing,
     /** What the buyer allowed, and what happened, where Pantopus held their card by itself. */
     val onReceipt: (offerId: String) -> Unit = {},
+    /** In which hours Pantopus may hold a buyer's card for this search. */
+    val onHours: (dealId: String) -> Unit = {},
 )
 
 /**
@@ -82,7 +85,7 @@ fun HandoverScreen(
     val online by viewModel.online.collectAsStateWithLifecycle()
     var showsCode by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState()
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.shown() }
     LifecycleStartEffect(Unit) {
         viewModel.follow()
         onStopOrDispose {
@@ -149,7 +152,7 @@ private fun Kept(
     ui.now?.time?.open?.let { SuggestedTime(ui, it, online, viewModel) }
     if (ui.isToPay) {
         Said(ui, online)
-        HoldFirst(ui, online, viewModel)
+        HoldFirst(ui, online, viewModel, routes.onHours)
     } else {
         Top(ui, offer)
         Said(ui, online)
@@ -158,7 +161,8 @@ private fun Kept(
     if (ui.isSeller) {
         SellerPart(ui, online, viewModel)
     } else {
-        BuyerPart(ui, online, viewModel, BuyerRoutes(routes.onLookAgain, onCode, onMessage) { routes.onReceipt(offer.id) })
+        val ways = BuyerRoutes(routes.onLookAgain, onCode, onMessage, onReceipt = { routes.onReceipt(offer.id) }, routes.onHours)
+        BuyerPart(ui, online, viewModel, ways)
     }
     if (onMessage != null && (ui.isSeller || !ui.isBeforeTheHold)) {
         CareTextAction(
@@ -271,8 +275,9 @@ private fun Said(
 ) {
     // A wrong code is said at its field, as long as that is there.
     val said = ui.said?.takeIf { it.what != CODE || ui.now?.code?.enabled != true }
-    if (said == null && online) return
+    if (said == null && ui.hoursEnd == null && online) return
     DealGroup {
+        ui.hoursEnd?.let { HoursEnded(it) }
         said?.let { DealCard(it.words, null, Modifier.testTag("handover.said"), live = true) }
         if (!online) DealCard(OFFLINE, null, Modifier.testTag("handover.offline"), tone = DealTone.Warn, live = true)
     }

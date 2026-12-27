@@ -31,7 +31,7 @@ const months = (list: string[]) => list.map((m) => (m === 'any' ? 'Any time' : n
 export default function CrewDaysTab({ businessId }: { businessId: string }) {
   const [list, setList] = useState<crewDays.CrewDayList | null>(null);
   const [problem, setProblem] = useState('');
-  const [declining, setDeclining] = useState<string | null>(null);
+  const [declining, setDeclining] = useState<crewDays.CrewDayStreet | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => { setProblem(''); crewDays.crewList(businessId).then(setList).catch((error) => setProblem(apiError(error).message)); }, [businessId]);
@@ -42,7 +42,7 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
   const decline = async () => {
     if (!declining) return;
     setBusy(true);
-    try { await crewDays.declineRequest(declining, note.trim()); setDeclining(null); load(); } catch (error) { setProblem(apiError(error).message); }
+    try { await crewDays.declineRequest(declining.id, businessId, note.trim()); setDeclining(null); load(); } catch (error) { setProblem(apiError(error).message); }
     setBusy(false);
   };
   return (
@@ -58,14 +58,15 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
         </StateCard>
       )}
       {list.requests.length > 0 && (
-        <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">Streets asking for you</h3>
+        <section className="space-y-2.5"><h3 className="text-base font-bold text-app-text">Streets that want a crew</h3>
           {list.requests.map((request) => (
-            <Card key={request.id}><p className="font-semibold leading-6 text-app-text">{request.service_label} on {request.street_label}, {request.city}</p><p className="text-sm leading-5 text-app-text-secondary">{months(request.months)}</p>
+            <Card key={request.id}><p className="font-semibold leading-6 text-app-text">{request.service_label} on {request.street_label}, {request.city}</p><p className="text-sm leading-5 text-app-text-secondary">{months(request.months)}. {request.detail}</p>
               {request.note && <p className="mt-1 text-sm leading-5 text-app-text-strong">“{request.note}”</p>}
-              <div className="mt-3 flex flex-wrap gap-2"><Link href={`/app/businesses/${businessId}/crew-days/new?request=${request.id}`} className={`${crewButton} !w-auto`}>Set up a day</Link><button type="button" className={`${secondaryButton} !w-auto`} onClick={() => { setNote(''); setDeclining(request.id); }}>Can&apos;t make it</button></div></Card>
+              <div className="mt-3 flex flex-wrap gap-2">{list.readiness.ready && <Link href={`/app/businesses/${businessId}/crew-days/new?request=${request.id}`} className={`${crewButton} !w-auto`}>Set up a day</Link>}<button type="button" className={`${secondaryButton} !w-auto`} onClick={() => { setNote(''); setDeclining(request); }}>{request.any_crew ? 'Not for us' : <>Can&apos;t make it</>}</button></div></Card>
           ))}
         </section>
       )}
+      {list.requests_note && <p className="rounded-2xl border border-app-border bg-app-surface px-4 py-3 text-sm leading-5 text-app-text-secondary">{list.requests_note}</p>}
       {group('Needs you', list.needs_you)}
       {group('Open', list.active)}
       {group('Drafts', list.drafts)}
@@ -79,8 +80,8 @@ export default function CrewDaysTab({ businessId }: { businessId: string }) {
         </div>
       )}
       {!empty && list.can_edit && list.readiness.ready && <Link href={`/app/businesses/${businessId}/crew-days/new?fill=1`} className={`${secondaryButton} !w-auto`}><Clock className="h-4 w-4" aria-hidden />Fill my remaining schedule</Link>}
-      <BottomSheet open={declining !== null} onClose={() => setDeclining(null)} title="Tell them you can't make it">
-        <div className="space-y-4 pb-4"><Field label="A short note (optional)">{(p) => <TextArea {...p} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="We're full until April." />}</Field><button type="button" className={crewButton} disabled={busy} onClick={() => void decline()}><Busy on={busy}>Send</Busy></button></div>
+      <BottomSheet open={declining !== null} onClose={() => setDeclining(null)} title={declining?.any_crew ? 'Pass on this street?' : "Tell them you can't make it"}>
+        <div className="space-y-4 pb-4">{declining?.any_crew ? <p className="text-sm leading-5 text-app-text-secondary">It leaves your list for good. Other crews can still take it, and nobody is told you passed.</p> : <Field label="A short note (optional)">{(p) => <TextArea {...p} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="We're full until April." />}</Field>}<button type="button" className={crewButton} disabled={busy} onClick={() => void decline()}><Busy on={busy}>{declining?.any_crew ? 'Pass' : 'Send'}</Busy></button></div>
       </BottomSheet>
     </div>
   );

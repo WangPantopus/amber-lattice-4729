@@ -91,6 +91,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.R
+import app.pantopus.android.core.routing.MapsPlace
+import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.data.businesses.BusinessBeaconEvent
 import app.pantopus.android.data.businesses.BusinessBeaconSource
 import app.pantopus.android.data.pulse.ReinventedPoint
@@ -242,13 +244,13 @@ fun BusinessMapScreen(
                 },
                 directions = { name, point, address ->
                     viewModel.tapped(BusinessBeaconEvent.Directions)
-                    val uri =
+                    context.openInMapsApp(
                         if (point != null) {
-                            "geo:${point.latitude},${point.longitude}?q=${point.latitude},${point.longitude}(${Uri.encode(name)})"
+                            MapsPlace.point(point.latitude, point.longitude, name)
                         } else {
-                            "geo:0,0?q=${Uri.encode(address ?: name)}"
-                        }
-                    context.open(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
+                            MapsPlace.words(address ?: name, showsWay = address != null)
+                        },
+                    )
                 },
                 invite = { name ->
                     context.shareText("${InviteLinks.BUSINESS_INVITE_MESSAGE} ${InviteLinks.businessInviteUrl(name)}", "Invite to Pantopus")

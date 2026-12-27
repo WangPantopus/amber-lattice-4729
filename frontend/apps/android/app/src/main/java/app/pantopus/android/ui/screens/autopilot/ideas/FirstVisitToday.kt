@@ -85,10 +85,18 @@ fun FirstVisitToday(
     ideas: IdeasViewModel,
     routes: IdeaRoutes,
     modifier: Modifier = Modifier,
+    /** Right under the Ask bar. */
+    underAsk: @Composable () -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (!largestText) OpenSky()
-        FirstVisitQuestion(rememberChoices(), onChoice = { ideas.ask(it.key) }, onAsk = routes.onAsk, opening = opening(ideas))
+        FirstVisitQuestion(
+            rememberChoices(),
+            onChoice = { ideas.ask(it.key) },
+            onAsk = routes.onAsk,
+            opening = opening(ideas),
+            underAsk = underAsk,
+        )
     }
 }
 

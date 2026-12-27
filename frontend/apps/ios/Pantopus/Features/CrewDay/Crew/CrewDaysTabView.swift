@@ -35,8 +35,10 @@ final class CrewDaysTabModel {
         problem = nil
         defer { isDeclining = false }
         do {
-            _ = try await APIClient.shared.request(CrewDayCrewEndpoints.decline(requestId: street.id, note: note))
-            toast = ToastMessage(text: "We told them.", kind: .success)
+            _ = try await APIClient.shared.request(CrewDayCrewEndpoints.decline(
+                requestId: street.id, businessId: businessId, note: note
+            ))
+            toast = ToastMessage(text: street.anyCrew ? "It's off your list." : "We told them.", kind: .success)
             await load()
             return true
         } catch {
@@ -100,7 +102,9 @@ struct CrewDaysTabView: View {
         .crewDaySection(.leading, 0)
         if !list.readiness.ready, list.canEdit { notReady(list.readiness).crewDaySection(.leading, 1) }
         if !list.requests.isEmpty {
-            group("Streets asking for you") { ForEach(list.requests) { street($0, canMake: canMake) } }.crewDaySection(.leading, 2)
+            group("Streets that want a crew") { ForEach(list.requests) { street($0, canMake: canMake) } }.crewDaySection(.leading, 2)
+        } else if let note = list.requestsNote, !note.isEmpty {
+            CrewDayPanel(identifier: "crewDay.streets.none") { CrewDayWords(text: note, isQuiet: true) }.crewDaySection(.leading, 2)
         }
         if !list.needsYou.isEmpty { days("Needs you", list.needsYou).crewDaySection(.leading, 3) }
         if !list.active.isEmpty { days("Open", list.active).crewDaySection(.leading, 4) }
@@ -147,13 +151,13 @@ struct CrewDaysTabView: View {
                     .scaledFont(15.5, weight: .semibold)
                     .foregroundStyle(Theme.Color.appText)
                     .fixedSize(horizontal: false, vertical: true)
-                CrewDayWords(text: Self.months(street.months), isQuiet: true)
+                CrewDayWords(text: "\(Self.months(street.months)). \(street.detail ?? "")", isQuiet: true)
             }
             if let note = street.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
             if canMake {
                 PrimaryButton(title: "Set up a day") { new(.request(id: street.id)) }.accessibilityIdentifier("crewDay.street.setUp")
             }
-            CrewDayQuietButton(title: "Can't make it") {
+            CrewDayQuietButton(title: street.anyCrew ? "Not for us" : "Can't make it") {
                 model.problem = nil
                 declining = street
             }
@@ -235,21 +239,25 @@ private struct CrewDayDeclineStreetSheet: View {
 
     var body: some View {
         CrewDaySheet(
-            title: "Tell them you can't make it",
+            title: street.anyCrew ? "Pass on this street?" : "Tell them you can't make it",
             holdsWork: !note.isEmpty,
             isBusy: model.isDeclining,
             onClose: onClose
         ) {
-            CrewDayTextBox(
-                label: "A short note (optional)",
-                text: $note,
-                placeholder: "We're full until April.",
-                limit: 300,
-                lines: 2...5,
-                identifier: "crewDay.street.note"
-            )
+            if street.anyCrew {
+                CrewDayWords(text: "It leaves your list for good. Other crews can still take it, and nobody is told you passed.")
+            } else {
+                CrewDayTextBox(
+                    label: "A short note (optional)",
+                    text: $note,
+                    placeholder: "We're full until April.",
+                    limit: 300,
+                    lines: 2...5,
+                    identifier: "crewDay.street.note"
+                )
+            }
             CrewDayProblemNote(text: model.problem)
-            PrimaryButton(title: "Send", isLoading: model.isDeclining) {
+            PrimaryButton(title: street.anyCrew ? "Pass" : "Send", isLoading: model.isDeclining) {
                 if await model.decline(street, note: note.trimmingCharacters(in: .whitespacesAndNewlines)) { onClose() }
             }
             .accessibilityIdentifier("crewDay.street.send")

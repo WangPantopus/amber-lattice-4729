@@ -179,4 +179,4 @@ async function handleWebhookEvent(event) {
   return { handled: true, state: await refreshOnce(occupancy) };
 }
 
-module.exports = { start, status, reasonFor, handleWebhookEvent, PURPOSE };
+module.exports = { start, status, reasonFor, handleWebhookEvent, nameFits, PURPOSE };
