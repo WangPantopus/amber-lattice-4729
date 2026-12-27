@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -980,9 +982,13 @@ private fun EncryptionFooter() {
 
 @Composable
 private fun ErrorBanner(message: String) {
+    // It stands under the documents, and Submit can be pressed from further up: it comes to where the person looks.
+    val place = remember { BringIntoViewRequester() }
+    LaunchedEffect(message) { place.bringIntoView() }
     Row(
         modifier =
             Modifier
+                .bringIntoViewRequester(place)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(Radii.md))
                 .background(PantopusColors.errorBg)
