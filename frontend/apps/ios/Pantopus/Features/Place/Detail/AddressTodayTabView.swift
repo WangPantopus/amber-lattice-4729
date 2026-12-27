@@ -554,7 +554,7 @@ extension AddressTodayTabView {
                     if nowModel == nil {
                         TodayQuickStrip { askTopic = .today(homeId: nil) }
                     } else {
-                        TodayAskBar { askTopic = .today(homeId: nil) }
+                        TodayAsk(hasHome: TodayAsk.hasHome ?? true) { askTopic = .today(homeId: nil) }
                             .padding(.top, Spacing.s3)
                     }
                 }

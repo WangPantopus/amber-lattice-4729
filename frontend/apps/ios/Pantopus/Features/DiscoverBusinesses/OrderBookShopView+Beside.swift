@@ -88,6 +88,7 @@ extension OrderBookShopView {
                 )
             } else {
                 EmptyState(icon: .store, headline: "Nothing here yet", subcopy: model.emptyWords)
+                marketplace
             }
             globalSearch
         }

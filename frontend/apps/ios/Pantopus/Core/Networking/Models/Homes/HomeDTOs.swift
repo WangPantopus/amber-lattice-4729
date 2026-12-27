@@ -210,6 +210,11 @@ public extension MyHomesResponse {
             ?? homes.first { $0.hasValidListContext && $0.accessKind == "private_setup" }?.id
     }
 
+    /// The person lives, or says they live, in one of them: a search for things or work can start from there.
+    var hasHomeToSearchFrom: Bool {
+        homes.contains(where: \.hasValidListContext)
+    }
+
     /// The default Home when the person shares it (not a setup only they see).
     var defaultSharedHome: MyHome? {
         let id = defaultHomeId
