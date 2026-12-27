@@ -537,6 +537,11 @@ struct GigActiveTaskPanel: View {
     /// date) means a reminder can be sent right now; the button ticks its
     /// own countdown off this via `TimelineView`.
     var reminderCooldownEnds: Date?
+    /// Work marked done: what happens without an answer, in the server's words.
+    var confirmNote: String?
+    /// The helper's "You get $34.00 after the fee." and whether the money is held.
+    var moneyLines: [String] = []
+    var problemIsReported = false
     let onWorkerAck: @MainActor () -> Void
     let onStartTask: @MainActor () -> Void
     let onConfirmCompletion: @MainActor () -> Void
@@ -544,6 +549,10 @@ struct GigActiveTaskPanel: View {
     var onRunningLate: @MainActor () -> Void = {}
     var onCantMakeIt: @MainActor () -> Void = {}
     var onRemindWorker: @MainActor () -> Void = {}
+    /// The poster of work marked done; nil for everybody else.
+    var onReportProblem: (@MainActor () -> Void)?
+    /// Either side of a started task, while nothing is suggested.
+    var onEndTask: (@MainActor () -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -553,6 +562,23 @@ struct GigActiveTaskPanel: View {
             phaseStrip
             if let runningLateLabel {
                 lateBadge(runningLateLabel)
+            }
+            if let confirmNote {
+                Text(confirmNote)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Spacing.s3)
+                    .background(Theme.Color.warningBg)
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .accessibilityIdentifier("gigDetail.confirmNote")
+            }
+            ForEach(moneyLines, id: \.self) { line in
+                Text(line)
+                    .font(.system(size: 13, weight: line.hasPrefix("You get") ? .semibold : .regular))
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             actions
         }
@@ -670,6 +696,17 @@ struct GigActiveTaskPanel: View {
                 action: onConfirmCompletion
             )
             .disabled(confirmingCompletion)
+        }
+        if let onReportProblem {
+            GigNoteButton(
+                title: problemIsReported ? "Write to support about this task" : "Report a problem",
+                isQuiet: true,
+                identifier: "gigDetail.reportProblem",
+                action: onReportProblem
+            )
+        }
+        if let onEndTask {
+            GigNoteButton(title: "End this task", isRed: true, identifier: "gigDetail.endTask", action: onEndTask)
         }
         if noShowEligible {
             Button(action: onReportNoShow) {
@@ -1055,8 +1092,8 @@ struct ReportReasonsSheet: View {
 struct GigCancelSheet: View {
     let preview: GigCancellationPreview?
     /// Phase 6b — non-nil when the viewer is the poster of an `assigned`
-    /// gig; combined with the preview's `can_reschedule` it surfaces the
-    /// "Reschedule instead" path (→ `POST /:gigId/reschedule`).
+    /// gig; combined with the preview's `can_reschedule` it surfaces
+    /// "Suggest a new time instead".
     var onReschedule: (@MainActor () -> Void)?
     let onConfirm: @MainActor (CancelGigReason?) async -> Void
     let onDismiss: @MainActor () -> Void
@@ -1091,7 +1128,7 @@ struct GigCancelSheet: View {
                     Button(action: onReschedule) {
                         HStack(spacing: 6) {
                             Icon(.calendar, size: 14, strokeWidth: 2.2, color: Theme.Color.primaryInk)
-                            Text("Reschedule instead")
+                            Text("Suggest a new time instead")
                                 .font(.system(size: 13.5, weight: .bold))
                                 .foregroundStyle(Theme.Color.primaryInk)
                         }
@@ -1159,44 +1196,47 @@ struct GigCancelSheet: View {
     }
 }
 
-// MARK: - Phase 6b — reschedule sheet
+// MARK: - Phase 6b — a new time
 
-/// Future-only date+time picker + optional note →
-/// `POST /:gigId/reschedule`. Reached from the cancel sheet's
-/// "Reschedule instead" button (poster, assigned gig, zone <= 1).
+/// The poster of a booked task suggests another start; the helper answers.
 struct GigRescheduleSheet: View {
+    /// What stands until the helper says yes, in the server's words.
+    let rule: String?
     let onSubmit: @MainActor (Date, String?) async -> String?
     let onDismiss: @MainActor () -> Void
 
-    @State private var newStart = Self.defaultStart()
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var newStart: Date
     /// Another day or time was picked than the one it opens with.
     @State private var startPicked = false
     @State private var noteText = ""
     @State private var submitting = false
     @State private var errorText: String?
 
+    init(
+        rule: String?,
+        startsWith: Date?,
+        onSubmit: @escaping @MainActor (Date, String?) async -> String?,
+        onDismiss: @escaping @MainActor () -> Void
+    ) {
+        self.rule = rule
+        self.onSubmit = onSubmit
+        self.onDismiss = onDismiss
+        _newStart = State(initialValue: startsWith.flatMap { $0 > .now ? $0 : nil } ?? Self.defaultStart())
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             VStack(alignment: .leading, spacing: Spacing.s1) {
-                Text("Reschedule this task")
+                Text("Suggest a new time")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
-                Text("Pick a new start time. Your helper is notified and their \"on my way\" status resets.")
+                Text("Your helper says yes or no. \(rule ?? "")")
+                    .fixedSize(horizontal: false, vertical: true)
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
-            DatePicker(
-                "New start",
-                selection: $newStart,
-                in: Date.now...,
-                displayedComponents: [.date, .hourAndMinute]
-            )
-            .datePickerStyle(.compact)
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(Theme.Color.appText)
-            .tint(Theme.Color.primary600)
-            .accessibilityIdentifier("gigDetail.rescheduleSheet.date")
-            .onChange(of: newStart) { _, _ in startPicked = true }
+            startPicker
             TextField("Add a note for your helper (optional)", text: $noteText, axis: .vertical)
                 .lineLimit(2...3)
                 .font(.system(size: 13.5))
@@ -1216,7 +1256,7 @@ struct GigRescheduleSheet: View {
                     onDismiss()
                 }
                 SheetButton(
-                    title: submitting ? "Rescheduling…" : "Reschedule task",
+                    title: submitting ? "Sending…" : "Suggest it",
                     style: .primary,
                     enabled: !submitting && newStart > Date.now,
                     identifier: "gigDetail.rescheduleSheet.confirm"
@@ -1226,14 +1266,43 @@ struct GigRescheduleSheet: View {
             }
         }
         .padding(Spacing.s5)
-        .presentationDetentsFittingContentOnIPad([.height(360)])
+        .presentationDetentsFittingContentOnIPad([.height(typeSize.isAccessibilitySize ? 560 : 420), .large])
         .accessibilityIdentifier("gigDetail.rescheduleSheet")
-        .sendsOnCommandReturn("Reschedule Task", enabled: newStart > Date.now, isSending: submitting) {
+        .sendsOnCommandReturn("Suggest It", enabled: newStart > Date.now, isSending: submitting) {
             Task { await submit() }
         }
         // While it is being sent it stays, on a phone too: only it says when that failed.
         .keepsTypedWords(!closesFreely, isBusy: submitting)
         .closesOnEscape("Back", enabled: closesFreely, perform: onDismiss)
+    }
+
+    /// With large text the date alone fills the width: its name stands above it.
+    @ViewBuilder private var startPicker: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                Text("New start").accessibilityHidden(true)
+                picker.labelsHidden()
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Theme.Color.appText)
+        } else {
+            picker
+        }
+    }
+
+    private var picker: some View {
+        DatePicker(
+            "New start",
+            selection: $newStart,
+            in: Date.now...,
+            displayedComponents: [.date, .hourAndMinute]
+        )
+        .datePickerStyle(.compact)
+        .font(.system(size: 14, weight: .semibold))
+        .foregroundStyle(Theme.Color.appText)
+        .tint(Theme.Color.primary600)
+        .accessibilityIdentifier("gigDetail.rescheduleSheet.date")
+        .onChange(of: newStart) { _, _ in startPicked = true }
     }
 
     /// Nothing picked, typed or on its way: Esc closes the sheet, and so does a tap beside it on a big screen.
@@ -1264,10 +1333,10 @@ struct GigRescheduleSheet: View {
 // MARK: - No-show sheet
 
 /// Confirmation + optional description → `POST /:gigId/report-no-show`.
-/// Either party can report — `counterpartyLabel` keeps the copy honest
-/// ("worker" for the poster, "poster" for the worker).
+/// Either party can report; the server says what it leads to.
 struct GigNoShowSheet: View {
-    var counterpartyLabel: String = "worker"
+    /// What the report leads to in this case; empty from a server that doesn't say it yet.
+    var consequences: [String] = []
     let onConfirm: @MainActor (String?) async -> Void
     let onDismiss: @MainActor () -> Void
 
@@ -1280,12 +1349,15 @@ struct GigNoShowSheet: View {
                 Text("Report a no-show")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
-                Text(
-                    "This cancels the task and affects the \(counterpartyLabel)'s reliability score. "
-                        + "Only report if they truly didn't show."
-                )
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.Color.appTextSecondary)
+                Text("What happens when you report:")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appText)
+                ForEach(consequences.isEmpty ? ["The task is called off."] : consequences, id: \.self) { line in
+                    Text("• \(line)")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             TextField("What happened? (optional)", text: $descriptionText, axis: .vertical)
                 .lineLimit(2...4)
@@ -1316,7 +1388,7 @@ struct GigNoShowSheet: View {
             }
         }
         .padding(Spacing.s5)
-        .presentationDetentsFittingContentOnIPad([.height(320)])
+        .presentationDetentsFittingContentOnIPad([.height(400), .large])
         .accessibilityIdentifier("gigDetail.noShowSheet")
         .keepsTypedWords(submitting || !descriptionText.isEmpty)
         // No ⌘↩: this cancels the task and counts against the other person.
@@ -1360,6 +1432,17 @@ struct GigPaymentCard: View {
                 }
                 RefundNote(payment.refundNote, size: 13)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if let holdNote = payment.holdNote {
+                    Text(holdNote)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(Spacing.s3)
+                        .background(Theme.Color.warningBg)
+                        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .accessibilityIdentifier("gigDetail.payment.holdNote")
+                }
             }
         }
         .padding(Spacing.s3)
@@ -2028,7 +2111,7 @@ struct GigRunningLateSheet: View {
 // MARK: - Shared sheet bits
 
 /// Selectable radio-style row used by the report + cancel sheets.
-private struct RadioRow: View {
+struct RadioRow: View {
     let label: String
     let selected: Bool
     let identifier: String

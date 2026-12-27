@@ -397,7 +397,8 @@ class PlanInviteViewModel
             viewModelScope.launch {
                 when (val result = repository.cancelInvite(planId, row.id)) {
                     is NetworkResult.Success -> {
-                        _ui.update { it.copy(list = result.data, notice = "Invitation taken back") }
+                        val said = if (row.isGuestIn) "${row.title} isn't on the plan any more" else "Invitation taken back"
+                        _ui.update { it.copy(list = result.data, notice = said) }
                         reload()
                     }
                     is NetworkResult.Failure -> _ui.update { it.copy(error = result.error.planMessage) }

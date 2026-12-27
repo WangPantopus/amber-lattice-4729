@@ -47,6 +47,11 @@ const SCOPE_WAYS: typeof WAYS = [
 export const isLicensedCategory = (category?: string | null): boolean =>
   PRO_CATEGORIES.some((name) => name.toLowerCase() === (category || '').toLowerCase());
 
+/** Licensed work starts on quotes, everything else on a set price, until the person chooses. */
+export const usualWay = (category?: string | null): GigWay => (isLicensedCategory(category) ? 'quotes' : 'set_price');
+/** The way that is theirs: they tapped it, or typed a price for it. null while it is only the usual one, which another kind of job may change. */
+export const ownWay = (choice: PriceChoice, category?: string | null): GigWay | null => (choice.way !== usualWay(category) || (choice.way !== 'quotes' && choice.price.trim()) ? choice.way : null);
+
 const amountOf = (choice: PriceChoice): number => {
   const amount = Number(choice.price);
   return choice.price.trim() && Number.isFinite(amount) ? amount : 0;

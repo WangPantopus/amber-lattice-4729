@@ -13,7 +13,7 @@ const { createHash } = require('node:crypto');
 const db = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { holdEnds, dollars, DAY_MS } = require('./gigHold');
-const { timeWords, priceOf, silenceWords, isWaiting, isOnItsLastDay, confirmNote } = require('./gigConfirm');
+const { timeWords, isDaytime, priceOf, silenceWords, isWaiting, isOnItsLastDay, confirmNote } = require('./gigConfirm');
 
 const ANSWER_MS = DAY_MS;
 /** On the last day of a hold: how long its poster has for themself first, unless the hold ends sooner than that. */
@@ -25,7 +25,14 @@ const REASONS = {
   worker: [['cant_finish', 'I can’t finish it'], ['not_as_described', 'The job isn’t as described'], ['cant_reach', 'I can’t get in or reach them'], ['other', 'Something else']],
 };
 /** Why support looks at it. */
-const WHY = { no_answer: 'Nobody answered within a day', declined: 'You don’t agree on ending this task', again: 'This was suggested before and taken back', last_day: 'The hold on the card ends within a day' };
+const WHY = { no_answer: 'Nobody answered within a day', declined: 'You don’t agree on ending this task', again: 'This was suggested before and taken back', last_day: 'The hold on the card ends within a day', not_opened: 'Nobody has opened this booking', no_time: 'Nobody has confirmed this work, and no time counts for it' };
+// Work of a booking that Pantopus made by itself, which goes to support without anybody having suggested to end it (21-hiring-hold-contract.md, section 7.4): neither of the two ends it alone from there.
+const NOBODY_ASKED = new Set(['not_opened', 'no_time']);
+function bookingLine(gig, { side, other }) {
+  const price = priceOf(gig);
+  if (side === 'owner') return `${other} reported ${titleOf(gig)} done. Support looks at it and decides whether ${price || 'it'} ${price ? 'is charged' : 'counts'}. You can confirm it yourself, or report a problem.`;
+  return `${other} ${gig.ending.why === 'not_opened' ? 'hasn’t opened this booking' : 'hasn’t confirmed your work'}, so support looks at your work and decides. Nothing is charged meanwhile.`;
+}
 const reasonWords = (side, key) => (key === 'other' ? null : REASONS[side]?.find(([k]) => k === key)?.[1] || null);
 const isOpen = (gig) => OPEN.includes(gig?.ending?.state);
 const hasStarted = (gig) => gig?.status === 'in_progress' || isWaiting(gig);
@@ -49,9 +56,9 @@ async function rpc(name, args) {
   return data;
 }
 const nameOf = (id, fallback, reader) => require('../utils/listingCreatorIdentity').loadTaskPersonName(id, fallback, reader);
-const said = (ending) => {
+const said = (ending, quiet) => {
   const reason = reasonWords(ending.side, ending.reason);
-  return [reason && `“${reason}.”`, ending.note && `“${ending.note}”`].filter(Boolean).join(' ');
+  return [reason && `“${reason}.”`, !quiet && ending.note && `“${ending.note}”`].filter(Boolean).join(' ');
 };
 const supportSays = (ending) => (ending?.decision_note ? ` They say: “${ending.decision_note}”` : '');
 const answerBy = (ending) => new Date(Date.parse(ending.asked_at) + ANSWER_MS).toISOString();
@@ -62,9 +69,10 @@ const moneyIfAgreed = (gig, side, other) => (!priceOf(gig) ? 'If you agree, the 
 /**
  * What one side of a started task reads about ending it, and what they can do; null when there is nothing.
  * @param {object} gig     the task's row
- * @param {object} reader  { side: 'owner' | 'worker', other: the other side's name as the reader may read it }
+ * @param {object} reader  { side: 'owner' | 'worker', other: the other side's name as the reader may read it, quiet: a block
+ *   stands between them, so the reader sees the reason but not the other's own words (services/blockedTasks.js, wordsPass) }
  */
-function viewFor(gig, { side, other }) {
+function viewFor(gig, { side, other, quiet = false }) {
   if (!hasStarted(gig)) return null;
   const { ending } = gig;
   // Support decided that finished work stands: the line about the confirmation says the rest.
@@ -74,8 +82,9 @@ function viewFor(gig, { side, other }) {
       line: ending?.state === 'goes_on' ? `Support looked at it: the task goes on.${supportSays(ending)}` : null,
       rule: `Suggest ending this task to ${other}. If ${other} agrees, ${priceOf(gig) ? 'the held money goes back and nobody pays a fee' : 'it’s over and nobody owes anything'}. If not, or without an answer within a day, support decides.` };
   }
+  if (ending.state === 'with_support' && NOBODY_ASKED.has(ending.why)) return { state: ending.state, mine: false, line: bookingLine(gig, { side, other }), answer_by: null, can: [] };
   const mine = ending.side === side;
-  const words = said(ending);
+  const words = said(ending, quiet);
   const line = ending.state === 'agreed' ? `This task is being ended${priceOf(gig) ? ', and the held money goes back' : ''}.`
     : ending.state === 'with_support' ? `${WHY[ending.why] || WHY.declined}, so support looks at it and decides. Nothing is ${priceOf(gig) ? 'charged' : 'confirmed'} meanwhile.${mine || !words ? '' : ` ${other} said: ${words}`}`
       : mine ? `You suggested ending this task. ${other} has until ${timeWords(answerBy(ending))} to answer. Without an answer support decides.`
@@ -108,7 +117,8 @@ async function ask({ gigId, actor, reason, note }) {
   const { gig, first } = await rpc('ask_gig_ending', { p_gig_id: gigId, p_actor_id: actor.id, p_reason: known ? reason : 'other', p_note: note || null });
   if (first) {
     const side = otherSide(gig.ending.side);
-    await quietly(gigId, tell(gig, side, 'asked', (other) => ({ title: `${other} suggests ending ${titleOf(gig)}`, body: viewFor(gig, { side, other }).line })));
+    const quiet = Boolean(gig.ending.note) && !(await require('./blockedTasks').wordsPass(gig));
+    await quietly(gigId, tell(gig, side, 'asked', (other) => ({ title: `${other} suggests ending ${titleOf(gig)}`, body: viewFor(gig, { side, other, quiet }).line })));
     // On the last day of a hold the email about it goes out by itself (sweep).
     if (gig.ending.why === 'again') await quietly(gigId, tellSupport(gig, 'The same side suggested ending it before and took it back.'));
   }
@@ -121,7 +131,13 @@ async function answer({ gigId, actor, answer: what, sessionScope }) {
   const { gig, first } = await rpc('answer_gig_ending', { p_gig_id: gigId, p_actor_id: actor.id, p_answer: what });
   if (what === 'agree') return finish(gig, sessionScope);
   if (first && what === 'withdraw') {
-    await quietly(gigId, tell({ ...gig, ending: before.ending }, otherSide(before.ending.side), 'withdrawn', (other) => ({ title: `${titleOf(gig)} goes on`, body: `${other} took back the suggestion to end it.` })));
+    const side = otherSide(before.ending.side);
+    // Finished work waits for its poster again: both read until when, and never a time that has passed.
+    await quietly(gigId, tell({ ...gig, ending: before.ending }, side, 'withdrawn', (other) => ({ title: `${titleOf(gig)} goes on`,
+      body: [`${other} took back the suggestion to end it.`, confirmNote(gig, { worker: side === 'worker', other })].filter(Boolean).join(' ') })));
+    // The new time has its own last reminder, at once by day and with the morning's run by night. Without it nothing is charged.
+    const isNew = isWaiting(gig) && gig.confirm_by && !gig.confirm_told_at && Date.parse(gig.confirm_by) !== Date.parse(before.confirm_by);
+    if (isNew && !gig.completion_problem_at && isDaytime(Date.now())) await quietly(gigId, require('../jobs/remindToConfirm').remindLast(gig));
   }
   if (first && what === 'decline') {
     await quietly(gigId, tell(gig, gig.ending.side, 'declined', (other) => ({ title: `${other} doesn’t agree to end ${titleOf(gig)}`, body: 'Support looks at it and decides. They write to you if they need to know more.' })));
@@ -295,6 +311,13 @@ async function sweep(now = Date.now()) {
     }
     // The email about a hold on its last day goes out below.
     if (!lastDay) await quietly(gig.id, tellSupport(gig, 'Nobody answered the suggestion to end it within a day.'));
+  }
+  // Finished work of a booking that Pantopus made by itself, which no time counts for.
+  const { data: unopened, error: unopenedError } = await db.rpc('pass_bookings_to_support', { p_limit: 100 });
+  if (unopenedError) throw new Error(`Bookings could not be passed on: ${unopenedError.message}`);
+  for (const gig of unopened || []) {
+    for (const side of ['owner', 'worker']) await quietly(gig.id, tell(gig, side, gig.ending.why, (other) => ({ title: `Support looks at ${titleOf(gig)}`, body: bookingLine(gig, { side, other }) })));
+    await quietly(gig.id, tellSupport(gig, `${WHY[gig.ending.why]}.`));
   }
   const { data: agreed, error: agreedError } = await db.from('Gig').select('*').eq('ending->>state', 'agreed').in('status', ['in_progress', 'completed'])
     .lte('ending->>agreed_at', new Date(now - 60 * 1000).toISOString()).limit(50);

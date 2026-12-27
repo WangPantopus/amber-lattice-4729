@@ -1,9 +1,9 @@
 'use strict';
 
 /**
- * One hold on a saved card with nobody there, at Stripe (docs/product/deal-agent/13-spending-rules.md, sections 4, 5 and 7). What is asked comes from the
- * attempt's own row alone, which is written before (reserve_item_hold): the same request each time, under the one key that row has. Nothing here
- * decides whether there may be a hold; services/deals/spend/hold.js does, with the database.
+ * One hold on a saved card with nobody there, at Stripe (docs/product/deal-agent/13-spending-rules.md, sections 4, 5 and 7), for a thing or for a helper (21-hiring-hold-contract.md, section 6). What is asked comes from the
+ * attempt's own row alone, which is written before (reserve_item_hold, reserve_task_hold): the same request each time, under the one key that row has. Nothing here
+ * decides whether there may be a hold; services/deals/spend/hold.js and taskHold.js do, with the database.
  */
 
 const { getStripeClient } = require('./getStripeClient');
@@ -17,14 +17,18 @@ const AGAIN_MS = 10 * 60 * 1000;
 const QUIET_MS = AGAIN_MS + 2 * 60 * 1000;
 const TYPE = 'listing_offer_checkout';
 
-const metadataOf = (attempt) => ({ type: TYPE, listing_id: attempt.terms_snapshot.listing_id, offer_id: attempt.terms_snapshot.offer_id, agent_attempt_id: attempt.id });
+const isTask = (attempt) => attempt.spend_category === 'home_service';
+/** What its payment says of itself. A task's is found by its task and by the open row of its booking, as one that somebody pays by hand (gigPaymentProof.js). */
+const metadataOf = (attempt) => (isTask(attempt) ? { acceptance_attempt_id: attempt.terms_snapshot.acceptance_id, agent_attempt_id: attempt.id } : { type: TYPE, listing_id: attempt.terms_snapshot.listing_id, offer_id: attempt.terms_snapshot.offer_id, agent_attempt_id: attempt.id });
+const aboutOf = ({ terms_snapshot: { seller_id: seller, helper_id: helper, gig_id: gigId, title }, ...attempt }) => (isTask(attempt) ? { payee: helper, gigId, description: `Pantopus task: ${title}` } : { payee: seller, gigId: '', description: `Pantopus listing: ${title}` });
 const requestFor = (attempt) => {
-  const { card, seller_id: sellerId, title } = attempt.terms_snapshot;
+  const { card } = attempt.terms_snapshot;
+  const { payee, gigId, description } = aboutOf(attempt);
   return {
     amount: attempt.reserved_cents, currency: 'usd', customer: card.customer_id, payment_method: card.stripe_id, payment_method_types: ['card'],
     // Only held, and never by the person themself at this moment: the bank is told so.
-    capture_method: 'manual', confirm: true, off_session: true, description: `Pantopus listing: ${title}`.slice(0, 500),
-    metadata: { payer_id: attempt.user_id, payee_id: sellerId, gig_id: '', off_session: 'true', ...metadataOf(attempt) }, expand: ['latest_charge'],
+    capture_method: 'manual', confirm: true, off_session: true, description: description.slice(0, 500),
+    metadata: { payer_id: attempt.user_id, payee_id: payee, gig_id: gigId, off_session: 'true', ...metadataOf(attempt) }, expand: ['latest_charge'],
   };
 };
 

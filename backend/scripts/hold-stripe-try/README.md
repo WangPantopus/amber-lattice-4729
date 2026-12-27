@@ -1,6 +1,6 @@
 # The automatic card hold, against Stripe's test mode
 
-`try.js` plays the automatic hold of the deal agent with Stripe's own test cards and prints one table: what Stripe really did, what we expect, and whether that is the same. So far the hold was only tried with a stand-in for Stripe. What the hold is and what it may do: [13-spending-rules.md](../../../docs/product/deal-agent/13-spending-rules.md).
+`try.js` plays the automatic hold of the deal agent, for something that is bought and for a helper who is booked, with Stripe's own test cards. It prints one table: what Stripe really did, what we expect, and whether that is the same. The part for things ran against Stripe's test mode on December 27, 2026; the part for helpers (rows 6.1a to 6.8) was so far only tried with a stand-in for Stripe. What a hold is and what it may do: [13-spending-rules.md](../../../docs/product/deal-agent/13-spending-rules.md) for things, [21-hiring-hold-contract.md](../../../docs/product/deal-agent/21-hiring-hold-contract.md) for helpers.
 
 It should take two to three minutes: a quarter of a minute against the stand-in, up to one more until the server sees the switches, and Stripe's own time, which nobody has measured yet. You need this branch, Docker, the Supabase command line, and a **test** key of the project's own Stripe account.
 
@@ -8,9 +8,9 @@ It should take two to three minutes: a quarter of a minute against the stand-in,
 
 | | |
 |---|---|
-| Code of the server | This branch: commit `2a0425adfc` of `claude/hold-without-trial`, and nothing beside it but this folder. The script says at its start whether that is so |
-| Database | Every migration of this branch. The two that matter are `20261229290107_item_holds_for_everybody.sql` and `20261229290215_hold_hours_of_ones_own.sql`; without them it stops. A stack started from another branch, `dev` too, doesn't have them |
-| Switches | Six rows of `FeatureFlag`, **in the local database only**, for its made-up people only and only while it runs: `taken_care_of`, `deal_agent`, `deal_items`, `deal_negotiation`, `deal_reserve`, `deal_auto_hold`. Afterwards they are as they were |
+| Code of the server | This branch: commit `93f7bed8a6` of `claude/hire-by-itself`, and nothing beside it but this folder. The script says at its start whether that is so |
+| Database | Every migration of this branch. The ones that matter are `20261229400110_what_a_helper_read.sql`, `20261229400220_one_automatic_booking_allowed.sql`, `20261229400330_one_helper_booked_by_itself.sql`, `20261229400440_after_an_automatic_booking.sql`; without them it stops. A stack started from another branch, `dev` too, doesn't have them |
+| Switches | Nine rows of `FeatureFlag`, **in the local database only**, for its made-up people only and only while it runs: `taken_care_of`, `deal_agent`, `deal_items`, `deal_negotiation`, `deal_reserve`, `deal_auto_hold`, `gig_scope`, `deal_auto_reserve`, `deal_auto_hire`. Afterwards they are as they were |
 
 **What it never does**
 
@@ -40,7 +40,7 @@ It should take two to three minutes: a quarter of a minute against the stand-in,
    scripts/pulse/stream-runtime.sh start pv --env backend/.env
    ```
 
-   It applies every migration of this branch and writes `backend/.env`, which Git ignores. If there is a `backend/.env` already, look at whose it is first. A stack that was started from another branch doesn't have this branch's two newest steps.
+   It applies every migration of this branch and writes `backend/.env`, which Git ignores. If there is a `backend/.env` already, look at whose it is first. A stack that was started from another branch doesn't have this branch's newest steps.
 
 3. **The key, into the environment** of both terminals, the server's and the script's. This way it is neither shown nor kept in the shell's history: run the line, paste the key, press Enter.
 
@@ -80,10 +80,12 @@ It has to be signed in to the same test account as the key. It shows a signing s
 
 ## What a good result looks like
 
-**The table always has 33 rows,** and the script says so before it begins. Each has what was expected, what Stripe answered, and one of three results: "same", "different" or "didn't run". A row that didn't run says why, and the others go on without it.
+**The table always has 42 rows,** and the script says so before it begins. Each has what was expected, what Stripe answered, and one of three results: "same", "different" or "didn't run". A row that didn't run says why, and the others go on without it.
 
-- **Good:** 32 rows "same", and 5.4 "didn't run" when the command-line tool wasn't listening. The script ends with 0 then, and with 1 for anything else.
-- **1.1b to 1.7b, how long a hold lasts,** are worth reading in any case. We count on 4 days and 18 hours, and on 7 days with Mastercard, American Express and Discover. Longer is safe and reads "same". **"SHORTER than we count on" is the finding that matters most:** the hold could end before the handover. In the first run, on December 27, 2026, all seven brands answered 7 days: probably one value of the test mode, so it doesn't show how long real cards hold.
+- **Good:** 41 rows "same", and 5.4 "didn't run" when the command-line tool wasn't listening. The script ends with 0 then, and with 1 for anything else.
+- **1.1b to 1.7b and 6.1b, how long a hold lasts,** are worth reading in any case. We count on 4 days and 18 hours, and on 7 days with Mastercard, American Express and Discover. Longer is safe and reads "same". **"SHORTER than we count on" is the finding that matters most:** the hold could end before the handover. In the first run, on December 27, 2026, all seven brands answered 7 days: probably one value of the test mode, so it doesn't show how long real cards hold.
+
+The rows are printed in the order 1 to 4, 6, 5.
 
 | Rows | What they are about |
 |---|---|
@@ -92,14 +94,18 @@ It has to be signed in to the same test account as the key. It shows a signing s
 | 2.1 to 2.5 | Canceled within 30 minutes and later, let go by a stop, by "Take this back" and by a block |
 | 3.1 to 3.3 | "I have it": one charge, the seller's share, all of it given back |
 | 4.1 to 4.3 | A lost answer and a second try, and how Stripe treats a key that is used twice |
+| 6.1a, 6.1b, 6.2 | A helper booked with nobody there, who has no account at Stripe; how long that hold lasts; the work done and confirmed: one charge and the shares |
+| 6.3 | Canceled late: only the fee is charged, out of the whole hold, and the rest is free again. Read what Stripe says of the charge (how much was given back, and whether it reads refunded), and row 5.3 with it: Stripe's messages about it may not change our record |
+| 6.4, 6.5 | Canceled in the free time, and by the helper |
+| 6.6 to 6.8 | A declined card, a lost answer, and "Take this back" while the bank is asked, for a helper |
 | 5.1 to 5.4 | Stripe's messages: which ones, a hold that the bank ends, late and in the wrong order and twice |
 
-Not covered: the seller's payout to a bank account, wallets, and a card that somebody types into the apps.
+Not covered: the payout to a seller's or a helper's bank account, wallets, and a card that somebody types into the apps.
 
 ## What the script changes, and how to stop
 
-- **At Stripe, in test mode:** 13 customers named "Madeup" and about 15 payments stay there; none is still held. If the script was killed (`kill -9`), look in the dashboard's test mode for payments that are "Uncaptured", and cancel those of these customers.
-- **In the local database:** the made-up people (`hold_try_…`) and what they did stay there. A stop that it played on purpose stays noted in `deal_auto_hold`.
+- **At Stripe, in test mode:** 20 customers named "Madeup" and about 22 payments stay there; none is still held. If the script was killed (`kill -9`), look in the dashboard's test mode for payments that are "Uncaptured", and cancel those of these customers.
+- **In the local database:** the made-up people (`hold_try_…`) and what they did stay there. A stop that it played on purpose stays noted in `deal_auto_hold` and `deal_auto_hire`.
 
 Afterwards:
 

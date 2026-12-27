@@ -15,7 +15,7 @@ const logger = require('../../utils/logger');
 const { isUuid, clip } = require('../ai/assistantKit');
 const pauses = require('../ai/pauses');
 const { hasPermission } = require('../../utils/businessPermissions');
-const { DealError, dealsOn, itemDealsOn, privateOn, OFF } = require('./switches');
+const { DealError, dealsOn, itemDealsOn, privateOn, autoHireOn, OFF } = require('./switches');
 const store = require('./store');
 const terms = require('./terms');
 const levels = require('./levels');
@@ -66,14 +66,17 @@ async function gigFor(userId, gigId) {
   return gig;
 }
 
+/** What follows "Handle everything" on a page of its own: whether I may also book (21-hiring-hold-contract.md). Null without its switch. */
+const thenOf = async (user) => (await autoHireOn(user) ? require('./spend/taskPermission').LEVEL_THEN : null);
+
 /** Terms read again for the person: what the sheet shows, with every default filled in. */
-async function understood(user, { role, subject, given, draft = null, raw = null, live = null, row = null }, now) {
+async function understood(user, { role, subject, given, draft = null, raw = null, live = null, row = null, repeating = false }, now) {
   if (isItem(role)) return goals.understood(user, { role, subject, given, raw }, now, { negotiation: await require('./items/talk/talks').talkOn(user), live, row });
   const negotiation = await talks().talkOn(user);
-  if (draft) return { ...terms.forPoster(draft, given, now, { negotiation, live, reserving: await require('./autoReserve').on(user) }), gig: draft };
+  if (draft) return { ...terms.forPoster(draft, given, now, { negotiation, live, reserving: await require('./autoReserve').on(user), then: repeating ? null : await thenOf(user) }), gig: draft };
   if (role === 'poster') {
     const gig = await gigFor(user.id, subject?.id);
-    return { ...terms.forPoster(gig, given, now, { negotiation, live, reserving: await require('./autoReserve').on(user) }), gig };
+    return { ...terms.forPoster(gig, given, now, { negotiation, live, reserving: await require('./autoReserve').on(user), then: gig.user_id === user.id ? await thenOf(user) : null }), gig };
   }
   const accept = require('./accept');
   const [home, adult, automatic, paid] = await Promise.all([places.homeOf(user.id), gigEligibility.adultRefusal(user.id, 'take tasks'), accept.autoOn(user), given.auto ? accept.canBePaid(user.id) : true]);
@@ -113,13 +116,16 @@ async function oneVoice(userId, wanted) {
  * clock and the typical price.
  */
 function draftGig(user, { title, category, requirements, location, device_zone: deviceZone, ...rest }) {
-  const name = canonicalGigCategory(category) || category;
+  const name = canonicalGigCategory(category) || category || null;
   return {
     ...rest, id: null, user_id: user.id, status: 'open', title: clip(title, 80) || 'Your task', category: name, scope_version: 1,
-    requirements: scope.cleanRequirements(requirements ?? [], name), engagement_mode: rest.engagement_mode || 'quotes', pay_type: rest.pay_type || 'offers',
+    requirements: name ? scope.cleanRequirements(requirements ?? [], name) : [], engagement_mode: rest.engagement_mode || 'quotes', pay_type: rest.pay_type || 'offers',
     ...(location ? { exact_location: `POINT(${location.longitude} ${location.latitude})` } : {}), draft_zone: deviceZone,
   };
 }
+
+/** What can't be said while nobody knows what kind of job it is. Under "Ends …", where every app shows it, and no part of the permission. */
+const KIND_NOT_SAID = 'Once I know what kind of job it is, I can also say what to ask helpers for and a typical price.';
 
 /** The same preview for a draft. It never has a card, so it can't be turned on: that takes a task that is there. */
 async function previewDraft(user, { subject, terms: raw = {}, device_time_zone: deviceZone = null, live = null, said = [] }, now = new Date()) {
@@ -133,7 +139,7 @@ async function previewDraft(user, { subject, terms: raw = {}, device_time_zone: 
   const { gig_id: _id, scope_version: _version, task_key: _key, ...shown } = read.terms;
   return {
     card_id: null, expires_at: null, rule_id: null, revision: null, draft: true, title: read.title, terms: shown, summary: read.summary, allowed: read.allowed, never: read.never,
-    others_see: read.others_see, ends_line: read.ends_line, problems: read.problems, levels: read.levels, typical: await typicalFor(gig), ...(await beside(user, read, live, now, { said })),
+    others_see: read.others_see, ends_line: gig.category ? read.ends_line : `${read.ends_line} ${KIND_NOT_SAID}`, problems: read.problems, levels: read.levels, typical: await typicalFor(gig), ...(await beside(user, read, live, now, { said })),
   };
 }
 
@@ -244,7 +250,7 @@ async function previewRepeat(user, { role, raw, repeat, ruleId, revision, live, 
   if (row && revision != null && row.revision !== revision) throw changed();
   // A sheet that only picks the words and checks the prices: no task is behind it.
   const draft = role === 'poster' ? draftGig(user, { category: clock.categories[0] || 'Other', requirements: [] }) : null;
-  const read = await understood(user, { role, subject: null, given, raw, draft, live }, now);
+  const read = await understood(user, { role, subject: null, given, raw, draft, live, repeating: true }, now);
   const sheet = repeats().sheet(read, clock, now, row);
   if (!row) await repeats().roomFor(user.id, sheet.terms);
   const next = row ? row.revision + 1 : 1;
@@ -550,8 +556,10 @@ async function pageOf(user, id, at, { all }) {
   const negotiating = config.level === 'negotiate';
   // Its yeses stand until the poster picks or the helper takes them back, also once the search is paused or over.
   const yeses = helper ? (await require('./accept').standingYes([row.id])).map((bid) => require('./accept').viewOf(bid, at.getTime())) : [];
+  // Whether I may also book somebody for this task, and what that waits for. Without its switch neither is there.
+  const booking = !helper && gig && await autoHireOn(user) ? await require('./spend/taskBooking').forDeal(user, row, { at: at.getTime() }) : {};
   return {
-    ...(helper ? { yeses } : {}),
+    ...(helper ? { yeses } : {}), ...booking,
     id: row.id, role: config.role, level: config.level, chosen_level: levels.chosenOf(config), talks: discussed.talks, would_offer: discussed.would, state: over ? 'over' : view.state === 'paused' ? 'paused' : store.stateOf(row), revision: row.revision,
     title: view.title, status_line: over ? 'ENDED' : store.stateOf(row) === 'on' ? (negotiating ? 'NEGOTIATING FOR YOU' : config.plan ? 'PLANNING YOUR WEEKEND' : helper ? 'SEARCH IN PROGRESS' : 'COMPARING BIDS') : 'PAUSED',
     line: view.line, progress: view.progress, sentence: said ? said.sentence : view.detail.sentence,
@@ -585,7 +593,9 @@ async function forTask(user, gigId) {
   if (!row) return { terms: null, deal: null, discussing, prefer: null };
   const ended = Date.parse(row.ends_at) <= Date.now();
   const runs = row.enabled && !ended && !(await pauses.isPaused(user.id));
-  return { discussing, terms: runs ? row.config : null, prefer: runs ? await learn().use.tieOf(row, 'task_time') : null, deal: { id: row.id, state: runs ? 'on' : store.isOver(row) || ended ? 'over' : 'paused', level: row.config.level, chosen_level: levels.chosenOf(row.config), revision: row.revision } };
+  // Whoever may be booked by itself is the one that is recommended here: everything on the list, as autoReserve.js asks it.
+  const booking = runs && row.config.auto && await require('./spend/taskPermission').standing(row);
+  return { discussing, terms: runs ? (booking ? { ...row.config, must_all: true } : row.config) : null, prefer: runs ? await learn().use.tieOf(row, 'task_time') : null, deal: { id: row.id, state: runs ? 'on' : store.isOver(row) || ended ? 'over' : 'paused', level: row.config.level, chosen_level: levels.chosenOf(row.config), revision: row.revision } };
 }
 
 /** One of this person's, of either kind, for the routes of standing rules. */

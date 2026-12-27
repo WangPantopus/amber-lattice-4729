@@ -235,7 +235,7 @@ class BookerLandingViewModel
                 hostName = landing.hostName,
                 durationMin = row.durationMin,
                 locationIcon = row.locationIcon,
-                pageTimezone = landing.pageTimezone,
+                placeTimezone = landing.pageTimezone.takeIf { row.isVisit },
                 detectedTimezone = detectedTimezone,
                 pillar = landing.pillar,
                 wantedStart = wantedStart.takeIf { row.slug == service },
@@ -251,7 +251,7 @@ class BookerLandingViewModel
                 hostName = null,
                 durationMin = eventType.bookingDuration(),
                 locationIcon = locationIconFor(eventType.locationMode),
-                pageTimezone = null,
+                placeTimezone = null,
                 detectedTimezone = detectedTimezone,
                 pillar = pillarForOwnerType(eventType.ownerTypeShown),
             )

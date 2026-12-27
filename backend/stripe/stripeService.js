@@ -15,6 +15,7 @@ const { readGigAuthorizationDeadline, requireLiveAuthorization } = require('./gi
 const { expectedTipLiveMode, readTipProof, verifyTipCustomer, originalTipRequest, projectTipOriginal,
   tipProviderParams, discoverOriginalTip } = require('./gigTipProof');
 const { isDeepStrictEqual } = require('node:util');
+const { createHash } = require('node:crypto');
 const { REDUCED_FEE_BELOW_PCT, FOUNDING_FEE_CAP_PCT } = require('../utils/businessConstants');
 const { hasFoundingCap, reducedFeeVerified } = require('../services/businessEntityService');
 
@@ -239,7 +240,35 @@ class StripeService {
   // ============ CONNECT ACCOUNTS ============
 
   /**
-   * Create Stripe Connect Express account for seller
+   * The account of somebody who wants to be paid themself, not of a business. What they gave us is filled in: name, email and phone.
+   * Never a birthday, an address or a number, which only they can give Stripe. `profile`: what Stripe asks about a business,
+   * answered for whoever helps with tasks. Asked twice at once, Stripe answers with the same account. Something of the
+   * person's that Stripe doesn't take is left out, and they type it on Stripe's page.
+   */
+  async _createPersonAccount(userId, { email, country = 'US', person = {}, profile = null }) {
+    const base = {
+      type: 'express', country, email, business_type: 'individual',
+      capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
+      ...(profile ? { business_profile: profile } : {}),
+      metadata: { user_id: userId, platform: 'pantopus' },
+    };
+    const known = Object.fromEntries(Object.entries({ ...person, email }).filter(([, value]) => value));
+    const create = (params) => {
+      const key = createHash('sha256').update(JSON.stringify(params)).digest('hex').slice(0, 24);
+      return stripe.accounts.create(params, { idempotencyKey: `person-account:${userId}:${key}` });
+    };
+    try {
+      return await create({ ...base, individual: known });
+    } catch (err) {
+      // Only an answer that something in the request isn't taken is worth another try with less in it.
+      if (err?.type !== 'StripeInvalidRequestError') throw err;
+      logger.warn('Account not taken with what we know', { userId, param: err.param || null, error: err.message });
+      return create(base);
+    }
+  }
+
+  /**
+   * Create Stripe Connect Express account for seller. `person`: what a person gave us, for their own account.
    */
   async createConnectAccount(userId, userData = {}) {
     try {
@@ -261,7 +290,7 @@ class StripeService {
         };
       }
 
-      const account = await stripe.accounts.create({
+      const account = userData.person ? await this._createPersonAccount(userId, userData) : await stripe.accounts.create({
         type: 'express',
         country: userData.country || 'US',
         email: userData.email,
@@ -462,6 +491,7 @@ class StripeService {
           ...account,
           charges_enabled: stripeAccount.charges_enabled,
           payouts_enabled: stripeAccount.payouts_enabled,
+          details_submitted: stripeAccount.details_submitted,
           requirements: stripeAccount.requirements
         }
       };
@@ -1456,7 +1486,8 @@ class StripeService {
       assertAuthorizedIntent(payment, intent);
       // A card that Pantopus held by itself is charged by its buyer's own yes alone, whoever calls this (docs/product/deal-agent/13-spending-rules.md, section 8).
       // And so is every card held for something on the Marketplace. (One whose charge had begun before that was written down is only finished.)
-      if (!payment.metadata?.buyer_confirmed_at && (payment.metadata?.agent_attempt_id || (payment.metadata?.type === 'listing_offer_checkout' && payment.payment_status === PAYMENT_STATES.AUTHORIZED))) throw conflict('Its buyer has not confirmed this');
+      // A task's has a better proof than that note: its prepared approval, which the poster's yes, their silence once they had opened the booking, or support's decision writes (21-hiring-hold-contract.md, 7.4).
+      if (isGig ? payment.metadata?.agent_attempt_id && payment.gig_completion_original?.state !== 'pending' : !payment.metadata?.buyer_confirmed_at && (payment.metadata?.agent_attempt_id || (payment.metadata?.type === 'listing_offer_checkout' && payment.payment_status === PAYMENT_STATES.AUTHORIZED))) throw conflict('Its buyer has not confirmed this');
       if (isGig) {
         const { data, error } = await supabaseAdmin.rpc('prepare_paid_gig_capture', { p_payment_id: payment.id });
         if (error || !data?.payment || data.error) throw conflict('Capture could not be prepared. Please retry.');

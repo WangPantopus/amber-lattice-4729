@@ -29,6 +29,8 @@ struct HoldPermissionCard: View {
     let permission: HoldPermission
     /// Nil on its own page.
     var onOpen: (() -> Void)?
+    /// "Change hours".
+    let onHours: () -> Void
     /// Taken back, or why it couldn't be. The page is read again either way.
     let onSaid: (String, ToastKind) -> Void
     @State private var asks = false
@@ -54,7 +56,21 @@ struct HoldPermissionCard: View {
                     Button(takeBack.confirm.no, role: .cancel) {}
                 } message: { Text(takeBack.confirm.body) }
             }
+            // After the way back, which is about all of it.
+            if let hours = permission.hours { standing(hours) }
         }
+    }
+
+    /// When it may be held, and the way to other hours. No way while the bank is being asked.
+    private func standing(_ hours: HoldHoursStanding) -> some View {
+        DealCard(
+            title: "Hours",
+            line: hours.text.dotsStay,
+            leads: hours.change?.label,
+            opens: hours.change != nil,
+            identifier: "deal.permission.hours",
+            action: hours.change == nil ? nil : onHours
+        )
     }
 
     private func run() async {

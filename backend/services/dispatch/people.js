@@ -463,6 +463,7 @@ async function accept({ user, inviteId }) {
   }
   if (!data?.ok) {
     if (data?.error === 'ALREADY_CLAIMED') throw fail(409, 'INVITE_CLOSED', 'Someone else already took this one. Thank you.');
+    if (data?.error === 'BLOCKED') throw fail(409, 'INVITE_CLOSED', 'This request is no longer open.');
     if (data?.error === 'MONTHLY_CAP_REACHED') throw fail(409, 'MONTHLY_CAP_REACHED', "You've reached the number you set for this month.");
     if (['HELPER_NOT_OPTED_IN', 'HELPER_PAUSED'].includes(data?.error)) throw fail(409, 'INVITE_CLOSED', 'Turn this kind of help back on in "Ways I Can Help" to take it.');
     throw store.refusalOf(data, dispatch.id);

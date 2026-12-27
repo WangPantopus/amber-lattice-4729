@@ -82,8 +82,10 @@ fun ChatListScreen(
     onBack: (() -> Unit)? = null,
     backLabel: String = "",
     viewModel: ChatListViewModel = hiltViewModel(),
+    unsentMessages: UnsentMessagesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val unsent by unsentMessages.lines.collectAsStateWithLifecycle()
     ReportContentShown("messages", state is ChatListUiState.Loaded || state == ChatListUiState.Empty)
     val activeFilter by viewModel.activeFilter.collectAsStateWithLifecycle()
     val unreadByFilter by viewModel.unreadByFilter.collectAsStateWithLifecycle()
@@ -146,7 +148,11 @@ fun ChatListScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     PopulatedFrame(
-                        rows = s.rows,
+                        // A message that still waits on this phone stands where the last one does.
+                        rows =
+                            remember(s.rows, unsent) {
+                                s.rows.map { row -> unsent.lineOf(row)?.let { row.copy(preview = it) } ?: row }
+                            },
                         onTap = onOpenConversation,
                         onMute = viewModel::toggleMute,
                         onHide = viewModel::hideConversation,
@@ -160,7 +166,22 @@ fun ChatListScreen(
             is ChatListUiState.Error -> ErrorFrame(message = s.message, onRetry = viewModel::refresh, top = top)
         }
         HiddenChatToast(viewModel)
+        MuteToast(viewModel)
     }
+}
+
+/** What muting or unmuting a chat did. */
+@Composable
+private fun MuteToast(viewModel: ChatListViewModel) {
+    val notice by viewModel.muteNotice.collectAsStateWithLifecycle()
+    val toasts = remember { ToastController() }
+    LaunchedEffect(notice) {
+        notice?.let {
+            toasts.show(it)
+            viewModel.muteNoticeSaid()
+        }
+    }
+    ToastHost(controller = toasts)
 }
 
 /** What hiding a chat did, here or in the conversation's details, with Undo. */

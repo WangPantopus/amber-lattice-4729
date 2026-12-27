@@ -36,11 +36,27 @@ class PulsePostsRefreshNotifier
         /** A post was hidden from its card or shown again (false), or its author muted (true): the new Pulse follows. */
         val takenOut: SharedFlow<Boolean> = _takenOut.asSharedFlow()
 
+        private val _ended = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+        /** A post ended ([notifyPostEnded]): the new Pulse takes its card out where it stands. */
+        val ended: SharedFlow<String> = _ended.asSharedFlow()
+
+        private val _rewritten = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+
+        /** A post's words or pictures changed, or it came back: the new Pulse reads its list again. */
+        val rewritten: SharedFlow<Unit> = _rewritten.asSharedFlow()
+
         /** The latest ended-or-restored change per post, in the order they happened. */
         private val postEvents = LinkedHashMap<String, PostEvent>()
         private var lastSequence = 0L
 
         fun notifyPostsDidChange() {
+            _ticks.tryEmit(Unit)
+        }
+
+        /** A post was edited: lists read it again, the new Pulse's included. */
+        fun notifyPostEdited() {
+            _rewritten.tryEmit(Unit)
             _ticks.tryEmit(Unit)
         }
 
@@ -80,6 +96,7 @@ class PulsePostsRefreshNotifier
                 postEvents.remove(postId)
                 postEvents[postId] = PostEvent(sequence = ++lastSequence, postId = postId, ended = ended)
             }
+            if (ended) _ended.tryEmit(postId) else _rewritten.tryEmit(Unit)
             _ticks.tryEmit(Unit)
         }
 

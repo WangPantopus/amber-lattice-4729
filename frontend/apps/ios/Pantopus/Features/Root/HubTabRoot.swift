@@ -3430,6 +3430,7 @@ public struct HubTabRoot: View {
             HomeResidencyProgressView(viewModel: HomeResidencyProgressViewModel(homeId: homeId)) { destination in
                 switch destination {
                 case .home: push(.homeDashboard(homeId: homeId))
+                case .document: push(.verifyResidency(homeId: homeId))
                 case .mail: push(.postcardVerification(homeId: homeId))
                 case .ownership: push(.claimOwnership(homeId: homeId))
                 case .addHome: push(.joinHome(homeId: homeId))
@@ -4368,6 +4369,7 @@ public struct HubTabRoot: View {
                     asBusinessUserId: dest.asBusinessUserId
                 ),
                 mode: dest.kind,
+                roomPersonUserId: dest.personUserId,
                 onOpenProfile: { userId in
                     Task { @MainActor in push(.publicProfile(userId: userId)) }
                 },
@@ -4543,7 +4545,11 @@ public struct HubTabRoot: View {
                     currentUserId: transferUser?.id,
                     currentUserName: transferUser?.displayName ?? MadeUpUsername.chosen(transferUser?.username)
                 )
-            )
+            ) {
+                // Handed over: past the owners' list too, which only owners may open.
+                pop()
+                if path.last == .homeOwners(homeId: homeId) { pop() }
+            }
         case let .tasksMap(categoryKey):
             TasksMapView(
                 viewModel: TasksMapViewModel(
@@ -4726,7 +4732,9 @@ public struct HubTabRoot: View {
             )
         case let .cardPage(page):
             CardPageView(
-                model: mailScreenModels.model(for: route) { CardPageModel(page: page, account: currentUserId) },
+                model: mailScreenModels.model(for: route) {
+                    CardPageModel(page: page, account: currentUserId, fromName: HolidayCardWords.ownFirstName)
+                },
                 onSheet: {
                     pop()
                     if path.last != .cardSheet { push(.cardSheet) }

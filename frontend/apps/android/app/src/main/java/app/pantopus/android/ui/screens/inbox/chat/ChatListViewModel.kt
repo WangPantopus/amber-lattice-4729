@@ -77,6 +77,15 @@ class ChatListViewModel
         private val _actionError = MutableStateFlow<ChatListActionError?>(null)
         val actionError: StateFlow<ChatListActionError?> = _actionError.asStateFlow()
 
+        private val _muteNotice = MutableStateFlow<String?>(null)
+
+        /** What muting or unmuting did, said once over the list. */
+        val muteNotice: StateFlow<String?> = _muteNotice.asStateFlow()
+
+        fun muteNoticeSaid() {
+            _muteNotice.value = null
+        }
+
         fun dismissActionError() {
             _actionError.value = null
         }
@@ -208,6 +217,12 @@ class ChatListViewModel
                             decorateRowsWithMuteState()
                             applyFilter()
                             publishBadgeSnapshot()
+                            _muteNotice.value =
+                                if (result.data.notificationsEnabled) {
+                                    "Notifications from ${row.displayName} are on again."
+                                } else {
+                                    "Muted. Messages from ${row.displayName} arrive without a notification."
+                                }
                             fetch(force = true)
                         }
                         is NetworkResult.Failure ->
@@ -585,6 +600,8 @@ class ChatListViewModel
                         ConversationRowTopic(title = title, topicType = type)
                     },
                 gigId = if (isRoom) dto.gigId else null,
+                roomIds = dto.roomIds.orEmpty(),
+                isBusiness = dto.otherParticipantIsBusiness,
                 lastMessageAt = dto.lastMessageAt,
                 momentReply =
                     dto.lastMessageMoment?.let { moment ->

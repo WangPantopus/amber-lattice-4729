@@ -54,7 +54,7 @@ async function originalReason({ gigId, actorId, requestId, reason, reasonNote, r
   return saved.request.reason;
 }
 // Why somebody left can be private: only Pantopus reads these, and the other person of the task only that it was cancelled.
-const PRIVATE_REASONS = new Set(['emergency', 'safety_concern']);
+const PRIVATE_REASONS = new Set(['emergency', 'safety_concern', 'blocked']);
 const shownReason = reason => (reason && !PRIVATE_REASONS.has(reason) ? reason : null);
 /** `readerId`: whoever asks. Their own request comes back whole, because their app retries with it. */
 function project(data, readerId = data.request?.actor_id) {
@@ -93,14 +93,19 @@ const reasonsFor = action => ({
   reasons: TOLD[action === 'worker_release' ? 'worker' : 'owner'].map(([key, label]) => ({ key, label })),
   private_reasons: require('./deals/privateReasons').choices(null, { none: ['rather_not_say'] }),
 });
+const ENDS_OPEN = new Set(['cancel', 'close']);
+const isOpen = gig => gig?.status === 'open' && !gig.accepted_by && !gig.payment_id;
 /** `reason`: a private one that was chosen, whose terms these are then. Heard only behind the switch of the late fee (gigLateFee.js), for this `user`. */
 async function preview({ gigId, actorId, action, reason = null, user = null }) {
   const on = user ? await lateFee.isOn(user) : false;
   const data = await rpc('read_gig_stop_preview', { p_gig_id: gigId, p_actor_id: actorId, p_action: action,
     ...(on && lateFee.PRIVATE.includes(reason) ? { p_reason: reason } : {}) });
   const said = reasonsFor(action);
+  // A payment page that was left is let go with the task (execute), so it stands in the way of nothing.
+  const left = data.eligible !== true && data.unavailableReason === 'PAYMENT_REVIEW' && ENDS_OPEN.has(action) && isOpen(data.gig)
+    && Boolean(await require('./gigPaymentAcceptance').openCheckout(gigId) || await require('./deals/spend/taskBooking').askedFor(gigId));
   if (on) said.private_reasons = { ...said.private_reasons, choices: await lateFee.besideReasons(said.private_reasons.choices, data.lateFee, { actorId, terms: data.terms }) };
-  return { action, terms: data.terms, eligible: data.eligible === true, unavailableReason: data.unavailableReason || null,
+  return { action, terms: data.terms, eligible: data.eligible === true || left, unavailableReason: left ? null : data.unavailableReason || null,
     financialAction: data.financialAction, activeRequestId: data.activeRequestId || null, ...said,
     // A policy fee below the provider's 50-cent minimum is not charged; the preview says why.
     ...(data.feeReason ? { feeStatus: data.feeStatus, feeReason: data.feeReason } : {}) };
@@ -190,6 +195,13 @@ async function execute({ gigId, actorId, sessionScope, requestId, action, expect
   catch (_) { throw fail('STOP_RECEIPT_UNKNOWN', 'Progress could not be saved. Keep and retry the same request.', 503); }
   const original = await originalReason({ gigId, actorId, requestId, reason, reasonNote, reasonNoteHash });
   const told = waive && askAboutFee ? await lateFee.toldFor({ gigId, actorId, reason }) : null;
+  // Nobody is booked yet and the payment page was left: its checkout goes first, a hold included. While the bank decides about it, the task waits.
+  if (ENDS_OPEN.has(action)) {
+    // Pantopus is asking the bank for somebody at this moment: that is given up, and then the task is canceled, now or with the bank's answer.
+    const asked = await require('./deals/spend/taskBooking').wish(gigId, 'cancel', actorId, { gigId, actorId, sessionScope, requestId, action, expectedTerms, reason, reasonNote, reasonNoteHash, rollbackMode, askAboutFee });
+    if (asked === 'later') throw fail('STOP_PROVIDER_PENDING', 'The bank hasn’t answered yet. Nobody is booked, and the task is canceled as soon as it has.', 503);
+    await require('./gigPaymentAcceptance').letGoOpenCheckout(gigId, actorId);
+  }
   let data = await rpc('begin_gig_stop', { p_gig_id: gigId, p_actor_id: actorId, p_session_scope: sessionScope,
     p_request_id: requestId, p_action: action, p_expected: expectedTerms, p_reason: original, p_rollback_mode: rollbackMode,
     ...(waive ? { p_waive: true } : {}), ...(askAboutFee ? { p_ask: true, ...(told ? { p_told: told } : {}) } : {}) });
@@ -406,23 +418,27 @@ async function chargeNoShowFee({ payment, actorId }) {
 // The poster's no-show notice, one per task: the report route and every recovery
 // path (webhook, scheduled replay) send the same notice at most once.
 async function notifyPosterNoShow({ gigId, posterId, workerId, gigTitle = null, feeCharge = null, incidentId = null }) {
-  const [reporterName, { data: gig }] = await Promise.all([
+  const [reporterName, { data: gig }, people] = await Promise.all([
     loadTaskPersonName(workerId, 'The other party', posterId),
     gigTitle ? Promise.resolve({ data: { title: gigTitle } }) : db.from('Gig').select('title').eq('id', gigId).maybeSingle(),
+    // For a business's task, whoever manages its tasks hears it too: nobody signs in as the business.
+    require('../jobs/remindToConfirm').posters(posterId, workerId),
   ]);
   const chargedCents = feeCharge?.status === 'charged' ? feeCharge.feeCents : 0;
   const feeLine = chargedCents > 0
     ? ` No-show fee $${(chargedCents / 100).toFixed(2)} charged · $${(feeCharge.releasedCents / 100).toFixed(2)} released.` : '';
-  return createNotification({
-    userId: posterId,
+  const business = people.length > 1 ? await loadTaskPersonName(posterId, 'your business') : null;
+  return Promise.all(people.map((userId) => createNotification({
+    userId,
     type: 'no_show_reported',
     title: `No-show reported for "${gig?.title || 'a gig'}"`,
-    body: `${reporterName} reported you as a no-show.${feeLine} This affects your reliability score.`,
+    body: business ? `${reporterName} reported ${business} as a no-show.${feeLine} This affects its reliability score, not yours.`
+      : `${reporterName} reported you as a no-show.${feeLine} This affects your reliability score.`,
     icon: '⚠️',
     link: `/gigs/${gigId}`,
     metadata: { gig_id: gigId, ...(incidentId ? { incident_id: incidentId } : {}), fee: chargedCents / 100 },
-    idempotencyKey: `gig-no-show:${gigId}:${posterId}`,
-  });
+    idempotencyKey: `gig-no-show:${gigId}:${userId}`,
+  })));
 }
 // Recovery for a reservation whose reporter did not return. Webhooks only record
 // an exact provider outcome (the hold captured or canceled). The scheduled replay

@@ -97,6 +97,18 @@ function Checkout({ gigId, actorId, onAccepted, requestedBid, seen }: Props & { 
     onAccepted?.();
   };
 
+  /** They can't be booked any more: nothing is held, nobody is booked, and the other offers wait. In the server's words. */
+  const helperGone = (failure: unknown) => {
+    if ((failure as { code?: string } | null)?.code !== 'BIDDER_NOT_ELIGIBLE') return false;
+    setBid(null);
+    setSecret(null);
+    setNeedsFinalize(false);
+    setMoved(true);
+    setError(failure instanceof Error ? failure.message : 'This helper isn’t available any more. Choose someone else.');
+    onAccepted?.();
+    return true;
+  };
+
   const continueCheckout = async () => {
     if (!mounted.current || !bid || flight.current) return;
     flight.current = true;
@@ -131,7 +143,7 @@ function Checkout({ gigId, actorId, onAccepted, requestedBid, seen }: Props & { 
       setAmountCents(exactAmount!);
       setSecret(clientSecret);
     } catch (failure) {
-      if (mounted.current) {
+      if (mounted.current && !helperGone(failure)) {
         setError(failure instanceof Error ? failure.message : 'Payment progress is unconfirmed. Please retry.');
         setMoved(['BID_CHANGED', 'BID_OUTDATED', 'COUNTER_WAITING'].includes((failure as { code?: string } | null)?.code ?? ''));
       }
@@ -148,8 +160,8 @@ function Checkout({ gigId, actorId, onAccepted, requestedBid, seen }: Props & { 
     setSecret(null);
     setNeedsFinalize(true);
     try { await finish(bid.id); }
-    catch {
-      if (mounted.current) setError('Authorization may be complete. Continue to confirm this same bid.');
+    catch (failure) {
+      if (mounted.current && !helperGone(failure)) setError('Authorization may be complete. Continue to confirm this same bid.');
     } finally {
       flight.current = false;
       if (mounted.current) setBusy(false);
@@ -208,7 +220,7 @@ function Checkout({ gigId, actorId, onAccepted, requestedBid, seen }: Props & { 
         </>
       )}
       {error && <p role="alert" className="text-red-700">{error}</p>}
-      {moved && !bid ? <Link href={`/app/gigs/${encodeURIComponent(gigId)}/bids`} className="inline-block rounded-lg bg-emerald-600 px-4 py-2 text-white">Compare again</Link> : null}
+      {moved && !bid ? <Link href={`/app/gigs/${encodeURIComponent(gigId)}/bids`} className="inline-block rounded-lg bg-emerald-600 px-4 py-2 text-white">See the offers</Link> : null}
       {secret && amountCents !== null && bid && (
         <StripeProvider clientSecret={secret}>
           <GigPaymentSetup clientSecret={secret} isSetupIntent={false} gigId={gigId} bidId={bid.id}

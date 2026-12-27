@@ -71,6 +71,9 @@ public struct InboxConversationDestination: Hashable, Sendable {
     public let arrivalRoomId: String?
     /// Explicit business-inbox context; ordinary chats keep the person's identity.
     public let asBusinessUserId: String?
+    /// The other person in a room of two, such as a task's chat: the name at the top opens their profile, where they can be
+    /// reported or blocked.
+    public let personUserId: String?
     /// The assistant thread opened at a brief or nudge (`pantopus://assistant?nudge=`).
     public let assistantNudge: AIAssistantNudge?
     /// What the assistant thread does once open: a starter sent, the composer started, or
@@ -90,6 +93,7 @@ public struct InboxConversationDestination: Hashable, Sendable {
         gigId: String? = nil,
         arrivalRoomId: String? = nil,
         asBusinessUserId: String? = nil,
+        personUserId: String? = nil,
         assistantNudge: AIAssistantNudge? = nil,
         assistantLaunch: AIAssistantLaunch? = nil
     ) {
@@ -105,6 +109,7 @@ public struct InboxConversationDestination: Hashable, Sendable {
         self.gigId = gigId
         self.arrivalRoomId = arrivalRoomId
         self.asBusinessUserId = asBusinessUserId
+        self.personUserId = personUserId
         self.assistantNudge = assistantNudge
         self.assistantLaunch = assistantLaunch
     }

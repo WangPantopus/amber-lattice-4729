@@ -152,6 +152,13 @@ sealed interface MembersListEvent {
         val target: MemberActionTarget,
     ) : MembersListEvent
 
+    /** "Roommate" or "Tenant" on the row of somebody invited as either. */
+    data class ConfirmTenantOrRoommate(
+        val userId: String,
+        val name: String,
+        val answer: TenantOrRoommate,
+    ) : MembersListEvent
+
     data class ConfirmRemove(
         val userId: String,
         val name: String,
@@ -291,11 +298,14 @@ class MembersListViewModel
         /** 52dp home-green secondary-create FAB. Contextual on Guests:
          *  issue a guest pass; otherwise invite a household member. The
          *  Requests tab is a review queue — no create affordance, and a
-         *  viewer refused the member list can't invite or add a guest. */
+         *  viewer refused the member list can't invite or add a guest, and
+         *  neither can one who reads it but may not manage it. While their
+         *  rights can't be read it stays, to finish an invitation begun before. */
         val fab: FabAction?
             get() {
                 val tab = _selectedTab.value
                 if (memberListRefused || tab == MembersTab.REQUESTS || tab == MembersTab.AUDIT) return null
+                if (access?.canManageMembers == false) return null
                 return FabAction(
                     icon = PantopusIcon.UserPlus,
                     contentDescription = if (tab == MembersTab.GUESTS) "Add guest" else "Invite member",
@@ -691,6 +701,9 @@ class MembersListViewModel
             if (_selectedTab.value in setOf(MembersTab.REQUESTS, MembersTab.AUDIT) && !confirmedManage) {
                 _selectedTab.value = MembersTab.MEMBERS
             }
+            if (_selectedTab.value == MembersTab.PENDING && access?.canManageMembers == false) {
+                _selectedTab.value = MembersTab.MEMBERS
+            }
             applyState()
             _refreshNotice.value =
                 RefreshNotice(reads.roster.fetchedAt, ::refresh).takeIf { reads.roster.showsRefreshFailure(StoreKind.HOMES) }
@@ -748,13 +761,16 @@ class MembersListViewModel
             buildList {
                 add(ListOfRowsTab(id = MembersTab.MEMBERS, label = "Members", count = membersBucket().size.takeIf { rosterConfirmed }))
                 add(ListOfRowsTab(id = MembersTab.GUESTS, label = "Guests", count = guestsBucket().size.takeIf { rosterConfirmed }))
-                add(
-                    ListOfRowsTab(
-                        id = MembersTab.PENDING,
-                        label = "Pending",
-                        count = pendingInvites.size.takeIf { rosterConfirmed && invitationsKnown && invitationReadError == null },
-                    ),
-                )
+                // Invitations on their way are for whoever may send them; the tab stays while the rights aren't known.
+                if (access?.canManageMembers != false) {
+                    add(
+                        ListOfRowsTab(
+                            id = MembersTab.PENDING,
+                            label = "Pending",
+                            count = pendingInvites.size.takeIf { rosterConfirmed && invitationsKnown && invitationReadError == null },
+                        ),
+                    )
+                }
                 if (canManageMembers) {
                     add(
                         ListOfRowsTab(
@@ -941,8 +957,9 @@ class MembersListViewModel
             val hasActions =
                 target.assignableRoles.isNotEmpty() || target.canRemove || target.canConfirmClaim || target.canReportMovedOut
             val reported = movedOut?.reported?.contains(occ.userId) == true
+            val asked = canManageMembers && occ.roleQuestion == "tenant_or_roommate"
             val note =
-                listOfNotNull(claimNote(occ.claimReview), MOVED_OUT_NOTE.takeIf { reported })
+                listOfNotNull(claimNote(occ.claimReview), TenantOrRoommate.QUESTION.takeIf { asked }, MOVED_OUT_NOTE.takeIf { reported })
                     .joinToString(" ")
                     .ifEmpty { null }
             val joined =
@@ -972,6 +989,7 @@ class MembersListViewModel
                     } else {
                         null
                     },
+                footer = if (asked) tenantOrRoommateFooter(occ.userId, name) else null,
                 body = joined,
                 // A note says what the claim opens and what to do: always whole.
                 bodyMaxLines = if (note != null) Int.MAX_VALUE else 2,
@@ -990,6 +1008,20 @@ class MembersListViewModel
             )
         }
 
+        private fun tenantOrRoommateFooter(
+            userId: String,
+            name: String,
+        ) = RowFooter(
+            actions =
+                TenantOrRoommate.entries.map { answer ->
+                    RowFooterAction(
+                        title = answer.title,
+                        variant = CompactButtonVariant.Ghost,
+                        onClick = { _pendingEvent.value = MembersListEvent.ConfirmTenantOrRoommate(userId, name, answer) },
+                    )
+                },
+        )
+
         /** The line a viewer who proved the address sees on a claim member's row (same copy as web and iOS). */
         internal fun claimNote(review: MemberClaimReviewDto?): String? =
             when {
@@ -998,7 +1030,7 @@ class MembersListViewModel
                     "Proved the address by mail, and nobody at home answered. They see only the overview and " +
                         "tasks until you confirm they live here."
                 review.setAside ->
-                    "Claimed this home before you verified your address. They see only the overview and " +
+                    "Joined this home before you verified your address. They see only the overview and " +
                         "tasks until you confirm they live here."
                 else -> "Claimed this home. A verified resident confirmed they live here."
             }

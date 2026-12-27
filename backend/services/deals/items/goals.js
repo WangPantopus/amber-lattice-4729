@@ -245,7 +245,7 @@ function sellerWords(listing, terms, now, { gross = null, sum = null, handle = f
 /**
  * A listing as the form has it, before it is posted: enough to say what an instruction would mean, never stored. Its place only picks the clock.
  */
-function draftListing(user, { title, category, price, kind = null, handoff: way = null, location = null }) {
+function draftListing(user, { title, category = null, price = null, kind = null, handoff: way = null, location = null }) {
   const row = { id: null, user_id: user.id, title: title || 'Your item', category, price, is_free: false, is_wanted: false, status: 'active', latitude: location?.latitude, longitude: location?.longitude, facts_version: 1, item_facts: kind ? { kind, facts: {} } : null };
   return { ...row, handoff: way ? handoff.clean(way, { listing: row, zone: null }) : null };
 }

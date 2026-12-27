@@ -32,6 +32,11 @@ extension RefusedClaimDTO {
         return "You can send another document from \(day)."
     }
 
+    /// For the page that takes the next document, while it still has to wait.
+    var waitsOnUpload: String? {
+        waits().map { "Your last document for this home wasn't approved. \($0)" }
+    }
+
     private static func date(_ raw: String?) -> Date? {
         guard let raw else { return nil }
         let precise = ISO8601DateFormatter()

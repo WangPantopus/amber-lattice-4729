@@ -38,6 +38,8 @@ export interface ConnectionRequest {
   id: string;
   status: string;
   created_at: string;
+  /** What the person wrote with it. */
+  note?: string | null;
   requester?: RelationshipUser;
   addressee?: RelationshipUser;
 }

@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.homes.showsCopyBeforeRecheck
 import app.pantopus.android.data.api.models.notifications.personalBellCount
 import app.pantopus.android.data.api.models.place.HomeChangesResponse
 import app.pantopus.android.data.api.models.place.PlaceIntelligence
+import app.pantopus.android.data.api.models.place.PlaceTier
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
@@ -112,6 +113,11 @@ class PlaceDashboardViewModel
 
         /** The person's claim in review on this Home, which isn't theirs yet: the server sends its public view. */
         private var claim: OwnershipClaimDto? = null
+
+        private val _readingDocument = MutableStateFlow(false)
+
+        /** Somebody at Pantopus is reading the bill or lease the person sent for this Home: the verify step says so. */
+        val readingDocument: StateFlow<Boolean> = _readingDocument.asStateFlow()
         private var readJob: Job? = null
         private var active = true
         private var readVersion = 0L
@@ -306,6 +312,7 @@ class PlaceDashboardViewModel
                     if (!current(id, version)) return@launch
                     _refreshing.value = false
                     publish(stored, asked)
+                    readDocument(id, force)
                 }
         }
 
@@ -354,6 +361,17 @@ class PlaceDashboardViewModel
             id: String,
             force: Boolean,
         ): OwnershipClaimDto? = homesRepo.myClaimsStored(force).data?.claims?.firstOrNull { it.homeId == id && it.isInReview }
+
+        /** Read once the page shows, so nothing waits for it, and only where a verify step can show. An unreadable list changes nothing. */
+        private suspend fun readDocument(
+            id: String,
+            force: Boolean,
+        ) {
+            val shown = (_state.value as? PlaceDashboardUiState.Loaded)?.intelligence ?: return
+            if (shown.tier == PlaceTier.T4) return
+            val claims = homesRepo.myClaimsStored(force).data?.claims ?: return
+            if (homeId == id) _readingDocument.value = claims.any { it.homeId == id && it.isDocumentBeingRead }
+        }
 
         private fun publish(
             stored: Stored<PlaceIntelligence>,

@@ -15,7 +15,8 @@ export default function BagBar({ hidden }: { hidden: boolean }) {
     <>
       {/* The page's end stays reachable above the bar. */}
       <div className="h-24" aria-hidden />
-      <div className={`pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] ${hidden ? 'invisible' : ''}`}>
+      {/* Signed in on a phone, it stands above the bottom bar. */}
+      <div className={`pointer-events-none fixed inset-x-0 bottom-[var(--fab-lift,0px)] z-40 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] ${hidden ? 'invisible' : ''}`}>
         <button type="button" onClick={store.openBag} data-testid="view-bag"
           className="pointer-events-auto mx-auto flex h-14 w-full max-w-4xl items-center justify-between gap-3 rounded-2xl bg-violet-600 px-5 font-bold text-white shadow-xl hover:bg-violet-700">
           <span className="flex min-w-0 items-center gap-2">

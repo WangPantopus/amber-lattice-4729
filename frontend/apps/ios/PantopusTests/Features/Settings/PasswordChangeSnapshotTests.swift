@@ -32,7 +32,7 @@ final class PasswordChangeSnapshotTests: XCTestCase {
         vm.update(.confirm, to: "Bake-Sourdough-Friday-77")
 
         XCTAssertTrue(vm.isValid)
-        XCTAssertTrue(vm.strength.isStrong)
+        XCTAssertEqual(vm.strengthScore, 3)
         XCTAssertNil(vm.formError)
         assertRenders(PasswordChangeView(viewModel: vm) {})
     }
@@ -57,7 +57,7 @@ final class PasswordChangeSnapshotTests: XCTestCase {
 
         XCTAssertNotNil(vm.formError)
         XCTAssertFalse(vm.isValid)
-        XCTAssertFalse(vm.strength.breached)
+        XCTAssertEqual(vm.strengthScore, 1)
         XCTAssertEqual(vm.fields[.current]?.error, "That doesn't match the password on file.")
         assertRenders(PasswordChangeView(viewModel: vm) {})
     }

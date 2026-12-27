@@ -575,7 +575,7 @@ public final class ChatConversationViewModel {
     public var headerCounterparty: ChatCounterparty {
         // A group goes by its name now, not the one it was opened with.
         if let group, let name = group.name, !name.isEmpty { return .group(name: name, memberCount: group.group?.memberCount) }
-        guard case let .person(name, initials, locality, verified, _) = counterparty else {
+        guard case let .person(name, initials, locality, verified, _, isBusiness) = counterparty else {
             return counterparty
         }
         return .person(
@@ -583,7 +583,8 @@ public final class ChatConversationViewModel {
             initials: initials,
             locality: locality,
             verified: verified,
-            online: counterpartyOnline == true
+            online: counterpartyOnline == true,
+            isBusiness: isBusiness
         )
     }
 
@@ -650,7 +651,15 @@ public final class ChatConversationViewModel {
 
     /// True while the block-user call is in flight.
     public private(set) var isBlocking = false
+    /// The task this person and the one they have just blocked still have together.
+    private(set) var taskAfterBlock: BlockUserResponse.Task?
     private(set) var isHidingChat = false
+    public private(set) var isChangingMute = false
+    /// This person blocked the other one: the details offer no second block.
+    private(set) var hasBlockedCounterparty = false
+    private static let youBlockedThem = "YOU_BLOCKED_THEM"
+    /// What the details changed, for as long as this chat is open.
+    private var mutedHere: Bool?
 
     /// True while `POST /api/users/:userId/report` is in flight.
     public private(set) var isReporting = false
@@ -709,9 +718,9 @@ public final class ChatConversationViewModel {
 
     /// Quick-start chips for a human DM's empty state.
     public static let defaultEmptyChips: [ChatPromptChip] = [
-        ChatPromptChip(id: "intro", label: "Introduce yourself", icon: .hand),
-        ChatPromptChip(id: "gig", label: "Ask about the gig", icon: .briefcase),
-        ChatPromptChip(id: "listing", label: "Share a listing", icon: .tag)
+        ChatPromptChip(id: "intro", label: "Introduce yourself", icon: .hand, opening: "Hi, I'm "),
+        ChatPromptChip(id: "gig", label: "Ask about the gig", icon: .briefcase, opening: "Hi, I have a question about the gig: "),
+        ChatPromptChip(id: "listing", label: "Share a listing", icon: .tag, opening: "Hi, I'm selling something you might like: ")
     ]
 
     /// First-launch scope. Launch cut #4 (Open gigs): the assistant doesn't price tasks, so
@@ -2696,13 +2705,16 @@ public final class ChatConversationViewModel {
     /// (route `backend/routes/blocks.js:13`, mounted at `/api/users`).
     /// Returns true on success so the details sheet can dismiss and the
     /// screen can pop back. No-ops for room/AI threads.
+    /// A task the two still have leaves `taskAfterBlock`, whose way out is offered at once.
     public func blockCounterparty() async -> Bool {
         guard case let .person(otherUserId) = mode, !isBlocking else { return false }
         isBlocking = true
         defer { isBlocking = false }
         do {
-            _ = try await api.request(BlocksEndpoints.block(userId: otherUserId), as: EmptyResponse.self)
+            let response = try await api.request(BlocksEndpoints.block(userId: otherUserId), as: BlockUserResponse.self)
+            taskAfterBlock = response.tasks?.first
             ReinventedViewerPresenter.shared.authorChanged()
+            NotificationCenter.default.post(name: .pantopusBlocksDidChange, object: nil)
             return true
         } catch {
             logger.warning("block user failed: \(error)")
@@ -2716,6 +2728,46 @@ public final class ChatConversationViewModel {
         isHidingChat = true
         defer { isHidingChat = false }
         return await HiddenChats.shared.hide(otherUserId: otherUserId, api: api)
+    }
+
+    /// A block made since this chat was last read shows its sentence, and one that ended gives the message box back.
+    /// Nothing changes when the server couldn't tell.
+    private func takeBlock(_ block: ChatBlock?) {
+        guard let block, block.refusal != nil || hasBlockedCounterparty else { return }
+        sendRefusalNote = block.refusal?.error
+        hasBlockedCounterparty = block.refusal != nil
+    }
+
+    /// Whether this chat is muted, as the list last heard from the server or as it was changed here.
+    var isMuted: Bool {
+        guard case let .person(otherUserId) = mode else { return false }
+        return mutedHere ?? ChatConversationPreferences.shared.mutedKeys().contains(ChatConversationPreferences.personKey(otherUserId))
+    }
+
+    /// Mute or unmute from the details, on every device. False when the server couldn't be asked: nothing changed.
+    func toggleMute() async -> Bool {
+        guard case let .person(otherUserId) = mode, !isChangingMute else { return true }
+        isChangingMute = true
+        defer { isChangingMute = false }
+        let key = ChatConversationPreferences.personKey(otherUserId)
+        let session = AuthManager.shared.requestSessionGeneration
+        ChatConversationPreferences.shared.beginUserChange(key)
+        defer { ChatConversationPreferences.shared.endUserChange(key) }
+        do {
+            let response = try await api.request(
+                ChatEndpoints.setPreferences(conversationId: otherUserId, isRoom: false, notificationsEnabled: isMuted),
+                as: ChatPreferencesResponse.self
+            )
+            guard session == AuthManager.shared.requestSessionGeneration else { return true }
+            ChatConversationPreferences.shared.confirmServerMute(key)
+            ChatConversationPreferences.shared.setMuted(key, muted: !response.notificationsEnabled)
+            mutedHere = !response.notificationsEnabled
+            ScreenStore.shared.markStale(topics: [ScreenTopic.chats])
+            return true
+        } catch {
+            logger.warning("mute from details failed: \(error)")
+            return false
+        }
     }
 
     /// Report the person counterparty — `POST /api/users/:userId/report`
@@ -3727,6 +3779,7 @@ public final class ChatConversationViewModel {
             return false
         }
         guard let finalPage else { return false }
+        takeBlock(finalPage.block)
         let rooms = Set(finalPage.roomIds)
         mergeChanges(staged: staged, deleted: deleted, rooms: rooms)
         retireConfirmedClientIds(in: Array(confirmations.values))
@@ -3962,7 +4015,7 @@ public final class ChatConversationViewModel {
     /// The same for a chat with one person, by the name the header has. Only between a person's longer and shorter name
     /// ("Lena Hart", "Lena H."): a header can also hold a placeholder.
     private func nameThePersonAsInTheHeader() {
-        guard case let .person(otherUserId) = mode, case let .person(name, _, _, _, _) = counterparty,
+        guard case let .person(otherUserId) = mode, case let .person(name, _, _, _, _, _) = counterparty,
               let kept = messages.last(where: { $0.sender?.id == otherUserId }).flatMap(Self.senderName(of:)),
               kept.split(separator: " ").first == name.split(separator: " ").first else { return }
         nameSenders([otherUserId: name])
@@ -4203,7 +4256,9 @@ public final class ChatConversationViewModel {
         authorizedRooms: Set<String>?
     ) {
         switch kind {
-        case .reload, .merge: sendRefusalNote = response.sendRefusal?.error
+        case .reload, .merge:
+            sendRefusalNote = response.sendRefusal?.error
+            hasBlockedCounterparty = response.sendRefusal?.code == Self.youBlockedThem
         case .older: break
         }
         // Events received after the request started are newer than its snapshot.

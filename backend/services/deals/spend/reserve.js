@@ -133,11 +133,11 @@ async function takenBack(row) {
   return data.map((offer) => ({ at: new Date(offer.updated_at).toISOString(), line: `Took back the ${words.dollars(Math.round(Number(offer.amount) * 100))} offer` }));
 }
 
-/** Every two minutes: every permission that stands. */
+/** Every two minutes: every permission for a thing that stands. */
 async function runAll(now = Date.now()) {
   let sent = 0;
   for (let after = null; ;) {
-    let query = supabaseAdmin.from('AgentWatch').select('id, user_id, permission').eq('status', 'active').not('permission', 'is', null).gt('expires_at', new Date(now).toISOString()).order('id').limit(PAGE);
+    let query = supabaseAdmin.from('AgentWatch').select('id, user_id, permission').eq('kind', 'shopping_errand').eq('status', 'active').not('permission', 'is', null).gt('expires_at', new Date(now).toISOString()).order('id').limit(PAGE);
     if (after) query = query.gt('id', after);
     const { data, error } = await query;
     if (error) throw new Error(`Permissions read failed: ${error.message}`);

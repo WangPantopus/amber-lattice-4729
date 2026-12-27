@@ -456,7 +456,7 @@ async function checkMoneyStalls(now = new Date()) {
   const checks = [
     {
       key: 'pantopus-stuck-capture-pending', title: 'Payments stuck being captured',
-      words: (n) => `${n} payment(s) have been 'capture_pending' for over 30 minutes. The card may be charged with nothing recorded; the payout job takes them up each hour.`,
+      words: (n) => `${n} payment(s) have been 'capture_pending' for over 30 minutes. The card may be charged with nothing recorded. The payout job takes them up each hour. A request’s own clock asks Stripe every few minutes; one that was never charged waits for its hold’s end, or for support’s decision.`,
       query: () => supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true })
         .eq('payment_status', PAYMENT_STATES.CAPTURE_PENDING).lte('updated_at', ago(30)),
     },
@@ -576,14 +576,14 @@ router.get('/item-problems', async (req, res) => {
 });
 
 router.post('/item-problems/:offerId', async (req, res) => {
-  const { what, note, starts_at: startsAt, ends_at: endsAt, request_id: requestId } = req.body || {};
+  const { what, note, to_both: toBoth, starts_at: startsAt, ends_at: endsAt, request_id: requestId } = req.body || {};
   const said = typeof note === 'string' ? note.trim() : '';
   const instant = (value) => value == null || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
   if (!REFUND_ROW.test(req.params.offerId) || !['begin', 'ask', 'new_time', 'let_go', 'give_back', 'settle'].includes(what) || said.length > 1000 || !instant(startsAt) || !instant(endsAt) || (requestId != null && !REFUND_ROW.test(String(requestId)))) {
     return res.status(400).json({ error: 'Look at this again.', code: 'INVALID_REQUEST' });
   }
   try {
-    const problem = await require('../services/marketplace/handoverProblems').act({ offerId: req.params.offerId, adminId: req.user.id, what, note: said || null, startsAt, endsAt, requestId });
+    const problem = await require('../services/marketplace/handoverProblems').act({ offerId: req.params.offerId, adminId: req.user.id, what, note: said || null, toBoth: toBoth === true, startsAt, endsAt, requestId });
     auditLog(`item_problem_${what}`, req.user.id, { offer_id: req.params.offerId });
     return res.json({ problem });
   } catch (err) {
@@ -598,6 +598,29 @@ router.post('/item-problems/:offerId', async (req, res) => {
 // The late fee of a task that somebody canceled for an emergency and asked us to look at (services/gigLateFee.js): it waits until somebody decides here, and
 // is never charged when nobody does in time.
 // ============================================================
+// ─── Helpers that Pantopus booked by mistake, on work that has begun (21-hiring-hold-contract.md, section 11) ───
+router.get('/task-bookings', async (req, res) => {
+  try {
+    res.json({ bookings: await require('../services/deals/spend/taskWatchman').list() });
+  } catch (err) {
+    logger.error('[payment-ops] task bookings', { error: err.message });
+    res.status(500).json({ error: 'The bookings could not be read' });
+  }
+});
+// Looked at, with a sentence for our record. What the helper is paid beyond the task is the founder's own payment.
+router.post('/task-bookings/:attemptId', async (req, res) => {
+  const note = String(req.body?.note || '').trim();
+  if (!note) return res.status(400).json({ error: 'Write a sentence about what you decided.' });
+  try {
+    if (!(await require('../services/deals/spend/taskWatchman').lookedAt(req.params.attemptId, req.user.id, note))) return res.status(404).json({ error: 'This isn’t here any more.' });
+    auditLog('task_booking_looked_at', req.user.id, { attempt_id: req.params.attemptId });
+    res.json({ bookings: await require('../services/deals/spend/taskWatchman').list() });
+  } catch (err) {
+    logger.error('[payment-ops] task booking', { error: err.message });
+    res.status(500).json({ error: 'This could not be saved' });
+  }
+});
+
 router.get('/task-fees', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const id = req.query.request ? String(req.query.request) : null;

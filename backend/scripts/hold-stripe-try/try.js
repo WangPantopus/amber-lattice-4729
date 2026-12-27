@@ -3,7 +3,7 @@
 process.env.DOTENV_CONFIG_QUIET = 'true';
 
 /**
- * Plays the automatic card hold against Stripe's test mode, and prints one table: what Stripe really did, what we expect of it, and whether that is the same.
+ * Plays the automatic card hold, for a thing and for a helper, against Stripe's test mode, and prints one table: what Stripe really did, what we expect of it, and whether that is the same.
  * How to run it: README.md beside this file.
  *
  * The key comes from the environment alone (STRIPE_SECRET_KEY), has to be one of Stripe's test mode, and is never printed or written anywhere. The server and the database have to be on this
@@ -19,8 +19,8 @@ const { execFileSync } = require('node:child_process');
 
 const BACKEND = path.resolve(__dirname, '..', '..');
 /** The code of the server that this was written for: that commit, and this folder beside it. */
-const FOR = '2a0425adfc';
-const STEPS = ['20261229290107', '20261229290215'];
+const FOR = '93f7bed8a6';
+const STEPS = ['20261229400110', '20261229400220', '20261229400330', '20261229400440'];
 const LOCAL = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const HOUR = 60 * 60 * 1000;
 const BEGAN = Date.now();
@@ -109,6 +109,15 @@ const PLAN = [
   ['4.1', 'The answer is lost, and it is tried again', 'one hold of $230, also when the very same request is sent again under its key; our record: first unknown, then authorized'],
   ['4.2', 'The same key for another request', 'StripeIdempotencyError 400, and nothing is made'],
   ['4.3', 'Two requests with one key in the same moment', 'one is made; the other hears of the same one, or 409 idempotency_key_in_use'],
+  ['6.1a', 'A helper booked with nobody there, who has no account at Stripe', 'requires_capture, $85 held of $85, not captured, a credit card of Visa, no transfer to anybody in it; our record: authorized, and the task is booked'],
+  ['6.1b', 'How long that hold lasts', LENGTH(SHORT)],
+  ['6.2', 'The work is done, and "Confirm" is tapped twice in the same moment', 'succeeded, one charge, $85 received; our record: charged, $12.75 (15%) for Pantopus and $72.25 for the helper'],
+  ['6.3', 'Canceled an hour after its free time: the late fee', 'succeeded, one charge of $4.25 (5%) out of the $85 held, and the other $80.75 free again; our record: the fee, and nothing else of it'],
+  ['6.4', 'Canceled in its free time', `${GONE}; the task is open again`],
+  ['6.5', 'The helper can\'t come', `${GONE}; the task is open again`],
+  ['6.6', 'A card that is declined', 'card_declined, nothing held, one payment that we cancel; nobody is booked, the poster reads that the card was declined, and the helper hears of no booking'],
+  ['6.7', 'The answer is lost, and it is looked for', 'one hold of $85; our record: first unknown and nobody booked, then authorized and booked once'],
+  ['6.8', '"Take this back" while the bank is asked', `requires_capture for a moment, then ${GONE}; nobody is booked`],
   ['5.1', 'The messages Stripe makes of all this', 'for each hold payment_intent.amount_capturable_updated, for each one let go payment_intent.canceled, for the charge payment_intent.succeeded, for a refused card payment_intent.payment_failed'],
   ['5.2', 'A hold that ends at the bank: only its message tells us', 'payment_intent.canceled; our record becomes canceled by it alone, and the buyer hears it'],
   ['5.3', 'All messages late, newest first, and then again', 'all taken, the second ones known already, and no payment, hold, offer or notice changes'],
@@ -151,6 +160,8 @@ async function main() {
   const permission = require('../../services/deals/spend/permission');
   const hold = require('../../services/deals/spend/hold');
   const watchman = require('../../services/marketplace/holdWatchman');
+  const autoReserve = require('../../services/deals/autoReserve');
+  const taskHold = require('../../services/deals/spend/taskHold');
   // The founder's email about a stop is the server's to send, not this script's.
   require('../../services/adminAlerts').notifyHoldsStopped = async () => true;
 
@@ -175,8 +186,8 @@ async function main() {
   };
 
   const applied = (await all('select version from supabase_migrations.schema_migrations where version = any($1)', [STEPS]).catch(() => [])).map((row) => row.version);
-  const works = await one('select to_regprocedure(\'public.hold_switch_since(uuid, timestamptz)\') is not null and to_regprocedure(\'public.change_item_hold_hours(uuid, uuid, integer, uuid, jsonb, text, integer, jsonb)\') is not null as there');
-  if (!works.there) stop(`This database doesn't have the steps ${STEPS.join(' and ')} of this branch${applied.length ? ' complete' : ''}. See step 2 of the README.`);
+  const works = await one('select to_regprocedure(\'public.hold_switch_since(uuid, timestamptz)\') is not null and to_regprocedure(\'public.change_item_hold_hours(uuid, uuid, integer, uuid, jsonb, text, integer, jsonb)\') is not null and to_regproc(\'public.reserve_task_hold\') is not null and to_regproc(\'public.end_task_booking\') is not null as there');
+  if (!works.there) stop(`This database doesn't have the steps ${STEPS.join(', ')} of this branch${applied.length ? ' complete' : ''}. See step 2 of the README.`);
   // The round that finishes a hold after a lost answer looks at everybody's. There is to be nobody else's here.
   const foreign = Number((await one(`select (select count(*) from public."AgentWatch" w where w.status = 'active' and w.permission is not null and not exists (select from public."User" u where u.id = w.user_id and u.username like 'hold\\_try\\_%'))
     + (select count(*) from public."AgentAttempt" a where a.provider_kind = 'pantopus_native' and (a.reservation_state = 'reserved' or a.dispatch_state = 'claiming') and not exists (select from public."User" u where u.id = a.user_id and u.username like 'hold\\_try\\_%'))
@@ -193,7 +204,7 @@ async function main() {
     const { data, error } = await supabaseAdmin.auth.admin.createUser({ email, password, email_confirm: true });
     if (error) throw new Error(`Nobody could be made: ${error.message}`);
     const made = { id: data.user.id, name, email, password, token: null };
-    await all('insert into public."User"(id, email, username, name, first_name, last_name, role) values ($1, $2, $3, $4, $5, $6, $7) on conflict (id) do update set role = excluded.role, name = excluded.name, first_name = excluded.first_name, last_name = excluded.last_name',
+    await all('insert into public."User"(id, email, username, name, first_name, last_name, role, date_of_birth) values ($1, $2, $3, $4, $5, $6, $7, \'1985-05-05\') on conflict (id) do update set date_of_birth = excluded.date_of_birth, role = excluded.role, name = excluded.name, first_name = excluded.first_name, last_name = excluded.last_name',
       [made.id, email, `hold_try_${tag}_${name.toLowerCase()}`, `${name} Madeup`, name, 'Madeup', role]);
     if (signsIn) {
       const answer = await fetch(`${server.settings.SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { 'content-type': 'application/json', apikey: server.settings.SUPABASE_ANON_KEY }, body: JSON.stringify({ email, password }) });
@@ -241,9 +252,9 @@ async function main() {
     return (await one('insert into public."AgentRule"(user_id, kind, summary, config, enabled, revision, ends_at) values ($1, \'deal\', \'A try of the automatic hold\', $2, true, 3, $3) returning id', [who.id, JSON.stringify(config), until])).id;
   }
   /** The words read, proved and allowed. Whoever is signed in does it over the server, everybody else through the same code. */
-  async function allow(who, rule, card) {
+  async function allow(who, rule, card, most = 25000) {
     const sheet = who.token ? await good(call(who, 'GET', pathOf(rule))) : await permission.sheet(who, rule);
-    const body = { revision: sheet.revision, reserve: true, hold: { card_id: card.id, per_purchase_cents: 25000, month_cents: 50000, hours: ANY, text_version: sheet.hold.text_version ?? sheet.text_version } };
+    const body = { revision: sheet.revision, reserve: true, hold: { card_id: card.id, per_purchase_cents: most, month_cents: 50000, hours: ANY, text_version: sheet.hold.text_version ?? sheet.text_version } };
     if (!who.token) return permission.give(who, rule, { ...body, text_key: (await permission.preview(who, rule, body)).text_key }, { method: 'password', device: null });
     const { text_key: key } = await good(call(who, 'POST', `${pathOf(rule)}/preview`, body));
     const { stepUpToken } = await good(call(who, 'POST', '/api/auth/step-up', { purpose: 'allow_item_hold', method: 'password', password: who.password }));
@@ -263,14 +274,17 @@ async function main() {
     return { who, seller, rule, listing: listing.id, offer: offer.id };
   }
   const attemptOf = (deal) => one('select * from public."AgentAttempt" where provider_ref = $1', [deal.offer]);
-  const paymentOf = (deal) => one('select * from public."Payment" where metadata->>\'offer_id\' = $1 order by created_at desc limit 1', [deal.offer]);
-  const saidTo = async (who, deal) => (await all('select title, body from public."Notification" where user_id = $1 and metadata->>\'offerId\' = $2 order by created_at', [who.id, deal.offer])).map((one_) => `${one_.title}: ${one_.body}`).join(' ');
+  /** What its payment and Stripe know it by: a thing's offer, or a helper's task. */
+  const about = (deal) => deal.gig || deal.offer;
+  const isAbout = (metadata, deal) => (deal.gig ? metadata?.gig_id === deal.gig : metadata?.offer_id === deal.offer);
+  const paymentOf = (deal) => one('select * from public."Payment" where coalesce(metadata->>\'offer_id\', gig_id::text) = $1 order by created_at desc limit 1', [about(deal)]);
+  const saidTo = async (who, deal) => (await all('select title, body from public."Notification" where user_id = $1 and coalesce(metadata->>\'offerId\', metadata->>\'gig_id\') = $2 order by created_at', [who.id, about(deal)])).map((one_) => `${one_.title}: ${one_.body}`).join(' ');
   /** Waits until this is so, or gives what there is. */
   const until = async (read, isSo, ms = 20000) => { const end = Date.now() + ms; for (;;) { const now = await read(); if (isSo(now) || Date.now() > end) return now; await wait(300); } };
   const isDecided = (attempt) => Boolean(attempt) && attempt.dispatch_state !== 'claiming' && attempt.events.length > 1;
   const atStripe = (id) => stripe.paymentIntents.retrieve(id, { expand: ['latest_charge'] });
   /** Everything Stripe has of this hold: also one that we don't know of. */
-  const intentsOf = async (deal) => (await stripe.paymentIntents.list({ customer: deal.who.customer, limit: 100, expand: ['data.latest_charge'] })).data.filter((intent) => intent.metadata?.offer_id === deal.offer);
+  const intentsOf = async (deal) => (await stripe.paymentIntents.list({ customer: deal.who.customer, limit: 100, expand: ['data.latest_charge'] })).data.filter((intent) => isAbout(intent.metadata, deal));
   /** Why a card was refused, from Stripe's own message about it: that has the payment as it was then. */
   const refusalOf = async (id) => {
     for await (const event of stripe.events.list({ type: 'payment_intent.payment_failed', created: { gte: Math.floor(BEGAN / 1000) - 5 }, limit: 100 })) if (event.type === 'payment_intent.payment_failed' && event.data.object.id === id) return event.data.object.last_payment_error?.code || 'no reason';
@@ -307,14 +321,15 @@ async function main() {
   }
   const days = (hours) => `${Math.floor(hours / 24)} days ${Math.round((hours % 24) * 10) / 10} hours`;
   /** A hold, as Stripe has it, and how long it holds against what we count on (item_hold_length). */
-  async function sayHeld(point, deal) {
+  async function sayHeld(point, deal, more = async () => ['', true]) {
     const intent = await atStripe(deal.id);
     const charge = intent.latest_charge;
     const card = charge?.payment_method_details?.card || {};
     const ours = Number((await one('select extract(epoch from public.item_hold_length($1)) / 3600 as hours', [deal.saved.card_brand])).hours);
+    const [also, isSo] = await more({ intent, charge });
     const real = card.capture_before ? (card.capture_before - charge.created) / 3600 : null;
-    say(`${point}a`, `${intent.status}, $${intent.amount_capturable / 100} held of $${intent.amount / 100}, ${charge?.captured ? 'captured' : 'not captured'}, ${card.brand} ${card.last4} ${card.funding}; our record: ${deal.payment.payment_status}`,
-      intent.status === 'requires_capture' && intent.amount_capturable === CENTS && charge?.captured === false && card.brand === deal.saved.card_brand && card.last4 === deal.saved.card_last4 && card.funding === 'credit' && deal.payment.payment_status === 'authorized', [deal.id, charge?.id]);
+    say(`${point}a`, `${intent.status}, $${intent.amount_capturable / 100} held of $${intent.amount / 100}, ${charge?.captured ? 'captured' : 'not captured'}, ${card.brand} ${card.last4} ${card.funding}; our record: ${deal.payment.payment_status}${also ? `, ${also}` : ''}`,
+      intent.status === 'requires_capture' && intent.amount_capturable === (deal.cents || CENTS) && charge?.captured === false && card.brand === deal.saved.card_brand && card.last4 === deal.saved.card_last4 && card.funding === 'credit' && deal.payment.payment_status === 'authorized' && isSo, [deal.id, charge?.id]);
     const noted = deal.payment.authorization_expires_at && Math.abs(Date.parse(deal.payment.authorization_expires_at) - card.capture_before * 1000) < 2000;
     const longer = real !== null && real - ours > 0.1;
     say(`${point}b`, real === null ? 'Stripe gives no capture_before' : `${days(real)}${longer ? ` (${days(real - ours)} longer: safe)` : real < ours - 0.1 ? ` (${days(ours - real)} SHORTER than we count on)` : ''}; ${noted ? 'our record has the same end' : 'our record has another end'}`,
@@ -337,12 +352,12 @@ async function main() {
   const meanwhile = new Map();
   const create = stripe.paymentIntents.create.bind(stripe.paymentIntents);
   stripe.paymentIntents.create = async (params, options) => {
-    const about = params.metadata?.offer_id;
+    const what_ = params.metadata?.offer_id || params.metadata?.gig_id;
     const answer = await create(params, options);
-    asked.push({ about, params, key: options?.idempotencyKey, id: answer.id, again: answer.lastResponse?.headers?.['idempotent-replayed'] === 'true' });
-    const what = meanwhile.get(about);
+    asked.push({ about: what_, params, key: options?.idempotencyKey, id: answer.id, again: answer.lastResponse?.headers?.['idempotent-replayed'] === 'true' });
+    const what = meanwhile.get(what_);
     if (!what) return answer;
-    meanwhile.delete(about);
+    meanwhile.delete(what_);
     return what(answer);
   };
   /** The seller's yes in the database alone, so that the server doesn't ask: this process does. */
@@ -352,10 +367,73 @@ async function main() {
     return hold.place(await one('select * from public."ListingOffer" where id = $1', [deal.offer]));
   }
 
-  // ─── What is played ──────────────────────────────────────────────────────
-
   const deals = [];
   const keep = (deal) => { deals.push(deal); return deal; };
+  /** Everybody with a card, by what they are for; whoever couldn't get one says why. */
+  let settled = {};
+  const has = (name) => { if (settled[name].failed) throw settled[name].failed; return settled[name]; };
+
+  // ─── A task, a helper's offer, and the poster's permission ───────────────
+
+  const TASK_CENTS = 8500;
+  const WORK = ['yard_tools', 'yard_collect', 'yard_haul', 'yard_dump'];
+  /** A verified home of their own, which both the poster and the helper need. Made in the database: no letter goes out for it. */
+  async function giveHome(who) {
+    const home = crypto.randomUUID();
+    await behind(['insert into public."Home"(id, address, city, state, zipcode) values ($1, $2, \'Camas\', \'WA\', \'98607\')', [home, `${100 + people.indexOf(who)} Madeup St`]],
+      ['insert into public."HomeOccupancy"(home_id, user_id, role, role_base, is_active, start_at, verification_status) values ($1, $2, \'member\', \'owner\', true, now() - interval \'30 days\', \'verified\')', [home, who.id]]);
+    who.home = home;
+    return who;
+  }
+  /** Over the server, as the apps do it: a task, an offer that includes everything, "Handle everything" and "Book without asking me". Then the end they named has come. */
+  async function wanted(name, { helper, inHours, policy = 'standard' }) {
+    const { who, saved } = has(name);
+    const start = new Date(Math.ceil((Date.now() + inHours * HOUR) / (HOUR / 4)) * (HOUR / 4)).toISOString();
+    const { gig } = await good(call(who, 'POST', '/api/gigs', { title: `Leaf cleanup ${name}`, description: 'Clear the leaves and haul them away.', price: 0, category: 'Gardening', engagement_mode: 'quotes', pay_type: 'offers', estimated_duration: 1, scheduled_start: start, time_window_start: start,
+      schedule_type: 'scheduled', cancellation_policy: policy, requirements: WORK.map((key) => ({ key })), location: { mode: 'address', latitude: 45.587, longitude: -122.4, address: '100 Madeup St', city: 'Camas', state: 'WA', zip: '98607' } }));
+    await behind(['update public."Gig" set origin_home_id = $2 where id = $1', [gig.id, who.home]]);
+    const { gig: read } = await good(call(helper, 'GET', `/api/gigs/${gig.id}`));
+    const { bid } = await good(call(helper, 'POST', `/api/gigs/${gig.id}/bids`, { bid_amount: TASK_CENTS / 100, read_key: read.read_key, scope: { version: read.scope_version ?? 1, answers: WORK.map((key) => ({ key, answer: 'included' })) } }));
+    const card = await good(call(who, 'POST', '/api/ai/deals/preview', { role: 'poster', subject: { type: 'gig', id: gig.id }, terms: { level: 'handle', limit_cents: 9000 } }));
+    if (!card.card_id) throw new Error(`the instruction isn't complete: ${JSON.stringify(card.problems)}`);
+    const { rule } = await good(call(who, 'POST', '/api/ai/rules', { card_id: card.card_id }));
+    await allow(who, rule.id, saved, 9000);
+    await behind(['update public."AgentRule" set config = jsonb_set(config, \'{until}\', to_jsonb(now() - interval \'1 minute\')) where id = $1', [rule.id]]);
+    return keep({ who, helper, saved, gig: gig.id, offer: bid.id, rule: rule.id, cents: TASK_CENTS });
+  }
+  const gigOf = (deal) => one('select status, accepted_by from public."Gig" where id = $1', [deal.gig]);
+  /** What the server does every two minutes, for this one instruction, right now. If the server was first, that is the same. */
+  async function bookNow(deal) {
+    if (away) throw new Error('the run was ended');
+    await autoReserve.lookAt(deal.rule);
+    deal.attempt = await until(() => attemptOf(deal), isDecided);
+    return deal;
+  }
+  async function booked(name, options) {
+    const deal = await bookNow(await wanted(name, options));
+    deal.payment = await paymentOf(deal);
+    if (!deal.payment || (await gigOf(deal)).status !== 'assigned') throw new Error(`nobody was booked: ${doings(deal.attempt) || (await saidTo(deal.who, deal)) || 'nobody was asked'}`);
+    deal.id = deal.payment.stripe_payment_intent_id;
+    return deal;
+  }
+  /** So many hours pass for this booking. */
+  const pass = (deal, hours) => {
+    const back = (names) => names.map((name) => `${name} = ${name} - make_interval(secs => $2::numeric * 3600)`).join(', ');
+    const moved = ['at', 'free_until', 'address_from', 'card_until'].map((name) => `'${name}', (e->>'${name}')::timestamptz - make_interval(secs => $2::numeric * 3600)`).join(', ');
+    return behind([`update public."Gig" set ${back(['accepted_at', 'address_from', 'scheduled_start', 'time_window_start', 'created_at'])} where id = $1`, [deal.gig, hours]], [`update public."GigBid" set ${back(['read_at', 'created_at'])} where gig_id = $1`, [deal.gig, hours]],
+      [`update public."Payment" set ${back(['created_at', 'held_at', 'payment_succeeded_at'])} where gig_id = $1`, [deal.gig, hours]],
+      [`update public."AgentAttempt" set ${back(['reserved_at', 'occurrence_start_at', 'occurrence_end_at', 'created_at'])}, events = (select jsonb_agg(e || jsonb_strip_nulls(jsonb_build_object(${moved})) order by n) from jsonb_array_elements(events) with ordinality z(e, n)) where id = $1`, [deal.attempt.id, hours]],
+      [`update public."AgentWatch" set ${back(['created_at', 'updated_at'])} where id = $1`, [deal.attempt.watch_id, hours]]);
+  };
+  /** One of the two ends it: what the page says it costs, and their yes to exactly that. */
+  async function end(who, deal, action, reason) {
+    const shown = await good(call(who, 'GET', `/api/gigs/${deal.gig}/stop-preview?action=${action}`));
+    return good(call(who, 'POST', `/api/gigs/${deal.gig}/stop-requests`, { action, requestId: crypto.randomUUID(), expectedTerms: shown.terms, reason, expectedActorId: who.id, expectedSessionScope: shown.sessionScope }));
+  }
+  const isOpenAgain = (deal) => async () => { const gig = await until(() => gigOf(deal), (one_) => one_.status === 'open', 8000); return [`the task is ${gig.status}`, gig.status === 'open' && !gig.accepted_by]; };
+
+  // ─── What is played ──────────────────────────────────────────────────────
+
   /** One case, and the rows it answers. If it can't be played to its end, the rows that are left say why, and the others go on. */
   const play = async (points, what, act) => {
     let why = null;
@@ -364,7 +442,7 @@ async function main() {
     step(`${what}${why ? `: ${why}` : ''}`);
   };
 
-  const SWITCHES = ['taken_care_of', 'deal_agent', 'deal_items', 'deal_negotiation', 'deal_reserve', 'deal_auto_hold'];
+  const SWITCHES = ['taken_care_of', 'deal_agent', 'deal_items', 'deal_negotiation', 'deal_reserve', 'deal_auto_hold', 'gig_scope', 'deal_auto_reserve', 'deal_auto_hire'];
   const before = await all('select flag_name, enabled_globally, enabled_for_internal_team, beta_user_ids from public."FeatureFlag" where flag_name = any($1)', [SWITCHES]);
   if (before.length !== SWITCHES.length) stop('This database doesn\'t have all the switches of the automatic hold. It needs every migration of this branch.');
   // A stop is opened again only by whoever writes its time into `cleared`: here, on this computer, that is this script.
@@ -383,16 +461,19 @@ async function main() {
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => { step('ended from outside: clearing up first, please wait'); putAway().catch((err) => step(err.message)).finally(() => { finish(); console.log('It was ended from outside. A row that reads "different" may only come from that.'); process.exit(130); }); });
 
   try {
-    const [seller, blocker, admin, other] = await Promise.all([person('Sella', { signsIn: true }), person('Bloca', { signsIn: true }), person('Adma', { signsIn: true, role: 'admin' }), person('Deba')]);
+    const [seller, blocker, admin, other, helper, leaver] = await Promise.all([person('Sella', { signsIn: true }), person('Bloca', { signsIn: true }), person('Adma', { signsIn: true, role: 'admin' }), person('Deba'), person('Hella', { signsIn: true }), person('Lea', { signsIn: true })]);
     for (const one_ of [seller, blocker]) await all('insert into public."StripeAccount"(user_id, stripe_account_id, charges_enabled, payouts_enabled) values ($1, $2, true, true)', [one_.id, `acct_holdtry${crypto.randomBytes(6).toString('hex')}`]);
     const preparing = {
       free: ready('Avis', 'pm_card_visa', { seller, signsIn: true }), late: ready('Mara', 'pm_card_mastercard', { seller, signsIn: true }), block: ready('Amos', 'pm_card_amex', { seller: blocker }), buy: ready('Disa', 'pm_card_discover', { seller, signsIn: true }),
       stopped: ready('Stef', 'pm_card_visa', { seller }), back: ready('Tabea', 'pm_card_visa', { seller, signsIn: true }), lost: ready('Lore', 'pm_card_mastercard', { seller }),
       declined: ready('Dora', 'pm_card_chargeCustomerFail', { seller, attach: true }), approve: ready('Nea', 'pm_card_authenticationRequired', { seller, attach: true }),
       diners: ready('Dina', 'pm_card_diners', { seller }), jcb: ready('Jona', 'pm_card_jcb', { seller }), unionpay: ready('Uma', 'pm_card_unionpay', { seller }),
+      work: ready('Petra', 'pm_card_visa', { signsIn: true }), fee: ready('Paula', 'pm_card_visa', { signsIn: true }), early: ready('Pina', 'pm_card_mastercard', { signsIn: true }), leaves: ready('Pavla', 'pm_card_discover', { signsIn: true }),
+      noBank: ready('Pia', 'pm_card_chargeCustomerFail', { signsIn: true, attach: true }), silent: ready('Polly', 'pm_card_visa', { signsIn: true }), takesBack: ready('Pella', 'pm_card_amex', { signsIn: true }),
     };
-    const settled = Object.fromEntries(await Promise.all(Object.entries(preparing).map(async ([name, promise]) => [name, await promise.catch((err) => ({ failed: err }))])));
-    const has = (name) => { if (settled[name].failed) throw settled[name].failed; return settled[name]; };
+    settled = Object.fromEntries(await Promise.all(Object.entries(preparing).map(async ([name, promise]) => [name, await promise.catch((err) => ({ failed: err }))])));
+    const posters = ['work', 'fee', 'early', 'leaves', 'noBank', 'silent', 'takesBack'].filter((name) => !settled[name].failed).map((name) => settled[name].who);
+    for (const one_ of [helper, leaver, ...posters]) await giveHome(one_);
     step(`${people.length} made-up people, their cards saved at Stripe`);
     if (!people.some((one_) => one_.customer)) throw Object.values(settled).find((one_) => one_.failed).failed;
 
@@ -513,7 +594,83 @@ async function main() {
         await keys(deal, tries[0]);
         await letGoHere(deal);
       }),
+      play(['6.1a', '6.1b', '6.2'], 'A helper booked, and the work done', async () => {
+        const deal = await booked('work', { helper, inHours: 28 });
+        await sayHeld('6.1', deal, async ({ intent }) => {
+          const gig = await gigOf(deal);
+          const elsewhere = intent.transfer_data || intent.on_behalf_of || intent.application_fee_amount;
+          const account = await one('select stripe_account_id from public."StripeAccount" where user_id = $1', [deal.helper.id]);
+          return [`the task is ${gig.status}, the helper has ${account ? 'an' : 'no'} account at Stripe, ${elsewhere ? 'a transfer' : 'no transfer'} in it`, gig.status === 'assigned' && gig.accepted_by === deal.helper.id && !elsewhere && !account];
+        });
+        await good(call(deal.who, 'POST', `/api/gigs/${deal.gig}/booking-seen`));
+        await pass(deal, 28);
+        await good(call(helper, 'POST', `/api/gigs/${deal.gig}/start`, {}));
+        await good(call(helper, 'POST', `/api/gigs/${deal.gig}/mark-completed`, { note: 'All raked' }));
+        const { gig } = await good(call(deal.who, 'GET', `/api/gigs/${deal.gig}`));
+        const yes = () => call(deal.who, 'POST', `/api/gigs/${deal.gig}/confirm-completion`, { expectedReview: gig.completion_review });
+        const both = await Promise.all([yes(), yes()]);
+        deal.isBought = true;
+        const charged = ['captured_hold', 'transfer_scheduled'];
+        const payment = await until(() => paymentOf(deal), (one_) => charged.includes(one_.payment_status));
+        const intent = await atStripe(deal.id);
+        const charges = (await stripe.charges.list({ payment_intent: deal.id, limit: 10 })).data;
+        say('6.2', `${intent.status}, ${charges.length} charge(s), $${intent.amount_received / 100} received; our record: ${charged.includes(payment.payment_status) ? 'charged' : payment.payment_status}, $${(payment.amount_platform_fee / 100).toFixed(2)} and $${(payment.amount_to_payee / 100).toFixed(2)} (our server answered ${both.map((one_) => one_.status).join(' and ')})`,
+          intent.status === 'succeeded' && charges.length === 1 && intent.amount_received === TASK_CENTS && charges[0].amount_captured === TASK_CENTS && charged.includes(payment.payment_status) && payment.amount_platform_fee === 1275 && payment.amount_to_payee === 7225, [deal.id, charges[0]?.id]);
+      }),
+      play(['6.3'], 'A helper canceled late, with the fee', async () => {
+        const deal = await booked('fee', { helper, inHours: 32 });
+        await pass(deal, 1.2);
+        await end(deal.who, deal, 'cancel', 'changed_plans');
+        deal.isBought = true;
+        const payment = await until(() => paymentOf(deal), (one_) => one_.metadata.gig_fee?.state === 'captured');
+        const intent = await until(() => atStripe(deal.id), (one_) => one_.status === 'succeeded');
+        const charge = intent.latest_charge;
+        const attempt = await attemptOf(deal);
+        say('6.3', `${intent.status}, $${intent.amount_received / 100} received, $${intent.amount_capturable / 100} still held, the charge: $${charge.amount / 100} held, $${charge.amount_captured / 100} captured, $${charge.amount_refunded / 100} given back, reads refunded: ${charge.refunded}; our record: ${payment.payment_status}, a fee of $${(payment.metadata.gig_fee?.fee_cents || 0) / 100} (${payment.metadata.gig_fee?.state}), the booking ${attempt.reservation_state}`,
+          intent.status === 'succeeded' && intent.amount_received === 425 && !intent.amount_capturable && charge.amount_captured === 425 && payment.metadata.gig_fee?.state === 'captured' && payment.metadata.gig_fee.fee_cents === 425, [deal.id, charge.id]);
+      }),
+      play(['6.4'], 'A helper canceled in the free time', async () => {
+        const deal = await booked('early', { helper, inHours: 36 });
+        await end(deal.who, deal, 'reopen_bidding', null);
+        await sayGone('6.4', deal, isOpenAgain(deal));
+      }),
+      play(['6.5'], 'A helper who can\'t come', async () => {
+        const deal = await booked('leaves', { helper: leaver, inHours: 40 });
+        await end(deal.helper, deal, 'worker_release', 'schedule_conflict');
+        await sayGone('6.5', deal, isOpenAgain(deal));
+      }),
+      play(['6.6'], 'A helper, and a card that is declined', async () => {
+        const deal = await bookNow(await wanted('noBank', { helper, inHours: 40 }));
+        const [intent, ...others] = await intentsOf(deal);
+        deal.refusedId = intent?.id;
+        const words = await until(() => saidTo(deal.who, deal), (text) => /declined/.test(text), 8000);
+        const theirs = await saidTo(deal.helper, deal);
+        const gig = await gigOf(deal);
+        say('6.6', `${errorOf(intent)}, ends as ${intent?.status}, $${(intent?.amount_capturable || 0) / 100} held, ${1 + others.length} payment(s); the task is ${gig.status}; the poster reads: “${(words.match(/[^.“]*declined\./) || ['nothing of it'])[0].trim()}”, the helper ${/booked you/i.test(theirs) ? 'READS OF A BOOKING' : 'reads of no booking'}`,
+          errorOf(intent) === 'card_declined' && intent.status === 'canceled' && !others.length && !intent.amount_capturable && deal.attempt?.reservation_state === 'released' && gig.status === 'open' && /Your card was declined/.test(words) && !/booked you/i.test(theirs), [intent?.id]);
+      }),
+      play(['6.8'], '"Take this back" while the bank is asked for a helper', async () => {
+        const deal = await wanted('takesBack', { helper, inHours: 44 });
+        meanwhile.set(deal.gig, async (answer) => { deal.id = answer.id; deal.was = answer.status; await good(call(deal.who, 'DELETE', pathOf(deal.rule))); return answer; });
+        await bookNow(deal);
+        await sayGone('6.8', deal, async ({ attempt }) => { const [words, isSo] = await isOpenAgain(deal)(); return [`it was ${deal.was} before (ours: ${doings(attempt)}); ${words}`, isSo && deal.was === 'requires_capture' && !doings(attempt).includes('booked')]; });
+      }),
     ]);
+
+    // By itself: the round that looks for a lost answer looks at every booking that is on its way.
+    await play(['6.7'], 'A helper, and an answer that is lost', async () => {
+      const deal = await wanted('silent', { helper, inHours: 48 });
+      meanwhile.set(deal.gig, async (answer) => { deal.id = answer.id; throw Object.assign(new Error('the answer was lost'), { type: 'StripeConnectionError' }); });
+      await autoReserve.lookAt(deal.rule);
+      const [open, before_] = [await attemptOf(deal), await gigOf(deal)];
+      await taskHold.sweep(Date.now() + 3 * 60 * 1000);
+      deal.attempt = await until(() => attemptOf(deal), isDecided);
+      const [payment, gig, there] = [await paymentOf(deal), await gigOf(deal), await intentsOf(deal)];
+      const heard = (await saidTo(deal.helper, deal)).split(/booked you/i).length - 1;
+      say('6.7', `${there.length} hold(s), $${there.reduce((sum, one_) => sum + one_.amount_capturable, 0) / 100} held; our record: first ${open?.dispatch_state === 'claiming' ? 'unknown' : open?.dispatch_state} and the task ${before_.status}, then ${payment?.payment_status} and ${gig.status}; the helper hears of ${heard} booking(s)`,
+        there.length === 1 && there[0].id === deal.id && there[0].status === 'requires_capture' && there[0].amount_capturable === TASK_CENTS && open?.dispatch_state === 'claiming' && before_.status === 'open' && payment?.payment_status === 'authorized' && payment.stripe_payment_intent_id === deal.id && gig.status === 'assigned' && heard === 1, there.map((one_) => one_.id));
+      if (gig.status === 'assigned') await end(deal.who, deal, 'reopen_bidding', null);
+    });
 
     // Last, as it turns the switch off for everybody.
     await play(['2.3'], 'A stop', async () => {
@@ -611,6 +768,7 @@ async function main() {
     const ids = people.map((one_) => one_.id);
     const everything = async () => JSON.stringify(await one(`select (select jsonb_agg(jsonb_build_array(id, payment_status, refunded_amount, amount_to_payee) order by id) from public."Payment" where payer_id = any($1)) as payments,
       (select jsonb_agg(jsonb_build_array(id, reservation_state, processor_payment_state, events) order by id) from public."AgentAttempt" where user_id = any($1)) as holds, (select jsonb_agg(jsonb_build_array(id, status, ending) order by id) from public."ListingOffer" where buyer_id = any($1)) as offers,
+      (select jsonb_agg(jsonb_build_array(id, status, accepted_by, payment_status) order by id) from public."Gig" where user_id = any($1)) as tasks,
       (select jsonb_agg(jsonb_build_array(user_id, title, body) order by id) from public."Notification" where user_id = any($1)) as notices`, [ids]));
     await wait(2000);
     const was = await everything();

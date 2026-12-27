@@ -493,9 +493,6 @@ function WifiEntry({ network }: { network: { network_name: string; password: str
     }
   };
 
-  // WIFI QR code string format: WIFI:T:WPA;S:network;P:password;;
-  const wifiQrData = `WIFI:T:WPA;S:${network.network_name};P:${network.password};;`;
-
   return (
     <div className="space-y-3">
       {/* Network name */}
@@ -543,27 +540,6 @@ function WifiEntry({ network }: { network: { network_name: string; password: str
             )}
           </button>
         </div>
-      </div>
-
-      {/* QR quick connect */}
-      <div className="bg-app-surface-raised border border-app-border rounded-lg p-3 text-center">
-        <div className="text-[10px] font-medium text-app-text-muted uppercase tracking-wider mb-2">Quick Connect</div>
-        <div className="inline-flex items-center justify-center bg-app-surface p-3 rounded-lg border border-app-border-subtle">
-          {/* Simple QR placeholder — encode wifiQrData as a data attribute for client-side QR libs */}
-          <div
-            className="w-32 h-32 bg-app-surface-sunken rounded flex items-center justify-center text-app-text-muted"
-            data-wifi-qr={wifiQrData}
-            title="Scan with your phone camera"
-          >
-            <div className="text-center">
-              <svg className="w-8 h-8 mx-auto mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
-              </svg>
-              <span className="text-[10px]">QR Code</span>
-            </div>
-          </div>
-        </div>
-        <p className="text-[10px] text-app-text-muted mt-1.5">Scan to connect automatically</p>
       </div>
     </div>
   );

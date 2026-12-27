@@ -60,9 +60,12 @@ public struct PropertyDetailsView: View {
                 await viewModel.load()
             })
             .sheet(item: $editing) { group in
-                HouseholdFactEditorSheet(group: group, checkGroup: group.id == viewModel.countyCheckGroup ? group.id : nil) { changes in
-                    await viewModel.saveFacts(changes)
-                }
+                HouseholdFactEditorSheet(
+                    group: group,
+                    checkGroup: group.id == viewModel.countyCheckGroup ? group.id : nil,
+                    onSave: { await viewModel.saveFacts($0) },
+                    refusal: { viewModel.factsRefusal }
+                )
                 // A card in the middle of an iPad window, page-wide when its facts go two across, tall enough for them (they
                 // scroll past it); the full sheet on phones, as before. The height is set because the sheet's
                 // NavigationStack may not pass its content's height to the card.

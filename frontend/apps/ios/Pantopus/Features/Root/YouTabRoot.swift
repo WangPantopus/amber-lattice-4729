@@ -1416,6 +1416,7 @@ public struct YouTabRoot: View {
             HomeResidencyProgressView(viewModel: HomeResidencyProgressViewModel(homeId: homeId)) { destination in
                 switch destination {
                 case .home: path.append(.homeDashboard(homeId: homeId))
+                case .document: path.append(.verifyResidency(homeId: homeId))
                 case .mail: path.append(.postcardVerification(homeId: homeId))
                 case .ownership: path.append(.claimOwnership(homeId: homeId))
                 case .addHome: path.append(.joinHome(homeId: homeId))
@@ -2251,6 +2252,7 @@ public struct YouTabRoot: View {
                     asBusinessUserId: dest.asBusinessUserId
                 ),
                 mode: dest.kind,
+                roomPersonUserId: dest.personUserId,
                 onOpenProfile: { userId in
                     Task { @MainActor in path.append(.publicProfile(userId: userId)) }
                 },
@@ -2910,7 +2912,11 @@ public struct YouTabRoot: View {
                     currentUserId: signedInUser?.id,
                     currentUserName: signedInUser?.displayName ?? MadeUpUsername.chosen(signedInUser?.username)
                 )
-            )
+            ) {
+                // Handed over: past the owners' list too, which only owners may open.
+                pop()
+                if path.last == .homeOwners(homeId: homeId) { pop() }
+            }
         case let .homeClaimReview(homeId):
             HomeClaimReviewView(
                 homeId: homeId

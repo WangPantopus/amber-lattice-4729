@@ -217,6 +217,8 @@ const GIG_NEEDS_PERSON = new Set([
   'payout_failed', 'payout_reversed',
   // Somebody suggests ending a task under way, and an answer is waited for (services/gigEnding.js).
   'gig_ending',
+  // A new time for a booked task: the old one stands until somebody answers (services/gigNewTime.js).
+  'gig_new_time',
   'dispute_created', 'dispute_resolved', 'dispute_evidence_failed',
 ]);
 const GIG_TYPES = new Set([
@@ -727,8 +729,7 @@ async function notifyBidReceived({ gigOwnerId, bidderName, gigTitle, gigId, isFi
     ? `${bidderName} wants to help with '${gigTitle}'`
     : `${bidderName} placed a bid on your gig.`;
 
-  return createNotification({
-    userId: gigOwnerId,
+  return require('./gigSides').tellPoster({ id: gigId, user_id: gigOwnerId }, {
     type: isFirstBid ? 'first_bid_received' : 'bid_received',
     title,
     body,

@@ -36,15 +36,14 @@ enum class OwnerProof {
             }
 
     /**
-     * Verbose body line rendered under the subtitle (e.g.
-     * "Deed on file"). Mirrors the user-facing wording specified in
-     * the P15 brief.
+     * Verbose body line rendered under the subtitle. The tier says how
+     * sure Pantopus is, not what was shown: an owner may have confirmed
+     * with an ID and the county's record, without a deed.
      */
     val bodyLabel: String
         get() =
             when (this) {
-                Deed -> "Deed on file"
-                Title -> "Title on file"
+                Deed, Title -> "Ownership confirmed"
                 Document -> "Document on file"
                 Pending -> "Pending review"
             }

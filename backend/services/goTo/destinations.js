@@ -23,6 +23,10 @@ const HOUSEHOLD = ['wife', 'husband', 'spouse', 'partner', 'roommate', 'housemat
   'dad', 'member', 'household', 'someone home', 'person home', 'tenant'];
 const each = (verbs, things) => verbs.flatMap((verb) => things.map((thing) => `${verb} ${thing}`));
 
+// Somebody who wants work, and somebody who wants a thing. "=": "find" and "for me" are small words, and "work" is also in "how does it work".
+const WORK = ['gig', 'job', '=work', '=find work', '=find work for me', '=earn', 'earn money', '=weekend', '=plan my weekend', '=weekend work'];
+const BUY = ['=buy', 'buy something', '=find it for me', '=looking for', 'looking for something'];
+
 const launch = (key) => ({ launch: key });
 const flag = (name) => ({ flag: name });
 const home = (id) => encodeURIComponent(id);
@@ -93,10 +97,19 @@ const DESTINATIONS = [
     say: ['support train', 'support trains'] },
   { key: 'sell', icon: 'tag', title: 'Sell something', detail: 'List it on the Marketplace', path: '/app/marketplace?create=true', when: [launch('marketplace')],
     say: ['sell', 'sell ~', 'sell something', 'sell stuff', 'list item', 'new listing', 'create listing', 'give away', 'free stuff'] },
-  { key: 'my_listings', icon: 'tag', title: 'Your listings', detail: 'What you are selling', path: '/app/my-listings', when: [launch('marketplace')],
-    say: ['listing', 'my listing', 'listings', 'things selling'] },
+  { key: 'my_listings', icon: 'tag', title: 'My listings', detail: 'What you are selling, and the offers', path: '/app/my-listings', when: [launch('marketplace')],
+    say: ['listing', 'my listing', 'listings', 'things selling', 'sell', 'selling', 'offers', 'my offers', '=your listings'] },
   { key: 'marketplace', icon: 'tag', title: 'Marketplace', detail: 'Things for sale near you', path: '/app/marketplace', when: [launch('marketplace')],
-    say: ['marketplace', 'for sale', 'used stuff', 'secondhand', 'second hand'] },
+    say: ['marketplace', 'for sale', 'used stuff', 'secondhand', 'second hand', ...BUY] },
+  // The phones have no screen of this key yet: they leave the row out, and "Taken care of" is theirs.
+  { key: 'tasks', icon: 'hammer', title: 'Tasks', detail: 'Paid work near you', path: '/app/gigs', when: [launch('open_gigs')], say: WORK },
+  // "Taken care of" again, for what Pantopus does for them there: each only while that part is on.
+  { key: 'taken_care_of', icon: 'sparkles', title: 'Taken care of', detail: 'Pantopus can find work for you', path: '/app/taken-care-of',
+    when: [launch('open_gigs'), flag('taken_care_of'), flag('gig_scope'), flag('deal_agent')], say: WORK },
+  { key: 'taken_care_of', icon: 'sparkles', title: 'Taken care of', detail: 'Pantopus can find it for you', path: '/app/taken-care-of',
+    when: [launch('marketplace'), flag('taken_care_of'), flag('deal_items'), flag('deal_agent')], say: BUY },
+  { key: 'taken_care_of', icon: 'sparkles', title: 'Taken care of', detail: 'What Pantopus does for you', path: '/app/taken-care-of',
+    when: [flag('taken_care_of'), flag('deal_agent')], say: ['agent', 'deal agent', 'negotiate', 'handle it', '=let pantopus'] },
   { key: 'post_task', icon: 'hammer', title: 'Post a task', detail: 'Get help from people nearby', path: '/app/gigs/new', when: [launch('open_gigs')],
     say: ['post task', 'new task', 'hire help', 'hire someone', 'get help', 'post job', 'post gig'] },
   { key: 'my_tasks', icon: 'hammer', title: 'Tasks you posted', detail: 'In the side menu', path: '/app/my-gigs', when: [launch('open_gigs')],
@@ -284,9 +297,14 @@ const DESTINATIONS = [
   { key: 'security', icon: 'shield', title: 'Devices and sign-ins', detail: IN_SETTINGS, path: '/app/settings/security',
     say: ['device', 'devices', '=devices and sign-ins', 'security', 'signed in', 'sessions', 'log out other devices', 'sign out everywhere', 'lockdown', 'lost phone', 'passkey', 'hacked'] },
   { key: 'memory', icon: 'sparkles', title: 'What Pantopus remembers', detail: IN_SETTINGS, path: '/app/settings/memory',
-    say: ['memory', 'what pantopus remembers', 'what remembers', 'forget me', 'ai memory'] },
+    say: ['memory', 'what pantopus remembers', 'what remembers', 'remember', 'forget me', 'ai memory'] },
   { key: 'taken_care_of', icon: 'sparkles', title: 'Taken care of', detail: 'What Pantopus does for you', path: '/app/taken-care-of', when: [flag('taken_care_of')],
-    say: ['taken care of', 'autopilot', 'automations', 'pause all', 'standing rules'] },
+    say: ['taken care of', 'autopilot', 'automations', 'pause all', 'standing rules', 'assistant'] },
+  // Both are the web's alone so far, as "Tasks" is.
+  { key: 'your_week', icon: 'calendar', title: 'Your week', detail: 'Ready on Sundays at 5 PM', path: '/app/today/week', when: [flag('taken_care_of'), flag('your_week')],
+    say: ['=your week', '=my week', '=week'] },
+  { key: 'home_away', icon: 'home', title: 'Going away?', detail: 'What falls in those days at home', path: '/app/at-home', when: [flag('taken_care_of'), flag('home_while_away')],
+    say: ['going away', 'vacation', 'away from home'] },
   { key: 'data_export', icon: 'file', title: 'Get a copy of your data', detail: IN_SETTINGS, path: '/app/profile/settings/data',
     say: ['data export', 'export data', 'download data', 'download my data', 'copy data', 'copy of my data', 'my data'] },
   { key: 'delete_account', icon: 'gear', title: 'Delete your account', detail: 'At the end of Settings', path: '/app/profile/settings',
@@ -298,7 +316,7 @@ const DESTINATIONS = [
   { key: 'legal', icon: 'file', title: 'Terms and privacy policy', detail: IN_SETTINGS, path: '/terms',
     say: ['terms', 'terms service', 'privacy policy', 'legal'] },
   { key: 'assistant', icon: 'sparkles', title: 'Pantopus AI', detail: 'Ask it anything', path: '/app/chat/ai-assistant',
-    say: ['ai', 'pantopus ai', 'chat ai', 'chat with ai', 'talk ai', 'turn off ai', 'assistant', 'ask pantopus', 'chatbot', 'ask ai'] },
+    say: ['ai', 'pantopus ai', 'chat ai', 'chat with ai', 'talk ai', 'turn off ai', '=assistant', 'assistant', 'ask pantopus', 'chatbot', 'ask ai'] },
 
   // ── Running a business ───────────────────────────────────────────────────
   { key: 'biz_home', icon: 'store', title: 'Open {name}', detail: 'Business Mode', business: 'team', path: tab('overview'),

@@ -839,6 +839,9 @@ private const val VACATION_AWAY_KEY = "more"
 
 /** Non-tab routes reachable from within the Hub stack. */
 private object ChildRoutes {
+    /** A name or an address in a route: a page reads "+" as it stands, so a space goes as "%20". */
+    private fun words(text: String): String = java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+
     const val MY_HOMES = "homes/my-homes"
     const val MY_CLAIMS = "homes/my-claims"
     const val ADD_HOME = "homes/add"
@@ -1013,7 +1016,7 @@ private object ChildRoutes {
     fun neighborCompose(
         homeId: String,
         address: String,
-    ): String = "place/$homeId/message?$NEIGHBOR_COMPOSE_ADDRESS_KEY=${java.net.URLEncoder.encode(address, "UTF-8")}"
+    ): String = "place/$homeId/message?$NEIGHBOR_COMPOSE_ADDRESS_KEY=${words(address)}"
 
     /** W7 — the verified-neighbor inbox list. */
     const val NEIGHBOR_INBOX = "place/neighbor-inbox"
@@ -1077,10 +1080,7 @@ private object ChildRoutes {
             buildList {
                 if (eventId != null) add("$ADD_EVENT_EVENT_ID_KEY=${java.net.URLEncoder.encode(eventId, "UTF-8")}")
                 if (prefilledCategory != null) {
-                    add(
-                        "$ADD_EVENT_PREFILLED_CATEGORY_KEY=" +
-                            java.net.URLEncoder.encode(prefilledCategory, "UTF-8"),
-                    )
+                    add("$ADD_EVENT_PREFILLED_CATEGORY_KEY=${words(prefilledCategory)}")
                 }
             }
         return if (params.isEmpty()) base else "$base?${params.joinToString("&")}"
@@ -1214,7 +1214,7 @@ private object ChildRoutes {
         homeId: String,
         homeName: String?,
     ): String {
-        val encoded = homeName?.let { java.net.URLEncoder.encode(it, "UTF-8") } ?: ""
+        val encoded = homeName?.let(::words) ?: ""
         return "homes/$homeId/access?$ACCESS_CODES_HOME_NAME_KEY=$encoded"
     }
 
@@ -2264,7 +2264,7 @@ private object ChildRoutes {
     fun gigDetail(gigId: String): String = "gigs/$gigId"
 
     /** Build the compose-gig path with the active category pre-fill. */
-    fun composeGig(category: String): String = "gigs/compose?$COMPOSE_GIG_CATEGORY_KEY=${java.net.URLEncoder.encode(category, "UTF-8")}"
+    fun composeGig(category: String): String = "gigs/compose?$COMPOSE_GIG_CATEGORY_KEY=${words(category)}"
 
     /** The composer with a saved draft, where it was left. */
     fun composeGigDraft(draftId: String): String = composeGig(GigsCategory.All.key) + "&${GigComposeViewModel.DRAFT_KEY}=$draftId"
@@ -2279,8 +2279,7 @@ private object ChildRoutes {
         link: GigChecklistLink,
     ): String = composeGig(category) + "&$COMPOSE_GIG_CHECKLIST_HOME_KEY=${link.homeId}&$COMPOSE_GIG_CHECKLIST_ITEM_KEY=${link.itemId}"
 
-    fun quickPostGig(category: String): String =
-        "gigs/quick-post?$QUICK_POST_GIG_CATEGORY_KEY=${java.net.URLEncoder.encode(category, "UTF-8")}"
+    fun quickPostGig(category: String): String = "gigs/quick-post?$QUICK_POST_GIG_CATEGORY_KEY=${words(category)}"
 
     /** P4 — open the quick-post V1 screen as the owner's gig editor. */
     fun editGig(gigId: String): String = "gigs/quick-post?$QUICK_POST_GIG_EDIT_ID_KEY=${java.net.URLEncoder.encode(gigId, "UTF-8")}"
@@ -2289,7 +2288,7 @@ private object ChildRoutes {
     fun nearbyMapForGigs(category: String): String = tasksMap(category)
 
     /** Build the Tasks-map path with the active category seed. */
-    fun tasksMap(category: String): String = "tasks/map?$TASKS_MAP_CATEGORY_KEY=${java.net.URLEncoder.encode(category, "UTF-8")}"
+    fun tasksMap(category: String): String = "tasks/map?$TASKS_MAP_CATEGORY_KEY=${words(category)}"
 
     /** Build the listing-detail path. */
     fun listingDetail(listingId: String): String = "listings/$listingId"
@@ -2317,10 +2316,10 @@ private object ChildRoutes {
                 ConversationRowVariant.Dm -> "person"
             }
         val identity =
-            when (row.identityChip) {
-                ConversationIdentityChip.Business -> "business"
-                ConversationIdentityChip.Home -> "home"
-                null -> ""
+            when {
+                row.isBusiness || row.identityChip == ConversationIdentityChip.Business -> "business"
+                row.identityChip == ConversationIdentityChip.Home -> "home"
+                else -> ""
             }
 
         fun enc(value: String) = java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
@@ -3470,7 +3469,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 openBusiness = { business -> navController.navigate(ChildRoutes.businessProfile(business)) },
                 openPlan = { planId -> navController.navigate(PlansRoutes.plan(planId)) },
                 openChat = { chat ->
-                    navController.navigate(ChildRoutes.chatConversationRoom(chat.roomId, chat.name, chat.initials, verified = true))
+                    val room = ChildRoutes.chatConversationRoom(chat.roomId, chat.name, chat.initials, verified = true)
+                    navController.navigate(ChildRoutes.withDraft(room, chat.firstWords))
                 },
                 openPayment = { url -> navController.openPayment(url) },
                 openItem = { business, item ->
@@ -8463,6 +8463,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     verified = verified,
                                     online = online,
                                     avatarUrl = avatarUrl,
+                                    isBusiness = args.getString(ChildRoutes.CHAT_IDENTITY_KEY) == "business",
                                 )
                         }
                     val conversationMode: ChatConversationMode =
@@ -10248,6 +10249,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 ) {
                     TransferOwnershipScreen(
                         onBack = { navController.popBackStack() },
+                        onHandedOver = {
+                            if (!navController.popBackStack(ChildRoutes.HOME_OWNERS, inclusive = true)) navController.popBackStack()
+                        },
                     )
                 }
                 composable(
@@ -11361,7 +11365,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             navController.navigate(ChildRoutes.claimOwnership(homeId))
                         },
                         onOpenHome = { homeId -> navController.navigate(ChildRoutes.homeDashboard(homeId)) },
-                        onOpenAddHome = { navController.navigate(ChildRoutes.ADD_HOME) },
+                        onOpenAddHome = { typed -> navController.navigate(ChildRoutes.addHomeAt(typed)) },
                         onOpenInviteToken = { token ->
                             navController.navigate(ChildRoutes.tokenAccept(token))
                         },
@@ -11407,6 +11411,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             navController.navigate(
                                 when (destination) {
                                     HomeResidencyNavigation.Home -> ChildRoutes.homeDashboard(homeId)
+                                    HomeResidencyNavigation.Document -> ChildRoutes.verifyResidency(homeId)
                                     HomeResidencyNavigation.Mail -> ChildRoutes.postcardVerification(homeId)
                                     HomeResidencyNavigation.Ownership -> ChildRoutes.claimOwnership(homeId)
                                     HomeResidencyNavigation.AddHome -> ChildRoutes.joinHome(homeId)

@@ -8,6 +8,7 @@
 // ============================================================
 
 import { get, post } from '../client';
+import type { PayoutSetup } from './payments';
 
 // ============ TYPES ============
 
@@ -59,8 +60,9 @@ export interface WithdrawalRecovery {
 /**
  * Get wallet balance and summary. Creates wallet on first access.
  */
-export async function getWallet(): Promise<{ wallet: Wallet }> {
-  return get<{ wallet: Wallet }>('/api/wallet');
+/** `payout_setup`: money waits or a paid task is ahead, and there is no bank account yet. */
+export async function getWallet(): Promise<{ wallet: Wallet; payout_setup?: PayoutSetup | null }> {
+  return get<{ wallet: Wallet; payout_setup?: PayoutSetup | null }>('/api/wallet');
 }
 
 // ============ WITHDRAWALS ============

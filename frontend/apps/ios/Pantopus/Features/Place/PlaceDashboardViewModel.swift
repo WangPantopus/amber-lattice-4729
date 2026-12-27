@@ -43,6 +43,8 @@ final class PlaceDashboardViewModel {
     /// The person's claim in review on a Home they can't open yet: the server
     /// sends its public view, and its status leads the dashboard (`refreshClaim`).
     private(set) var claim: OwnershipClaimDTO?
+    /// Somebody at Pantopus is reading the bill or lease the person sent for this Home, which they can open already.
+    private(set) var isReadingDocument = false
     /// The household's tasks this viewer may read, for "Worth a look"'s overdue
     /// ones. Household roles only; a refusal leaves none and shows no error.
     private(set) var tasks: [HomeTaskDTO] = []
@@ -184,8 +186,10 @@ final class PlaceDashboardViewModel {
         // Tasks and changes need the place and the claim, not each other nor the reads still running.
         async let tasksRead: Void = refreshTasks(force: force)
         async let changesRead: Void = refreshChanges(again: false)
+        async let documentRead: Void = refreshDocument(force: force)
         await tasksRead
         await changesRead
+        await documentRead
         await shortcuts
         await options
     }
@@ -216,8 +220,10 @@ final class PlaceDashboardViewModel {
         await claimRead
         async let tasksRead: Void = refreshTasks(force: true)
         async let changesRead: Void = refreshChanges(again: true)
+        async let documentRead: Void = refreshDocument(force: true)
         await tasksRead
         await changesRead
+        await documentRead
         await unread
         await shortcuts
         await options
@@ -295,6 +301,14 @@ final class PlaceDashboardViewModel {
         }
         guard let claims = try? await HomesStoreReads.myClaims(force: force).value, !Task.isCancelled else { return }
         claim = claims.claims.first { $0.homeId == homeId && $0.isInReview }
+    }
+
+    /// Asked once the page shows, so nothing waits for it, and only where a verify step can show. A failed read
+    /// keeps what shows.
+    private func refreshDocument(force: Bool) async {
+        guard case let .loaded(intel) = state, intel.tier != .t4,
+              let claims = try? await HomesStoreReads.myClaims(force: force).value, !Task.isCancelled else { return }
+        isReadingDocument = claims.claims.contains { $0.homeId == homeId && $0.isDocumentBeingRead }
     }
 
     /// The shortcuts follow the person's access at this Home, read the way

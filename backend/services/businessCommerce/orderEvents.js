@@ -340,7 +340,9 @@ async function closed(order, { by }) {
   // What goes back where: the card, the gift card that paid part of it, the reward it used.
   // A gift card voided since it paid (its own purchase was refunded) gets nothing back, so nothing is said of it.
   const { card, gift: giftPart, cardText, giftText, reward } = partsOf(order);
-  const gift = giftPart > 0 && order.accepted_at && await require('./orderTender').cardVoided(order) ? 0 : giftPart;
+  const tender = require('./orderTender');
+  const gone = giftPart > 0 && await (order.accepted_at ? tender.cardVoided(order) : tender.cardEnded(order).catch(() => false));
+  const gift = gone ? 0 : giftPart;
   const rewardBack = reward ? ' Your reward is back on your punch card.' : '';
   if (by === 'business' && order.status === 'declined') await settleAsked(order, 'Declined.');
   if (by === 'timeout') await settleAsked(order, 'Nobody accepted it in time.');
@@ -364,11 +366,12 @@ async function closed(order, { by }) {
     const refunded = [card > 0 ? `Your payment of ${cardText} is being refunded to your card; your bank can take a few days to show it.` : null,
       gift > 0 ? `${giftText} is back on your gift card.` : giftPart > 0 ? `The gift card that paid ${card > 0 ? 'the rest' : 'for it'} is no longer active, so nothing goes back to it.` : null].filter(Boolean).join(' ');
     await emailGuest(order, { subject: `${business.name} cancelled your order ${order.order_number}`,
-      words: `${business.name} cancelled your order ${order.order_number}${order.decline_reason ? ` (${order.decline_reason})` : ''}. ${refunded}` });
+      // "Refunded" isn't a reason, and the words about the money follow.
+      words: `${business.name} cancelled your order ${order.order_number}${order.decline_reason && order.decline_reason !== 'Refunded' ? ` (${order.decline_reason})` : ''}. ${refunded}` });
   } else {
     await toBuyer(order, { type: order.status === 'expired' ? 'order_expired' : 'order_declined',
       title: `${business.name} couldn't take order ${order.order_number}`, body: `${card > 0 ? (gift > 0 ? `Your card hold was released, and your gift card has its ${giftText} back.` : 'Your card hold was released.')
-        : gift > 0 ? `Your gift card has its ${giftText} back.` : 'Nothing was charged.'}${rewardBack}` });
+        : gift > 0 ? `Your gift card has its ${giftText} back.` : 'Nothing was charged.'}${gone ? ' The gift card on it can’t be used.' : ''}${rewardBack}` });
     const released = [card > 0 ? 'Your card was not charged, and the hold on it has been released.' : null, gift > 0 ? `Your gift card has its ${giftText} back.` : null]
       .filter(Boolean).join(' ');
     const why = order.status === 'expired' ? "didn't answer in time, so your order was cancelled" : `couldn't take your order ${order.order_number}${order.decline_reason ? ` (${order.decline_reason})` : ''}`;

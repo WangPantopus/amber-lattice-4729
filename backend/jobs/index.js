@@ -26,6 +26,9 @@
 //   - homeVerifyV2OwnerChecks    → hourly at :27 (VERIFY2, home_verify_v2 only: owner checks whose 7 days are over)
 //   - homeVerifyV2SaleQuestions  → daily at 18:10 UTC (VERIFY2, home_verify_v2 only: "do you still live here?" after a sale)
 //   - fastCheckLocationLapse     → hourly at :17 (FASTVERIFY: a location check that missed its second match, told once)
+//   - closedReportsCleanup       → daily at 4:50 AM UTC (the words kept in reports, 90 days after those were closed)
+//   - homeRolesNotice            → daily at 18:20 UTC (owners are told once what the roles in their home may open since December 2026)
+//   - payoutSetupReminders       → daily at 17:40 UTC (paid tasks: add your bank account, three days after the last word, then weekly four times, then monthly)
 //   - momentsCleanup             → every 10 minutes (Moments: checks left behind, files 7 days after the end)
 //   - pulseStrands               → every 10 minutes (Pulse, reinvented: strands, "went because of you")
 //   - pulseMorningMail           → every hour (Pulse, reinvented: tomorrow's mail, at 7 in the morning)
@@ -121,6 +124,9 @@ const mailEscrowExpiry = require('./mailEscrowExpiry');
 const cardEmailSend = require('./cardEmailSend');
 const cardNotice = require('../services/cardNotice');
 const mailDeletedPurge = require('./mailDeletedPurge');
+const closedReportsCleanup = require('./closedReportsCleanup');
+const homeRolesNotice = require('./homeRolesNotice');
+const payoutSetupReminders = require('./payoutSetupReminders');
 // Home intelligence jobs
 const nfipTractWarm = require('./nfipTractWarm');
 const rateWatchEvaluate = require('./rateWatchEvaluate');
@@ -136,6 +142,7 @@ const remindToConfirm = require('./remindToConfirm');
 const remindAboutHolds = require('./remindAboutHolds');
 const confirmByTime = require('./confirmByTime');
 const { sweep: gigEndings } = require('../services/gigEnding');
+const { sweep: gigNewTimes } = require('../services/gigNewTime');
 const settleHoldRenewals = require('./settleHoldRenewals');
 // Payment bid expiry
 const expirePendingPaymentBids = require('./expirePendingPaymentBids');
@@ -543,10 +550,15 @@ function startJobs(options = {}) {
   // left half done is finished with Stripe's word for it. And apart from that, once an hour, a second look at all of them that shares no code with it.
   scheduleCron('*/2 * * * *', wrapJob('item-holds', () => require('./jobLock').withJobLock('item-holds', 10 * 60, async () => {
     // What finishes a hold never waits for what sends an offer.
-    const [sent, swept] = await Promise.allSettled([require('../services/deals/spend/reserve').runAll(), require('../services/deals/spend/hold').sweep()]);
-    for (const one of [sent, swept]) if (one.status === 'rejected') throw one.reason;
+    // And a helper whom Pantopus books by itself: what a stop left of that, and what the clock does after a booking (21-hiring-hold-contract.md).
+    const bookings = async () => { await require('../services/deals/spend/taskHold').sweep(); await require('../services/deals/spend/taskWatchman').settleStops(); await require('../services/deals/spend/taskAfter').sweep(); };
+    const all = await Promise.allSettled([require('../services/deals/spend/reserve').runAll(), require('../services/deals/spend/hold').sweep(), bookings()]);
+    for (const one of all) if (one.status === 'rejected') throw one.reason;
   })), { scheduled: true, timezone: 'UTC' });
-  scheduleCron('29 * * * *', wrapJob('item-hold-watchman', () => require('./jobLock').withJobLock('item-hold-watchman', 30 * 60, () => require('../services/marketplace/holdWatchman').watch())), { scheduled: true, timezone: 'UTC' });
+  scheduleCron('29 * * * *', wrapJob('item-hold-watchman', () => require('./jobLock').withJobLock('item-hold-watchman', 30 * 60, async () => {
+    const both = await Promise.allSettled([require('../services/marketplace/holdWatchman').watch(), require('../services/deals/spend/taskWatchman').watch()]);
+    for (const one of both) if (one.status === 'rejected') throw one.reason;
+  })), { scheduled: true, timezone: 'UTC' });
 
   // ─── Marketplace handovers that wait for a person ───
   // Every 10 minutes: said again when half of the time is over and nobody has begun, and when all of it is.
@@ -860,6 +872,28 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Home Roles Notice ───
+  // Runs daily at 18:20 UTC, for a week after the roles' new rights arrived.
+  scheduleCron('20 18 * * *', wrapJob('homeRolesNotice', homeRolesNotice), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Payout Setup Reminders ───
+  // Runs daily at 17:40 UTC. Each person hears of it once a week at most.
+  scheduleCron('40 17 * * *', wrapJob('payoutSetupReminders', () => payoutSetupReminders()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Closed Reports Cleanup ───
+  // Runs daily at 4:50 AM UTC.
+  // Empties the words and the person kept in a report, 90 days after the admin closed it.
+  scheduleCron('50 4 * * *', wrapJob('closedReportsCleanup', closedReportsCleanup), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // Bill comparisons use current SQL snapshots; the legacy cache writer is retired.
 
   // ─── NFIP Tract Warm (Home Intelligence) ───
@@ -994,7 +1028,7 @@ function startJobs(options = {}) {
   // ─── Task endings ───
   // Every 15 minutes at :12/:27/:42/:57. A suggestion to end a task that nobody answered within a day goes to support, an
   // end that stopped halfway is finished, and support hears when a hold ends on a task that waits for them.
-  scheduleCron('12,27,42,57 * * * *', wrapJob('gigEndings', () => gigEndings()), {
+  scheduleCron('12,27,42,57 * * * *', wrapJob('gigEndings', () => Promise.all([gigEndings(), gigNewTimes()])), {
     scheduled: true,
     timezone: 'UTC',
   });

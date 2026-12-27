@@ -84,7 +84,7 @@ enum class PostGigV1CancellationPolicy(
 ) {
     Flexible("flexible", "Flexible", "Free cancellation anytime before work starts."),
     Standard("standard", "Standard", "Free within 1 hour of acceptance. After that, 5% fee."),
-    Strict("strict", "Strict", "10% fee after acceptance. 50% after work starts."),
+    Strict("strict", "Strict", "Free within 10 minutes of acceptance. 10% fee after."),
     ;
 
     companion object {

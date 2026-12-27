@@ -86,7 +86,7 @@ struct PlanWhosComingScreen: View {
             Button("Not now", role: .cancel) {}
         } message: { row in
             // Someone who came without an invitation: the plan page's words for removing a guest.
-            Text(row.inviteId == nil ? model.removingLoses(row) : "Their invitation will stop working.")
+            Text(row.inviteId == nil || row.isGuestIn ? model.removingLoses(row) : "Their invitation will stop working.")
         }
         .alert(
             // The shipped Requests screen's words.
@@ -455,7 +455,7 @@ extension PlanWhosComingScreen {
             Menu {
                 if paid { Button("Not paid") { Task { await model.markPaid(row, paid: false) } } }
                 if row.canRemove {
-                    Button(row.requestId == nil ? "Take back invitation" : "Remove from plan", role: .destructive) {
+                    Button(row.requestId == nil && !row.isGuestIn ? "Take back invitation" : "Remove from plan", role: .destructive) {
                         model.confirmRemove = row
                     }
                 }

@@ -26,6 +26,8 @@ const takeHome = require('./takeHome');
 const RESERVE = 'deal_reserve';
 // The record of a pick that Pantopus reserved (autoReserve.js): it keeps why, as it was then.
 const RESERVED_RUN = 'deal_reserved';
+// And of one that couldn't be booked by itself, with why (spend/taskHold.js).
+const REFUSED_RUN = 'deal_not_booked';
 const reserveOn = async (user) => await scopeOn(user) && isFeatureEnabled(RESERVE, user);
 const itemReserveOn = async (user) => await itemsOn(user) && isFeatureEnabled(RESERVE, user);
 
@@ -133,8 +135,16 @@ async function whyOf(viewerId, bidId) {
   return data?.[0]?.why || null;
 }
 
+/** Why this one wasn't booked by itself, for whoever had allowed that, and for a day: { line, bid_id, at } or null. */
+async function refusedOf(viewerId, gigId, now = Date.now()) {
+  if (!viewerId) return null;
+  const { data, error } = await supabaseAdmin.from('AgentRequest').select('created_at, line:outcome->>line, bid_id:outcome->>bid_id').eq('user_id', viewerId).eq('kind', REFUSED_RUN).eq('outcome->>gig_id', gigId).gte('created_at', new Date(now - ENDED_SHOWN_MS).toISOString()).order('created_at', { ascending: false }).limit(1);
+  if (error) logger.warn('reserve.refusal_unread', { gigId, error: error.message });
+  return data?.[0] || null;
+}
+
 /** The poster's page of it (06B, without a hold). `why`: whyOf. `poster`: their own first name, as the helper reads it. */
-function viewForPoster(gig, bid, claim, { now = Date.now(), why = null, poster = 'The poster' } = {}) {
+function viewForPoster(gig, bid, claim, { now = Date.now(), why = null, poster = 'The poster', refused = null } = {}) {
   const name = compare.firstName(bid);
   const [price, until] = [words.dollars(claim.reserved_cents), clock(gig, claim.reserved_until, now)];
   const paying = bid.status === 'pending_payment';
@@ -142,7 +152,7 @@ function viewForPoster(gig, bid, claim, { now = Date.now(), why = null, poster =
   const stays = bid.expires_at && Date.parse(bid.expires_at) > Date.parse(claim.reserved_until) + MINUTE;
   return {
     bid_id: bid.id, badge: badges.forReservation(paying ? 'paying' : 'reserved'), state: paying ? 'paying' : 'reserved', until: claim.reserved_until, title: `I reserved ${name} until ${until}`,
-    lead: paying ? 'You’ve begun to pay.' : `Pay ${price} to book.`, line: paying ? 'Finish the payment to book, or cancel it.' : 'Nothing is held on your card.',
+    lead: paying ? 'You’ve begun to pay.' : `Pay ${price} to book.`, line: paying ? 'Finish the payment to book, or cancel it.' : `${refused ? `${refused.line} ` : ''}Nothing is held on your card.`,
     rows: [
       { label: scope.asked(gig).length ? words.capital(words.listed(scope.notable(scope.asked(gig)).map((item) => item.short.toLowerCase()))) : gig.title, value: price },
       { label: 'When', value: whenOf(gig, bid, now) },
@@ -194,16 +204,23 @@ async function forHelper(gig, bid, now = Date.now()) {
   return { reservation: viewForHelper(gig, bid, live, first(poster, 'The poster'), { receives, now }), ended_reservation: null };
 }
 
+function refusedView(gig, bids, refused) {
+  const bid = refused && gig.status === 'open' ? bids.find((one) => one.id === refused.bid_id) : null;
+  return bid?.status === 'pending' ? { title: `${compare.firstName(bid)} isn’t booked yet`, line: `${refused.line} Book ${compare.firstName(bid)} yourself if it still fits.` } : null;
+}
 /** For Compare bids: the reservation there is or what became of the last one, and whether each bid can be reserved. */
 async function forCompare(gig, bids, now = Date.now(), viewerId = null) {
   const all = await ofGig(gig.id);
   const live = all.find((claim) => isLive(claim, now)) || null;
   const kept = live && bids.find((bid) => bid.id === live.bid_id);
   // Once they pay for somebody, that is what the page is about.
-  const last = live || bids.some((bid) => bid.status === 'pending_payment') ? null : all[0];
+  const paying = bids.some((bid) => bid.status === 'pending_payment');
+  const last = live || paying ? null : all[0];
+  const refused = await refusedOf(viewerId, gig.id, now);
   return {
-    reservation: kept ? viewForPoster(gig, kept, live, { now, why: await whyOf(viewerId, kept.id), poster: first(await loadTaskPersonName(gig.user_id, 'The poster'), 'The poster') }) : null,
-    ended: last ? await endedView(gig, bids.find((bid) => bid.id === last.bid_id), last, 'poster', now) : null,
+    reservation: kept ? viewForPoster(gig, kept, live, { now, why: await whyOf(viewerId, kept.id), poster: first(await loadTaskPersonName(gig.user_id, 'The poster'), 'The poster'), refused: refused?.bid_id === kept.id ? refused : null }) : null,
+    // What came last: a reservation that ran out, or an offer that couldn't be booked by itself and wasn't reserved either.
+    ended: (last && !(refused && Date.parse(refused.created_at) > Date.parse(last.updated_at)) ? await endedView(gig, bids.find((bid) => bid.id === last.bid_id), last, 'poster', now) : null) || (live || paying ? null : refusedView(gig, bids, refused)),
     /** Why this bid can't be booked while another is reserved, or null. */
     blocks: (bid) => (kept && bid.id !== kept.id ? `I reserved ${compare.firstName(kept)} for you until ${clock(gig, live.reserved_until, now)}. Release that reservation first.` : null),
     // A person has no reservation to make: `bids[].reserve` stays null (17-founder-review.md, 1.4).
@@ -249,10 +266,11 @@ async function byTheirClock(userId, value) {
   return words.near(words.at(value, zone), words.at(Date.now(), zone));
 }
 
-async function tellReserved(gig, bid, claim, user) {
+/** `refused`: why nobody was booked by itself, in front of the poster's (autoReserve.js). The helper never reads it. */
+async function tellReserved(gig, bid, claim, user, refused = null) {
   const [poster, price] = [first(await loadTaskPersonName(gig.user_id, 'The poster'), 'The poster'), words.dollars(claim.reserved_cents)];
   await say(bid.user_id, 'helper', { gigId: gig.id, key: `reserved:${claim.id}:helper`, title: `Pantopus reserved you for ${poster} until ${await byTheirClock(bid.user_id, claim.reserved_until)}`, body: `${gig.title}, ${price}. ${poster} hasn’t paid yet. You can take other work: withdrawing is free.` });
-  await say(user.id, 'poster', { gigId: gig.id, key: `reserved:${claim.id}:poster`, title: `I reserved ${compare.firstName(bid)} until ${await byTheirClock(user.id, claim.reserved_until)}`, body: `${gig.title}. Pay ${price} to book. Releasing it is free.` });
+  await say(user.id, 'poster', { gigId: gig.id, key: `reserved:${claim.id}:poster`, title: `I reserved ${compare.firstName(bid)} until ${await byTheirClock(user.id, claim.reserved_until)}`, body: `${gig.title}. ${refused ? `${refused.line} ` : ''}Pay ${price} to book. Releasing it is free.` });
 }
 
 // Why it ended, for whoever didn't do it. What isn't here was said by something else already: a booking, a withdrawal, a cancelled task.
@@ -312,6 +330,8 @@ async function tasksOf(claims) {
  * failed right after it.
  */
 async function letGoBlocked({ between = null } = {}) {
+  // Somebody whom Pantopus booked by itself is let go as well, while they haven't the address yet.
+  await require('./spend/taskAfter').endBlocked({ between });
   let query = ANY(supabaseAdmin.from('DealClaim').select(CLAIM)).not('expires_at', 'is', null);
   if (between) query = query.in('claimant_id', between);
   const { data, error } = await query.order('created_at', { ascending: true }).limit(500);

@@ -17,11 +17,13 @@ const crypto = require('crypto');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const { onBusinessSide } = require('../services/chatBusinessAccess');
+const { sideOf, tellPoster } = require('../services/gigSides');
 const logger = require('../utils/logger');
-const { createNotification } = require('../services/notificationService');
 const stripeService = require('../stripe/stripeService');
 const blockService = require('../services/blockService');
+const taskAddress = require('../services/taskAddress');
 const gigEligibility = require('../services/gigEligibility');
+const { REFUSED } = require('../services/payoutSetup');
 const gigPriceRules = require('../services/gigPriceRules');
 const { recover } = require('../services/legacyGigAuthorization');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
@@ -123,12 +125,8 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
       return res.status(409).json({ code: 'expired', error: 'This task is no longer accepting helpers' });
     }
     if (gigPrice > 0 && !replay) {
-      const { data: stripeAcct, error: stripeErr } = await supabaseAdmin
-        .from('StripeAccount').select('details_submitted').eq('user_id', helperId).maybeSingle();
-      if (stripeErr) return res.status(503).json({ error: 'Payout verification is temporarily unavailable' });
-      if (!stripeAcct?.details_submitted) {
-        return res.status(403).json({ code: 'payout_required', error: 'Please complete payout onboarding before accepting paid tasks' });
-      }
+      const unpayable = await gigEligibility.payeeRefusal(helperId);
+      if (unpayable) return res.status(unpayable.status).json(unpayable.body);
       try {
         customerId = await stripeService.getOrCreateCustomer(gig.user_id);
         const rate = await stripeService.getEffectiveFeeRate(helperId);
@@ -155,7 +153,7 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
         wrong_mode: [400, 'This task does not use instant accept'],
         self_accept: [400, 'You cannot accept your own task'],
         blocked: [403, 'You cannot accept this task'],
-        payout_required: [403, 'Please complete payout onboarding before accepting paid tasks'],
+        payout_refused: [403, REFUSED.join(' ')],
         assigned: [409, 'This task has already been assigned'],
         changed: [409, 'This task has changed. Refresh it before accepting.'],
         expired: [409, 'This task is no longer accepting helpers'],
@@ -182,8 +180,7 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
 
     // A successful retry returns the existing assignment without duplicate alerts.
     if (!reservation.reused) try {
-      await createNotification({
-        userId: gig.user_id,
+      await tellPoster(gig, {
         type: 'task_accepted',
         title: 'Someone accepted your task!',
         body: paymentHeld
@@ -192,13 +189,12 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
         icon: '⚡',
         link: `/gig/${gigId}`,
         metadata: { gig_id: gigId },
-      });
+      }, { ringsAll: true });
 
       if (gigPrice > 0 && !paymentHeld) {
         // A payment hold can start only a day before the task, and the hourly job reminds the owner then.
         const opensLater = Date.parse(gig.scheduled_start) - Date.now() > 24 * 60 * 60 * 1000;
-        await createNotification({
-          userId: gig.user_id,
+        await tellPoster(gig, {
           type: 'payment_action_required',
           title: opensLater ? 'Payment authorization opens later' : 'Complete payment authorization',
           body: opensLater
@@ -207,7 +203,7 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
           icon: '💳',
           link: `/gigs/${gigId}`,
           metadata: { gig_id: gigId, required_status: PAYMENT_STATES.AUTHORIZED },
-        });
+        }, { ringsAll: true });
       }
     } catch (notifErr) {
       logger.error('Failed to send instant-accept notification', { gigId, error: notifErr.message });
@@ -253,7 +249,8 @@ router.post('/:gigId/share-status', verifyToken, async (req, res) => {
 
     if (gigErr) return res.status(503).json({ error: 'Task sharing is temporarily unavailable' });
     if (!gig) return res.status(404).json({ error: 'Gig not found' });
-    if (gig.user_id !== userId && gig.accepted_by !== userId) {
+    const side = await sideOf(gig, userId);
+    if (!side.isPoster && !side.isWorker) {
       return res.status(403).json({ error: 'Not authorised to share this task status' });
     }
 
@@ -344,7 +341,7 @@ router.post('/:gigId/update-location', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, accepted_by, status, accepted_at, started_at, updated_at, exact_location, helper_last_location, helper_location_updated_at, helper_eta_minutes')
+      .select('id, user_id, accepted_by, status, accepted_at, started_at, updated_at, exact_location, helper_last_location, helper_location_updated_at, helper_eta_minutes, address_from')
       .eq('id', gigId)
       .maybeSingle();
     if (gigErr) return res.status(503).json({ error: 'Unable to verify the current task' });
@@ -361,7 +358,8 @@ router.post('/:gigId/update-location', verifyToken, async (req, res) => {
     }
 
     const target = parsePostGISPoint(gig.exact_location);
-    const etaMinutes = target && Number.isFinite(target.latitude) && Number.isFinite(target.longitude)
+    // The minutes from wherever they say they are would give the place away before the address is theirs to read.
+    const etaMinutes = !taskAddress.isHeldBack(gig, helperId) && target && Number.isFinite(target.latitude) && Number.isFinite(target.longitude)
       && Math.abs(target.latitude) <= 90 && Math.abs(target.longitude) <= 180
       ? Math.max(1, Math.round((haversineKm(latitude, longitude, target.latitude, target.longitude) / 30) * 60))
       : null;

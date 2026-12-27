@@ -155,6 +155,9 @@ struct CompareBidsView: View {
         .onChange(of: bids.map(\.id), initial: true) { openAsked() }
         .modifier(CompareBidsFollower(model: model))
         .modifier(AsksToRelease(model: model, asked: Binding(get: { model.asksToRelease }, set: { model.asksToRelease = $0 })))
+        .asksToHold(Binding(get: { model.asksToHold }, set: { model.asksToHold = $0 }), title: \.holdTitle) { bid in
+            Task { await model.book(bid) }
+        }
         // It is said once: opened again from its row, nothing was just sent.
         .onChange(of: opened) { before, _ in if before != nil { begun = nil } }
         .onChange(of: pushed) { _, now in if now == nil { begun = nil } }
@@ -486,6 +489,6 @@ private extension CompareBidsView {
             isEnabled: bid.review.enabled && mayTap && !model.isSettling,
             isBusy: model.busy == bid.id,
             identifier: "compareBids.review"
-        ) { Task { await model.book(bid) } }
+        ) { model.asksToHold = bid }
     }
 }

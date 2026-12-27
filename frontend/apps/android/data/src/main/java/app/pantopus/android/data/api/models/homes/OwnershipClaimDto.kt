@@ -41,6 +41,13 @@ data class OwnershipClaimDto(
     val openInfoRequest: ClaimInfoRequestDto?
         get() = infoRequest?.takeIf { isInReview && it.respondedAt == null }
 
+    /**
+     * The bill or lease that shows they live here is with a person at Pantopus, and nothing more was asked (the
+     * website's `billInReview`).
+     */
+    val isDocumentBeingRead: Boolean
+        get() = isInReview && claimType == "resident" && hasEvidence == true && openInfoRequest == null
+
     /** The claimed Home's address lines. */
     @JsonClass(generateAdapter = true)
     data class ClaimedHome(

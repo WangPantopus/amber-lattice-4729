@@ -95,7 +95,72 @@ data class NoShowCheckResponse(
     @Json(name = "can_report_after") val canReportAfter: String? = null,
     @Json(name = "minutes_overdue") val minutesOverdue: Int? = null,
     @Json(name = "hours_since_accept") val hoursSinceAccept: Int? = null,
+    /** What a report leads to in this case, in the server's words. */
+    val consequences: List<String>? = null,
 )
+
+/** `gig.ending`: one side suggests ending a started task, the other answers, and support decides when they don't agree. */
+@JsonClass(generateAdapter = true)
+data class GigEndingDto(
+    /** none, goes_on, asked, with_support or agreed. */
+    val state: String? = null,
+    val line: String? = null,
+    /** How it works, before somebody suggests it. */
+    val rule: String? = null,
+    val reasons: List<GigEndingReasonDto>? = null,
+    /** What this reader can do: ask, agree, decline or withdraw. */
+    val can: List<String>? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class GigEndingReasonDto(val key: String, val label: String)
+
+/** `gig.new_time`: the poster suggests a new time for a booked task; the old one stands until the helper says yes. */
+@JsonClass(generateAdapter = true)
+data class GigNewTimeDto(
+    /** The open suggestion, for the answer. */
+    val id: String? = null,
+    /** none, asked, no or no_answer. */
+    val state: String? = null,
+    val mine: Boolean? = null,
+    val line: String? = null,
+    /** Before the poster sends one: what stands meanwhile, and what a later time means for the hold on their card. */
+    val rule: String? = null,
+    /** What this reader can do: suggest, withdraw, yes or no. */
+    val can: List<String>? = null,
+)
+
+/** Body for `POST /api/gigs/:gigId/new-time`. */
+@JsonClass(generateAdapter = true)
+data class SuggestNewTimeBody(
+    val start: String,
+    val note: String? = null,
+)
+
+/** `gig.blocked`: whoever blocked the other side calls the task off, lets it go or suggests ending it. */
+@JsonClass(generateAdapter = true)
+data class GigBlockedDto(
+    /** call_off, leave, end or open (it is being ended already). */
+    val step: String? = null,
+    val label: String? = null,
+    val line: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class SuggestEndingBody(val reason: String, val note: String? = null)
+
+@JsonClass(generateAdapter = true)
+data class AnswerEndingBody(val answer: String)
+
+@JsonClass(generateAdapter = true)
+data class ReportProblemBody(val message: String)
+
+/** What a step on a task answers: where it stands now. The page is read again after it. */
+@JsonClass(generateAdapter = true)
+data class GigStepResponse(val gig: GigStepDto? = null)
+
+@JsonClass(generateAdapter = true)
+data class GigStepDto(val id: String? = null, val status: String? = null)
 
 /**
  * Body for `POST /api/gigs/:gigId/report-no-show`
@@ -179,6 +244,10 @@ data class GigPaymentDto(
     val currency: String? = null,
     /** A poster-fault fee charged from the hold; `null` for every other state. */
     @Json(name = "gig_fee") val gigFee: GigPaymentFeeDto? = null,
+    /** Until when the money is held, or that it isn't, for this reader. */
+    @Json(name = "hold_note") val holdNote: String? = null,
+    /** What the payer can do now: "renew" a hold that ends soon, hold the amount "again", or null. */
+    @Json(name = "hold_again") val holdAgain: String? = null,
 )
 
 /** `gig_fee`: a no-show or late-cancel fee captured from the hold; the rest was released. */
@@ -303,20 +372,11 @@ data class CancellationPreviewResponse(
     @Json(name = "can_reschedule") val canReschedule: Boolean? = null,
 )
 
-/**
- * Body for `POST /api/gigs/:gigId/reschedule`
- * (`backend/routes/gigs.js:6405`). `scheduled_start` must be a future
- * ISO date; `note` is forwarded into the worker's notification body.
- */
+/** One fact of a task ("Vehicle", "Van"), in the server's words. [helperOnly]: read by the poster and the helper they pick alone. */
 @JsonClass(generateAdapter = true)
-data class RescheduleGigBody(
-    @Json(name = "scheduled_start") val scheduledStart: String,
-    val note: String? = null,
-)
-
-/** Response from the reschedule endpoint (`{ message, gig }`). */
-@JsonClass(generateAdapter = true)
-data class RescheduleGigResponse(
-    val message: String? = null,
-    val gig: GigDto? = null,
+data class GigAnswerDto(
+    val key: String = "",
+    val label: String = "",
+    val value: String = "",
+    @Json(name = "helper_only") val helperOnly: Boolean = false,
 )
