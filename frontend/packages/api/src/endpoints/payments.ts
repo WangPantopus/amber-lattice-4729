@@ -335,8 +335,10 @@ export interface AssignedAuthorizationProgress {
   authorizationAvailableAt: string | null;
   recoveryState: 'ready' | 'action_required' | 'pending' | 'needs_review';
   canRetry: boolean;
-  /** The hold stands and ends soon: it can be let go and placed anew. */
+  /** The hold stands and ends soon: it can be renewed. */
   canRenew?: boolean;
+  /** The last day of the hold that stands now, in words, while a renewal is under way. */
+  holdUntil?: string | null;
   clientSecret?: string;
 }
 
@@ -353,9 +355,12 @@ export async function continueAuthorization(
   return post(`/api/gigs/${gigId}/continue-authorization`, terms);
 }
 
-/** Read provider state and reconcile its exact receipt; never creates an intent. */
-export async function refreshPaymentStatus(gigId: string): Promise<AssignedAuthorizationProgress> {
-  return post(`/api/gigs/${gigId}/refresh-payment-status`);
+/**
+ * Read provider state and reconcile its exact receipt; never creates an intent. With `renewal`, about the renewal of a
+ * standing hold that this page started (its authorizationAttemptId).
+ */
+export async function refreshPaymentStatus(gigId: string, renewal?: string): Promise<AssignedAuthorizationProgress> {
+  return post(`/api/gigs/${gigId}/refresh-payment-status`, ...(renewal ? [{ renewal }] : []));
 }
 
 export interface GigTipTerms {
