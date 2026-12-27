@@ -2673,13 +2673,17 @@ class GigDetailViewModel
          */
         fun openGigChat() {
             val gig = rawGig ?: return
-            val poster = gig.posterIdentity()
+            // The poster writes to the helper they picked, everybody else to the poster.
+            val isPoster = currentUserId()?.let { it == gig.userId } == true
+            val poster = gig.posterIdentity().takeUnless { isPoster }
             viewModelScope.launch {
                 when (val result = repo.chatRoom(gigId)) {
                     is NetworkResult.Success -> {
                         val asBusinessUserId = result.data.asBusinessUserId?.takeIf { it.isNotBlank() }
                         val name =
-                            if (asBusinessUserId == null) {
+                            if (asBusinessUserId == null && isPoster) {
+                                Projection.awardWinnerName(gig, _bids.value) ?: gig.title
+                            } else if (asBusinessUserId == null) {
                                 poster?.resolvedDisplayName() ?: gig.title
                             } else {
                                 result.data.workerName ?: gig.title
@@ -2891,7 +2895,7 @@ class GigDetailViewModel
                                     id = "bids",
                                     title = offerCount(gig.priceStyle, bidCount, gig.category),
                                     sub = bidRangeSub(bids),
-                                    bids = bids.map { projectBid(it) },
+                                    bids = bids.map { projectBid(it, gig.acceptedBy?.takeIf { id -> id.isNotEmpty() }) },
                                 ),
                             )
                         } else if (
@@ -3042,7 +3046,24 @@ class GigDetailViewModel
                         ),
                     )
                 }
-                return emptyList()
+                val address = unlockedAddress(gig) ?: return emptyList()
+                return listOf(
+                    ContentDetailModule.DetailRow(
+                        id = "where",
+                        title = "Where",
+                        sectionIcon = PantopusIcon.MapPin,
+                        rowIcon = PantopusIcon.MapPin,
+                        label = address,
+                        trailing = null,
+                    ),
+                )
+            }
+
+            /** The task's address in words, for its poster and the helper they picked: the server sends it to nobody else. */
+            private fun unlockedAddress(gig: GigDto): String? {
+                val street = gig.exactAddress?.trim()?.takeIf { it.isNotEmpty() && gig.locationUnlocked == true } ?: return null
+                val city = gig.exactCity?.trim().orEmpty()
+                return if (city.isEmpty() || street.contains(city, ignoreCase = true)) street else "$street, $city"
             }
 
             private fun locationMapModule(gig: GigDto): ContentDetailModule.LocationMap? {
@@ -3122,6 +3143,7 @@ class GigDetailViewModel
                             add(ContentDetailModule.Description(id = "desc", title = "Description", icon = null, body = it))
                         }
                         includedModule(gig)?.let { add(it) }
+                        addAll(locationModules(gig))
                         locationMapModule(gig)?.let { add(it) }
                         if (bids.isNotEmpty() && !suppressBidsModule) {
                             add(

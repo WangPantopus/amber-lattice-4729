@@ -1811,15 +1811,16 @@ public final class GigDetailViewModel {
         do {
             let response: GigChatRoomResponse = try await api.request(GigsEndpoints.chatRoom(gigId: gigId))
             let asBusinessUserId = response.asBusinessUserId.flatMap { $0.isEmpty ? nil : $0 }
-            let name = asBusinessUserId == nil
-                ? gig.creator?.resolvedDisplayName ?? gig.title
-                : response.workerName ?? gig.title
+            // The poster writes to the helper they picked, everybody else to the poster.
+            let helper = ownerBids.first { $0.userId == gig.acceptedBy }?.bidder?.resolvedDisplayName
+            let other = viewerIsOwner ? helper : gig.creator?.resolvedDisplayName
+            let name = (asBusinessUserId == nil ? other : response.workerName) ?? gig.title
             return InboxConversationDestination(
                 mode: .room(id: response.roomId),
                 displayName: name,
                 initials: Self.initialsFromName(name),
                 identityKind: nil,
-                verified: asBusinessUserId == nil && gig.creator?.resolvedVerified == true,
+                verified: asBusinessUserId == nil && !viewerIsOwner && gig.creator?.resolvedVerified == true,
                 asBusinessUserId: asBusinessUserId
             )
         } catch {
@@ -2808,7 +2809,7 @@ extension GigDetailViewModel {
             modules.append(.bids(ContentDetailBidsModule(
                 title: offerCount(bidCount, gig),
                 sub: bidRangeSub(bids),
-                bids: bids.map { projectBid($0) }
+                bids: bids.map { projectBid($0, acceptedBy: (gig.acceptedBy ?? "").isEmpty ? nil : gig.acceptedBy) }
             )))
         } else if bidCount == 0, gig.status?.lowercased() == "open", viewerUserId == nil || viewerUserId != gig.userId,
                   gig.priceStyle?.hasPostersPrice != true {
@@ -2918,7 +2919,22 @@ extension GigDetailViewModel {
             )
             return [.detailRow(row)]
         }
+        if let address = unlockedAddress(gig) {
+            let row = ContentDetailDetailRow(
+                title: "Where", sectionIcon: .mapPin, rowIcon: .mapPin, label: address, trailing: nil
+            )
+            return [.detailRow(row)]
+        }
         return []
+    }
+
+    /// The task's address in words, for its poster and the helper they picked: the server sends it to nobody else.
+    private static func unlockedAddress(_ gig: GigDTO) -> String? {
+        guard gig.locationUnlocked == true,
+              let street = gig.exactAddress?.trimmingCharacters(in: .whitespacesAndNewlines), !street.isEmpty
+        else { return nil }
+        let city = gig.exactCity?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return city.isEmpty || street.localizedCaseInsensitiveContains(city) ? street : "\(street), \(city)"
     }
 
     /// Privacy-aware mini map when coordinates are available.
@@ -2994,6 +3010,7 @@ extension GigDetailViewModel {
             modules.append(.description(ContentDetailDescription(title: "Description", icon: nil, body: body)))
         }
         if let included = includedModule(gig) { modules.append(included) }
+        modules.append(contentsOf: locationModules(gig))
         if let mapModule = locationMapModule(for: gig) {
             modules.append(mapModule)
         }
